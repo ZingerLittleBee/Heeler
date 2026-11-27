@@ -127,7 +127,7 @@
     },
     {
       "path": "shared/notification-config.js",
-      "sha256": "40fc8dfc11a344159c4146c48a33625da88b586e738b9010361e9ab7c68b3e93"
+      "sha256": "6e09b48a5f74a550529231b5ceacc88056e54a175701790ce2c1389de13a4c4e"
     },
     {
       "path": "shared/notification-envelope.js",

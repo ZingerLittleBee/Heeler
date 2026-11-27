@@ -35,6 +35,7 @@ import { encryptNotificationEnvelope } from "./notification-envelope.js";
 import { readNotificationConfig } from "./notification-config.js";
 import { refreshSidebarSnapshotForEvent } from "./sidebar-config.js";
 import { displayDirectory, forDisplay, optionalText } from "./display-text.js";
+import { activeWithin } from "./presence.js";
 import { hookSession, sessionStateDir } from "./session.js";
 import { collapseKeyFor, sendAlertPush } from "./delivery/push.js";
 import { pruneAlertTokens, readAlertDevices } from "./delivery/registrations.js";
@@ -243,6 +244,12 @@ async function main() {
   if (readLastNotified(stateDir, event.paneId) === event.status) return;
   const devices = readAlertDevices(configDir, NOTIFY_FLAG_BY_STATUS[event.status], session);
   if (devices.length === 0) return;
+  // The user at this machine already sees the pane, so the phone stays quiet.
+  // Marking the pane notified keeps a later look from pushing this same status.
+  if (config.quietWhileActiveSeconds > 0 && (await activeWithin(config.quietWhileActiveSeconds))) {
+    writeLastNotified(stateDir, event.paneId, event.status);
+    return;
+  }
 
   // The re-check is the fresher read for anything that can change while the
   // debounce sleeps (the title moves with the agent's task); the event is the
