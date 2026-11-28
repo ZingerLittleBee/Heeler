@@ -289,13 +289,8 @@ struct AgentUsageLimitsToggle: View {
     @Binding var isOn: Bool
 
     var body: some View {
-        Toggle(isOn: $isOn) {
-            Text(title)
-            if !isOn {
-                Text("Usage Limits are off.")
-            }
-        }
-        .accessibilityIdentifier("usage.\(program)-limits")
+        Toggle(title, isOn: $isOn)
+            .accessibilityIdentifier("usage.\(program)-limits")
     }
 
     private var title: String {
