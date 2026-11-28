@@ -81072,6 +81072,28 @@
         }
       }
     },
+    "Usage is off for every Host." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのホストで使用量がオフになっています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有主机的用量都已关闭。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有主機的用量都已關閉。"
+          }
+        }
+      }
+    },
     "Usage is off in Settings." : {
       "localizations" : {
         "ja" : {

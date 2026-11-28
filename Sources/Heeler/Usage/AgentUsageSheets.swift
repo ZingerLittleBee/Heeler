@@ -493,6 +493,13 @@ struct AgentUsageLimitsSheet: View {
                 ForEach(entries) { entry in
                     AgentUsageHostLimits(entry: entry, style: .rows)
                 }
+                if entries.isEmpty, usageConsole?.everyUsageHostIsOff == true {
+                    Section {
+                        Text("Usage is off for every Host.")
+                            .foregroundStyle(.secondary)
+                        NavigationLink("Usage Settings", value: AgentUsageSettingsRoute.usage)
+                    }
+                }
                 Section {
                 } footer: {
                     if entries.contains(where: \.store.limits.codex) {

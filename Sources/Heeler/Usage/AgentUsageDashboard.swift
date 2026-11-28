@@ -97,7 +97,7 @@ struct AgentUsageDashboard: View {
         let scope = AgentUsageScope(readings: scopedEntries.map(\.reading))
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if isWide && showsLimits {
+                if isWide && showsLimits && !entries.isEmpty {
                     AgentUsageLimitsPage(entries: scopedEntries) {
                         showsLimits = false
                     }
@@ -784,7 +784,16 @@ struct AgentUsageDashboard: View {
 
     private func message(_ scope: AgentUsageScope) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if entries.isEmpty {
+            if entries.isEmpty, usageConsole?.everyUsageHostIsOff == true {
+                Text("Usage is off for every Host.")
+                NavigationLink(value: AgentUsageSettingsRoute.usage) {
+                    HStack(spacing: 4) {
+                        Text("Usage Settings")
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                    }
+                }
+                .foregroundStyle(.tint)
+            } else if entries.isEmpty {
                 Text("Add a Host to read its Usage.")
             } else if let entry = scopedEntries.first, scopedEntries.count == 1, entry.isConnected {
                 AgentUsageContent(state: entry.store.state)

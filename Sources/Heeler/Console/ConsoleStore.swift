@@ -3189,6 +3189,11 @@ final class ConsoleStore {
         AgentUsageHost.grouped(catalog.filter(\.serverKind.hasHostIntegrations))
     }
 
+    var everyUsageHostIsOff: Bool {
+        let hosts = usageHosts
+        return !hosts.isEmpty && hosts.allSatisfy { !usageChoice(for: $0).readsUsage }
+    }
+
     func readsUsageOverHostHelper(_ host: AgentUsageHost) -> Bool {
         Self.readsUsageOverHostHelper(usageRecord(of: host))
     }
