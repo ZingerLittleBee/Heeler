@@ -523,6 +523,39 @@ struct AgentUsageWidgetRefreshTests {
         #expect(await transport.agentUsageReads == 2)
     }
 
+    @Test func turningAHostOffLeavesItOutOfUsageAndTheWidgetsUntilItsBackOn() async throws {
+        let (publisher, directory) = try Self.publisher()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (settings, cleanup) = try Self.usageSettings()
+        defer { cleanup() }
+        let (console, transport, host) = try await Self.console(publisher: publisher, usageSettings: settings)
+        defer { console.setHosts([]) }
+        await console.resume()
+        try await Self.waitUntil("the widgets get the reading") {
+            Self.snapshot(directory)?.host(host.id)?.reports == true
+        }
+        let store = console.agentUsageStore(for: host.id)
+        let usageHost = try #require(console.usageHosts.first)
+
+        console.setUsageChoice(AgentUsageHostChoice(readsUsage: false), for: usageHost)
+
+        #expect(console.agentUsageEntries(for: [host]).isEmpty)
+        #expect(console.agentUsageStoreIfRead(for: host.id) == nil)
+        #expect(Self.snapshot(directory)?.hosts.isEmpty == true)
+        #expect(store.state == .idle)
+        await console.reactivate()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await transport.agentUsageReads == 1)
+
+        console.setUsageChoice(AgentUsageHostChoice(), for: usageHost)
+
+        #expect(console.agentUsageEntries(for: [host]).map(\.id) == [host.id])
+        try await Self.waitUntil("the widgets read again") {
+            Self.snapshot(directory)?.host(host.id)?.reports == true
+        }
+        #expect(await transport.agentUsageReads == 2)
+    }
+
     @Test func launchingWithUsageOffReadsNothingAndTellsTheWidgets() async throws {
         let (publisher, directory) = try Self.publisher()
         defer { try? FileManager.default.removeItem(at: directory) }
