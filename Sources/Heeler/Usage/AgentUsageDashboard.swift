@@ -86,6 +86,7 @@ struct AgentUsageDashboard: View {
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.usageConsole) private var usageConsole
 
     private var scopedEntries: [AgentUsageHostEntry] {
         guard let scopeHostID else { return entries }
@@ -123,8 +124,12 @@ struct AgentUsageDashboard: View {
                     }
                     .disabled(scope.refreshing)
                 }
+                if showsLimits && usageConsole != nil {
+                    ToolbarItem(placement: .topBarTrailing) { AgentUsageSettingsButton() }
+                }
             }
         }
+        .modifier(AgentUsageSettingsDestinations())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .modifier(AgentUsageSubtitle(scope: scope))
         // Every Host polls while the page is on screen: the scope menu and

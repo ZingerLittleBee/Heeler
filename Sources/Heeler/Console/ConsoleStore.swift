@@ -432,6 +432,7 @@ final class ConsoleStore {
         let hosts = catalogHosts.filter(\.serverKind.isConfirmed)
         let incoming = Dictionary(hosts.map { ($0.id, $0) }) { _, last in last }
         catalog = hosts
+        applyUsageChoices()
         // A tmux Host's stored paths are what a connection last resolved (ADR
         // 0044), and a Rex Host's first stored socket what one looked up (ADR
         // 0049): they move without making it another Host.
@@ -3135,20 +3136,79 @@ final class ConsoleStore {
                     over: transport, timeZone: timeZone, claudeLimits: claudeLimits,
                     codexLimits: codexLimits, agyLimits: agyLimits)
             }
-        })
+        }, limits: usageSettings.choice(for: usageRecordIDs(sharingHostWith: hostID)).limits)
         store.didChange = { [weak self] in self?.publishUsageWidgets() }
         agentUsageStores[hostID] = store
         return store
     }
 
+    func agentUsageStoreIfRead(for hostID: Host.ID) -> AgentUsageStore? {
+        guard isUsageEnabled, usageSettings.choice(for: usageRecordIDs(sharingHostWith: hostID)).readsUsage else {
+            return nil
+        }
+        return agentUsageStore(for: hostID)
+    }
+
+    func usageChoice(for host: AgentUsageHost) -> AgentUsageHostChoice {
+        usageSettings.choice(for: host.records.map(\.id))
+    }
+
+    func setUsageChoice(_ choice: AgentUsageHostChoice, for host: AgentUsageHost) {
+        let records = host.records.map(\.id)
+        guard choice != usageSettings.choice(for: records) else { return }
+        usageSettings.setChoice(choice, for: records)
+        applyUsageChoice(choice, to: records)
+        publishUsageWidgets()
+        refreshStaleWidgetUsage()
+    }
+
+    private func applyUsageChoice(_ choice: AgentUsageHostChoice, to records: [Host.ID]) {
+        for id in records {
+            if choice.readsUsage {
+                agentUsageStores[id]?.limits = choice.limits
+            } else {
+                widgetUsageRefreshes.removeValue(forKey: id)?.task.cancel()
+                agentUsageStores.removeValue(forKey: id)?.invalidate()
+            }
+        }
+    }
+
+    private func applyUsageChoices() {
+        for machine in HostMachine.grouped(catalog.filter(\.serverKind.hasHostIntegrations)) {
+            let records = machine.members.map(\.id)
+            applyUsageChoice(usageSettings.choice(for: records), to: records)
+        }
+    }
+
+    private func usageRecordIDs(sharingHostWith id: Host.ID) -> [Host.ID] {
+        HostMachine.grouped(catalog.filter(\.serverKind.hasHostIntegrations))
+            .first { $0.members.contains { $0.id == id } }?.members.map(\.id) ?? [id]
+    }
+
+    var usageHosts: [AgentUsageHost] {
+        AgentUsageHost.grouped(catalog.filter(\.serverKind.hasHostIntegrations))
+    }
+
+    func readsUsageOverHostHelper(_ host: AgentUsageHost) -> Bool {
+        Self.readsUsageOverHostHelper(usageRecord(of: host))
+    }
+
+    func claudeAccountsRequirement(for host: AgentUsageHost) -> String? {
+        agentUsageStores[usageRecord(of: host).id]?.claudeAccountsRequirement
+    }
+
+    private static func readsUsageOverHostHelper(_ record: Host) -> Bool {
+        record.serverKind == .herdrCore || record.serverKind == .tmux || record.serverKind == .rex
+    }
+
     func agentUsageEntries(for records: [Host]) -> [AgentUsageHostEntry] {
-        AgentUsageHost.grouped(records).map { host in
+        AgentUsageHost.grouped(records).filter { usageChoice(for: $0).readsUsage }.map { host in
             let record = usageRecord(of: host)
             let store = agentUsageStore(for: record.id)
             return AgentUsageHostEntry(
                 id: host.id, name: host.name, store: store,
                 isConnected: usageHasConnection(record, state: store.state),
-                readsOverHostHelper: record.serverKind == .herdrCore || record.serverKind == .tmux || record.serverKind == .rex,
+                readsOverHostHelper: Self.readsUsageOverHostHelper(record),
                 recordID: record.id,
                 servers: host.records.map { .init(id: $0.id, store: agentUsageStore(for: $0.id)) })
         }
@@ -3176,10 +3236,7 @@ final class ConsoleStore {
                 try await self.withUsageHost(for: hostID, operation)
             },
             fileGate: usageAccountFileGate,
-            usage: { [weak self] in
-                guard let self, self.isUsageEnabled else { return nil }
-                return self.agentUsageStore(for: hostID)
-            })
+            usage: { [weak self] in self?.agentUsageStoreIfRead(for: hostID) })
         hostAccountsStores[hostID] = store
         return store
     }
@@ -3225,8 +3282,8 @@ final class ConsoleStore {
     var isUsageEnabled: Bool { usageSettings.isEnabled }
 
     /// Turning Usage off ends its reads and forgets its figures, here and in
-    /// the widgets. Each Host's Claude Code limits consent stays for when it
-    /// returns, and the widgets read again then if any is installed.
+    /// the widgets. Each Host's Usage choices stay for when it returns, and
+    /// the widgets read again then if any is installed.
     func setUsageEnabled(_ enabled: Bool) {
         guard enabled != isUsageEnabled else { return }
         usageSettings.setEnabled(enabled)
@@ -3273,7 +3330,9 @@ final class ConsoleStore {
     }
 
     private var usageCatalog: [Host] {
-        catalog.filter(\.serverKind.hasHostIntegrations)
+        HostMachine.grouped(catalog.filter(\.serverKind.hasHostIntegrations)).flatMap { machine in
+            usageSettings.choice(for: machine.members.map(\.id)).readsUsage ? machine.members : []
+        }
     }
 
     private func canReadUsageForWidgets(_ id: Host.ID) -> Bool {

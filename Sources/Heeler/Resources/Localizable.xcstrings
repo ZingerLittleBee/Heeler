@@ -1552,6 +1552,28 @@
         }
       }
     },
+    "%@ limits" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の制限"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 限额"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 用量上限"
+          }
+        }
+      }
+    },
     "%@ line added, %@ line removed" : {
       "localizations" : {
         "ja" : {
@@ -10099,6 +10121,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所有背景 Agent 已停止"
+          }
+        }
+      }
+    },
+    "All limits" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての制限"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部限额"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部用量上限"
           }
         }
       }
@@ -32148,6 +32192,28 @@
         }
       }
     },
+    "Heeler reads usage only from the Hosts that are on. A Host that is off is left out of the Usage tab and the widgets. Saved on this device." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler はオンのホストからのみ使用量を読み取ります。オフのホストは「使用量」タブとウィジェットに表示されません。このデバイスに保存されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 只从已开启的主机读取用量。已关闭的主机不会出现在“用量”标签页和小组件中。保存在此设备上。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler 只會從已開啟的主機讀取用量。已關閉的主機不會出現在「用量」分頁和小工具中。儲存在此裝置上。"
+          }
+        }
+      }
+    },
     "Heeler redistributes these components. Each licence is reproduced in full." : {
       "localizations" : {
         "ja" : {
@@ -52852,6 +52918,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "閱讀 PRIVACY.md"
+          }
+        }
+      }
+    },
+    "Read Usage" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用量を読み取る"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取用量"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讀取用量"
           }
         }
       }
@@ -79011,6 +79099,28 @@
         }
       }
     },
+    "Turn off to stop reading Token Usage and Usage Limits from %@ on this device. It leaves the Usage tab and the widgets." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフにすると、このデバイスは %@ からトークン使用量と使用量制限を読み取らなくなります。「使用量」タブとウィジェットにも表示されなくなります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭后，此设备将停止从 %@ 读取 Token 用量和用量限额，它也不再出现在“用量”标签页和小组件中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉後，此裝置會停止從 %@ 讀取 Token 用量與用量上限，它也不再出現在「用量」分頁和小工具中。"
+          }
+        }
+      }
+    },
     "Turn on SSH" : {
       "localizations" : {
         "ja" : {
@@ -80860,6 +80970,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法讀取用量上限。請嘗試重新整理。"
+          }
+        }
+      }
+    },
+    "Usage Settings" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用量の設定"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用量设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用量設定"
           }
         }
       }

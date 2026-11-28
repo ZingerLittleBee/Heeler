@@ -623,7 +623,7 @@ struct ConsoleView: View {
             store: hosts,
             initialHostID: hostsTabRequest?.hostID,
             opensHostHelper: hostsTabRequest?.opensHostHelper ?? false,
-            usageStore: console.isUsageEnabled ? { console.agentUsageStore(for: $0) } : nil,
+            usageStore: { console.agentUsageStoreIfRead(for: $0) },
             openUsage: { openUsage(for: $0) },
             showsSetupGuide: hostsTabRequest?.showsSetupGuide ?? false,
             connectionStatuses: console.hostStatuses,
@@ -829,14 +829,15 @@ struct ConsoleView: View {
     }
 
     /// The Usage scope as its views read it: the Host a scope names, whichever
-    /// of its Servers named it, such as the Server's page that opened Usage.
+    /// of its Servers named it, such as the Server's page that opened Usage,
+    /// or All Hosts once that Host leaves Usage.
     private var usageScope: Binding<Host.ID?> {
         Binding(
             get: {
                 guard let id = usageScopeHostID, let machine = hosts.machine(containing: id) else {
                     return usageScopeHostID
                 }
-                return usageEntries.first { machine.contains($0.id) }?.id ?? id
+                return usageEntries.first { machine.contains($0.id) }?.id
             },
             set: { usageScopeHostID = $0 })
     }
@@ -846,6 +847,7 @@ struct ConsoleView: View {
     private func usageTab() -> some View {
         usageTabContent()
             .environment(\.hostAccounts, HostAccountsProvider { [console] in console.hostAccountsStore(for: $0) })
+            .environment(\.usageConsole, console)
     }
 
     @ViewBuilder

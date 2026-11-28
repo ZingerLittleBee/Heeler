@@ -73,6 +73,9 @@ struct AgentUsageBackgroundRefresh {
     func run(
         hosts records: [Host], publisher: AgentUsageWidgetPublisher, isUsageEnabled: @MainActor () -> Bool
     ) async {
+        let records = AgentUsageHost.grouped(records).flatMap { host in
+            AgentUsageSettings.choice(for: host.records.map(\.id), in: defaults).readsUsage ? host.records : []
+        }
         let stale = AgentUsageHost.grouped(records).filter { publisher.isStale($0.id, readAt: nil) }
         let read = self.readHost
         var answered: [Host.ID: Int] = [:]
@@ -80,11 +83,11 @@ struct AgentUsageBackgroundRefresh {
         var readings: [Host.ID: AgentUsageWidgetReading] = [:]
         await withTaskGroup(of: (Host.ID, Int, Answer?).self) { group in
             for host in stale {
+                let limits = AgentUsageSettings.choice(for: host.records.map(\.id), in: defaults).limits
+                let claudeLimits = limits.claude
+                let codexLimits = limits.codex
+                let agyLimits = limits.agy
                 for (index, record) in host.records.enumerated() {
-                    let claudeLimits = defaults.bool(
-                        forKey: AgentUsageStore.claudeLimitsPreferenceKey(for: record.id))
-                    let codexLimits = AgentUsageStore.isCodexLimitsEnabled(in: defaults, for: record.id)
-                    let agyLimits = AgentUsageStore.isAgyLimitsEnabled(in: defaults, for: record.id)
                     group.addTask {
                         let answer = await read(record, claudeLimits, codexLimits, agyLimits).map { state in
                             let filtered: AgentUsageStore.State =

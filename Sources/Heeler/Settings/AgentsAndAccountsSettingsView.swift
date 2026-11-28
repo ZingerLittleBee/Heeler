@@ -58,7 +58,7 @@ struct AgentsAndAccountsSettingsView: View {
                     NavigationLink {
                         HostAccountsView(
                             hostName: host.name, store: console.hostAccountsStore(for: record.id),
-                            usage: console.isUsageEnabled ? console.agentUsageStore(for: record.id) : nil)
+                            usage: console.agentUsageStoreIfRead(for: record.id))
                     } label: {
                         HostAccountsRowLabel(
                             name: host.name, recordID: record.id, store: console.hostAccountsStore(for: record.id))

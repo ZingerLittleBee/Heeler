@@ -233,10 +233,16 @@ is [DemoChatSample](../../Sources/Heeler/Demo/DemoChatSample.swift).
   embeds the short [AgentUsageSection](../../Sources/Heeler/Usage/AgentUsageSection.swift),
   which opens the tab scoped to that Host.
   `ConsoleStore.setUsageEnabled(_:)` turns all of it off, reads and widgets
-  included, for Settings' switch.
+  included, and `ConsoleStore.setUsageChoice(_:for:)` turns one Host off or
+  changes its Usage Limits, both from
+  [AgentUsageSettingsView](../../Sources/Heeler/Settings/AgentUsageSettingsView.swift)
+  in Settings › Usage, which the limits sheet's gear and an off program's row
+  also open through `AgentUsageSettingsRoute`.
+  [AgentUsageSettings](../../Sources/Heeler/Settings/AgentUsageSettings.swift)
+  keeps those choices on the device for each of a Host's Servers.
   `ConsoleStore.agentUsageStore(for:)` retains an
   [AgentUsageStore](../../Sources/Heeler/Usage/AgentUsageStore.swift) per Host;
-  it owns refresh polling and the device's per-Host Claude limits preference.
+  it owns refresh polling and reads the `limits` the Console hands it.
   Claude Code and Codex Accounts ([ADR 0030](../adr/0030-usage-counts-the-accounts-the-user-adds.md),
   [ADR 0037](../adr/0037-accounts-for-every-harness-and-portable-launch-presets.md),
   the design's [Accounts](../design/agent-usage.md#accounts)) arrive as the

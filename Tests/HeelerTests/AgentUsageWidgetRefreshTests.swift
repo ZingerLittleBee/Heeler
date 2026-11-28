@@ -236,7 +236,8 @@ struct AgentUsageWidgetRefreshTests {
         let suite = "AgentUsageWidgetRefreshTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(true, forKey: AgentUsageStore.claudeLimitsPreferenceKey(for: stale.id))
+        AgentUsageSettings(defaults: defaults).setChoice(
+            AgentUsageHostChoice(limits: AgentUsageLimitsChoice(claude: true)), for: [stale.id])
         await AgentUsageBackgroundRefresh(read: { host, claudeLimits in
             reads.withLock { _ = $0.insert("\(host.name) \(claudeLimits)") }
             return host.id == stale.id ? .available(report) : nil
@@ -301,7 +302,8 @@ struct AgentUsageWidgetRefreshTests {
         let suite = "codex-widget-refresh-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(false, forKey: AgentUsageStore.codexLimitsPreferenceKey(for: host.id))
+        AgentUsageSettings(defaults: defaults).setChoice(
+            AgentUsageHostChoice(limits: AgentUsageLimitsChoice(codex: false)), for: [host.id])
         let (publisher, directory) = try Self.publisher()
         defer { try? FileManager.default.removeItem(at: directory) }
         let optedOutTransport = ScriptedTransport()

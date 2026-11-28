@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Turn **Usage** off for one Host from its page in **Settings › Usage**. A Host that is off leaves the Usage tab, the iPad sidebar, Host detail and the widgets, and Heeler reads nothing from it, in the background either.
 - Install and update the **Host Helper** on macOS and Linux Rex Hosts to enable encrypted **Agent Notifications**, **Live Activities**, **Usage** (Token Usage, Usage Limits, and widgets), and **Accounts**. (PR #884)
 - Rename a Rex Tab (`session.set_window_label`), create and remove Git worktrees from **New Agent**, inspect **Unknown** status explanations and apply Grok Build's `program_status = "on"` configuration edit, and pick Antigravity CLI models and effort levels (`agy models`) once bound in Chat on macOS and Linux Rex Hosts. (PR #884)
 - Close a Rex Agent or Terminal (undoable `block.close` / `session.close_window` on Rex servers offering API revision 20 or newer) and **Move to Workspace** (transferring a single-pane window to another existing or new Rex session via `session.transfer_window` on servers offering revision 22 or newer). (PR #884)
@@ -28,6 +29,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Move the **Claude Code limits**, **Codex limits** and **Antigravity limits** switches from **Usage Limits** to each Host's page in **Settings › Usage**, kept once for the Host rather than for each of its Servers. **Usage Limits** opens these settings from its gear button and from a program whose limits are off.
 - Show **Close Agent**'s trash icon in red, like its title, in an Agent's **More** menus. (PR #884)
 - Speak Rex API revisions 12 to 24 (raising the protocol ceiling from 19 while staying compatible with older servers offering revisions 12 to 23). (PR #884)
 - Allow leaving **Branch** empty in **New Agent** worktrees on `herdr-core`, `tmux`, and Rex Hosts to auto-generate a `worktree/` branch, and optionally specify a custom **Base** ref instead of always branching from `HEAD`. (PR #884)
