@@ -485,7 +485,6 @@ struct AgentUsageLimitsSheet: View {
                 } header: {
                     Text("Usage Limits are shown per Host. Two Hosts signed in to the same account show the same windows.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                         .textCase(nil)
