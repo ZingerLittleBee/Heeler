@@ -329,7 +329,11 @@ struct AgentUsageLimitsPage: View {
             .padding(18)
             .background(cardBackground)
             if case .limits(_, "codex", _, _) = card {
-                CodexUsageLimitsNote().padding(.horizontal, 18)
+                CodexUsageLimitsNote()
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 18)
             }
         }
     }

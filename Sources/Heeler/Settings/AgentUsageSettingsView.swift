@@ -140,7 +140,7 @@ struct AgentUsageHostSettingsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         ClaudeUsageLimitsNote(readsOverHostHelper: readsOverHostHelper)
                         AgyUsageLimitsNote(readsOverHostHelper: readsOverHostHelper)
-                        Text("Codex shows only its default limit group.")
+                        CodexUsageLimitsNote()
                     }
                 }
             }

@@ -295,9 +295,6 @@ struct AgentUsageLimitsView: View {
 struct CodexUsageLimitsNote: View {
     var body: some View {
         Text("Codex shows only its default limit group.")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
