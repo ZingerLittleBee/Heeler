@@ -274,7 +274,7 @@ struct HostListView: View {
     private let initialHostID: Host.ID?
     /// Opens `initialHostID`'s Host Helper sheet over its detail.
     private let opensHostHelper: Bool
-    private let usageStore: ((Host.ID) -> AgentUsageStore)?
+    private let usageStore: ((Host.ID) -> AgentUsageStore?)?
     /// Shows a Host on the Usage tab.
     private let openUsage: ((Host.ID) -> Void)?
     private let connectionStatuses: [Host.ID: EventsSessionStatus]
@@ -336,7 +336,7 @@ struct HostListView: View {
         store: HostStore,
         initialHostID: Host.ID? = nil,
         opensHostHelper: Bool = false,
-        usageStore: ((Host.ID) -> AgentUsageStore)? = nil,
+        usageStore: ((Host.ID) -> AgentUsageStore?)? = nil,
         openUsage: ((Host.ID) -> Void)? = nil,
         showsSetupGuide: Bool = false,
         connectionStatuses: [Host.ID: EventsSessionStatus] = [:],

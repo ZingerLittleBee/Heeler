@@ -198,10 +198,7 @@ struct AgentUsageWidgetTests {
 
     @Test func aReadRecordsItsTimeAndTellsTheWidgets() async throws {
         let report = try Self.report()
-        let suite = "AgentUsageWidgetTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = AgentUsageStore(hostID: studio, defaults: defaults) { _, _ in .available(report) }
+        let store = AgentUsageStore(hostID: studio) { _, _ in .available(report) }
         var changes = 0
         store.didChange = { changes += 1 }
 
@@ -210,7 +207,7 @@ struct AgentUsageWidgetTests {
         #expect(store.readAt != nil)
         #expect(changes == 1)
 
-        store.claudeLimitsEnabled = true
+        store.limits.claude = true
         #expect(changes == 2)
         store.invalidate()
         #expect(store.readAt == nil && changes == 3)

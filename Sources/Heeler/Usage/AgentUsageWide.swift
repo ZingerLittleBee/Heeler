@@ -234,8 +234,6 @@ struct AgentUsageLimitsStrip: View {
                 Text(reason).foregroundStyle(.secondary)
             }
             .font(.subheadline)
-        case .claudeToggle, .codexToggle, .agyToggle:
-            EmptyView()
         }
     }
 
@@ -245,7 +243,7 @@ struct AgentUsageLimitsStrip: View {
 }
 
 /// An iPad's Usage Limits view: each program's windows in full, per Host
-/// and Claude Code Account, with each Host's Claude Code limits consent.
+/// and Claude Code Account.
 struct AgentUsageLimitsPage: View {
     let entries: [AgentUsageHostEntry]
     /// Back to Token Usage.
@@ -281,28 +279,17 @@ struct AgentUsageLimitsPage: View {
     @ViewBuilder
     private func hostLimits(_ entry: AgentUsageHostEntry) -> some View {
         if case .available(let report) = entry.store.state {
-            let cards = AgentUsageLimitsCard.cards(for: report)
-            // While a program's limits are off, its toggle card stands for
-            // the whole program and carries its title.
-            let titlesToggle = cards.filter { $0.program == "claude" } == [.claudeToggle]
-            let titlesCodexToggle = cards.filter { $0.program == "codex" } == [.codexToggle]
-            let titlesAgyToggle = cards.filter { $0.program == "agy" } == [.agyToggle]
+            let cards = AgentUsageLimitsCard.readings(for: report)
             HStack(alignment: .top, spacing: 30) {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(cards.indices.filter { $0.isMultiple(of: 2) }, id: \.self) { index in
-                        card(
-                            cards[index], entry: entry,
-                            titlesToggle: titlesToggle, titlesCodexToggle: titlesCodexToggle,
-                            titlesAgyToggle: titlesAgyToggle)
+                        card(cards[index], entry: entry)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(cards.indices.filter { !$0.isMultiple(of: 2) }, id: \.self) { index in
-                        card(
-                            cards[index], entry: entry,
-                            titlesToggle: titlesToggle, titlesCodexToggle: titlesCodexToggle,
-                            titlesAgyToggle: titlesAgyToggle)
+                        card(cards[index], entry: entry)
                     }
                     if entry.id == entries.first?.id { perHostCard }
                 }
@@ -318,10 +305,16 @@ struct AgentUsageLimitsPage: View {
         }
     }
 
-    private func card(
-        _ card: AgentUsageLimitsCard, entry: AgentUsageHostEntry,
-        titlesToggle: Bool, titlesCodexToggle: Bool, titlesAgyToggle: Bool
-    ) -> some View {
+    @ViewBuilder
+    private func card(_ card: AgentUsageLimitsCard, entry: AgentUsageHostEntry) -> some View {
+        if case .limits(_, let program, _, _) = card, card.isOff {
+            AgentUsageLimitsOffLink(program: program, hostID: entry.id, isCard: true)
+        } else {
+            readingCard(card)
+        }
+    }
+
+    private func readingCard(_ card: AgentUsageLimitsCard) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 12) {
                 switch card {
@@ -330,39 +323,18 @@ struct AgentUsageLimitsPage: View {
                     AgentUsageLimitsView(program: program, limits: limits, showsTitle: false)
                 case .unread(_, let program, let account, let reason):
                     AgentUsageUncountedAccount(program: program, account: account, reason: reason)
-                case .claudeToggle:
-                    if titlesToggle { AgentUsageProgramTitle(program: "claude", plan: nil) }
-                case .codexToggle:
-                    if titlesCodexToggle { AgentUsageProgramTitle(program: "codex", plan: nil) }
-                case .agyToggle:
-                    if titlesAgyToggle { AgentUsageProgramTitle(program: "agy", plan: nil) }
-                }
-                if card.carriesToggle {
-                    if card != .claudeToggle { Divider() }
-                    ClaudeUsageLimitsToggle(store: entry.store)
-                    if entry.store.claudeAccountsRequirement != nil {
-                        Divider()
-                        ClaudeAccountsRequirementNote(store: entry.store)
-                    }
-                }
-                if card.carriesCodexToggle {
-                    if card != .codexToggle { Divider() }
-                    CodexUsageLimitsToggle(store: entry.store)
-                }
-                if card.carriesAgyToggle {
-                    if card != .agyToggle { Divider() }
-                    AgyUsageLimitsToggle(store: entry.store)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(18)
             .background(cardBackground)
-            Group {
-                if card.carriesToggle { ClaudeUsageLimitsNote(readsOverHostHelper: entry.readsOverHostHelper) }
-                if card.carriesAgyToggle { AgyUsageLimitsNote(readsOverHostHelper: entry.readsOverHostHelper) }
-                if case .limits(_, "codex", _, _) = card { CodexUsageLimitsNote() }
+            if case .limits(_, "codex", _, _) = card {
+                CodexUsageLimitsNote()
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 18)
             }
-            .padding(.horizontal, 18)
         }
     }
 

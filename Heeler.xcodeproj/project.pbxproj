@@ -521,6 +521,7 @@
 		5E04052A267C18A7415B4930 /* AgentNotificationIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 401F5B396F9F00568A4FFF88 /* AgentNotificationIdentity.swift */; };
 		5E9C103EED2F4A6318260738 /* PerfTraceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 260DC821BB95674BE553F346 /* PerfTraceTests.swift */; };
 		5EBAAB4A2C89D0A961A636AB /* HerdrCoreWindowsTransportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C6B9C302C533F3305AE2D26 /* HerdrCoreWindowsTransportTests.swift */; };
+		5F17407BEB5AE2EA4B7CEA33 /* AgentUsageSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB93DAF286ED53839EBB7EF4 /* AgentUsageSettingsView.swift */; };
 		5F19761A75CECE4A6FC80543 /* NotificationKeyStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB05396E5E55060B5A23621C /* NotificationKeyStoreTests.swift */; };
 		5FCC5971328F9D7C5FB80DD5 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCDD3A343C4D08ED707188AF /* NotificationService.swift */; };
 		5FCD7965946C3A65B8C14E12 /* ClaudeImagePaste.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2D46A5EE83B7D06B75176 /* ClaudeImagePaste.swift */; };
@@ -2455,6 +2456,7 @@
 		BB219C78DF3A81461CEAF062 /* TmuxInventoryLoop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxInventoryLoop.swift; sourceTree = "<group>"; };
 		BB47B059A9FC5B8A63C834F2 /* AttachmentStaging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentStaging.swift; sourceTree = "<group>"; };
 		BB88FD9AAB5A30EB50570B3C /* OMPDialogParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OMPDialogParserTests.swift; sourceTree = "<group>"; };
+		BB93DAF286ED53839EBB7EF4 /* AgentUsageSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentUsageSettingsView.swift; sourceTree = "<group>"; };
 		BBCA847045534254FC9757E9 /* ClaudeChainResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeChainResolver.swift; sourceTree = "<group>"; };
 		BBD76A6D34E9A458C7E07ED0 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		BBF2ACA7D216D85B9E2CE04A /* ComposerImageStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerImageStrip.swift; sourceTree = "<group>"; };
@@ -4666,6 +4668,7 @@
 				AAE86260EA6111621498F139 /* AgentListFieldsSettingsView.swift */,
 				9F7E658C0CDAA863E0EA49AE /* AgentsAndAccountsSettingsView.swift */,
 				BD05A999942E6271D9EA5F86 /* AgentUsageSettings.swift */,
+				BB93DAF286ED53839EBB7EF4 /* AgentUsageSettingsView.swift */,
 				DAEAF21DF91A1BCE4C9F79A3 /* AppAppearanceSettings.swift */,
 				710F0F2EAD8E14489F3454CA /* AppearanceSettingsView.swift */,
 				75AD4D2E9AF7A381719AB084 /* ChatCacheSettingsSection.swift */,
@@ -5118,6 +5121,7 @@
 				14A1B1184BCC835C0DB2D6BC /* AgentUsageScope.swift in Sources */,
 				F847D64EBDEDC3BFD6661852 /* AgentUsageSection.swift in Sources */,
 				C873DEA2FF1FD67967F533B8 /* AgentUsageSettings.swift in Sources */,
+				5F17407BEB5AE2EA4B7CEA33 /* AgentUsageSettingsView.swift in Sources */,
 				F012CFD6F3169254F85CBB55 /* AgentUsageSheets.swift in Sources */,
 				F52B846B649FDE80D98868E6 /* AgentUsageStore.swift in Sources */,
 				F7BEF300908EDFA47E9540A7 /* AgentUsageStrip.swift in Sources */,

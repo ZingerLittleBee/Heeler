@@ -71,15 +71,15 @@ struct AgentUsageHostHelperTests {
     @Test func claudeCodesLimitsAreRequestedOnlyWhenTurnedOnForThatHost() async throws {
         let helper = try await helperWithReport()
         let (console, host, _) = console(helper)
-        let key = AgentUsageStore.claudeLimitsPreferenceKey(for: host.id)
         defer {
             console.setHosts([])
-            UserDefaults.standard.removeObject(forKey: key)
+            AgentUsageSettings.removeChoice(for: host.id, in: .standard)
         }
 
         let store = console.agentUsageStore(for: host.id)
         await store.pullToRefresh()
-        store.claudeLimitsEnabled = true
+        let usageHost = try #require(console.usageHosts.first)
+        console.setUsageChoice(AgentUsageHostChoice(limits: AgentUsageLimitsChoice(claude: true)), for: usageHost)
         await store.pullToRefresh()
 
         #expect(await queries(helper).map(\.limits) == [false, true])
@@ -178,7 +178,7 @@ struct AgentUsageHostHelperTests {
         let reads = OSAllocatedUnfairLock(initialState: 0)
         let pauses = OSAllocatedUnfairLock<[Duration]>(initialState: [])
         let store = AgentUsageStore(
-            hostID: UUID(), defaults: UserDefaults(suiteName: UUID().uuidString) ?? .standard,
+            hostID: UUID(),
             sleep: { delay in pauses.withLock { $0.append(delay) } }
         ) { _, _ in
             let read = reads.withLock { reads in

@@ -558,17 +558,15 @@ final class HostStore {
         }
     }
 
-    /// Removes the Host, its stored password, and the device's consent to
-    /// read its Claude Code limits.
+    /// Removes the Host, its stored password, and the device's Usage choices
+    /// for it.
     func remove(_ id: Host.ID) throws {
         try ensureCatalogIsWritable()
         guard let index = hosts.firstIndex(where: { $0.id == id }) else {
             throw HostStoreError.unknownHost
         }
         try secrets.removeSecret(account: Self.passwordAccount(for: id))
-        defaults?.removeObject(forKey: AgentUsageStore.claudeLimitsPreferenceKey(for: id))
-        defaults?.removeObject(forKey: AgentUsageStore.codexLimitsPreferenceKey(for: id))
-        defaults?.removeObject(forKey: AgentUsageStore.agyLimitsPreferenceKey(for: id))
+        if let defaults { AgentUsageSettings.removeChoice(for: id, in: defaults) }
         hosts.remove(at: index)
         labelServers()
         if let own = KindCatalog.allCases.first(where: { holds(id, in: $0) }) {
