@@ -1,6 +1,6 @@
 # Heeler
 
-A native iOS agent console for Herdr TUI, herdr-core and tmux. One context: the app. Unqualified "herdr" here means Herdr TUI. Terms owned by a server keep that server's meaning; this glossary pins how we use them client-side.
+A native iOS agent console for Herdr TUI, herdr-core, tmux and Rex. One context: the app. Unqualified "herdr" here means Herdr TUI. Terms owned by a server keep that server's meaning; this glossary pins how we use them client-side.
 
 ## Language
 
@@ -50,9 +50,9 @@ interrupt or answer a prompt. Attachments are staged over the Host's SSH
 connection. Pi and Oh My Pi identify their conversations through Heeler's
 extension in the Agent's extension folder. The user can install the Droid
 hook for a running Droid from Chat (ADR 0056).
-New Terminal starts a shell in a background window or a new session. On
-macOS and Linux, New Agent can start a named block in an existing Workspace,
-a new Workspace, or a new linked Git worktree. A Workspace name is a Rex
+New Terminal starts a shell in a background window or a new session. New
+Agent can start a named block in an existing Workspace or a new Workspace,
+and on macOS and Linux in a new linked Git worktree. A Workspace name is a Rex
 session label. An Agent management name is its block label. The terminal's
 title and the conversation's title belong to the running program.
 Every build offers it (ADR 0049). One control connection follows the whole server: every session's
@@ -512,14 +512,15 @@ _Avoid_: recent link, visible link, link history
 
 **Chat**:
 The native conversation a Claude Code, Codex, Pi, Oh My Pi, Grok Build,
-OpenCode, Antigravity CLI, Amp or Droid Agent's detail can show in its terminal's place.
+OpenCode, Antigravity CLI, Amp, Droid or Devin CLI Agent's detail can show in its terminal's place.
 Most programs read from the Agent's Transcript. On POSIX Herdr TUI Hosts, Droid
 follows the session UUID herdr's Droid integration reports for the pane. On macOS
-herdr-core, tmux and Rex Hosts, Droid's hook identifies the session and transcript
-of the foreground Droid by PID and process start. On POSIX Herdr TUI Hosts,
-Amp Chat reads the thread selected in the foreground Amp terminal through
-Heeler's Amp plugin. Confirm its installation in Chat, then reload plugins in
-Amp. Herdr TUI sends plain text to that thread through the plugin. On Linux Rex, Chat reads the active thread and directs all input to the terminal (ADR 0066). Chat holds no Attach; its Composer and draft are the
+and Linux herdr-core, tmux and Rex Hosts, Droid's hook identifies the session and transcript
+of the foreground Droid by PID and process start. On POSIX Hosts of every
+Server Kind, Amp Chat reads the thread selected in the foreground Amp terminal
+through Heeler's Amp plugin. Confirm its installation in Chat, then reload
+plugins in Amp. Chat sends plain text to that thread through the plugin (ADR
+0066). Chat holds no Attach; its Composer and draft are the
 terminal's. For transcript-backed Chat on Herdr TUI, Send is one `agent.prompt` request, made only after a screen read
 shows the program's input box empty, and refused for text the program would
 run rather than read. Its `/` menu offers the Agent's skills and `/compact`;
@@ -539,8 +540,8 @@ answers keep the rules above, but type through an attach of Chat's own, open
 only for that action, that keeps the Terminal's size, with the Composer's checked
 steps, and read the
 screen from an observing attach's first paint (ADR 0035).
-On Rex, for Claude Code, Codex, Pi and Oh My Pi only (on native Windows,
-Claude Code alone), Chat binds the conversation as on herdr-core, from what
+On Rex, for every program above on macOS and Linux (on native Windows, Claude
+Code, Grok Build, Pi and Oh My Pi), Chat binds the conversation as on herdr-core, from what
 the Host's SSH connection reads
 about the foreground process Rex names, and keeps a choice on this device. A
 Pi or Oh My Pi there is bound from a file Heeler's extension keeps for its
@@ -569,8 +570,8 @@ Antigravity CLI, herdr names the conversation id, whose folder Chat finds
 under `~/.gemini/antigravity-cli/brain`. The session
 herdr reports names it; on herdr-core, the session Chat bound (ADR 0034). Heeler only reads it: the app over SFTP, or for
 OpenCode by that query, keeping decoded entries, never tool output, in an
-on-device cache; and the Heeler plugin on the Host itself, or on herdr-core and
-tmux the Host Helper, to total Claude Code, Codex, and Antigravity CLI Token Usage (ADR 0028).
+on-device cache; and the Heeler plugin on the Host itself, or on herdr-core,
+tmux and Rex the Host Helper, to total Claude Code, Codex, and Antigravity CLI Token Usage (ADR 0028).
 _Avoid_: log, history file, session file
 
 **Hand Off**:
@@ -819,11 +820,12 @@ The developer-hosted, stateless forwarder that holds the APNs credentials and re
 _Avoid_: server, backend, push service
 
 **Host Helper**:
-Heeler's own background service on a macOS or Linux herdr-core or tmux Host,
-standing in for the Heeler plugin, which neither server can run. It follows the
-core's events, or the tmux server's Panes, to deliver Agent Notifications and
+Heeler's own background service on a macOS or Linux herdr-core, tmux or Rex
+Host, standing in for the Heeler plugin, which none of those servers can run.
+It follows the core's events, the tmux server's Panes, or the Rex server's
+terminals over its control connection, to deliver Agent Notifications and
 Live Activity updates through the Push Relay while the app is not running, and
-serves Usage reads. It never starts a core or a tmux server. On tmux it also
+serves Usage reads. It never starts a core, a tmux server or a Rex server. On tmux it also
 reads the Program Status of the programs that report one only in their output. The app installs it from its own bundle over SSH, and replaces
 it only with a newer version or when it is missing or damaged. With it come
 Heeler's extensions for Pi and Oh My Pi, which tell Chat their session, placed
@@ -846,8 +848,9 @@ The symmetric key generated on device and stored on a Host during Notification R
 _Avoid_: shared secret, push key
 
 **Notification Registration**:
-The act of writing the device's push token and Notification Key to a Host over SSH, as one entry scoped to the herdr session the Host targets. Per host, repeatable, and independent of Pairing; removing it disables Agent Notifications from that Host. Hosts that resolve to the same remote plugin config directory (one SSH user's config home, whatever the address or herdr session) share one registration file: a Host owns only the entry carrying its own Notification Key, and the plugin delivers an entry only to hooks of that entry's session (session names compare exactly). Two Hosts that target the same herdr session share one entry per device, and the one that registered last receives the notifications. On herdr-core the Host Helper keeps the registrations in its own directory, never in the plugin's, one entry per device for the core session the Host targets, and on tmux one
-entry per device for the tmux server the Host targets.
+The act of writing the device's push token and Notification Key to a Host over SSH, as one entry scoped to the herdr session the Host targets. Per host, repeatable, and independent of Pairing; removing it disables Agent Notifications from that Host. Hosts that resolve to the same remote plugin config directory (one SSH user's config home, whatever the address or herdr session) share one registration file: a Host owns only the entry carrying its own Notification Key, and the plugin delivers an entry only to hooks of that entry's session (session names compare exactly). Two Hosts that target the same herdr session share one entry per device, and the one that registered last receives the notifications. On herdr-core the Host Helper keeps the registrations in its own directory, never in the plugin's, one entry per device for the core session the Host targets, on tmux one
+entry per device for the tmux server the Host targets, and on Rex one entry
+per device for the Host's Rex server.
 _Avoid_: subscribe, enable push
 
 **Transport**:
