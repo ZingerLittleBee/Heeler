@@ -463,6 +463,7 @@ enum ChatSurfacePresentation: Equatable {
     /// Searching or opening on the Host failed before any message could be read;
     /// the read-failure banner above explains what happened and offers Retry.
     case readFailed
+    case readTimedOut
     /// Nothing saved to show, and the Host to search isn't connected:
     /// nothing is being looked for until it is.
     case awaitingHost
@@ -494,13 +495,19 @@ enum ChatSurfacePresentation: Equatable {
         case .locating:
             if !isHostConnected {
                 self = .awaitingHost
+            } else if conversation.readFailure == .hostFileTimedOut {
+                self = .readTimedOut
             } else if conversation.readFailure != nil {
                 self = .readFailed
             } else {
                 self = .locating
             }
         case .following:
-            self = isHostConnected && conversation.readFailure != nil ? .readFailed : .empty
+            switch conversation.readFailure {
+            case .hostFileTimedOut? where isHostConnected: self = .readTimedOut
+            case _? where isHostConnected: self = .readFailed
+            default: self = .empty
+            }
         case .unavailable(let reason):
             let mayBeNotice = reason.launchNotice(.codexSharedServer) != nil
             self =
@@ -515,6 +522,7 @@ enum ChatBannerLine: Equatable, Identifiable {
     case connecting(showingSavedMessages: Bool)
     case notConnected(showingSavedMessages: Bool)
     case readFailure(TransportError)
+    case readTimedOut(showingSavedMessages: Bool)
     case unavailable(ChatUnavailableReason, showingSavedMessages: Bool)
     case launch(ChatLaunchNotice)
     case departure(ChatAgentDeparture)
@@ -523,7 +531,7 @@ enum ChatBannerLine: Equatable, Identifiable {
         switch self {
         case .departure: "departure"
         case .connecting, .notConnected: "host"
-        case .readFailure: "read"
+        case .readFailure, .readTimedOut: "read"
         case .unavailable: "unavailable"
         case .launch: "launch"
         }
@@ -544,7 +552,14 @@ enum ChatBannerLine: Equatable, Identifiable {
         }
         guard let conversation else { return [] }
         var lines: [ChatBannerLine] = []
-        if let failure = conversation.readFailure { lines.append(.readFailure(failure)) }
+        if conversation.readFailure == .hostFileTimedOut {
+            let placeholder = ChatSurfacePresentation(
+                conversation: conversation, hasPendingEchoes: hasPendingEchoes, isHostConnected: true,
+                departure: departure)
+            if placeholder != .readTimedOut { lines.append(.readTimedOut(showingSavedMessages: showingSaved)) }
+        } else if let failure = conversation.readFailure {
+            lines.append(.readFailure(failure))
+        }
         // What it says outranks a reason about a program no longer there. With no
         // conversation showing, it says so in the conversation's place.
         if let departure {
@@ -586,6 +601,10 @@ enum ChatBannerLine: Equatable, Identifiable {
                 : String(localized: "Not connected.")
         case .readFailure(let failure):
             String(localized: "Couldn't read the conversation. \(failure.presentation.explanation)")
+        case .readTimedOut(let showingSavedMessages):
+            showingSavedMessages
+                ? String(localized: "The Host is slow to answer. Showing saved messages.")
+                : String(localized: "The Host is slow to answer.")
         case .unavailable(let reason, let showingSavedMessages):
             reason.bannerText(showingSavedMessages: showingSavedMessages)
         case .launch(.codexSharedServer):
@@ -604,6 +623,7 @@ enum ChatBannerLine: Equatable, Identifiable {
         case .connecting: "wifi"
         case .notConnected: "wifi.slash"
         case .readFailure: "exclamationmark.triangle"
+        case .readTimedOut: ChatReadTimeoutView.systemImage
         case .unavailable(let reason, _): reason.systemImage
         case .launch: "exclamationmark.bubble"
         case .departure(let departure): departure.systemImage
@@ -615,7 +635,7 @@ enum ChatBannerLine: Equatable, Identifiable {
         case .connecting: true
         case .unavailable(let reason, _): reason.isWaiting
         case .departure(let departure): departure == .restarting
-        case .notConnected, .readFailure, .launch: false
+        case .notConnected, .readFailure, .readTimedOut, .launch: false
         }
     }
 }
@@ -815,6 +835,86 @@ struct ChatUnavailableView: View {
     }
 }
 
+struct ChatReadTimeoutView: View {
+    static let systemImage = "clock.arrow.circlepath"
+
+    let timeoutRetry: ChatTimeoutRetry?
+    var isChecking = false
+    let retryNow: () -> Void
+    let showAgentTerminal: () -> Void
+
+    private var isPersistent: Bool { timeoutRetry?.isPersistent == true }
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(
+                isPersistent
+                    ? String(localized: "Host Still Not Answering") : String(localized: "Host Is Slow to Answer"),
+                systemImage: Self.systemImage)
+        } description: {
+            VStack(spacing: 12) {
+                Text(
+                    isPersistent
+                        ? String(localized: "Chat's last few tries timed out. The Host may be under heavy load. The Agent keeps running.")
+                        : String(localized: "Reading the conversation timed out. Chat tries again on its own."))
+                ChatRetryCountdown(nextAttempt: timeoutRetry?.nextAttempt)
+                    .font(.footnote)
+            }
+        } actions: {
+            VStack(spacing: 10) {
+                if isPersistent {
+                    terminalButton(prominence: .primary)
+                    retryButton(prominence: .secondary)
+                } else {
+                    retryButton(prominence: .primary)
+                    terminalButton(prominence: .secondary)
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .accessibilityIdentifier("chat.readTimedOut")
+    }
+
+    private func retryButton(prominence: UnavailableCapsuleStyle.Prominence) -> some View {
+        Button(action: retryNow) {
+            Text("Retry Now")
+                .opacity(isChecking ? 0 : 1)
+                .overlay {
+                    if isChecking { ProgressView() }
+                }
+        }
+        .buttonStyle(UnavailableCapsuleStyle(prominence: prominence))
+        .allowsHitTesting(!isChecking)
+        .accessibilityLabel(isChecking ? Text("Trying Again") : Text("Retry Now"))
+        .accessibilityIdentifier("chat.readTimedOut.retry")
+        .id(isChecking)
+    }
+
+    private func terminalButton(prominence: UnavailableCapsuleStyle.Prominence) -> some View {
+        Button(action: showAgentTerminal) { Text(AgentDetailSurface.terminal.showTitle) }
+            .buttonStyle(UnavailableCapsuleStyle(prominence: prominence))
+            .accessibilityIdentifier("chat.readTimedOut.showAgentTerminal")
+    }
+}
+
+struct ChatRetryCountdown: View {
+    let nextAttempt: Date?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            Text(Self.text(nextAttempt: nextAttempt, now: context.date))
+                .monospacedDigit()
+        }
+    }
+
+    static func text(nextAttempt: Date?, now: Date) -> String {
+        let seconds = nextAttempt.map { Int($0.timeIntervalSince(now).rounded(.up)) } ?? 0
+        guard seconds > 0 else { return String(localized: "Trying again…") }
+        let wait = Duration.seconds(seconds).formatted(.units(allowed: [.seconds], width: .narrow))
+        return String(localized: "Next try in \(wait)")
+    }
+}
+
 /// Equal-width primary/secondary capsule stack matching the themed surface,
 /// for a screen that stands in for content and stacks its ways out. The
 /// stack around the buttons takes `fixedSize(horizontal:vertical:)`, so
@@ -912,6 +1012,7 @@ struct ChatBanner: View {
     var secondaryAction: (() -> Void)?
     /// Hides the banner when the user acknowledges an informational warning.
     var dismiss: (() -> Void)?
+    var retryCountdown: ChatRetryCountdown?
 
     private var hasSecondaryAction: Bool { secondaryActionTitle != nil && secondaryAction != nil }
     private var hasDismiss: Bool { dismiss != nil }
@@ -927,10 +1028,16 @@ struct ChatBanner: View {
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
-                Text(text)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(text)
+                        .font(.footnote)
+                    if let retryCountdown {
+                        retryCountdown
+                            .font(.caption)
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if !hasSecondaryAction {
                     primaryAction
                 }

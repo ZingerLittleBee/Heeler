@@ -14899,6 +14899,7 @@
         }
       }
     },
+    "Chat's last few tries timed out. The Host may be under heavy load. The Agent keeps running." : {},
     "Check Again" : {
       "localizations" : {
         "ja" : {
@@ -35295,6 +35296,8 @@
         }
       }
     },
+    "Host Is Slow to Answer" : {},
+    "Host Still Not Answering" : {},
     "Host System" : {},
     "Host Unavailable" : {
       "localizations" : {
@@ -42202,6 +42205,7 @@
         }
       }
     },
+    "Next try in %@" : {},
     "Night Owl" : {
       "shouldTranslate" : false
     },
@@ -53440,6 +53444,7 @@
         }
       }
     },
+    "Reading the conversation timed out. Chat tries again on its own." : {},
     "Reading…" : {
       "localizations" : {
         "ja" : {
@@ -68518,6 +68523,8 @@
         }
       }
     },
+    "The Host is slow to answer." : {},
+    "The Host is slow to answer. Showing saved messages." : {},
     "The Host is unreachable from the Jump Host." : {
       "comment" : "Detail of a connection error.",
       "localizations" : {
@@ -78935,6 +78942,8 @@
         }
       }
     },
+    "Trying Again" : {},
+    "Trying again…" : {},
     "Turn Off" : {},
     "Turn On" : {},
     "Turn On %lld Servers" : {

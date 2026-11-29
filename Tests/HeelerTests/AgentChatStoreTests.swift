@@ -274,7 +274,7 @@ struct AgentChatStoreTests {
 
         #expect(fixture.store.backgroundWork.rows.map(\.id) == ["s1"])
         #expect(!fixture.store.backgroundWork.isLive)
-        #expect(fixture.store.interval == .seconds(4))
+        #expect(fixture.store.interval == .seconds(5))
     }
 
     @Test func savedBackgroundWorkShowsOnlyAfterALiveRead() async throws {
@@ -330,7 +330,7 @@ struct AgentChatStoreTests {
 
     /// Every program that writes a transcript file is read at ADR 0024's
     /// pace: each second while the Agent works or is Blocked and for 15 s
-    /// after a change, every 4 s otherwise. A read that timed out changes
+    /// after a change, every 4 s otherwise. A read that failed changes
     /// neither.
     @Test(arguments: [ChatProgram.claude, .codex, .pi, .omp])
     func fileTranscriptsKeepTheirPace(program: ChatProgram) async throws {
@@ -339,18 +339,18 @@ struct AgentChatStoreTests {
             session: Self.first, program: program,
             timing: AgentChatStore.Timing(activeInterval: .seconds(1), idleInterval: .seconds(4)),
             adapter: adapter)
-        /// One look for the transcript, past any backoff, that times out.
-        func timedOutRead() async {
-            await fixture.files.failNext(.home, with: TransportError.hostFileTimedOut)
+        /// One look for the transcript, past any backoff, that fails.
+        func failedRead() async {
+            await fixture.files.failNext(.home, with: TransportError.channelFailed(detail: "read"))
             fixture.advance(31)
             await fixture.store.step()
-            #expect(fixture.store.conversation.readFailure == .hostFileTimedOut)
+            #expect(fixture.store.conversation.readFailure == .channelFailed(detail: "read"))
         }
 
         for status in [AgentStatus.working, .blocked] {
             fixture.store.agentDidChange(Self.agent(session: Self.first, status: status, program: program))
             for _ in 0..<3 {
-                await timedOutRead()
+                await failedRead()
                 #expect(fixture.store.interval == .seconds(1))
             }
         }
@@ -359,7 +359,7 @@ struct AgentChatStoreTests {
         fixture.advance(16)
         #expect(fixture.store.interval == .seconds(4))
         for _ in 0..<3 {
-            await timedOutRead()
+            await failedRead()
             #expect(fixture.store.interval == .seconds(4))
         }
     }
@@ -404,7 +404,7 @@ struct AgentChatStoreTests {
     }
 
     /// A query past its deadline holds the Host's query lane until its
-    /// watchdog ends it, so each timeout in a row doubles the pause.
+    /// watchdog ends it.
     @Test func aTimedOutQueryBacksOffUntilAReadWorks() async throws {
         let records = InMemoryRecordSource.Store()
         await records.write(NumberedChatReducer.lines(0..<2))
@@ -414,18 +414,28 @@ struct AgentChatStoreTests {
         var intervals = [fixture.store.interval]
 
         for _ in 0..<5 {
+            fixture.advance(31)
             await records.failNext(with: TransportError.hostFileTimedOut)
             await fixture.store.step()
             #expect(fixture.store.conversation.readFailure == .hostFileTimedOut)
             intervals.append(fixture.store.interval)
         }
 
-        #expect(intervals == [2, 4, 8, 16, 30, 30].map { Duration.seconds($0) })
+        #expect(intervals == [2, 5, 10, 20, 30, 30].map { Duration.seconds($0) })
+        #expect(fixture.store.timeoutRetry?.attempts == 5)
+        #expect(fixture.store.timeoutRetry?.isPersistent == true)
 
-        // Another failure is no timeout in a row, nor a read that worked.
+        let calls = await records.calls.count
+        await fixture.store.step()
+        #expect(await records.calls.count == calls)
+        #expect(fixture.store.conversation.readFailure == .hostFileTimedOut)
+
+        // Another failure is no timeout in a row.
+        fixture.store.retry()
         await records.failNext(with: TransportError.hostStoreUnreadable(detail: "OpenCode's database is busy."))
         await fixture.store.step()
-        #expect(fixture.store.interval == .seconds(30))
+        #expect(fixture.store.timeoutRetry == nil)
+        #expect(fixture.store.interval == .seconds(2))
 
         await fixture.store.step()
         #expect(fixture.store.conversation.readFailure == nil)
@@ -5188,32 +5198,31 @@ struct AgentChatStoreTests {
     }
 
     @Test func aLocatingReadFailureShowsRetryBannerWithoutLocatingSpinnerOrFalseEmptyState() {
-        for failure: TransportError in [.hostFileTimedOut, .hostFileUnreadable(status: 4)] {
-            var locating = Self.snapshot(.locating)
-            locating.readFailure = failure
-            #expect(
-                ChatBannerLine.lines(hostStatus: .connected, conversation: locating, hasPendingEchoes: false)
-                    == [.readFailure(failure)])
-            let locatingSurface = ChatSurfacePresentation(
-                conversation: locating, hasPendingEchoes: false, isHostConnected: true)
-            #expect(locatingSurface == .readFailed)
-            #expect(locatingSurface != .locating)
-            #expect(locatingSurface != .empty)
+        let failure = TransportError.hostFileUnreadable(status: 4)
+        var locating = Self.snapshot(.locating)
+        locating.readFailure = failure
+        #expect(
+            ChatBannerLine.lines(hostStatus: .connected, conversation: locating, hasPendingEchoes: false)
+                == [.readFailure(failure)])
+        let locatingSurface = ChatSurfacePresentation(
+            conversation: locating, hasPendingEchoes: false, isHostConnected: true)
+        #expect(locatingSurface == .readFailed)
+        #expect(locatingSurface != .locating)
+        #expect(locatingSurface != .empty)
 
-            var followingFailedEmpty = Self.snapshot(.following(path: "/p.jsonl"))
-            followingFailedEmpty.readFailure = failure
-            #expect(
-                ChatSurfacePresentation(
-                    conversation: followingFailedEmpty, hasPendingEchoes: false, isHostConnected: true)
-                    == .readFailed)
+        var followingFailedEmpty = Self.snapshot(.following(path: "/p.jsonl"))
+        followingFailedEmpty.readFailure = failure
+        #expect(
+            ChatSurfacePresentation(
+                conversation: followingFailedEmpty, hasPendingEchoes: false, isHostConnected: true)
+                == .readFailed)
 
-            var codexWaiting = Self.snapshot(.unavailable(.noSession(.codex)))
-            codexWaiting.readFailure = failure
-            #expect(
-                ChatSurfacePresentation(
-                    conversation: codexWaiting, hasPendingEchoes: false, isHostConnected: true, checkingLaunch: true)
-                    == .unavailable(.noSession(.codex)))
-        }
+        var codexWaiting = Self.snapshot(.unavailable(.noSession(.codex)))
+        codexWaiting.readFailure = failure
+        #expect(
+            ChatSurfacePresentation(
+                conversation: codexWaiting, hasPendingEchoes: false, isHostConnected: true, checkingLaunch: true)
+                == .unavailable(.noSession(.codex)))
 
         let cleanLocating = Self.snapshot(.locating)
         #expect(
@@ -5224,6 +5233,36 @@ struct AgentChatStoreTests {
             ChatSurfacePresentation(
                 conversation: cleanFollowingEmpty, hasPendingEchoes: false, isHostConnected: true)
                 == .empty)
+    }
+
+    @Test func aTimedOutReadTakesTheConversationsPlaceOrABannerOverSavedMessages() {
+        for phase: ChatConversationSnapshot.Phase in [.locating, .following(path: "/p.jsonl")] {
+            var empty = Self.snapshot(phase)
+            empty.readFailure = .hostFileTimedOut
+            #expect(
+                ChatSurfacePresentation(conversation: empty, hasPendingEchoes: false, isHostConnected: true)
+                    == .readTimedOut)
+            #expect(ChatBannerLine.lines(hostStatus: .connected, conversation: empty, hasPendingEchoes: false).isEmpty)
+
+            var saved = Self.snapshot(phase, entries: [Self.savedEntry])
+            saved.readFailure = .hostFileTimedOut
+            #expect(
+                ChatSurfacePresentation(conversation: saved, hasPendingEchoes: false, isHostConnected: true)
+                    == .timeline)
+            let lines = ChatBannerLine.lines(hostStatus: .connected, conversation: saved, hasPendingEchoes: false)
+            #expect(lines == [.readTimedOut(showingSavedMessages: true)])
+            #expect(lines.map(\.text) == ["The Host is slow to answer. Showing saved messages."])
+        }
+
+        var codexWaiting = Self.snapshot(.unavailable(.noSession(.codex)))
+        codexWaiting.readFailure = .hostFileTimedOut
+        #expect(
+            ChatSurfacePresentation(
+                conversation: codexWaiting, hasPendingEchoes: false, isHostConnected: true, checkingLaunch: true)
+                == .unavailable(.noSession(.codex)))
+        #expect(
+            ChatBannerLine.lines(hostStatus: .connected, conversation: codexWaiting, hasPendingEchoes: false)
+                == [.readTimedOut(showingSavedMessages: false)])
     }
 
     @Test func rebuiltRexChatPoliciesKeepDraftsAndAttachmentsWithTheirConversation() async throws {
