@@ -30,6 +30,46 @@ enum TmuxEnvironment {
         return Scope(assigned: assigned, removed: removed)
     }
 
+    static func parseBatch(_ stdout: Data, nonce: String) -> (global: Scope, sessions: [String: Scope])? {
+        let text = String(decoding: stdout, as: UTF8.self)
+        let globalHeader = "\(nonce) global"
+        let sessionPrefix = "\(nonce) session "
+        var currentTarget: String?
+        var sawGlobal = false
+        var global = Scope(assigned: [], removed: [])
+        var sessions: [String: Scope] = [:]
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            let line = String(rawLine)
+            if line == globalHeader {
+                sawGlobal = true
+                currentTarget = ""
+                continue
+            }
+            if line.hasPrefix(sessionPrefix) {
+                let id = String(line.dropFirst(sessionPrefix.count))
+                currentTarget = id
+                sessions[id] = sessions[id] ?? Scope(assigned: [], removed: [])
+                continue
+            }
+            guard let target = currentTarget else { continue }
+            let row = line.trimmingCharacters(in: .whitespaces)
+            var scope = target.isEmpty ? global : (sessions[target] ?? Scope(assigned: [], removed: []))
+            if row.hasPrefix("-") {
+                let name = String(row.dropFirst())
+                if UsageAccountFile.isVariable(name) { scope.removed.insert(name) }
+            } else if UsageAccountFile.isVariable(row) {
+                scope.assigned.insert(row)
+            }
+            if target.isEmpty {
+                global = scope
+            } else {
+                sessions[target] = scope
+            }
+        }
+        guard sawGlobal else { return nil }
+        return (global, sessions)
+    }
+
     /// Names a new pane in the session gets. The session listing is a delta:
     /// a removal drops a global name, and a session assignment wins when both
     /// name it.

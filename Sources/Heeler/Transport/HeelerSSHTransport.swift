@@ -505,6 +505,7 @@ actor HeelerSSHTransport: Transport {
     /// How long a race gives the direct routes before it also starts the
     /// routes through an Overlay Network or a Jump Host (ADR 0022).
     static let routeRaceStagger: Duration = .milliseconds(400)
+    private static let streamReadSafetyTimeout: Duration = .seconds(120)
 
     /// Establishes the libssh2 Transport through the same app-owned
     /// credentials and TOFU policy as the production connection path.
@@ -526,17 +527,17 @@ actor HeelerSSHTransport: Transport {
         return try await lease.leases.connect(
             to: lease.host,
             dial: { leased in
-                try await dial(settings, following: leased, preferredRoute: preferredRoute)
+                try await dial(settings, following: leased, preferredRoute: preferredRoute, routeLease: lease)
             },
             isAlive: { await $0.isConnected },
             close: { try? await $0.close() })
     }
 
-    /// One authenticated connection, and the index of the route it reached:
-    /// `leased` alone when the Host's connections hold a route, otherwise
-    /// whichever wins the race.
     private static func dial(
-        _ settings: SSHTransportSettings, following leased: Int?, preferredRoute: Int?
+        _ settings: SSHTransportSettings,
+        following leased: Int?,
+        preferredRoute: Int?,
+        routeLease: HostRouteLease? = nil
     ) async throws -> (connection: HeelerSSHTransport, route: Int) {
         let gate = HostKeyVerificationGate()
         let connection: SSHConnection
@@ -545,7 +546,19 @@ actor HeelerSSHTransport: Transport {
             connection = try await reach(route, settings: settings, gate: gate)
             index = 0
         } else if let leased, settings.routes.indices.contains(leased) {
-            connection = try await follow(leased, settings: settings, gate: gate)
+            if let routeLease,
+                let stashed = await routeLease.leases.takeVerifiedConnection(
+                    as: SSHConnection.self, for: routeLease.host, route: leased)
+            {
+                if await stashed.isConnected {
+                    connection = stashed
+                } else {
+                    Task { try? await stashed.close(timeout: .seconds(2)) }
+                    connection = try await follow(leased, settings: settings, gate: gate)
+                }
+            } else {
+                connection = try await follow(leased, settings: settings, gate: gate)
+            }
             index = leased
         } else {
             let won = try await race(
@@ -617,8 +630,15 @@ actor HeelerSSHTransport: Transport {
                 try? await connection.close(timeout: .seconds(2))
             })
         guard let won else { return nil }
-        Task { try? await won.value.close(timeout: .seconds(2)) }
-        return candidates[won.index]
+        let route = candidates[won.index]
+        if let lease = settings.routeLease {
+            await lease.leases.stashVerifiedConnection(won.value, route: route, for: lease.host) { connection in
+                try? await connection.close(timeout: .seconds(2))
+            }
+        } else {
+            Task { try? await won.value.close(timeout: .seconds(2)) }
+        }
+        return route
     }
 
     /// The winning route's index in `settings.routes` and its connection.
@@ -3959,7 +3979,7 @@ actor HeelerSSHTransport: Transport {
                 do {
                     chunk = try await channel.read(
                         maximumBytes: 16 * 1024,
-                        timeout: .seconds(1))
+                        timeout: Self.streamReadSafetyTimeout)
                 } catch SSHError.timedOut {
                     continue
                 }
@@ -4393,7 +4413,7 @@ actor HeelerSSHTransport: Transport {
                         do {
                             bytes = try await channel.read(
                                 maximumBytes: 32 * 1024,
-                                timeout: .seconds(1))
+                                timeout: Self.streamReadSafetyTimeout)
                         } catch SSHError.timedOut {
                             continue
                         }

@@ -278,7 +278,7 @@ struct ShellTerminalView: View {
         .frame(height: InputChromeLayout.shortcutRowHeight)
         .clipped()
         .alignmentGuide(.top) { $0[.bottom] }
-        .animation(.snappy(duration: 0.24), value: showsShortcutRow)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: showsShortcutRow)
     }
 
     private var inputRow: ShellTerminalInputRow {
@@ -367,13 +367,17 @@ struct ShellTerminalView: View {
             // removes its native candidate row, so no intermediate gap is
             // ever exposed. See the Composer's tools dock, which this mirrors.
             .overlay(alignment: .bottom) {
-                ShellTerminalKeysDock(
-                    settings: terminal,
-                    height: keyboardLayout.availableToolsHeight,
-                    control: keyboardControl)
-                .opacity(isKeysDockPresented ? 1 : 0)
-                .allowsHitTesting(isKeysDockPresented)
-                .accessibilityHidden(!isKeysDockPresented)
+                if keyboardPresentation != .hidden {
+                    ShellTerminalKeysDock(
+                        settings: terminal,
+                        height: keyboardLayout.availableToolsHeight,
+                        control: keyboardControl)
+                    .opacity(isKeysDockPresented ? 1 : 0)
+                    .disabled(!isKeysDockPresented)
+                    .allowsHitTesting(isKeysDockPresented)
+                    .accessibilityElement(children: isKeysDockPresented ? .contain : .ignore)
+                    .accessibilityHidden(!isKeysDockPresented)
+                }
             }
             // Keyboard avoidance is owned by `TerminalKeyboardInset`; UIKit's
             // keyboard safe area would resize Ghostty a second time.
@@ -568,19 +572,15 @@ struct ShellTerminalView: View {
     private var backHeaderActions: [AgentDetailHeaderAction] {
         var actions: [AgentDetailHeaderAction] = []
         if workspaceDrawer != nil {
-            actions.append(AgentDetailHeaderAction(title: "Terminals", systemImage: "apple.terminal.on.rectangle") {
+            actions.append(AgentDetailHeaderAction(id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle") {
                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
-                    // Folded, the menu unfolds the header the panel drops from.
                     isBackHeaderExpanded = true
                     isHeaderDrawerOpen.toggle()
                 }
             })
         }
         if let portPreview, portPreview.isOffered {
-            actions.append(AgentDetailHeaderAction(title: "Ports", systemImage: PortPreviewCopy.symbol) {
-                // A menu opened inside the sheet hands the keyboard back to
-                // whatever held it here: it would cover the page and type
-                // into this terminal. So Ports opens with the keyboard down.
+            actions.append(AgentDetailHeaderAction(id: "ports", title: "Ports", systemImage: PortPreviewCopy.symbol) {
                 hideKeyboard()
                 portPreview.showPorts()
             })

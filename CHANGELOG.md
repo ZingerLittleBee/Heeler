@@ -29,6 +29,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Improve Console responsiveness, network recovery, and memory use: pipeline Rex inventory reads, batch tmux environment and inventory commands, switch SSH and overlay connections from polling to event-driven blocking I/O, recycle active Tailscale and ZeroTier tunnels on network changes, and shed hidden Chat memory under memory pressure. (PR #902)
 - Move the **Claude Code limits**, **Codex limits** and **Antigravity limits** switches from **Usage Limits** to each Host's page in **Settings › Usage**, kept once for the Host rather than for each of its Servers. **Usage Limits** opens these settings from its gear button and from a program whose limits are off. (PR #894)
 - Show **Close Agent**'s trash icon in red, like its title, in an Agent's **More** menus. (PR #884)
 - Speak Rex API revisions 12 to 24 (raising the protocol ceiling from 19 while staying compatible with older servers offering revisions 12 to 23). (PR #884)
@@ -39,6 +40,9 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Give **Rename Tab** its own icon in an Agent's **More** menu, keep the compact **Back** button and terminal top gradient scrim visible, clamp floating Agent header and switcher Dynamic Type sizes with Large Content Viewer support on long press, and remove hidden accessibility elements over the Agent switcher. (PR #902)
+- Show an offline empty state with retry and issues actions in **Agents** when every enabled Host is offline, display a lightweight warning when only some Servers on a Host fail, return cleanly from stale restored Agent routes, and finish **Usage** refreshes without lingering when a Host has mixed Server states. (PR #902)
+- Respect **Reduce Motion** on overlay network status and Chat jump controls, enlarge compact touch targets across Hosts and Composer controls, keep the **New Host** wizard footer clear of the Connect bar, add clipboard feedback and manual fallback in **Pairing** and screenshot feedback in **Port Preview**, and allow accessible swipe-up dismissal of notification banners. (PR #902)
 - Keep **Chat** open on a Rex Agent's conversation when the Agent exits while you are viewing it, as on herdr-core Hosts. Chat says the Agent is gone, or ended once its terminal closed, where the Agent detail used to show only Agent Gone. (PR #903)
 - Keep an Antigravity CLI Agent on a macOS or Linux Rex Host in **Chat** while Heeler checks its conversation, such as after Heeler launches, while the Host is too busy to answer in time, or while Heeler reconnects after returning from the background. Chat shows that it is looking for the conversation, where the Agent detail used to show the Terminal until a check succeeded. (PR #903)
 - Show both **Rename** and **Rename Tab** in an Agent's **More** menu on Rex and tmux Hosts, where the menu showed **Rename Tab** twice. (PR #903)

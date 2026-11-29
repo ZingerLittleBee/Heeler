@@ -41,7 +41,7 @@ final class SessionSocket: @unchecked Sendable {
         }
     }
 
-    private func beginWait() -> Bool {
+    func beginWait() -> Bool {
         lock.withLock {
             guard !released else { return false }
             waits += 1
@@ -49,7 +49,7 @@ final class SessionSocket: @unchecked Sendable {
         }
     }
 
-    private func endWait() {
+    func endWait() {
         lock.withLock {
             waits -= 1
             if released, waits == 0 {

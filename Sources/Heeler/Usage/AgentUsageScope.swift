@@ -25,7 +25,7 @@ struct AgentUsageScope: Equatable {
         let report: AgentUsageReport
         let refreshFailure: String?
         let isRetryingRefresh: Bool
-        /// Every ok program's 30-day totals on this Host.
+        let isConnected: Bool
         let last30Days: AgentUsageReport.Summary
 
         var programs: [AgentUsageReport.Program] { report.programs ?? [] }
@@ -76,6 +76,7 @@ struct AgentUsageScope: Equatable {
                     id: reading.id, name: reading.name, report: report,
                     refreshFailure: reading.refreshFailure,
                     isRetryingRefresh: reading.isRetryingRefresh,
+                    isConnected: reading.isConnected,
                     last30Days: Self.sum((report.programs ?? []).compactMap(\.okTotals?.last30Days))))
             case _ where !reading.isConnected:
                 excluded.append(ExcludedHost(id: reading.id, name: reading.name, exclusion: .notConnected))
@@ -94,7 +95,9 @@ struct AgentUsageScope: Equatable {
 
     var isEmpty: Bool { included.isEmpty }
 
-    var refreshing: Bool { included.contains { $0.report.refreshing == true } }
+    var refreshing: Bool {
+        included.contains { $0.isConnected && $0.report.refreshing == true && $0.refreshFailure == nil }
+    }
 
     /// The days' time zones, in Host order.
     var timeZones: [String] {

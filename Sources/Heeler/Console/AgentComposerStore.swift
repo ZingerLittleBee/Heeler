@@ -345,6 +345,18 @@ final class AgentComposerStore: ComposerDraftOperations {
         hasPendingImages
     }
 
+    var hasUnsentDraft: Bool {
+        !draft.isEmpty
+            || !imageAttachments.isEmpty
+            || !parkedDrafts.isEmpty
+            || !queuedImageSelections.isEmpty
+            || !queuedVideoSelections.isEmpty
+            || !queuedFileSelections.isEmpty
+            || !activeImageOperations.isEmpty
+            || voice.blocksSend
+            || messages.contains(where: { $0.state == .sending })
+    }
+
     /// The text Send delivers: typed prose plus any ready staged image paths.
     var composedDraft: String {
         Self.composePrompt(draft: draft, imagePaths: readyImagePaths)
@@ -615,8 +627,6 @@ final class AgentComposerStore: ComposerDraftOperations {
         draftSelection = NSRange(location: (draft as NSString).length, length: 0)
     }
 
-    /// Starts consuming Console's existing per-Agent status fan-out. This
-    /// does not open a Transport event stream or perform an RPC.
     func open() {
         guard !hasOpened else { return }
         hasOpened = true
@@ -630,6 +640,13 @@ final class AgentComposerStore: ComposerDraftOperations {
                 self.workingInBackgroundOnlyDidChange(update.isWorkingInBackgroundOnly)
             }
         }
+    }
+
+    func end() {
+        statusTask?.cancel()
+        statusTask = nil
+        voice.cancel()
+        abandonDroppedImagesForTeardown()
     }
 
     /// The already-open Attach PTY writer owned by Agent detail. Blocked
@@ -1344,5 +1361,12 @@ final class AgentComposerStore: ComposerDraftOperations {
         default:
             missingAttachMessage
         }
+    }
+}
+
+extension AgentComposerSession {
+    func end() {
+        leaveStaging()
+        composer.end()
     }
 }

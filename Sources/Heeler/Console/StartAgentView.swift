@@ -157,7 +157,7 @@ struct StartAgentView: View {
                         if store.startsInNewWorktree {
                             let branchTitle: LocalizedStringKey =
                                 store.followsGitHubItem ? "Branch" : "Branch (optional)"
-                            HStack(spacing: 10) {
+                            HStack(spacing: 0) {
                                 WorktreeRefField(title: branchTitle, text: $store.worktreeBranch)
                                     .accessibilityIdentifier("startAgent.worktreeBranch")
                                 if !store.worktreeBranch.isEmpty {
@@ -167,11 +167,11 @@ struct StartAgentView: View {
                                         Image(systemName: "xmark.circle.fill")
                                             .symbolRenderingMode(.monochrome)
                                             .foregroundStyle(Color(uiColor: .systemGray))
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
                                     }
-                                    // Borderless, or the whole row would be the button.
                                     .buttonStyle(.borderless)
                                     .tint(Color(uiColor: .systemGray))
-                                    .contentShape(Rectangle().inset(by: -4))
                                     .accessibilityLabel(
                                         Text(
                                             "Clear text",
@@ -183,10 +183,11 @@ struct StartAgentView: View {
                                 } label: {
                                     Image(systemName: "arrow.clockwise")
                                         .foregroundStyle(.secondary)
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless)
                                 .tint(.secondary)
-                                .contentShape(Rectangle().inset(by: -4))
                                 .accessibilityLabel(
                                     Text(
                                         "Generate random branch",
@@ -489,6 +490,7 @@ private enum FormError: CaseIterable {
 /// needs, so one already in view stays where it is.
 private struct RevealsFormErrors: ViewModifier {
     let errors: [FormError: String?]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
@@ -498,7 +500,11 @@ private struct RevealsFormErrors: ViewModifier {
                     return message != old[error] ?? nil
                 }
                 guard let shown else { return }
-                withAnimation { proxy.scrollTo(shown) }
+                if reduceMotion {
+                    proxy.scrollTo(shown)
+                } else {
+                    withAnimation { proxy.scrollTo(shown) }
+                }
             }
         }
     }

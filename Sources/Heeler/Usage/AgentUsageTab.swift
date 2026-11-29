@@ -147,7 +147,7 @@ struct AgentUsageSidebar: View {
     }
 
     private func status(_ host: AgentUsageScope.IncludedHost) -> Status? {
-        if host.report.refreshing == true { return .refreshing }
+        if host.isConnected, host.report.refreshing == true, host.refreshFailure == nil { return .refreshing }
         return host.refreshFailure == nil ? nil : .failed
     }
 

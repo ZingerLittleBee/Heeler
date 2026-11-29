@@ -31,12 +31,14 @@ final class TerminalRetentionBudget {
     }
 
     let maximumPerHost: Int
+    let maximumTotal: Int
     private var registrations: [Key: Registration] = [:]
     private var sequence: UInt64 = 0
     private var admissionTail: Task<Void, Never>?
 
-    init(maximumPerHost: Int = 5) {
+    init(maximumPerHost: Int = 5, maximumTotal: Int = 8) {
         self.maximumPerHost = max(1, min(maximumPerHost, 5))
+        self.maximumTotal = max(self.maximumPerHost, maximumTotal)
     }
 
     func admit(
@@ -68,6 +70,14 @@ final class TerminalRetentionBudget {
                 let candidate = registrations.filter { $0.key.hostID == key.hostID && !$0.value.isVisible() }
                     .min { $0.value.recency < $1.value.recency }
                 guard let candidate else { throw Failure.allConnectionsVisible }
+                registrations.removeValue(forKey: candidate.key)
+                await candidate.value.onEvict()
+                try Task.checkCancellation()
+            }
+            while registrations.count >= maximumTotal {
+                let candidate = registrations.filter { !$0.value.isVisible() }
+                    .min { $0.value.recency < $1.value.recency }
+                guard let candidate else { break }
                 registrations.removeValue(forKey: candidate.key)
                 await candidate.value.onEvict()
                 try Task.checkCancellation()
@@ -116,5 +126,27 @@ final class TerminalRetentionBudget {
     func remove(key: Key, ownerID: UUID) {
         guard registrations[key]?.ownerID == ownerID else { return }
         registrations.removeValue(forKey: key)
+    }
+
+    func evictAllIdle() async {
+        let previous = admissionTail
+        let task = Task { @MainActor [self] in
+            await previous?.value
+            let idle = registrations.filter { !$0.value.isVisible() }
+                .sorted { $0.value.recency < $1.value.recency }
+            for entry in idle {
+                guard let current = registrations[entry.key],
+                    current.ownerID == entry.value.ownerID,
+                    !current.isVisible()
+                else { continue }
+                registrations.removeValue(forKey: entry.key)
+                await current.onEvict()
+            }
+        }
+        admissionTail = Task {
+            await previous?.value
+            await task.value
+        }
+        await task.value
     }
 }

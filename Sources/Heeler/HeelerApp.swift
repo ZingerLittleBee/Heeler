@@ -13,8 +13,10 @@ struct HeelerApp: App {
 
     init() {
         PerfTrace.startIfEnabled()
-        try? ImagePreparer.cleanupRemnants()
-        try? FilePreparer.cleanupRemnants()
+        Task.detached(priority: .utility) {
+            try? ImagePreparer.cleanupRemnants()
+            try? FilePreparer.cleanupRemnants()
+        }
     }
 
     var body: some Scene {
