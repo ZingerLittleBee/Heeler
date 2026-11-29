@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/usage.md at 87fd6466 -->
+<!-- Translated from docs/guides/usage.md at 0b8a465a -->
 # 查看 Usage 与 Usage Limits
 
 在 iPhone 或 iPad 上查看 Claude Code、Codex 和 Antigravity CLI 的用量额度（Usage Limits），并用主屏和锁屏小组件查看账号额度与重置时间。
@@ -35,7 +35,7 @@ herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes
 
 ### 打开 Claude Code limits
 
-Claude Code limits 默认关闭，需要逐台 Host 打开。轻点 **Usage Limits** 旁的 **Details**，然后打开 **Claude Code limits**。插件（在 Herdr Core、Tmux 或 Rex Host 上则是 [Host Helper](herdr-core.md#host-helper)）会向那台电脑上的 Claude Code 询问你的套餐额度；Heeler 从不经手你的登录信息。
+Claude Code limits 默认关闭，需要逐台 Host 打开。在 **Settings > Usage** 中选择该 Host，然后打开 **Claude Code limits**。也可以轻点 **Usage Limits** 旁的 **Details**，再轻点 **Usage Settings** 进入。插件（在 Herdr Core、Tmux 或 Rex Host 上则是 [Host Helper](herdr-core.md#host-helper)）会向那台电脑上的 Claude Code 询问你的套餐额度；Heeler 从不经手你的登录信息。
 
 ## 关闭 Usage
 
