@@ -32,6 +32,10 @@ struct HerdrCoreTerminalStatus: Decodable, Equatable, Sendable {
         title = try fields.decodeIfPresent(String.self, forKey: .title) ?? ""
         message = try fields.decodeIfPresent(String.self, forKey: .message) ?? ""
     }
+
+    var normalizedState: String {
+        HerdrCoreAgentRule.normalizedProgramState(state, app: app, kind: kind, message: message)
+    }
 }
 
 /// What holds a Terminal's foreground right now.

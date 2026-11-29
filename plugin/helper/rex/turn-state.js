@@ -1,4 +1,4 @@
-import { REPORTED_APPS, agentIn } from "../core/agent-rule.js";
+import { REPORTED_APPS, agentIn, normalizedProgramState } from "../core/agent-rule.js";
 import { DONE_REPORTER_KINDS } from "../core/turn-state.js";
 import { tmuxKindLabel } from "../tmux/turn-state.js";
 
@@ -17,7 +17,7 @@ export function rexKindLabel(kind) {
 const optionalText = (value) => (typeof value === "string" && value !== "" ? value : null);
 const wholeNumber = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : null);
 
-function normalizeState(reported, app, message) {
+function normalizeState(reported, app, kind, message) {
   if (reported === "working" && app?.toLowerCase() === "claude-code" && typeof message === "string") {
     const words = message.trim().split(/\s+/);
     if (
@@ -29,7 +29,7 @@ function normalizeState(reported, app, message) {
       return "done";
     }
   }
-  return reported;
+  return normalizedProgramState(reported, app, kind, message);
 }
 
 export function normalizeRexStatus(record) {
@@ -37,10 +37,11 @@ export function normalizeRexStatus(record) {
   const rawState = optionalText(record.state);
   if (rawState === null) return null;
   const app = optionalText(record.app) ?? optionalText(record.effective_app);
+  const kind = optionalText(record.kind);
   const message = optionalText(record.msg);
   const owner = record.owner && typeof record.owner === "object" ? record.owner : null;
   return {
-    state: normalizeState(rawState, app, message),
+    state: normalizeState(rawState, app, kind, message),
     app,
     ownerPid: wholeNumber(owner?.pid),
     ownerName: optionalText(owner?.name),
