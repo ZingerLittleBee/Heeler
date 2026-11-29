@@ -587,6 +587,7 @@ final class AgentChatStore {
     @ObservationIgnored private var isWatchingWhileHidden = false
     @ObservationIgnored private var hasPrefetched = false
     @ObservationIgnored private(set) var hasBeenShown = false
+    @ObservationIgnored private var hasEnded = false
     private var isUnseenBackgroundRead: Bool { !hasBeenShown && (isWatchingWhileHidden || isRunningUnviewedPrefetch) }
     @ObservationIgnored private var lastReportedRunningBackgroundWork = false
     /// The last loop's end, saving included; a new loop waits for it.
@@ -887,6 +888,7 @@ final class AgentChatStore {
 
     /// The Agent or its Host is gone.
     func end() {
+        hasEnded = true
         viewers.removeAll()
         isVisible = false
         warmedPrefetchKey = nil
@@ -938,7 +940,7 @@ final class AgentChatStore {
     /// reconnect can retry after a cancelled earlier pass finishes.
     @discardableResult
     func prefetch(refreshingAgent: Bool = true) async -> Bool {
-        guard !isSuspended, !Task.isCancelled else { return false }
+        guard !hasEnded, !isSuspended, !Task.isCancelled else { return false }
         if isVisible { return loop.map { !$0.isCancelled } ?? false }
         if isWatchingWhileHidden {
             needsAgentRefresh = true
@@ -990,7 +992,7 @@ final class AgentChatStore {
             return .read(await prefetch())
         }
         if let finishing { await finishing.value }
-        guard !isSuspended, !Task.isCancelled, !isVisible, loop == nil else { return .unchecked }
+        guard !hasEnded, !isSuspended, !Task.isCancelled, !isVisible, loop == nil else { return .unchecked }
         let recordRevision = sessionRecordRevision
         let read: (ChatSessionEvidence, DroidDialogTarget?)
         do {
@@ -1000,7 +1002,8 @@ final class AgentChatStore {
         } catch {
             return .unchecked
         }
-        guard !Task.isCancelled, !isSuspended, !isVisible, loop == nil, recordRevision == sessionRecordRevision
+        guard !hasEnded, !Task.isCancelled, !isSuspended, !isVisible, loop == nil,
+            recordRevision == sessionRecordRevision
         else { return .unchecked }
         let (evidence, target) = read
         switch evidence {

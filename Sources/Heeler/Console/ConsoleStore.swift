@@ -4220,13 +4220,17 @@ final class ConsoleStore {
                     if chatPrefetchActiveAgent[host.id] == agent.id {
                         chatPrefetchActiveAgent[host.id] = nil
                     }
+                    guard chatStores[agent.id] === chat else {
+                        chatPrefetched[agent.id] = nil
+                        continue
+                    }
                     let prefetched: Bool?
                     switch outcome {
                     case .read(let completed):
                         prefetched = completed
                     case .unchecked, .unbound:
                         prefetched = nil
-                        if existing !== chat, !chat.isVisible, chatStores[agent.id] === chat {
+                        if existing !== chat, !chat.isVisible {
                             chat.end()
                             chatStores[agent.id] = nil
                             chatSessionEventRevisions[agent.id] = nil
