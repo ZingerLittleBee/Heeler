@@ -133,36 +133,12 @@ final class SessionSocketMonitor: @unchecked Sendable {
         let holdingOperation: Bool
     }
 
-    private final class DescriptorCloser: @unchecked Sendable {
-        private let lock = NSLock()
-        private var descriptor: Int32
-        private var pendingCancels = 2
-
-        init(descriptor: Int32) {
-            self.descriptor = descriptor
-        }
-
-        func sourceDidCancel() {
-            let fdToClose: Int32? = lock.withLock {
-                pendingCancels -= 1
-                guard pendingCancels == 0, descriptor >= 0 else { return nil }
-                let fd = descriptor
-                descriptor = -1
-                return fd
-            }
-            if let fdToClose {
-                Darwin.close(fdToClose)
-            }
-        }
-    }
-
     private let lock = NSLock()
     private let queue = DispatchQueue(
         label: "dev.bybee.heeler.ssh.socket-readiness",
         qos: .userInitiated)
     private let readSource: any DispatchSourceRead
     private let writeSource: any DispatchSourceWrite
-    private let closer: DescriptorCloser
 
     private var readActivated = false
     private var readArmed = false
@@ -172,13 +148,16 @@ final class SessionSocketMonitor: @unchecked Sendable {
     private var readWaiters: [WaiterEntry] = []
     private var writeWaiters: [WaiterEntry] = []
 
-    init(descriptor: Int32) {
-        let closer = DescriptorCloser(descriptor: descriptor)
-        self.closer = closer
-        readSource = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
-        writeSource = DispatchSource.makeWriteSource(fileDescriptor: descriptor, queue: queue)
-        readSource.setCancelHandler { closer.sourceDidCancel() }
-        writeSource.setCancelHandler { closer.sourceDidCancel() }
+    init?(socket: SessionSocket) {
+        guard socket.beginWait() else { return nil }
+        guard socket.beginWait() else {
+            socket.endWait()
+            return nil
+        }
+        readSource = DispatchSource.makeReadSource(fileDescriptor: socket.descriptor, queue: queue)
+        writeSource = DispatchSource.makeWriteSource(fileDescriptor: socket.descriptor, queue: queue)
+        readSource.setCancelHandler { socket.endWait() }
+        writeSource.setCancelHandler { socket.endWait() }
         readSource.setEventHandler { [weak self] in
             self?.handleReady(direction: .read)
         }

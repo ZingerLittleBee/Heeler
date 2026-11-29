@@ -93,6 +93,7 @@ struct ConsoleView: View {
     @State var agentSwitcherScroll = TerminalAgentSwitcherScroll()
     @State var tabBarRequest = ConsoleTabBarBridge.Request()
     @State var compactPop = CompactPop()
+    @State private var listPick: ConsoleListPick?
     @State var passTracker = ConsolePassTracker()
     @Environment(\.openWindow) var openWindow
     @Environment(\.supportsMultipleWindows) var supportsMultipleWindows
@@ -212,6 +213,11 @@ struct ConsoleView: View {
                 }
             }
             .animation(reduceMotion ? nil : .snappy, value: bannerStore.banner)
+            .onChange(of: listPick) {
+                guard let pick = listPick else { return }
+                pickFromList(pick.selection)
+                if listPick == pick { listPick = nil }
+            }
             .onChange(of: notificationRouter.path) { old, path in
                 if agentShellRoute?.agentID != path.last { agentShellRoute = nil }
                 guard !path.isEmpty else { return }
@@ -538,9 +544,9 @@ struct ConsoleView: View {
     func compactColumn(for tab: ConsoleTab) -> Binding<NavigationSplitViewColumn> {
         Binding(
             get: {
-                guard let detailOnStage else { return .sidebar }
+                guard let shown = pickedDetail else { return .sidebar }
                 if let leaving = compactPop.leaving, leaving.tab == tab,
-                    leaving.detail == detailOnStage
+                    leaving.detail == shown
                 {
                     return .sidebar
                 }
@@ -548,8 +554,8 @@ struct ConsoleView: View {
             },
             set: { column in
                 compactPop.leaving =
-                    if column == .sidebar, horizontalSizeClass == .compact, let detailOnStage {
-                        CompactPop.Leaving(tab: tab, detail: detailOnStage)
+                    if column == .sidebar, horizontalSizeClass == .compact, let shown = pickedDetail {
+                        CompactPop.Leaving(tab: tab, detail: shown)
                     } else {
                         nil
                     }
@@ -627,22 +633,37 @@ struct ConsoleView: View {
     var selectedItem: Binding<ConsoleSelection?> {
         Binding(
             get: {
-                guard let shown = detailOnStage else { return nil }
-                return horizontalSizeClass == .regular
-                    ? detailCores.listSelection(for: shown, console: console) : shown
+                if let listPick { return listPick.selection }
+                return listSelection(showing: detailOnStage)
             },
-            set: { selection in
-                switch selection {
-                case .agent(let id): selectAgent(id)
-                case .terminal(let id):
-                    if let terminal = console.terminals.first(where: { $0.id == id }) {
-                        selectTerminal(terminal)
-                    }
-                case .leftBehind: break
-                case nil: clearSelection()
-                }
-                if selection != nil { detailDidOpenFromSidebar() }
+            set: {
+                compactPop.leaving = nil
+                listPick = ConsoleListPick(selection: $0)
             })
+    }
+
+    private var pickedDetail: ConsoleSelection? {
+        if let listPick { return listPick.selection }
+        return detailOnStage
+    }
+
+    private func listSelection(showing shown: ConsoleSelection?) -> ConsoleSelection? {
+        guard let shown else { return nil }
+        return horizontalSizeClass == .regular
+            ? detailCores.listSelection(for: shown, console: console) : shown
+    }
+
+    private func pickFromList(_ selection: ConsoleSelection?) {
+        switch selection {
+        case .agent(let id): selectAgent(id)
+        case .terminal(let id):
+            if let terminal = console.terminals.first(where: { $0.id == id }) {
+                selectTerminal(terminal)
+            }
+        case .leftBehind: break
+        case nil: clearSelection()
+        }
+        if selection != nil { detailDidOpenFromSidebar() }
     }
 
     func detailDidOpenFromSidebar() {
@@ -726,9 +747,9 @@ struct ConsoleView: View {
 
     func changeSelection(_ change: () -> Void) {
         compactPop.leaving = nil
-        let before = selectedItem.wrappedValue
+        let before = listSelection(showing: detailOnStage)
         change()
-        let after = selectedItem.wrappedValue
+        let after = listSelection(showing: detailOnStage)
         guard let before, let after, before != after,
               let window = sceneWindow?.window
         else { return }
@@ -788,4 +809,9 @@ struct ConsoleView: View {
             notificationRouter.open(target, requiresKnownAgent: requiresKnownAgent)
         }
     }
+}
+
+private struct ConsoleListPick: Equatable {
+    let id = UUID()
+    let selection: ConsoleSelection?
 }

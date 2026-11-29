@@ -85,7 +85,7 @@ actor SessionDriver {
     ].joined(separator: ",")
 
     private var session: OpaquePointer?
-    private var descriptor: Int32 = -1
+    private var socket: SessionSocket?
     private var socketMonitor: SessionSocketMonitor?
     private static let maxRetainedReadScratchBytes = 64 * 1024
     private var readScratch: [UInt8] = []
@@ -283,7 +283,7 @@ actor SessionDriver {
             await acquireOperation()
             defer { releaseOperation() }
 
-            guard valid, !forwarding, session == nil, descriptor < 0 else {
+            guard valid, !forwarding, session == nil, socket == nil else {
                 throw SSHError.connectionInvalidated
             }
             let deadline = ContinuousClock.now.advanced(by: timeout)
@@ -291,8 +291,10 @@ actor SessionDriver {
             do {
                 do {
                     SSHDiagnosticOperation.current?.step = "TCP connect"
-                    descriptor = try await SocketConnector.connect(to: endpoint, until: deadline)
-                    socketMonitor = SessionSocketMonitor(descriptor: descriptor)
+                    let createdSocket = SessionSocket(
+                        descriptor: try await SocketConnector.connect(to: endpoint, until: deadline))
+                    socket = createdSocket
+                    socketMonitor = SessionSocketMonitor(socket: createdSocket)
                 } catch {
                     SSHDiagnostics.note(
                         "\(diagnosticContext) failed before the TCP connection completed: \(error)")
@@ -319,14 +321,15 @@ actor SessionDriver {
             await acquireOperation()
             defer { releaseOperation() }
 
-            guard valid, !forwarding, session == nil, descriptor < 0 else {
+            guard valid, !forwarding, session == nil, socket == nil else {
                 throw SSHError.connectionInvalidated
             }
             let deadline = ContinuousClock.now.advanced(by: timeout)
 
             do {
-                descriptor = try transport.takeDescriptor()
-                socketMonitor = SessionSocketMonitor(descriptor: descriptor)
+                let createdSocket = SessionSocket(descriptor: try transport.takeDescriptor())
+                socket = createdSocket
+                socketMonitor = SessionSocketMonitor(socket: createdSocket)
                 return try await performHandshake(deadline: deadline)
             } catch {
                 invalidateResources()
@@ -3116,7 +3119,7 @@ actor SessionDriver {
     }
 
     var isReusable: Bool {
-        valid && session != nil && descriptor >= 0 && authenticated
+        valid && session != nil && socket != nil && authenticated
     }
 
 #if DEBUG
@@ -3239,9 +3242,8 @@ actor SessionDriver {
                 // libssh2 masks EOF while either stream still has data queued.
                 return (data, libssh2_channel_eof(channel) == 0)
             }
-            try await SocketReadiness.wait(
-                descriptor: descriptor,
-                directions: .read,
+            try await socket?.wait(
+                for: .read,
                 until: deadline,
                 watching: activity.watch())
         }
@@ -3365,10 +3367,10 @@ actor SessionDriver {
     }
 
     func shrinkSendBufferForTesting(bytes: Int) throws {
-        guard descriptor >= 0 else { throw SSHError.connectionInvalidated }
+        guard let socket else { throw SSHError.connectionInvalidated }
         var size = Int32(clamping: bytes)
         let result = setsockopt(
-            descriptor,
+            socket.descriptor,
             SOL_SOCKET,
             SO_SNDBUF,
             &size,
@@ -3405,7 +3407,7 @@ actor SessionDriver {
     func resourceStateForTesting() -> SessionDriverResourceState {
         SessionDriverResourceState(
             hasSession: session != nil,
-            descriptorIsOpen: descriptor >= 0,
+            descriptorIsOpen: socket != nil,
             isValid: valid)
     }
 #endif
@@ -3451,7 +3453,9 @@ actor SessionDriver {
         activity.install(on: createdSession)
         try configureAlgorithms(createdSession)
 
-        let handshakeDescriptor = descriptor
+        guard let handshakeDescriptor = socket?.descriptor else {
+            throw SSHError.connectionInvalidated
+        }
         let handshakeResult = try await repeatUntilComplete(deadline: deadline) {
             libssh2_session_handshake(createdSession, handshakeDescriptor)
         }
@@ -3843,11 +3847,9 @@ actor SessionDriver {
                 // out from under it, so the socket edge is the only edge
                 // there is. Do not copy this to a site that shares a session.
                 do {
-                    try await SocketReadiness.wait(
-                        for: [
-                            .init(
-                                descriptor: descriptor,
-                                directions: sessionDirections(session)),
+                    try await socket?.wait(
+                        for: sessionDirections(session),
+                        alongside: [
                             .init(
                                 descriptor: bridgeDescriptor,
                                 directions: innerDirections),
@@ -3875,7 +3877,7 @@ actor SessionDriver {
     }
 
     private struct SessionWaitPlan {
-        let descriptor: Int32
+        let socket: SessionSocket?
         let directions: SocketDirections
         let watch: SessionActivityWatch
         let monitor: SessionSocketMonitor?
@@ -3886,7 +3888,7 @@ actor SessionDriver {
         watching watch: SessionActivityWatch? = nil
     ) -> SessionWaitPlan {
         SessionWaitPlan(
-            descriptor: descriptor,
+            socket: socket,
             directions: sessionDirections(session),
             watch: watch ?? activity.watch(),
             monitor: socketMonitor)
@@ -3926,9 +3928,8 @@ actor SessionDriver {
                 watching: plan.watch,
                 onTimeout: SSHDiagnosticOperation.current?.noteTimeout)
         } else {
-            try await SocketReadiness.wait(
-                descriptor: plan.descriptor,
-                directions: plan.directions,
+            try await plan.socket?.wait(
+                for: plan.directions,
                 until: deadline,
                 cancellable: cancellable,
                 watching: plan.watch,
@@ -6197,18 +6198,12 @@ actor SessionDriver {
     }
 
     private func closeDescriptor() {
-        if let monitor = socketMonitor {
-            socketMonitor = nil
-            let fd = descriptor
-            descriptor = -1
-            if fd >= 0 {
-                _ = Darwin.shutdown(fd, SHUT_RDWR)
-            }
-            monitor.close()
-        } else if descriptor >= 0 {
-            Darwin.close(descriptor)
-            descriptor = -1
-        }
+        let monitor = socketMonitor
+        socketMonitor = nil
+        let currentSocket = socket
+        socket = nil
+        currentSocket?.close()
+        monitor?.close()
     }
 
     func metrics() -> SSHConnectionMetrics {
