@@ -142,9 +142,8 @@ struct TailscaleRoutingTests {
 
     @Test func anUnreadableStatusLeavesTheDialToTsnet() async throws {
         let native = try RoutingTailscaleNative(status: Self.status())
-        let node = TailscaleNode(configuration: Self.configuration, native: native, networkMapSettle: .zero)
+        let node = TailscaleNode(configuration: Self.configuration, native: native, networkMapSettle: .seconds(30))
         try await node.start(timeout: .seconds(5))
-        // The dial's start reads the status, then the routing check cannot.
         native.plannedReads = [true, false]
 
         await #expect(throws: OverlayError.dialFailed("native")) {

@@ -73,50 +73,86 @@ actor TailcatNode: OverlayNode {
                 "A tailcat tunnel only reaches the machine running tailcat serve. Use \(serverName) as the address.")
         }
         let deadline = OverlayDeadline(after: timeout)
-        let handle = try await reachServer(deadline: deadline)
-        guard let streams = liveClient(handle)?.streams else { throw OverlayError.cancelled }
+        var handle: Int32
+        var verifiedByPing: Bool
+        if let freshHandle = freshClientHandle() {
+            handle = freshHandle
+            verifiedByPing = false
+        } else {
+            handle = try await reachServer(deadline: deadline)
+            verifiedByPing = true
+        }
 
+        while true {
+            guard let streams = liveClient(handle)?.streams else { throw OverlayError.cancelled }
+            let remaining = deadline.remaining
+            let dialTimeout = verifiedByPing ? remaining : min(remaining, probeLimit)
+            let result = try await dialOnce(handle, port: port, timeout: dialTimeout)
+
+            switch result {
+            case .success(let descriptor):
+                guard liveClient(handle) != nil else {
+                    Darwin.close(descriptor)
+                    throw OverlayError.cancelled
+                }
+                streams.add(1)
+                return OverlayDialedStream(descriptor: descriptor, release: { streams.add(-1) })
+            case .failure(.timedOut):
+                if !verifiedByPing {
+                    guard !deadline.hasPassed else {
+                        throw OverlayError.dialFailed(Self.noAnswer)
+                    }
+                    let previousHandle = handle
+                    handle = try await reachServer(deadline: deadline)
+                    verifiedByPing = true
+                    if handle != previousHandle {
+                        continue
+                    }
+                }
+                throw OverlayError.dialFailed(
+                    "The tailcat server answered, but not on port \(port). Check which ports tailcat serve exposes.")
+            case .failure(.closed):
+                throw OverlayError.cancelled
+            case .failure(.failed(let detail)):
+                throw OverlayError.dialFailed(detail)
+            }
+        }
+    }
+
+    private func freshClientHandle() -> Int32? {
+        guard
+            let current = client,
+            current.answered,
+            current.path != nil,
+            let measured = current.measured,
+            ContinuousClock.now - measured < pathLifetime
+        else {
+            return nil
+        }
+        return current.handle
+    }
+
+    private func dialOnce(
+        _ handle: Int32,
+        port: UInt16,
+        timeout: Duration
+    ) async throws -> Result<Int32, TailcatFailure> {
         calls += 1
         defer { calls -= 1 }
         let native = native
-        let remaining = deadline.remaining
-        let milliseconds = Self.milliseconds(remaining)
-        let result: Result<Int32, TailcatFailure>
+        let milliseconds = Self.milliseconds(timeout)
         do {
-            result = try await BlockingCall.run(
+            return try await BlockingCall.run(
                 name: "tailcat.dial",
-                timeout: remaining,
+                timeout: timeout,
                 abandon: { result in
-                    // The dial outlived its caller: nobody owns this descriptor.
                     if case .success(let descriptor) = result { Darwin.close(descriptor) }
                 }
             ) {
                 native.dial(handle, port: port, timeoutMilliseconds: milliseconds)
             }
         } catch OverlayError.timedOut {
-            result = .failure(.timedOut)
-        }
-
-        switch result {
-        case .success(let descriptor):
-            guard liveClient(handle) != nil else {
-                // Stopped meanwhile: the stream ended with its client.
-                Darwin.close(descriptor)
-                throw OverlayError.cancelled
-            }
-            streams.add(1)
-            // libtailscale pumps the other socketpair end itself and stops
-            // when this end closes; only the count is ours to release.
-            return OverlayDialedStream(descriptor: descriptor, release: { streams.add(-1) })
-        case .failure(.timedOut):
-            // The server answered the ping just before, so it is there and
-            // knows this client. A port it does not serve answers nothing.
-            throw OverlayError.dialFailed(
-                "The tailcat server answered, but not on port \(port). Check which ports tailcat serve exposes.")
-        case .failure(.closed):
-            throw OverlayError.cancelled
-        case .failure(.failed(let detail)):
-            throw OverlayError.dialFailed(detail)
+            return .failure(.timedOut)
         }
     }
 
