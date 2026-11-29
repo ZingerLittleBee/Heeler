@@ -167,10 +167,11 @@ actor HerdrCoreHostSession {
             revalidationTask = nil
         }
         let id = UUID()
-        let task = Task { [weak self] in
-            await self?.runRevalidation(id: id, stream: stream, transport: transport, timeout: effectiveTimeout)
+        let task: Task<Void, Never> = Task { [weak self] in
+            guard let self else { return }
+            await self.runRevalidation(id: id, stream: stream, transport: transport, timeout: effectiveTimeout)
         }
-        revalidationTask = (id, effectiveTimeout, task)
+        revalidationTask = (id: id, timeout: effectiveTimeout, task: task)
     }
 
     private func runRevalidation(

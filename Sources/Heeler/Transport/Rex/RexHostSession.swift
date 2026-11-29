@@ -277,10 +277,11 @@ actor RexHostSession {
         }
         let id = UUID()
         let deadline = RexDeliveryDeadline(silence: silence, limit: max(silence, .seconds(30)))
-        let task = Task { [weak self] in
-            await self?.runRevalidation(id: id, link: link, deadline: deadline)
+        let task: Task<Void, Never> = Task { [weak self] in
+            guard let self else { return }
+            await self.runRevalidation(id: id, link: link, deadline: deadline)
         }
-        revalidationTask = (id, silence, task)
+        revalidationTask = (id: id, timeout: silence, task: task)
     }
 
     private func runRevalidation(

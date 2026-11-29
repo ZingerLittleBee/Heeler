@@ -235,38 +235,36 @@ private struct RestoredAgentReconciler: ViewModifier {
     let hosts: HostStore
     let router: AgentNotificationRouter
 
-    func body(content: Content) -> some View {
-        let shouldPop: Bool
-        let shouldClearPending: Bool
-        if let id = pendingRestoredAgentID, router.path.last == id {
-            if console.detailAgent(for: id) != nil {
-                shouldPop = false
-                shouldClearPending = true
-            } else {
-                let catalogsClean = hosts.catalogLoadError == nil
-                    && hosts.coreCatalogLoadError == nil
-                    && hosts.tmuxCatalogLoadError == nil
-                    && hosts.rexCatalogLoadError == nil
-                let hostListed = hosts.consoleHosts.contains { $0.id == id.hostID }
-                let confirmedAbsent = console.hostStatuses[id.hostID] == .connected
-                    && !console.hostsAwaitingSnapshot.contains(id.hostID)
-                    && !console.panesAwaitingForeground.contains(id)
-                let hostRemoved = catalogsClean && !hostListed
-                shouldPop = confirmedAbsent || hostRemoved
-                shouldClearPending = shouldPop
-            }
-        } else {
-            shouldPop = false
-            shouldClearPending = pendingRestoredAgentID != nil && router.path.last != pendingRestoredAgentID
+    private var reconciliation: (shouldPop: Bool, shouldClearPending: Bool) {
+        guard let id = pendingRestoredAgentID, router.path.last == id else {
+            return (false, pendingRestoredAgentID != nil && router.path.last != pendingRestoredAgentID)
         }
+        if console.detailAgent(for: id) != nil {
+            return (false, true)
+        }
+        let catalogsClean = hosts.catalogLoadError == nil
+            && hosts.coreCatalogLoadError == nil
+            && hosts.tmuxCatalogLoadError == nil
+            && hosts.rexCatalogLoadError == nil
+        let hostListed = hosts.consoleHosts.contains { $0.id == id.hostID }
+        let confirmedAbsent = console.hostStatuses[id.hostID] == .connected
+            && !console.hostsAwaitingSnapshot.contains(id.hostID)
+            && !console.panesAwaitingForeground.contains(id)
+        let hostRemoved = catalogsClean && !hostListed
+        let shouldPop = confirmedAbsent || hostRemoved
+        return (shouldPop, shouldPop)
+    }
+
+    func body(content: Content) -> some View {
+        let state = reconciliation
         content
-            .onChange(of: shouldPop, initial: true) { _, pop in
+            .onChange(of: state.shouldPop, initial: true) { _, pop in
                 guard pop, let id = pendingRestoredAgentID, router.path.last == id else { return }
                 pendingRestoredAgentID = nil
                 router.path = []
             }
-            .onChange(of: shouldClearPending, initial: true) { _, clear in
-                guard clear, !shouldPop else { return }
+            .onChange(of: state.shouldClearPending, initial: true) { _, clear in
+                guard clear, !state.shouldPop else { return }
                 pendingRestoredAgentID = nil
             }
     }

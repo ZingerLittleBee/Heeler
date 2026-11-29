@@ -172,20 +172,10 @@ struct AgentUsageDashboard: View {
                 if entry.isConnected {
                     let activeStore = entry.store
                     let siblingStores = entry.servers.filter { $0.id != entry.recordID }.map(\.store)
-                    group.addTask { @MainActor in
-                        await activeStore.pullToRefresh()
-                        let activeFailed: Bool
-                        if case .failed = activeStore.state {
-                            activeFailed = true
-                        } else {
-                            activeFailed = activeStore.refreshFailure != nil
-                        }
-                        guard activeFailed, !siblingStores.isEmpty else { return }
-                        await withDiscardingTaskGroup { siblingGroup in
-                            for sibling in siblingStores {
-                                siblingGroup.addTask { await sibling.pullToRefresh() }
-                            }
-                        }
+                    group.addTask {
+                        await Self.refreshConnectedEntry(
+                            activeStore: activeStore,
+                            siblingStores: siblingStores)
                     }
                 } else {
                     let stores = entry.servers.map(\.store)
@@ -193,6 +183,25 @@ struct AgentUsageDashboard: View {
                         group.addTask { await store.pullToRefresh() }
                     }
                 }
+            }
+        }
+    }
+
+    private nonisolated static func refreshConnectedEntry(
+        activeStore: AgentUsageStore,
+        siblingStores: [AgentUsageStore]
+    ) async {
+        await activeStore.pullToRefresh()
+        let activeFailed = await MainActor.run {
+            if case .failed = activeStore.state {
+                return true
+            }
+            return activeStore.refreshFailure != nil
+        }
+        guard activeFailed, !siblingStores.isEmpty else { return }
+        await withDiscardingTaskGroup { siblingGroup in
+            for sibling in siblingStores {
+                siblingGroup.addTask { await sibling.pullToRefresh() }
             }
         }
     }

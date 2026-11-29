@@ -610,6 +610,9 @@ final class ConsoleStore {
 
     func handleMemoryWarning() {
         pruneHiddenChatStores(limit: 0)
+        for store in chatStores.values where !store.isVisible {
+            store.shedInactiveMemory()
+        }
         skillsCache.removeAll()
         agyModelsCache.removeAll()
         accountDirectoriesCache.removeAll()

@@ -273,7 +273,7 @@ final class HeelerAppModel {
                 checkRoutes: { await routeUpgrader.check() }
             ).run()
         }
-        Task { [console] in
+        Task { [console, overlayNetworks] in
             var settleTask: Task<Void, Never>?
             var wasUnsatisfied = false
             for await signature in NetworkPathChanges.stream() {
@@ -290,6 +290,8 @@ final class HeelerAppModel {
                     if !returningOnline {
                         do { try await Task.sleep(for: Self.networkPathSettleDelay) } catch { return }
                     }
+                    guard !Task.isCancelled else { return }
+                    await overlayNetworks.handleNetworkPathChange()
                     guard !Task.isCancelled else { return }
                     async let revalidation: Void = console.networkPathDidChange(isSatisfied: true)
                     async let upgrade: Void = routeUpgrader.check()
