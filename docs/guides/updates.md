@@ -1,6 +1,6 @@
 # Update the Heeler plugin and Host Helper
 
-A new version of Heeler can bring a newer Heeler plugin for Herdr TUI Hosts, or a newer Host Helper for Herdr Core and Tmux Hosts. Update them from Heeler, or by hand when an update from the app keeps failing.
+A new version of Heeler can bring a newer Heeler plugin for Herdr TUI Hosts, or a newer Host Helper for Herdr Core, Tmux, and Rex Hosts. Update them from Heeler, or by hand when an update from the app keeps failing.
 
 ## Update from Heeler
 
@@ -45,7 +45,7 @@ Herdr downloads the plugin from GitHub and builds it with Node.js 20 or newer an
 
 The Host Helper comes inside the Heeler app, so there is no command to run on the Host. Update it from the Server's page, one Host at a time:
 
-1. Open the Host in **Hosts**, tap its **Herdr Core** or **Tmux** Server, then tap **Host Helper**.
+1. Open the Host in **Hosts**, tap its **Herdr Core**, **Tmux**, or **Rex** Server, then tap **Host Helper**.
 2. Tap **Update**, or **Repair** when the row reads **Damaged**. The sheet says what went wrong when it fails.
 3. If it still fails, tap **Remove**, then **Install**.
 

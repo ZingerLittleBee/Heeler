@@ -80,7 +80,7 @@ When the core belongs to the Herdr desktop app, Heeler follows its spaces and ta
 
 On macOS and Linux, when Grok Build shows **Unknown**, tap **Turn On Grok Build's Status** and **Apply This Change** to set `program_status = "on"` in `$GROK_HOME/config.toml` or `~/.grok/config.toml`. Revert it with **Undo** or under **Harness Edits** on the Server's page.
 
-On macOS and Linux while the desktop app runs, tap **Rename Workspace** in an Agent's Composer **More** menu to rename that space in both apps, or **Move to Workspace** to move a Terminal between desktop spaces or into a new desktop space. You can also **Rename Agent** to set a management alias in Heeler and **Copy Pane ID** from a row or **More** menu.
+On macOS and Linux while the desktop app runs, tap **Rename Workspace** in an Agent's Composer **More** menu to rename that space in both apps. **Move to Workspace** moves a Terminal into another desktop space or a new one. You can also **Rename Agent** to set a management alias in Heeler and **Copy Pane ID** from a row or **More** menu.
 
 ## Starting things
 
@@ -202,7 +202,7 @@ Add a Windows machine over OpenSSH:
 
 ## Known limits
 
-- **Workspace rename and Move to Workspace:** Renaming a Workspace and moving a Terminal between Workspaces require a running Herdr desktop app on macOS and Linux; derived folder Workspaces cannot be renamed or used as move destinations.
+- **Workspace rename and Move to Workspace:** Renaming a Workspace requires a running Herdr desktop app on macOS and Linux. Derived folder Workspaces cannot be renamed or used as move destinations.
 - **Starting a new conversation with `/new`:** After `/new` in Codex, use the terminal until you exit and run `codex resume --no-daemon`. In Pi without the Host Helper, `/new` is noticed only after a Chat message fails to appear in the old conversation.
 - **Federated Terminals:** Omitted. Add the other machine as its own Host.
 - **Wrapper scripts:** A script that runs an Agent as its child stays in **Terminals**. Start the Agent with `exec`, as in `exec claude "$@"`, to list it in **Agents**.

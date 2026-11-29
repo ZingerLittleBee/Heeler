@@ -172,6 +172,6 @@ Open the Host in **Hosts**, tap its **Tmux** Server, tap **Host Helper**, review
 - **Pi and Oh My Pi extensions:** They report **Idle**, **Working**, **Done**, and **Error**, not **Blocked**, and starting Pi via `npx` does not load the extension.
 - **Panes already redirecting output:** If you already redirect a pane's output in Tmux, Heeler leaves it alone and Codex, Grok Build, OpenCode, Oh My Pi, or Antigravity CLI in that pane stays **Unknown**.
 - **Wrapper scripts:** A script that starts an Agent as a child process stays in **Terminals**; end the script with `exec`, such as `exec claude "$@"`, so the Agent leads the pane.
-- **What has been tested so far:** Tmux Hosts have been exercised against the automated SSH test fixture on macOS with Tmux 3.3a and 3.7b; Linux Hosts (including starting a stopped server from **New Workspace**) and end-to-end app runs with live Agents, **Chat**, Claude Code hooks, and the Host Helper on a real machine have not been run yet.
+- **What has been tested so far:** Tmux Hosts have been exercised in the iOS Simulator against macOS (Tmux 3.3 and 3.7b) and Debian 12 (Tmux 3.3, 3.3a, and 3.7b) Hosts, including starting a stopped Linux server from **New Workspace**, with live Agents, **Chat**, Claude Code hooks, and the Host Helper. They have not been tried on a physical iPhone or iPad.
 
-Last checked on 2026-11-12 against the test fixture on macOS with Tmux 3.3a and 3.7b.
+Last checked on 2026-11-27 against macOS and Debian 12 Hosts with Tmux 3.3, 3.3a, and 3.7b.
