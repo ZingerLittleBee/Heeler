@@ -51,6 +51,8 @@ final class RexConsoleProjection: ConsoleHostProjection {
     /// The Agents as last listed, for a detail open on one while the Host
     /// recovers. Another server's are not these.
     private(set) var lastKnownAgentsByPane: [String: ConsoleAgent] = [:]
+    private(set) var departedAgentsByPane: [String: ConsoleAgent] = [:]
+    private var leavingAgentsByPane: [String: ConsoleAgent] = [:]
     private(set) var statusExplanations: [String: HerdrCoreStatusExplanation] = [:]
     private(set) var sidebarRevision: UInt64 = 0
     /// The last inventory folded into rows.
@@ -384,6 +386,8 @@ final class RexConsoleProjection: ConsoleHostProjection {
         workspaces = []
         terminalsByPane = [:]
         agentsByPane = [:]
+        departedAgentsByPane = [:]
+        leavingAgentsByPane = [:]
         statusExplanations = [:]
         checkoutTask?.cancel()
         checkoutTask = nil
@@ -400,6 +404,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
             inventory: RexOrganization.build(
                 inventory, doneTerminals: doneTerminals, checkouts: knownCheckouts))
         let agents = builder.agentRows(liveChange: { _ in nil })
+        let previousAgents = agentsByPane
         terminalsByPane = builder.terminalRows(agents: agents, liveChange: { _ in nil })
         agentsByPane = agents
         lastKnownAgentsByPane = agents
@@ -418,6 +423,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
                 session.terminals.lazy.filter(\.details.awaitsForeground)
                     .map { RexPaneAddress(sessionID: session.id, blockID: $0.blockID).paneID }
             })
+        noteDepartedAgents(previous: previousAgents)
         pins.retainPins(hostID: host.id, paneIDs: Set(terminalsByPane.keys))
         chatTypings = chatTypings.filter { terminalsByPane[$0.key] != nil }
         let directories = Dictionary(
@@ -429,6 +435,25 @@ final class RexConsoleProjection: ConsoleHostProjection {
         isAwaitingSnapshot = false
         sidebarRevision &+= 1
         refreshMissingCheckouts(in: inventory)
+    }
+
+    private func noteDepartedAgents(previous: [String: ConsoleAgent]) {
+        for (paneID, agent) in previous where agentsByPane[paneID] == nil {
+            leavingAgentsByPane[paneID] = agent
+        }
+        for (paneID, agent) in leavingAgentsByPane {
+            if agentsByPane[paneID] != nil {
+                leavingAgentsByPane[paneID] = nil
+            } else if !panesAwaitingForeground.contains(paneID) {
+                leavingAgentsByPane[paneID] = nil
+                var departed = agent
+                departed.agent.status = .unknown
+                departedAgentsByPane[paneID] = departed
+            }
+        }
+        departedAgentsByPane = departedAgentsByPane.filter { paneID, _ in
+            agentsByPane[paneID] == nil && (terminalsByPane[paneID] != nil || shownAgents.contains(paneID))
+        }
     }
 
     private static func statusExplanation(
@@ -589,7 +614,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
     /// A program a Rex Host does not bind, or a terminal no longer listed,
     /// cannot tell.
     func checkChatSession(paneID: String, program: ChatProgram) async throws -> ChatSessionEvidence {
-        guard !isAwaitingSnapshot, inventory != nil else { throw TransportError.cancelled }
+        guard !isAwaitingSnapshot, inventory != nil, departedAgentsByPane[paneID] == nil else { throw TransportError.cancelled }
         guard HostCapabilities(serverKind: .rex, coreKernel: kernel).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
             let listed = listedDetails(at: address), let activeServer = server
         else { return .unavailable(chatCannotTell(program)) }
@@ -626,7 +651,8 @@ final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget? {
-        guard program.pinsComposerToSession, !isAwaitingSnapshot, let address = RexPaneAddress(paneID: paneID), let listed = listedDetails(at: address),
+        guard program.pinsComposerToSession, !isAwaitingSnapshot, departedAgentsByPane[paneID] == nil,
+              let address = RexPaneAddress(paneID: paneID), let listed = listedDetails(at: address),
               let active = server, let scope = chatCacheScope, (program == .devin || agentsByPane[paneID]?.agent.status != .unknown) else { return nil }
         let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: active)
         var target = try await chatBinder(at: address, details: details, program: program, server: active)
@@ -637,7 +663,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     func claudePermissionLaunch(paneID: String) async throws -> ClaudePermissionMode.Launch? {
-        guard !isAwaitingSnapshot, let address = RexPaneAddress(paneID: paneID),
+        guard !isAwaitingSnapshot, departedAgentsByPane[paneID] == nil, let address = RexPaneAddress(paneID: paneID),
             let listed = listedDetails(at: address), let activeServer = server
         else { return nil }
         let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: activeServer)
@@ -655,7 +681,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
 
     func chatCandidates(paneID: String, program: ChatProgram) async throws -> ChatCandidatesAnswer {
         guard program != .agy else { return .noProcess }
-        guard !isAwaitingSnapshot, inventory != nil else { throw TransportError.cancelled }
+        guard !isAwaitingSnapshot, inventory != nil, departedAgentsByPane[paneID] == nil else { throw TransportError.cancelled }
         guard HostCapabilities(serverKind: .rex, coreKernel: kernel).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
             let listed = listedDetails(at: address), let activeServer = server
         else { return .noProcess }
@@ -1389,7 +1415,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     func titleRenameAgentInfo(paneID: String) async throws -> Agent {
-        guard status == .connected, !isAwaitingSnapshot,
+        guard status == .connected, !isAwaitingSnapshot, departedAgentsByPane[paneID] == nil,
             let activeServer = server,
             let address = RexPaneAddress(paneID: paneID),
             let listed = listedDetails(at: address)

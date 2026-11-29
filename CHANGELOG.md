@@ -39,6 +39,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep **Chat** open on a Rex Agent's conversation when the Agent exits while you are viewing it, as on herdr-core Hosts. Chat says the Agent is gone, or ended once its terminal closed, where the Agent detail used to show only Agent Gone.
 - Keep an Antigravity CLI Agent on a macOS or Linux Rex Host in **Chat** when Heeler cannot finish checking its conversation, such as while the Host is too busy to answer in time or while Heeler reconnects after returning from the background. Chat went back to the Terminal until a check succeeded.
 - Show both **Rename** and **Rename Tab** in an Agent's **More** menu on Rex and tmux Hosts, where the menu showed **Rename Tab** twice.
 - Put a message back in the **Chat** draft, with its images, when **Stop** withdraws it from Claude Code before the reply starts. Claude Code returns such a message to its input box, where it stayed while Chat showed it as sent. Chat now empties the box only while it shows exactly that message. If the box keeps other text, the next send says Stop may have put a message back. (PR #897)

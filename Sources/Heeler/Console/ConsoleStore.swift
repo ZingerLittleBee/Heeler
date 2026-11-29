@@ -4032,7 +4032,7 @@ final class ConsoleStore {
             rexAntigravityBindings.removeValue(forKey: id)
             return
         }
-        guard rex.isInventoryCurrent else { return }
+        guard rex.isInventoryCurrent, rex.departedAgentsByPane[id.paneID] == nil else { return }
         guard let instance = rex.server?.instanceID, let pid = rex.antigravityForeground(in: id.paneID) else {
             rexAntigravityBindings.removeValue(forKey: id)
             return
@@ -4061,7 +4061,7 @@ final class ConsoleStore {
 
     private func antigravityBindingHolds(_ binding: RexAntigravityBinding, at id: ConsoleAgent.ID) -> Bool {
         guard let rex = projections[id.hostID] as? RexConsoleProjection else { return false }
-        guard rex.isInventoryCurrent else { return true }
+        guard rex.isInventoryCurrent, rex.departedAgentsByPane[id.paneID] == nil else { return true }
         return binding.instance == rex.server?.instanceID && binding.pid == rex.antigravityForeground(in: id.paneID)
     }
 
