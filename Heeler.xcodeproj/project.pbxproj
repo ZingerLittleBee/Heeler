@@ -826,6 +826,7 @@
 		9A9A4E4803CE2B7C65D8F7C6 /* RexTerminalAttachTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6402BC056EA0FB9949F2CD0 /* RexTerminalAttachTests.swift */; };
 		9AA26D72B34CCF2E34C8C675 /* WorktreeDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 669A53C020B39F9DFAFE005E /* WorktreeDetailView.swift */; };
 		9ACE8EC66E5BED8C9BF13644 /* RexControlWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 542093DE9363FAF4AB36B24A /* RexControlWire.swift */; };
+		9AF4A0AB70CF1551192A9653 /* ClaudeStopWithdrawalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FB7FC4F7F368A1E54AF066D /* ClaudeStopWithdrawalTests.swift */; };
 		9AF7E3EFA40799ECDB9A5019 /* HerdrCoreHostMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51CC62BC4417CEECA8234BE0 /* HerdrCoreHostMemory.swift */; };
 		9B0D55D4DE1A7DDFF7507533 /* PiChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A29D9737D4307123E499898 /* PiChatTests.swift */; };
 		9B56E463167A39A908241749 /* WebSocketHandshake.swift in Sources */ = {isa = PBXBuildFile; fileRef = 305F2D656F34DF018809AD61 /* WebSocketHandshake.swift */; };
@@ -929,6 +930,7 @@
 		B09D07D2BE762CAADF661FD8 /* HerdrCorePinsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F74CF6C2864A79509F30DD /* HerdrCorePinsTests.swift */; };
 		B0D4C0E02D9B418595522885 /* RexChatRig.swift in Sources */ = {isa = PBXBuildFile; fileRef = E90A0EFD61C9107D84EC0493 /* RexChatRig.swift */; };
 		B14C3328F7F8713A7A54AEE1 /* WindowsTerminalChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E2DA4B6414E0BC627326AE1 /* WindowsTerminalChannel.swift */; };
+		B1A2BAE45CA9182721667870 /* ClaudeStopWithdrawal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DCD9B83B089F33680BDAFD3 /* ClaudeStopWithdrawal.swift */; };
 		B1AB54CA26E52887BC383B3C /* AgentListFieldsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAE86260EA6111621498F139 /* AgentListFieldsSettingsView.swift */; };
 		B214E2D05701D7CCD0DBCA7E /* ChatTranscriptSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = F39AE350E10D2ED1125CC201 /* ChatTranscriptSource.swift */; };
 		B253EC25B4FA08551D5E6B4B /* WeakNetworkProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F44E8A7E5D2D96096928B69C /* WeakNetworkProxy.swift */; };
@@ -1878,6 +1880,7 @@
 		4F541FACB9BBC8FDD4424E09 /* TmuxChatTypingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxChatTypingTests.swift; sourceTree = "<group>"; };
 		4F61A0863841FFA5A51077BB /* ChatFileChangesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatFileChangesTests.swift; sourceTree = "<group>"; };
 		4F710C63524E24B79F95A898 /* HeelerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeelerApp.swift; sourceTree = "<group>"; };
+		4FB7FC4F7F368A1E54AF066D /* ClaudeStopWithdrawalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeStopWithdrawalTests.swift; sourceTree = "<group>"; };
 		50074C96797AE01CAB808D02 /* DeviceVoiceTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceVoiceTranscriber.swift; sourceTree = "<group>"; };
 		502E98A1C2D32E741092EA92 /* OverlayPeerChoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayPeerChoice.swift; sourceTree = "<group>"; };
 		505E49902AC3932D252E3708 /* HandOffSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandOffSheet.swift; sourceTree = "<group>"; };
@@ -2214,6 +2217,7 @@
 		8D2A24209EC3661CE162743E /* DetailCrossfadeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailCrossfadeTests.swift; sourceTree = "<group>"; };
 		8D62DB610763EE2CF166E347 /* HerdrCoreChatTyping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrCoreChatTyping.swift; sourceTree = "<group>"; };
 		8D6490F9D4A3ECF0F9899D1A /* TerminalMouseReportingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalMouseReportingTests.swift; sourceTree = "<group>"; };
+		8DCD9B83B089F33680BDAFD3 /* ClaudeStopWithdrawal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeStopWithdrawal.swift; sourceTree = "<group>"; };
 		8DF78F598CEDAB762BD33A86 /* PortPreviewPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortPreviewPresenter.swift; sourceTree = "<group>"; };
 		8E4FD084B43C6ADF51CF5FA9 /* VolcengineSpeechTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolcengineSpeechTests.swift; sourceTree = "<group>"; };
 		8E9D46A53C3C2F8710D6700F /* LocalNetworkDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalNetworkDiscovery.swift; sourceTree = "<group>"; };
@@ -3006,6 +3010,7 @@
 				15E1799026D6E39B76BE80C2 /* ClaudeDialogParserTests.swift */,
 				541B6BD9F48CB41007DC16A6 /* ClaudeImagePasteTests.swift */,
 				0E4FF7E57C110066B1BA9B2E /* ClaudeProjectKeyTests.swift */,
+				4FB7FC4F7F368A1E54AF066D /* ClaudeStopWithdrawalTests.swift */,
 				EECB915608BCB22A56A63EAC /* ClaudeSyntheticTranscriptTests.swift */,
 				ADE8F4130935475EDD4076BF /* ClaudeTeammateTranscriptTests.swift */,
 				2E8B84917BD7C10317B2E308 /* ClaudeTextClassifierTests.swift */,
@@ -3394,6 +3399,7 @@
 				A4718DCBF1F1C5E8C6E9AAD4 /* ChatDeliveryPolicy.swift */,
 				610E09C50B3599AF347D1E5D /* ChatSendRules.swift */,
 				C3C566D947C5E39608EEC199 /* ChatStopPlan.swift */,
+				8DCD9B83B089F33680BDAFD3 /* ClaudeStopWithdrawal.swift */,
 			);
 			path = Compose;
 			sourceTree = "<group>";
@@ -5243,6 +5249,7 @@
 				5FCD7965946C3A65B8C14E12 /* ClaudeImagePaste.swift in Sources */,
 				AFF55B89873AA016592C2A8F /* ClaudePermissionMode.swift in Sources */,
 				383BC275B9C56A0DC6466A16 /* ClaudeProjectKey.swift in Sources */,
+				B1A2BAE45CA9182721667870 /* ClaudeStopWithdrawal.swift in Sources */,
 				719FA9B1277BD35CEED3F2A4 /* ClaudeTeammateTranscript.swift in Sources */,
 				39B3475CECC25A78769EBE5A /* ClaudeTextClassifier.swift in Sources */,
 				7BFC4BD6075086CC955C5EFD /* ClaudeToolSummary.swift in Sources */,
@@ -5925,6 +5932,7 @@
 				49C023510B428B3E9FB51BCB /* ClaudeDialogParserTests.swift in Sources */,
 				09A7BCD071E7E11CB967219D /* ClaudeImagePasteTests.swift in Sources */,
 				4314A401840F11DD11B38FD9 /* ClaudeProjectKeyTests.swift in Sources */,
+				9AF4A0AB70CF1551192A9653 /* ClaudeStopWithdrawalTests.swift in Sources */,
 				6D4CA5B12B7977BD95A758DD /* ClaudeSyntheticTranscriptTests.swift in Sources */,
 				CDB528A5A63CAAAF7694F6FC /* ClaudeTeammateTranscriptTests.swift in Sources */,
 				679567AC2DC9AB289ECC94C2 /* ClaudeTextClassifierTests.swift in Sources */,

@@ -66187,6 +66187,7 @@
         }
       }
     },
+    "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first." : {},
     "The Agent's input box already has text, such as a draft or a message Stop returned. Send or clear it in the terminal first." : {
       "localizations" : {
         "ja" : {

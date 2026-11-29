@@ -816,6 +816,18 @@ final class AgentComposerStore: ComposerDraftOperations {
         }
     }
 
+    func returnWithdrawnToDraft(_ id: Message.ID) {
+        guard let index = messages.firstIndex(where: { $0.id == id }), case .delivered = messages[index].state
+        else { return }
+        if messages[index].stagedImages.isEmpty {
+            messages[index].stagedImages = messages[index].stagedImagePaths.map { path in
+                let isVideo = HostFileKind(name: (path as NSString).lastPathComponent) == .video
+                return ComposerImageAttachment(kind: isVideo ? .video : .image, phase: .ready(path: path))
+            }
+        }
+        returnToDraft(id)
+    }
+
     /// Removes an echo and puts its text and staged images back in front of
     /// whatever has been added since.
     private func returnToDraft(_ id: Message.ID) {

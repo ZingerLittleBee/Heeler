@@ -2026,7 +2026,25 @@ struct AgentChatSurfaceView: View {
         guard program != .amp, !isBoundAntigravity else { return nil }
         return console.chatInterrupt(
             for: agent, program: program, keepingTo: session.corePin,
-            context: stopContext, agentKeys: session.agentKeys, followThrough: stopFollowThrough)
+            context: stopContext, agentKeys: session.agentKeys,
+            followThrough: program == .claude ? withdrawalFollowThrough : stopFollowThrough)
+    }
+
+    private var withdrawalFollowThrough: (@MainActor () -> ChatStopFollowThrough?)? {
+        guard let chat else { return nil }
+        let composer = composer
+        let rules = sendRules
+        return {
+            guard let message = ClaudeStopWithdrawal.candidate(in: composer.messages) else { return nil }
+            let withdrawal = ClaudeStopWithdrawal(text: rules.outgoingText(message.text), io: chat.screenIO)
+            return {
+                guard await withdrawal.clearReturnedPrompt() else { return nil }
+                _ = await chat.readAgain(within: .seconds(2)) { chat.sendStatuses[message.id] == .recorded }
+                chat.withdraw(message.id)
+                composer.returnWithdrawnToDraft(message.id)
+                return nil
+            }
+        }
     }
 
     /// Antigravity CLI's Stop also ends the commands the turn sent to the
