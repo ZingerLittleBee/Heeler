@@ -4230,7 +4230,7 @@ final class ConsoleStore {
                         prefetched = completed
                     case .unchecked, .unbound:
                         prefetched = nil
-                        if existing !== chat, !chat.isVisible {
+                        if existing !== chat, !chat.hasBeenShown {
                             chat.end()
                             chatStores[agent.id] = nil
                             chatSessionEventRevisions[agent.id] = nil
