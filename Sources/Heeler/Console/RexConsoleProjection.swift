@@ -568,6 +568,10 @@ final class RexConsoleProjection: ConsoleHostProjection {
             : HerdrCoreHostSystem(kernel: kernel).cannotTellSession(program)
     }
 
+    var isInventoryCurrent: Bool {
+        status == .connected && !isAwaitingSnapshot && server != nil
+    }
+
     /// The published status must still belong to the Antigravity process
     /// named by this server's inventory. A bare shell never has a binding.
     func antigravityForeground(in paneID: String) -> Int? {
@@ -605,7 +609,12 @@ final class RexConsoleProjection: ConsoleHostProjection {
             guard case .bound(let id, let root?, _) = evidence,
                   let uuid = ConversationReference.canonicalUUID(id) else { return unavailable }
             let path = AgyTranscriptLocator.transcriptPath(inFolder: AgyTranscriptLocator.folder(in: root, id: uuid))
-            let head = try? await chatHostFiles().read(.init(path: path, offset: 0, maxBytes: 1))
+            let head: RemoteFileSlice?
+            do {
+                head = try await chatHostFiles().read(.init(path: path, offset: 0, maxBytes: 1))
+            } catch TransportError.hostFileUnreadable(_) {
+                head = nil
+            }
             guard head?.data.first == 0x7B, details.processID == antigravityForeground(in: paneID) else { return unavailable }
         }
         guard server == activeServer else { throw TransportError.rexServerGone }

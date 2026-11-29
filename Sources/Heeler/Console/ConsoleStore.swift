@@ -2722,13 +2722,8 @@ final class ConsoleStore {
     }
 
     private func rebuild() {
-        for (id, binding) in rexAntigravityBindings {
-            guard let rex = projections[id.hostID] as? RexConsoleProjection,
-                  rex.server?.instanceID == binding.instance,
-                  rex.antigravityForeground(in: id.paneID) == binding.pid else {
-                rexAntigravityBindings.removeValue(forKey: id)
-                continue
-            }
+        for (id, binding) in rexAntigravityBindings where !antigravityBindingHolds(binding, at: id) {
+            rexAntigravityBindings.removeValue(forKey: id)
         }
         rebuildCoalesceTask?.cancel()
         rebuildCoalesceTask = nil
@@ -4033,12 +4028,21 @@ final class ConsoleStore {
     /// the same process without Rex announcing a new foreground.
     func refreshAntigravityBinding(for agent: ConsoleAgent) async {
         let id = agent.id
-        guard let rex = projections[id.hostID] as? RexConsoleProjection,
-              let instance = rex.server?.instanceID, let pid = rex.antigravityForeground(in: id.paneID) else {
+        guard let rex = projections[id.hostID] as? RexConsoleProjection else {
             rexAntigravityBindings.removeValue(forKey: id)
             return
         }
-        let evidence = try? await rex.checkChatSession(paneID: id.paneID, program: .agy)
+        guard rex.isInventoryCurrent else { return }
+        guard let instance = rex.server?.instanceID, let pid = rex.antigravityForeground(in: id.paneID) else {
+            rexAntigravityBindings.removeValue(forKey: id)
+            return
+        }
+        let evidence: ChatSessionEvidence
+        do {
+            evidence = try await rex.checkChatSession(paneID: id.paneID, program: .agy)
+        } catch {
+            return
+        }
         guard !Task.isCancelled, projections[id.hostID] === rex, rex.server?.instanceID == instance,
               rex.antigravityForeground(in: id.paneID) == pid else { return }
         let binding: RexAntigravityBinding?
@@ -4051,9 +4055,14 @@ final class ConsoleStore {
     }
 
     private func hasBoundAntigravity(_ agent: ConsoleAgent) -> Bool {
-        guard let rex = projections[agent.hostID] as? RexConsoleProjection,
-              let binding = rexAntigravityBindings[agent.id] else { return false }
-        return binding.instance == rex.server?.instanceID && binding.pid == rex.antigravityForeground(in: agent.agent.paneID)
+        guard let binding = rexAntigravityBindings[agent.id] else { return false }
+        return antigravityBindingHolds(binding, at: agent.id)
+    }
+
+    private func antigravityBindingHolds(_ binding: RexAntigravityBinding, at id: ConsoleAgent.ID) -> Bool {
+        guard let rex = projections[id.hostID] as? RexConsoleProjection else { return false }
+        guard rex.isInventoryCurrent else { return true }
+        return binding.instance == rex.server?.instanceID && binding.pid == rex.antigravityForeground(in: id.paneID)
     }
 
     func chatProgram(for agent: ConsoleAgent, keepingTo corePin: TerminalCorePin? = nil) -> ChatProgram? {
