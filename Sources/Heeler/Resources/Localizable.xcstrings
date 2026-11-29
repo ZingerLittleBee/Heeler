@@ -139,6 +139,16 @@
     "%@ (%@)" : {
       "shouldTranslate" : false
     },
+    "%@ (%@): %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (%2$@): %3$@"
+          }
+        }
+      }
+    },
     "%@ Check the network's settings." : {
       "comment" : "Overlay failure explanation. %@ is the overlay's own detail sentence, which may be English.",
       "localizations" : {
@@ -2941,6 +2951,7 @@
         }
       }
     },
+    "%@, server issue" : {},
     "%@, socket found" : {
       "comment" : "Server Kind detection. Argument: the herdr-core version.",
       "localizations" : {
@@ -5073,6 +5084,7 @@
         }
       }
     },
+    "%lld server issues" : {},
     "%lld steps" : {
       "localizations" : {
         "en" : {
@@ -5958,6 +5970,7 @@
         }
       }
     },
+    "1 server issue" : {},
     "1 terminal" : {
       "comment" : "Terminal count, singular; matches '%lld terminals'.",
       "localizations" : {
@@ -12506,6 +12519,7 @@
         }
       }
     },
+    "Back to Agents" : {},
     "Back to Console" : {
       "localizations" : {
         "ja" : {
@@ -13844,6 +13858,7 @@
         }
       }
     },
+    "Can't Connect to %@" : {},
     "Can't Open" : {
       "localizations" : {
         "ja" : {
@@ -16413,6 +16428,7 @@
       }
     },
     "Clear its scrollback, then reattach." : {},
+    "Clear selected day" : {},
     "Clear text" : {
       "comment" : "Accessibility label for the button that clears the rename text field.",
       "localizations" : {
@@ -18004,6 +18020,7 @@
         }
       }
     },
+    "Complete" : {},
     "Completed" : {
       "comment" : "A subagent's recorded event",
       "localizations" : {
@@ -19857,6 +19874,7 @@
       }
     },
     "Could Not Turn On" : {},
+    "Could not capture screenshot" : {},
     "Could not change the Accounts. Check the Host connection and try again." : {
       "localizations" : {
         "ja" : {
@@ -20675,6 +20693,7 @@
         }
       }
     },
+    "Couldn't Import File" : {},
     "Couldn't Load Folders" : {
       "localizations" : {
         "ja" : {
@@ -23390,6 +23409,7 @@
         }
       }
     },
+    "Double-tap to clear the selected day and show %@." : {},
     "Down Arrow" : {
       "localizations" : {
         "ja" : {
@@ -35296,6 +35316,7 @@
         }
       }
     },
+    "Host Issue on %@" : {},
     "Host System" : {},
     "Host Unavailable" : {
       "localizations" : {
@@ -35452,6 +35473,7 @@
         }
       }
     },
+    "Hosts Not Connected" : {},
     "Hosts Unavailable" : {
       "localizations" : {
         "ja" : {
@@ -44094,6 +44116,7 @@
         }
       }
     },
+    "No text on the clipboard to paste." : {},
     "No transcript updates for over 10 minutes." : {
       "localizations" : {
         "ja" : {
@@ -48542,6 +48565,7 @@
         }
       }
     },
+    "Opens this Agent" : {},
     "Opens this Agent in Heeler" : {
       "localizations" : {
         "ja" : {
@@ -50301,6 +50325,7 @@
         }
       }
     },
+    "Pending" : {},
     "Per day" : {
       "localizations" : {
         "ja" : {
@@ -55539,6 +55564,7 @@
         }
       }
     },
+    "Reset" : {},
     "Reset %@" : {
       "comment" : "A Usage Limits window that has reset, with when",
       "localizations" : {
@@ -57852,6 +57878,7 @@
         }
       }
     },
+    "Screenshot added to message" : {},
     "Scrolls the Agent to the next message you sent, then back to live output" : {
       "localizations" : {
         "ja" : {
@@ -58999,6 +59026,7 @@
         }
       }
     },
+    "Server issue" : {},
     "Servers" : {
       "localizations" : {
         "ja" : {
@@ -59904,6 +59932,7 @@
         }
       }
     },
+    "Show Host Issues" : {},
     "Show More" : {
       "localizations" : {
         "ja" : {
@@ -60533,6 +60562,7 @@
         }
       }
     },
+    "Shows %@ totals" : {},
     "Shows %lld calls" : {
       "comment" : "Accessibility hint of a folded tool group",
       "localizations" : {
@@ -67387,6 +67417,7 @@
         }
       }
     },
+    "The Host catalog could not be read, so changes were not saved." : {},
     "The Host connection changed. Reopen Rename." : {
       "localizations" : {
         "ja" : {
@@ -70259,6 +70290,7 @@
         }
       }
     },
+    "The changes could not be saved." : {},
     "The check was cancelled before it finished." : {
       "localizations" : {
         "ja" : {
@@ -73368,6 +73400,7 @@
         }
       }
     },
+    "The saved Rex Hosts could not be read. Their original data was preserved, and no Rex Host can be added." : {},
     "The saved Snippets could not be read, so nothing was changed." : {
       "localizations" : {
         "ja" : {
@@ -73434,6 +73467,7 @@
         }
       }
     },
+    "The saved Tmux Hosts could not be read. Their original data was preserved, and no Tmux Host can be added." : {},
     "The saved overlay networks could not be read" : {
       "localizations" : {
         "ja" : {
@@ -75428,6 +75462,7 @@
         }
       }
     },
+    "This Host is no longer in the catalog." : {},
     "This Host runs an old Heeler plugin under its former name, and the current plugin is disabled. Remove the old copy, then install the current plugin and turn it on." : {
       "comment" : "Plugin notice",
       "localizations" : {
