@@ -2,8 +2,8 @@ import Foundation
 
 /// `heeler://agent` deep links into the app. Heeler's own Live Activity names
 /// the Host by its local id: `heeler://agent/<hostID>/<paneID>` opens that
-/// Agent's detail and `heeler://agent/<hostID>` the Console. Pane ids contain
-/// `:` and are percent-encoded as a path component.
+/// Agent's detail and `heeler://agent/<hostID>` the Console. A pane id is
+/// percent-encoded as one path component.
 ///
 /// Another app cannot know that id, so it names the Host the way it reaches
 /// it, and the app looks the Host up among the saved ones:
