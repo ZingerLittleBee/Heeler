@@ -692,7 +692,11 @@ Work can hold a Claude Code or Antigravity CLI Agent at Working in the list.
   pick is not checked again.
 - A Chat that finds running Background Work keeps watching it while hidden, as a
   Chat opened and left does, and so checks again on the events above until the
-  work ends.
+  work ends. An Antigravity CLI Chat not yet shown on a herdr-core Host is the
+  exception for its tasks and subagents: one can end with nothing in the
+  transcript, and only the screen read that Chat skips would see it, so they
+  neither keep it watching nor hold the Agent at Working until the Chat shows.
+  Its Swarm task workers still do.
 - The cost is one check, at most one exec and one SFTP read, per Agent per
   connection, and then the conversation's own reads. Past those, a status, turn
   or foreground event makes no check for an Agent whose Chat is neither open nor

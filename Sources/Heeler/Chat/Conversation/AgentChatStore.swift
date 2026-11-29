@@ -277,10 +277,13 @@ final class AgentChatStore {
     @ObservationIgnored private var isRunningUnviewedPrefetch = false
     @ObservationIgnored private var warmedPrefetchKey: (generation: Int, revision: Int)?
 
-    /// Whether a live read on a connected Host shows non-stale Background Work
-    /// or Swarm task workers still running.
     var hasRunningBackgroundWork: Bool {
-        isHostConnected && (backgroundWork.holdsActivePace || agySwarm?.holdsActivePace == true)
+        isHostConnected
+            && ((backgroundWork.holdsActivePace && canRetireBackgroundWork) || agySwarm?.holdsActivePace == true)
+    }
+
+    private var canRetireBackgroundWork: Bool {
+        program != .agy || hasBeenShown || !source.screen.readOpensAttach
     }
     /// Codex's visible model catalog (`models_cache.json` on the Host, or
     /// built-in presets before a cache file exists).
