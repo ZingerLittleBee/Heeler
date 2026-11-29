@@ -595,7 +595,10 @@ actor TmuxPaneAttach {
     private static let doesNothing = TmuxControlCommand(["display-message", "-p", ""])
 
     private func sendReports(_ reports: [TmuxReport]) async throws {
-        let bytes = reports.flatMap(\.bytes)
+        let size = feed?.paneSize
+        let bytes = reports.flatMap { report in
+            size.map { report.aimed(columns: $0.columns, rows: $0.rows) } ?? report.bytes
+        }
         let sendKeys = TmuxControlCommand(["send-keys", "-H", "-t", pane] + bytes.map { String(format: "%02x", $0) })
         try await client.post(
             TmuxControlCommand(["if-shell", "-F", "-t", pane, "#{pane_in_mode}", Self.doesNothing.line, sendKeys.line]),

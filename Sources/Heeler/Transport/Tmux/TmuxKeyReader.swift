@@ -14,6 +14,46 @@ enum TmuxInput: Equatable, Sendable {
 
 struct TmuxReport: Equatable, Sendable {
     let bytes: [UInt8]
+
+    func aimed(columns: Int, rows: Int) -> [UInt8] {
+        guard columns > 0, rows > 0, let wheel = Wheel(bytes), wheel.column > columns || wheel.row > rows else {
+            return bytes
+        }
+        let column = wheel.column > columns ? max(1, columns / 2) : wheel.column
+        let row = wheel.row > rows ? max(1, rows / 2) : wheel.row
+        return Array(wheel.encoding.report(button: wheel.button, column: column, row: row))
+    }
+
+    private struct Wheel {
+        let encoding: TerminalMouseEncoding
+        let button: TerminalMouseEncoding.Button
+        let column: Int
+        let row: Int
+
+        init?(_ bytes: [UInt8]) {
+            if bytes.count == 6, bytes.starts(with: [0x1B, 0x5B, 0x4D]) {
+                guard let button = TerminalMouseEncoding.Button(rawValue: Int(bytes[3]) - 32) else { return nil }
+                encoding = .legacy
+                self.button = button
+                column = Int(bytes[4]) - 32
+                row = Int(bytes[5]) - 32
+            } else if bytes.starts(with: [0x1B, 0x5B, 0x3C]), bytes.last == UInt8(ascii: "M") {
+                let fields = bytes.dropFirst(3).dropLast()
+                    .split(separator: UInt8(ascii: ";"), omittingEmptySubsequences: false)
+                    .map { Int(String(decoding: $0, as: UTF8.self)) }
+                guard fields.count == 3, let code = fields[0],
+                    let button = TerminalMouseEncoding.Button(rawValue: code), let column = fields[1],
+                    let row = fields[2]
+                else { return nil }
+                encoding = .sgr
+                self.button = button
+                self.column = column
+                self.row = row
+            } else {
+                return nil
+            }
+        }
+    }
 }
 
 /// A key as tmux names it: `Enter`, `BTab`, `C-a`, `M-Up`, `C-S-A`.
