@@ -82,6 +82,7 @@ actor HerdrCoreHostSession {
     /// Bounded probe deadline after an OS network path change, so a half-open
     /// dead link drops promptly instead of waiting out the full request timeout.
     static let networkChangeProbeTimeout: Duration = .seconds(3)
+    static let foregroundRevalidateTimeout: Duration = .seconds(5)
 
     private var phase: Phase = .suspended
     private var currentTransport: (any HerdrCoreTransport)?
@@ -103,6 +104,7 @@ actor HerdrCoreHostSession {
     private var activationGeneration: UInt64 = 0
     private var runTask: Task<Void, Never>?
     private var keepaliveTask: Task<Void, Never>?
+    private var revalidationTask: (id: UUID, timeout: Duration, task: Task<Void, Never>)?
     private var backoffSleep: Task<Void, any Error>?
     private var backoffGeneration: UInt64?
     private var lifecycleTransition: Task<Void, Never>?
@@ -158,24 +160,50 @@ actor HerdrCoreHostSession {
     /// change. A failed ask goes down the keepalive's path.
     func revalidate(timeout: Duration? = nil) async {
         guard phase == .active, let stream = liveStream, let transport = currentTransport else { return }
+        let effectiveTimeout = timeout ?? Self.foregroundRevalidateTimeout
+        if let current = revalidationTask {
+            if effectiveTimeout >= current.timeout { return }
+            current.task.cancel()
+            revalidationTask = nil
+        }
+        let id = UUID()
+        let task = Task { [weak self] in
+            await self?.runRevalidation(id: id, stream: stream, transport: transport, timeout: effectiveTimeout)
+        }
+        revalidationTask = (id, effectiveTimeout, task)
+    }
+
+    private func runRevalidation(
+        id: UUID,
+        stream: HerdrCoreEventStream,
+        transport: any HerdrCoreTransport,
+        timeout: Duration
+    ) async {
+        defer {
+            if revalidationTask?.id == id {
+                revalidationTask = nil
+            }
+        }
+        guard phase == .active, liveStream === stream else { return }
         do {
-            let latency: Duration
-            if let timeout {
-                latency = try await AsyncDeadline.run(for: timeout) {
-                    try await self.measureLatency(on: transport)
-                }
-            } else {
-                latency = try await measureLatency(on: transport)
+            let latency = try await AsyncDeadline.run(for: timeout) {
+                try await self.measureLatency(on: transport)
             }
             publishLatency(latency, measuredOn: stream)
         } catch is CancellationError {
         } catch TransportError.cancelled {
         } catch {
-            if timeout != nil { skipNextReconnectDelay = true }
+            guard phase == .active, liveStream === stream else { return }
+            skipNextReconnectDelay = true
             let failure: TransportError = error is AsyncDeadlineError
                 ? .timedOut : Self.transportFailure(error)
             await keepaliveDidFail(failure, on: stream)
         }
+    }
+
+    private func cancelRevalidation() {
+        revalidationTask?.task.cancel()
+        revalidationTask = nil
     }
 
     /// Takes the link and the connection down until `resume()`.
@@ -494,6 +522,7 @@ actor HerdrCoreHostSession {
             }
             if liveStream === stream {
                 stopKeepalive()
+                cancelRevalidation()
                 liveStream = nil
             }
             guard activationIsCurrent(generation) else { break }
@@ -601,6 +630,7 @@ actor HerdrCoreHostSession {
         backoffSleep = nil
         backoffGeneration = nil
         stopKeepalive()
+        cancelRevalidation()
         let task = runTask
         runTask = nil
         task?.cancel()

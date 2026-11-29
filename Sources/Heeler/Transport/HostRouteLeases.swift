@@ -37,10 +37,35 @@ actor HostRouteLeases {
         var standsUntil: ContinuousClock.Instant?
     }
 
+    private struct DiscoveryWaiter {
+        let id: UUID
+        let continuation: CheckedContinuation<Int?, any Error>
+    }
+
+    private struct Discovery {
+        let leader: UUID
+        var waiters: [DiscoveryWaiter] = []
+    }
+
+    private enum DialTurn: Sendable {
+        case follow(Int)
+        case discover(UUID)
+    }
+
+    private struct StashedConnection {
+        let id: UUID
+        let route: Int
+        let connection: any AnyObject & Sendable
+        let close: @Sendable () async -> Void
+        let expiration: Task<Void, Never>
+    }
+
     private var leases: [HostMachine.Connection: Lease] = [:]
-    /// Last route that reached each Host, remembered across drops so a
-    /// reconnect does not pay the full deferred stagger before trying it again.
     private var lastWinningRoutes: [HostMachine.Connection: Int] = [:]
+    private var discoveries: [HostMachine.Connection: Discovery] = [:]
+    private var pendingDiscoveryWaiters: Set<UUID> = []
+    private var cancelledDiscoveryWaiters: Set<UUID> = []
+    private var stashedConnections: [HostMachine.Connection: StashedConnection] = [:]
     private let now: @Sendable () -> ContinuousClock.Instant
 
     init(now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }) {
@@ -82,37 +107,174 @@ actor HostRouteLeases {
     func move(_ host: HostMachine.Connection, to route: Int) {
         leases[host] = Lease(route: route, standsUntil: now().advanced(by: Self.moveGrace))
         lastWinningRoutes[host] = route
+        if let stashed = stashedConnections[host], stashed.route != route {
+            discardStashedConnection(for: host)
+        }
+        if let discovery = discoveries.removeValue(forKey: host) {
+            for waiter in discovery.waiters {
+                waiter.continuation.resume(returning: route)
+            }
+        }
     }
 
-    /// Forgets the Host's route, so that its next dial races.
     func release(_ host: HostMachine.Connection) {
         leases[host] = nil
         lastWinningRoutes[host] = nil
+        discardStashedConnection(for: host)
     }
 
-    /// Dials the Host on its route. `dial` takes the route to follow, or nil
-    /// to race, and says which route it reached. A connection that raced to
-    /// another route than the Host settled on meanwhile is closed, and the
-    /// dial follows the Host's.
+    func stashVerifiedConnection<Connection: AnyObject & Sendable>(
+        _ connection: Connection,
+        route: Int,
+        for host: HostMachine.Connection,
+        lifetime: Duration = HostRouteLeases.moveGrace,
+        close: @escaping @Sendable (Connection) async -> Void
+    ) {
+        discardStashedConnection(for: host)
+        let id = UUID()
+        let closeErased: @Sendable () async -> Void = { await close(connection) }
+        let expiration = Task { [weak self] in
+            do { try await Task.sleep(for: lifetime) } catch { return }
+            await self?.expireStashedConnection(id: id, for: host)
+        }
+        stashedConnections[host] = StashedConnection(
+            id: id, route: route, connection: connection, close: closeErased, expiration: expiration)
+    }
+
+    func takeVerifiedConnection<Connection: AnyObject & Sendable>(
+        as _: Connection.Type = Connection.self,
+        for host: HostMachine.Connection,
+        route: Int
+    ) -> Connection? {
+        guard let stashed = stashedConnections[host],
+            stashed.route == route,
+            let typed = stashed.connection as? Connection
+        else { return nil }
+        stashedConnections[host] = nil
+        stashed.expiration.cancel()
+        return typed
+    }
+
+    func discardStashedConnection(for host: HostMachine.Connection) {
+        guard let stashed = stashedConnections.removeValue(forKey: host) else { return }
+        stashed.expiration.cancel()
+        let close = stashed.close
+        Task { await close() }
+    }
+
+    private func expireStashedConnection(id: UUID, for host: HostMachine.Connection) {
+        guard let stashed = stashedConnections[host], stashed.id == id else { return }
+        stashedConnections[host] = nil
+        let close = stashed.close
+        Task { await close() }
+    }
+
     nonisolated func connect<Connection: AnyObject & Sendable>(
         to host: HostMachine.Connection,
         dial: @Sendable (_ leased: Int?) async throws -> (connection: Connection, route: Int),
         isAlive: @escaping @Sendable (Connection) async -> Bool,
         close: @Sendable (Connection) async -> Void
     ) async throws -> Connection {
-        var leased = await route(for: host)
         for _ in 0..<Self.dialPasses {
-            let dialed = try await dial(leased)
+            let turn: DialTurn
+            do {
+                turn = try await acquireDialTurn(for: host)
+            } catch is CancellationError {
+                throw TransportError.cancelled
+            }
+            let leased: Int?
+            let discoveryLeader: UUID?
+            switch turn {
+            case .follow(let route):
+                leased = route
+                discoveryLeader = nil
+            case .discover(let leader):
+                leased = nil
+                discoveryLeader = leader
+            }
+            let dialed: (connection: Connection, route: Int)
+            do {
+                dialed = try await dial(leased)
+            } catch {
+                if let discoveryLeader {
+                    await finishDiscovery(discoveryLeader, for: host, route: nil)
+                }
+                throw error
+            }
             let settled = await hold(dialed.route, for: host) { [weak connection = dialed.connection] in
                 guard let connection else { return false }
                 return await isAlive(connection)
             }
+            if let discoveryLeader {
+                await finishDiscovery(discoveryLeader, for: host, route: settled)
+            }
             if settled == dialed.route { return dialed.connection }
             await close(dialed.connection)
             guard !Task.isCancelled else { throw TransportError.cancelled }
-            leased = settled
         }
         throw TransportError.timedOut
+    }
+
+    private func acquireDialTurn(for host: HostMachine.Connection) async throws -> DialTurn {
+        while true {
+            try Task.checkCancellation()
+            await prune(host)
+            if let route = leases[host]?.route {
+                return .follow(route)
+            }
+            if discoveries[host] == nil {
+                let leader = UUID()
+                discoveries[host] = Discovery(leader: leader)
+                return .discover(leader)
+            }
+            let waited = try await waitForDiscovery(of: host)
+            if let waited {
+                return .follow(waited)
+            }
+        }
+    }
+
+    private func waitForDiscovery(of host: HostMachine.Connection) async throws -> Int? {
+        let id = UUID()
+        pendingDiscoveryWaiters.insert(id)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let wasPending = pendingDiscoveryWaiters.remove(id) != nil
+                if Task.isCancelled || cancelledDiscoveryWaiters.remove(id) != nil || !wasPending {
+                    continuation.resume(throwing: CancellationError())
+                } else if let route = leases[host]?.route {
+                    continuation.resume(returning: route)
+                } else if discoveries[host] != nil {
+                    discoveries[host]?.waiters.append(DiscoveryWaiter(id: id, continuation: continuation))
+                } else {
+                    continuation.resume(returning: nil)
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelDiscoveryWaiter(id, for: host) }
+        }
+    }
+
+    private func cancelDiscoveryWaiter(_ id: UUID, for host: HostMachine.Connection) {
+        if var discovery = discoveries[host],
+            let index = discovery.waiters.firstIndex(where: { $0.id == id })
+        {
+            let waiter = discovery.waiters.remove(at: index)
+            discoveries[host] = discovery
+            waiter.continuation.resume(throwing: CancellationError())
+            return
+        }
+        if pendingDiscoveryWaiters.remove(id) != nil {
+            cancelledDiscoveryWaiters.insert(id)
+        }
+    }
+
+    private func finishDiscovery(_ leader: UUID, for host: HostMachine.Connection, route: Int?) {
+        guard let discovery = discoveries[host], discovery.leader == leader else { return }
+        discoveries[host] = nil
+        for waiter in discovery.waiters {
+            waiter.continuation.resume(returning: route)
+        }
     }
 
     /// Drops the connections that are gone, and the lease with the last one.
