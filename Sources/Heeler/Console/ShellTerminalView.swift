@@ -568,7 +568,9 @@ struct ShellTerminalView: View {
     private var backHeaderActions: [AgentDetailHeaderAction] {
         var actions: [AgentDetailHeaderAction] = []
         if workspaceDrawer != nil {
-            actions.append(AgentDetailHeaderAction(title: "Terminals", systemImage: "apple.terminal.on.rectangle") {
+            actions.append(AgentDetailHeaderAction(
+                id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle"
+            ) {
                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
                     // Folded, the menu unfolds the header the panel drops from.
                     isBackHeaderExpanded = true
@@ -577,7 +579,7 @@ struct ShellTerminalView: View {
             })
         }
         if let portPreview, portPreview.isOffered {
-            actions.append(AgentDetailHeaderAction(title: "Ports", systemImage: PortPreviewCopy.symbol) {
+            actions.append(AgentDetailHeaderAction(id: "ports", title: "Ports", systemImage: PortPreviewCopy.symbol) {
                 // A menu opened inside the sheet hands the keyboard back to
                 // whatever held it here: it would cover the page and type
                 // into this terminal. So Ports opens with the keyboard down.

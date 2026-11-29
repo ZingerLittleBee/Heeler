@@ -547,13 +547,12 @@ struct AgentDetailSurfaceSwitch {
 /// `@Sendable` and hands each action to `MainActorContent` (#471).
 @MainActor
 struct AgentDetailHeaderAction: Identifiable {
+    let id: String
     let title: LocalizedStringKey
     let systemImage: String
     /// A second line under the title, such as the id Copy Pane ID copies.
     var subtitle: String?
     let perform: () -> Void
-
-    nonisolated var id: String { systemImage }
 }
 
 /// An icon button inside `AgentDetailHeader`. It has no surface of its own:

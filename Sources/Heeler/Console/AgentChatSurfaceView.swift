@@ -2322,7 +2322,7 @@ struct AgentChatSurfaceView: View {
         var actions: [AgentDetailHeaderAction] = []
         if workspaceDrawer != nil {
             actions.append(AgentDetailHeaderAction(
-                title: "Terminals", systemImage: "apple.terminal.on.rectangle"
+                id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle"
             ) {
                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
                     // Folded, the menu unfolds the header the panel drops from.
@@ -2333,10 +2333,10 @@ struct AgentChatSurfaceView: View {
         }
         if let showChanges {
             actions.append(AgentDetailHeaderAction(
-                title: "Changes", systemImage: "arrow.triangle.branch", perform: showChanges))
+                id: "changes", title: "Changes", systemImage: "arrow.triangle.branch", perform: showChanges))
         }
         if let showFiles {
-            actions.append(AgentDetailHeaderAction(title: "Files", systemImage: "folder") {
+            actions.append(AgentDetailHeaderAction(id: "files", title: "Files", systemImage: "folder") {
                 // A menu opened inside the sheet hands the keyboard back to
                 // whatever held it here: it would cover Files and type into
                 // the message. So Files opens with the keyboard down.
@@ -2345,19 +2345,19 @@ struct AgentChatSurfaceView: View {
             })
         }
         if let portPreview, portPreview.isOffered {
-            actions.append(AgentDetailHeaderAction(title: "Ports", systemImage: PortPreviewCopy.symbol) {
+            actions.append(AgentDetailHeaderAction(id: "ports", title: "Ports", systemImage: PortPreviewCopy.symbol) {
                 // With the keyboard down, as Files opens.
                 composerKeyboardDismissRequest += 1
                 portPreview.showPorts()
             })
         }
         if console.offersTitleRename(for: agent) {
-            actions.append(AgentDetailHeaderAction(title: "Rename", systemImage: "pencil") {
+            actions.append(AgentDetailHeaderAction(id: "rename", title: "Rename", systemImage: "pencil") {
                 titleRename = console.titleRenameStore(for: agent)
             })
         }
         if console.offersHandOff(for: agent) {
-            actions.append(AgentDetailHeaderAction(title: "Hand Off", systemImage: HandOffCopy.symbol) {
+            actions.append(AgentDetailHeaderAction(id: "handOff", title: "Hand Off", systemImage: HandOffCopy.symbol) {
                 handOffRequest = HandOffRequest(source: agent)
             })
         }
@@ -2365,19 +2365,21 @@ struct AgentChatSurfaceView: View {
             capabilities: console.capabilities(for: agent.hostID), workspaceID: agent.agent.workspaceID,
             removesSavedChat: console.isSavedChat(agent.id))
         if console.capabilities(for: agent.hostID).renamesExistingTabs, !console.isSavedChat(agent.id) {
-            actions.append(AgentDetailHeaderAction(title: "Rename Tab", systemImage: "pencil") {
+            actions.append(AgentDetailHeaderAction(id: "renameTab", title: "Rename Tab", systemImage: "pencil") {
                 tabRename = TabRenameRequest(hostID: agent.hostID, tabID: agent.agent.tabID,
                                              label: agent.tabLabel ?? "", instance: session.corePin.joined)
             })
         }
         if offers.movePane {
-            actions.append(AgentDetailHeaderAction(title: "Move to Workspace", systemImage: MovePaneCopy.symbol) {
+            actions.append(AgentDetailHeaderAction(
+                id: "moveToWorkspace", title: "Move to Workspace", systemImage: MovePaneCopy.symbol
+            ) {
                 movePaneRequest = MovePaneRequest(agent: agent, instance: session.corePin.joined)
             })
         }
         if offers.copyPaneID, let paneID = console.capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID) {
             actions.append(AgentDetailHeaderAction(
-                title: "Copy Pane ID", systemImage: PaneIDCopy.symbol, subtitle: paneID
+                id: "copyPaneID", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol, subtitle: paneID
             ) {
                 PaneIDCopy.copy(paneID)
             })
