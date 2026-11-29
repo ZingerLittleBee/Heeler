@@ -36,7 +36,7 @@ BUNDLE_ID = "dev.bybee.heeler"
 DEFAULT_ROOT = "/tmp/heeler-shots"
 MARKER = ".store-shots"
 CLAUDE_SIDECARS = ("session-env", "file-history", "todos", "tasks", "debug")
-PREF_KEYS_TO_CLEAR = ("com.apple.UIKit.UISplitViewController.Root", "agent-input-mode",
+PREF_KEYS_TO_CLEAR = ("com.apple.UIKit.UISplitViewController.Root", "agent-input-mode", "agent-row-layouts",
                       "console.last-list-tab", "pinned-agents", "terminal-list.collapsed-workspaces")
 
 
@@ -102,6 +102,7 @@ DIFF_PROMPT = ("Using your Edit tool only, cap the retry delay with the configur
                "src/retry.js, and cover the jitter in test/retry.test.js. Do not run anything. "
                "Reply with one short sentence.")
 STAGED_PATHS = ("src/config.js", "src/retry.js", "test/retry.test.js")
+MACHINES = (("Studio Mac", "", "studio-mac.local"), ("Build Server", "build", "build-server.local"))
 
 
 def encode_claude_project(path: Path) -> str:
@@ -140,13 +141,33 @@ def workspace_is_ours(workspace: Path) -> bool:
 def seeded_hosts(status: dict) -> bytes:
     """The Host catalog for both sessions, under the names the screenshots show."""
     hosts = []
-    for name, session in (("Studio Mac", ""), ("Build Server", "build")):
+    for name, session, address in MACHINES:
         host = dict(next(h for h in status["hosts"] if h["sessionName"] == session))
         host["name"] = name
-        host["routes"] = [{"id": host["id"], "address": host["address"], "port": host["port"],
+        host["address"] = address
+        host["routes"] = [{"id": host["id"], "address": address, "port": host["port"],
                            "jumpAddress": "", "jumpPort": 22, "jumpUsername": ""}]
         hosts.append(host)
     return json.dumps({"version": 1, "hosts": hosts}).encode()
+
+
+def seeded_fingerprints(status: dict) -> dict:
+    known = dict(status["known_host_fingerprints"])
+    for key, value in status["known_host_fingerprints"].items():
+        version, _, endpoint, algorithm = key.split("|", 3)
+        port = endpoint.rsplit(":", 1)[1]
+        for _, _, address in MACHINES:
+            named = f"{address}:{port}"
+            known[f"{version}|{len(named.encode())}|{named}|{algorithm}"] = value
+    return known
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
 
 
 class Rig:
@@ -231,15 +252,20 @@ class Rig:
     def prepare_shell(self) -> None:
         """Real login and tools for Agents, with a short prompt and no version-manager hangs."""
         home = self.root / "home"
-        for name in (".claude", ".claude.json", ".codex", ".agents", ".gitconfig"):
+        for name in (".claude", ".claude.json", ".codex", ".gemini", ".agents", ".gitconfig", "Library/Keychains"):
             target, link = self.home / name, home / name
             if target.exists() and not link.exists():
+                link.parent.mkdir(parents=True, exist_ok=True)
                 link.symlink_to(target)
         tools = [shutil.which(tool) for tool in ("node", "codex", "claude")]
         missing = [t for t, path in zip(("node", "codex", "claude"), tools) if not path]
         if missing:
             raise SystemExit(f"Not on PATH: {', '.join(missing)}")
         path = ":".join(dict.fromkeys(str(Path(tool).resolve().parent) for tool in tools if tool))
+        for tool in ("codex", "claude", "agy"):
+            found, link = shutil.which(tool), self.root / "bin" / tool
+            if found and not link.exists():
+                link.symlink_to(Path(found).resolve())
         (home / ".zshrc").write_text(
             f"export HOME={self.home}\nexport PATH={path}:{self.home}/.local/bin:/opt/homebrew/bin:$PATH\n"
             "export NO_UPDATE_NOTIFIER=1\nPROMPT='%F{green}%~%f %# '\n")
@@ -277,6 +303,9 @@ class Rig:
 
     def up(self) -> None:
         self.make_repos()
+        plugin = SCRIPTS.parent / "plugin"
+        if not (plugin / "node_modules").is_dir():
+            subprocess.run(["npm", "ci", "--no-audit", "--no-fund"], cwd=plugin, check=True)
         print(self.backend("start", "--sessions", "default,build", "--plugin").splitlines()[0], flush=True)
         self.prepare_shell()
         for agent in AGENTS:
@@ -300,9 +329,31 @@ class Rig:
         subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "add", *present], cwd=payments, check=True)
         print("Ready. Next: seed a simulator (see docs/agents/store-screenshots.md).")
 
+    @property
+    def advertisers(self) -> Path:
+        return self.root / "dns-sd.pids"
+
+    def advertise(self, port: int) -> None:
+        if self.advertisers.exists() and all(alive(int(pid)) for pid in self.advertisers.read_text().split()):
+            return
+        pids = [subprocess.Popen(["dns-sd", "-P", name, "_ssh._tcp", "local", str(port), address, "127.0.0.1"],
+                                 start_new_session=True, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
+                for name, _, address in MACHINES]
+        self.advertisers.write_text(" ".join(map(str, pids)))
+
+    def stop_advertising(self) -> None:
+        if not self.advertisers.exists():
+            return
+        for pid in self.advertisers.read_text().split():
+            if alive(int(pid)):
+                os.kill(int(pid), signal.SIGTERM)
+        self.advertisers.unlink()
+
     def seed(self, udid: str, device_key: str, clock: str | None, app: str | None) -> None:
         self.backend("authorize", device_key)
         status = json.loads(self.backend("status", "--json"))
+        self.advertise(status["hosts"][0]["port"])
         if app:
             subprocess.run(["xcrun", "simctl", "install", udid, app], check=True)
         container = subprocess.run(["xcrun", "simctl", "get_app_container", udid, BUNDLE_ID, "data"],
@@ -316,7 +367,9 @@ class Rig:
             if plist.exists() and not backup.exists():
                 shutil.copy2(plist, backup)
             prefs["hosts"] = seeded_hosts(status)
-            prefs["knownHostFingerprints"] = status["known_host_fingerprints"]
+            for host in status["hosts"]:
+                prefs[f"usage.claude-limits.{host['id']}"] = True
+            prefs["knownHostFingerprints"] = seeded_fingerprints(status)
             prefs["agent.detail-surface"] = "chat"
             prefs["agent.back-header-expanded"] = True
             prefs["app-appearance"] = "dark"
@@ -337,6 +390,7 @@ class Rig:
 
     def down(self) -> None:
         if self.root.exists():
+            self.stop_advertising()
             self.backend("stop", check=False)
         time.sleep(1)
         repos = self.repos
