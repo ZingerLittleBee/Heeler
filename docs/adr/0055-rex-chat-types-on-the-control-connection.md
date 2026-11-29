@@ -280,6 +280,8 @@ do the same.
   before the drop is the cost core and tmux already accept.
 - Stop is unchanged. It still needs an independently bound conversation and
   its open recorded turn, so on a pick it sends the user to the terminal.
+  (herdr-core and tmux Hosts check the same turn since ADR 0034's update of
+  2026-11-29, but take a pick there.)
 - A dialog Heeler does not recognize gets the generic card, and a Blocked
   screen with no dialog gets the key pad, as on the other Server Kinds. Their
   keys answer the screen, not a record, so they take the holder and pick

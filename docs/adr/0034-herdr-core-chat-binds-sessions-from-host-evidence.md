@@ -709,3 +709,50 @@ Work can hold a Claude Code or Antigravity CLI Agent at Working in the list.
   conversation still not found then gets its three more tries again. Past
   those, a status, turn or foreground event makes no check for an Agent whose
   Chat is neither open nor watching.
+
+## Update 2026-11-29: Chat's Stop needs the turn Chat shows
+
+Chat's Stop on these Hosts checked only that a known Agent still held the
+foreground (ADRs 0035 and 0045), and for Droid and Devin their recorded turn.
+Its keys reach whatever conversation the program shows. A Codex after `/new`,
+which holds only the old rollout until a prompt (Consequences above), or a
+Codex or Grok Build holding two sessions, so took Chat's Stop into a turn Chat
+did not show, and so did a turn a queued message started while Chat's attach
+or viewer opened. Rex Hosts already refused there (ADR 0055's update of
+2026-11-27), and the reasons are the programs', not Rex's.
+
+- While Chat shows a turn of its conversation, its Stop, in every program,
+  presses nothing unless that conversation's last turn is open and, inside the
+  key queue before the keys, Chat reads the record again and finds the same
+  open turn, and a fresh check names the conversation Chat shows. On tmux that
+  runs once Chat's Attach is open and the foreground checked again, as Rex runs
+  it in the block's lane; on herdr-core it runs before Chat's viewer opens,
+  which checks the holder again. OpenCode also needs its terminal title, as a
+  Send does. Otherwise Stop says the active turn could not be verified, and the
+  user stops it from the Terminal. Droid and Devin keep their own check.
+- A pick counts, where Rex's Stop needs a binding of Heeler's own. Here a pick
+  already takes Chat's input, and it is how Chat follows a Pi without its
+  extension (a Pi Heeler started reads as one), an OpenCode with neither its
+  plugin nor a launch id, and a Codex or Grok Build holding two sessions. A
+  wrong pick's record shows no open turn while the program works elsewhere, so
+  the turn check refuses it. One whose own last turn never recorded an end, as
+  a Claude Code prompt withdrawn by Esc at the desktop leaves, is not told
+  apart. Rex Hosts keep refusing a pick.
+- While Chat shows no turn, because it follows no conversation or its record
+  holds none yet, Stop checks the holder only, as before: nothing on screen
+  names a turn Stop could miss, and a first turn whose evidence comes late
+  (Grok Build's row, Oh My Pi without its extension) stays stoppable from Chat.
+  If Chat moves to a conversation or reads a first turn between the tap and the
+  keys, Stop presses nothing.
+- No Program Status read is added. The fresh read of the record tells a turn
+  that ended or a new one, and a status that left Working already ended Stop's
+  wait.
+- tmux still writes idle once the keys leave (ADR 0046), and its
+  compare-and-set keeps any newer report. A key the program ignored, as when a
+  desktop menu takes Esc, can leave a running turn reading Idle until the
+  program's next report. Claude Code reports nothing on an interrupt, and its
+  record shows none before any output, so nothing better tells.
+- The terminal Composer's Stop is unchanged: it shows no conversation.
+- A Stop now waits for one check (usually an exec and the evidence's reads)
+  and one read of the record before its keys. A slow link that fails either
+  refuses Stop with the same notice.

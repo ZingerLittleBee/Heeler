@@ -160,7 +160,9 @@ for any size it takes part in sizing every window of that session.
   Hosts.
 - Chat's Send, Stop and Blocked Card answers keep ADR 0035's rules and type
   through an Attach of Chat's own, which asks for no size and closes after the
-  action. Chat's screen checks read `capture-pane -e -p`.
+  action. Chat's screen checks read `capture-pane -e -p`. (Amended by ADR
+  0034's update of 2026-11-29: while Chat shows a turn, its Stop also needs
+  that turn still open in the conversation Chat shows.)
 - Launches: New Agent in a Workspace opens a window in its session with
   `new-window -d` at the chosen directory, leaving the session's current window
   as it was; New Workspace opens a session with the name the user typed, or
