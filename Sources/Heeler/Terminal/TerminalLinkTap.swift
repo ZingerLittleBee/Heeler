@@ -2,52 +2,108 @@ import GhosttyTerminal
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
-/// A finger tap that opens a web link and, only then, keeps Ghostty's own
-/// single tap from also clicking. It waits for Ghostty's double tap to fail,
-/// so a double tap still selects a word. The view decides whether it may
-/// begin, including the link lookup.
+/// Only unmodified touch and primary pointer input can activate terminal links.
+/// Caps Lock does not turn ordinary pointer or finger input into a chord.
 @MainActor
 final class TerminalLinkTapRecognizer: UITapGestureRecognizer {
-    /// The browser link read when this tap was allowed to begin.
-    var captured: String?
-
-    override init(target: Any?, action: Selector?) {
-        super.init(target: target, action: action)
-        allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-        cancelsTouchesInView = false
-    }
-}
-
-
-/// Hold the terminal's pointer events only on a candidate link. Failure
-/// delivers them to Ghostty for its ordinary selection or mouse reporting.
-@MainActor
-final class TerminalPointerLinkClickRecognizer: UITapGestureRecognizer {
+    let isPointer: Bool
+    let delaysReportedInput: Bool
     private(set) var captured: String?
+    private(set) var owner: Int?
+    private(set) var completedClicks: [(press: CGPoint, release: CGPoint)] = []
+    private var pressPoint: CGPoint?
 
-    override init(target: Any?, action: Selector?) {
+    init(
+        isPointer: Bool, delaysReportedInput: Bool = false, count: Int = 1,
+        target: Any?, action: Selector?
+    ) {
+        self.isPointer = isPointer
+        self.delaysReportedInput = delaysReportedInput
         super.init(target: target, action: action)
-        allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
+        allowedTouchTypes = [NSNumber(value: (
+            isPointer ? UITouch.TouchType.indirectPointer : .direct
+        ).rawValue)]
         buttonMaskRequired = .primary
-        delaysTouchesBegan = true
-        cancelsTouchesInView = true
+        numberOfTapsRequired = count
+        // Ghostty normally sends the pointer press as soon as the view sees
+        // it. Hold candidate presses until the single-click decision.
+        delaysTouchesBegan = delaysReportedInput
+        cancelsTouchesInView = delaysReportedInput
+        if isPointer {
+            delaysTouchesEnded = delaysReportedInput
+        }
+    }
+
+    static func isUnmodified(_ flags: UIKeyModifierFlags) -> Bool {
+        flags.isDisjoint(with: [.shift, .control, .alternate, .command])
+    }
+
+    override func shouldReceive(_ event: UIEvent) -> Bool {
+        if isPointer, let terminal = view as? HeelerTerminalView {
+            return terminal.isMouseCaptured == delaysReportedInput
+        }
+        return true
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         super.touchesBegan(touches, with: event)
-        guard event.buttonMask == .primary, event.modifierFlags.isEmpty,
+        guard Self.isUnmodified(event.modifierFlags),
+              !isPointer || event.buttonMask == .primary,
               let terminal = view as? HeelerTerminalView, let touch = touches.first else {
             state = .failed
             return
         }
-        captured = terminal.pointerLink(at: touch.location(in: terminal))
+        let point = touch.location(in: terminal)
         if captured == nil {
+            captured = terminal.linkCandidate(at: point, isPointer: isPointer)
+            owner = terminal.linkGestureOwner
+            if captured == nil {
+                state = .failed
+                return
+            }
+        }
+        pressPoint = point
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if Self.isUnmodified(event.modifierFlags), let pressPoint, let touch = touches.first {
+            completedClicks.append((pressPoint, touch.location(in: view)))
+            self.pressPoint = nil
+        } else {
             state = .failed
         }
+        super.touchesEnded(touches, with: event)
     }
 
     override func reset() {
         super.reset()
         captured = nil
+        owner = nil
+        pressPoint = nil
+        completedClicks.removeAll()
+    }
+}
+
+/// Watches for touches elsewhere in the window while the terminal's edit
+/// menu is open. It neither recognizes a gesture nor delays native input.
+@MainActor
+final class TerminalMenuDismissalObserver: UIGestureRecognizer {
+    weak var terminal: HeelerTerminalView?
+
+    init(terminal: HeelerTerminalView) {
+        self.terminal = terminal
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        state = .failed
+        guard let terminal,
+              touches.contains(where: { $0.view?.isDescendant(of: terminal) == false })
+        else { return }
+        terminal.clearPendingTouchMenu()
     }
 }

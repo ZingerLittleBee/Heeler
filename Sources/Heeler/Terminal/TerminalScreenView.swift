@@ -1,3 +1,4 @@
+import GhosttyKit
 import GhosttyTerminal
 import Observation
 import SwiftUI
@@ -737,6 +738,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     var onOpenLink: ((URL) -> Void)?
     /// Set while ``webLink(at:)`` is asking Ghostty which link occupies the requested cell.
     private var isProbingLink = false
+    private(set) var linkGestureOwner = 0
     private var probedLink: String?
     /// The cell's size in device pixels changed.
     var onCellPixelsChange: ((_ width: Int, _ height: Int) -> Void)? {
@@ -910,11 +912,12 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
 
     private weak var inlineSelectionPan: UIPanGestureRecognizer?
     private weak var inlineSelectionTap: UITapGestureRecognizer?
-    private weak var linkTap: TerminalLinkTapRecognizer?
-    private weak var pointerLinkClick: TerminalPointerLinkClickRecognizer?
+    private var lastNativePointerPosition: (point: CGPoint, modifiers: TerminalInputModifiers)?
+    private var touchMenuDismissalObserver: TerminalMenuDismissalObserver?
+    private var nativeTapWillReportPosition = false
+    private var tapStartedWithEditMenu = false
     /// Set in `touchesBegan` and read only by the link tap, so Ghostty's tap
     /// can clear its own copy without hiding a fling from this one.
-    private var linkTapStopsMomentum = false
     private var touchStoppedMomentum = false
 
     override var inputView: UIView? {
@@ -1169,7 +1172,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
 
     /// Asks Ghostty which link occupies the cell without reporting the
     /// synthetic mouse motion to the remote application.
-    func webLink(at point: CGPoint) -> String? {
+    func webLink(at point: CGPoint, isPointer: Bool = false) -> String? {
         guard hasTerminalGridMetrics else { return nil }
         let grid = gridPointMapper
         let textArea = CGRect(origin: grid.gridOrigin, size: CGSize(
@@ -1192,50 +1195,111 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         isProbingLink = true
         sendMousePos(x: Double(point.x), y: Double(point.y), modifiers: modifiers)
         isProbingLink = false
-        let found = probedLink
+        let found = probedLink.flatMap { TerminalLinkPolicy.url(for: $0) == nil ? nil : $0 }
         probedLink = nil
+        // Restore native pointer state while reporting is still suspended.
+        // The indirect pan handler can send its press before processing
+        // motion or replaying delayed touches. Never leave it at (-1, -1).
+        let restorePoint: CGPoint
+        if isPointer && (found != nil || lastNativePointerPosition == nil) {
+            restorePoint = point
+        } else {
+            restorePoint = lastNativePointerPosition?.point ?? CGPoint(x: -1, y: -1)
+        }
+        let restoreModifiers = lastNativePointerPosition?.modifiers ?? []
         sendMousePos(x: -1, y: -1)
-        return found.flatMap { TerminalLinkPolicy.url(for: $0) == nil ? nil : $0 }
+        sendMousePos(x: Double(restorePoint.x), y: Double(restorePoint.y), modifiers: restoreModifiers)
+        return found
     }
 
     private func installLinkTap() {
-        let tap = TerminalLinkTapRecognizer(target: self, action: #selector(openCapturedLink(_:)))
-        // The view's touch filter refuses selection handles.
+        let tap = TerminalLinkTapRecognizer(
+            isPointer: false, target: self, action: #selector(openCapturedLink(_:)))
         tap.delegate = self
         if let doubleTap = gestureRecognizers?
             .compactMap({ $0 as? UITapGestureRecognizer })
             .first(where: { $0.numberOfTapsRequired == 2 }) {
             tap.require(toFail: doubleTap)
         }
-        // Only Ghostty's single tap waits. A link consumes that tap. A miss
-        // lets it click, clear a selection, or dismiss the menu.
         inlineSelectionTap?.require(toFail: tap)
+        inlineSelectionTap?.addTarget(self, action: #selector(noteNativeTerminalTap(_:)))
         addGestureRecognizer(tap)
-        linkTap = tap
 
-        let click = TerminalPointerLinkClickRecognizer(
-            target: self, action: #selector(openPointerLink(_:)))
-        click.delegate = self
-        addGestureRecognizer(click)
-        pointerLinkClick = click
+        installPointerLinkGestures(reportsMouse: false)
+        installPointerLinkGestures(reportsMouse: true)
+
+        gestureRecognizers?.first(where: { $0 is UIHoverGestureRecognizer })?
+            .addTarget(self, action: #selector(noteLinkPointerHover(_:)))
     }
 
-    func pointerLink(at point: CGPoint) -> String? {
-        guard !hasInlineSelection, !isTouchScrollMomentumRunning else { return nil }
-        return webLink(at: point)
+    private func installPointerLinkGestures(reportsMouse: Bool) {
+        // Captured multi-clicks win over single-link opening. UIKit drops an
+        // earlier delayed press if more than one click wins, so capture every
+        // click in that case and deliver its original coordinates to Ghostty.
+        // Outside capture, native selection receives the real touches.
+        var higherCount: UITapGestureRecognizer?
+        for count in (1 ... 3).reversed() {
+            let click = TerminalLinkTapRecognizer(
+                isPointer: true, delaysReportedInput: reportsMouse, count: count,
+                target: self, action: #selector(openCapturedLink(_:)))
+            click.delegate = self
+            if let higherCount { click.require(toFail: higherCount) }
+            addGestureRecognizer(click)
+            higherCount = click
+        }
     }
 
-    @objc private func openPointerLink(_ gesture: TerminalPointerLinkClickRecognizer) {
-        guard gesture.state == .ended, let captured = gesture.captured,
-              let url = TerminalLinkPolicy.url(for: captured) else { return }
-        onOpenLink?(url)
+    @objc private func noteLinkPointerHover(_ hover: UIHoverGestureRecognizer) {
+        guard hover.state == .began || hover.state == .changed else { return }
+        noteNativePointerPosition(hover.location(in: self), modifiers: hover.modifierFlags)
+    }
+
+    @objc private func noteNativeTerminalTap(_ tap: UITapGestureRecognizer) {
+        guard tap.state == .ended, nativeTapWillReportPosition else { return }
+        nativeTapWillReportPosition = false
+        noteNativePointerPosition(tap.location(in: self), modifiers: tap.modifierFlags)
+    }
+
+    func noteNativePointerPosition(_ point: CGPoint, modifiers: UIKeyModifierFlags) {
+        lastNativePointerPosition = (point, TerminalInputModifiers(from: modifiers))
+    }
+
+    func linkCandidate(at point: CGPoint, isPointer: Bool) -> String? {
+        guard !hasInlineSelection, touchMenuDismissalObserver == nil,
+              !isTouchScrollMomentumRunning else { return nil }
+        return webLink(at: point, isPointer: isPointer)
     }
 
     @objc private func openCapturedLink(_ gesture: TerminalLinkTapRecognizer) {
-        guard gesture.state == .ended, let captured = gesture.captured,
+        guard gesture.state == .ended, gesture.owner == linkGestureOwner else { return }
+        if gesture.numberOfTapsRequired > 1 {
+            guard gesture.delaysReportedInput else { return }
+            for click in gesture.completedClicks {
+                forwardCapturedPointerClick(press: click.press, release: click.release)
+            }
+            return
+        }
+        guard let captured = gesture.captured,
+              captured == linkCandidate(at: gesture.location(in: self), isPointer: gesture.isPointer),
               let url = TerminalLinkPolicy.url(for: captured) else { return }
-        gesture.captured = nil
         onOpenLink?(url)
+    }
+
+    private func forwardCapturedPointerClick(press: CGPoint, release: CGPoint) {
+        guard isMouseCaptured else { return }
+        movePointerForReplay(to: press)
+        sendMouseButton(state: GHOSTTY_MOUSE_PRESS, button: GHOSTTY_MOUSE_LEFT)
+        movePointerForReplay(to: release)
+        sendMouseButton(state: GHOSTTY_MOUSE_RELEASE, button: GHOSTTY_MOUSE_LEFT)
+        noteNativePointerPosition(release, modifiers: [])
+    }
+
+    private func movePointerForReplay(to point: CGPoint) {
+        // Only report the original button events, not synthetic repositioning.
+        let reporting = "toggle_mouse_reporting"
+        guard performBindingAction(reporting) else { return }
+        defer { performBindingAction(reporting) }
+        sendMousePos(x: Double(point.x), y: Double(point.y))
     }
 
     @available(*, unavailable)
@@ -1676,6 +1740,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     /// status regardless, and the destination's claim moves the keyboard
     /// across without a hide.
     func retireLocalInput(keepingKeyboard: Bool = false) {
+        linkGestureOwner += 1
         setLocalInputEnabledWithoutResigning(false)
         guard !keepingKeyboard else { return }
         DispatchQueue.main.async { [self] in
@@ -1977,6 +2042,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
 
     override func paste(_ sender: Any?) {
         guard isLocalInputEnabled, let text = clipboard.string() else { return }
+        clearPendingTouchMenu()
 
         // The keyboard's clipboard suggestion invokes this standard action
         // directly, bypassing Ghostty's text-input handler. Tell UIKit about
@@ -1988,7 +2054,20 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     }
 
     override func touchMenuItems(for context: TerminalTouchMenuContext) -> [UIMenuElement] {
-        hostPasteMenuItems(super.touchMenuItems(for: context), selecting: false)
+        let items = hostPasteMenuItems(super.touchMenuItems(for: context), selecting: false)
+        if !items.isEmpty, touchMenuDismissalObserver == nil, let window {
+            let observer = TerminalMenuDismissalObserver(terminal: self)
+            window.addGestureRecognizer(observer)
+            touchMenuDismissalObserver = observer
+        }
+        return items
+    }
+
+    func clearPendingTouchMenu() {
+        if let observer = touchMenuDismissalObserver {
+            observer.view?.removeGestureRecognizer(observer)
+            touchMenuDismissalObserver = nil
+        }
     }
 
     override func touchSelectionMenuItems(
@@ -2022,6 +2101,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     private func dismissInlineSelection() {
         // 2.2 has no public dismiss-selection action. This clears its overlay
         // and edit menu, then restores the native selection gestures.
+        clearPendingTouchMenu()
         usesInlineTextSelection = false
         usesInlineTextSelection = true
     }
@@ -2148,6 +2228,9 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         super.didMoveToWindow()
         if window == nil {
             setSurfaceVisible(false)
+            linkGestureOwner += 1
+            clearPendingTouchMenu()
+            lastNativePointerPosition = nil
             stopTouchScrollMomentum()
             responderGate.invalidateTouches()
             surfaceScaleSettleTask?.cancel()
@@ -2171,12 +2254,14 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let dismissesMenu = touchMenuDismissalObserver != nil
+        clearPendingTouchMenu()
         let directTouches = Self.directTouchCount(in: touches)
         if directTouches > 0 {
+            tapStartedWithEditMenu = dismissesMenu
             // The native single tap waits for double/triple taps to fail.
             // Remember the halt until that decision, even after touches end.
             touchStoppedMomentum = isTouchScrollMomentumRunning
-            linkTapStopsMomentum = isTouchScrollMomentumRunning
             stopTouchScrollMomentum()
             touchScrollAccumulator.reset()
         }
@@ -2210,19 +2295,19 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
             let velocity = touchScrollGesture.velocity(in: self)
             return !hasInlineSelection && abs(velocity.y) > abs(velocity.x)
         }
-        if let click = pointerLinkClick, gestureRecognizer === click {
-            // The terminal may have redrawn between button down and up.
-            return click.modifierFlags.isEmpty && click.captured != nil
-                && click.captured == pointerLink(at: click.location(in: self))
-        }
-        if gestureRecognizer === linkTap {
-            defer { linkTapStopsMomentum = false }
-            guard !linkTapStopsMomentum, !hasInlineSelection else { return false }
-            let point = gestureRecognizer.location(in: self)
-            linkTap?.captured = webLink(at: point)
-            return linkTap?.captured != nil
+        if let tap = gestureRecognizer as? TerminalLinkTapRecognizer {
+            // Recheck after the tap arbitration, with the destination bound
+            // to touch-down. A redraw or a late modifier leaves it to Ghostty.
+            guard TerminalLinkTapRecognizer.isUnmodified(tap.modifierFlags),
+                  tap.completedClicks.count == tap.numberOfTapsRequired,
+                  tap.owner == linkGestureOwner, let captured = tap.captured else { return false }
+            if tap.numberOfTapsRequired > 1 {
+                return !tap.delaysReportedInput || isMouseCaptured
+            }
+            return captured == linkCandidate(at: tap.location(in: self), isPointer: tap.isPointer)
         }
         if gestureRecognizer === inlineSelectionTap {
+            nativeTapWillReportPosition = false
             defer { touchStoppedMomentum = false }
             guard !touchStoppedMomentum else { return false }
             if hasInlineSelection {
@@ -2242,6 +2327,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
                 }
                 return false
             }
+            nativeTapWillReportPosition = isMouseCaptured && !tapStartedWithEditMenu
         }
         return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
@@ -3091,6 +3177,8 @@ extension HeelerTerminalView: TerminalSurfaceOpenURLDelegate,
     func terminalDidAttachSurface(_: TerminalSurface) {}
 
     func terminalDidDetachSurface() {
+        linkGestureOwner += 1
+        lastNativePointerPosition = nil
         removeOrphanedSurfaceLayers()
     }
 }
