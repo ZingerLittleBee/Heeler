@@ -1519,7 +1519,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
                 return .failed(TransportError.rexServerGone.presentation.message)
             }
             do {
-                try await projection.chatTyping(at: paneID).press(["esc"], checksChatPick: false)
+                try await projection.chatTyping(at: paneID).press(["esc"], pickCheck: .skipped)
                 return .sent
             } catch let refusal as RexChatTyping.Refusal {
                 return .failed(refusal.message)
@@ -1552,7 +1552,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
             else { return .failed(ChatStopPlan.changedDroidTurn) }
             do {
                 let typing = try self.chatTyping(at: paneID)
-                try await typing.press(plan.keys, checksChatPick: false, confirming: { requests, holder in
+                try await typing.press(plan.keys, pickCheck: .skipped, confirming: { requests, holder in
                     guard holder.pid == pid, holder.kind == program.rawValue, await confirmTarget(),
                           let active = RexInventoryWire.rootStatus(try await requests.read(.programStatus)),
                           active.isSameProgram(as: report), HerdrCoreAgentRule.agentStatus(active.state) == .working
@@ -1585,7 +1585,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
     /// Keyboard controls have no transcript of their own.
     func admitsPickedChatInput(at address: RexPaneAddress, heldBy holder: RexAgentHolder) async -> Bool {
         guard let pick = memory.rexChatPicks(for: host.id)[address.paneID] else { return true }
-        guard let program = ChatProgram(rawValue: holder.kind), holder.pid == pick.foregroundPID,
+        guard holdsChatPickForeground(at: address, heldBy: holder), let program = ChatProgram(rawValue: holder.kind),
               let expected = HerdrCoreSessionHint(label: pick.label)
         else { return false }
         let id: String
@@ -1595,6 +1595,12 @@ final class RexConsoleProjection: ConsoleHostProjection {
         }
         return ConversationReference(program: program, sessionID: id).namesSameSession(as:
             ConversationReference(program: program, sessionID: expected.session))
+    }
+
+    func holdsChatPickForeground(at address: RexPaneAddress, heldBy holder: RexAgentHolder) -> Bool {
+        guard let pick = memory.rexChatPicks(for: host.id)[address.paneID] else { return true }
+        return ChatProgram(rawValue: holder.kind) != nil && holder.pid == pick.foregroundPID
+            && HerdrCoreSessionHint(label: pick.label) != nil
     }
 
     /// Chat's checked typing for this Pane; nil for an id that names no block.
