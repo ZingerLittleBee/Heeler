@@ -127,6 +127,24 @@ struct TerminalLinkTests {
                 try await Task.sleep(for: .milliseconds(10))
             }
             #expect(String(decoding: output, as: UTF8.self).split(separator: "M").count == 2)
+
+            // Buffered clicks retain real sub-cell movement while the
+            // button is held, including motion on the final release event.
+            output.removeAll()
+            let movement = CGPoint(x: first.x + 1, y: first.y)
+            let release = CGPoint(x: first.x + 2, y: first.y)
+            terminal.forwardCapturedPointerClick(TerminalPointerClick(
+                press: first, moves: [movement, movement], release: release))
+            let replayDeadline = clock.now.advanced(by: .seconds(2))
+            while output.last != UInt8(ascii: "m"), clock.now < replayDeadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let replay = String(decoding: output, as: UTF8.self).split(separator: "\u{1B}")
+            try #require(replay.count == 4)
+            #expect(replay[0].hasPrefix("[<0;") && replay[0].hasSuffix("M"))
+            #expect(replay[1].hasPrefix("[<32;") && replay[1].hasSuffix("M"))
+            #expect(replay[2].hasPrefix("[<32;") && replay[2].hasSuffix("M"))
+            #expect(replay[3].hasPrefix("[<0;") && replay[3].hasSuffix("m"))
         }
     }
 }

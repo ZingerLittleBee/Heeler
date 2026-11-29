@@ -2,6 +2,12 @@ import GhosttyTerminal
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
+struct TerminalPointerClick {
+    let press: CGPoint
+    let moves: [CGPoint]
+    let release: CGPoint
+}
+
 /// Only unmodified touch and primary pointer input can activate terminal links.
 /// Caps Lock does not turn ordinary pointer or finger input into a chord.
 @MainActor
@@ -10,8 +16,9 @@ final class TerminalLinkTapRecognizer: UITapGestureRecognizer {
     let delaysReportedInput: Bool
     private(set) var captured: String?
     private(set) var owner: Int?
-    private(set) var completedClicks: [(press: CGPoint, release: CGPoint)] = []
+    private(set) var completedClicks: [TerminalPointerClick] = []
     private var pressPoint: CGPoint?
+    private var pointerMoves: [CGPoint] = []
 
     init(
         isPointer: Bool, delaysReportedInput: Bool = false, count: Int = 1,
@@ -65,10 +72,19 @@ final class TerminalLinkTapRecognizer: UITapGestureRecognizer {
         pressPoint = point
     }
 
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        if delaysReportedInput, numberOfTapsRequired > 1, pressPoint != nil, let touch = touches.first {
+            pointerMoves.append(touch.location(in: view))
+        }
+        super.touchesMoved(touches, with: event)
+    }
+
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         if Self.isUnmodified(event.modifierFlags), let pressPoint, let touch = touches.first {
-            completedClicks.append((pressPoint, touch.location(in: view)))
+            completedClicks.append(TerminalPointerClick(
+                press: pressPoint, moves: pointerMoves, release: touch.location(in: view)))
             self.pressPoint = nil
+            pointerMoves.removeAll()
         } else {
             state = .failed
         }
@@ -81,6 +97,7 @@ final class TerminalLinkTapRecognizer: UITapGestureRecognizer {
         owner = nil
         pressPoint = nil
         completedClicks.removeAll()
+        pointerMoves.removeAll()
     }
 }
 
