@@ -101,7 +101,7 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 - **Send 与 Stop：** 仅当同一个 Agent 仍持有该终端时，**Send** 才会粘贴草稿并按下回车。当状态为 **Working** 且草稿为空时，**Send** 会变为 **Stop**。对于 Grok Build，请通过 Direct Input 或工具键盘按下 **Control-C**。
 - **Add：** 在 Composer 中轻点 **Add**，或在 Direct Input 的 **More** 下轻点 **Add Image** 或 **Add File**，即可上传文件并插入其路径。
 - **Close：** 关闭标签页或窗格会结束其终端。
-- **连接缓慢：** Heeler 会定期检查连接，回到前台时也会检查。某次检查等待 core 超过 15 秒时，已打开的 Agent 的标题会显示 **Connection slow…**，此时你无法输入或发送。core 应答后，输入随即恢复，无需重新连接。如果 core 连续 20 秒没有发送任何数据，或 30 秒内仍无应答，Heeler 会重新连接。
+- **连接缓慢：** Heeler 会定期检查连接。某次检查等待 core 超过 15 秒时，已打开的 Agent 的标题会显示 **Connection slow…**，此时你无法输入或发送。core 应答后，输入随即恢复，无需重新连接。如果 core 连续 20 秒没有发送任何数据，或 30 秒内仍无应答，Heeler 会重新连接。Heeler 回到前台时会再检查一次，如果 core 在 5 秒内没有应答，会立即重新连接。
 
 如果 Host 未响应某一步 Send，Heeler 绝不会重复发送该消息，而是提供 **Edit Draft** 以便你先检查终端。当 **Send** 或 **Stop** 无法干净地完成时，Composer 会保留草稿并显示提示：
 
