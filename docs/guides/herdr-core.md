@@ -100,6 +100,7 @@ Live terminals share the Host's connection, and any viewer can type without a Ta
 - **Send and Stop:** **Send** pastes your draft and presses Enter only if the same Agent still holds the terminal. While **Working** with an empty draft, **Send** becomes **Stop**. On Grok Build, press **Control-C** with Direct Input or the tools keyboard.
 - **Add:** Tap **Add** in the Composer, or **Add Image** or **Add File** under **More** in Direct Input, to upload a file and insert its path.
 - **Close:** Closing a Tab or Pane ends its Terminal.
+- **Slow connection:** Heeler checks the connection regularly and when it returns to the foreground. While a check waits more than 15 seconds for the core, an open Agent's title reads **Connection slow…** and you can't type or send. Once the core answers, input comes back without reconnecting. With no answer within 30 seconds, Heeler reconnects.
 
 If the Host does not answer a Send step, Heeler never sends the message again and offers **Edit Draft** so you can check the terminal first. When **Send** or **Stop** cannot finish cleanly, the Composer keeps your draft and shows a notice:
 
@@ -130,6 +131,7 @@ In **Chat**, you can read conversations, send messages, stop a turn, and answer 
 | OpenCode | Opens on macOS and Linux. Binds when Heeler started it or with Heeler's OpenCode plugin (offered from Chat). Otherwise use **Choose a Conversation**. |
 
 - **Can't Tell the Conversation:** When Chat cannot prove the conversation, it shows **Can't Tell the Conversation** with the fix and **Check Again**. On macOS and Linux, tap **Choose a Conversation**, preview a conversation, and tap **Use This Conversation**.
+- **Read in the background:** On macOS and Linux, Heeler reads each Agent's conversation in the background after it connects, so Chat opens with the history already read and the Agent keeps a [saved Chat](chat.md#when-the-host-is-offline). It reads a conversation only when it can tell which one the Terminal is in, or you chose one, and reads OpenCode, Amp, and Devin CLI only while their Chat is open.
 - **Pi and Oh My Pi on Windows:** In Chat, tap **Add Heeler's Extension…** to review `.pi\agent\extensions`, `.omp\agent\extensions`, and Oh My Pi profile folders, tap **Add to … Folders** to write `heeler-session.js`, and restart the Agent.
 
 ## Host Helper
