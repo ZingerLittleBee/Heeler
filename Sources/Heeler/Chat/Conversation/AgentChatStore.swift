@@ -418,6 +418,7 @@ final class AgentChatStore {
 
     static let rexReadOnlyConversation = String(localized: "This conversation is open for reading. Use the terminal for input until Rex can verify the active conversation.")
     static let rexUnconfirmedConversation = String(localized: "Heeler couldn't confirm that the terminal is still in this conversation, so it sent nothing. Check the terminal, then try again.")
+    static let rexUnconfirmedAfterPaste = String(localized: "Heeler couldn't confirm that the terminal is still in this conversation, so the message was not submitted. The text may still be in the Agent's input.")
 
     var composerSessionInputCheck: ChatSessionInputCheck? {
         if ampConnection?.isReadOnly == true { return { false } }

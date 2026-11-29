@@ -134,7 +134,7 @@ final class RexComposerSend: CheckedComposerSend {
         let submitted = await sendInLane([.text(submit)], on: requests, check: { @MainActor in
             try await self.stillHoldsAfterPaste(held, on: requests, in: projection, pasteStart: pasteStart)
             if route == .chat, !(await projection.admitsPickedChatInput(at: self.address, heldBy: held)) {
-                throw Halt(outcome: .refused(.notSubmitted(AgentChatStore.rexUnconfirmedConversation)))
+                throw Halt(outcome: .refused(.notSubmitted(AgentChatStore.rexUnconfirmedAfterPaste)))
             }
             if let verifying {
                 if let refusal = await verifying.refusal(staged: text) { throw Halt(outcome: .refused(refusal)) }

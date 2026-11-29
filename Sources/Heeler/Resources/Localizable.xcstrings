@@ -31056,6 +31056,7 @@
       }
     },
     "Heeler couldn't confirm that the terminal is still in this conversation, so it sent nothing. Check the terminal, then try again." : {},
+    "Heeler couldn't confirm that the terminal is still in this conversation, so the message was not submitted. The text may still be in the Agent's input." : {},
     "Heeler couldn't find OpenCode's database at %@. Chat reads OpenCode's default database." : {
       "localizations" : {
         "ja" : {
@@ -70805,7 +70806,6 @@
         }
       }
     },
-    "The conversation changed after the paste. Check the terminal before sending again." : {},
     "The conversation file cannot be read" : {
       "localizations" : {
         "ja" : {
