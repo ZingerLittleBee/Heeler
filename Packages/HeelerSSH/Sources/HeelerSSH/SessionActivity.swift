@@ -21,6 +21,7 @@ import Synchronization
 /// wakeups stays bounded by the traffic that actually arrived.
 final class SessionActivity: @unchecked Sendable {
     private struct Registration {
+        let id: ObjectIdentifier
         let waiter: DispatchWaiter
         let token: UInt64
     }
@@ -28,7 +29,7 @@ final class SessionActivity: @unchecked Sendable {
     private let lock = NSLock()
     private var receiveCount: UInt64 = 0
     private var generation: UInt64 = 0
-    private var registrations: [ObjectIdentifier: Registration] = [:]
+    private var registrations: [Registration] = []
     private let _wireBytesReceived = Atomic<UInt64>(0)
     private let _wireBytesSent = Atomic<UInt64>(0)
     private let _receiveCalls = Atomic<UInt64>(0)
@@ -68,51 +69,53 @@ final class SessionActivity: @unchecked Sendable {
         heeler_libssh2_set_send_callback(session, sessionSend)
     }
 
-    /// Parks `waiter` until the receive count moves past `token`, and reports
-    /// whether it did so. False means bytes already moved, so the caller must
-    /// retry immediately rather than wait for an edge that will never come.
     func register(
         _ waiter: DispatchWaiter,
         since token: UInt64,
         generation: UInt64
     ) -> Bool {
-        lock.withLock {
+        let id = ObjectIdentifier(waiter)
+        return lock.withLock {
             guard self.generation == generation else { return false }
             guard receiveCount == token else { return false }
-            registrations[ObjectIdentifier(waiter)] = Registration(
-                waiter: waiter,
-                token: token)
+            let registration = Registration(id: id, waiter: waiter, token: token)
+            if let existingIndex = registrations.firstIndex(where: { $0.id == id }) {
+                registrations[existingIndex] = registration
+            } else {
+                registrations.append(registration)
+            }
             return true
         }
     }
 
     func unregister(_ waiter: DispatchWaiter) {
-        // Side-effect only: drop any registration for this waiter. Assignment
-        // to nil keeps the withLock body Void-returning; removeValue's
-        // Registration? is not a result callers need.
-        lock.withLock { registrations[ObjectIdentifier(waiter)] = nil }
-    }
-
-    /// Releases every wait armed before the most recent receive. The driver
-    /// calls this as it hands the session on, which is the first moment a
-    /// released wait can do anything with what it learns.
-    func wakeStaleWaiters() {
-        let stale: [DispatchWaiter] = lock.withLock {
-            let current = receiveCount
-            let staleEntries = registrations.filter { $0.value.token != current }
-            for key in staleEntries.keys { registrations.removeValue(forKey: key) }
-            return staleEntries.values.map(\.waiter)
+        let id = ObjectIdentifier(waiter)
+        lock.withLock {
+            registrations.removeAll { $0.id == id }
         }
-        for waiter in stale { waiter.finish(.success(())) }
     }
 
-    /// Releases every parked wait before the session descriptor is closed.
-    /// Invalidation does not move the receive count, so a waiter armed around
-    /// that moment would otherwise sleep out its own deadline.
+    @discardableResult
+    func wakeStaleWaiters() -> Bool {
+        while true {
+            let candidate: DispatchWaiter? = lock.withLock {
+                let current = receiveCount
+                guard let index = registrations.firstIndex(where: { $0.token != current }) else {
+                    return nil
+                }
+                return registrations.remove(at: index).waiter
+            }
+            guard let candidate else { return false }
+            if candidate.finish(.success(())) {
+                return true
+            }
+        }
+    }
+
     func releaseAllWaiters() {
         let waiters: [DispatchWaiter] = lock.withLock {
             generation &+= 1
-            let current = Array(registrations.values.map(\.waiter))
+            let current = registrations.map(\.waiter)
             registrations.removeAll()
             return current
         }

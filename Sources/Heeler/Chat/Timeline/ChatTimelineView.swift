@@ -132,10 +132,10 @@ struct ChatTimelineView: UIViewControllerRepresentable {
 struct ChatCollapseTrajectoryButton: View {
     let isVisible: Bool
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
-            // Arrows closing on a line: the steps fold into the summary.
             ChatFloatingIcon(systemImage: "arrow.down.and.line.horizontal.and.arrow.up")
         }
         .buttonStyle(.plain)
@@ -145,7 +145,7 @@ struct ChatCollapseTrajectoryButton: View {
         .opacity(isVisible ? 1 : 0)
         .allowsHitTesting(isVisible)
         .accessibilityHidden(!isVisible)
-        .animation(.easeOut(duration: 0.15), value: isVisible)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isVisible)
     }
 }
 
@@ -318,6 +318,7 @@ private struct ChatJumpSegmentButton: View {
 private struct ChatJumpSegmentButtonStyle: ButtonStyle {
     let topHitPadding: CGFloat
     let bottomHitPadding: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -327,8 +328,8 @@ private struct ChatJumpSegmentButtonStyle: ButtonStyle {
                     .fill(Color.primary.opacity(configuration.isPressed ? 0.12 : 0))
                     .padding(2)
             }
-            .scaleEffect(configuration.isPressed ? 0.9 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
             .padding(.top, topHitPadding)
             .padding(.bottom, bottomHitPadding)
             .frame(width: AgentDetailHeader.controlSize)

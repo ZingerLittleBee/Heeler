@@ -20,7 +20,7 @@ enum BlockingCall {
         let race = Race<Value>(abandon: abandon, onGiveUp: onGiveUp)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                race.install(continuation)
+                guard race.install(continuation) else { return }
                 let thread = Thread {
                     race.finish(body())
                 }
@@ -66,7 +66,7 @@ enum BlockingCall {
         let race = Race<Value>(abandon: { _ in }, onGiveUp: {})
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                race.install(continuation)
+                guard race.install(continuation) else { return }
                 Task.detached {
                     race.finish(await task.value)
                 }
@@ -110,16 +110,16 @@ enum BlockingCall {
             self.onGiveUp = onGiveUp
         }
 
-        func install(_ continuation: CheckedContinuation<Value, any Error>) {
+        func install(_ continuation: CheckedContinuation<Value, any Error>) -> Bool {
             lock.lock()
             if let pendingFailure {
-                // Cancelled before the continuation existed.
                 lock.unlock()
                 continuation.resume(throwing: pendingFailure)
-                return
+                return false
             }
             self.continuation = continuation
             lock.unlock()
+            return true
         }
 
         func finish(_ value: Value) {

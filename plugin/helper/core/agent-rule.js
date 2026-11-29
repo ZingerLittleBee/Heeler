@@ -431,6 +431,20 @@ function programOf(record) {
   return program;
 }
 
+export function normalizedProgramState(reported, app, kind, message) {
+  if (
+    reported === "blocked" &&
+    typeof app === "string" &&
+    app.trim().toLowerCase() === "antigravity" &&
+    (kind === null || kind === undefined || (typeof kind === "string" && kind.trim().toLowerCase() === "permission")) &&
+    typeof message === "string" &&
+    message.trim() === "Approve plan"
+  ) {
+    return "done";
+  }
+  return reported;
+}
+
 /** Done is per device, so a report of done reads idle here. */
 function statusWord(state) {
   if (state === "idle" || state === "done") return "idle";
@@ -469,16 +483,17 @@ export function agentIn(record) {
   if (program.shell) return null;
   const report = record.status ?? null;
   const app = text(report?.app).trim();
+  const state = report === null ? null : normalizedProgramState(report.state, app, report.kind ?? null, report.msg ?? null);
   if (program.known !== undefined) {
     const reported = reportedKind(app.toLowerCase());
     const foreign = report === null || (reported !== null && reported !== program.known);
-    return { kind: program.known, known: true, status: foreign ? "unknown" : statusWord(report.state) };
+    return { kind: program.known, known: true, status: foreign ? "unknown" : statusWord(state) };
   }
   if (report === null) return null;
   const reported = reportedKind(app.toLowerCase());
   if (reported !== null) {
     if (!program.acceptsKnownReport) return null;
-    return { kind: reported, known: true, status: statusWord(report.state) };
+    return { kind: reported, known: true, status: statusWord(state) };
   }
-  return { kind: genericKind(app, program.other), known: false, status: statusWord(report.state) };
+  return { kind: genericKind(app, program.other), known: false, status: statusWord(state) };
 }

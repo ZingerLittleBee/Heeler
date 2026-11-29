@@ -23,6 +23,8 @@ actor GitExecGate {
 
     private var occupied = false
     private var waiters: [Waiter] = []
+    private var pendingIDs: Set<UUID> = []
+    private var cancelledIDs: Set<UUID> = []
 
     func run<Value: Sendable>(
         priority: Priority = .normal,
@@ -49,11 +51,14 @@ actor GitExecGate {
 
     private func acquire(priority: Priority) async throws {
         let id = UUID()
+        pendingIDs.insert(id)
         try await withTaskCancellationHandler {
-            try Task.checkCancellation()
             try await withCheckedThrowingContinuation {
                 (continuation: CheckedContinuation<Void, any Error>) in
-                if !occupied {
+                let wasPending = pendingIDs.remove(id) != nil
+                if Task.isCancelled || cancelledIDs.remove(id) != nil || !wasPending {
+                    continuation.resume(throwing: CancellationError())
+                } else if !occupied {
                     occupied = true
                     continuation.resume()
                 } else {
@@ -66,8 +71,13 @@ actor GitExecGate {
     }
 
     private func cancel(_ id: UUID) {
-        guard let index = waiters.firstIndex(where: { $0.id == id }) else { return }
-        waiters.remove(at: index).continuation.resume(throwing: CancellationError())
+        if let index = waiters.firstIndex(where: { $0.id == id }) {
+            waiters.remove(at: index).continuation.resume(throwing: CancellationError())
+            return
+        }
+        if pendingIDs.remove(id) != nil {
+            cancelledIDs.insert(id)
+        }
     }
 
     private func release() {

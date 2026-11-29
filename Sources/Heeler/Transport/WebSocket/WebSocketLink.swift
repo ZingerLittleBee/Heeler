@@ -111,7 +111,7 @@ actor WebSocketLink {
     }
 
     private static let readChunkBytes = 64 * 1024
-    private static let readPoll: Duration = .seconds(1)
+    private static let readPoll: Duration = .seconds(120)
     private static let minimumWriteTimeout: Duration = .seconds(30)
     private static let slowestWriteBytesPerSecond = 64 * 1024
     private static let channelCloseTimeout: Duration = .seconds(2)
@@ -147,6 +147,8 @@ actor WebSocketLink {
     /// This side started the closing handshake and waits for the peer's close frame.
     private var awaitsPeerClose = false
     private var heardSincePing = false
+    private var heardSinceInterval = false
+    private var pongWaiter: (id: UInt64, continuation: CheckedContinuation<Bool, Never>)?
     /// Bytes read from the channel so far, frames and all: it grows while
     /// anything arrives, however long one message takes to.
     private(set) var receivedByteCount: UInt64 = 0
@@ -392,7 +394,12 @@ actor WebSocketLink {
 
     private func ingest(_ chunk: Data) {
         guard closeTask == nil, !inputBroken else { return }
+        heardSinceInterval = true
         heardSincePing = true
+        if let waiter = pongWaiter {
+            pongWaiter = nil
+            waiter.continuation.resume(returning: true)
+        }
         receivedByteCount &+= UInt64(chunk.count)
         var frames = chunk
         if var buffer = handshakeBuffer {
@@ -543,24 +550,62 @@ actor WebSocketLink {
     private func runKeepalive(_ keepalive: Options.Keepalive) async {
         var count: UInt32 = 0
         while ending == nil {
+            heardSinceInterval = false
             do { try await sleep(keepalive.interval) } catch { return }
             guard ending == nil else { return }
+            if heardSinceInterval || readerPause != nil { continue }
             count &+= 1
             heardSincePing = false
             enqueueControl(Outbound(
                 id: 0, kind: .ping,
                 bytes: WebSocketFrame(opcode: .ping, payload: Self.bytes(count)).encoded(maskKey: Self.maskKey())))
-            while true {
-                do { try await sleep(keepalive.pongDeadline) } catch { return }
+            while ending == nil {
+                let answered = await waitForPong(deadline: keepalive.pongDeadline)
                 guard ending == nil else { return }
-                if heardSincePing { break }
-                // A stopped reader hears nothing: the consumer is behind, not the server.
+                if answered || heardSincePing { break }
                 if readerPause != nil { continue }
                 end(.pongTimedOut)
                 finish()
                 return
             }
         }
+    }
+
+    private func waitForPong(deadline: Duration) async -> Bool {
+        if heardSincePing { return true }
+        nextID += 1
+        let id = nextID
+        let timer = Task { [sleep] in
+            do { try await sleep(deadline) } catch { return }
+            self.pongDeadlineExpired(id: id)
+        }
+        defer { timer.cancel() }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if heardSincePing {
+                    continuation.resume(returning: true)
+                } else if ending != nil || Task.isCancelled {
+                    continuation.resume(returning: false)
+                } else {
+                    pongWaiter = (id, continuation)
+                }
+            }
+        } onCancel: {
+            timer.cancel()
+            Task { await self.cancelPongWaiter(id: id) }
+        }
+    }
+
+    private func pongDeadlineExpired(id: UInt64) {
+        guard let waiter = pongWaiter, waiter.id == id else { return }
+        pongWaiter = nil
+        waiter.continuation.resume(returning: false)
+    }
+
+    private func cancelPongWaiter(id: UInt64) {
+        guard let waiter = pongWaiter, waiter.id == id else { return }
+        pongWaiter = nil
+        waiter.continuation.resume(returning: false)
     }
 
     // MARK: Teardown
@@ -582,6 +627,10 @@ actor WebSocketLink {
         receivers = []
         for receiver in waiting { receiver.continuation.resume(throwing: error) }
         keepaliveTask?.cancel()
+        if let pongWaiter {
+            self.pongWaiter = nil
+            pongWaiter.continuation.resume(returning: false)
+        }
         if let readerPause {
             self.readerPause = nil
             readerPause.resume()
@@ -612,6 +661,10 @@ actor WebSocketLink {
         readerTask?.cancel()
         writerTask?.cancel()
         keepaliveTask?.cancel()
+        if let pongWaiter {
+            self.pongWaiter = nil
+            pongWaiter.continuation.resume(returning: false)
+        }
         deadlineTask?.cancel()
         closeTask = Task { [channel] in try? await channel.close(timeout: Self.channelCloseTimeout) }
         let waiters = finishWaiters

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// An assistant message's Markdown, one block at a time: paragraphs and
 /// headings as text, list items after their markers, quotes with a bar,
@@ -241,6 +242,7 @@ private struct ChatMessageLinks: ViewModifier {
 private struct ChatMarkdownBlockView: View {
     @Environment(\.chatFileOpener) private var fileOpener
     @Environment(\.themeColors) private var themeColors
+    @Environment(\.displayScale) private var displayScale
     let block: ChatMarkdownBlock
     let isMuted: Bool
     @ScaledMetric(relativeTo: .body) private var indent: CGFloat = 18
@@ -292,10 +294,9 @@ private struct ChatMarkdownBlockView: View {
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                // Chat's font sets a design on the whole row, which outranks
-                // a design set nearer or carried by `Font.system(_:design:)`,
-                // but not a font made fixed-width, as inline code's is.
-                Text(ChatMarkdownView.codeText(ChatFileLink.enabling(in: block.content, enabled: fileOpener != nil), opensImages: imageOpener != nil && block.hasImageLinks))
+                let baseContent = fileOpener != nil && block.hasFileLinks
+                    ? block.styledContentWithFileLinks : block.content
+                Text(ChatMarkdownView.codeText(baseContent, opensImages: imageOpener != nil && block.hasImageLinks))
                     .font(.footnote.monospaced())
             }
             .padding(10)
@@ -308,11 +309,9 @@ private struct ChatMarkdownBlockView: View {
                 Text(verbatim: block.text).font(.body)
             }
         case .thematicBreak:
-            // A `Divider` would follow the axis of the `HStack` in `body`
-            // and stand upright.
             Rectangle()
                 .fill(Color(uiColor: .separator))
-                .frame(height: 1 / 3)
+                .frame(height: 1 / max(displayScale, 1))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
         case .html:
@@ -349,17 +348,17 @@ private struct ChatMarkdownBlockView: View {
     @ViewBuilder
     private func styledText(in font: Font) -> some View {
         if imageOpener != nil, block.hasImageLinks {
-            ChatMarkdownView.text(ChatFileLink.enabling(in: block.content, enabled: fileOpener != nil), in: font, opensImages: true)
+            let baseContent = fileOpener != nil && block.hasFileLinks
+                ? ChatFileLink.enabling(in: block.content, enabled: true) : block.content
+            ChatMarkdownView.text(baseContent, in: font, opensImages: true)
                 .font(font)
         } else {
-            Text(ChatFileLink.enabling(in: block.styledContent, enabled: fileOpener != nil))
+            Text(fileOpener != nil && block.hasFileLinks ? block.styledContentWithFileLinks : block.styledContent)
                 .font(font)
         }
     }
 }
 
-/// A native table with stable column widths across every row. Wide tables
-/// scroll within their own bounds; ordinary two-column tables fit the phone.
 struct ChatMarkdownTableView: View {
     @Environment(\.chatFileOpener) private var fileOpener
     @Environment(\.themeColors) private var themeColors
@@ -367,6 +366,7 @@ struct ChatMarkdownTableView: View {
     @ScaledMetric(relativeTo: .subheadline) private var minimumColumnWidth: CGFloat = 112
     @Environment(\.chatImageOpener) private var imageOpener
     @Environment(\.chatMarkdownReadsAsOne) private var readsAsOne
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -380,13 +380,9 @@ struct ChatMarkdownTableView: View {
         }
     }
 
-    /// The grid, scrolling sideways. VoiceOver moves through its cells and
-    /// scrolls to each, but an element read as one, as a Chat message is,
-    /// leaves out a scroll view's content: there the grid stands in for the
-    /// scroll view, so its cells are read with the message, row by row.
     @ViewBuilder
     private var scrollingGrid: some View {
-        if readsAsOne {
+        if readsAsOne, voiceOverEnabled || UIAccessibility.isVoiceOverRunning {
             ScrollView(.horizontal) { grid }
                 .accessibilityRepresentation { grid }
         } else {
@@ -423,9 +419,13 @@ struct ChatMarkdownTableView: View {
 
     private func cellText(row: Int, column: Int) -> Text {
         if imageOpener != nil, table.hasImageLinks {
-            return ChatMarkdownView.text(ChatFileLink.enabling(in: table.rows[row][column], enabled: fileOpener != nil), in: .subheadline, opensImages: true)
+            let cell = fileOpener != nil && table.hasFileLinks
+                ? ChatFileLink.enabling(in: table.rows[row][column], enabled: true)
+                : table.rows[row][column]
+            return ChatMarkdownView.text(cell, in: .subheadline, opensImages: true)
         }
-        return Text(ChatFileLink.enabling(in: table.styledRows[row][column], enabled: fileOpener != nil))
+        let rows = fileOpener != nil && table.hasFileLinks ? table.styledRowsWithFileLinks : table.styledRows
+        return Text(rows[row][column])
     }
 
     private func alignment(for column: ChatMarkdownBlock.Table.Alignment) -> Alignment {

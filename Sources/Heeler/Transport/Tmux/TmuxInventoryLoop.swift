@@ -32,6 +32,7 @@ enum TmuxInventoryLoop {
     /// How many asks pass between two `alive` lines while nothing changes.
     static let heartbeatTicks = 5
     static let titleTicks = 5
+    static let quietNameCheckTicks = 3
     /// A loop silent this long is taken for lost.
     static let silenceLimit = Duration.seconds(20)
     /// The most of one process's arguments that leaves the Host.
@@ -119,9 +120,11 @@ enum TmuxInventoryLoop {
             "o=",
             "g=",
             "tracked=",
+            "trackedPids=",
             "previousNames=",
             "rows=",
             "shownRows=",
+            "nc=0",
             "f=1",
             "i=0",
             "j=0",
@@ -151,7 +154,7 @@ enum TmuxInventoryLoop {
             "c=t[3];a=t[5];p=u+2",
             "if(f[6] in D)continue",
             #"D[f[6]]=1;x="";m=split(a,w,/[ :;,\t\n]/);for(q=1;q<=m;q++)if(substr(w[q],1,4)=="app=")x=substr(w[q],5)"#,
-            #"if(t[11]~/^[0-9]+:[A-Za-z0-9]+:[a-z0-9_-]+:[a-z][a-z0-9_-]*$/&&split(t[11],vname,":")==4&&length(vname[4])<=32)print "N",f[6],f[8],vname[1],vname[2],vname[3],vname[4]"#,
+            #"if(f[8]!=""&&t[11]~/^[0-9]+:[A-Za-z0-9]+:[a-z0-9_-]+:[a-z][a-z0-9_-]*$/&&split(t[11],vname,":")==4&&length(vname[4])<=32)print "N",f[6],f[8],vname[1],vname[2],vname[3],vname[4]"#,
             #"gsub(/[^!-~]/,"?",c);gsub(/[^!-~]/,"?",x)"#,
             #"g=f[8]":"f[11]":"c":"x"#,
             #"print "S",f[6],g"#,
@@ -159,18 +162,22 @@ enum TmuxInventoryLoop {
             "')",
             #"g=$(printf '%s\n' "$r" | sed -n 's/^S //p')"#,
             #"tracked=$(printf '%s\n' "$r" | sed -n 's/^N //p')"#,
+            #"trackedPids=$(printf '%s\n' "$tracked" | awk 'NF==6{if(!S[$2]++){l=(l?l",":"")$2}if(!S[$3]++){l=(l?l",":"")$3}}END{print l}')"#,
+            "nc=0",
             "fi",
             "fi",
-            // Only explicitly named Agents need a process check on a quiet tick.
-            // A replacement of the same kind can leave every tmux field identical.
+            "names=$previousNames",
+            #"if [ -n "$trackedPids" ]; then"#,
+            #"if [ -n "$f" ] || [ "$c" != "$o" ] || [ "$nc" -ge \#(quietNameCheckTicks) ]; then"#,
+            "nc=0",
+            #"psout=$(LC_ALL=C TZ=UTC ps -o pid=,tpgid=,lstart= -p "$trackedPids" 2>/dev/null </dev/null)"#,
+            #"names=$({ printf '%s\n' "$psout"; echo =; printf '%s\n' "$tracked"; } | awk '!b{if($0=="="){b=1;next}if(NF>=3){T[$1]=$2;ls="";for(q=3;q<=NF;q++)ls=ls $q;gsub(/[^A-Za-z0-9]/,"",ls);L[$1]=ls}next}NF==6&&T[$2]==$3&&L[$3]==$4{print "N",$1,$5,$6}')"#,
+            "else",
+            "nc=$((nc + 1))",
+            "fi",
+            "else",
             "names=",
-            #"if [ -n "$tracked" ]; then"#,
-            #"names=$(printf '%s\n' "$tracked" | while read -r pane root owner birth program name; do"#,
-            #"fg=$(ps -p "$root" -o tpgid= 2>/dev/null | tr -d ' ')"#,
-            #"[ "$fg" = "$owner" ] || continue"#,
-            "[ \"$(\(processStamp))\" = \"$birth\" ] || continue",
-            #"printf 'N %s %s %s\n' "$pane" "$program" "$name""#,
-            "done)",
+            "nc=0",
             "fi",
             #"if [ -n "$changed" ] || [ "$names" != "$previousNames" ]; then"#,
             #"printf '%s begin\n%s\n%s argv\n' "$n" "$shownRows" "$n" || return 0"#,

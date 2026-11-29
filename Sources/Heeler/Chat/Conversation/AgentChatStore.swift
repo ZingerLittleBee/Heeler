@@ -278,6 +278,7 @@ final class AgentChatStore {
     @ObservationIgnored private(set) var isPerformingVisibleStep = false
     @ObservationIgnored private var isRunningUnviewedPrefetch = false
     @ObservationIgnored private var warmedPrefetchKey: (generation: Int, revision: Int)?
+    @ObservationIgnored private var prefetchEntriesRevision = 0
 
     var hasRunningBackgroundWork: Bool {
         isHostConnected
@@ -937,6 +938,16 @@ final class AgentChatStore {
         notifyRunningBackgroundWorkIfNeeded()
     }
 
+    func shedInactiveMemory() {
+        guard !isVisible else { return }
+        warmedPrefetchKey = nil
+        timeline.reset()
+        swarmBoard.reset()
+        if !outputs.isEmpty {
+            outputs = ChatToolOutputs()
+        }
+    }
+
     private func warmTimelineFromPrefetch() async {
         guard !isVisible, !conversation.transcript.entries.isEmpty else { return }
         if source.hasVisibleChatOnHost?() == true { return }
@@ -954,9 +965,14 @@ final class AgentChatStore {
             foldsFinishedTurns: foldsFinishedTurns,
             isLive: isHostConnected && !conversation.isFromCache,
             olderAwaitsUser: conversation.olderAwaitsUser)
+        prefetchEntriesRevision &-= 1
         timeline.updateIfNeeded(
             conversation: conversationGeneration,
-            input: ChatTimelineInput(entries: markedEntries, pending: [], older: conversation.older),
+            input: ChatTimelineInput(
+                entries: markedEntries,
+                pending: [],
+                older: conversation.older,
+                entriesRevision: prefetchEntriesRevision),
             turns: transcript.turns,
             precedingTurnEnd: transcript.precedingTurnEnd,
             signals: signals,
@@ -965,15 +981,8 @@ final class AgentChatStore {
         warmedPrefetchKey = key
     }
 
-    /// Warms the local document once after a fresh Host snapshot, without
-    /// opening Chat or starting permanent polling. A view appearing during
-    /// this read takes over the same serialized loop when it finishes.
-    /// Returns whether an active visible reader handles the refresh, or this
-    /// call completed its own pass without cancellation. Callers still check
-    /// the snapshot for read failures. Busy hidden readers return false so
-    /// reconnect can retry after a cancelled earlier pass finishes.
     @discardableResult
-    func prefetch(refreshingAgent: Bool = true) async -> Bool {
+    func prefetch(refreshingAgent: Bool = true, warmTimeline: Bool = false) async -> Bool {
         guard !hasEnded, !isSuspended, !Task.isCancelled else { return false }
         if isVisible { return loop.map { !$0.isCancelled } ?? false }
         if isWatchingWhileHidden {
@@ -991,13 +1000,12 @@ final class AgentChatStore {
             await previous?.value
             guard let self else { return }
             if !Task.isCancelled {
-                // Warming is for the newest rows.
                 self.pollsBeforeNextOlderPage = true
                 self.isRunningUnviewedPrefetch = !self.isVisible
                 await self.step()
                 self.isRunningUnviewedPrefetch = false
                 await self.engine?.save(force: true)
-                if !Task.isCancelled {
+                if warmTimeline, !Task.isCancelled {
                     await self.warmTimelineFromPrefetch()
                 }
             }
@@ -1312,6 +1320,7 @@ final class AgentChatStore {
             if hideWithdrawnEntries(in: &conversation.transcript) {
                 withdrawnRevision &+= 1
                 conversation.revision &+= 1
+                conversation.entriesVersion &+= 1
             }
         } else if send.generation == conversationGeneration {
             withdrawnSends.append(send)
@@ -2768,12 +2777,13 @@ final class AgentChatStore {
         transcriptReadFailure = snapshot.readFailure
         var next = snapshot
         next.revision &+= claimedImageRevision &+ withdrawnRevision
+        next.entriesVersion &+= UInt64(truncatingIfNeeded: claimedImageRevision &+ withdrawnRevision)
         _ = applyClaimedPromptImages(to: &next.transcript, layoutGeneration: next.layoutGeneration)
         _ = hideWithdrawnEntries(in: &next.transcript)
         next.readFailure = transcriptReadFailure ?? agentRefreshFailure
         if isAwaitingSession { next.phase = .unavailable(awaitingReason) }
         if olderRequest != nil, next.older == .available { next.older = .loading }
-        if next.transcript.entries != conversation.transcript.entries { lastActivity = now() }
+        if next.entriesVersion != conversation.entriesVersion { lastActivity = now() }
         conversation = next
         // A prompt the transcript recorded since: the terminal is back in
         // this conversation.
@@ -3359,10 +3369,12 @@ final class AgentChatStore {
         if applyClaimedPromptImages(to: &conversation.transcript, layoutGeneration: layout) {
             claimedImageRevision &+= 1
             conversation.revision &+= 1
+            conversation.entriesVersion &+= 1
         }
         if hideWithdrawnEntries(in: &conversation.transcript) {
             withdrawnRevision &+= 1
             conversation.revision &+= 1
+            conversation.entriesVersion &+= 1
         }
         // The send that raised the concern was recorded here after all.
         if let concern = sessionConcern, statuses[concern.raisedBy] == .recorded { sessionConcern = nil }

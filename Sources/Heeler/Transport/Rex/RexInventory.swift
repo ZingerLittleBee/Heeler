@@ -526,7 +526,7 @@ enum RexInventoryWire {
         let owner = record["owner"]
         let app = text(record["app"]) ?? text(record["effective_app"])
         return RexProgramStatus(
-            state: turnState(state, app: app, message: text(record["msg"])), app: app,
+            state: turnState(state, app: app, kind: text(record["kind"]), message: text(record["msg"])), app: app,
             ownerProcessID: owner?["pid"]?.rexWholeNumber, ownerName: text(owner?["name"]),
             updatedAt: text(record["updated_at"]))
     }
@@ -540,12 +540,14 @@ enum RexInventoryWire {
     /// the end of its turn does on the other Server Kinds, for everything
     /// that reads the state: Agent Status, Done per device, and the Composer,
     /// which offers Send. Any other wording leaves the state as reported.
-    private static func turnState(_ reported: String, app: String?, message: String?) -> String {
-        guard reported == "working", app?.lowercased() == "claude-code", let words = message?.split(separator: " "),
+    private static func turnState(_ reported: String, app: String?, kind: String?, message: String?) -> String {
+        if reported == "working", app?.lowercased() == "claude-code", let words = message?.split(separator: " "),
             words.count >= 4, words.suffix(2).elementsEqual(["still", "running"]),
             let count = words.first, count.allSatisfy(\.isASCII), count.allSatisfy(\.isNumber)
-        else { return reported }
-        return "done"
+        {
+            return "done"
+        }
+        return HerdrCoreAgentRule.normalizedProgramState(reported, app: app, kind: kind, message: message)
     }
 
     private static func window(_ value: JSONValue) -> ViewWindow? {

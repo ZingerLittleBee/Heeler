@@ -32,9 +32,7 @@ enum NetworkPathChanges {
         return previous != next
     }
 
-    /// One element for each change, for as long as the stream is read. A
-    /// burst that arrives while the reader is busy leaves a single element.
-    static func stream() -> AsyncStream<Void> {
+    static func stream() -> AsyncStream<Signature> {
         AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let monitor = NWPathMonitor()
             let last = Mutex<Signature?>(nil)
@@ -44,7 +42,7 @@ enum NetworkPathChanges {
                     defer { previous = next }
                     return isChange(from: previous, to: next)
                 }
-                if changed { continuation.yield() }
+                if changed { continuation.yield(next) }
             }
             continuation.onTermination = { _ in monitor.cancel() }
             monitor.start(queue: DispatchQueue(label: "dev.bybee.heeler.network-path"))

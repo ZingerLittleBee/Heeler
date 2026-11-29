@@ -663,10 +663,18 @@ public final class SSHConnection: Sendable {
         let driver = driver
         let byteTransport = byteTransport
         let parent = parent
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
         Task {
             await driver.invalidate()
             byteTransport?.abort()
-            if let parent { try? await parent.close(timeout: .seconds(2)) }
+            if let parent {
+                let remaining = max(.zero, ContinuousClock.now.duration(to: deadline))
+                do {
+                    try await parent.close(timeout: remaining)
+                } catch {
+                    await parent.abort()
+                }
+            }
         }
     }
 }

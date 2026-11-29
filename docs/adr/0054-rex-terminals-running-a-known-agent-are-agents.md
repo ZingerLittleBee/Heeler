@@ -118,7 +118,12 @@ Helper reach Rex Agents, so the lists of what stays out below no longer hold.
   and its row offers Pin alone: no window of its own, which the Terminals list
   does not offer either, and no Changes read. When its program leaves the
   foreground the detail reads Agent Gone, as a tmux Agent's does, and the
-  terminal is back under Terminals. (Superseded by ADR 0056: a Rex Agent
+  terminal is back under Terminals. (Updated 2026-11-29: a detail open on
+  that Agent keeps it, as ADR 0032 keeps a departed herdr-core Agent. Its
+  Chat stays on the conversation it showed and reads Agent Gone, or Agent
+  Ended once the terminal closed, until a reconnect forgets it. No list
+  shows it, and no Chat read or input reaches the terminal it left.)
+  (Superseded by ADR 0056: a Rex Agent
   opens the Agent detail, whose Terminal surface keeps ADR 0053's size rule
   and notice, with Chat for Claude Code and Codex, Composer Send and Stop.
   Its menus offer only what the Host serves, so Changes, rename, close,

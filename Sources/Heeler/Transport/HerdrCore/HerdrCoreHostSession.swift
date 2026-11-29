@@ -85,6 +85,7 @@ actor HerdrCoreHostSession {
     /// Bounded probe deadline after an OS network path change, so a half-open
     /// dead link drops promptly instead of waiting out the full request timeout.
     static let networkChangeProbeTimeout: Duration = .seconds(3)
+    static let foregroundRevalidateTimeout: Duration = .seconds(5)
 
     static let probeSilence: Duration = .seconds(20)
 
@@ -110,6 +111,7 @@ actor HerdrCoreHostSession {
     private var runTask: Task<Void, Never>?
     private var keepaliveTask: Task<Void, Never>?
     private var connectionProbe: (id: UUID, deadline: ContinuousClock.Instant, task: Task<Bool, Never>)?
+    private var skipDelayOnProbeFailure = false
     private var backoffSleep: Task<Void, any Error>?
     private var backoffGeneration: UInt64?
     private var lifecycleTransition: Task<Void, Never>?
@@ -164,8 +166,8 @@ actor HerdrCoreHostSession {
     /// Asks a link that believes it is alive, on a foreground return or network
     /// change. A failed ask goes down the keepalive's path.
     func revalidate(timeout: Duration? = nil) async {
-        guard let stream = liveStream, let transport = currentTransport else { return }
-        checkConnection(on: stream, transport: transport, timeout: timeout)
+        guard phase == .active, let stream = liveStream, let transport = currentTransport else { return }
+        checkConnection(on: stream, transport: transport, timeout: timeout ?? Self.foregroundRevalidateTimeout)
     }
 
     /// Takes the link and the connection down until `resume()`.
@@ -650,6 +652,7 @@ actor HerdrCoreHostSession {
     private func cancelConnectionProbe() {
         connectionProbe?.task.cancel()
         connectionProbe = nil
+        skipDelayOnProbeFailure = false
     }
 
     @discardableResult
@@ -659,16 +662,21 @@ actor HerdrCoreHostSession {
         guard phase == .active, liveStream === stream else { return nil }
         let deadline = ContinuousClock.now.advanced(by: overrideTimeout ?? (keepalive ?? .default).timeout)
         if let probe = connectionProbe {
+            if overrideTimeout != nil { skipDelayOnProbeFailure = true }
             guard overrideTimeout != nil, probe.deadline > deadline else { return probe.task }
             probe.task.cancel()
             connectionProbe = nil
         }
         let id = UUID()
         let generation = activationGeneration
+        skipDelayOnProbeFailure = overrideTimeout != nil
         let task = Task {
             let answered = await self.runConnectionProbe(
                 on: stream, transport: transport, id: id, generation: generation, overrideTimeout: overrideTimeout)
-            if self.connectionProbe?.id == id { self.connectionProbe = nil }
+            if self.connectionProbe?.id == id {
+                self.connectionProbe = nil
+                self.skipDelayOnProbeFailure = false
+            }
             return answered
         }
         connectionProbe = (id, deadline, task)
@@ -710,7 +718,7 @@ actor HerdrCoreHostSession {
             return false
         } catch {
             guard probeIsCurrent(id, on: stream, generation: generation) else { return false }
-            if overrideTimeout != nil { skipNextReconnectDelay = true }
+            if skipDelayOnProbeFailure { skipNextReconnectDelay = true }
             let failure: TransportError = error is AsyncDeadlineError
                 ? .timedOut : Self.transportFailure(error)
             await keepaliveDidFail(failure, on: stream)

@@ -22,7 +22,7 @@ actor HerdrCoreLink {
     /// per request, so more than this is a core that is not following the protocol.
     static let maximumUnclaimedChannels = 64
     private static let readChunkBytes = 64 * 1024
-    private static let readPoll: Duration = .seconds(1)
+    private static let readPoll: Duration = .seconds(120)
     private static let minimumWriteTimeout: Duration = .seconds(30)
     private static let slowestWriteBytesPerSecond = 64 * 1024
     /// A frame this long holds the writer for a while on a slow link. What queues

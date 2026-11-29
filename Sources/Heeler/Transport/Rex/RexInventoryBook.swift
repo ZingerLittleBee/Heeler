@@ -502,3 +502,5 @@ struct RexInventoryBook {
         return session.terminals.isEmpty ? nil : session
     }
 }
+
+extension RexInventoryBook.Answer: Sendable where Value: Sendable {}

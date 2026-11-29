@@ -856,17 +856,13 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     /// replacement surface can read what the user last asked for.
     var wantsKeyboard: Bool { responderGate.userWantsKeyboard }
     private var viewportSnapshotTask: Task<Void, Never>?
+    private var viewportSnapshotDeadline: ContinuousClock.Instant?
+    private var hasPendingViewportSnapshot = false
     private(set) var isLocalInputEnabled = true
     private var isRemoteScrollEnabled = true
     private var textInputStyle = TerminalTextInputStyle.terminal
     private var defaultLeadingAssistantGroups: [UIBarButtonItemGroup]?
     private var defaultTrailingAssistantGroups: [UIBarButtonItemGroup]?
-    // Ghostty keeps only marked text in its UITextInput document. Keyboards
-    // read the line typed so far from this one: UIKit's Backspace watches the
-    // selection shrink to keep repeating, and third-party keyboards (Gboard)
-    // derive their pastes and corrections from it. Text is recorded as it is
-    // committed, before UIKit hears the text changed, or a keyboard reading
-    // the line after its own edit finds it missing.
     private var textInputStorage = ""
     private var textInputSelection = NSRange(location: 0, length: 0)
     private var koreanResyllabification = HangulInput.ResyllabificationTransaction()
@@ -874,7 +870,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     private var hasTerminalGridMetrics = false
     private var terminalCellSize = CGSize(width: 8, height: 16)
     private var touchScrollAccumulator = TerminalTouchScrollAccumulator()
-    private var touchScrollMomentumDisplayLink: CADisplayLink?
+    private nonisolated(unsafe) var touchScrollMomentumDisplayLink: CADisplayLink?
     private var touchScrollMomentumVelocityY: CGFloat = 0
     private var touchScrollMomentumTimestamp: CFTimeInterval = 0
     /// Where the pointer sat when its scroll began.
@@ -1298,16 +1294,61 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         scheduleViewportSnapshot(after: .zero)
     }
 
-    private func scheduleViewportSnapshot(after delay: Duration = .milliseconds(50)) {
+    deinit {
         viewportSnapshotTask?.cancel()
+        touchScrollMomentumDisplayLink?.invalidate()
+    }
+
+    private func scheduleViewportSnapshot(after delay: Duration = .milliseconds(50)) {
         guard callbackBridge.onViewportTextChanged != nil else {
+            viewportSnapshotTask?.cancel()
             viewportSnapshotTask = nil
+            viewportSnapshotDeadline = nil
+            hasPendingViewportSnapshot = false
             return
         }
+        guard window != nil else {
+            hasPendingViewportSnapshot = true
+            viewportSnapshotTask?.cancel()
+            viewportSnapshotTask = nil
+            viewportSnapshotDeadline = nil
+            return
+        }
+        let target = ContinuousClock.now + delay
+        if delay == .zero {
+            viewportSnapshotDeadline = target
+        } else if let existing = viewportSnapshotDeadline {
+            if target > existing {
+                viewportSnapshotDeadline = target
+            }
+        } else {
+            viewportSnapshotDeadline = target
+        }
+        guard viewportSnapshotTask == nil else { return }
         viewportSnapshotTask = Task { @MainActor [weak self] in
-            if delay > .zero { try? await Task.sleep(for: delay) }
+            await self?.runViewportSnapshotLoop()
+        }
+    }
+
+    private func runViewportSnapshotLoop() async {
+        defer {
+            viewportSnapshotTask = nil
+            viewportSnapshotDeadline = nil
+        }
+        while !Task.isCancelled, let deadline = viewportSnapshotDeadline {
+            let remaining = deadline - ContinuousClock.now
+            if remaining > .zero {
+                try? await Task.sleep(for: remaining)
+                continue
+            }
+            viewportSnapshotDeadline = nil
             guard !Task.isCancelled else { return }
-            self?.reportViewportText()
+            guard window != nil else {
+                hasPendingViewportSnapshot = true
+                return
+            }
+            hasPendingViewportSnapshot = false
+            reportViewportText()
         }
     }
 
@@ -1326,7 +1367,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         raisesKeyboardWhenReady = false
         // A keyboard that never left reports no did-show, only a frame change.
         beginKeyboardTransitionLayoutDeferral(endsOnFrameChange: true)
-        raiseKeyboard()
+        holdingViewChainUntilNextTurn { raiseKeyboard() }
         // Only a first responder is handed the settle signal that ends this
         // freeze (see `notificationSettlesOwnKeyboard`), so a claim UIKit
         // refused leaves nothing that can end it: the grid stays frozen and
@@ -1878,8 +1919,17 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
             responderGate.invalidateTouches()
             surfaceScaleSettleTask?.cancel()
             surfaceScaleSettleTask = nil
+            if viewportSnapshotDeadline != nil || viewportSnapshotTask != nil {
+                hasPendingViewportSnapshot = true
+            }
+            viewportSnapshotTask?.cancel()
+            viewportSnapshotTask = nil
+            viewportSnapshotDeadline = nil
         } else {
             inheritKeyboard()
+            if hasPendingViewportSnapshot {
+                scheduleViewportSnapshot(after: .zero)
+            }
         }
     }
 
@@ -2660,13 +2710,13 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         touchScrollMomentumVelocityY = max(-4_000, min(4_000, velocityY))
         touchScrollMomentumTimestamp = 0
         let displayLink = CADisplayLink(
-            target: self,
-            selector: #selector(advanceTouchScrollMomentum(_:)))
+            target: TouchScrollMomentumTicker(self),
+            selector: #selector(TouchScrollMomentumTicker.tick(_:)))
         touchScrollMomentumDisplayLink = displayLink
         displayLink.add(to: .main, forMode: .common)
     }
 
-    @objc private func advanceTouchScrollMomentum(_ displayLink: CADisplayLink) {
+    fileprivate func advanceTouchScrollMomentum(_ displayLink: CADisplayLink) {
         guard canScrollCurrentScreen, abs(touchScrollMomentumVelocityY) >= 20 else {
             stopTouchScrollMomentum()
             touchScrollAccumulator.reset()
@@ -2739,5 +2789,19 @@ extension HeelerTerminalView: TerminalSurfaceOpenURLDelegate,
 
     func terminalDidDetachSurface() {
         removeOrphanedSurfaceLayers()
+    }
+}
+
+@MainActor
+private final class TouchScrollMomentumTicker: NSObject {
+    private weak var terminal: HeelerTerminalView?
+
+    init(_ terminal: HeelerTerminalView) {
+        self.terminal = terminal
+    }
+
+    @objc func tick(_ displayLink: CADisplayLink) {
+        guard let terminal else { return displayLink.invalidate() }
+        terminal.advanceTouchScrollMomentum(displayLink)
     }
 }

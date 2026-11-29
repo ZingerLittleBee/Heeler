@@ -104,6 +104,7 @@ actor RexHostSession {
     /// A stalled read or a failed revalidation leaves the SSH connection in
     /// doubt, so the next attempt dials.
     private var transportSuspect = false
+    private var skipNextReconnectDelay = false
     private var hasEstablishedConnection = false
     private var liveServer: RexServerStatus?
     private var activationGeneration: UInt64 = 0
@@ -301,6 +302,8 @@ actor RexHostSession {
             } catch is CancellationError {
                 return
             } catch {
+                guard activationIsCurrent(generation), self.link === link else { return }
+                skipNextReconnectDelay = true
                 await dropInDoubt(link)
             }
         }
@@ -446,6 +449,7 @@ actor RexHostSession {
                 announce(server, apiRevision: link.apiRevision, latency: started.duration(to: .now), routeID: transport.routeID)
                 let followed = ContinuousClock.now
                 let follow = await follow(link, server: server)
+                cancelConnectionProbe()
                 guard activationIsCurrent(generation) else { break }
                 // A follow that read the inventory and lasted was healthy: its
                 // end is news, and the next link is tried at once.
@@ -455,6 +459,7 @@ actor RexHostSession {
                 }
                 failure = await settle(link, after: follow.ending)
             } catch {
+                cancelConnectionProbe()
                 guard activationIsCurrent(generation) else { break }
                 failure = await settleFailedAttempt(error)
             }
@@ -465,7 +470,15 @@ actor RexHostSession {
                 return
             }
             attempt += 1
-            let delay = retryAtOnce ? Duration.zero : reconnectPolicy.delay(beforeAttempt: attempt)
+            let delay: Duration
+            if skipNextReconnectDelay {
+                skipNextReconnectDelay = false
+                delay = .zero
+            } else if retryAtOnce {
+                delay = .zero
+            } else {
+                delay = reconnectPolicy.delay(beforeAttempt: attempt)
+            }
             yieldStatus(.reconnecting(attempt: attempt, delay: delay, failure: failure))
             if delay > .zero { try? await wait(delay) }
         }
@@ -694,6 +707,7 @@ actor RexHostSession {
         waitSleep?.cancel()
         waitSleep = nil
         cancelConnectionProbe()
+        skipNextReconnectDelay = false
         let task = runTask
         runTask = nil
         task?.cancel()

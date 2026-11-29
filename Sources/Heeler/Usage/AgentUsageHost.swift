@@ -26,10 +26,29 @@ struct AgentUsageHost: Identifiable {
     /// the first that may still answer; else the first, whose reason the Host
     /// then gives.
     static func chosen(among readings: [(state: AgentUsageStore.State, isConnected: Bool)]) -> Int {
-        let read = readings.firstIndex { reading in
-            if case .available = reading.state { true } else { false }
+        if let freshConnected = readings.firstIndex(where: { reading in
+            guard reading.isConnected, case .available(let report) = reading.state else { return false }
+            return report.refreshing != true
+        }) {
+            return freshConnected
         }
-        if let read { return read }
+        if let connectedAvailable = readings.firstIndex(where: { reading in
+            guard reading.isConnected, case .available = reading.state else { return false }
+            return true
+        }) {
+            return connectedAvailable
+        }
+        if let freshAvailable = readings.firstIndex(where: { reading in
+            guard case .available(let report) = reading.state else { return false }
+            return report.refreshing != true
+        }) {
+            return freshAvailable
+        }
+        if let anyAvailable = readings.firstIndex(where: { reading in
+            if case .available = reading.state { true } else { false }
+        }) {
+            return anyAvailable
+        }
         return readings.firstIndex { ($0.state == .idle || $0.state == .loading) && $0.isConnected } ?? 0
     }
 }

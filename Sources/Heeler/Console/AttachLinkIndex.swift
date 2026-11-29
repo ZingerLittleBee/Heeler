@@ -10,36 +10,44 @@ struct AttachLink: Identifiable, Equatable {
     var host: String { url.host ?? "" }
 }
 
-/// Owns the bounded, memory-only Attach Link collection and incremental
-/// discovery state. A terminal pipeline may be replaced without replacing
-/// this index; the enclosing `AgentAttachStore` clears it on leave.
 @MainActor
 @Observable
 final class AttachLinkIndex {
+    private enum StreamCommand: Sendable {
+        case chunk(Data, generation: UInt64)
+        case finish(generation: UInt64)
+        case reset(generation: UInt64)
+    }
+
     private static let maximumLinkCount = 20
 
     private(set) var links: [AttachLink] = []
 
-    private var scanner = AttachLinkScanner()
-    private var streamObservedTargets: Set<String> = []
-    private var viewportOnlyTargets: Set<String> = []
+    @ObservationIgnored private var streamObservedTargets: Set<String> = []
+    @ObservationIgnored private var viewportOnlyTargets: Set<String> = []
+    @ObservationIgnored private var streamGeneration: UInt64 = 0
+    @ObservationIgnored private let streamContinuation: AsyncStream<StreamCommand>.Continuation
+    @ObservationIgnored private var pendingStream: AsyncStream<StreamCommand>?
 
-    func receive(_ data: Data) {
-        var scanner = scanner
-        scanner.receive(data) { target in
-            recordStreamTarget(target)
-        }
-        self.scanner = scanner
+    init() {
+        let (stream, continuation) = AsyncStream.makeStream(of: StreamCommand.self)
+        pendingStream = stream
+        streamContinuation = continuation
     }
 
-    /// Supplements stream discovery from Ghostty's current visible text.
-    /// Every snapshot is independent: its newlines remain hard boundaries
-    /// because the embedding API does not identify visual soft wraps. Viewport
-    /// candidates are provisional: only the longest member of an ambiguous
-    /// prefix family is kept unless the stream observed the shorter target.
+    deinit {
+        streamContinuation.finish()
+    }
+
+    func receive(_ data: Data) {
+        guard !data.isEmpty else { return }
+        startStreamWorkerIfNeeded()
+        streamContinuation.yield(.chunk(data, generation: streamGeneration))
+    }
+
     func receiveViewportText(_ text: String) {
         var viewportScanner = AttachLinkScanner()
-        viewportScanner.receive(Data(text.utf8)) { target in
+        viewportScanner.receive(text.utf8) { target in
             recordViewportTarget(target)
         }
         viewportScanner.finishOutput { target in
@@ -48,30 +56,70 @@ final class AttachLinkIndex {
     }
 
     func finishOutput() {
-        var scanner = scanner
-        scanner.finishOutput { target in
-            recordStreamTarget(target)
-        }
-        self.scanner = scanner
+        guard pendingStream == nil else { return }
+        streamContinuation.yield(.finish(generation: streamGeneration))
     }
 
     func clear() {
-        scanner = AttachLinkScanner()
+        streamGeneration &+= 1
+        if pendingStream == nil {
+            streamContinuation.yield(.reset(generation: streamGeneration))
+        }
         streamObservedTargets.removeAll(keepingCapacity: false)
         viewportOnlyTargets.removeAll(keepingCapacity: false)
         links.removeAll(keepingCapacity: false)
     }
 
+    private func startStreamWorkerIfNeeded() {
+        guard let stream = pendingStream else { return }
+        pendingStream = nil
+        let initialGeneration = streamGeneration
+        Task.detached(priority: .utility) { [weak self] in
+            var scanner = AttachLinkScanner()
+            var activeGeneration = initialGeneration
+            for await command in stream {
+                var batch: [String] = []
+                let deliveryGeneration: UInt64
+                switch command {
+                case .reset(let generation):
+                    activeGeneration = generation
+                    scanner = AttachLinkScanner()
+                    continue
+                case .chunk(let data, let generation):
+                    guard generation == activeGeneration else { continue }
+                    deliveryGeneration = generation
+                    scanner.receive(data) { batch.append($0) }
+                case .finish(let generation):
+                    guard generation == activeGeneration else { continue }
+                    deliveryGeneration = generation
+                    scanner.finishOutput { batch.append($0) }
+                }
+                guard !batch.isEmpty else { continue }
+                let discovered = batch
+                await MainActor.run {
+                    self?.applyStreamTargets(discovered, generation: deliveryGeneration)
+                }
+            }
+        }
+    }
+
+    private func applyStreamTargets(_ targets: [String], generation: UInt64) {
+        guard generation == streamGeneration else { return }
+        for target in targets {
+            recordStreamTarget(target)
+        }
+    }
+
     private func recordStreamTarget(_ target: String) {
-        guard TerminalLinkPolicy.url(for: target) != nil else { return }
+        guard let url = TerminalLinkPolicy.url(for: target) else { return }
         removeViewportOnlyPrefixes(of: target)
-        guard record(target) else { return }
+        guard record(target, url: url) else { return }
         streamObservedTargets.insert(target)
         viewportOnlyTargets.remove(target)
     }
 
     private func recordViewportTarget(_ target: String) {
-        guard TerminalLinkPolicy.url(for: target) != nil else { return }
+        guard let url = TerminalLinkPolicy.url(for: target) else { return }
         guard
             !links.contains(where: {
                 $0.target != target && $0.target.hasPrefix(target)
@@ -80,7 +128,7 @@ final class AttachLinkIndex {
             return
         }
         removeViewportOnlyPrefixes(of: target)
-        guard record(target, moveExistingToFront: false) else { return }
+        guard record(target, url: url, moveExistingToFront: false) else { return }
         if !streamObservedTargets.contains(target) {
             viewportOnlyTargets.insert(target)
         }
@@ -98,15 +146,20 @@ final class AttachLinkIndex {
     @discardableResult
     private func record(
         _ target: String,
+        url: URL,
         moveExistingToFront: Bool = true
     ) -> Bool {
-        guard let url = TerminalLinkPolicy.url(for: target) else { return false }
+        if links.first?.target == target {
+            return true
+        }
         let isDistinct = !links.contains(where: { $0.target == target })
         if !moveExistingToFront, !isDistinct {
             return true
         }
         let link = AttachLink(target: target, url: url)
-        links.removeAll { $0.target == link.target }
+        if !isDistinct {
+            links.removeAll { $0.target == link.target }
+        }
         links.insert(link, at: 0)
         if links.count > Self.maximumLinkCount {
             links.removeLast(links.count - Self.maximumLinkCount)
@@ -118,13 +171,7 @@ final class AttachLinkIndex {
     }
 }
 
-/// Removes terminal control content while preserving stream state across
-/// arbitrary PTY chunks. SGR styling is transparent to visible URLs; other
-/// controls end plain candidates. OSC 8 targets are collected explicitly so
-/// their labels cannot hide or replace the real destination. A byte inside a
-/// UTF-8 character is content, never a C1 control: `❯` is `E2 9D AF`, and its
-/// `9D` does not start an OSC.
-private struct AttachLinkScanner {
+private struct AttachLinkScanner: Sendable {
     private enum State: Equatable {
         case text
         case escape
@@ -143,8 +190,24 @@ private struct AttachLinkScanner {
     private var utf8BytesOwed = 0
 
     mutating func receive(_ data: Data, record: (String) -> Void) {
-        for byte in data {
-            receive(byte, record: record)
+        data.withUnsafeBytes { buffer in
+            for byte in buffer {
+                receive(byte, record: record)
+            }
+        }
+    }
+
+    mutating func receive(_ utf8: String.UTF8View, record: (String) -> Void) {
+        let scanned = utf8.withContiguousStorageIfAvailable { buffer -> Bool in
+            for byte in buffer {
+                receive(byte, record: record)
+            }
+            return true
+        }
+        if scanned == nil {
+            for byte in utf8 {
+                receive(byte, record: record)
+            }
         }
     }
 
@@ -311,7 +374,7 @@ private struct AttachLinkScanner {
     }
 }
 
-private struct OSC8Accumulator {
+private struct OSC8Accumulator: Sendable {
     enum Hyperlink {
         case open(String?)
         case close
@@ -324,11 +387,16 @@ private struct OSC8Accumulator {
         case ignored
     }
 
+    private enum CommandMatch: Equatable {
+        case empty
+        case matchedEight
+        case invalid
+    }
+
     private static let maximumTargetBytes = 32 * 1024
-    private static let maximumCommandBytes = 16
 
     private var field = Field.command
-    private var command = Data()
+    private var commandMatch = CommandMatch.empty
     private var target = Data()
     private var isTargetOversized = false
 
@@ -347,10 +415,11 @@ private struct OSC8Accumulator {
         switch field {
         case .command:
             if byte == 0x3B {
-                field = command == Data("8".utf8) ? .parameters : .ignored
-            } else if command.count < Self.maximumCommandBytes {
-                command.append(byte)
+                field = commandMatch == .matchedEight ? .parameters : .ignored
+            } else if commandMatch == .empty, byte == 0x38 {
+                commandMatch = .matchedEight
             } else {
+                commandMatch = .invalid
                 field = .ignored
             }
 
@@ -375,38 +444,36 @@ private struct OSC8Accumulator {
 
     mutating func invalidate() {
         field = .ignored
-        command.removeAll(keepingCapacity: false)
+        commandMatch = .empty
         target.removeAll(keepingCapacity: false)
         isTargetOversized = false
     }
 
     mutating func reset() {
         field = .command
-        command.removeAll(keepingCapacity: true)
+        commandMatch = .empty
         target.removeAll(keepingCapacity: true)
         isTargetOversized = false
     }
 }
 
-/// Recognizes plain web targets from printable terminal text. Network chunk
-/// boundaries are invisible here; actual whitespace terminates candidates.
-/// Both state buffers have hard upper bounds.
-private struct PlainAttachLinkScanner {
+private struct PlainAttachLinkScanner: Sendable {
     private static let maximumTargetBytes = 32 * 1024
-    private static let longestSchemeBytes = Array("https://".utf8)
-    private static let webSchemes = [
-        Array("http://".utf8),
-        Array("https://".utf8),
-    ]
-    private static let trailingSentencePunctuation = CharacterSet(charactersIn: ".,;:!")
+    private static let httpsScheme: UInt64 = 0x6874_7470_733A_2F2F
+    private static let httpScheme: UInt64 = 0x0068_7474_703A_2F2F
+    private static let httpMask: UInt64 = 0x00FF_FFFF_FFFF_FFFF
 
-    private var recent: [UInt8] = []
+    private var recentRaw: UInt64 = 0
+    private var recentLower: UInt64 = 0
+    private var recentCount = 0
     private var candidate: [UInt8] = []
     private var isOversized = false
 
     mutating func receive(_ data: Data, record: (String) -> Void) {
-        for byte in data {
-            receive(byte, record: record)
+        data.withUnsafeBytes { buffer in
+            for byte in buffer {
+                receive(byte, record: record)
+            }
         }
     }
 
@@ -415,7 +482,9 @@ private struct PlainAttachLinkScanner {
             if let target = finishCandidate() {
                 record(target)
             }
-            recent.removeAll(keepingCapacity: true)
+            recentRaw = 0
+            recentLower = 0
+            recentCount = 0
             return
         }
 
@@ -424,18 +493,36 @@ private struct PlainAttachLinkScanner {
             return
         }
 
-        recent.append(byte)
-        if recent.count > Self.longestSchemeBytes.count {
-            recent.removeFirst(recent.count - Self.longestSchemeBytes.count)
+        recentRaw = (recentRaw << 8) | UInt64(byte)
+        recentLower = (recentLower << 8) | UInt64(Self.lowercasedASCII(byte))
+        if recentCount < 8 {
+            recentCount += 1
         }
-        guard let scheme = Self.webSchemes.first(where: { recentEnds(with: $0) })
-        else { return }
-        candidate = Array(recent.suffix(scheme.count))
-        recent.removeAll(keepingCapacity: true)
+        guard byte == 0x2F else { return }
+        let schemeLength: Int
+        if recentCount >= 8, recentLower == Self.httpsScheme {
+            schemeLength = 8
+        } else if recentCount >= 7, (recentLower & Self.httpMask) == Self.httpScheme {
+            schemeLength = 7
+        } else {
+            return
+        }
+        candidate.removeAll(keepingCapacity: true)
+        candidate.reserveCapacity(schemeLength + 32)
+        for shift in stride(from: (schemeLength - 1) * 8, through: 0, by: -8) {
+            candidate.append(UInt8(truncatingIfNeeded: recentRaw >> shift))
+        }
+        recentRaw = 0
+        recentLower = 0
+        recentCount = 0
     }
 
     mutating func finishOutput() -> String? {
-        defer { recent.removeAll(keepingCapacity: true) }
+        defer {
+            recentRaw = 0
+            recentLower = 0
+            recentCount = 0
+        }
         return finishCandidate()
     }
 
@@ -461,15 +548,17 @@ private struct PlainAttachLinkScanner {
         return target.isEmpty ? nil : target
     }
 
-    private func recentEnds(with suffix: [UInt8]) -> Bool {
-        guard recent.count >= suffix.count else { return false }
-        return zip(recent.suffix(suffix.count), suffix).allSatisfy {
-            Self.lowercasedASCII($0.0) == $0.1
-        }
+    private static func lowercasedASCII(_ byte: UInt8) -> UInt8 {
+        (byte >= 0x41 && byte <= 0x5A) ? (byte | 0x20) : byte
     }
 
-    private static func lowercasedASCII(_ byte: UInt8) -> UInt8 {
-        (0x41...0x5A).contains(byte) ? byte + 0x20 : byte
+    private static func isTrailingSentencePunctuation(_ character: Character) -> Bool {
+        switch character {
+        case ".", ",", ";", ":", "!":
+            true
+        default:
+            false
+        }
     }
 
     private static func removingSurroundingPunctuation(from text: String) -> String {
@@ -477,7 +566,7 @@ private struct PlainAttachLinkScanner {
         var removedCharacter = true
         while removedCharacter, let last = target.last {
             removedCharacter = false
-            if last.unicodeScalars.allSatisfy(trailingSentencePunctuation.contains) {
+            if isTrailingSentencePunctuation(last) {
                 target.removeLast()
                 removedCharacter = true
                 continue

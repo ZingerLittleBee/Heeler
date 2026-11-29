@@ -226,6 +226,7 @@ extension ConsoleStore {
     /// that takes uploads: the record reaches the other Agent as a staged file.
     func offersHandOff(for agent: ConsoleAgent) -> Bool {
         !isSavedChat(agent.id) && capabilities(for: agent.hostID).uploads && chatProgram(for: agent) != nil
+            && !awaitsAntigravityCheck(agent.id)
     }
 
     /// Where a Hand Off from `agent` can go: the other live Agents its Server
