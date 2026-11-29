@@ -50,7 +50,7 @@ before and after each gesture so each event can be attributed to its input.
 
 | Mode | What to verify |
 | --- | --- |
-| `disabled` | Tap and primary-click each link twice, returning to the terminal after each handoff. Verify the destination each time. A blank cell or padding leaves the terminal in place. |
+| `disabled` | Tap and primary-click each output link twice, returning to the terminal after each handoff. Verify the destination each time. A blank cell or padding leaves the terminal in place. |
 | `cell` | Repeat the link checks. Check the PTY log after moving the pointer between rows, clicking a blank cell, and opening a link at a stationary pointer. The program sees actual motion and the blank-cell press and release. Link activation adds no mouse events. |
 | `pixel` | Repeat the cell-mode checks. Park the pointer, touch a different row, then click with the pointer. Verify the PTY sees the actual pointer location. Double-click a visible link. During the second press, move slightly within the same cell and release at a different position. Check that both clicks reach the PTY in order, with the second press, held motion, and release at their actual pixel coordinates. |
 | `remote-shift` | With Shift reserved by the foreground program, verify it receives its pointer clicks on both link rows and the app stays in the terminal. |
@@ -63,6 +63,11 @@ Repeat with an alternate-screen program. Keep the output URL above both the
 caret band and the bottom quarter, where a finger tap normally focuses the
 keyboard. Check a prompt URL in that bottom input area and the output URL
 separately.
+
+In the recorder's `disabled` mode, use an ordinary primary pointer click on
+the prompt URL and verify its destination opens. For the Composer check, use
+an Agent terminal in Composer mode with a visible URL on its current prompt
+row. Tap that URL with a finger and verify its destination opens.
 
 Start each gesture check from a visible link. Drag, long-press, and
 double- and triple-click without activating it, and verify the native
