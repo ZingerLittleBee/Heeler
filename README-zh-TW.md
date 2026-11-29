@@ -115,7 +115,7 @@ Heeler 只需要 SSH 連線和一個執行中的後端：不需變更伺服器�
 heeler://agent?host=my-mac&session=work&pane=w1%3Ap1
 ```
 
-`host` 是已儲存主機的位址或名稱（不分大小寫），`session` 是 Herdr 的工作階段（省略即為預設工作階段），`pane` 是窗格 ID（省略則開啟主控台）。每個值都要進行百分比編碼，空格寫成 `%20` 而不是 `+`。沒有符合的 Herdr TUI 主機時，連結會在 Herdr Core、Tmux 和 Rex 主機中尋找：此時 `session` 是 Herdr Core 的工作階段或 Tmux 的通訊端名稱；Rex 主機沒有工作階段，連結省略 `session`，窗格寫成 `<session id>/<block id>`。找不到符合的已儲存主機，或符合的不只一台時，連結會開啟主控台。
+`host` 是已儲存主機的位址或名稱（不分大小寫），`session` 是 Herdr 的工作階段（省略即為預設工作階段），`pane` 是窗格 ID（省略則開啟主控台）。每個值都要進行百分比編碼，空格寫成 `%20` 而不是 `+`。Tmux 窗格 ID（`%` 加數字）只在 Tmux 主機中尋找，此時 `session` 是通訊端名稱。Rex 窗格 ID 寫成 `<session id>/<block id>`，只在 Rex 主機中尋找；Rex 主機沒有工作階段，連結省略 `session`。其他窗格 ID 先在 Herdr TUI 主機中尋找，沒有符合的 Herdr TUI 主機時才在 Herdr Core 主機中尋找，此時 `session` 是 Herdr Core 的工作階段。找不到符合的已儲存主機，或符合的不只一台時，連結會開啟主控台。
 
 ## 參與貢獻
 

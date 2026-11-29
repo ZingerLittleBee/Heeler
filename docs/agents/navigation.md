@@ -465,11 +465,13 @@ is [DemoChatSample](../../Sources/Heeler/Demo/DemoChatSample.swift).
   [AgentActivityLink](../../Sources/HeelerActivityCore/AgentActivityLink.swift),
   which also builds the Live Activity's links. Another app's link names its
   Host by address or name, and [AgentActivityLink+Hosts](../../Sources/Heeler/Notifications/AgentActivityLink+Hosts.swift)
-  resolves it against the saved Hosts before `AgentSceneDirectory` routes it:
-  Herdr TUI Hosts on the link's herdr session first, and only when none
-  answers, herdr-core Hosts on that core session, tmux Hosts on that socket
-  name and Rex Hosts for a link without a session whose pane parses as a
-  `RexPaneAddress`; more than one answer opens the Console.
+  resolves it against the saved Hosts before `AgentSceneDirectory` routes it.
+  Only a Host whose Server Kind can hold the pane answers: tmux Hosts on the
+  link's socket name for a `TmuxInventoryLoop.isPaneID` id, Rex Hosts for a
+  link without a session whose pane parses as a `RexPaneAddress`, and for any
+  other id without `/`, Herdr TUI Hosts on the link's herdr session first,
+  then, only when none answers, herdr-core Hosts on that core session; more
+  than one answer opens the Console.
   Start with [AgentActivityLinkTests](../../Tests/HeelerTests/AgentActivityLinkTests.swift).
 - **Theme and the app's light or dark:** Settings › Appearance's Theme section in
   [AppearanceSettingsView](../../Sources/Heeler/Settings/AppearanceSettingsView.swift)

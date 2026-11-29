@@ -115,7 +115,7 @@ macOS と Linux の Host では、通知、ライブアクティビティ、Usag
 heeler://agent?host=my-mac&session=work&pane=w1%3Ap1
 ```
 
-`host` は保存済みの Host のアドレスまたは名前（大文字と小文字は区別しません）、`session` は Herdr のセッション（省略するとデフォルトのセッション）、`pane` はペイン ID（省略すると Console が開きます）です。各値はパーセントエンコードし、スペースは `+` ではなく `%20` にしてください。一致する Herdr TUI Host がない場合は、Herdr Core、Tmux、Rex の Host から探します。このとき `session` は Herdr Core のセッションまたは Tmux のソケット名です。Rex Host にはセッションがないため、`session` を省略し、ペインを `<session id>/<block id>` と書きます。一致する保存済みの Host がない場合や、複数の Host が一致する場合は、Console が開きます。
+`host` は保存済みの Host のアドレスまたは名前（大文字と小文字は区別しません）、`session` は Herdr のセッション（省略するとデフォルトのセッション）、`pane` はペイン ID（省略すると Console が開きます）です。各値はパーセントエンコードし、スペースは `+` ではなく `%20` にしてください。Tmux のペイン ID（`%` と数字）は Tmux の Host から探し、このとき `session` はソケット名です。Rex のペイン ID は `<session id>/<block id>` と書き、Rex の Host から探します。Rex Host にはセッションがないため、`session` は省略します。それ以外のペイン ID は Herdr TUI の Host から探し、一致する Herdr TUI Host がない場合に限り Herdr Core の Host から探します。このとき `session` は Herdr Core のセッションです。一致する保存済みの Host がない場合や、複数の Host が一致する場合は、Console が開きます。
 
 ## コントリビュート
 

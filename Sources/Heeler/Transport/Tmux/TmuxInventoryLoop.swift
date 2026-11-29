@@ -486,6 +486,10 @@ enum TmuxInventoryLoop {
         return bytes
     }
 
+    static func isPaneID(_ value: String) -> Bool {
+        Row.id(Data(value.utf8)[...], sigil: "%") == value
+    }
+
     /// A row's first line.
     fileprivate struct Row {
         let instance: TmuxServerInstance
