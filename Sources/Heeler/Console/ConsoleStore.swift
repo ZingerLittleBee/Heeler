@@ -3454,7 +3454,13 @@ final class ConsoleStore {
                 rexAPIRevision: (projections[host.id] as? RexConsoleProjection)?.apiRevision)
         }
         if hostCapabilities != next {
+            let beganReading = Set(next.compactMap { id, offers in
+                offers.rowsReadChanges && hostCapabilities[id]?.rowsReadChanges == false ? id : nil
+            })
             hostCapabilities = next
+            if !beganReading.isEmpty {
+                rowChanges.readsBegan(for: chatDisplayAgents.filter { beganReading.contains($0.hostID) })
+            }
         }
         gitHub.refreshHosts()
     }

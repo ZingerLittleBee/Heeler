@@ -45,9 +45,7 @@ struct HostCapabilities: Equatable, Sendable {
     /// A native Windows core Host offers none of them, rather than failing once
     /// opened; a native Windows Herdr TUI Host keeps what it has always shown.
     var hostScripts = true
-    /// An Agent's row reads its Changes totals. A Rex Host runs nothing on the
-    /// machine for them (ADR 0056); every other kind's rows read them, offered
-    /// in the detail or not.
+    /// An Agent's row reads its Changes totals.
     var rowsReadChanges = true
     /// A terminal has one stream per client, so it shows in one window at a
     /// time: its Agent's row offers no window of its own, as a Terminals row
@@ -169,7 +167,7 @@ extension HostCapabilities {
                 worktrees: posix, uploads: hasKnownKernel, composerSend: true, chat: hasKnownKernel,
                 tabNames: hasKnownKernel, closeTab: canCloseTab, syncLayoutFromPlugin: false, takeOver: false,
                 composerStop: true, chatPrograms: rexChatPrograms ?? [], hostScripts: false,
-                rowsReadChanges: false, terminalsShowInOneWindow: true, namesCreatedWorkspaces: true,
+                rowsReadChanges: posix, terminalsShowInOneWindow: true, namesCreatedWorkspaces: true,
                 movesPanes: canMovePanes,
                 startsInWindowsDirectories: true)
             renamesExistingTabs = hasKnownKernel

@@ -63,7 +63,7 @@ struct RexConsoleTests {
             #expect(!offers.hostScripts)
             #expect(offers.offersChanges(directory: "/home/dev/app") == isPOSIX)
             #expect(!offers.isNativeWindowsCore)
-            #expect(!offers.rowsReadChanges)
+            #expect(offers.rowsReadChanges == isPOSIX)
             #expect(offers.composerSend)
             #expect(offers.composerStop)
             #expect(offers.chat == opensChat)
@@ -502,8 +502,8 @@ struct RexConsoleTests {
         #expect(agent.agent.name == "left")
         #expect(agent.agent.displayName == "left")
         #expect(agent.directory == "/home/dev/app")
-        // Its row reads no Changes, which a Rex Host cannot serve.
-        #expect(store.rowChanges.store(for: agent) == nil)
+        try await waitUntil("the server's kernel") { store.capabilities(for: rex.id).rowsReadChanges }
+        #expect(store.rowChanges.store(for: agent) != nil)
         #expect(store.terminals.filter(\.isAgent).map(\.paneID) == [paneID])
         #expect(store.terminals.filter { !$0.isAgent }.count == 4)
 
@@ -882,9 +882,9 @@ struct RexConsoleTests {
 
     /// What a Rex Agent's detail leaves closed stays closed with the Host
     /// connected (ADR 0056): no platform probe, which Chat does without, no
-    /// Host script for Skills or the agy model list, no Changes totals for
-    /// its row, and Done never told to the server, since it is kept on this
-    /// device. None of it reaches the Host's SSH connection.
+    /// Host script for Skills or the agy model list, and Done never told to
+    /// the server, since it is kept on this device. None of it reaches the
+    /// Host's SSH connection.
     @Test func aRexAgentsDetailRunsNothingOnTheHost() async throws {
         let world = FakeRexWorld(sessions: [studioRunningCodex(reporting: "working")])
         let server = await served(world)[0]
@@ -908,7 +908,7 @@ struct RexConsoleTests {
         await #expect(throws: TransportError.self) { try await console.fetchAgyModels(on: rex.id) }
         try await console.focusAgent(agent.agent.paneID, on: rex.id)
         console.rowChanges.rowAppeared(agent)
-        #expect(console.rowChanges.store(for: agent) == nil)
+        #expect(console.rowChanges.store(for: agent) != nil)
         console.rowChanges.rowDisappeared(agent.id)
 
         #expect(console.hostPlatforms[rex.id] == .posix)
