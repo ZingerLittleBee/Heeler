@@ -3549,8 +3549,9 @@ actor HeelerSSHTransport: Transport {
                 script, remoteSeconds: remoteSeconds, timeoutMarker: timeoutMarker)
             // Allow startup, transfer and reap time outside the remote bound.
             // This is resource reclamation time, not the caller's read budget.
-            let exchangeTimeout = Duration.seconds(remoteSeconds)
-                + max(requestTimeout, SSHTransportSettings.defaultRequestTimeout)
+            let exchangeTimeout = max(
+                Duration.seconds(remoteSeconds) + max(requestTimeout, SSHTransportSettings.defaultRequestTimeout),
+                deadline)
             return try await Self.runInLane(deadline: deadline, lane: lane) {
                 try await self.channelAdmission.withChannel(.ordinarySession, priority: priority) {
                     try Task.checkCancellation()
@@ -4448,10 +4449,10 @@ extension HeelerSSHTransport: ServerKindDetectionConnection {
 extension HeelerSSHTransport: TmuxHostConnection {
     /// One bounded exec. A probe through the login shell gets room for its
     /// startup files; one with stored paths asks tmux alone.
-    func runTmuxProbe(_ script: Data, throughLoginShell: Bool) async throws -> GitExecResult {
+    func runTmuxProbe(_ script: Data, throughLoginShell: Bool, deadline: Duration?) async throws -> GitExecResult {
         try await runBoundedScript(
             script, feature: String(localized: "Tmux Hosts"),
-            deadline: throughLoginShell ? .seconds(26) : .seconds(14),
+            deadline: deadline ?? (throughLoginShell ? .seconds(26) : .seconds(14)),
             remoteSeconds: throughLoginShell ? 20 : 10,
             timeoutMarkerPrefix: "__HEELER_TMUX_PROBE_TIMEOUT_", timedOut: .timedOut)
     }

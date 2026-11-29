@@ -31,6 +31,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
     private(set) var status: EventsSessionStatus?
     private(set) var standingFailure: TransportError?
     private(set) var latency: Duration?
+    private(set) var isCheckingConnection = false
     private(set) var routeID: UUID?
     private(set) var transportGeneration: UInt64 = 0
     /// The server on the Host's socket, while one answers. Another instance is
@@ -217,6 +218,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
     private func beginNewActivation() {
         status = .connecting
         latency = nil
+        isCheckingConnection = false
         routeID = nil
         server = nil
         invalidateInventory()
@@ -225,7 +227,10 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
 
     private func handle(_ update: TmuxHostSessionUpdate) {
         guard !hasEnded else { return }
+        isCheckingConnection = session.isCheckingConnection
         switch update {
+        case .connectionHealthChanged:
+            latency = session.currentLatency
         case .status(let status):
             self.status = status
             adoptKernel()

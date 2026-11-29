@@ -277,6 +277,7 @@ private final class ScriptedInputProjection: ConsoleHostProjection {
     var leakedEnvironmentNames: Set<String> = []
     var transportGeneration: UInt64 = 0
     var isAwaitingSnapshot = false
+    var isCheckingConnection = false
     var workspaces: [ConsoleWorkspace] = []
     var removedWorktreesByAgent: [ConsoleAgent.ID: WorktreeRemovalReceipt] = [:]
     var terminalsByPane: [String: ConsoleTerminal] = [:]

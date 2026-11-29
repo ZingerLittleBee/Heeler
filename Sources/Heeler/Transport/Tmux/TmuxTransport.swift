@@ -42,7 +42,7 @@ protocol TmuxTransport: HostHelperConnection {
     /// again, and what it finds is asked instead. Throws `.tmuxNotInstalled`,
     /// `.tmuxUpdateRequired` or `.tmuxServerNotRunning` for a Host with no
     /// server to reach.
-    func status() async throws -> TmuxServerStatus
+    func status(deadline: Duration?) async throws -> TmuxServerStatus
 
     /// The paths the login shell resolved on this connection, for the Host to
     /// store. Nil while the paths it was given still stand.
@@ -66,7 +66,7 @@ protocol TmuxTransport: HostHelperConnection {
     /// once, then again each time something changed. The stream ends when the
     /// server stops answering, and throws when the exec fails or goes silent.
     /// Letting go of the stream closes the exec.
-    func inventory() async throws -> AsyncThrowingStream<TmuxInventory, any Error>
+    func inventory() async throws -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error>
 
     /// Opens an Attach on `pane` of the server the last `status()` answered
     /// (ADR 0045): a session of Heeler's own holding the Pane's window, with
@@ -87,6 +87,10 @@ protocol TmuxTransport: HostHelperConnection {
 }
 
 extension TmuxTransport {
+    func status() async throws -> TmuxServerStatus {
+        try await status(deadline: nil)
+    }
+
     func abandon() async {
         try? await close()
     }
@@ -101,7 +105,7 @@ protocol TmuxHostConnection: HostServices, HostHelperHost {
 
     /// Runs a `TmuxProbe` script in one bounded exec, with room for the login
     /// shell's startup files when the script goes through it.
-    func runTmuxProbe(_ script: Data, throughLoginShell: Bool) async throws -> GitExecResult
+    func runTmuxProbe(_ script: Data, throughLoginShell: Bool, deadline: Duration?) async throws -> GitExecResult
 
     /// Runs one command script the same way. `throughLoginShell` only lengthens
     /// the deadline: `TmuxLaunch` has already wrapped a Linux server start.
@@ -213,11 +217,12 @@ actor TmuxSSHTransport: TmuxTransport {
         return try await connection.runTmuxCommand(script, throughLoginShell: throughLoginShell)
     }
 
-    func status() async throws -> TmuxServerStatus {
+    func status(deadline: Duration?) async throws -> TmuxServerStatus {
         try requireOpen()
         var storedAnswer: TmuxProbe.Report?
         if let paths {
-            let report = try await probe(.stored(executable: paths.executable, socket: paths.socket))
+            let report = try await probe(
+                .stored(executable: paths.executable, socket: paths.socket), deadline: deadline)
             if let status = Self.status(in: report, paths: paths) {
                 resolvedSinceLastAnswer = false
                 return status
@@ -270,12 +275,12 @@ actor TmuxSSHTransport: TmuxTransport {
         }
     }
 
-    private func probe(_ request: TmuxProbe.Request) async throws -> TmuxProbe.Report {
+    private func probe(_ request: TmuxProbe.Request, deadline: Duration? = nil) async throws -> TmuxProbe.Report {
         try requireOpen()
         let nonce = nonce()
         let result = try await connection.runTmuxProbe(
             Data(TmuxProbe.script(request, nonce: nonce).utf8),
-            throughLoginShell: request.runsThroughLoginShell)
+            throughLoginShell: request.runsThroughLoginShell, deadline: deadline)
         guard result.exitStatus == 0 else {
             throw TransportError.malformedResponse(
                 String(localized: "Tmux: The probe exited with status \(result.exitStatus)."))
@@ -293,7 +298,7 @@ actor TmuxSSHTransport: TmuxTransport {
 
     // MARK: Inventory
 
-    func inventory() async throws -> AsyncThrowingStream<TmuxInventory, any Error> {
+    func inventory() async throws -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error> {
         try requireOpen()
         guard let paths else { throw TransportError.tmuxServerNotRunning(socketName: socketName) }
         let nonce = nonce()
@@ -310,8 +315,8 @@ actor TmuxSSHTransport: TmuxTransport {
     /// goes silent for longer than its heartbeat allows.
     private static func inventories(
         from channel: any WindowsTerminalExecChannel, nonce: String, silenceLimit: Duration
-    ) -> AsyncThrowingStream<TmuxInventory, any Error> {
-        let (stream, continuation) = AsyncThrowingStream.makeStream(of: TmuxInventory.self)
+    ) -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error> {
+        let (stream, continuation) = AsyncThrowingStream.makeStream(of: TmuxInventoryLoop.Event.self)
         let reading = Task {
             var reader = TmuxInventoryLoop.Reader(nonce: nonce)
             var failure: (any Error)?
@@ -321,8 +326,7 @@ actor TmuxSSHTransport: TmuxTransport {
                     else { break }
                     for event in reader.read(bytes) {
                         switch event {
-                        case .inventory(let inventory): continuation.yield(inventory)
-                        case .alive: break
+                        case .inventory, .alive: continuation.yield(event)
                         case .gone: break loop
                         }
                     }

@@ -843,7 +843,7 @@ private actor HangingSecondAskTmuxTransport: TmuxTransport {
 
     var isConnected: Bool { !closed }
 
-    func status() async throws -> TmuxServerStatus {
+    func status(deadline: Duration?) async throws -> TmuxServerStatus {
         statusCallCount += 1
         if hangOnSecondAsk, statusCallCount == 2 {
             enteredSecondAsk = true
@@ -876,8 +876,8 @@ private actor HangingSecondAskTmuxTransport: TmuxTransport {
     func runTmuxScript(_ script: Data, throughLoginShell: Bool) async throws -> GitExecResult {
         GitExecResult(stdout: Data(), stderr: Data(), exitStatus: 0)
     }
-    func inventory() async throws -> AsyncThrowingStream<TmuxInventory, any Error> {
-        let (stream, continuation) = AsyncThrowingStream<TmuxInventory, any Error>.makeStream()
+    func inventory() async throws -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error> {
+        let (stream, continuation) = AsyncThrowingStream<TmuxInventoryLoop.Event, any Error>.makeStream()
         continuation.onTermination = { _ in }
         return stream
     }

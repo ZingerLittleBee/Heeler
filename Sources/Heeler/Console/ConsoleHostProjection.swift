@@ -303,8 +303,6 @@ extension ConsoleHostProjection {
     /// A Host without a health probe has a link that goes with its inventory.
     var isAwaitingFreshSnapshot: Bool { isAwaitingSnapshot }
 
-    var isCheckingConnection: Bool { false }
-
     func pauseHealthChecks() async {}
 
     func availableTemplates() async throws -> [AgentTemplate] { [] }

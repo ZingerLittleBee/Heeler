@@ -299,10 +299,13 @@ struct TmuxTransportE2ETests {
             }
         }
 
-        func follow(_ stream: AsyncThrowingStream<TmuxInventory, any Error>) -> Task<Void, Never> {
+        func follow(_ stream: AsyncThrowingStream<TmuxInventoryLoop.Event, any Error>) -> Task<Void, Never> {
             Task {
                 do {
-                    for try await inventory in stream { state.withLock { $0.inventories.append(inventory) } }
+                    for try await event in stream {
+                        guard case .inventory(let inventory) = event else { continue }
+                        state.withLock { $0.inventories.append(inventory) }
+                    }
                 } catch {
                     state.withLock { $0.failure = "\(error)" }
                 }
@@ -1195,7 +1198,7 @@ private struct RecordingTmuxTransport: TmuxTransport {
     var hostServices: any HostServices { base.hostServices }
     var hostHelperHost: any HostHelperHost { base.hostHelperHost }
     var isConnected: Bool { get async { await base.isConnected } }
-    func status() async throws -> TmuxServerStatus { try await base.status() }
+    func status(deadline: Duration?) async throws -> TmuxServerStatus { try await base.status(deadline: deadline) }
     func resolvedPaths() async -> TmuxPaths? { await base.resolvedPaths() }
     func hostFacts() async -> TmuxHostFacts { await base.hostFacts() }
     func adoptStoredPaths(_ storedPaths: TmuxPaths?) async { await base.adoptStoredPaths(storedPaths) }
@@ -1204,7 +1207,9 @@ private struct RecordingTmuxTransport: TmuxTransport {
         onScriptResult(result)
         return result
     }
-    func inventory() async throws -> AsyncThrowingStream<TmuxInventory, any Error> { try await base.inventory() }
+    func inventory() async throws -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error> {
+        try await base.inventory()
+    }
     func attachPane(_ pane: String, request: TerminalAttachRequest) async throws -> TerminalAttachSession {
         try await base.attachPane(pane, request: request)
     }

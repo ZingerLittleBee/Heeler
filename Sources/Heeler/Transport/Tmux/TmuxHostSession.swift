@@ -16,6 +16,7 @@ enum TmuxHostSessionUpdate: Sendable, Equatable {
     /// Leaked names from `show-environment`, after the inventory's user
     /// sessions are known. A failed read yields nothing, so nothing new is shown.
     case environment(Set<String>)
+    case connectionHealthChanged
 }
 
 /// Owns a tmux Host's connection, as `HerdrCoreHostSession` owns a herdr-core
@@ -55,6 +56,8 @@ actor TmuxHostSession {
     /// `uname -s` from the latest probe, written before the status or server update that publishes it.
     nonisolated var currentKernel: String? { kernelBox.withLock { $0 } }
     private nonisolated let kernelBox = Mutex<String?>(nil)
+    nonisolated var isCheckingConnection: Bool { checkingConnectionBox.withLock { $0 } }
+    private nonisolated let checkingConnectionBox = Mutex(false)
 
     private let connect: @Sendable (TmuxPaths?) async throws -> any TmuxTransport
     private let reconnectPolicy: ReconnectPolicy
@@ -71,6 +74,8 @@ actor TmuxHostSession {
     /// dead link drops promptly instead of waiting out the full request timeout.
     static let networkChangeProbeTimeout: Duration = .seconds(3)
 
+    static let probeSilence: Duration = .seconds(12)
+
     private var phase: Phase = .suspended
     private var currentTransport: (any TmuxTransport)?
     private var hasEstablishedConnection = false
@@ -83,6 +88,7 @@ actor TmuxHostSession {
     private var inventoryTask: Task<Void, Never>?
     private var inventoryTransport: (any TmuxTransport)?
     private var inventoryRun: UInt64 = 0
+    private var lastLineAt = ContinuousClock.now
     /// The environment read in flight, and the one that succeeded, so a later
     /// inventory of the same user sessions does not ask again. A failure leaves
     /// the success empty, and the next inventory retries.
@@ -380,6 +386,7 @@ actor TmuxHostSession {
     }
 
     private func yieldStatus(_ status: EventsSessionStatus) {
+        checkingConnectionBox.withLock { $0 = false }
         if status != .connected {
             stopInventory()
             liveServer = nil
@@ -450,6 +457,7 @@ actor TmuxHostSession {
             }
             if immediateAskRequested {
                 immediateAskRequested = false
+                setCheckingConnection(false)
                 continue
             }
             attempt += 1
@@ -470,11 +478,14 @@ actor TmuxHostSession {
         if Task.isCancelled { return (.failure(.cancelled), false) }
         let id = UUID()
         let gate = TmuxAskGate()
+        let policy = keepalive ?? .default
+        let started = ContinuousClock.now
+        let watched = liveServer != nil && inventoryTask != nil
         let operationTask = Task {
             let outcome: Result<TmuxServerStatus, TransportError>
             do {
                 try Task.checkCancellation()
-                outcome = .success(try await transport.status())
+                outcome = .success(try await transport.status(deadline: watched ? policy.timeout : nil))
             } catch {
                 outcome = .failure(Self.transportFailure(error))
             }
@@ -489,12 +500,27 @@ actor TmuxHostSession {
         if let timeout {
             armInFlightAskTimeout(timeout, id: id)
         }
+        var watches: [Task<Void, Never>] = []
+        if watched {
+            watches.append(Task {
+                do { try await Task.sleep(for: policy.warningDelay) } catch { return }
+                guard inFlightAsk?.id == id else { return }
+                setCheckingConnection(true)
+            })
+            watches.append(Task {
+                guard await linkWentSilent(since: started) else { return }
+                if await gate.resolve(with: .failure(.timedOut)) {
+                    operationTask.cancel()
+                }
+            })
+        }
         let result = await withTaskCancellationHandler {
             await gate.value()
         } onCancel: {
             operationTask.cancel()
             Task { await gate.resolve(with: .failure(.cancelled)) }
         }
+        for watch in watches { watch.cancel() }
         var bounded = timeout != nil
         if let current = inFlightAsk, current.id == id {
             bounded = current.boundedByRevalidation
@@ -527,11 +553,34 @@ actor TmuxHostSession {
         inFlightAsk = current
     }
 
+    private func linkWentSilent(since start: ContinuousClock.Instant) async -> Bool {
+        var quietSince = max(lastLineAt, start)
+        while true {
+            do {
+                try await Task.sleep(until: quietSince.advanced(by: Self.probeSilence), clock: .continuous)
+            } catch {
+                return false
+            }
+            guard inventoryTask != nil else { return false }
+            let latest = max(lastLineAt, start)
+            guard latest > quietSince else { return true }
+            quietSince = latest
+        }
+    }
+
+    private func setCheckingConnection(_ checking: Bool) {
+        guard isCheckingConnection != checking else { return }
+        checkingConnectionBox.withLock { $0 = checking }
+        if checking { latencyBox.withLock { $0 = nil } }
+        updatesContinuation.yield(.connectionHealthChanged)
+    }
+
     private func announce(_ server: TmuxServerStatus, latency: Duration, routeID: UUID?) {
         latencyBox.withLock { $0 = latency }
         routeIDBox.withLock { $0 = routeID }
         let previous = liveServer
         liveServer = server
+        setCheckingConnection(false)
         if previous == nil { updatesContinuation.yield(.status(.connected)) }
         if previous != server {
             // Another server, or other paths to it: the loop that ran is not its.
@@ -555,10 +604,15 @@ actor TmuxHostSession {
             let started = ContinuousClock.now
             var listed = false
             do {
-                for try await inventory in try await transport.inventory() {
-                    guard await self?.noteInventory(inventory, run: run, generation: generation) == true
-                    else { return }
-                    listed = true
+                for try await event in try await transport.inventory() {
+                    switch event {
+                    case .inventory(let inventory):
+                        guard await self?.noteInventory(inventory, run: run, generation: generation) == true
+                        else { return }
+                        listed = true
+                    case .alive, .gone:
+                        guard await self?.noteLine(run: run, generation: generation) == true else { return }
+                    }
                 }
             } catch {}
             let lasted = started.duration(to: .now) >= settledLoopLife
@@ -566,10 +620,15 @@ actor TmuxHostSession {
         }
     }
 
-    private func noteInventory(_ inventory: TmuxInventory, run: UInt64, generation: UInt64) -> Bool {
-        guard run == inventoryRun, inventoryTask != nil, activationIsCurrent(generation),
-            let current = liveServer
+    private func noteLine(run: UInt64, generation: UInt64) -> Bool {
+        guard run == inventoryRun, inventoryTask != nil, activationIsCurrent(generation), liveServer != nil
         else { return false }
+        lastLineAt = .now
+        return true
+    }
+
+    private func noteInventory(_ inventory: TmuxInventory, run: UInt64, generation: UInt64) -> Bool {
+        guard noteLine(run: run, generation: generation), let current = liveServer else { return false }
         if let instance = inventory.instance, instance != current.instance {
             let replaced = TmuxServerStatus(instance: instance, version: current.version, paths: current.paths)
             liveServer = replaced
