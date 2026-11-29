@@ -759,7 +759,7 @@ final class BlockedCardStore {
 
     /// The generic card's option button.
     func press(number: Int) async {
-        guard readRexRequests == nil, progress == .ready, case .generic(let shown) = content else { return }
+        guard progress == .ready, case .generic(let shown) = content else { return }
         let program = program
         let requests = pendingRequests
         var answerKind: BlockedAnswerKind = .unknown
@@ -789,7 +789,7 @@ final class BlockedCardStore {
     /// Without options to press they answer the dialog, so they go only over what
     /// the card shows: its dialog, or still none where it could read none.
     func sendKeys(_ keys: [String]) async {
-        guard readRexRequests == nil, progress != .acting else { return }
+        guard progress != .acting else { return }
         progress = .acting
         notice = nil
         var refusal: String?
@@ -1223,11 +1223,13 @@ final class BlockedCardStore {
     /// Types over the dialog with `fingerprint`, or over a screen that shows none.
     private func type(_ typing: BlockedScreenIO.Typing, over fingerprint: DialogFingerprint?) async throws {
         let program = program
-        let checksFocus = program.pinsComposerToSession || readRexRequests != nil
+        let checksFocus = program.pinsComposerToSession || actingRexCard != nil
+        let leavesDialogsToCards = readRexRequests != nil && actingRexCard == nil
         let expectedFocus = expectedStepFocus
         let expectedText = expectedStepText
         let check: @Sendable (ANSIScreen) -> Bool = { screen in
             let parsed = DialogObservation(screen: screen, program: program).result
+            if leavesDialogsToCards, parsed.dialog != nil { return false }
             if checksFocus {
                 guard let dialog = parsed.dialog, dialog.focus.focusedOrdinal == expectedFocus,
                       dialog.focus.inputText == expectedText else { return false }
@@ -1239,8 +1241,8 @@ final class BlockedCardStore {
         if program.pinsComposerToSession {
             guard let card = actingDroidCard else { throw TransportError.cancelled }
             try await typeDroid(typing, on: card, whileShowing: check)
-        } else if let readRexRequests {
-            guard let card = actingRexCard, let session = actingSessionCheck, let key = Self.rexKey(of: card) else {
+        } else if let readRexRequests, let card = actingRexCard {
+            guard let session = actingSessionCheck, let key = Self.rexKey(of: card) else {
                 throw TransportError.cancelled
             }
             let io = io
@@ -1263,13 +1265,17 @@ final class BlockedCardStore {
             }
             try await io.type(typing, whileShowing: verify)
         } else {
-            let session = actingSessionCheck ?? shownSessionCheck
+            let session = actingSessionCheck ?? shownSessionCheck ?? (leavesDialogsToCards ? captureSessionCheck?() : nil)
             if captureSessionCheck != nil, session == nil { throw TransportError.cancelled }
-            try await io.type(typing, whileShowing: { screen in
+            let verify: @Sendable (ANSIScreen) async -> Bool = { screen in
                 guard check(screen) else { return false }
                 if let session { return await session.verify() }
                 return true
-            })
+            }
+            if leavesDialogsToCards, io.typeWhileShowing == nil {
+                guard try await verify(io.readScreen()) else { throw HerdrCoreChatTyping.Refusal(message: Self.changedMessage) }
+            }
+            try await io.type(typing, whileShowing: verify)
         }
     }
 
@@ -1605,11 +1611,11 @@ final class BlockedCardStore {
                     rexRecordEnd: recordEnd))
             }
         case .unrecognized(let excerpt):
-            next = readRexRequests == nil ? .generic(excerpt) : .unreadable
+            next = .generic(excerpt)
         case .none:
             next = observation.activity == .blocked && !isQuiet ? .unreadable : .none
         }
-        let note = next == .unreadable ? whyBlocked(on: observation.screen) : nil
+        let note = next == .unreadable ? whyBlocked(on: observation.screen, showsDialog: observation.result.dialog != nil) : nil
         if note != unreadableNote { unreadableNote = note }
         if next != .none, answerHandedTurnBack { answerHandedTurnBack = false }
         if next != content { content = next }
@@ -1620,8 +1626,8 @@ final class BlockedCardStore {
     /// first that applies: a subagent panel on `screen` covering the
     /// request, the newest turn's failure, or a likely failed model
     /// request.
-    private func whyBlocked(on screen: ANSIScreen?) -> String? {
-        if readRexRequests != nil {
+    private func whyBlocked(on screen: ANSIScreen?, showsDialog: Bool = false) -> String? {
+        if readRexRequests != nil, showsDialog || screen == nil {
             return String(localized: "Open this Agent’s terminal to review the current prompt. Chat needs one verified, unanswered request.")
         }
         if program == .devin {
