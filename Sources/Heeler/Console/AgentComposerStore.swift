@@ -76,6 +76,7 @@ final class AgentComposerStore: ComposerDraftOperations {
         let route: ComposerRoute
         let stagedImagePaths: [String]
         fileprivate var droidSessionID: String? = nil
+        fileprivate var shownOwnerAtSend: String? = nil
         fileprivate let draftText: String
         fileprivate var stagedImages: [ComposerImageAttachment]
         fileprivate var agentWasWorkingAtSend: Bool
@@ -717,6 +718,7 @@ final class AgentComposerStore: ComposerDraftOperations {
             route: policy.route,
             stagedImagePaths: readyImagePaths,
             droidSessionID: draftOwner,
+            shownOwnerAtSend: policy.shownDraftOwner?(),
             draftText: draft,
             stagedImages: imageAttachments,
             agentWasWorkingAtSend: agentStatus == .working,
@@ -731,7 +733,7 @@ final class AgentComposerStore: ComposerDraftOperations {
         messages.append(message)
         var policy = policy
         if let refusal = await policy.prepare(message.text, for: message.droidSessionID) {
-            returnToDraft(message.id)
+            returnRefused(message.id, policy: policy)
             return .refused(refusal)
         }
         return await deliver(message.id, policy: policy)
@@ -757,6 +759,7 @@ final class AgentComposerStore: ComposerDraftOperations {
         messages[index].statusRevisionAtSend = statusRevision
         messages[index].observedWorkingAfterSend = false
         messages[index].tracksAgentProgress = true
+        messages[index].shownOwnerAtSend = policy.shownDraftOwner?()
         messages[index].state = .sending
         var policy = policy
         if let refusal = await policy.prepare(messages[index].text, for: messages[index].droidSessionID) {
@@ -824,6 +827,15 @@ final class AgentComposerStore: ComposerDraftOperations {
                 let isVideo = HostFileKind(name: (path as NSString).lastPathComponent) == .video
                 return ComposerImageAttachment(kind: isVideo ? .video : .image, phase: .ready(path: path))
             }
+        }
+        returnToDraft(id)
+    }
+
+    private func returnRefused(_ id: Message.ID, policy: ComposerDeliveryPolicy) {
+        if let index = messages.firstIndex(where: { $0.id == id }), let owner = messages[index].droidSessionID,
+           messages[index].shownOwnerAtSend == owner, let shown = policy.shownDraftOwner?(), shown != owner {
+            bindChatDraft(to: shown)
+            if draftOwner == shown { messages[index].droidSessionID = shown }
         }
         returnToDraft(id)
     }
@@ -989,7 +1001,7 @@ final class AgentComposerStore: ComposerDraftOperations {
             }
             return success
         case .refused(let refusal):
-            returnToDraft(id)
+            returnRefused(id, policy: policy)
             return .refused(refusal)
         case .failed(let message):
             return fail(id, message: message)

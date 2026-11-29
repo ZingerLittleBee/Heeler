@@ -1184,6 +1184,9 @@ struct AgentChatSurfaceView: View {
             heldSession: heldSession, sendConcern: sendConcern, willReadScreen: registerSends,
             conversation: conversationStamp)
         policy.sessionWrite = chat?.composerWriteCheck(for: composer)
+        if let chat, chat.tracksConversationDraft, !program.pinsComposerToSession {
+            policy.shownDraftOwner = { chat.composerSessionID }
+        }
         if isBoundAntigravity {
             policy.restrictAntigravityToMessages()
         }

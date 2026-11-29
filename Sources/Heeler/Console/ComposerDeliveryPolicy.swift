@@ -154,6 +154,7 @@ struct ComposerDeliveryPolicy: Sendable {
     /// follows another (`AgentChatStore.conversationGeneration`). A refusal
     /// about the input box notes it, and ends once Chat follows another.
     var conversation: (@MainActor () -> Int)?
+    var shownDraftOwner: (@MainActor () -> String?)?
 
     static let terminal = ComposerDeliveryPolicy(
         route: .terminal, insertsIntoAttachWhenBlocked: true, outgoingText: { $0 },
