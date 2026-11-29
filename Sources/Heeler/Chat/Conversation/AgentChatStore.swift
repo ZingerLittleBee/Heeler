@@ -92,6 +92,15 @@ enum ChatCandidatePreview: Equatable, Sendable {
     case unreadable(String)
 }
 
+struct ChatTimeoutRetry: Equatable, Sendable {
+    static let persistentAttempts = 3
+
+    let attempts: Int
+    let nextAttempt: Date
+
+    var isPersistent: Bool { attempts >= Self.persistentAttempts }
+}
+
 /// One Agent's Chat (ADR 0024): the conversation herdr says the Agent is
 /// in, followed while Chat shows.
 ///
@@ -117,8 +126,7 @@ final class AgentChatStore {
         /// The active pace of a conversation read by query, each read an
         /// exec on the Host (ADR 0025).
         var queryActiveInterval: Duration = .seconds(2)
-        /// The longest pause a query that keeps timing out backs off to.
-        var queryTimeoutBackoffCap: Duration = .seconds(30)
+        var timeoutBackoff: [TimeInterval] = [5, 10, 20, 30]
         /// How long after a change, a send or a status change polling stays
         /// at the active interval.
         var activeLinger: TimeInterval = 15
@@ -327,6 +335,7 @@ final class AgentChatStore {
     /// From `retry()` until a turn of the loop that began after it ends,
     /// so Check Again shows the look it asked for.
     private(set) var isRetrying = false
+    private(set) var timeoutRetry: ChatTimeoutRetry?
 
     /// Until the first read of the launch, waiting for a session may be
     /// the notice's case, which a prompt won't end: Chat keeps looking
@@ -612,9 +621,7 @@ final class AgentChatStore {
     @ObservationIgnored private var needsRelocate = false
     @ObservationIgnored private var nextOpen: Date?
     @ObservationIgnored private var failedOpens = 0
-    /// Reads in a row that timed out, which slow a conversation read by
-    /// query.
-    @ObservationIgnored private var timedOutReads = 0
+    @ObservationIgnored private var stepReadTheHost = false
     @ObservationIgnored private var lastActivity: Date?
     @ObservationIgnored private var isSuspended = false
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -862,6 +869,7 @@ final class AgentChatStore {
             if conversation.readFailure != nil {
                 nextOpen = nil
                 failedOpens = 0
+                readTimedOutConversationNow()
             } else {
                 switch conversation.phase {
                 case .locating, .unavailable(.notFound):
@@ -1161,7 +1169,7 @@ final class AgentChatStore {
         if conversation.readFailure != nil {
             nextOpen = nil
             failedOpens = 0
-            timedOutReads = 0
+            readTimedOutConversationNow()
         } else {
             switch conversation.phase {
             case .locating, .unavailable(.notFound):
@@ -1214,6 +1222,7 @@ final class AgentChatStore {
         needsAgyScreenCheck = true
         loadedCodexCatalogScope = nil
         refreshCodexModelCatalogIfNeeded()
+        readTimedOutConversationNow()
         retryRequests += 1
         isRetrying = true
         wake()
@@ -1496,9 +1505,16 @@ final class AgentChatStore {
             source.onWillPerformVisibleRead?()
         }
         let retries = retryRequests
+        let backingOff = isBackingOffTimeout
+        if !backingOff, timeoutRetry != nil {
+            nextOpen = nil
+            if agentRefreshFailure != nil { needsAgentRefresh = true }
+        }
+        stepReadTheHost = false
         defer {
             if runningVisible { isPerformingVisibleStep = false }
             if isRetrying, retries == retryRequests, !Task.isCancelled { isRetrying = false }
+            if stepReadTheHost, !Task.isCancelled { noteReadOutcome() }
         }
         await restoreIfNeeded()
         guard !Task.isCancelled else { return }
@@ -1507,7 +1523,7 @@ final class AgentChatStore {
             lateEvidenceCheckAt = nil
             if evidenceReason != nil { needsAgentRefresh = true }
         }
-        if needsAgentRefresh || sessionRecheckIsDue, let fresh = await refreshAgent() {
+        if !backingOff, needsAgentRefresh || sessionRecheckIsDue, let fresh = await refreshAgent() {
             guard !Task.isCancelled else { return }
             await checkStartScreen(fresh)
         }
@@ -1522,7 +1538,7 @@ final class AgentChatStore {
             matchSends()
             refreshBackgroundWork()
             // The launch may be why no session comes.
-            if launchCheckIsDue { await checkLaunch() }
+            if !backingOff, launchCheckIsDue { await checkLaunch() }
             return
         }
         let context = projectionContext
@@ -1537,7 +1553,11 @@ final class AgentChatStore {
         let pollsFirst = pollsBeforeNextOlderPage
         pollsBeforeNextOlderPage = false
         let engineRead = PerfTrace.beginInterval("chat.read", "pane=\(agent.paneID)")
-        if let request = olderRequest, !pollsFirst {
+        if backingOff {
+            pollsBeforeNextOlderPage = pollsFirst
+            snapshot = await engine.reproject(context: context)
+            didRead = false
+        } else if let request = olderRequest, !pollsFirst {
             snapshot = await engine.loadOlder(context: context, automatic: request == .automatic)
             readOlder = true
             pollsBeforeNextOlderPage = true
@@ -1566,7 +1586,7 @@ final class AgentChatStore {
             "kind=\(readOlder ? "older" : polled ? "poll" : opened ? "open" : "reproject") entries=\(snapshot.transcript.entries.count)"
         )
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
-        if didRead { countTimeout(snapshot.readFailure) }
+        if didRead { stepReadTheHost = true }
         // The request is done, even with nothing new to read: the row shows
         // what the engine says now rather than the request.
         if readOlder, snapshot.older != .loading {
@@ -1650,7 +1670,7 @@ final class AgentChatStore {
         refreshBackgroundWork()
         // After the transcript, which never waits on it.
         guard !Task.isCancelled else { return }
-        if launchCheckIsDue { await checkLaunch() }
+        if !backingOff, launchCheckIsDue { await checkLaunch() }
     }
 
     private func restoreIfNeeded() async {
@@ -1715,7 +1735,11 @@ final class AgentChatStore {
                 await self.step()
                 guard !Task.isCancelled, self.shouldRunLoop else { break }
                 // The next page of a request doesn't wait for the pace.
-                if self.isVisible, self.olderRequest != nil, self.engine != nil, !self.isAwaitingSession { continue }
+                if self.isVisible, self.olderRequest != nil, self.engine != nil, !self.isAwaitingSession,
+                    !self.isBackingOffTimeout
+                {
+                    continue
+                }
                 await self.pause(self.isVisible ? self.interval : self.timing.idleInterval)
             }
             guard let self, !Task.isCancelled else { return }
@@ -1766,27 +1790,22 @@ final class AgentChatStore {
 
     /// The pause after each turn. Internal for tests.
     ///
-    /// A conversation read by query keeps its own active pace, and each read
-    /// in a row that timed out doubles the pause, up to a cap: a query past
-    /// its deadline holds the Host's query lane until its watchdog ends it
-    /// (ADR 0025).
+    /// A conversation read by query keeps its own active pace (ADR 0025).
     var interval: Duration {
+        if let timeoutRetry, isBackingOffTimeout {
+            return .seconds(timeoutRetry.nextAttempt.timeIntervalSince(now()))
+        }
         guard let due = lateEvidenceCheckAt else { return loopPace }
         return min(loopPace, .seconds(max(0, due.timeIntervalSince(now()))))
     }
 
     private var loopPace: Duration {
         if engine == nil { return .seconds(timing.sessionRecheck) }
-        guard source.adapter.readsByQuery else { return pace(active: timing.activeInterval) }
-        let pace = pace(active: timing.queryActiveInterval)
-        let cap = max(pace, timing.queryTimeoutBackoffCap)
-        var interval = pace
-        var doublings = timedOutReads
-        while doublings > 0, interval < cap {
-            interval *= 2
-            doublings -= 1
-        }
-        return min(interval, cap)
+        return pace(active: source.adapter.readsByQuery ? timing.queryActiveInterval : timing.activeInterval)
+    }
+
+    private var isBackingOffTimeout: Bool {
+        timeoutRetry.map { now() < $0.nextAttempt } ?? false
     }
 
     private func pace(active: Duration) -> Duration {
@@ -1800,14 +1819,20 @@ final class AgentChatStore {
         return timing.idleInterval
     }
 
-    /// Counts a read that timed out; a read without a failure starts over,
-    /// and another failure leaves the count.
-    private func countTimeout(_ failure: TransportError?) {
-        switch failure {
-        case .hostFileTimedOut?: timedOutReads += 1
-        case nil: timedOutReads = 0
-        default: break
+    private func readTimedOutConversationNow() {
+        guard let timeoutRetry else { return }
+        self.timeoutRetry = ChatTimeoutRetry(attempts: timeoutRetry.attempts, nextAttempt: now())
+    }
+
+    private func noteReadOutcome() {
+        guard conversation.readFailure == .hostFileTimedOut else {
+            timeoutRetry = nil
+            return
         }
+        let attempts = (timeoutRetry?.attempts ?? 0) + 1
+        let delays = timing.timeoutBackoff
+        let delay = delays.isEmpty ? 0 : delays[min(attempts, delays.count) - 1]
+        timeoutRetry = ChatTimeoutRetry(attempts: attempts, nextAttempt: now().addingTimeInterval(delay))
     }
 
     // MARK: Session
@@ -1846,6 +1871,7 @@ final class AgentChatStore {
                     needsAgentRefresh = true
                     return nil
                 }
+                stepReadTheHost = true
                 let (evidence, target) = try await HerdrCoreSessionBinder.$leavesLabels.withValue(isUnseenBackgroundRead) {
                     try await readEvidence(sessionEvidence)
                 }
@@ -1855,6 +1881,7 @@ final class AgentChatStore {
                 adoptEvidence(evidence, droid: target)
                 return nil
             }
+            stepReadTheHost = true
             let fresh = try await source.agentInfo()
             guard !Task.isCancelled, recordRevision == sessionRecordRevision else { return nil }
             consecutiveAgentRefreshLinkFailures = 0
@@ -2279,7 +2306,7 @@ final class AgentChatStore {
         needsRelocate = false
         nextOpen = nil
         failedOpens = 0
-        timedOutReads = 0
+        timeoutRetry = nil
         // Reads still running for the last conversation drop their results.
         outputs = ChatToolOutputs()
         waitingOutputs = []
