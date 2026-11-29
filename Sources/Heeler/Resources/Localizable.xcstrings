@@ -47492,46 +47492,46 @@
         }
       }
     },
-    "OpenCode stopped with an error: %@ Herdr holds Chat's messages while it reports Blocked, so continue in the terminal." : {
+    "OpenCode stopped with an error: %@ Chat sends no messages while OpenCode reports Blocked, so continue in the terminal." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenCode はエラーで停止しました: %@ Herdr は対応待ちを報告している間チャットのメッセージを保留するため、ターミナルで続けてください。"
+            "value" : "OpenCode はエラーで停止しました: %@ OpenCode が対応待ちを報告している間、チャットはメッセージを送信しないため、ターミナルで続けてください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenCode 因错误停止：%@ 在其报告待处理期间，Herdr 会暂存对话发出的消息，请在终端中继续。"
+            "value" : "OpenCode 因错误停止：%@ 在 OpenCode 报告待处理期间，对话不会发送消息，请在终端中继续。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenCode 因錯誤而停止：%@ Herdr 在回報「待處理」期間會保留對話的訊息，請改在終端機中繼續。"
+            "value" : "OpenCode 因錯誤而停止：%@ OpenCode 回報「待處理」期間，對話不會傳送訊息，請改在終端機中繼續。"
           }
         }
       }
     },
-    "OpenCode stopped with an error: %@. Herdr holds Chat's messages while it reports Blocked, so continue in the terminal." : {
+    "OpenCode stopped with an error: %@. Chat sends no messages while OpenCode reports Blocked, so continue in the terminal." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenCode はエラーで停止しました: %@。Herdr は対応待ちを報告している間チャットのメッセージを保留するため、ターミナルで続けてください。"
+            "value" : "OpenCode はエラーで停止しました: %@。OpenCode が対応待ちを報告している間、チャットはメッセージを送信しないため、ターミナルで続けてください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenCode 因错误停止：%@。在其报告待处理期间，Herdr 会暂存对话发出的消息，请在终端中继续。"
+            "value" : "OpenCode 因错误停止：%@。在 OpenCode 报告待处理期间，对话不会发送消息，请在终端中继续。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenCode 因錯誤而停止：%@。Herdr 在回報「待處理」期間會保留對話的訊息，請改在終端機中繼續。"
+            "value" : "OpenCode 因錯誤而停止：%@。OpenCode 回報「待處理」期間，對話不會傳送訊息，請改在終端機中繼續。"
           }
         }
       }
