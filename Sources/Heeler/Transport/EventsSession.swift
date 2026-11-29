@@ -1033,7 +1033,7 @@ actor EventsSession {
                 ?? (warnImmediately ? policy.timeout - policy.warningDelay : policy.timeout))
         if let probe = connectionProbe {
             if skipDelayOnFailure { skipDelayOnProbeFailure = true }
-            guard overrideTimeout != nil, probe.deadline > deadline else { return probe.task }
+            guard probe.deadline > deadline else { return probe.task }
             probe.task.cancel()
             connectionProbe = nil
         }
