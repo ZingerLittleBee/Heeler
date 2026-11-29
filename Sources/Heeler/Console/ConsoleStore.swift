@@ -20,6 +20,7 @@ final class ConsoleStore {
         /// The Host connection the status came over; a new one may follow
         /// turns that ran while no connection could see them.
         var connectionGeneration: UInt64? = nil
+        var isWorkingInBackgroundOnly = false
     }
 
     private(set) var agents: [ConsoleAgent] = []
@@ -4343,7 +4344,15 @@ final class ConsoleStore {
             liveUpdatesAvailable: status != nil
                 && hostStatuses[id.hostID] == .connected
                 && !hostsAwaitingSnapshot.contains(id.hostID),
-            connectionGeneration: hostConnectionGenerations[id.hostID])
+            connectionGeneration: hostConnectionGenerations[id.hostID],
+            isWorkingInBackgroundOnly: isWorkingInBackgroundOnly(id))
+    }
+
+    func isWorkingInBackgroundOnly(_ id: ConsoleAgent.ID) -> Bool {
+        guard agents.first(where: { $0.id == id })?.agent.status == .working,
+            let reported = projections[id.hostID]?.agentsByPane[id.paneID]?.agent.status
+        else { return false }
+        return reported == .idle || reported == .done
     }
 
     private func removeAgentStatusObserver(_ observerID: UUID, for id: ConsoleAgent.ID) {

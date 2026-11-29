@@ -238,6 +238,7 @@ final class AgentComposerStore: ComposerDraftOperations {
 
     private let target: String
     private var agentStatus: AgentStatus
+    private(set) var isWorkingInBackgroundOnly = false
     private var statusRevision: UInt64 = 0
     private let statusUpdates: AsyncStream<ConsoleStore.AgentStatusUpdate>?
     /// Pace and budget for waiting out a fresh Agent's launch on
@@ -626,6 +627,7 @@ final class AgentComposerStore: ComposerDraftOperations {
                 if let status = update.status {
                     self.agentStatusDidChange(status)
                 }
+                self.workingInBackgroundOnlyDidChange(update.isWorkingInBackgroundOnly)
             }
         }
     }
@@ -844,6 +846,14 @@ final class AgentComposerStore: ComposerDraftOperations {
         where messages[index].state == .outcomeUnknown && recorded.contains(messages[index].id) {
             messages[index].state = .delivered(.acknowledged)
             releaseStagedImages(ofMessageAt: index)
+        }
+    }
+
+    func workingInBackgroundOnlyDidChange(_ isBackgroundOnly: Bool) {
+        guard isWorkingInBackgroundOnly != isBackgroundOnly else { return }
+        isWorkingInBackgroundOnly = isBackgroundOnly
+        if isBackgroundOnly {
+            stop.agentStatusChanged(to: .idle, keepWaitingWhileBlocked: offersStopWhileBlocked)
         }
     }
 

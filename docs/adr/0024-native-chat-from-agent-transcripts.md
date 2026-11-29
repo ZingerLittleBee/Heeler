@@ -598,7 +598,10 @@ acknowledgement means only that the keys reached the PTY, and an Esc that
 lands after the turn ended can open the program's own history menus, so Stop
 shows a spinner until Agent Status leaves Working. After three seconds it
 works again and says the Agent still shows Working; background agents and
-shells, which Esc does not end, can keep it there. Antigravity CLI's
+shells, which Esc does not end, can keep it there. Amended 2026-11-29: where
+the Working comes only from Background Work Chat adds to an idle or done
+report (Claude Code and Antigravity CLI), the button stays Send and Stop's
+wait ends, because Esc has no turn to stop. Antigravity CLI's
 background commands are the exception: Chat's Stop ends the stopped turn's
 own after its Esc (Antigravity CLI above), and says which still run when it
 could not, a notice that stays after the status leaves Working, until the

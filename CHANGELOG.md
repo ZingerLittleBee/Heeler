@@ -39,6 +39,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Show **Send** instead of **Stop** in **Chat** when Claude Code or Antigravity CLI shows Working only because of Background Work, which Stop cannot end.
 - Answer Claude Code's questions from **Chat** on a Rex Host. Claude Code records a question only once it is answered, so Chat found no open request to check and sent every question to the terminal. (PR #891)
 - Clear "Sent. It hasn't appeared in the conversation yet." under a message sent from **Chat** once the Agent recorded it, when Chat was left or Heeler went to the background right after sending and the Agent then wrote more than Chat reads at first. Chat now loads earlier messages until it reaches the one you sent, which also shows again above the reply. (PR #890)
 - Show an unused Antigravity CLI Usage Limits window, such as Claude & GPT before its first use, at 0% instead of "Expired · current usage unknown". Antigravity CLI reports such a window's reset time as 1 January 1970. (PR #892)
