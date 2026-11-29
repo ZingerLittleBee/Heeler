@@ -2,7 +2,7 @@
 // Helper folds the same way, so a notification and a Live Activity count one Agent's
 // turn alike.
 
-import { agentIn } from "./agent-rule.js";
+import { agentIn, normalizedProgramState } from "./agent-rule.js";
 
 /**
  * Events that can change what an Agent reads as. Size and the like cannot. A title can
@@ -11,7 +11,11 @@ import { agentIn } from "./agent-rule.js";
  */
 export const AGENT_EVENTS = new Set(["created", "restarted", "foreground", "status", "turn", "lost", "finished"]);
 
-const statusWord = (record) => record.status?.state ?? null;
+const statusWord = (record) => {
+  const status = record.status;
+  if (!status || typeof status.state !== "string") return null;
+  return normalizedProgramState(status.state, status.app ?? null, status.kind ?? null, status.msg ?? null);
+};
 const turnCount = (record) => (Number.isSafeInteger(record.turn) ? record.turn : 0);
 
 const noteRecord = (turns, record, kind) => turns.noteSnapshot(turnCount(record), statusWord(record), kind, record.reported === true);

@@ -65,14 +65,20 @@ struct TmuxProgramStatus: Equatable, Sendable {
             return "turn=\(last.turn):blocked=\(last.blocked)"
         }
         let app = report.app.flatMap { $0.isEmpty ? nil : $0 }
-        let sameApp = last.state != nil && last.app == app
+        let state = HerdrCoreAgentRule.normalizedProgramState(
+            report.state, app: app, kind: report.kind, message: decodeMessage(report.message))
+        let lastState = last.state.map {
+            HerdrCoreAgentRule.normalizedProgramState(
+                $0, app: last.app, kind: last.kind, message: decodeMessage(last.message))
+        }
+        let sameApp = lastState != nil && last.app == app
         let endsTurn = sameApp && (
-            ((last.state == "working" || last.state == "blocked")
-                && (report.state == "done" || report.state == "error"))
-            || (last.state == "working" && report.state == "idle"
+            ((lastState == "working" || lastState == "blocked")
+                && (state == "done" || state == "error"))
+            || (lastState == "working" && state == "idle"
                 && !doneReporterApps.contains(app ?? "")))
-        let asks = report.state == "blocked" && !(sameApp && last.state == "blocked")
-        var words = ["state=\(report.state)"]
+        let asks = state == "blocked" && !(sameApp && lastState == "blocked")
+        var words = ["state=\(state)"]
         if let app { words.append("app=\(app)") }
         if let kind = report.kind, !kind.isEmpty { words.append("kind=\(kind)") }
         if let message = report.message, !message.isEmpty { words.append("msg=\(message)") }
@@ -87,6 +93,21 @@ struct TmuxProgramStatus: Equatable, Sendable {
         if let app, let reported = HerdrCoreAgentRule.reportedApps[app.lowercased()], reported != kind {
             return nil
         }
-        return state
+        guard let state else { return nil }
+        return HerdrCoreAgentRule.normalizedProgramState(
+            state, app: app, kind: self.kind, message: Self.decodeMessage(message))
+    }
+
+    private static func decodeMessage(_ encoded: String?) -> String? {
+        guard let encoded, !encoded.isEmpty else { return nil }
+        var normalized = encoded
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        let remainder = normalized.count % 4
+        if remainder != 0 {
+            normalized.append(String(repeating: "=", count: 4 - remainder))
+        }
+        guard let data = Data(base64Encoded: normalized) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 }

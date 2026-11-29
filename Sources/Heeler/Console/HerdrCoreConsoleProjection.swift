@@ -359,7 +359,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         for record in records {
             noteTurns(of: record.address) { state, kind in
                 state.noteSnapshot(
-                    turn: record.turn, word: record.status?.state, kind: kind,
+                    turn: record.turn, word: record.status?.normalizedState, kind: kind,
                     reported: record.reported)
             }
         }
@@ -391,7 +391,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             noteTurns(of: record.address) { state, kind in
                 if case .restarted = event { state.noteRestart(turn: record.turn) }
                 state.noteSnapshot(
-                    turn: record.turn, word: record.status?.state, kind: kind,
+                    turn: record.turn, word: record.status?.normalizedState, kind: kind,
                     reported: record.reported)
             }
             sidebarRevision &+= 1
@@ -413,8 +413,8 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             notifyProgramWatches(of: terminal, .sample(foreground))
         case .status(let terminal, let status, let records, let reported):
             let currentRecord = self.records.first { $0.address == terminal }
-            let previousState = currentRecord?.status?.state
-            let nextState = status?.state
+            let previousState = currentRecord?.status?.normalizedState
+            let nextState = status?.normalizedState
             let staysWithinActiveTurn =
                 (previousState == "working" || previousState == "blocked")
                 && (nextState == "working" || nextState == "blocked")
@@ -428,10 +428,10 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 $0.reported = reported
             }
             noteTurns(of: terminal) { state, kind in
-                state.noteStatus(word: status?.state, turn: turn, kind: kind)
+                state.noteStatus(word: nextState, turn: turn, kind: kind)
             }
         case .turn(let terminal, let turn, _):
-            let currentState = self.records.first { $0.address == terminal }?.status?.state
+            let currentState = self.records.first { $0.address == terminal }?.status?.normalizedState
             if currentState != "working" && currentState != "blocked" {
                 sessionEventCounts[terminal, default: 0] += 1
             }

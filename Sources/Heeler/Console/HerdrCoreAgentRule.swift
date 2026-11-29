@@ -57,11 +57,11 @@ enum HerdrCoreAgentRule {
             if let kind = reportedApps[app.lowercased()] {
                 guard acceptsKnownReport else { return nil }
                 return HerdrCoreAgent(
-                    kind: kind, isKnownProgram: true, status: agentStatus(report.state))
+                    kind: kind, isKnownProgram: true, status: agentStatus(report.normalizedState))
             }
             return HerdrCoreAgent(
                 kind: genericKind(app: app, program: name), isKnownProgram: false,
-                status: agentStatus(report.state))
+                status: agentStatus(report.normalizedState))
         }
     }
 
@@ -74,7 +74,18 @@ enum HerdrCoreAgentRule {
         guard let report = record.status else { return .unknown }
         let app = report.app.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let reported = reportedApps[app], reported != kind { return .unknown }
-        return agentStatus(report.state)
+        return agentStatus(report.normalizedState)
+    }
+
+    static func normalizedProgramState(
+        _ reported: String, app: String?, kind: String?, message: String?
+    ) -> String {
+        guard reported == "blocked",
+            app?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "antigravity",
+            kind.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "permission" }) ?? true,
+            message?.trimmingCharacters(in: .whitespacesAndNewlines) == "Approve plan"
+        else { return reported }
+        return "done"
     }
 
     /// Done on herdr-core is per device (`HerdrCoreTurnState`), so a report of

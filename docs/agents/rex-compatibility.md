@@ -498,6 +498,31 @@ newer Claude Code may word it differently; check before relying on it.
   and Stop interrupted it. Only a shell was put in the background in this
   run; a background agent's wording was not seen.
 
+### Antigravity CLI's record after a turn with an unreviewed artifact
+
+Seen with a real Antigravity CLI 1.5.18 on Rex 0.1.0-preview.25, macOS 27.0,
+2026-11-29, on a user's Agent. A newer Antigravity CLI may report `done`
+directly; check before relying on it.
+
+- **After a turn that created or edited a user-facing artifact.** Even with
+  `RequestFeedback: false`, once the turn ends and no modal permission or
+  question dialog is open, Antigravity CLI draws `1 artifact · /artifact to
+  review` above its normal open `>` input box (`? for shortcuts` in the
+  footer) and emits OSC 7501 `state=blocked`, `kind=permission`,
+  `app=antigravity`, `msg="Approve plan"`. Reviewing the artifact is
+  optional; typing or pasting a prompt submits normally.
+- **What Heeler does.** `HerdrCoreAgentRule.normalizedProgramState` (used by
+  Rex, herdr-core, and tmux, and mirrored in the Host Helper) reads an
+  `antigravity` root record of `state=blocked` with `kind=permission` (or
+  absent) and `msg="Approve plan"` as `done`. The Agent then reads Done or
+  Idle, Composer Send delivers normally instead of refusing with the Blocked
+  notice, and `BlockedCardStore` does not poll for a non-existent dialog.
+  If the user opens the `/artifact` review panel in the terminal, `AgyScreen`
+  still sees it under the box and holds Chat Send. Real Antigravity dialogs
+  (`Approve ...`, `Answer question`, `Trust this folder?`, `Finish setup`,
+  `Approve subagent action`, auth prompts) carry other messages and still
+  read Blocked.
+
 ### Claude Code's question before it is answered
 
 Seen with a real Claude Code 2.1.332 on Rex 0.1.0-preview.25, macOS 27.0,
