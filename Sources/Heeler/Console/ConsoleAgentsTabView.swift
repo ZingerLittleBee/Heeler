@@ -584,13 +584,6 @@ extension ConsoleView {
         ForEach(sections) { @Sendable section in
             MainActorContent {
                 let opensDetail = section.servers.count == 1 && connectionDetail(for: section.hostID) != nil
-                let hasPartialServerFailure = section.servers.count > 1
-                    && section.servers.contains { $0.connectionStatus == .connected }
-                    && section.servers.contains { server in
-                        if case .failed = server.connectionStatus { return true }
-                        return server.issue?.condition == .cannotConnect
-                            || server.issue?.condition == .partialFailure
-                    }
                 Section {
                     if !section.isCollapsed && !opensDetail {
                         let keys = makeAgentRowKeys(
@@ -605,8 +598,7 @@ extension ConsoleView {
                 } header: {
                     ConsoleHostSectionHeaderView(
                         presentation: ConsoleHostSectionHeaderPresentation(
-                            section: section, opensConnectionDetail: opensDetail),
-                        hasPartialServerFailure: hasPartialServerFailure
+                            section: section, opensConnectionDetail: opensDetail)
                     ) {
                         if opensDetail {
                             openHostIssue(section.hostID)
