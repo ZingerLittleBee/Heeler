@@ -38,7 +38,9 @@ Herdr TUI.
   Conversation**. Neither shows the reported conversation.
 - **When it checks.** On each new report, each status change, a changed
   Agent, and **Check Again**. A read lost to the link is tried again after
-  the session recheck interval.
+  the session recheck interval. While a timed-out conversation read waits for
+  its next try ([ADR 0024](0024-native-chat-from-agent-transcripts.md)), the
+  check waits too.
 - **Where it can't tell, as before.** If no Codex process or foreground group
   is found, the walk or an open-file read doesn't answer, the read fails for
   any reason but the link, or a Codex holds nothing without being on the

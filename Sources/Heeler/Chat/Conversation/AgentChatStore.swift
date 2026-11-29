@@ -1551,7 +1551,7 @@ final class AgentChatStore {
         guard !Task.isCancelled else { return }
         await resolvePendingAgySessionIfNeeded()
         guard !Task.isCancelled, !hasUnresolvedAgySession else { return }
-        if codexHoldCheckIsDue { await checkCodexHold() }
+        if !backingOff, codexHoldCheckIsDue { await checkCodexHold() }
         guard !Task.isCancelled else { return }
         // The query may select another session. Restore that session's own
         // document before waiting for its transcript, too.
