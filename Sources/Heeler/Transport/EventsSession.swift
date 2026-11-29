@@ -241,7 +241,7 @@ actor EventsSession {
     private var runTask: Task<Void, Never>?
     private var keepaliveTask: Task<Void, Never>?
     /// Foreground checks and timed-out callers share one bounded probe.
-    private var connectionProbe: (id: UUID, task: Task<Bool, Never>)?
+    private var connectionProbe: (id: UUID, deadline: ContinuousClock.Instant, task: Task<Bool, Never>)?
     private var backoffSleep: Task<Void, any Error>?
     private var backoffGeneration: UInt64?
     /// The most recently enqueued lifecycle transition; each new one chains
@@ -994,10 +994,12 @@ actor EventsSession {
             isSameTransport(currentTransport, transport)
         else { return nil }
         if warnImmediately { setCheckingConnection(true) }
+        let policy = keepalive ?? .default
+        let deadline = ContinuousClock.now.advanced(
+            by: overrideTimeout
+                ?? (warnImmediately ? policy.timeout - policy.warningDelay : policy.timeout))
         if let probe = connectionProbe {
-            guard overrideTimeout != nil else { return probe.task }
-            // Replace an existing longer keepalive probe with the shorter
-            // network-change probe so a dead link is detected promptly.
+            guard overrideTimeout != nil, probe.deadline > deadline else { return probe.task }
             probe.task.cancel()
             connectionProbe = nil
         }
@@ -1008,25 +1010,23 @@ actor EventsSession {
                 transport,
                 generation: generation,
                 id: id,
-                afterRequestTimeout: warnImmediately,
-                overrideTimeout: overrideTimeout)
+                deadline: deadline,
+                redialsAtOnce: overrideTimeout != nil)
             if self.connectionProbe?.id == id {
                 self.connectionProbe = nil
             }
             return recovered
         }
-        connectionProbe = (id, task)
+        connectionProbe = (id, deadline, task)
         return task
     }
 
     private func runConnectionProbe(
         _ transport: any Transport, generation: UInt64, id: UUID,
-        afterRequestTimeout: Bool,
-        overrideTimeout: Duration? = nil
+        deadline: ContinuousClock.Instant,
+        redialsAtOnce: Bool
     ) async -> Bool {
         let policy = keepalive ?? .default
-        let timeout = overrideTimeout
-            ?? (afterRequestTimeout ? policy.timeout - policy.warningDelay : policy.timeout)
         let warning = Task {
             do { try await Task.sleep(for: policy.warningDelay) } catch { return }
             guard connectionProbe?.id == id, activationIsCurrent(generation),
@@ -1035,7 +1035,6 @@ actor EventsSession {
             setCheckingConnection(true)
         }
         defer { warning.cancel() }
-        let deadline = ContinuousClock.now.advanced(by: timeout)
         while true {
             do {
                 let started = ContinuousClock.now
@@ -1072,7 +1071,7 @@ actor EventsSession {
                     isSameTransport(currentTransport, transport)
                 else { return false }
                 transportSuspect = true
-                if overrideTimeout != nil { skipNextReconnectDelay = true }
+                if redialsAtOnce { skipNextReconnectDelay = true }
                 pendingKeepaliveFailure = failure
                 if liveStream == nil { setCheckingConnection(true) }
                 if isSameTransport(currentTransport, transport) {

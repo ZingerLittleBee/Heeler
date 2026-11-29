@@ -47,6 +47,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Drop a dead connection to a Herdr TUI Host about 3 seconds after the network changes, even when it changes again during that check, as on herdr-core and Rex Hosts. Each further change restarted the check, so the Host held a dead link until 3 seconds after the last one.
 - Put a message back in the **Chat** draft, with its images, when **Stop** withdraws it from Claude Code before the reply starts. Claude Code returns such a message to its input box, where it stayed while Chat showed it as sent. Chat now empties the box only while it shows exactly that message. If the box keeps other text, the next send says Stop may have put a message back. (PR #897)
 - Show **Send** instead of **Stop** in **Chat** when Claude Code or Antigravity CLI shows Working only because of Background Work, which Stop cannot end. (PR #897)
 - Answer Claude Code's questions from **Chat** on a Rex Host. Claude Code records a question only once it is answered, so Chat found no open request to check and sent every question to the terminal. (PR #891)
