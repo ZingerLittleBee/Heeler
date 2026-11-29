@@ -14,7 +14,25 @@ struct AgentDetailStatusChrome: View {
     var sessionControls: AgentSessionControls? = nil
     let chromeColorScheme: ColorScheme
     @Environment(\.showAgentStatusExplanation) private var showStatusExplanation
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var largeContentSummary: String {
+        var parts: [String] = []
+        if let title = status.displayTitle {
+            parts.append(title)
+        } else if showStatusExplanation != nil {
+            parts.append(String(localized: "Unknown"))
+        }
+        if let session,
+            let mode = session.notablePermissionMode
+                ?? (sessionControls?.setPermissionMode == nil ? nil : session.permissionMode ?? "")
+        {
+            parts.append(AgentSessionSettings.permissionTitle(mode))
+        }
+        if let hostTelemetry {
+            parts.append(hostTelemetry.title)
+        }
+        return parts.joined(separator: " · ")
+    }
 
     var body: some View {
         let _ = PerfTrace.count("AgentDetailStatusChrome.body")
@@ -28,18 +46,18 @@ struct AgentDetailStatusChrome: View {
         let open = showsGit || showsTotals ? changes?.open : nil
         let showsSession = session?.notablePermissionMode != nil
             || (session != nil && sessionControls?.setPermissionMode != nil)
-        let isAccessibilitySize = dynamicTypeSize.isAccessibilitySize
+        let summary = largeContentSummary
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             if let title = status.displayTitle {
                 statusLabel(title)
                     .lineLimit(1)
-                    .modifier(ConditionalFixedSize(enabled: !isAccessibilitySize))
+                    .fixedSize()
                     .layoutPriority(2)
                 if showsGit || showsSession { StatusLineDivider() }
             } else if let showStatusExplanation {
                 unknownStatusButton(showStatusExplanation)
                     .lineLimit(1)
-                    .modifier(ConditionalFixedSize(enabled: !isAccessibilitySize))
+                    .fixedSize()
                     .layoutPriority(2)
                 if showsGit || showsSession { StatusLineDivider() }
             } else {
@@ -70,13 +88,19 @@ struct AgentDetailStatusChrome: View {
                 if showsTotals { StatusLineDivider() }
                 hostTelemetryLabel(hostTelemetry)
                     .lineLimit(1)
-                    .modifier(ConditionalFixedSize(enabled: !isAccessibilitySize))
+                    .fixedSize()
                     .layoutPriority(1)
             }
         }
+        .dynamicTypeSize(.xSmall ... .xxLarge)
         .padding(.horizontal, 16)
         .environment(\.colorScheme, chromeColorScheme)
         .modifier(AgentDetailChangesVisibility(changes: changes))
+        .accessibilityShowsLargeContentViewer {
+            if !summary.isEmpty {
+                Text(verbatim: summary)
+            }
+        }
     }
 
     private func statusLabel(_ title: String) -> some View {
@@ -330,7 +354,6 @@ struct AgentPermissionModeLabel: View {
     var controls: AgentSessionControls? = nil
     @State private var confirmsBypass = false
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private static let touchSlop: CGFloat = 15
 
     var body: some View {
@@ -371,7 +394,8 @@ struct AgentPermissionModeLabel: View {
             .font(.caption2.weight(.medium))
             .foregroundStyle(permissionInk(mode))
             .lineLimit(1)
-            .modifier(ConditionalFixedSize(enabled: !dynamicTypeSize.isAccessibilitySize))
+            .fixedSize()
+            .dynamicTypeSize(.xSmall ... .xxLarge)
         if let controls, let setPermissionMode = controls.setPermissionMode {
             Menu {
                 Picker("Permission mode", selection: Binding(
@@ -423,19 +447,6 @@ struct AgentPermissionModeLabel: View {
             red: Double((rgb >> 16) & 0xFF) / 255,
             green: Double((rgb >> 8) & 0xFF) / 255,
             blue: Double(rgb & 0xFF) / 255)
-    }
-}
-
-private struct ConditionalFixedSize: ViewModifier {
-    let enabled: Bool
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if enabled {
-            content.fixedSize()
-        } else {
-            content
-        }
     }
 }
 

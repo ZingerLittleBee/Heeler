@@ -784,6 +784,7 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
             row.heightAnchor.constraint(lessThanOrEqualTo: scrollView.frameLayoutGuide.heightAnchor),
         ])
 
+        addInteraction(UILargeContentViewerInteraction())
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
             self.invalidateIntrinsicContentSize()
             self.setNeedsLayout()
@@ -848,17 +849,35 @@ private final class StripScrollView: UIScrollView {
 final class TerminalAgentChip: UIControl {
     static let spacing: CGFloat = 6
     private static let baseHeight: CGFloat = 28
+    private static let maximumScaledHeight: CGFloat = 32
     private static let baseMaximumWidth: CGFloat = 148
-    private static let maximumScaledWidth: CGFloat = 260
+    private static let maximumScaledWidth: CGFloat = 164
+    private static let baseFontPointSize: CGFloat = 13
+    private static let maximumFontPointSize: CGFloat = 15
+    private static let basePinFontPointSize: CGFloat = 11
+    private static let maximumPinFontPointSize: CGFloat = 13
     private static let qualifierSpacing: CGFloat = 4
     private static let dotSize: CGFloat = 8
     private static let pulseKey = "herdr.agentChip.pulse"
 
+    static func scaledFont(for traits: UITraitCollection) -> UIFont {
+        UIFontMetrics(forTextStyle: .footnote).scaledFont(
+            for: .systemFont(ofSize: baseFontPointSize),
+            maximumPointSize: maximumFontPointSize,
+            compatibleWith: traits)
+    }
+
+    static func scaledPinFont(for traits: UITraitCollection) -> UIFont {
+        UIFontMetrics(forTextStyle: .caption2).scaledFont(
+            for: .systemFont(ofSize: basePinFontPointSize),
+            maximumPointSize: maximumPinFontPointSize,
+            compatibleWith: traits)
+    }
+
     static func scaledHeight(for traits: UITraitCollection) -> CGFloat {
         let metrics = UIFontMetrics(forTextStyle: .footnote)
-        let font = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits)
-        let scaledBase = metrics.scaledValue(for: baseHeight, compatibleWith: traits)
-        return ceil(max(baseHeight, min(scaledBase, font.lineHeight + 12)))
+        let scaled = metrics.scaledValue(for: baseHeight, compatibleWith: traits)
+        return min(ceil(max(baseHeight, scaled)), maximumScaledHeight)
     }
 
     static func scaledMaximumWidth(for traits: UITraitCollection) -> CGFloat {
@@ -942,8 +961,11 @@ final class TerminalAgentChip: UIControl {
             }
             updateWidthLimit()
         }
-        if patch.updatesPin, pinView.isHidden != !item.isPinned {
-            pinView.isHidden = !item.isPinned
+        if patch.updatesPin {
+            if pinView.isHidden != !item.isPinned {
+                pinView.isHidden = !item.isPinned
+            }
+            largeContentImage = item.isPinned ? UIImage(systemName: "pin.fill") : nil
         }
         if patch.updatesStatus {
             dot.backgroundColor = item.status.inkUIColor
@@ -952,6 +974,7 @@ final class TerminalAgentChip: UIControl {
         }
         if patch.updatesAccessibilityLabel {
             accessibilityLabel = item.qualifier.map { "\(item.title), \($0)" } ?? item.title
+            largeContentTitle = item.qualifier.map { "\(item.title) · \($0)" } ?? item.title
         }
         if patch.updatesAccessibilityValue {
             let value = [item.isPinned ? String(localized: "Pinned") : nil, item.status.displayTitle].compactMap { $0 }
@@ -963,17 +986,20 @@ final class TerminalAgentChip: UIControl {
         translatesAutoresizingMaskIntoConstraints = false
         layer.cornerCurve = .continuous
         isAccessibilityElement = true
+        showsLargeContentViewer = true
+        scalesLargeContentImage = true
 
         dot.translatesAutoresizingMaskIntoConstraints = false
         dot.layer.cornerRadius = Self.dotSize / 2
 
+        let initialFont = Self.scaledFont(for: traitCollection)
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.font = .preferredFont(forTextStyle: .footnote)
+        label.font = initialFont
         label.adjustsFontForContentSizeCategory = true
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        qualifierLabel.font = .preferredFont(forTextStyle: .footnote)
+        qualifierLabel.font = initialFont
         qualifierLabel.adjustsFontForContentSizeCategory = true
         qualifierLabel.isHidden = true
         qualifierLabel.setContentHuggingPriority(.required, for: .horizontal)
@@ -985,7 +1011,7 @@ final class TerminalAgentChip: UIControl {
 
         pinView.translatesAutoresizingMaskIntoConstraints = false
         pinView.image = UIImage(systemName: "pin.fill")
-        pinView.adjustsImageSizeForAccessibilityContentSizeCategory = true
+        pinView.adjustsImageSizeForAccessibilityContentSizeCategory = false
         pinView.tintColor = .secondaryLabel
         pinView.isHidden = true
         pinView.setContentHuggingPriority(.required, for: .horizontal)
@@ -1021,11 +1047,14 @@ final class TerminalAgentChip: UIControl {
     }
 
     private func updateDynamicTypeMetrics() {
+        let font = Self.scaledFont(for: traitCollection)
+        label.font = font
+        qualifierLabel.font = font
         let chipHeight = Self.scaledHeight(for: traitCollection)
         heightConstraint?.constant = chipHeight
         layer.cornerRadius = chipHeight / 2
         pinView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(
-            font: .preferredFont(forTextStyle: .caption2, compatibleWith: traitCollection))
+            font: Self.scaledPinFont(for: traitCollection))
         updateWidthLimit()
         invalidateIntrinsicContentSize()
     }
