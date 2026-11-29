@@ -28,6 +28,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
     private(set) var status: EventsSessionStatus?
     private(set) var standingFailure: TransportError?
     private(set) var latency: Duration?
+    private(set) var isCheckingConnection = false
     private(set) var routeID: UUID?
     private(set) var transportGeneration: UInt64 = 0
     /// The server on the Host's socket, while one answers.
@@ -245,6 +246,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
     private func beginNewActivation() {
         status = .connecting
         latency = nil
+        isCheckingConnection = false
         routeID = nil
         server = nil
         invalidateInventory()
@@ -253,10 +255,13 @@ final class RexConsoleProjection: ConsoleHostProjection {
 
     private func handle(_ update: RexHostSessionUpdate) {
         guard !hasEnded else { return }
+        isCheckingConnection = session.isCheckingConnection
         switch update {
         case .inventoryRefreshFinished(let id):
             inventoryRefreshes.removeValue(forKey: id)?.resume()
             return
+        case .connectionHealthChanged:
+            latency = session.currentLatency
         case .status(let status):
             self.status = status
             latency = session.currentLatency
@@ -1570,7 +1575,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
                 return .failed(TransportError.rexServerGone.presentation.message)
             }
             do {
-                try await projection.chatTyping(at: paneID).press(["esc"], checksChatPick: false)
+                try await projection.chatTyping(at: paneID).press(["esc"], pickCheck: .skipped)
                 return .sent
             } catch let refusal as RexChatTyping.Refusal {
                 return .failed(refusal.message)
@@ -1603,7 +1608,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
             else { return .failed(ChatStopPlan.changedDroidTurn) }
             do {
                 let typing = try self.chatTyping(at: paneID)
-                try await typing.press(plan.keys, checksChatPick: false, confirming: { requests, holder in
+                try await typing.press(plan.keys, pickCheck: .skipped, confirming: { requests, holder in
                     guard holder.pid == pid, holder.kind == program.rawValue, await confirmTarget(),
                           let active = RexInventoryWire.rootStatus(try await requests.read(.programStatus)),
                           active.isSameProgram(as: report), HerdrCoreAgentRule.agentStatus(active.state) == .working
@@ -1633,17 +1638,25 @@ final class RexConsoleProjection: ConsoleHostProjection {
         }
     }
 
-    /// Keyboard controls have no transcript of their own. If a Chat pick is
-    /// kept for this pane, only independent foreground evidence for that
-    /// exact conversation authorizes typing beside its history.
+    /// Keyboard controls have no transcript of their own.
     func admitsPickedChatInput(at address: RexPaneAddress, heldBy holder: RexAgentHolder) async -> Bool {
         guard let pick = memory.rexChatPicks(for: host.id)[address.paneID] else { return true }
-        guard let program = ChatProgram(rawValue: holder.kind), holder.pid == pick.foregroundPID,
-              let expected = HerdrCoreSessionHint(label: pick.label),
-              case .bound(let id, _, _) = try? await checkChatSession(paneID: address.paneID, program: program)
+        guard holdsChatPickForeground(at: address, heldBy: holder), let program = ChatProgram(rawValue: holder.kind),
+              let expected = HerdrCoreSessionHint(label: pick.label)
         else { return false }
+        let id: String
+        switch try? await checkChatSession(paneID: address.paneID, program: program) {
+        case .bound(let bound, _, _)?, .picked(let bound, _)?: id = bound
+        default: return false
+        }
         return ConversationReference(program: program, sessionID: id).namesSameSession(as:
             ConversationReference(program: program, sessionID: expected.session))
+    }
+
+    func holdsChatPickForeground(at address: RexPaneAddress, heldBy holder: RexAgentHolder) -> Bool {
+        guard let pick = memory.rexChatPicks(for: host.id)[address.paneID] else { return true }
+        return ChatProgram(rawValue: holder.kind) != nil && holder.pid == pick.foregroundPID
+            && HerdrCoreSessionHint(label: pick.label) != nil
     }
 
     /// Chat's checked typing for this Pane; nil for an id that names no block.
@@ -1956,10 +1969,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
     /// Chat reads the Host's files and processes through `RexHostReads`, an
     /// attachment is staged through `RexHostStaging`, and Heeler's extension
     /// goes where the user asks through `RexHostExtensionPlacing`, and the
-    /// GitHub tab's gh and its checkout read run through `runGitHubScript`;
-    /// nothing else runs on it over SSH: Changes, Skills, harness edits, the
-    /// agy model list and the platform probe stay out, and the Host is POSIX
-    /// without asking it (ADR 0056).
+    /// GitHub tab's gh and its checkout read run through `runGitHubScript`.
     func withHostServices<Value: Sendable>(
         _: @escaping @Sendable (any HostServices) async throws -> Value
     ) async throws -> Value {
@@ -1973,8 +1983,6 @@ final class RexConsoleProjection: ConsoleHostProjection {
         return try await gitHub.runGitHubScript(script, isMutation: isMutation)
     }
 
-    /// A Rex Host has no plugin, Notifications or Usage files, and its plugin
-    /// surfaces say it is the Server Kind's doing.
     func withNotificationTransport<Value: Sendable>(
         _: @escaping @Sendable (any Transport) async throws -> Value
     ) async throws -> Value {

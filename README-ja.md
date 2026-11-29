@@ -48,7 +48,7 @@ Heeler は、iPhone と iPad で使える独立したオープンソースのエ
 
 | Skills | Hosts | ロック画面のウィジェット |
 | --- | --- | --- |
-| <img src="docs/images/skills-iphone.png" width="240" alt="iPhone での Composer の Skills の候補" /> | <img src="docs/images/hosts-iphone.png" width="240" alt="iPhone で Host を接続状態ごとにまとめ、レイテンシとともに表示する Hosts タブ" /> | <img src="docs/images/widgets-lock-iphone.png" width="240" alt="iPhone のロック画面に置いた Usage と Usage Limits のアクセサリウィジェット" /> |
+| <img src="docs/images/skills-iphone.png" width="240" alt="iPhone での Composer の Skills の候補" /> | <img src="docs/images/hosts-iphone.png" width="240" alt="iPhone で各マシンのサーバーとレイテンシを表示する Hosts タブ" /> | <img src="docs/images/widgets-lock-iphone.png" width="240" alt="iPhone のロック画面に置いた Usage と Usage Limits のアクセサリウィジェット" /> |
 
 </details>
 
@@ -115,7 +115,7 @@ macOS と Linux の Host では、通知、ライブアクティビティ、Usag
 heeler://agent?host=my-mac&session=work&pane=w1%3Ap1
 ```
 
-`host` は保存済みの Host のアドレスまたは名前（大文字と小文字は区別しません）、`session` は Herdr のセッション（省略するとデフォルトのセッション）、`pane` はペイン ID（省略すると Console が開きます）です。各値はパーセントエンコードし、スペースは `+` ではなく `%20` にしてください。一致する保存済みの Host がない場合や、複数の Host が一致する場合は、Console が開きます。
+`host` は保存済みの Host のアドレスまたは名前（大文字と小文字は区別しません）、`session` は Herdr のセッション（省略するとデフォルトのセッション）、`pane` はペイン ID（省略すると Console が開きます）です。各値はパーセントエンコードし、スペースは `+` ではなく `%20` にしてください。Tmux のペイン ID（`%` と数字）は Tmux の Host から探し、このとき `session` はソケット名です。Rex のペイン ID は `<session id>/<block id>` と書き、Rex の Host から探します。Rex Host にはセッションがないため、`session` は省略します。それ以外のペイン ID は Herdr TUI の Host から探し、一致する Herdr TUI Host がない場合に限り Herdr Core の Host から探します。このとき `session` は Herdr Core のセッションです。一致する保存済みの Host がない場合や、複数の Host が一致する場合は、Console が開きます。
 
 ## コントリビュート
 

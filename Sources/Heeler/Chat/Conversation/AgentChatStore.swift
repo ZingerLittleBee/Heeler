@@ -254,6 +254,8 @@ final class AgentChatStore {
     /// Changes whenever Chat starts following another conversation, which
     /// the timeline opens at its end instead of diffing into.
     private(set) var conversationGeneration = 0
+    private(set) var followGeneration = 0
+    @ObservationIgnored private var lastFollow = Follow(generation: 0, follows: false)
     /// Each message `updateSends(_:)` reported, by Composer message id.
     private(set) var sendStatuses: [UUID: SendStatus] = [:]
     /// The dialog the Agent waits on while herdr reports it Blocked.
@@ -286,10 +288,13 @@ final class AgentChatStore {
     @ObservationIgnored private var warmedPrefetchKey: (generation: Int, revision: Int)?
     @ObservationIgnored private var prefetchEntriesRevision = 0
 
-    /// Whether a live read on a connected Host shows non-stale Background Work
-    /// or Swarm task workers still running.
     var hasRunningBackgroundWork: Bool {
-        isHostConnected && (backgroundWork.holdsActivePace || agySwarm?.holdsActivePace == true)
+        isHostConnected
+            && ((backgroundWork.holdsActivePace && canRetireBackgroundWork) || agySwarm?.holdsActivePace == true)
+    }
+
+    private var canRetireBackgroundWork: Bool {
+        program != .agy || hasBeenShown || !source.screen.readOpensAttach
     }
     /// Codex's visible model catalog (`models_cache.json` on the Host, or
     /// built-in presets before a cache file exists).
@@ -398,7 +403,7 @@ final class AgentChatStore {
                 guard self.program.pinsComposerToSession, self.source.requiresIndependentInputSession,
                       let scope = self.source.coreScope, target.rexServerScope == scope,
                       self.displayedDroidTarget == target, target.draftID(for: self.program) == owner,
-                      !self.isReadingPickedConversation, let shown, let id = target.sessionID,
+                      let shown, let id = target.sessionID,
                       self.followed?.namesSameSession(as: shown) == true else { return false }
                 return shown.namesSameSession(as: ConversationReference(program: self.program, sessionID: id))
             }
@@ -424,6 +429,8 @@ final class AgentChatStore {
     }
 
     static let rexReadOnlyConversation = String(localized: "This conversation is open for reading. Use the terminal for input until Rex can verify the active conversation.")
+    static let rexUnconfirmedConversation = String(localized: "Heeler couldn't confirm that the terminal is still in this conversation, so it sent nothing. Check the terminal, then try again.")
+    static let rexUnconfirmedAfterPaste = String(localized: "Heeler couldn't confirm that the terminal is still in this conversation, so the message was not submitted. The text may still be in the Agent's input.")
 
     var composerSessionInputCheck: ChatSessionInputCheck? {
         if ampConnection?.isReadOnly == true { return { false } }
@@ -436,7 +443,7 @@ final class AgentChatStore {
             guard let self, let read = self.source.sessionEvidence,
                   let fresh = try? await read(), !Task.isCancelled else { return false }
             switch fresh {
-            case .bound(let id, _, _):
+            case .bound(let id, _, _), .picked(let id, _):
                 guard let shown, self.followed?.namesSameSession(as: shown) == true else { return false }
                 return ConversationReference(program: self.program, sessionID: id).namesSameSession(as: shown)
             case .unavailable(.noConversationYet):
@@ -465,6 +472,26 @@ final class AgentChatStore {
     /// the same process is holding, while Esc always goes to its current one.
     func rexStopVerification() -> ChatStopVerification {
         if ampConnection?.isReadOnly == true { return { false } }
+        return openTurnStopVerification(admitsPick: false)
+    }
+
+    func processBoundStopVerification() -> ChatStopVerification {
+        guard conversation.transcript.turns.isEmpty else {
+            let verify = openTurnStopVerification(admitsPick: true)
+            return { [weak self] in
+                guard await verify(), let self else { return false }
+                return !self.program.confirmsSessionBeforeSend || self.coreTitleConcern == nil
+            }
+        }
+        let generation = conversationGeneration
+        return { [weak self] in
+            guard let self else { return false }
+            return !Task.isCancelled && self.conversationGeneration == generation
+                && self.conversation.transcript.turns.isEmpty
+        }
+    }
+
+    private func openTurnStopVerification(admitsPick: Bool) -> ChatStopVerification {
         let shown = followed
         let turn = activeRecordedTurn
         let pinnedSession = composerSessionID
@@ -476,10 +503,18 @@ final class AgentChatStore {
             let previousRead = self.readsBegun
             await self.step()
             guard self.lastAppliedRead > previousRead, self.activeRecordedTurn == turn,
-                  case .bound(let id, _, _) = try? await evidence() else { return false }
+                  let id = Self.stopSessionID(in: try? await evidence(), admitsPick: admitsPick) else { return false }
             return !Task.isCancelled && ConversationReference(program: self.program, sessionID: id).namesSameSession(as: shown)
                 && self.followed?.namesSameSession(as: shown) == true && self.activeRecordedTurn == turn
                 && (!self.program.pinsComposerToSession || self.composerSessionID == pinnedSession)
+        }
+    }
+
+    private static func stopSessionID(in evidence: ChatSessionEvidence?, admitsPick: Bool) -> String? {
+        switch evidence {
+        case .bound(let id, _, _)?: id
+        case .picked(let id, _)? where admitsPick: id
+        default: nil
         }
     }
 
@@ -531,8 +566,6 @@ final class AgentChatStore {
     @ObservationIgnored private var staleTitle: String?
     /// Whether the last check bound a confirmed pick, which a send guard watches.
     private var followsPick = false
-    var picksAreReadOnly: Bool { source.requiresIndependentInputSession }
-    var isReadingPickedConversation: Bool { picksAreReadOnly && followsPick }
     /// Sends made on the pick, until a turn's end says whether each arrived.
     @ObservationIgnored private var pickGuardSends: Set<UUID> = []
     @ObservationIgnored private var pickGuardTurnEnd: Date?
@@ -595,6 +628,9 @@ final class AgentChatStore {
     @ObservationIgnored private var loopID: UUID?
     @ObservationIgnored private var isWatchingWhileHidden = false
     @ObservationIgnored private var hasPrefetched = false
+    @ObservationIgnored private(set) var hasBeenShown = false
+    @ObservationIgnored private var hasEnded = false
+    private var isUnseenBackgroundRead: Bool { !hasBeenShown && (isWatchingWhileHidden || isRunningUnviewedPrefetch) }
     @ObservationIgnored private var lastReportedRunningBackgroundWork = false
     /// The last loop's end, saving included; a new loop waits for it.
     @ObservationIgnored private var finishing: Task<Void, Never>?
@@ -846,6 +882,7 @@ final class AgentChatStore {
         }
         viewers.insert(viewer)
         isVisible = true
+        hasBeenShown = true
         needsAgentRefresh = true
         needsLaunchCheck = true
         needsAgyScreenCheck = true
@@ -894,6 +931,7 @@ final class AgentChatStore {
 
     /// The Agent or its Host is gone.
     func end() {
+        hasEnded = true
         viewers.removeAll()
         isVisible = false
         warmedPrefetchKey = nil
@@ -952,8 +990,8 @@ final class AgentChatStore {
     }
 
     @discardableResult
-    func prefetch(warmTimeline: Bool = false) async -> Bool {
-        guard !isSuspended, !Task.isCancelled else { return false }
+    func prefetch(refreshingAgent: Bool = true, warmTimeline: Bool = false) async -> Bool {
+        guard !hasEnded, !isSuspended, !Task.isCancelled else { return false }
         if isVisible { return loop.map { !$0.isCancelled } ?? false }
         if isWatchingWhileHidden {
             needsAgentRefresh = true
@@ -962,7 +1000,7 @@ final class AgentChatStore {
         }
         guard loop == nil else { return false }
         hasPrefetched = true
-        needsAgentRefresh = true
+        if refreshingAgent { needsAgentRefresh = true }
         let previous = finishing
         let id = UUID()
         loopID = id
@@ -991,6 +1029,43 @@ final class AgentChatStore {
             task.cancel()
         }
         return !Task.isCancelled && !task.isCancelled
+    }
+
+    enum BindingPrefetch: Equatable {
+        case read(Bool)
+        case unchecked
+        case unbound(ChatSessionEvidence)
+    }
+
+    func prefetchBinding() async -> BindingPrefetch {
+        guard let sessionEvidence = source.sessionEvidence, !isVisible, !isWatchingWhileHidden else {
+            return .read(await prefetch())
+        }
+        if let finishing { await finishing.value }
+        guard !hasEnded, !isSuspended, !Task.isCancelled, !isVisible, loop == nil else { return .unchecked }
+        let recordRevision = sessionRecordRevision
+        let read: (ChatSessionEvidence, DroidDialogTarget?)
+        do {
+            read = try await HerdrCoreSessionBinder.$leavesLabels.withValue(true) {
+                try await readEvidence(sessionEvidence)
+            }
+        } catch {
+            return .unchecked
+        }
+        guard !hasEnded, !Task.isCancelled, !isSuspended, !isVisible, loop == nil,
+            recordRevision == sessionRecordRevision
+        else { return .unchecked }
+        let (evidence, target) = read
+        switch evidence {
+        case .bound, .picked: break
+        default: return .unbound(evidence)
+        }
+        lastAgentRefresh = now()
+        agentRefreshFailure = nil
+        updateReadFailure()
+        adoptEvidence(evidence, droid: target)
+        needsAgentRefresh = false
+        return .read(await prefetch(refreshingAgent: false))
     }
 
     // MARK: Requests
@@ -1797,7 +1872,9 @@ final class AgentChatStore {
                     return nil
                 }
                 stepReadTheHost = true
-                let (evidence, target) = try await readEvidence(sessionEvidence)
+                let (evidence, target) = try await HerdrCoreSessionBinder.$leavesLabels.withValue(isUnseenBackgroundRead) {
+                    try await readEvidence(sessionEvidence)
+                }
                 guard !Task.isCancelled, recordRevision == sessionRecordRevision else { return nil }
                 agentRefreshFailure = nil
                 updateReadFailure()
@@ -2112,6 +2189,7 @@ final class AgentChatStore {
         guard next != resolution || replacingAgent else { return }
         if next != .noSession { forgetStaleSession() }
         resolution = next
+        noteFollow()
         blocked.update(awaitingSession: next == .noSession)
         if !replacingAgent, isAwaitingSession {
             conversation.phase = .unavailable(awaitingReason)
@@ -2209,6 +2287,7 @@ final class AgentChatStore {
         pickGuardTurnEnd = nil
         transcriptReadFailure = nil
         conversationGeneration += 1
+        noteFollow()
         // herdr reports another session: whatever went astray, Chat follows
         // the one the Agent is in now.
         sessionConcern = nil
@@ -2315,7 +2394,6 @@ final class AgentChatStore {
     /// Herdr TUI has no picks to make (ADR 0034).
     var offersCandidates: Bool {
         guard acceptsPicks else { return false }
-        if isReadingPickedConversation { return true }
         guard case .unavailable(let reason) = conversation.phase else { return false }
         return reason.leavesItToAPick
     }
@@ -2413,8 +2491,21 @@ final class AgentChatStore {
     /// the displayed thread. Release its reader and show the current explanation.
     private func leaveUnconfirmedConversation() {
         resolution = .noSession
+        noteFollow()
         continuedSession = nil
         followReference()
+    }
+
+    private struct Follow: Equatable {
+        let generation: Int
+        let follows: Bool
+    }
+
+    private func noteFollow() {
+        let follow = Follow(generation: conversationGeneration, follows: followed != nil && resolution != .noSession)
+        guard follow != lastFollow else { return }
+        lastFollow = follow
+        followGeneration += 1
     }
 
     /// A `/` command is the program's to answer, and many never reach a Transcript,
@@ -2599,10 +2690,6 @@ final class AgentChatStore {
     /// process has outlived. Never while there is no conversation yet, since the
     /// first Send starts it (ADR 0034).
     func sessionRefusalBeforeCheck() -> String? {
-        if isReadingPickedConversation {
-            sessionEvidenceMayHaveChanged()
-            return Self.rexReadOnlyConversation
-        }
         guard source.sessionEvidence != nil, followed == nil, case .unavailable(let reason) = conversation.phase
         else { return nil }
         switch reason {
@@ -2647,8 +2734,6 @@ final class AgentChatStore {
             return String(
                 localized: "\(name) is still starting, so Heeler sent nothing. Send again once it's running.",
                 comment: "Why a Chat send went nowhere: the program's name")
-        case .picked where source.requiresIndependentInputSession:
-            return Self.rexReadOnlyConversation
         case .bound, .picked:
             break
         }
@@ -2864,6 +2949,7 @@ final class AgentChatStore {
         guard program == .agy,
             isHostConnected,
             !agyScreenCheckUnavailable,
+            !(isUnseenBackgroundRead && source.screen.readOpensAttach),
             case .following = conversation.phase,
             !conversation.isFromCache,
             conversation.readFailure == nil

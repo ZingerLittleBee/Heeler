@@ -78,6 +78,7 @@ struct TmuxPaneFeed: Sendable {
     private var paintBracketedPaste: Bool?
     private var outputModes = TerminalModeTracker()
     private var ended = false
+    private(set) var paneSize: (columns: Int, rows: Int)?
 
     /// `includingHistory` when the terminal has no history of the Pane yet.
     init(pane: String, window: String, session: String, viewRows: Int, includingHistory: Bool) {
@@ -194,6 +195,7 @@ struct TmuxPaneFeed: Sendable {
         }
         attempts = 0
         painted = true
+        paneSize = (modes.width, modes.height)
         let history = paint.replies[.history]?.lines ?? capturedHistory
         capturedHistory = nil
         let bytes = TmuxPanePaint.bytes(

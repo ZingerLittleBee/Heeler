@@ -61,6 +61,8 @@ protocol HerdrCoreTransport: HostHelperConnection {
     /// `server.status` over the link, which it opens if it has to.
     func serverStatus() async throws -> HerdrCoreServerStatus
 
+    func serverStatus(deadline: Duration) async throws -> HerdrCoreServerStatus
+
     /// Which variables the core's Terminals start with, from its holds and its own
     /// process, by name only (ADR 0034). Each call asks `server.status` which
     /// processes those are, and one bounded exec per link and set of processes
@@ -457,7 +459,11 @@ actor HerdrCoreSSHTransport: HerdrCoreTransport {
     }
 
     func serverStatus() async throws -> HerdrCoreServerStatus {
-        try await onLink { link in try await link.serverStatus(deadline: Self.callDeadline) }
+        try await serverStatus(deadline: Self.callDeadline)
+    }
+
+    func serverStatus(deadline: Duration) async throws -> HerdrCoreServerStatus {
+        try await onLink { link in try await link.serverStatus(deadline: deadline) }
     }
 
     func leakedEnvironmentNames() async -> Set<String>? {

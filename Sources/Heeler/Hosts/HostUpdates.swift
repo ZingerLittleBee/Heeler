@@ -172,8 +172,7 @@ struct HostUpdateItem: Identifiable, Equatable, Sendable {
 
 extension ServerKind {
     /// Whether a Server of this kind is served by its Host's Helper, where a
-    /// Herdr TUI Server has its plugin. A Rex Server has neither, so Updates
-    /// never reads, lists or updates anything for it (ADR 0049).
+    /// Herdr TUI Server has its plugin.
     var usesHostHelper: Bool {
         switch self {
         case .herdrCore, .tmux, .rex: true

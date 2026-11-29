@@ -55,10 +55,10 @@ own search result samples fill the card well past the template's safe area.
 
 - `sources/changes-iphone.png` and `sources/live-terminal-iphone.png` are iPhone
   18 Pro simulator captures of a real Claude Code session on a throwaway demo
-  repository, through the isolated herdr backend. `docs/images/console-iphone.png`
-  supplies the Console. Captures are scaled uniformly, masked with rounded
-  corners, and rotated as whole devices; no application content is redrawn,
-  rearranged, or stretched.
+  repository, through the isolated herdr backend. `sources/console-iphone.png`,
+  a copy of `docs/images/console-iphone.png`, supplies the Console. Captures
+  are scaled uniformly, masked with rounded corners, and rotated as whole
+  devices; no application content is redrawn, rearranged, or stretched.
 - The paper background, dark device bezels, shadows, and copy are drawn by the
   renderer with Pillow, matching the geometry of the chosen Claude Design
   option at full size.

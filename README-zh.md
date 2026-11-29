@@ -48,7 +48,7 @@ Heeler 是 iPhone 和 iPad 上独立、开源的 Agent 控制台，也是一款 
 
 | Skills | Hosts | 锁屏小组件 |
 | --- | --- | --- |
-| <img src="docs/images/skills-iphone.png" width="240" alt="iPhone 上 Composer 的 Skills 建议" /> | <img src="docs/images/hosts-iphone.png" width="240" alt="iPhone 上按连接状态分组并显示延迟的 Hosts 列表" /> | <img src="docs/images/widgets-lock-iphone.png" width="240" alt="iPhone 锁屏上的 Usage 与 Usage Limits 小组件" /> |
+| <img src="docs/images/skills-iphone.png" width="240" alt="iPhone 上 Composer 的 Skills 建议" /> | <img src="docs/images/hosts-iphone.png" width="240" alt="iPhone 上的 Hosts 列表，每台机器显示它的服务器和延迟" /> | <img src="docs/images/widgets-lock-iphone.png" width="240" alt="iPhone 锁屏上的 Usage 与 Usage Limits 小组件" /> |
 
 </details>
 
@@ -115,7 +115,7 @@ Heeler 只需要 SSH 访问和一个运行中的后端：不改服务器，连�
 heeler://agent?host=my-mac&session=work&pane=w1%3Ap1
 ```
 
-`host` 是已保存 Host 的地址或名称（忽略大小写），`session` 是 Herdr 会话（省略即默认会话），`pane` 是窗格 ID（省略则打开 Console）。每个值都要做百分号编码，空格写成 `%20` 而不是 `+`。匹配不到已保存的 Host，或匹配到多个时，链接会打开 Console。
+`host` 是已保存 Host 的地址或名称（忽略大小写），`session` 是 Herdr 会话（省略即默认会话），`pane` 是窗格 ID（省略则打开 Console）。每个值都要做百分号编码，空格写成 `%20` 而不是 `+`。Tmux 窗格 ID（`%` 加数字）只在 Tmux Host 中查找，此时 `session` 是套接字名称。Rex 窗格 ID 写作 `<session id>/<block id>`，只在 Rex Host 中查找；Rex Host 没有会话，链接省略 `session`。其他窗格 ID 先在 Herdr TUI Host 中查找，没有匹配的 Herdr TUI Host 时才在 Herdr Core Host 中查找，此时 `session` 是 Herdr Core 会话。匹配不到已保存的 Host，或匹配到多个时，链接会打开 Console。
 
 ## 参与贡献
 

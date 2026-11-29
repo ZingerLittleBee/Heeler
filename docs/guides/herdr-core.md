@@ -80,7 +80,7 @@ When the core belongs to the Herdr desktop app, Heeler follows its spaces and ta
 
 On macOS and Linux, when Grok Build shows **Unknown**, tap **Turn On Grok Build's Status** and **Apply This Change** to set `program_status = "on"` in `$GROK_HOME/config.toml` or `~/.grok/config.toml`. Revert it with **Undo** or under **Harness Edits** on the Server's page.
 
-On macOS and Linux while the desktop app runs, tap **Rename Workspace** in an Agent's Composer **More** menu to rename that space in both apps, or **Move to Workspace** to move a Terminal between desktop spaces or into a new desktop space. You can also **Rename Agent** to set a management alias in Heeler and **Copy Pane ID** from a row or **More** menu.
+**Move to Workspace** moves a Terminal into another desktop space or a new one, whether or not the desktop app runs. On macOS and Linux while the desktop app runs, tap **Rename Workspace** in an Agent's Composer **More** menu to rename that space in both apps. You can also **Rename Agent** to set a management alias in Heeler and **Copy Pane ID** from a row or **More** menu.
 
 ## Starting things
 
@@ -100,6 +100,7 @@ Live terminals share the Host's connection, and any viewer can type without a Ta
 - **Send and Stop:** **Send** pastes your draft and presses Enter only if the same Agent still holds the terminal. While **Working** with an empty draft, **Send** becomes **Stop**. On Grok Build, press **Control-C** with Direct Input or the tools keyboard.
 - **Add:** Tap **Add** in the Composer, or **Add Image** or **Add File** under **More** in Direct Input, to upload a file and insert its path.
 - **Close:** Closing a Tab or Pane ends its Terminal.
+- **Slow connection:** Heeler checks the connection regularly. While a check waits more than 15 seconds for the core, an open Agent's title reads **Connection slow…** and you can't type or send. Once the core answers, input comes back without reconnecting. If the core sends nothing at all for 20 seconds, or doesn't answer within 30 seconds, Heeler reconnects. When Heeler returns to the foreground, it checks again and reconnects at once if the core doesn't answer within 5 seconds.
 
 If the Host does not answer a Send step, Heeler never sends the message again and offers **Edit Draft** so you can check the terminal first. When **Send** or **Stop** cannot finish cleanly, the Composer keeps your draft and shows a notice:
 
@@ -130,6 +131,8 @@ In **Chat**, you can read conversations, send messages, stop a turn, and answer 
 | OpenCode | Opens on macOS and Linux. Binds when Heeler started it or with Heeler's OpenCode plugin (offered from Chat). Otherwise use **Choose a Conversation**. |
 
 - **Can't Tell the Conversation:** When Chat cannot prove the conversation, it shows **Can't Tell the Conversation** with the fix and **Check Again**. On macOS and Linux, tap **Choose a Conversation**, preview a conversation, and tap **Use This Conversation**.
+- **Stop:** While Chat shows the Agent's turn, **Stop** first checks that the same turn is still running in that conversation, including one you chose. If the terminal has moved to another conversation or the turn has ended, Stop presses nothing and says it couldn't verify the active turn. Check the conversation, or stop the Agent in its terminal.
+- **Read in the background:** On macOS and Linux, Heeler reads each Agent's conversation in the background after it connects, so Chat opens with the history already read and the Agent keeps a [saved Chat](chat.md#when-the-host-is-offline). It reads a conversation only when it can tell which one the Terminal is in, or you chose one, and reads OpenCode, Amp, and Devin CLI only while their Chat is open.
 - **Pi and Oh My Pi on Windows:** In Chat, tap **Add Heeler's Extension…** to review `.pi\agent\extensions`, `.omp\agent\extensions`, and Oh My Pi profile folders, tap **Add to … Folders** to write `heeler-session.js`, and restart the Agent.
 
 ## Host Helper
@@ -202,7 +205,7 @@ Add a Windows machine over OpenSSH:
 
 ## Known limits
 
-- **Workspace rename and Move to Workspace:** Renaming a Workspace and moving a Terminal between Workspaces require a running Herdr desktop app on macOS and Linux; derived folder Workspaces cannot be renamed or used as move destinations.
+- **Workspace rename and Move to Workspace:** Renaming a Workspace requires a running Herdr desktop app on macOS and Linux. Derived folder Workspaces cannot be renamed or used as move destinations.
 - **Starting a new conversation with `/new`:** After `/new` in Codex, use the terminal until you exit and run `codex resume --no-daemon`. In Pi without the Host Helper, `/new` is noticed only after a Chat message fails to appear in the old conversation.
 - **Federated Terminals:** Omitted. Add the other machine as its own Host.
 - **Wrapper scripts:** A script that runs an Agent as its child stays in **Terminals**. Start the Agent with `exec`, as in `exec claude "$@"`, to list it in **Agents**.

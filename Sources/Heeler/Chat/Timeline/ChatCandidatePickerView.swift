@@ -74,12 +74,8 @@ struct ChatCandidatePickerView: View {
                         }
                     }
                 } footer: {
-                    if chat.picksAreReadOnly {
-                        Text("Choose a conversation to read its history. Send messages in the Agent terminal.")
-                    } else {
-                        Text(
-                            "Chat follows the conversation you choose until the program restarts, or until a message you send from Chat doesn't appear in it.")
-                    }
+                    Text(
+                        "Chat follows the conversation you choose until the program restarts, or until a message you send from Chat doesn't appear in it.")
                 }
             }
         }
@@ -195,8 +191,7 @@ private struct ChatCandidatePreviewView: View {
         Button {
             Task { await chat.confirmCandidate(candidate, keepingTo: corePin) }
         } label: {
-            if chat.picksAreReadOnly { Text("View This Conversation") }
-            else { Text("Use This Conversation") }
+            Text("Use This Conversation")
         }
         .buttonStyle(.borderedProminent)
         .accessibilityIdentifier("chat.useConversation")

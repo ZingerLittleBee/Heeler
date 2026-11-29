@@ -2,6 +2,16 @@
 
 The comparison follows the controls on a macOS or Linux Host at Heeler commit `10148154`. The workflow table records source findings. The Rex event captures and the Herdr plugin test ran against private fixtures. [Source tree][baseline]
 
+## Current behavior
+
+Every later section is a dated record. At `98d5aa697` the code has moved past these baseline rows:
+
+- **Changes and Skills** open on macOS and Linux Rex Hosts through `rexProjects`. Since `eb29161e8`, Agent rows read their Changes totals there too (`rowsReadChanges`, ADR 0056). Native Windows Rex offers neither. [Capabilities](../../Sources/Heeler/Console/HostCapabilities.swift)
+- **New Agent** is offered once Rex confirms command launch (`startsAgents`), so Hand Off's New Agent row appears too. Linked worktrees need macOS or Linux.
+- **Host Helper 0.5.14 or newer** serves macOS and Linux Rex Hosts. It follows the running Rex server over its control socket and never starts one. It sends Blocked, Error and Done notifications to registered devices, updates Live Activities, records Usage for the tab and widgets, and installs the Pi-family extension. Native Windows Rex has no Helper. [Helper Rex client](../../plugin/helper/rex/client.js) · [Server Kinds the Helper serves](../../Sources/Heeler/Hosts/HostUpdates.swift)
+- **Ports** is withheld from a named-pipe Rex Host by `isNativeWindows`. [Port gate](../../Sources/Heeler/Console/ConsoleStore.swift)
+- **Protocol:** Heeler negotiates revisions 12–24. Close needs 20 and Move to Workspace 22.
+
 ## User workflows at the baseline
 
 | User entry | Herdr TUI | Rex | Primary evidence |
@@ -116,6 +126,8 @@ An iPad mini running `86f2604950d65f4784f6b10c56abd253ba3d69e1` watched a real P
 With **Include Done** enabled, the first Done tap left detail empty. On a separate Working → Done turn the banner appeared at 13.87 seconds. One tap opened the same Pi and its block acquired the iPad's terminal size. After the Host switch was turned off, 23 samples over 33.91 seconds recorded zero banners on another real Blocked turn. These measurements cover foreground delivery and navigation. [Done and switch-off samples](evidence/rex-daily-simulator-86f260495.json)
 
 ## Where additional support belongs
+
+This section predates Host Helper 0.5.14, which shipped the Rex listener, its registrations, Live Activity updates and Usage recorder, and the POSIX Changes and Skills reads described here. See [Current behavior](#current-behavior).
 
 A connected Rex listener already has the information needed for an observed Blocked or Done transition. A Host-side Rex listener can feed the Host Helper's existing registration reader, per-device trigger rules, envelope encryption, Push Relay transport and token revocation. It would need to associate each registered device with the intended Rex Server, bind the report to its current foreground, and preserve turn/seen state through reconnects. The shipped service starts core and tmux listeners. An explicitly installed, enabled and versioned Rex listener, the registration UI, and a delivery test through the APNs gateway are separate deployment work. For Lock Screen Live Activities, the app must also start an Activity and provide its per-Activity push token, while the listener must issue updates and end it. The foreground defaults contain neither a device token nor an Activity token. [Host Helper entry point][helper-main] · [Trigger and delivery pipeline][notifier] · [Registration files](../../plugin/helper/shared/delivery/registrations.js) · [Push transport](../../plugin/helper/shared/delivery/push.js) · [Encrypted notification envelope](../../plugin/helper/shared/notification-envelope.js) · [Activity token lifecycle][activity-contract]
 

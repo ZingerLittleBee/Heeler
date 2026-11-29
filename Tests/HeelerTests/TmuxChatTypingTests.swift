@@ -52,6 +52,7 @@ struct TmuxChatTypingTests {
             self.host = host
             let clock = clock
             let console = ConsoleStore(
+                prefetchesProcessBoundChats: false,
                 makeSession: { _, subscriptions in
                     EventsSession(
                         subscriptions: subscriptions,

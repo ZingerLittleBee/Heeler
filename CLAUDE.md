@@ -45,20 +45,22 @@ Native iOS companion app for [herdr](https://herdr.dev) and tmux, an agent conso
   from Claude Code and Droid hooks, Pi/Oh My Pi extensions, and Host Helper `pipe-pane`
   readers (ADRs 0044, 0045, and 0046).
 - Rex Hosts (one Rex Server per Host, listed by a look) target
-  one running Rex server, API revisions 12 to 19: one WebSocket control link
+  one running Rex server, API revisions 12 to 24: one WebSocket control link
   carries inventory, events and terminal input, and each open terminal adds a
   data link on a channel of its own, painted from the server's redraw. On
   macOS and Linux each link is a direct-streamlocal channel to the server's
   Unix socket, and connecting never runs `rex`. On native Windows each is an
   SSH exec of `rex.exe -S <pipe> __internal dial-stdio --autostart=false` to its
   named pipe, a platform branch like herdr-core's. Detection never runs
-  `rex`, and connecting never starts a server. New Terminal and POSIX New
-  Agent create a background window or a new session. Only a visible terminal
+  `rex`, and connecting never starts a server. New Terminal and New Agent
+  create a background window or a new session. Only a visible terminal
   claims the block's size, then returns it when the terminal leaves. Chat
   reads over SSH and types through the control link (ADRs 0049 to 0056).
   For versioned protocol behavior, consult [Rex compatibility](docs/agents/rex-compatibility.md).
-  For project operations, Chat controls and Host services on each system,
-  use the [daily acceptance matrix](docs/agents/rex-daily-acceptance.md).
+  `HostCapabilities` gates project operations and Chat programs on each
+  system; Host Helper services follow `ServerKind.usesHostHelper` and the
+  Helper's Windows-pipe checks. The [daily acceptance matrix](docs/agents/rex-daily-acceptance.md)
+  records what one dated candidate was verified to do.
 - UI depends on `Transport`, not SSH library types. Pane ids are opaque strings.
   Protocol negotiation enforces a floor, ignores unknown fields, and treats the
   generated protocol version as advisory. API requests are one-shot; subscribe

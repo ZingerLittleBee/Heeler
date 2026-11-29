@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/zerotier.md at d65d8b36 -->
+<!-- Translated from docs/guides/zerotier.md at f5dee266 -->
 
 # 通过 ZeroTier 连接 Heeler
 

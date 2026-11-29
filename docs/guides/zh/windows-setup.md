@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/windows-setup.md at 03606d07 -->
+<!-- Translated from docs/guides/windows-setup.md at f5dee266 -->
 # Windows 配置
 
 在 Windows 11 上配置 OpenSSH 与原生 Herdr TUI，以便在 Heeler 中使用实时 Agent 与终端（不含 Chat 或配对），并配置 SSH 与 Herdr 开机自启。

@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/cloudflare-tunnel.md at 7882049d -->
+<!-- Translated from docs/guides/cloudflare-tunnel.md at f5dee266 -->
 
 # 通过 Cloudflare Tunnel 连接 Mac
 

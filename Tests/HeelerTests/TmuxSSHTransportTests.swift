@@ -247,9 +247,11 @@ struct TmuxSSHTransportTests {
     // MARK: The inventory loop
 
     private func next(
-        _ iterator: inout AsyncThrowingStream<TmuxInventory, any Error>.AsyncIterator
+        _ iterator: inout AsyncThrowingStream<TmuxInventoryLoop.Event, any Error>.AsyncIterator
     ) async throws -> TmuxInventory {
-        try #require(try await iterator.next())
+        var inventory: TmuxInventory?
+        if case .inventory(let read) = try await iterator.next() { inventory = read }
+        return try #require(inventory)
     }
 
     @Test func theLoopRunsWithThePathsTheServerAnsweredOn() async throws {
@@ -296,6 +298,7 @@ struct TmuxSSHTransportTests {
 
         // Nothing changed: the loop says it is alive, and that is no inventory.
         await host.sayAlive()
+        #expect(try await inventories.next() == .alive)
         await host.setPanes([
             .make(windowName: "renamed", command: "zsh", arguments: ["-zsh"]),
             .make(window: 1, windowIndex: 1, pane: 1, command: "vim", arguments: ["vim"]),
@@ -351,7 +354,9 @@ struct TmuxSSHTransportTests {
         _ = try await next(&inventories)
         // A loop that says it is alive is not silent.
         await host.sayAlive()
-        await #expect(throws: TransportError.timedOut) { _ = try await inventories.next() }
+        await #expect(throws: TransportError.timedOut) {
+            while try await inventories.next() == .alive {}
+        }
         try await eventually { await host.loopLog == ["open", "close"] }
 
         let broken = await host.transport(socketName: "default", storedPaths: stored)

@@ -337,6 +337,10 @@ actor ScriptedCoreTransport: HerdrCoreTransport {
             ]))
     }
 
+    func serverStatus(deadline _: Duration) async throws -> HerdrCoreServerStatus {
+        try await serverStatus()
+    }
+
     func leakedEnvironmentNames() async -> Set<String>? {
         while isHoldingLeakAnswers {
             await withCheckedContinuation { heldLeakAnswers.append($0) }

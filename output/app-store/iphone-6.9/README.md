@@ -9,7 +9,7 @@ The order follows the iPhone screens on the landing page.
 | Order | Export | Source | Copy |
 | --- | --- | --- | --- |
 | 1 | `exports/01-every-agent-one-console.png` | `sources/console-iphone.png` | Every Agent. One Console. |
-| 2 | `exports/01a-herdr-tmux-rex.png` | `../servers/sources/iphone-*.png` | Herdr, tmux or Rex. |
+| 2 | `exports/01a-herdr-tmux-rex.png` | `../servers/sources/iphone-*.png` | Herdr, Tmux or Rex. |
 | 3 | `exports/01b-just-say-it.png` | `../voice/sources/iphone-*.png` | Just Say It. |
 | 4 | `exports/02-type-directly-stay-in-flow.png` | `sources/live-terminal-iphone.png` | Type Directly. Stay in Flow. |
 | 5 | `exports/03-every-reply-as-a-chat.png` | `sources/chat-iphone.png` | Every Reply. As a Chat. |

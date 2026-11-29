@@ -226,6 +226,8 @@ final class TmuxChatTyping: CheckedChatTyping {
                     outcome = await attach.tmuxSend.sendKey(key.name, clock.sleep)
                 case .paste(let text):
                     outcome = await attach.tmuxSend.paste(text, clock.sleep)
+                case .reports:
+                    continue
                 }
                 switch outcome {
                 case .left:
@@ -393,7 +395,9 @@ final class TmuxChatTyping: CheckedChatTyping {
         guard let bytes = HerdrCoreChatTyping.bytes(forKeyNamed: name, modes: modes) else {
             return nil
         }
-        let inputs = TmuxKeyReader.read(bytes)
+        let inputs = TmuxKeyReader.read(bytes).filter {
+            if case .reports = $0 { false } else { true }
+        }
         return inputs.isEmpty ? nil : inputs
     }
 

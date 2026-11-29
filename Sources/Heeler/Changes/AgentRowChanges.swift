@@ -63,8 +63,7 @@ final class AgentRowChanges {
 
     /// `makeStore` reads the Checkout the Agent is in at the time of each
     /// read, following its status. `reads` says whether an Agent's row reads
-    /// at all: a Rex Agent's, whose Host runs nothing for them, does not
-    /// (ADR 0056).
+    /// at all.
     init(
         reads: @escaping @MainActor (ConsoleAgent) -> Bool = { _ in true },
         defersForForegroundLoad: @escaping @MainActor (Host.ID) -> Bool = { _ in false },
@@ -138,6 +137,10 @@ final class AgentRowChanges {
             let entry = entry(for: agent)
         else { return }
         startFollowing(entry, for: agent.id)
+    }
+
+    func readsBegan(for agents: [ConsoleAgent]) {
+        for agent in agents { agentReportedDirectory(agent) }
     }
 
     /// Changes opened from the Agent's detail. Its own Changes (`startsFromRow`)

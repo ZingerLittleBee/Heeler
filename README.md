@@ -48,7 +48,7 @@ Heeler is an independent, open-source agent console and **Herdr mobile client** 
 
 | Skills | Hosts | Lock Screen widgets |
 | --- | --- | --- |
-| <img src="docs/images/skills-iphone.png" width="240" alt="Composer Skills suggestions on iPhone" /> | <img src="docs/images/hosts-iphone.png" width="240" alt="Hosts tab grouping Hosts by connection status with their latency on iPhone" /> | <img src="docs/images/widgets-lock-iphone.png" width="240" alt="Lock Screen with Usage and Usage Limits accessory widgets on iPhone" /> |
+| <img src="docs/images/skills-iphone.png" width="240" alt="Composer Skills suggestions on iPhone" /> | <img src="docs/images/hosts-iphone.png" width="240" alt="Hosts tab listing each machine with its Servers and latency on iPhone" /> | <img src="docs/images/widgets-lock-iphone.png" width="240" alt="Lock Screen with Usage and Usage Limits accessory widgets on iPhone" /> |
 
 </details>
 
@@ -115,7 +115,7 @@ Private keys are generated on the device and stay in the Keychain. A Host's key 
 heeler://agent?host=my-mac&session=work&pane=w1%3Ap1
 ```
 
-`host` is a saved Host's address or name (case is ignored), `session` is the Herdr session (leave it out for the default), and `pane` is the pane id (leave it out to open the Console). Percent-encode each value, with `%20` for a space rather than `+`. A link that matches no saved Host, or more than one, opens the Console.
+`host` is a saved Host's address or name (case is ignored), `session` is the Herdr session (leave it out for the default), and `pane` is the pane id (leave it out to open the Console). Percent-encode each value, with `%20` for a space rather than `+`. A Tmux pane id (`%` and a number) is looked up among the Tmux Hosts, where `session` is the socket name. A Rex pane id, `<session id>/<block id>`, is looked up among the Rex Hosts, and its link leaves `session` out, since a Rex Host has none. Any other pane id is looked up among the Herdr TUI Hosts, and only when none matches, among the Herdr Core Hosts, where `session` is the Herdr Core session. A link that matches no saved Host, or more than one, opens the Console.
 
 ## Contributing
 
