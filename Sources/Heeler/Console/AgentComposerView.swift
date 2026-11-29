@@ -916,7 +916,8 @@ struct AgentComposerView: View {
         AgentComposerPrimaryControl(
             status: status, draft: store.draft,
             hasAttachments: !store.imageAttachments.isEmpty,
-            canStop: store.isConnectionAvailable && interrupt != nil && !store.stop.isHeldAfterSend,
+            canStop: store.isConnectionAvailable && interrupt != nil && !store.stop.isHeldAfterSend
+                && !store.isWorkingInBackgroundOnly,
             alsoWhileBlocked: store.offersStopWhileBlocked)
     }
 

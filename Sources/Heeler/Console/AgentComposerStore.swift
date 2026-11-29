@@ -238,6 +238,7 @@ final class AgentComposerStore: ComposerDraftOperations {
 
     private let target: String
     private var agentStatus: AgentStatus
+    private(set) var isWorkingInBackgroundOnly = false
     private var statusRevision: UInt64 = 0
     private let statusUpdates: AsyncStream<ConsoleStore.AgentStatusUpdate>?
     /// Pace and budget for waiting out a fresh Agent's launch on
@@ -626,6 +627,7 @@ final class AgentComposerStore: ComposerDraftOperations {
                 if let status = update.status {
                     self.agentStatusDidChange(status)
                 }
+                self.workingInBackgroundOnlyDidChange(update.isWorkingInBackgroundOnly)
             }
         }
     }
@@ -814,6 +816,18 @@ final class AgentComposerStore: ComposerDraftOperations {
         }
     }
 
+    func returnWithdrawnToDraft(_ id: Message.ID) {
+        guard let index = messages.firstIndex(where: { $0.id == id }), case .delivered = messages[index].state
+        else { return }
+        if messages[index].stagedImages.isEmpty {
+            messages[index].stagedImages = messages[index].stagedImagePaths.map { path in
+                let isVideo = HostFileKind(name: (path as NSString).lastPathComponent) == .video
+                return ComposerImageAttachment(kind: isVideo ? .video : .image, phase: .ready(path: path))
+            }
+        }
+        returnToDraft(id)
+    }
+
     /// Removes an echo and puts its text and staged images back in front of
     /// whatever has been added since.
     private func returnToDraft(_ id: Message.ID) {
@@ -844,6 +858,14 @@ final class AgentComposerStore: ComposerDraftOperations {
         where messages[index].state == .outcomeUnknown && recorded.contains(messages[index].id) {
             messages[index].state = .delivered(.acknowledged)
             releaseStagedImages(ofMessageAt: index)
+        }
+    }
+
+    func workingInBackgroundOnlyDidChange(_ isBackgroundOnly: Bool) {
+        guard isWorkingInBackgroundOnly != isBackgroundOnly else { return }
+        isWorkingInBackgroundOnly = isBackgroundOnly
+        if isBackgroundOnly {
+            stop.agentStatusChanged(to: .idle, keepWaitingWhileBlocked: offersStopWhileBlocked)
         }
     }
 

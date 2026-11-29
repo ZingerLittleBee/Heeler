@@ -2040,6 +2040,67 @@ struct AgentChatStoreTests {
         #expect(fixture.store.sendStatuses[id] == .recorded)
     }
 
+    @Test func aWithdrawnPromptStopsShowingWithItsTurn() async throws {
+        let fixture = Fixture(session: Self.first)
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        let id = UUID()
+        fixture.store.updateSends([Self.sent(id, "hello ", delivered: false)])
+        fixture.store.updateSends([Self.sent(id, "hello ")])
+        await fixture.files.append(NumberedChatReducer.prompt("hello"), to: Self.path(Self.first))
+        await fixture.store.step()
+        let entry = try #require(fixture.store.conversation.transcript.recordedPrompts.last?.entryID)
+
+        fixture.store.withdraw(id)
+        fixture.store.updateSends([])
+
+        #expect(!fixture.store.conversation.transcript.entries.contains { $0.id == entry })
+        #expect(!fixture.store.conversation.transcript.turns.contains { $0.firstEntryID == entry })
+
+        await fixture.files.append(NumberedChatReducer.lines(2..<3), to: Self.path(Self.first))
+        await fixture.store.step()
+
+        #expect(!fixture.store.conversation.transcript.entries.contains { $0.id == entry })
+        #expect(fixture.store.conversation.transcript.entries.contains { $0.id.rawValue == "n-2" })
+    }
+
+    @Test func aPromptWithdrawnBeforeItsRecordIsHiddenOnceRead() async throws {
+        let fixture = Fixture(session: Self.first)
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        let id = UUID()
+        fixture.store.updateSends([Self.sent(id, "hello ", delivered: false)])
+        fixture.store.updateSends([Self.sent(id, "hello ")])
+
+        fixture.store.withdraw(id)
+        fixture.store.updateSends([])
+        await fixture.files.append(NumberedChatReducer.prompt("hello"), to: Self.path(Self.first))
+        await fixture.store.step()
+
+        #expect(fixture.store.conversation.transcript.recordedPrompts.isEmpty)
+        #expect(!fixture.store.conversation.transcript.entries.contains { $0.id.rawValue.hasPrefix("p-") })
+    }
+
+    @Test func aSendAfterAnUnreadWithdrawalTakesItsOwnRecord() async throws {
+        let fixture = Fixture(session: Self.first)
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        let withdrawn = UUID()
+        fixture.store.updateSends([Self.sent(withdrawn, "hello ", delivered: false)])
+        fixture.store.updateSends([Self.sent(withdrawn, "hello ")])
+        fixture.store.withdraw(withdrawn)
+        fixture.store.updateSends([])
+
+        let again = UUID()
+        fixture.store.updateSends([Self.sent(again, "hello ", delivered: false)])
+        fixture.store.updateSends([Self.sent(again, "hello ")])
+        await fixture.files.append(NumberedChatReducer.prompt("hello"), to: Self.path(Self.first))
+        await fixture.store.step()
+
+        #expect(fixture.store.sendStatuses[again] == .recorded)
+        #expect(fixture.store.conversation.transcript.recordedPrompts.map(\.text) == ["hello"])
+    }
+
     @Test func onlyAPromptRecordedAfterTheSendCounts() async throws {
         let fixture = Fixture(session: Self.first)
         await fixture.files.write(NumberedChatReducer.prompt("hello"), at: Self.path(Self.first))

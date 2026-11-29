@@ -123,8 +123,10 @@ extension InputBoxState {
             String(localized: "The Agent's input box is ready.")
         case .text:
             switch program {
-            case .claude, .droid, .devin:
+            case .droid, .devin:
                 String(localized: "The Agent's input box already has text. Send or clear it in the terminal first.")
+            case .claude:
+                String(localized: "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first.")
             case .codex:
                 // Codex 0.162.1's Esc puts follow-ups queued with Tab back
                 // in the box.

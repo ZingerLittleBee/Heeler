@@ -595,6 +595,10 @@ final class AgentChatStore {
     /// The Chat views on screen; the conversation is followed while any is.
     @ObservationIgnored private var viewers: Set<UUID> = []
     @ObservationIgnored private var sends: [TrackedSend] = []
+    @ObservationIgnored private var recordedEntryBySend: [UUID: ChatEntryID] = [:]
+    @ObservationIgnored private var withdrawnSends: [TrackedSend] = []
+    @ObservationIgnored private var withdrawnEntries: Set<ChatEntryID> = []
+    @ObservationIgnored private var withdrawnRevision = 0
     /// Sends the input box was last seen holding, which stay `.returned`
     /// until the transcript records them or a later read of the box no
     /// longer finds them.
@@ -1185,6 +1189,7 @@ final class AgentChatStore {
     func updateSends(_ messages: [SentMessage]) {
         let ids = Set(messages.map(\.id))
         sends.removeAll { !ids.contains($0.id) }
+        recordedEntryBySend = recordedEntryBySend.filter { ids.contains($0.key) }
         returnedSends.formIntersection(ids)
         discardedSends.formIntersection(ids)
         extendedSends.formIntersection(ids)
@@ -1207,6 +1212,7 @@ final class AgentChatStore {
                     noteSent()
                 }
             } else {
+                withdrawnSends = []
                 let transcript = conversation.transcript
                 let knownEntries = Set(transcript.entries.map(\.id) + transcript.recordedPrompts.compactMap(\.entryID))
                 sends.append(
@@ -1220,6 +1226,30 @@ final class AgentChatStore {
             }
         }
         matchSends()
+    }
+
+    func withdraw(_ id: UUID) {
+        guard let index = sends.firstIndex(where: { $0.id == id }) else { return }
+        let send = sends.remove(at: index)
+        sendStatuses[id] = nil
+        if let entry = recordedEntryBySend.removeValue(forKey: id) {
+            withdrawnEntries.insert(entry)
+            if hideWithdrawnEntries(in: &conversation.transcript) {
+                withdrawnRevision &+= 1
+                conversation.revision &+= 1
+            }
+        } else if send.generation == conversationGeneration {
+            withdrawnSends.append(send)
+        }
+    }
+
+    private func hideWithdrawnEntries(in transcript: inout ChatTranscript) -> Bool {
+        guard !withdrawnEntries.isEmpty, transcript.entries.contains(where: { withdrawnEntries.contains($0.id) })
+        else { return false }
+        transcript.entries.removeAll { withdrawnEntries.contains($0.id) }
+        transcript.recordedPrompts.removeAll { $0.entryID.map(withdrawnEntries.contains) ?? false }
+        transcript.turns.removeAll { withdrawnEntries.contains($0.firstEntryID) }
+        return true
     }
 
     /// Why a send the input box would take waits all the same, from what
@@ -2152,6 +2182,9 @@ final class AgentChatStore {
         restored = false
         appliedRevision = nil
         claimedImageRevision = 0
+        withdrawnSends = []
+        withdrawnEntries = []
+        withdrawnRevision = 0
         olderRequest = nil
         sendReadBackStart = nil
         pollsBeforeNextOlderPage = false
@@ -2649,8 +2682,9 @@ final class AgentChatStore {
         appliedRevision = snapshot.revision
         transcriptReadFailure = snapshot.readFailure
         var next = snapshot
-        next.revision &+= claimedImageRevision
+        next.revision &+= claimedImageRevision &+ withdrawnRevision
         _ = applyClaimedPromptImages(to: &next.transcript, layoutGeneration: next.layoutGeneration)
+        _ = hideWithdrawnEntries(in: &next.transcript)
         next.readFailure = transcriptReadFailure ?? agentRefreshFailure
         if isAwaitingSession { next.phase = .unavailable(awaitingReason) }
         if olderRequest != nil, next.older == .available { next.older = .loading }
@@ -3102,6 +3136,20 @@ final class AgentChatStore {
         if case .unavailable(.awaitingFirstMessage(let program)) = conversation.phase {
             isUnwritten = program.writesNewConversationWithFirstReply
         }
+        var boundWithdrawals: Set<UUID> = []
+        for send in withdrawnSends where send.generation == conversationGeneration {
+            let floor = send.layout == layout ? send.floor : 0
+            let record = recordedPrompts().first { prompt in
+                prompt.key == send.key && prompt.candidate.offset >= floor
+                    && !(prompt.candidate.entryID.map(send.knownEntries.contains) ?? false)
+                    && claimedPrompts[prompt.candidate.claim] == nil
+            }
+            guard let match = record?.candidate, let entry = match.entryID else { continue }
+            claimedPrompts[match.claim] = send.deliveredAt ?? date
+            withdrawnEntries.insert(entry)
+            boundWithdrawals.insert(send.id)
+        }
+        withdrawnSends.removeAll { boundWithdrawals.contains($0.id) || $0.generation != conversationGeneration }
         var statuses: [UUID: SendStatus] = [:]
         var becameOverdue = false
         let matchedLast = discardedSends.union(misdirectedSends)
@@ -3189,6 +3237,7 @@ final class AgentChatStore {
                 if !matchedImagePaths.isEmpty {
                     claimedPromptImages[match.claim] = matchedImagePaths
                 }
+                if let entryID = match.entryID { recordedEntryBySend[send.id] = entryID }
                 statuses[send.id] = .recorded
             } else if misdirectedSends.contains(send.id) {
                 statuses[send.id] =
@@ -3223,6 +3272,10 @@ final class AgentChatStore {
         if statuses != sendStatuses { sendStatuses = statuses }
         if applyClaimedPromptImages(to: &conversation.transcript, layoutGeneration: layout) {
             claimedImageRevision &+= 1
+            conversation.revision &+= 1
+        }
+        if hideWithdrawnEntries(in: &conversation.transcript) {
+            withdrawnRevision &+= 1
             conversation.revision &+= 1
         }
         // The send that raised the concern was recorded here after all.
