@@ -50,7 +50,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
-- Show an Antigravity CLI Agent's **Background Work** (background commands, timers and subagents) above the **Chat** Composer on macOS and Linux Rex Hosts, as on other Hosts. Chat showed the Agent as **Working** while that work ran, without listing it.
+- Show an Antigravity CLI Agent's **Background Work** (background commands, timers and subagents) above the **Chat** Composer on macOS and Linux Rex Hosts, as on other Hosts. Chat showed the Agent as **Working** while that work ran, without listing it. (PR #913)
 - Show a Rex Agent's saved messages as soon as its **Chat** opens after Heeler launches, instead of **Looking for the conversation…** while the Rex Host reads each terminal's foreground program. (PR #912)
 - Drop a dead connection to a Herdr TUI Host about 3 seconds after the network changes, even when it changes again during that check, as on herdr-core and Rex Hosts. Each further change restarted the check, so the Host held a dead link until 3 seconds after the last one. (PR #909)
 - Keep checking an idle Herdr TUI Host's connection in the background after the network changes during one of those checks. Heeler stopped checking until the Host reconnected, so a link that died later could look connected until you returned to Heeler or a request timed out. (PR #909)
