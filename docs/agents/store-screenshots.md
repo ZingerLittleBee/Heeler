@@ -85,6 +85,16 @@ That gives 2853 x 2007 in landscape. In this posture on Xcode 27 an XCUITest
 tap at an absolute offset misses. Tap an element, or a coordinate normalized to
 the app's window; a click through the Device Hub window lands too.
 
+If Device Hub shows Start for simulators that `simctl` lists as booted, or keeps
+listing a deleted one, it has stopped getting CoreDeviceService's updates, and
+quitting Device Hub alone does not help. Quit it, kill the `CoreDeviceService`
+process (it restarts on demand, and booted simulators keep running), then open
+Device Hub again.
+
+Search finishes its tasks within seconds, and a working Agent sorts below the
+Done ones. To show its ring turning, give it a new task, take a burst of
+captures and keep a frame where its ring is yellow.
+
 ### Lock Screen
 
 The Live Activity image is a real activity on the simulator's Lock Screen. Turn
