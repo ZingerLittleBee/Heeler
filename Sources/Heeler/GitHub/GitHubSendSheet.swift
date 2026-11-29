@@ -153,8 +153,7 @@ struct GitHubSendSheet: View {
         Task { await store.send(startedAgent.message, to: startedAgent.id) }
     }
 
-    /// The Host's connected Servers that start Agents, in its order. A Rex
-    /// Server starts none.
+    /// The Host's connected Servers that start Agents, in its order.
     private func newAgentServers(of host: GitHubHost) -> [Host.ID] {
         host.records.filter { id in
             hosts.contains { $0.id == id } && console.isConnected(id) && console.capabilities(for: id).startsAgents

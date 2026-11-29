@@ -106,7 +106,9 @@ struct TmuxPaneAttachTests {
         #expect(await commands(on: tmux).isEmpty)
         let listed = try await transport.inventory()
         var iterator = listed.makeAsyncIterator()
-        let first = try #require(try await iterator.next())
+        var firstRead: TmuxInventory?
+        if case .inventory(let read) = try await iterator.next() { firstRead = read }
+        let first = try #require(firstRead)
         #expect(first.panes.contains { $0.sessionName == collision && $0.paneID == "%3" && !$0.isInHeelerSession })
     }
 

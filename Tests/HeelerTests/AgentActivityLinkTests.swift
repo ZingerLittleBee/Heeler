@@ -40,7 +40,7 @@ struct AgentActivityLinkTests {
 }
 
 /// Another app knows a Host only the way it reaches it, so its link names an
-/// address or name and a herdr session, and the saved Hosts resolve it (#419).
+/// address or name and a session, and the saved Hosts resolve it (#419).
 @Suite("Agent link Host lookup")
 struct AgentLinkHostLookupTests {
     private static let studio = Host(
@@ -81,12 +81,19 @@ struct AgentLinkHostLookupTests {
                 == AgentNotificationTarget(hostID: Self.studioWork.id, paneID: "w1:p1"))
     }
 
-    @Test func legacyLookupNeverTargetsACoreTerminalWithTheSameAddress() throws {
+    @Test func aLookupOpensOnlyAHostWhoseKindHoldsThePane() throws {
         let core = Host(address: "studio.local", username: "dev", serverKind: .herdrCore)
+        let tmux = Host(address: "studio.local", username: "dev", serverKind: .tmux)
+        let rex = Host(address: "studio.local", username: "dev", serverKind: .rex)
         let link = "heeler://agent?host=studio.local&pane=t3"
-        #expect(try opened(link, in: [core]) == nil)
-        #expect(try opened(link, in: [core, Self.studio])
+        #expect(try opened(link, in: [core, tmux, rex]) == AgentNotificationTarget(hostID: core.id, paneID: "t3"))
+        #expect(try opened(link, in: [core, tmux, rex, Self.studio])
             == AgentNotificationTarget(hostID: Self.studio.id, paneID: "t3"))
+        let hosts = [Self.studio, core, tmux, rex]
+        #expect(try opened("heeler://agent?host=studio.local&pane=%253", in: hosts)
+            == AgentNotificationTarget(hostID: tmux.id, paneID: "%3"))
+        #expect(try opened("heeler://agent?host=studio.local&pane=session%3Aa%2Fblock%3Ab", in: hosts)
+            == AgentNotificationTarget(hostID: rex.id, paneID: "session:a/block:b"))
         let ownLink = try #require(AgentActivityLink.agentURL(hostID: core.id.uuidString, paneID: "t3"))
         #expect(try opened(ownLink.absoluteString, in: [core])
             == AgentNotificationTarget(hostID: core.id, paneID: "t3"))

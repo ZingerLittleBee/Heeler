@@ -92,7 +92,9 @@ Droid Chat on macOS and Linux Rex Hosts uses a Factory lifecycle hook. Chat can 
   on Chat and the terminal (`AgentDetailMenuOffers`): no New Agent,
   attachments, Rename Agent, Rename Workspace or Close. Skills and the agy
   model list need Host scripts, and Changes needs them too, so none shows;
-  an Agent's row reads no Changes totals (`rowsReadChanges`). Snippets,
+  an Agent's row reads no Changes totals (`rowsReadChanges`). (Updated
+  2026-11-29: on Linux and macOS the row reads them, see
+  [Update 2026-11-29](#update-2026-11-29-row-changes-totals).) Snippets,
   Back to Console, the surfaces, the Composer and the Agent switcher stay.
   Grok Build, Pi, Oh My Pi, OpenCode and Antigravity CLI Agents open on the
   Terminal surface. (Updated 2026-11-17: once the server has named a Linux or
@@ -501,3 +503,20 @@ report. The binder still checks the foreground PID, birth and transcript.
 The extension presence probe distinguishes this revision so the existing
 installation action can update a stale copy. [Chat evidence](../agents/rex-chat-parity.md)
 and [Linux report and exit observations](../agents/rex-linux-lab.md).
+
+## Update 2026-11-29: row Changes totals
+
+The POSIX project reads (`RexHostProjects`, reached through
+`RexConsoleProjection.withProjectReads`) already open Changes and Skills in a
+Rex Agent's detail on Linux and macOS. An Agent's row now reads its Changes
+totals there too (`HostCapabilities.rowsReadChanges` follows the kernel), so
+the row's totals, the detail's status line with its branch, and the By
+Workspace repository card's branch title show on a Rex Host as on the other
+kinds. The row reads through the same `ConsoleStore.readChanges` call the
+detail's Changes use: one bounded git exec on the Host's SSH connection per
+read, behind the Host's `GitExecGate`, once a row has settled on screen and
+again after each exit from Working, with no timer, so a Rex Host runs no more
+reads than a Herdr TUI Host with the same rows. A row on screen before the
+server named its kernel starts reading when it does
+(`AgentRowChanges.readsBegan`). A native Windows Rex Host, whose project reads
+stay off, reads no row totals.

@@ -112,7 +112,7 @@ actor TmuxHostSession {
         let gate: TmuxAskGate
         let operationTask: Task<Void, Never>
         var timeoutTask: Task<Void, Never>?
-        var timeout: Duration?
+        var deadline: ContinuousClock.Instant?
         var boundedByRevalidation: Bool
     }
     private var lifecycleTransition: Task<Void, Never>?
@@ -495,7 +495,7 @@ actor TmuxHostSession {
             gate: gate,
             operationTask: operationTask,
             timeoutTask: nil,
-            timeout: nil,
+            deadline: nil,
             boundedByRevalidation: timeout != nil)
         if let timeout {
             armInFlightAskTimeout(timeout, id: id)
@@ -520,9 +520,10 @@ actor TmuxHostSession {
 
     private func armInFlightAskTimeout(_ timeout: Duration, id: UUID) {
         guard var current = inFlightAsk, current.id == id else { return }
-        if let existing = current.timeout, timeout >= existing { return }
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        if let armed = current.deadline, armed <= deadline { return }
         current.timeoutTask?.cancel()
-        current.timeout = timeout
+        current.deadline = deadline
         current.boundedByRevalidation = true
         let gate = current.gate
         let operationTask = current.operationTask
@@ -568,7 +569,7 @@ actor TmuxHostSession {
             let started = ContinuousClock.now
             var listed = false
             do {
-                eventsLoop: for try await event in try await transport.inventoryEvents() {
+                eventsLoop: for try await event in try await transport.inventory() {
                     switch event {
                     case .inventory(let inventory):
                         guard await self?.noteInventory(inventory, run: run, generation: generation) == true

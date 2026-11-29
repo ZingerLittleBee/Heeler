@@ -325,16 +325,11 @@ struct RexForegroundChatLiveTests {
                 await chat.step()
                 return chat.conversation.phase == .following(path: fixture.firstFile)
             }
-            composer.replaceDraft(with: wrongPickMarker)
-            chat.draftDidChange(to: wrongPickMarker)
-            guard case .refused = await composer.send(policy: policy) else {
-                throw RexLab.LabError.unreadable("a read selection sent a draft to the other conversation")
-            }
-            #expect(composer.draft == wrongPickMarker)
             if native != nil, program == .codex {
                 let permission = "REX_LAB_APPROVE_WRONG_PICK_" + UUID().uuidString.prefix(8)
                 try await desktopLine(permission)
-                try await checkReadOnlyPermission(permission, directory: fixture.directory, chat: chat, projection: projection, pane: pane)
+                try await checkPermissionBesidePickedHistory(permission, pickedFile: fixture.firstFile, directory: fixture.directory,
+                    chat: chat, projection: projection, pane: pane)
                 _ = try await desktop.call(RexInventoryWire.terminalMethod("write"), payload: JSONValue.object([
                     "session_id": .string(first.sessionID), "block_id": .string(first.blockID), "args": .object(["data": .string("\u{1B}")]),
                 ]))
@@ -342,10 +337,22 @@ struct RexForegroundChatLiveTests {
                     guard let status = projection.agentsByPane[pane]?.agent.status else { return false }
                     return status == .idle || status == .done
                 }
-                #expect(composer.draft == wrongPickMarker)
             }
-            composer.replaceDraft(with: held)
-            chat.draftDidChange(to: held)
+            let pickComposer = AgentComposerStore(target: pane, checkedSend: sender) { _ in
+                Issue.record("A Rex Chat send must use the checked terminal sender")
+                throw TransportError.cancelled
+            }
+            pickComposer.bindChatDraft(to: chat.composerSessionID, program: program)
+            pickComposer.replaceDraft(with: wrongPickMarker)
+            var pickPolicy = ComposerDeliveryPolicy.chat(rules: rules,
+                activity: { ChatAgentActivity(projection.agentsByPane[pane]?.agent.status ?? .unknown) },
+                readScreen: typing.blockedScreen.readScreen, confirmSession: { await chat.confirmSessionBeforeSend(for: pickComposer) },
+                heldSession: { chat.sessionRefusalBeforeCheck() },
+                conversation: { chat.conversationGeneration })
+            pickPolicy.sessionWrite = chat.composerWriteCheck(for: pickComposer)
+            let misdirected = await pickComposer.send(policy: pickPolicy)
+            try #require(misdirected == .submittedViaAttach || misdirected == .deliveredViaAttach, "\(String(describing: misdirected))")
+            try #require(composer.draft == held)
             try await wait(for: "the explicitly selected conversation to contain the desktop marker") {
                 guard case .listed(let list) = try await projection.chatCandidates(paneID: pane, program: program)
                 else { return false }
@@ -384,6 +391,9 @@ struct RexForegroundChatLiveTests {
             if let successor, !chat.conversation.transcript.entries.contains(where: { $0.content == .assistant(.init(text: successor)) }) {
                 return false
             }
+            if needsPick, !chat.conversation.transcript.entries.contains(where: { $0.content == .assistant(.init(text: wrongPickMarker)) }) {
+                return false
+            }
             nextFile = path
             return true
         }
@@ -407,16 +417,11 @@ struct RexForegroundChatLiveTests {
             composer.replaceDraft(with: text)
             chat.draftDidChange(to: text)
             let sent = await composer.send(policy: policy)
-            if needsPick {
-                guard case .refused = sent else { throw RexLab.LabError.unreadable("the picked history accepted a new draft") }
-                try #require(composer.draft == text)
-            } else {
-                try #require(sent == .submittedViaAttach || sent == .deliveredViaAttach, "\(String(describing: sent))")
-                try await wait(for: "the independent new conversation to receive only its own phone draft") {
-                    await chat.step()
-                    return chat.conversation.transcript.recordedPrompts.filter { $0.text == text }.count == 1 &&
-                        chat.conversation.transcript.entries.contains { $0.content == .assistant(.init(text: text)) }
-                }
+            try #require(sent == .submittedViaAttach || sent == .deliveredViaAttach, "\(String(describing: sent))")
+            try await wait(for: "the new conversation to receive only its own phone draft") {
+                await chat.step()
+                return chat.conversation.transcript.recordedPrompts.filter { $0.text == text }.count == 1 &&
+                    chat.conversation.transcript.entries.contains { $0.content == .assistant(.init(text: text)) }
             }
             nextDraftMarker = text
             if needsPick {
@@ -444,12 +449,12 @@ struct RexForegroundChatLiveTests {
             let data = try #require(try await files.read(path: path, from: 0, to: bytes, chunk: 64 << 10))
             if let nextDraftMarker {
                 let receivedDraft = data.range(of: Data(nextDraftMarker.utf8)) != nil
-                #expect(receivedDraft == (path == nextFile && !needsPick))
+                #expect(receivedDraft == (path == nextFile))
             }
             let containsHeld = data.range(of: Data(heldMarker.utf8)) != nil
             #expect(!containsHeld)
             let containsWrongPick = data.range(of: Data(wrongPickMarker.utf8)) != nil
-            #expect(!containsWrongPick)
+            #expect(containsWrongPick == (needsPick && path == nextFile))
             if path != nextFile {
                 let containsNewReply = data.range(of: Data(rotated.utf8)) != nil
                 #expect(!containsNewReply)
@@ -532,10 +537,12 @@ private extension RexForegroundChatLiveTests {
         return staged.path
     }
 
-    /// A retained action on the desktop's real prompt while the phone is
-    /// explicitly reading the previous thread. Only the desktop may answer.
-    func checkReadOnlyPermission(_ marker: String, directory: String, chat: AgentChatStore, projection: RexConsoleProjection, pane: String) async throws {
-        try #require(chat.isReadingPickedConversation)
+    /// A retained action on the desktop's real prompt while the phone shows the
+    /// explicitly picked previous thread. Only the desktop may answer.
+    func checkPermissionBesidePickedHistory(
+        _ marker: String, pickedFile: String, directory: String, chat: AgentChatStore, projection: RexConsoleProjection, pane: String
+    ) async throws {
+        try #require(chat.conversation.phase == .following(path: pickedFile))
         chat.blocked.show()
         defer { chat.blocked.hide() }
         var shown: BlockedCardStore.Content = .none
@@ -546,8 +553,6 @@ private extension RexForegroundChatLiveTests {
             switch chat.blocked.content {
             case .card(let card):
                 guard card.dialog.kind == .codexExec, card.dialog.subject.command?.contains(marker) == true else { return false }
-            case .generic(let excerpt):
-                guard excerpt.rows.map(\.text).joined(separator: " ").contains(marker), excerpt.numbered[1]?.contains("Yes") == true else { return false }
             case .unreadable:
                 guard chat.blocked.unreadableNote != nil else { return false }
             default: return false
@@ -559,8 +564,6 @@ private extension RexForegroundChatLiveTests {
         case .card(let card):
             let allow = try #require(card.dialog.options.first { $0.role == .approve })
             await chat.blocked.perform(.choose(ordinal: allow.ordinal), shownCard: card)
-        case .generic:
-            await chat.blocked.press(number: 1)
         case .unreadable:
             await chat.blocked.press(number: 1)
             await chat.blocked.sendKeys(["enter"])
@@ -933,7 +936,7 @@ struct RexAntigravityChatLiveTests {
         let desktop = try await RexSSHTransport.connect(over: HeelerSSHTransport.connect(settings: ssh), socket: socket)
         defer { Task { await desktop.close() } }
         let host = Host(name: "heeler-lab-agy-bound", address: "127.0.0.1", port: lab.port, username: lab.user, serverKind: .rex)
-        let console = ConsoleStore(makeRexSession: { _ in link })
+        let console = ConsoleStore(prefetchesProcessBoundChats: false, makeRexSession: { _ in link })
         console.setHosts([host])
         defer { console.setHosts([]) }
         await console.resume()

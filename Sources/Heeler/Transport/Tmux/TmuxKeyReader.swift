@@ -9,6 +9,51 @@ enum TmuxInput: Equatable, Sendable {
     /// A bracketed paste's text, pasted from a buffer so that tmux brackets it
     /// as the Pane's program asked.
     case paste(String)
+    case reports([TmuxReport])
+}
+
+struct TmuxReport: Equatable, Sendable {
+    let bytes: [UInt8]
+
+    func aimed(columns: Int, rows: Int) -> [UInt8] {
+        guard columns > 0, rows > 0, let wheel = Wheel(bytes), wheel.column > columns || wheel.row > rows else {
+            return bytes
+        }
+        let column = wheel.column > columns ? max(1, columns / 2) : wheel.column
+        let row = wheel.row > rows ? max(1, rows / 2) : wheel.row
+        return Array(wheel.encoding.report(button: wheel.button, column: column, row: row))
+    }
+
+    private struct Wheel {
+        let encoding: TerminalMouseEncoding
+        let button: TerminalMouseEncoding.Button
+        let column: Int
+        let row: Int
+
+        init?(_ bytes: [UInt8]) {
+            if bytes.count == 6, bytes.starts(with: [0x1B, 0x5B, 0x4D]) {
+                guard let button = TerminalMouseEncoding.Button(rawValue: Int(bytes[3]) - 32) else { return nil }
+                encoding = .legacy
+                self.button = button
+                column = Int(bytes[4]) - 32
+                row = Int(bytes[5]) - 32
+            } else if bytes.starts(with: [0x1B, 0x5B, 0x3C]), bytes.last == UInt8(ascii: "M") {
+                let fields = bytes.dropFirst(3).dropLast()
+                    .split(separator: UInt8(ascii: ";"), omittingEmptySubsequences: false)
+                    .map { Int(String(decoding: $0, as: UTF8.self)) }
+                guard fields.count == 3, let code = fields[0],
+                    let button = TerminalMouseEncoding.Button(rawValue: code), let column = fields[1],
+                    let row = fields[2]
+                else { return nil }
+                encoding = .sgr
+                self.button = button
+                self.column = column
+                self.row = row
+            } else {
+                return nil
+            }
+        }
+    }
 }
 
 /// A key as tmux names it: `Enter`, `BTab`, `C-a`, `M-Up`, `C-S-A`.
@@ -45,10 +90,9 @@ struct TmuxKey: Equatable, Sendable {
 ///
 /// Text runs become `.text`, control bytes and escape sequences become keys,
 /// and a bracketed paste becomes `.paste`. What is no key is dropped: the
-/// view's answers to queries (tmux answered the program already), focus and
-/// mouse reports, key releases, and keys tmux cannot name (Super, Hyper and
-/// kitty's keys without a character). `TmuxInputStream` reads the view's
-/// writes one after another.
+/// view's answers to queries (tmux answered the program already), key
+/// releases, and keys tmux cannot name (Super, Hyper and kitty's keys without
+/// a character). `TmuxInputStream` reads the view's writes one after another.
 enum TmuxKeyReader {
     /// Reads `bytes` whole: a paste with no end marker runs to their end.
     static func read(_ bytes: Data) -> [TmuxInput] {
@@ -72,9 +116,12 @@ enum TmuxKeyReader {
     /// Appends `more` to `inputs`, one text run where two meet.
     static func append(_ more: [TmuxInput], to inputs: inout [TmuxInput]) {
         for input in more {
-            if case .text(let text) = input, case .text(let run)? = inputs.last {
+            switch (input, inputs.last) {
+            case (.text(let text), .text(let run)?):
                 inputs[inputs.count - 1] = .text(run + text)
-            } else {
+            case (.reports(let reports), .reports(let run)?):
+                inputs[inputs.count - 1] = .reports(run + reports)
+            default:
                 inputs.append(input)
             }
         }
@@ -341,6 +388,7 @@ enum TmuxKeyReader {
         /// A control sequence at `index`; nil, with `index` unmoved, when it has
         /// no final byte. `.some(nil)` for a sequence that is no key.
         private mutating func csi() -> TmuxInput?? {
+            let start = index
             var at = index + 2
             let parametersStart = at
             while at < bytes.count, (0x30...0x3F).contains(bytes[at]) { at += 1 }
@@ -350,9 +398,11 @@ enum TmuxKeyReader {
             guard at < bytes.count, (0x40...0x7E).contains(bytes[at]) else { return nil }
             let final = bytes[at]
             index = at + 1
-            guard intermediatesStart == at,
-                parameters.first.map({ !(0x3C...0x3F).contains($0) }) ?? true
-            else { return .some(nil) }
+            guard intermediatesStart == at else { return .some(nil) }
+            if takesReport(parameters: parameters, final: final) {
+                return .some(.reports([TmuxReport(bytes: Array(bytes[start..<index]))]))
+            }
+            guard parameters.first.map({ !(0x3C...0x3F).contains($0) }) ?? true else { return .some(nil) }
             if final == UInt8(ascii: "M"), parameters.isEmpty {
                 // An X10 mouse report: three bytes of button and position.
                 index = min(bytes.count, index + 3)
@@ -399,6 +449,43 @@ enum TmuxKeyReader {
                 guard let name = TmuxKeyReader.finalKeys[final] else { return .some(nil) }
                 return .some(TmuxKeyReader.input(.named(name), modifiers))
             }
+        }
+
+        private mutating func takesReport(parameters: [UInt8], final: UInt8) -> Bool {
+            switch final {
+            case UInt8(ascii: "I"), UInt8(ascii: "O"):
+                return parameters.isEmpty
+            case UInt8(ascii: "M") where parameters.isEmpty:
+                guard let end = Self.legacyReportEnd(in: bytes, from: index) else { return false }
+                index = end
+                return true
+            case UInt8(ascii: "M"), UInt8(ascii: "m"):
+                let isSGR = parameters.first == UInt8(ascii: "<")
+                guard isSGR || final == UInt8(ascii: "M") else { return false }
+                let fields = (isSGR ? parameters.dropFirst() : parameters[...])
+                    .split(separator: UInt8(ascii: ";"), omittingEmptySubsequences: false)
+                return fields.count == 3
+                    && fields.allSatisfy { !$0.isEmpty && $0.allSatisfy { (0x30...0x39).contains($0) } }
+            default:
+                return false
+            }
+        }
+
+        private static func legacyReportEnd(in bytes: [UInt8], from start: Int) -> Int? {
+            var at = start
+            var values = 0
+            var wide = false
+            while values < 3, at < bytes.count {
+                if (0xC2...0xDF).contains(bytes[at]), at + 1 < bytes.count, (0x80...0xBF).contains(bytes[at + 1]) {
+                    at += 2
+                    wide = true
+                } else {
+                    at += 1
+                }
+                values += 1
+            }
+            if values == 3, wide { return at }
+            return start + 3 <= bytes.count ? start + 3 : nil
         }
 
         /// Parameters split at `;`, each split at `:`. An empty one reads as nil.

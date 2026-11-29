@@ -663,3 +663,101 @@ list's query of a directory's roots is not, for herdr-core Hosts only.
   an argv a check brings off the Host. Only its last path part leaves, only when it
   holds nothing but `[A-Za-z0-9._-]`, which rules out `--token=x` but not a bare token
   a process set as its argv[0], and it is only ever compared to a program's name.
+
+## Update 2026-11-29: a background check after each connection
+
+The app also binds each Agent once per connection without Chat opening, on
+herdr-core, tmux and Rex Hosts on Linux and macOS, as Herdr TUI Hosts read
+each Agent's conversation after connecting. Chat then opens on what was read,
+a saved Chat entry exists for an Agent this device never opened, and Background
+Work can hold a Claude Code or Antigravity CLI Agent at Working in the list.
+
+- After a fresh snapshot, while the app is active, the Console takes one Agent
+  at a time per Host whose program's Chat opens there, and makes the check an
+  opened Chat makes. Suspending, a lost connection and removing the Host end it.
+  A program Chat reads by query (OpenCode, Devin, Amp), Antigravity CLI on a Rex
+  Host before its detail binds it, and native Windows Hosts are left out.
+- Only an exact binding, or a pick that stands, is followed: the conversation is
+  read and saved as an opened Chat's would be. Any other answer, can't tell and
+  multiple sessions included, leaves the Agent as it was, with nothing saved for
+  it, and the check is not made again on that connection, except that an Agent
+  still launching, with no conversation yet, or whose conversation has no file
+  yet is checked again at its next status change. A check that fails, and a
+  conversation not found yet, are tried again up to three times.
+- The connection's check clears no label it finds stale. A Chat this device
+  never showed clears none in its later background checks either, and does not
+  read a herdr-core Terminal's screen, since that read opens an attach of its
+  own. So it changes no Pane and sends no input, and the next check of an opened
+  Chat clears what it finds stale. When its Agent leaves for the shell, its
+  pick is not checked again.
+- A Chat that finds running Background Work keeps watching it while hidden, as a
+  Chat opened and left does, and so checks again on the events above until the
+  work ends. An Antigravity CLI Chat not yet shown on a herdr-core Host is the
+  exception for its tasks and subagents: one can end with nothing in the
+  transcript, and only the screen read that Chat skips would see it, so they
+  neither keep it watching nor hold the Agent at Working until the Chat shows.
+  Its Swarm task workers still do.
+- The cost per Agent per connection is one check, usually one exec and the reads
+  of the program's own evidence, and then the conversation's own reads. A Codex
+  check reads the head of each rollout its process holds, up to eight. A Droid
+  check takes up to four execs: its processes and the session its hook reports
+  are read once, and again when that first pass names no session. A check that
+  fails or is cut short, and a conversation not found yet or not read, is made
+  at most three more times while the Agent's record stays the same. An Agent
+  still launching, with no conversation yet, or whose conversation has no file
+  yet or is not found, is checked again at each of its status changes, and a
+  conversation still not found then gets its three more tries again. Past
+  those, a status, turn or foreground event makes no check for an Agent whose
+  Chat is neither open nor watching.
+- The Console keeps at most eight hidden Chats in memory, across all Hosts
+  together, and after each check lets go of the least recently used that
+  shows nothing and watches no Background Work. With more Agents than that,
+  some checks leave only their saved Chat, which an opened Chat starts from,
+  and the check is not made again on that connection.
+
+## Update 2026-11-29: Chat's Stop needs the turn Chat shows
+
+Chat's Stop on these Hosts checked only that a known Agent still held the
+foreground (ADRs 0035 and 0045), and for Droid and Devin their recorded turn.
+Its keys reach whatever conversation the program shows. A Codex after `/new`,
+which holds only the old rollout until a prompt (Consequences above), or a
+Codex or Grok Build holding two sessions, so took Chat's Stop into a turn Chat
+did not show, and so did a turn a queued message started while Chat's attach
+or viewer opened. Rex Hosts already refused there (ADR 0055's update of
+2026-11-27), and the reasons are the programs', not Rex's.
+
+- While Chat shows a turn of its conversation, its Stop, in every program,
+  presses nothing unless that conversation's last turn is open and, inside the
+  key queue before the keys, Chat reads the record again and finds the same
+  open turn, and a fresh check names the conversation Chat shows. On tmux that
+  runs once Chat's Attach is open and the foreground checked again, as Rex runs
+  it in the block's lane; on herdr-core it runs before Chat's viewer opens,
+  which checks the holder again. OpenCode also needs its terminal title, as a
+  Send does. Otherwise Stop says the active turn could not be verified, and the
+  user stops it from the Terminal. Droid and Devin keep their own check.
+- A pick counts, where Rex's Stop needs a binding of Heeler's own. Here a pick
+  already takes Chat's input, and it is how Chat follows a Pi without its
+  extension (a Pi Heeler started reads as one), an OpenCode with neither its
+  plugin nor a launch id, and a Codex or Grok Build holding two sessions. A
+  wrong pick's record shows no open turn while the program works elsewhere, so
+  the turn check refuses it. One whose own last turn never recorded an end, as
+  a Claude Code prompt withdrawn by Esc at the desktop leaves, is not told
+  apart. Rex Hosts keep refusing a pick.
+- While Chat shows no turn, because it follows no conversation or its record
+  holds none yet, Stop checks the holder only, as before: nothing on screen
+  names a turn Stop could miss, and a first turn whose evidence comes late
+  (Grok Build's row, Oh My Pi without its extension) stays stoppable from Chat.
+  If Chat moves to a conversation or reads a first turn between the tap and the
+  keys, Stop presses nothing.
+- No Program Status read is added. The fresh read of the record tells a turn
+  that ended or a new one, and a status that left Working already ended Stop's
+  wait.
+- tmux still writes idle once the keys leave (ADR 0046), and its
+  compare-and-set keeps any newer report. A key the program ignored, as when a
+  desktop menu takes Esc, can leave a running turn reading Idle until the
+  program's next report. Claude Code reports nothing on an interrupt, and its
+  record shows none before any output, so nothing better tells.
+- The terminal Composer's Stop is unchanged: it shows no conversation.
+- A Stop now waits for one check (usually an exec and the evidence's reads)
+  and one read of the record before its keys. A slow link that fails either
+  refuses Stop with the same notice.

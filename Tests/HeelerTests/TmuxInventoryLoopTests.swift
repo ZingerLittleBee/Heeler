@@ -23,8 +23,9 @@ struct TmuxInventoryLoopTests {
     @Test func theOneServerCommandCarriesNoStartAndTheSocketPath() {
         let script = script()
         let commands = script.split(separator: "\n").filter { $0.contains("\"$t\"") }
-        #expect(commands.count == 1)
-        #expect(commands.allSatisfy { $0.contains(#""$t" -N -u -S "$s" list-panes -a -F "$F""#) })
+        #expect(commands.count == 2)
+        #expect(commands.first?.contains(#""$t" -N -u -S "$s" list-panes -a -F "$K""#) == true)
+        #expect(commands.last?.contains(#""$t" -N -u -S "$s" list-panes -a -F "$F""#) == true)
         #expect(script.contains("\nt='/usr/bin/tmux'\n"))
         #expect(script.contains("\ns='/tmp/tmux-501/default'\n"))
         #expect(!script.contains(" -L "))
@@ -47,8 +48,8 @@ struct TmuxInventoryLoopTests {
         #expect(script().contains("sleep 1\n"))
     }
 
-    @Test func theFormatHoldsOnlyWhatChangesWhenSomethingHappens() {
-        let format = TmuxInventoryLoop.format
+    @Test func theChangeFormatHoldsOnlyWhatChangesWhenSomethingHappensAndRowsAddTheTitle() {
+        let format = TmuxInventoryLoop.changeFormat
         var names: [String] = []
         var rest = Substring(format)
         while let open = rest.range(of: "#{") {
@@ -62,15 +63,18 @@ struct TmuxInventoryLoopTests {
         let allowed: Set<String> = [
             "pid", "start_time", "session_id", "session_name", "window_id", "window_index", "window_name",
             "pane_id", "pane_index", "pane_pid", "pane_width", "pane_height", "pane_dead", "pane_pipe",
-            "pane_current_command", "pane_current_path", "@heeler-status", "@heeler-session", "@heeler-pipe",
-            "@heeler-attach", "@heeler-worktree", "@heeler-chat", "@heeler-agent-name",
+            "automatic-rename", "pane_current_command", "pane_current_path", "@heeler-status", "@heeler-session",
+            "@heeler-pipe", "@heeler-attach", "@heeler-worktree", "@heeler-chat", "@heeler-agent-name",
         ]
         #expect(Set(names) == allowed)
         for word in ["title", "cursor", "activity", "history", "client", "_active", "last"] {
             #expect(!format.contains(word))
         }
-        // Twelve fixed fields on the row's first line and ten shell-quoted text fields after it.
-        #expect(names.count == 12 + 11)
+        // Thirteen fixed fields on the row's first line and eleven shell-quoted text fields after it.
+        #expect(names.count == 13 + 11)
+        #expect(
+            TmuxInventoryLoop.format
+                == String(format.dropLast(2)) + " #{?#{==:#{pane_title},#{host}},,#{q:pane_title}} .")
     }
 
     // MARK: Reading
@@ -147,14 +151,14 @@ struct TmuxInventoryLoopTests {
         var text = Data("\(nonce) begin\n".utf8)
         text.append(Data("no server running on /tmp/tmux-501/default\n".utf8))
         text.append(TmuxLoopText.row(good, instance: instance))
-        // Eleven fixed fields, a pane id with no sigil, a row with too few quoted fields, and unescaped `$`.
-        text.append(Data("1\t2\t$0\t@0\t0\t%5\t0\t1\t80\t24\t0\n          .\n".utf8))
-        text.append(Data("1\t2\t$0\t@0\t0\t5\t0\t1\t80\t24\t0\t0\n          .\n".utf8))
-        text.append(Data("4100\t1794000000\t$0\t@0\t0\t%6\t0\t1\t80\t24\t0\t0\nab .\n".utf8))
-        text.append(Data("4100\t1794000000\t$0\t@0\t0\t%7\t0\t1\t80\t24\t0\t0\na$b          .\n".utf8))
+        // Twelve fixed fields, a pane id with no sigil, a row with too few quoted fields, and unescaped `$`.
+        text.append(Data("1\t2\t$0\t@0\t0\t%5\t0\t1\t80\t24\t0\t0\n          .\n".utf8))
+        text.append(Data("1\t2\t$0\t@0\t0\t5\t0\t1\t80\t24\t0\t0\t1\n          .\n".utf8))
+        text.append(Data("4100\t1794000000\t$0\t@0\t0\t%6\t0\t1\t80\t24\t0\t0\t1\nab .\n".utf8))
+        text.append(Data("4100\t1794000000\t$0\t@0\t0\t%7\t0\t1\t80\t24\t0\t0\t1\na$b          .\n".utf8))
         text.append(TmuxLoopText.row(other, instance: instance))
         // Also a truncated row right before the arguments marker.
-        text.append(Data("4100\t1794000000\t$0\t@0\t0\t%8\t0\t1\t80\t24\t0\t0\nab .\n".utf8))
+        text.append(Data("4100\t1794000000\t$0\t@0\t0\t%8\t0\t1\t80\t24\t0\t0\t1\nab .\n".utf8))
         text.append(Data("\(nonce) argv\n\(nonce) end\n".utf8))
 
         var reader = TmuxInventoryLoop.Reader(nonce: nonce)

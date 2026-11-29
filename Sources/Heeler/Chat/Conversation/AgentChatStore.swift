@@ -93,6 +93,15 @@ enum ChatCandidatePreview: Equatable, Sendable {
     case unreadable(String)
 }
 
+struct ChatTimeoutRetry: Equatable, Sendable {
+    static let persistentAttempts = 3
+
+    let attempts: Int
+    let nextAttempt: Date
+
+    var isPersistent: Bool { attempts >= Self.persistentAttempts }
+}
+
 /// One Agent's Chat (ADR 0024): the conversation herdr says the Agent is
 /// in, followed while Chat shows.
 ///
@@ -118,8 +127,7 @@ final class AgentChatStore {
         /// The active pace of a conversation read by query, each read an
         /// exec on the Host (ADR 0025).
         var queryActiveInterval: Duration = .seconds(2)
-        /// The longest pause a query that keeps timing out backs off to.
-        var queryTimeoutBackoffCap: Duration = .seconds(30)
+        var timeoutBackoff: [TimeInterval] = [5, 10, 20, 30]
         /// How long after a change, a send or a status change polling stays
         /// at the active interval.
         var activeLinger: TimeInterval = 15
@@ -247,6 +255,8 @@ final class AgentChatStore {
     /// Changes whenever Chat starts following another conversation, which
     /// the timeline opens at its end instead of diffing into.
     private(set) var conversationGeneration = 0
+    private(set) var followGeneration = 0
+    @ObservationIgnored private var lastFollow = Follow(generation: 0, follows: false)
     /// Each message `updateSends(_:)` reported, by Composer message id.
     private(set) var sendStatuses: [UUID: SendStatus] = [:]
     /// The dialog the Agent waits on while herdr reports it Blocked.
@@ -279,10 +289,13 @@ final class AgentChatStore {
     @ObservationIgnored private var warmedPrefetchKey: (generation: Int, revision: Int)?
     @ObservationIgnored private var prefetchEntriesRevision = 0
 
-    /// Whether a live read on a connected Host shows non-stale Background Work
-    /// or Swarm task workers still running.
     var hasRunningBackgroundWork: Bool {
-        isHostConnected && (backgroundWork.holdsActivePace || agySwarm?.holdsActivePace == true)
+        isHostConnected
+            && ((backgroundWork.holdsActivePace && canRetireBackgroundWork) || agySwarm?.holdsActivePace == true)
+    }
+
+    private var canRetireBackgroundWork: Bool {
+        program != .agy || hasBeenShown || !source.screen.readOpensAttach
     }
     /// Codex's visible model catalog (`models_cache.json` on the Host, or
     /// built-in presets before a cache file exists).
@@ -323,6 +336,7 @@ final class AgentChatStore {
     /// From `retry()` until a turn of the loop that began after it ends,
     /// so Check Again shows the look it asked for.
     private(set) var isRetrying = false
+    private(set) var timeoutRetry: ChatTimeoutRetry?
 
     /// Until the first read of the launch, waiting for a session may be
     /// the notice's case, which a prompt won't end: Chat keeps looking
@@ -390,7 +404,7 @@ final class AgentChatStore {
                 guard self.program.pinsComposerToSession, self.source.requiresIndependentInputSession,
                       let scope = self.source.coreScope, target.rexServerScope == scope,
                       self.displayedDroidTarget == target, target.draftID(for: self.program) == owner,
-                      !self.isReadingPickedConversation, let shown, let id = target.sessionID,
+                      let shown, let id = target.sessionID,
                       self.followed?.namesSameSession(as: shown) == true else { return false }
                 return shown.namesSameSession(as: ConversationReference(program: self.program, sessionID: id))
             }
@@ -416,6 +430,8 @@ final class AgentChatStore {
     }
 
     static let rexReadOnlyConversation = String(localized: "This conversation is open for reading. Use the terminal for input until Rex can verify the active conversation.")
+    static let rexUnconfirmedConversation = String(localized: "Heeler couldn't confirm that the terminal is still in this conversation, so it sent nothing. Check the terminal, then try again.")
+    static let rexUnconfirmedAfterPaste = String(localized: "Heeler couldn't confirm that the terminal is still in this conversation, so the message was not submitted. The text may still be in the Agent's input.")
 
     var composerSessionInputCheck: ChatSessionInputCheck? {
         if ampConnection?.isReadOnly == true { return { false } }
@@ -428,7 +444,7 @@ final class AgentChatStore {
             guard let self, let read = self.source.sessionEvidence,
                   let fresh = try? await read(), !Task.isCancelled else { return false }
             switch fresh {
-            case .bound(let id, _, _):
+            case .bound(let id, _, _), .picked(let id, _):
                 guard let shown, self.followed?.namesSameSession(as: shown) == true else { return false }
                 return ConversationReference(program: self.program, sessionID: id).namesSameSession(as: shown)
             case .unavailable(.noConversationYet):
@@ -457,6 +473,26 @@ final class AgentChatStore {
     /// the same process is holding, while Esc always goes to its current one.
     func rexStopVerification() -> ChatStopVerification {
         if ampConnection?.isReadOnly == true { return { false } }
+        return openTurnStopVerification(admitsPick: false)
+    }
+
+    func processBoundStopVerification() -> ChatStopVerification {
+        guard conversation.transcript.turns.isEmpty else {
+            let verify = openTurnStopVerification(admitsPick: true)
+            return { [weak self] in
+                guard await verify(), let self else { return false }
+                return !self.program.confirmsSessionBeforeSend || self.coreTitleConcern == nil
+            }
+        }
+        let generation = conversationGeneration
+        return { [weak self] in
+            guard let self else { return false }
+            return !Task.isCancelled && self.conversationGeneration == generation
+                && self.conversation.transcript.turns.isEmpty
+        }
+    }
+
+    private func openTurnStopVerification(admitsPick: Bool) -> ChatStopVerification {
         let shown = followed
         let turn = activeRecordedTurn
         let pinnedSession = composerSessionID
@@ -468,10 +504,18 @@ final class AgentChatStore {
             let previousRead = self.readsBegun
             await self.step()
             guard self.lastAppliedRead > previousRead, self.activeRecordedTurn == turn,
-                  case .bound(let id, _, _) = try? await evidence() else { return false }
+                  let id = Self.stopSessionID(in: try? await evidence(), admitsPick: admitsPick) else { return false }
             return !Task.isCancelled && ConversationReference(program: self.program, sessionID: id).namesSameSession(as: shown)
                 && self.followed?.namesSameSession(as: shown) == true && self.activeRecordedTurn == turn
                 && (!self.program.pinsComposerToSession || self.composerSessionID == pinnedSession)
+        }
+    }
+
+    private static func stopSessionID(in evidence: ChatSessionEvidence?, admitsPick: Bool) -> String? {
+        switch evidence {
+        case .bound(let id, _, _)?: id
+        case .picked(let id, _)? where admitsPick: id
+        default: nil
         }
     }
 
@@ -538,8 +582,6 @@ final class AgentChatStore {
     @ObservationIgnored private var codexHoldCheckFailedAt: Date?
     /// Whether the last check bound a confirmed pick, which a send guard watches.
     private var followsPick = false
-    var picksAreReadOnly: Bool { source.requiresIndependentInputSession }
-    var isReadingPickedConversation: Bool { picksAreReadOnly && followsPick }
     /// Sends made on the pick, until a turn's end says whether each arrived.
     @ObservationIgnored private var pickGuardSends: Set<UUID> = []
     @ObservationIgnored private var pickGuardTurnEnd: Date?
@@ -595,15 +637,16 @@ final class AgentChatStore {
     @ObservationIgnored private var needsRelocate = false
     @ObservationIgnored private var nextOpen: Date?
     @ObservationIgnored private var failedOpens = 0
-    /// Reads in a row that timed out, which slow a conversation read by
-    /// query.
-    @ObservationIgnored private var timedOutReads = 0
+    @ObservationIgnored private var stepReadTheHost = false
     @ObservationIgnored private var lastActivity: Date?
     @ObservationIgnored private var isSuspended = false
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var loopID: UUID?
     @ObservationIgnored private var isWatchingWhileHidden = false
     @ObservationIgnored private var hasPrefetched = false
+    @ObservationIgnored private(set) var hasBeenShown = false
+    @ObservationIgnored private var hasEnded = false
+    private var isUnseenBackgroundRead: Bool { !hasBeenShown && (isWatchingWhileHidden || isRunningUnviewedPrefetch) }
     @ObservationIgnored private var lastReportedRunningBackgroundWork = false
     /// The last loop's end, saving included; a new loop waits for it.
     @ObservationIgnored private var finishing: Task<Void, Never>?
@@ -842,6 +885,7 @@ final class AgentChatStore {
             if conversation.readFailure != nil {
                 nextOpen = nil
                 failedOpens = 0
+                readTimedOutConversationNow()
             } else {
                 switch conversation.phase {
                 case .locating, .unavailable(.notFound):
@@ -854,6 +898,7 @@ final class AgentChatStore {
         }
         viewers.insert(viewer)
         isVisible = true
+        hasBeenShown = true
         needsAgentRefresh = true
         needsLaunchCheck = true
         needsAgyScreenCheck = true
@@ -902,6 +947,7 @@ final class AgentChatStore {
 
     /// The Agent or its Host is gone.
     func end() {
+        hasEnded = true
         viewers.removeAll()
         isVisible = false
         warmedPrefetchKey = nil
@@ -960,8 +1006,8 @@ final class AgentChatStore {
     }
 
     @discardableResult
-    func prefetch(warmTimeline: Bool = false) async -> Bool {
-        guard !isSuspended, !Task.isCancelled else { return false }
+    func prefetch(refreshingAgent: Bool = true, warmTimeline: Bool = false) async -> Bool {
+        guard !hasEnded, !isSuspended, !Task.isCancelled else { return false }
         if isVisible { return loop.map { !$0.isCancelled } ?? false }
         if isWatchingWhileHidden {
             needsAgentRefresh = true
@@ -970,7 +1016,7 @@ final class AgentChatStore {
         }
         guard loop == nil else { return false }
         hasPrefetched = true
-        needsAgentRefresh = true
+        if refreshingAgent { needsAgentRefresh = true }
         let previous = finishing
         let id = UUID()
         loopID = id
@@ -999,6 +1045,43 @@ final class AgentChatStore {
             task.cancel()
         }
         return !Task.isCancelled && !task.isCancelled
+    }
+
+    enum BindingPrefetch: Equatable {
+        case read(Bool)
+        case unchecked
+        case unbound(ChatSessionEvidence)
+    }
+
+    func prefetchBinding() async -> BindingPrefetch {
+        guard let sessionEvidence = source.sessionEvidence, !isVisible, !isWatchingWhileHidden else {
+            return .read(await prefetch())
+        }
+        if let finishing { await finishing.value }
+        guard !hasEnded, !isSuspended, !Task.isCancelled, !isVisible, loop == nil else { return .unchecked }
+        let recordRevision = sessionRecordRevision
+        let read: (ChatSessionEvidence, DroidDialogTarget?)
+        do {
+            read = try await HerdrCoreSessionBinder.$leavesLabels.withValue(true) {
+                try await readEvidence(sessionEvidence)
+            }
+        } catch {
+            return .unchecked
+        }
+        guard !hasEnded, !Task.isCancelled, !isSuspended, !isVisible, loop == nil,
+            recordRevision == sessionRecordRevision
+        else { return .unchecked }
+        let (evidence, target) = read
+        switch evidence {
+        case .bound, .picked: break
+        default: return .unbound(evidence)
+        }
+        lastAgentRefresh = now()
+        agentRefreshFailure = nil
+        updateReadFailure()
+        adoptEvidence(evidence, droid: target)
+        needsAgentRefresh = false
+        return .read(await prefetch(refreshingAgent: false))
     }
 
     // MARK: Requests
@@ -1102,7 +1185,7 @@ final class AgentChatStore {
         if conversation.readFailure != nil {
             nextOpen = nil
             failedOpens = 0
-            timedOutReads = 0
+            readTimedOutConversationNow()
         } else {
             switch conversation.phase {
             case .locating, .unavailable(.notFound):
@@ -1156,6 +1239,7 @@ final class AgentChatStore {
         needsAgyScreenCheck = true
         loadedCodexCatalogScope = nil
         refreshCodexModelCatalogIfNeeded()
+        readTimedOutConversationNow()
         retryRequests += 1
         isRetrying = true
         wake()
@@ -1442,9 +1526,16 @@ final class AgentChatStore {
             source.onWillPerformVisibleRead?()
         }
         let retries = retryRequests
+        let backingOff = isBackingOffTimeout
+        if !backingOff, timeoutRetry != nil {
+            nextOpen = nil
+            if agentRefreshFailure != nil { needsAgentRefresh = true }
+        }
+        stepReadTheHost = false
         defer {
             if runningVisible { isPerformingVisibleStep = false }
             if isRetrying, retries == retryRequests, !Task.isCancelled { isRetrying = false }
+            if stepReadTheHost, !Task.isCancelled { noteReadOutcome() }
         }
         await restoreIfNeeded()
         guard !Task.isCancelled else { return }
@@ -1453,7 +1544,7 @@ final class AgentChatStore {
             lateEvidenceCheckAt = nil
             if evidenceReason != nil { needsAgentRefresh = true }
         }
-        if needsAgentRefresh || sessionRecheckIsDue, let fresh = await refreshAgent() {
+        if !backingOff, needsAgentRefresh || sessionRecheckIsDue, let fresh = await refreshAgent() {
             guard !Task.isCancelled else { return }
             await checkStartScreen(fresh)
         }
@@ -1470,7 +1561,7 @@ final class AgentChatStore {
             matchSends()
             refreshBackgroundWork()
             // The launch may be why no session comes.
-            if launchCheckIsDue { await checkLaunch() }
+            if !backingOff, launchCheckIsDue { await checkLaunch() }
             return
         }
         let context = projectionContext
@@ -1485,7 +1576,11 @@ final class AgentChatStore {
         let pollsFirst = pollsBeforeNextOlderPage
         pollsBeforeNextOlderPage = false
         let engineRead = PerfTrace.beginInterval("chat.read", "pane=\(agent.paneID)")
-        if let request = olderRequest, !pollsFirst {
+        if backingOff {
+            pollsBeforeNextOlderPage = pollsFirst
+            snapshot = await engine.reproject(context: context)
+            didRead = false
+        } else if let request = olderRequest, !pollsFirst {
             snapshot = await engine.loadOlder(context: context, automatic: request == .automatic)
             readOlder = true
             pollsBeforeNextOlderPage = true
@@ -1514,7 +1609,7 @@ final class AgentChatStore {
             "kind=\(readOlder ? "older" : polled ? "poll" : opened ? "open" : "reproject") entries=\(snapshot.transcript.entries.count)"
         )
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
-        if didRead { countTimeout(snapshot.readFailure) }
+        if didRead { stepReadTheHost = true }
         // The request is done, even with nothing new to read: the row shows
         // what the engine says now rather than the request.
         if readOlder, snapshot.older != .loading {
@@ -1598,7 +1693,7 @@ final class AgentChatStore {
         refreshBackgroundWork()
         // After the transcript, which never waits on it.
         guard !Task.isCancelled else { return }
-        if launchCheckIsDue { await checkLaunch() }
+        if !backingOff, launchCheckIsDue { await checkLaunch() }
     }
 
     private func restoreIfNeeded() async {
@@ -1664,7 +1759,11 @@ final class AgentChatStore {
                 await self.step()
                 guard !Task.isCancelled, self.shouldRunLoop else { break }
                 // The next page of a request doesn't wait for the pace.
-                if self.isVisible, self.olderRequest != nil, self.engine != nil, !self.isAwaitingSession { continue }
+                if self.isVisible, self.olderRequest != nil, self.engine != nil, !self.isAwaitingSession,
+                    !self.isBackingOffTimeout
+                {
+                    continue
+                }
                 await self.pause(self.isVisible ? self.interval : self.timing.idleInterval)
             }
             guard let self, !Task.isCancelled else { return }
@@ -1715,27 +1814,22 @@ final class AgentChatStore {
 
     /// The pause after each turn. Internal for tests.
     ///
-    /// A conversation read by query keeps its own active pace, and each read
-    /// in a row that timed out doubles the pause, up to a cap: a query past
-    /// its deadline holds the Host's query lane until its watchdog ends it
-    /// (ADR 0025).
+    /// A conversation read by query keeps its own active pace (ADR 0025).
     var interval: Duration {
+        if let timeoutRetry, isBackingOffTimeout {
+            return .seconds(timeoutRetry.nextAttempt.timeIntervalSince(now()))
+        }
         guard let due = lateEvidenceCheckAt else { return loopPace }
         return min(loopPace, .seconds(max(0, due.timeIntervalSince(now()))))
     }
 
     private var loopPace: Duration {
         if engine == nil { return .seconds(timing.sessionRecheck) }
-        guard source.adapter.readsByQuery else { return pace(active: timing.activeInterval) }
-        let pace = pace(active: timing.queryActiveInterval)
-        let cap = max(pace, timing.queryTimeoutBackoffCap)
-        var interval = pace
-        var doublings = timedOutReads
-        while doublings > 0, interval < cap {
-            interval *= 2
-            doublings -= 1
-        }
-        return min(interval, cap)
+        return pace(active: source.adapter.readsByQuery ? timing.queryActiveInterval : timing.activeInterval)
+    }
+
+    private var isBackingOffTimeout: Bool {
+        timeoutRetry.map { now() < $0.nextAttempt } ?? false
     }
 
     private func pace(active: Duration) -> Duration {
@@ -1749,14 +1843,20 @@ final class AgentChatStore {
         return timing.idleInterval
     }
 
-    /// Counts a read that timed out; a read without a failure starts over,
-    /// and another failure leaves the count.
-    private func countTimeout(_ failure: TransportError?) {
-        switch failure {
-        case .hostFileTimedOut?: timedOutReads += 1
-        case nil: timedOutReads = 0
-        default: break
+    private func readTimedOutConversationNow() {
+        guard let timeoutRetry else { return }
+        self.timeoutRetry = ChatTimeoutRetry(attempts: timeoutRetry.attempts, nextAttempt: now())
+    }
+
+    private func noteReadOutcome() {
+        guard conversation.readFailure == .hostFileTimedOut else {
+            timeoutRetry = nil
+            return
         }
+        let attempts = (timeoutRetry?.attempts ?? 0) + 1
+        let delays = timing.timeoutBackoff
+        let delay = delays.isEmpty ? 0 : delays[min(attempts, delays.count) - 1]
+        timeoutRetry = ChatTimeoutRetry(attempts: attempts, nextAttempt: now().addingTimeInterval(delay))
     }
 
     // MARK: Session
@@ -1795,13 +1895,17 @@ final class AgentChatStore {
                     needsAgentRefresh = true
                     return nil
                 }
-                let (evidence, target) = try await readEvidence(sessionEvidence)
+                stepReadTheHost = true
+                let (evidence, target) = try await HerdrCoreSessionBinder.$leavesLabels.withValue(isUnseenBackgroundRead) {
+                    try await readEvidence(sessionEvidence)
+                }
                 guard !Task.isCancelled, recordRevision == sessionRecordRevision else { return nil }
                 agentRefreshFailure = nil
                 updateReadFailure()
                 adoptEvidence(evidence, droid: target)
                 return nil
             }
+            stepReadTheHost = true
             let fresh = try await source.agentInfo()
             guard !Task.isCancelled, recordRevision == sessionRecordRevision else { return nil }
             consecutiveAgentRefreshLinkFailures = 0
@@ -1975,9 +2079,19 @@ final class AgentChatStore {
         }
         // The same id under another root is another file.
         let movedRoot = followed != nil && evidenceRoot != transcriptRoot
+        let rootsSavedCopy =
+            movedRoot && evidenceRoot == nil && resolution == .noSession && followed == reference
+        let savedScope = transcriptCacheScope
         evidenceRoot = transcriptRoot
         refreshCodexModelCatalogIfNeeded()
-        adopt(.bound(reference), replacingAgent: movedRoot)
+        if rootsSavedCopy, transcriptCacheScope == savedScope, let followed {
+            engine = makeEngine(followed)
+            restored = false
+            appliedRevision = nil
+            adopt(.bound(reference))
+        } else {
+            adopt(.bound(reference), replacingAgent: movedRoot)
+        }
     }
 
     private var codexCatalogScope: String {
@@ -2170,6 +2284,7 @@ final class AgentChatStore {
         guard next != resolution || replacingAgent else { return }
         if next != .noSession { forgetStaleSession() }
         resolution = next
+        noteFollow()
         blocked.update(awaitingSession: next == .noSession)
         if !replacingAgent, isAwaitingSession {
             conversation.phase = .unavailable(awaitingReason)
@@ -2267,6 +2382,7 @@ final class AgentChatStore {
         pickGuardTurnEnd = nil
         transcriptReadFailure = nil
         conversationGeneration += 1
+        noteFollow()
         // herdr reports another session: whatever went astray, Chat follows
         // the one the Agent is in now.
         sessionConcern = nil
@@ -2285,7 +2401,7 @@ final class AgentChatStore {
         needsRelocate = false
         nextOpen = nil
         failedOpens = 0
-        timedOutReads = 0
+        timeoutRetry = nil
         // Reads still running for the last conversation drop their results.
         outputs = ChatToolOutputs()
         waitingOutputs = []
@@ -2381,7 +2497,6 @@ final class AgentChatStore {
     /// Herdr TUI has no picks to make (ADR 0034).
     var offersCandidates: Bool {
         guard acceptsPicks else { return false }
-        if isReadingPickedConversation { return true }
         guard case .unavailable(let reason) = conversation.phase else { return false }
         return reason.leavesItToAPick
     }
@@ -2479,8 +2594,21 @@ final class AgentChatStore {
     /// the displayed thread. Release its reader and show the current explanation.
     private func leaveUnconfirmedConversation() {
         resolution = .noSession
+        noteFollow()
         continuedSession = nil
         followReference()
+    }
+
+    private struct Follow: Equatable {
+        let generation: Int
+        let follows: Bool
+    }
+
+    private func noteFollow() {
+        let follow = Follow(generation: conversationGeneration, follows: followed != nil && resolution != .noSession)
+        guard follow != lastFollow else { return }
+        lastFollow = follow
+        followGeneration += 1
     }
 
     /// A `/` command is the program's to answer, and many never reach a Transcript,
@@ -2665,10 +2793,6 @@ final class AgentChatStore {
     /// process has outlived. Never while there is no conversation yet, since the
     /// first Send starts it (ADR 0034).
     func sessionRefusalBeforeCheck() -> String? {
-        if isReadingPickedConversation {
-            sessionEvidenceMayHaveChanged()
-            return Self.rexReadOnlyConversation
-        }
         guard source.sessionEvidence != nil, followed == nil, case .unavailable(let reason) = conversation.phase
         else { return nil }
         switch reason {
@@ -2713,8 +2837,6 @@ final class AgentChatStore {
             return String(
                 localized: "\(name) is still starting, so Heeler sent nothing. Send again once it's running.",
                 comment: "Why a Chat send went nowhere: the program's name")
-        case .picked where source.requiresIndependentInputSession:
-            return Self.rexReadOnlyConversation
         case .bound, .picked:
             break
         }
@@ -2930,6 +3052,7 @@ final class AgentChatStore {
         guard program == .agy,
             isHostConnected,
             !agyScreenCheckUnavailable,
+            !(isUnseenBackgroundRead && source.screen.readOpensAttach),
             case .following = conversation.phase,
             !conversation.isFromCache,
             conversation.readFailure == nil

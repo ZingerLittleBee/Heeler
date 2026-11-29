@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/pairing.md at d418c957 -->
+<!-- Translated from docs/guides/pairing.md at d5c02ddd -->
 
 # 扫码配对 Host
 
@@ -111,7 +111,7 @@ npx -y heeler-pair@latest
 npx -y heeler-pair@latest --port 2222 --address 192.168.1.10
 ```
 
-在 **Herdr Core** 和 **Tmux** Server（不含 Rex）上，Agent Notifications、Live Activity 和 Usage 需要 Host Helper，Heeler 会在对应 Server 的页面上提供安装入口，参见[连接 Herdr Core](herdr-core.md#host-helper) 和[连接 Tmux](tmux.md#host-helper)。Rex 不使用 Host Helper，也不提供通知、Live Activity 或 Usage。
+在 **Herdr Core**、**Tmux** 和 **Rex** Server 上，Agent Notifications、Live Activity 和 Usage 需要 Host Helper，Heeler 会在对应 Server 的页面上提供安装入口，参见[连接 Herdr Core](herdr-core.md#host-helper)、[连接 Tmux](tmux.md#host-helper) 和[连接 Rex](rex.md#host-helper)。Rex 需要 Host Helper 0.5.14 或更新版本。
 
 ## 外出时使用
 

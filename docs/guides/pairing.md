@@ -109,7 +109,7 @@ Behind a port mapping, pass the address and port your iPhone or iPad reaches ins
 npx -y heeler-pair@latest --port 2222 --address 192.168.1.10
 ```
 
-On **Herdr Core** and **Tmux** Servers (not Rex), Agent Notifications, Live Activity, and Usage need the Host Helper, which Heeler offers on each Server's page: see [Connect Herdr Core](herdr-core.md#host-helper) and [Connect Tmux](tmux.md#host-helper). Rex does not use a Host Helper or offer notifications, Live Activity, or Usage.
+On **Herdr Core**, **Tmux**, and **Rex** Servers, Agent Notifications, Live Activity, and Usage need the Host Helper, which Heeler offers on each Server's page: see [Connect Herdr Core](herdr-core.md#host-helper), [Connect Tmux](tmux.md#host-helper), and [Connect Rex](rex.md#host-helper). Rex needs Host Helper 0.5.14 or newer.
 
 ## Use it away from home
 

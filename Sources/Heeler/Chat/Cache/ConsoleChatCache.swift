@@ -30,7 +30,9 @@ final class ConsoleChatCache {
     @ObservationIgnored private var pendingUpdates: [Host.ID: [Update]] = [:]
 
     private enum Update {
-        case snapshot([ConsoleAgent], conversationTitles: [ConsoleAgent.ID: String], coreScope: String?)
+        case snapshot(
+            [ConsoleAgent], conversationTitles: [ConsoleAgent.ID: String], coreScope: String?,
+            awaitingPaneIDs: Set<String>)
         case confirmation(Agent, ConsoleAgent, conversationTitle: String?, coreScope: String?)
         case removal(paneID: String)
         case branch(CheckoutHead.Branch, checkoutPath: String)
@@ -134,8 +136,10 @@ final class ConsoleChatCache {
     private func applyPendingUpdates(on host: Host) {
         for update in pendingUpdates.removeValue(forKey: host.id) ?? [] {
             switch update {
-            case .snapshot(let agents, let titles, let coreScope):
-                observe(agents, conversationTitles: titles, coreScope: coreScope, on: host)
+            case .snapshot(let agents, let titles, let coreScope, let awaitingPaneIDs):
+                observe(
+                    agents, conversationTitles: titles, coreScope: coreScope,
+                    awaitingPaneIDs: awaitingPaneIDs, on: host)
             case .confirmation(let fresh, let snapshot, let title, let coreScope):
                 confirm(fresh, for: snapshot, conversationTitle: title, coreScope: coreScope, on: host)
             case .removal(let paneID):
@@ -152,17 +156,27 @@ final class ConsoleChatCache {
         _ agents: [ConsoleAgent],
         conversationTitles: [ConsoleAgent.ID: String] = [:],
         coreScope: String? = nil,
+        awaitingPaneIDs: Set<String> = [],
         on host: Host
     ) {
         guard hosts[host.id] == host else { return }
         if loads[host.id] != nil {
             pendingUpdates[host.id, default: []].append(
-                .snapshot(agents, conversationTitles: conversationTitles, coreScope: coreScope))
+                .snapshot(
+                    agents, conversationTitles: conversationTitles, coreScope: coreScope,
+                    awaitingPaneIDs: awaitingPaneIDs))
             return
         }
         let ids = Set(agents.map(\.id))
-        confirmed = confirmed.filter { $0.key.hostID != host.id || ids.contains($0.key) }
-        let next = agents.compactMap { agent -> ChatCachedAgent? in
+        confirmed = confirmed.filter {
+            $0.key.hostID != host.id || ids.contains($0.key) || awaitingPaneIDs.contains($0.key.paneID)
+        }
+        let livePaneIDs = Set(agents.map(\.agent.paneID))
+        let awaiting = (records[host.id] ?? []).filter {
+            awaitingPaneIDs.contains($0.paneID) && !livePaneIDs.contains($0.paneID)
+                && Self.coreScope($0.coreScope, matches: coreScope)
+        }
+        let listed = agents.compactMap { agent -> ChatCachedAgent? in
             guard AgentChatAvailability.mayOfferChat(for: agent.agent) else { return nil }
             var entry: ChatCachedAgent
             if let known = confirmed[agent.id], known.snapshot == agent.agent.agentSession,
@@ -192,9 +206,18 @@ final class ConsoleChatCache {
             }
             guard entry.isValid(for: host) else { return nil }
             return entry
-        }.sorted { $0.paneID < $1.paneID }
-        let structure = ChatCachedWorkspace.structure(of: agents, keeping: structures[host.id] ?? [])
-        replace(next, structure: structure, sidebarSnapshot: sidebarSnapshots[host.id], on: host)
+        }
+        let next = (listed + awaiting).sorted { $0.paneID < $1.paneID }
+        let previous = structures[host.id] ?? []
+        var structure = ChatCachedWorkspace.structure(of: agents, keeping: previous)
+        let listedWorkspaceIDs = Set(structure.map(\.id))
+        let awaitingWorkspaceIDs = Set(awaiting.map(\.workspaceID))
+        structure += previous.filter {
+            awaitingWorkspaceIDs.contains($0.id) && !listedWorkspaceIDs.contains($0.id)
+        }
+        replace(
+            next, structure: structure.sorted { $0.id < $1.id },
+            sidebarSnapshot: sidebarSnapshots[host.id], on: host)
     }
 
     func confirm(

@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/easytier.md at d65d8b36 -->
+<!-- Translated from docs/guides/easytier.md at f5dee266 -->
 
 # 通过 EasyTier 连接 Heeler
 

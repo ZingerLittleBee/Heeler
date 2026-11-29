@@ -9,6 +9,10 @@ recently updated thread can be running in the background. Herdr TUI
 identifies the foreground process, while Amp's plugin API identifies the
 thread currently selected inside it.
 
+Amended 2026-11-28 (see [Update 2026-11-28: every POSIX Server Kind sends](#update-2026-11-28-every-posix-server-kind-sends)):
+herdr-core and tmux Hosts bind Amp too, and Chat sends through the plugin on
+Rex as on Herdr TUI.
+
 ## Decision
 
 On a macOS or Linux Herdr TUI or Rex Host, Chat binds to exactly one foreground Amp CLI.
@@ -41,7 +45,7 @@ Composer's message ID, so repeating that request within the binding appends
 it at most once. A lost reply leaves the outcome unknown. Commands,
 attachments and approval dialogs use Terminal.
 
-On macOS and Linux Rex, Chat rechecks the same server instance, session, block and foreground process before and after a plugin read. Its plugin transport accepts only binding and page requests. All input goes through the regular Rex terminal. Plugin installation and updates use the same user confirmation and exact-byte checks as Herdr TUI. If the plugin unloads or the process changes, Chat drops the displayed binding and asks the user to reconnect the plugin.
+On macOS and Linux Rex, Chat rechecks the same server instance, session, block and foreground process before and after a plugin read. Its plugin transport accepts only binding and page requests. All input goes through the regular Rex terminal. (Amended 2026-11-28: the transport passes every request; see the update below.) Plugin installation and updates use the same user confirmation and exact-byte checks as Herdr TUI. If the plugin unloads or the process changes, Chat drops the displayed binding and asks the user to reconnect the plugin.
 
 ## Consequences
 
@@ -53,3 +57,12 @@ and other Server Kinds needs its own verified way to identify and reach the plug
 
 See the [Amp plugin API](https://ampcode.com/docs/plugin-api) and
 [plugin installation and lifecycle](https://ampcode.com/docs/customize/plugins).
+
+## Update 2026-11-28: every POSIX Server Kind sends
+
+Chat now binds Amp on macOS and Linux herdr-core and tmux Hosts as well, and
+offers the plugin install there. On Rex the plugin transport passes every
+request, so the Composer's Send reaches the displayed thread through the
+plugin, as on Herdr TUI. Rex still rechecks the server instance, session,
+block and foreground process around each exchange. Native Windows has no Amp
+Chat.

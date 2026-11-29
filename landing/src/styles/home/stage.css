@@ -149,7 +149,6 @@
     transition: opacity 0.5s var(--ease-out), transform 0.95s var(--ease-out-expo), filter 0.5s var(--ease-out);
   }
   .dev .lp-phone-screen > img:is([data-screen='chat'], [data-screen='live-terminal']) { background: #101010; }
-  .dev .lp-phone-screen > img[data-screen='usage'] { background: #f2f1f6; }
   /* the lock screen wallpaper differs on every edge: one gradient per side, the left and right ones over the top and bottom ones */
   .dev .lp-phone-screen > img[data-screen='live-activity'] {
     background:

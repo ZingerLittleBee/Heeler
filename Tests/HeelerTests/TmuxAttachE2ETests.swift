@@ -1738,7 +1738,9 @@ extension TmuxTransportE2ETests {
                     do {
                         let inventory = try await transport.inventory()
                         var iterator = inventory.makeAsyncIterator()
-                        let firstSnapshot = try #require(try await iterator.next())
+                        var firstRead: TmuxInventory?
+                        if case .inventory(let read) = try await iterator.next() { firstRead = read }
+                        let firstSnapshot = try #require(firstRead)
                         #expect(firstSnapshot.instance == instance)
                         let paneRow = try #require(firstSnapshot.panes.first { $0.paneID == pane })
                         #expect(paneRow.foregroundArguments == [claudeLink, "--stand-in"])
@@ -1850,7 +1852,11 @@ extension TmuxTransportE2ETests {
                         #expect(setResult.exitStatus == 0)
                         #expect(TmuxLaunch.serverInstanceMatches(instance, stdout: setResult.stdout))
 
-                        let updatedSnapshot = try #require(try await iterator.next())
+                        var updatedRead: TmuxInventory?
+                        while updatedRead == nil, let event = try await iterator.next() {
+                            if case .inventory(let read) = event { updatedRead = read }
+                        }
+                        let updatedSnapshot = try #require(updatedRead)
                         let updatedPane = try #require(updatedSnapshot.panes.first { $0.paneID == pane })
                         #expect(updatedPane.chatPick == trickyPick)
                         let decodedPick = try #require(HerdrCoreSessionHint(label: updatedPane.chatPick))

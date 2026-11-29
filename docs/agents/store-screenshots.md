@@ -34,6 +34,12 @@ Service and Release CLI on the second session. Eleven rows fill an iPhone
 Console. It refuses a `~/workspace` it did not create;
 pass `--workspace` to use another directory.
 
+The plugin's hooks fill Usage, so `up` runs `npm ci` in `plugin/` when a fresh
+worktree has no `node_modules`. The rig's `HOME` links your Claude Code, Codex
+and Antigravity logins and `~/Library/Keychains`, which Usage Limits read, and
+its `bin` links `claude`, `codex` and `agy` so the plugin records where each
+program lives.
+
 ## 2. Connect a simulator
 
 Boot a simulator nobody else uses, install and launch Heeler, then copy the
@@ -47,6 +53,18 @@ It backs up the preferences, adds the Hosts "Studio Mac" and "Build Server",
 selects dark appearance and overrides the status bar. Leave out `--clock` on
 iPad: a fixed time contradicts the Dock's calendar and "Read at" labels. Undo it
 with `store-shots.py restore "$UDID"`.
+
+The Hosts row shows `user@address`, so the Hosts point at `studio-mac.local`
+and `build-server.local`, which `dns-sd` answers with `127.0.0.1` until
+`store-shots.py down`. Seeding also clears saved Agent List Fields, so the
+Console shows the default rows from the plugin's `sidebar.json` (workspace,
+then the Agent's name), and turns on each Host's Claude Code limits. Both Hosts
+share one `HOME`, so Usage's All Hosts counts every session twice; pick Studio
+Mac before capturing it.
+
+On iPhone the eleven rows fit the screen, so the large title always comes with
+the search field. The title collapses once the rows arrive after launch; pull
+the list down to show both.
 
 Drive the app as [the UI runbook](simulator-ui.md) describes. Before a capture:
 
@@ -71,6 +89,17 @@ xcrun simctl io "$UDID" screenshot --display=primary-1 capture.png
 That gives 2853 x 2007 in landscape. In this posture on Xcode 27 an XCUITest
 tap at an absolute offset misses. Tap an element, or a coordinate normalized to
 the app's window; a click through the Device Hub window lands too.
+
+If Device Hub shows Start for simulators that `simctl` lists as booted, or keeps
+listing a deleted one, it has stopped getting CoreDeviceService's updates, and
+quitting Device Hub alone does not help. Quit it, kill the `CoreDeviceService`
+process (it restarts on demand, and booted simulators keep running), then open
+Device Hub again.
+
+Search finishes its tasks within seconds, and a working Agent sorts below the
+Done ones unless the list is scrolled, which keeps its order. To show its ring
+turning, give it a new task, take a burst of captures and keep a frame where
+its ring is yellow.
 
 ### Lock Screen
 
@@ -115,14 +144,21 @@ behind its sshd, which runs every command with `DIR/home` as `HOME`:
 - Rex: run `rex server run --listen "DIR/home/Library/Application Support/rex/server.sock"`
   with a state directory under `DIR`.
 
-The Hosts row shows `user@address`, so give the sshd a machine name:
+While the Agents rig is up, `studio-mac.local` already answers. Without it,
 `dns-sd -P "Studio Mac" _ssh._tcp local PORT studio-mac.local 127.0.0.1`
-answers `studio-mac.local` while it runs. Check that the sshd's port is free on
-every address before choosing it. Any port but 22 shows in the row.
+answers it while it runs. Check that the sshd's port is free on every address
+before choosing it. Any port but 22 shows in the row.
 
-Add the Host through Add Manually, so the wizard finds all four Servers. The
-image cuts the Hosts list's row and the Host page's Servers section. The
-iPhone Duo image reuses the iPhone captures.
+Add the Host through Add Manually, so the wizard finds all four Servers, or
+seed it in place of the Agents rig's Studio Mac and turn each Server on from
+its Host page. A Server switch there ignores an instant `idb ui tap`; hold it
+with `--duration 0.15`. Until a Host page has been opened, the Hosts list draws
+the Servers it found as dashed tags, so open each Host once before capturing.
+
+The image cuts the Hosts list's row and the Host page's Servers section. On iPad,
+capture both pages in portrait from a window, where each is a 580-point sheet;
+`compose_servers.py` rejects a capture of another size. The iPhone Duo image
+reuses the iPhone captures.
 
 ### Voice Input
 
