@@ -3,9 +3,9 @@
 The [daily acceptance matrix](rex-daily-acceptance.md) records the historical acceptance SHA and verified controls. Currently, POSIX Rex Hosts (macOS and Linux) offer native read-write Chat for all ten harnesses: Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI (including image/file attachments and model/effort selection once bound), Factory Droid, Devin CLI, OpenCode (with plugin-assisted binding and read-write Send), and Amp (with the user-installed read-write Amp plugin). Native Windows Rex Hosts offer native Chat for Claude Code, Grok Build, Pi, and Oh My Pi. The tables below retain the delivered Herdr TUI behavior and earlier Rex acceptance runs.
 
 On baseline commit
-`10148154331e5496afaef9b5b450d514fd1d7d8e`, Rex offers native Chat for Claude Code,
+`10148154331e5496afaef9b5b450d514fd1d7d8e`, Rex offered native Chat for Claude Code,
 Codex, Pi, Oh My Pi, Factory Droid and Devin CLI on macOS and Linux. Native
-Windows offers Claude Code. Chat waits for the Rex server to identify its
+Windows offered Claude Code. Chat waits for the Rex server to identify its
 kernel. Agent detection, the Terminal surface and its Composer have separate
 capabilities. The dated observations below distinguish a terminal accepting a
 message from the app opening the right conversation and sending through Chat.
