@@ -24,14 +24,22 @@ for any size it takes part in sizing every window of that session.
   `list-panes -a -F <format>` once a second and prints only when the answer
   changed, plus a heartbeat. It adds the argv of a Pane whose foreground program
   changed, by its command or by the program its `@heeler-status` names. The
-  format holds only fields that change when something happens: ids, names,
-  indexes, the foreground command, the current directory, the size,
-  `#{pane_dead}`, `#{pane_pipe}`, and the `@heeler-*` options of the pane and its
-  session. It never holds a pane title, a cursor position or an activity time,
-  which change on their own. The loop runs while the app is in the foreground
-  and connected, and the app converges its snapshots as it does Herdr TUI's. It
-  takes one of ADR 0017's four ordinary SSH sessions while it runs, leaving
-  three for one-shot commands, so a connection still opens at most nine.
+  format it asks each second holds only fields that change when something
+  happens: ids, names, indexes, the foreground command, the current directory,
+  the size, `#{pane_dead}`, `#{pane_pipe}`, and the `@heeler-*` options of the
+  pane and its session. It never holds a cursor position or an activity time,
+  which change on their own. A pane title changes on its own too, as a
+  program's spinner turns, so a snapshot's rows come from a second
+  `list-panes` whose format adds `#{pane_title}`, asked when the first answer
+  changed and every five asks: any other change prints at once with the titles
+  of that moment, and titles alone print at most once every five seconds. The
+  title tmux gives a new pane, the host name (`#{host}`), reads as none. Agents
+  and Terminals read the title as on herdr-core, with leading status glyphs
+  stripped, and an Agent with no title reads as its program. The loop runs
+  while the app is in the foreground and connected, and the app converges its
+  snapshots as it does Herdr TUI's. It takes one of ADR 0017's four ordinary
+  SSH sessions while it runs, leaving three for one-shot commands, so a
+  connection still opens at most nine.
 - Agents: a Pane is an Agent while its foreground program is a known agent
   program, read after ADR 0032's unwrapping of launch wrappers, `sh -c`,
   interpreters and `npx`; a shell in the foreground ends it, and a dead Pane
@@ -190,6 +198,14 @@ for any size it takes part in sizing every window of that session.
   foreground change, but `ps` costs a Mac with many processes more than the
   whole loop; the agents worth telling apart all name themselves in their
   status.
+- A working Agent's spinner retitles its pane several times a second, and a
+  snapshot is the whole inventory (about 10 KB for 60 panes, below) that the
+  app reads and rebuilds its rows from, so printing every title change would
+  send one each second while any Agent works. Five asks, the heartbeat's
+  period, cost one more `list-panes` per heartbeat and at most one snapshot
+  every five seconds for titles. The title a row shows drops the spinner's
+  glyphs, so it changes far less often than the pane's, and a change waits
+  five seconds at most.
 - Agent detail shows one Agent, and tmux users often split a window between an
   agent and a shell, so a per-pane control-mode view beats attaching a real
   tmux client, which draws the whole window.
@@ -406,6 +422,17 @@ listed with `#{pane_dead}` 1; a window linked into two sessions without a group
 appeared twice in `list-panes -a`; and `new-window` without `-d` changed the
 session's current window.
 
+Live on 2026-11-29 with tmux 3.7b on macOS 27.0, against a private server
+killed afterwards: a new pane's `#{pane_title}` was the host name, equal to
+`#{host}`, for which `#{?#{==:#{pane_title},#{host}},,#{q:pane_title}}` printed
+nothing, while a title holding a comma, `#{`, `$`, quotes and a braille glyph
+printed in full and read back unchanged. `select-pane -T` with a tab and a
+newline left the title as it was, and an OSC 2 title holding a tab arrived
+without it. Under the loop, with a pane that retitled itself every 200 ms,
+snapshots came at 0, 5, 8 and 13 seconds: a `rename-window` at 7.5 seconds
+printed at once with that moment's title, and the next title came five asks
+after it. The loop read the same rows under `/bin/sh`, dash, ksh and bash.
+
 ## Considered options
 
 - One control-mode client for inventory, with structural notifications pushed
@@ -436,6 +463,9 @@ session's current window.
 
 ## Consequences
 
+- A title a program sets can reach the Console up to five seconds late,
+  unless something else changes first. A pane whose title is the host name,
+  whoever set it, reads as untitled.
 - While a device shows a Pane, the desktop sees that window at the device's
   size where its own terminal is larger, and a window no other client shows
   keeps the device's size until one does. Because tmux sends no control-mode
