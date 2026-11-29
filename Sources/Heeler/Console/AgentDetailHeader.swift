@@ -449,8 +449,9 @@ private struct AgentDetailHeaderMenuItems: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ForEach(actions) { @Sendable action in
+        ForEach(Array(actions.enumerated()), id: \.offset) { @Sendable item in
             MainActorContent {
+                let action = item.element
                 Button(action: action.perform) {
                     Label(action.title, systemImage: action.systemImage)
                     if let subtitle = action.subtitle {
@@ -546,14 +547,12 @@ struct AgentDetailSurfaceSwitch {
 /// main actor, which makes it Sendable: the menu's `ForEach` content is
 /// `@Sendable` and hands each action to `MainActorContent` (#471).
 @MainActor
-struct AgentDetailHeaderAction: Identifiable {
+struct AgentDetailHeaderAction {
     let title: LocalizedStringKey
     let systemImage: String
     /// A second line under the title, such as the id Copy Pane ID copies.
     var subtitle: String?
     let perform: () -> Void
-
-    nonisolated var id: String { systemImage }
 }
 
 /// An icon button inside `AgentDetailHeader`. It has no surface of its own:
