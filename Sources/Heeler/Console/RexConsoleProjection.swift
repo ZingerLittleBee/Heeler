@@ -1900,10 +1900,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
     /// Chat reads the Host's files and processes through `RexHostReads`, an
     /// attachment is staged through `RexHostStaging`, and Heeler's extension
     /// goes where the user asks through `RexHostExtensionPlacing`, and the
-    /// GitHub tab's gh and its checkout read run through `runGitHubScript`;
-    /// nothing else runs on it over SSH: Changes, Skills, harness edits, the
-    /// agy model list and the platform probe stay out, and the Host is POSIX
-    /// without asking it (ADR 0056).
+    /// GitHub tab's gh and its checkout read run through `runGitHubScript`.
     func withHostServices<Value: Sendable>(
         _: @escaping @Sendable (any HostServices) async throws -> Value
     ) async throws -> Value {
