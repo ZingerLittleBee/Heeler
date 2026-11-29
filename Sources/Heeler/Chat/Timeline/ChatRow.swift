@@ -105,9 +105,13 @@ struct ChatRow: Identifiable, Sendable {
     }
 
     /// The text the row wraps, for the layout's first guess at its height.
-    /// Nil for a row whose height does not follow its text: a tool call
-    /// stays a line or two whatever it ran.
+    /// The default estimate keeps disclosure rows collapsed.
     var extent: ChatRowExtent? {
+        estimatedExtent(isExpanded: false)
+    }
+
+    /// The first height estimate for the row's current disclosure state.
+    func estimatedExtent(isExpanded: Bool, groupLineLimit: Int? = 2) -> ChatRowExtent? {
         switch content {
         case .assistant(let source, let blocks):
             ChatRowExtent(textBytes: source.utf8.count, blocks: blocks.count, chrome: topSpacing)
@@ -125,10 +129,11 @@ struct ChatRow: Identifiable, Sendable {
             ChatRowExtent(
                 textBytes: tool.title.utf8.count,
                 blocks: max(1, tool.title.split(separator: "\n", omittingEmptySubsequences: false).count),
-                chrome: topSpacing)
+                chrome: topSpacing, lineLimit: isExpanded ? nil : 1)
         case .toolGroup(let group):
-            // The group row is one summary line, capped at two.
-            ChatRowExtent(textBytes: group.summary.utf8.count, blocks: 1, chrome: topSpacing)
+            // The group row caps its summary at two lines outside accessibility sizes.
+            ChatRowExtent(
+                textBytes: group.summary.utf8.count, blocks: 1, chrome: topSpacing, lineLimit: groupLineLimit)
         default:
             nil
         }

@@ -269,6 +269,8 @@ struct ChatRowExtent: Sendable, Equatable {
     var chrome: CGFloat = 0
     /// Width the row keeps from its text, within the reading column.
     var inset: CGFloat = 0
+    /// The maximum number of visible lines, when the view caps its text.
+    var lineLimit: Int? = nil
 
     /// The height the text comes to in a column `textWidth` wide.
     ///
@@ -283,6 +285,9 @@ struct ChatRowExtent: Sendable, Equatable {
         let bytesPerLine = max(1, ((textWidth - inset) / (metrics.pointSize / 2)).rounded(.down))
         let breaks = CGFloat(max(0, blocks - 1))
         let lines = max(1, (CGFloat(textBytes) / bytesPerLine).rounded(.up) + breaks / 2)
+        if let lineLimit {
+            return (chrome + min(CGFloat(max(1, lineLimit)), lines) * metrics.lineHeight).rounded(.up)
+        }
         return (chrome + lines * metrics.lineHeight + breaks * metrics.lineHeight / 2).rounded(.up)
     }
 }
