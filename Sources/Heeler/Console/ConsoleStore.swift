@@ -4455,9 +4455,7 @@ final class ConsoleStore {
                     case .unchecked, .unbound:
                         prefetched = nil
                         if existing !== chat, !chat.hasBeenShown {
-                            chat.end()
-                            chatStores[agent.id] = nil
-                            chatSessionEventRevisions[agent.id] = nil
+                            shedHiddenChatStore(agent.id, store: chat)
                         }
                     }
                     guard !Task.isCancelled else { return }
