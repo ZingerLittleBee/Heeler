@@ -13,6 +13,7 @@ enum RexHostSessionUpdate: Sendable, Equatable {
     case inventory(RexInventory)
     /// All inventories from this refresh precede it on the same stream.
     case inventoryRefreshFinished(UUID)
+    case connectionHealthChanged
 }
 
 /// What a Rex Host's live connection is, for whatever runs on it.
@@ -74,6 +75,8 @@ actor RexHostSession {
     private nonisolated let routeIDBox = Mutex<UUID?>(nil)
     nonisolated var currentAPIRevision: Int? { apiRevisionBox.withLock { $0 } }
     private nonisolated let apiRevisionBox = Mutex<Int?>(nil)
+    nonisolated var isCheckingConnection: Bool { checkingConnectionBox.withLock { $0 } }
+    private nonisolated let checkingConnectionBox = Mutex(false)
     /// Advances with each new SSH connection.
     nonisolated var currentConnectionGeneration: UInt64 { generationBox.withLock { $0 } }
     private nonisolated let generationBox = Mutex<UInt64>(0)
@@ -107,6 +110,7 @@ actor RexHostSession {
     private var runTask: Task<Void, Never>?
     private var waitSleep: Task<Void, any Error>?
     private var lifecycleTransition: Task<Void, Never>?
+    private var connectionProbe: (id: UUID, link: RexControlLink, task: Task<Void, Never>)?
     /// Which follow may publish, so a late inventory from one that stopped is
     /// dropped, and what the last one published and on which server
     /// instance, whose details the next one on the same instance starts from.
@@ -267,15 +271,53 @@ actor RexHostSession {
     /// which keep the link from going silent.
     func revalidate(timeout: Duration? = nil) async {
         guard phase == .active, liveServer != nil, let link else { return }
+        if let probe = connectionProbe, probe.link === link {
+            guard timeout != nil else { return }
+            probe.task.cancel()
+        }
+        let policy = KeepalivePolicy.default
         let silence = timeout ?? revalidateDeadline
-        let deadline = RexDeliveryDeadline(silence: silence, limit: max(silence, .seconds(30)))
-        Task { [weak self] in
+        let deadline = RexDeliveryDeadline(silence: silence, limit: max(silence, policy.timeout))
+        let id = UUID()
+        let generation = activationGeneration
+        let task = Task {
+            defer { if connectionProbe?.id == id { connectionProbe = nil } }
+            let warning = Task {
+                do { try await Task.sleep(for: policy.warningDelay) } catch { return }
+                guard probeIsCurrent(id, on: link, generation: generation) else { return }
+                setCheckingConnection(true)
+            }
+            defer { warning.cancel() }
+            let started = ContinuousClock.now
             do {
                 _ = try await link.call("server.status", payload: JSONValue?.none, waiting: deadline)
+                guard probeIsCurrent(id, on: link, generation: generation) else { return }
+                latencyBox.withLock { $0 = started.duration(to: .now) }
+                latencyContinuation.yield()
+                setCheckingConnection(false)
+            } catch is CancellationError {
+                return
             } catch {
-                await self?.dropInDoubt(link)
+                await dropInDoubt(link)
             }
         }
+        connectionProbe = (id, link, task)
+    }
+
+    private func probeIsCurrent(_ id: UUID, on link: RexControlLink, generation: UInt64) -> Bool {
+        connectionProbe?.id == id && activationIsCurrent(generation) && liveServer != nil && self.link === link
+    }
+
+    private func cancelConnectionProbe() {
+        connectionProbe?.task.cancel()
+        connectionProbe = nil
+    }
+
+    private func setCheckingConnection(_ checking: Bool) {
+        guard isCheckingConnection != checking else { return }
+        checkingConnectionBox.withLock { $0 = checking }
+        if checking { latencyBox.withLock { $0 = nil } }
+        updatesContinuation.yield(.connectionHealthChanged)
     }
 
     /// Takes the connection down until `resume()`.
@@ -359,7 +401,9 @@ actor RexHostSession {
     }
 
     private func yieldStatus(_ status: EventsSessionStatus) {
+        checkingConnectionBox.withLock { $0 = false }
         if status != .connected {
+            cancelConnectionProbe()
             follows.stopAll()
             liveServer = nil
             latencyBox.withLock { $0 = nil }
@@ -646,6 +690,7 @@ actor RexHostSession {
     private func windDown(leaving: Bool, abandon: Bool = false) async {
         waitSleep?.cancel()
         waitSleep = nil
+        cancelConnectionProbe()
         let task = runTask
         runTask = nil
         task?.cancel()
