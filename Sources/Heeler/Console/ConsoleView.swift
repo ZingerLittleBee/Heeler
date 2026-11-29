@@ -2800,8 +2800,10 @@ struct ConsoleView: View {
                         movePaneRequest = MovePaneRequest(agent: currentAgent(agent), instance: console.hostCores[agent.hostID])
                     }
                 }
-                if offers.copiesPaneID, !isSaved {
-                    CopyPaneIDButton(paneID: agent.agent.paneID)
+                if offers.copiesPaneID, !isSaved,
+                    let paneID = console.capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID)
+                {
+                    CopyPaneIDButton(paneID: paneID)
                 }
                 // Asks first, like the swipe. A menu item can be destructive:
                 // the row stays put until the close succeeds.

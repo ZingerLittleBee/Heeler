@@ -64,10 +64,15 @@ The [Rex workflow map](rex-daily-workflows.md) follows the normal controls throu
   `AgentMarks.xcassets`, and its `AgentStatusAvatar` is the Status Ring that
   leads each `AgentCardView`. Coverage: [AgentKindMarkTests](../../Tests/HeelerTests/AgentKindMarkTests.swift).
 
-- **Copy Pane ID:** `HostCapabilities.copiesPaneID` (Herdr TUI, herdr-core, and tmux) offers
+- **Copy Pane ID:** `HostCapabilities.copiesPaneID` (Herdr TUI, herdr-core, tmux, and Rex) offers
   [CopyPaneIDButton](../../Sources/Heeler/Console/CopyPaneIDButton.swift) in both
   lists' row menus, a Terminal's More menu, and an Agent detail's header menu
-  (`backHeaderActions`, an `AgentDetailHeaderAction` with a subtitle).
+  (`backHeaderActions`, an `AgentDetailHeaderAction` with a subtitle), each
+  copying `HostCapabilities.copyablePaneID`: the Pane id itself, or on a Rex
+  Host (`copiesRexBlockIDs`) the block id inside `RexPaneAddress`, the full
+  `block:<id>` that `rex send -b`, `rex capture -b` and `rex focus` take
+  (with `-s <session>` when run from a Rex terminal in another session; see
+  [Rex compatibility](rex-compatibility.md#versioned-observations)).
 - **Move to Workspace:** `HostCapabilities.movesPanes` (Herdr TUI, tmux, herdr-core between desktop spaces, and Rex on API revision 22+) offers
   [MovePaneSheet](../../Sources/Heeler/Console/MovePaneSheet.swift) from the same
   row menus and the Agent detail's header menu. `ConsoleStore.movePane` dispatches through the projection's `movePane` (`pane.move` in [PaneMove](../../Sources/Heeler/Transport/PaneMove.swift) on Herdr TUI, `HerdrCoreConsoleProjection.movePane`, `TmuxConsoleProjection.movePane`, or `RexConsoleProjection.movePane`), carries the pin to the id the Pane has in

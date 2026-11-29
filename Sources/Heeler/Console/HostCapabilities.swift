@@ -93,9 +93,15 @@ struct HostCapabilities: Equatable, Sendable {
     var namesCreatedWorkspaces = false
     /// A Pane's id is the server's own, the one its command line takes for the
     /// Pane (`herdr pane read`, `tmux send-keys -t`), so a row offers to copy
-    /// it. A herdr-core Terminal's address and the id Heeler writes for a Rex
-    /// block (ADR 0050) are not offered: nothing on the machine takes them.
+    /// it.
     var copiesPaneID = false
+    var copiesRexBlockIDs = false
+
+    func copyablePaneID(_ paneID: String) -> String? {
+        guard copiesPaneID else { return nil }
+        guard copiesRexBlockIDs else { return paneID }
+        return RexPaneAddress(paneID: paneID)?.blockID
+    }
     /// Move to Workspace: a Pane moves into a new Tab of another Workspace,
     /// or into a Workspace of its own, with what runs in it.
     var movesPanes = false
@@ -168,7 +174,7 @@ extension HostCapabilities {
                 tabNames: hasKnownKernel, closeTab: canCloseTab, syncLayoutFromPlugin: false, takeOver: false,
                 composerStop: true, chatPrograms: rexChatPrograms ?? [], hostScripts: false,
                 rowsReadChanges: posix, terminalsShowInOneWindow: true, namesCreatedWorkspaces: true,
-                movesPanes: canMovePanes,
+                copiesPaneID: true, copiesRexBlockIDs: true, movesPanes: canMovePanes,
                 startsInWindowsDirectories: true)
             renamesExistingTabs = hasKnownKernel
             renamesConversationTitles = posix

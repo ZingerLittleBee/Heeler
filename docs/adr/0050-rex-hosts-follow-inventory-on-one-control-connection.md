@@ -88,10 +88,12 @@ restarted servers without showing a stale or half-read list.
   Tab of their own named Detached, after its windows. Blocks that are not
   terminals are left out, and so is a session with no terminal. The labels Rex
   gives a new window and a new block read as unnamed. A Pane's id is an opaque
-  string written from the session id and the block id. A Rex Host reports no
-  Agents. (Amended by ADR 0054: a terminal running a known agent program is an
-  Agent, kept current by `program_status_changed` and `program_status_removed`
-  on this connection.)
+  string written from the session id and the block id. (Updated 2026-11-29:
+  Copy Pane ID copies the block id, see
+  [Update 2026-11-29](#update-2026-11-29-copy-pane-id-copies-the-block-id).)
+  A Rex Host reports no Agents. (Amended by ADR 0054: a terminal running a
+  known agent program is an Agent, kept current by `program_status_changed`
+  and `program_status_removed` on this connection.)
 
 ## Why
 
@@ -225,3 +227,16 @@ a server of its own with its own socket, state directory and configuration
   the one a request was made on still compare instances.
 - `RexServerLineage` is what one instance listed, kept by `RexHostSession`
   and in `HerdrCoreHostMemory`.
+
+## Update 2026-11-29: Copy Pane ID copies the block id
+
+Copy Pane ID gives another program the id its own command line takes for a
+Pane, and no `rex` command takes the string Heeler writes from the session id
+and the block id. The block id inside it is what `rex send -b`,
+`rex capture -b` and `rex focus` take, so a Rex Host offers Copy Pane ID
+wherever the other kinds do, and it copies that block id as the control API
+lists it (`block:<uuid>`), unchanged. `HostCapabilities.copyablePaneID` reads
+it back out of the Pane id with `RexPaneAddress`; the Pane id itself stays
+opaque everywhere else. Run from a Rex terminal in another session, the
+command needs `-s` with the block's session as well
+([Rex compatibility](../agents/rex-compatibility.md#versioned-observations)).

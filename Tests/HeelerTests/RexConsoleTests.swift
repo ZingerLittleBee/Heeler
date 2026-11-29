@@ -76,7 +76,7 @@ struct RexConsoleTests {
             #expect(offers.terminalsShowInOneWindow)
             #expect(
                 ConsoleAgentRowOffers(capabilities: offers, supportsMultipleWindows: true)
-                    == ConsoleAgentRowOffers(opensInNewWindow: false, closes: false))
+                    == ConsoleAgentRowOffers(opensInNewWindow: false, closes: false, copiesPaneID: true))
             #expect(offers.terminalAccess(nil) == .holds)
             #expect(
                 offers.terminalAccess(.liveInAnotherWindow(canTakeOver: true))

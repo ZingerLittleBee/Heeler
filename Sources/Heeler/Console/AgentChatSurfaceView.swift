@@ -2385,8 +2385,7 @@ struct AgentChatSurfaceView: View {
                 movePaneRequest = MovePaneRequest(agent: agent, instance: session.corePin.joined)
             })
         }
-        if offers.copyPaneID {
-            let paneID = agent.agent.paneID
+        if offers.copyPaneID, let paneID = console.capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID) {
             actions.append(AgentDetailHeaderAction(
                 title: "Copy Pane ID", systemImage: PaneIDCopy.symbol, subtitle: paneID
             ) {

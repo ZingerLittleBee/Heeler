@@ -215,6 +215,7 @@ in users' words.
 
 ## Versioned observations
 
+- Rex 0.1.0-preview.25 (API revision 24) on macOS 27.0, from the `rex` CLI's help and read-only `rex block inspect` and `rex capture` runs (2026-11-29). `rex send -b`, `rex capture -b` and `rex focus` name a block by its full id (`block:<uuid>`, the `block_id` the control API lists), and `-s SESSION` scopes it; `rex capture -b` also found the block by the bare uuid. Outside a Rex terminal a full block id was found in any session. Inside one, where `REX_BLOCK` is set, it was found only in that block's session unless `-s` named the other, by its full id (`session:<uuid>`) or its short id. Copy Pane ID on a Rex Host copies the full block id.
 - Rex 0.1.0-preview.25 on macOS 27.0.1 with Droid 1.21.1 (2026-11-27). The Simulator read the foreground Droid's hook record over SSH, checked the JSONL header, sent a prompt via the control link and displayed the reply. After `/new`, the UUID changed within the same block and a send for the prior session retained its draft. Installing the hook registers its handlers in the SSH account's Factory settings through checked SFTP writes.
 
 All below: Rex 0.1.0-preview.14, API revision 12, macOS 27.0, local socket,
