@@ -190,13 +190,13 @@ Pi 和 Oh My Pi 通过 Heeler 的扩展告诉 Chat 自己正处于哪个对话�
 
 ## 已知限制
 
-- **支持 Rex API revision 12 到 24：** Heeler 提供 revision 24，并接受 12 及以上的 revision，由 Rex 选择双方都支持的最新 revision。两者没有共同 revision 的 Rex 会被拒绝。**Close** 需要 revision 20 或更新版本，**Move to Workspace** 需要 revision 22 或更新版本。Heeler 基于 Rex 0.1.0-preview.14（revision 12）开发，在 Rex 0.1.0-preview.23（revision 19）上核对过，并在 0.1.0-preview.25 上见到了 revision 24。
-- **Linux：** preview.25 的实验环境使用 Debian 12 arm64。[平台证据](../agents/rex-linux-lab.md)列出了在那里试过的操作和程序。
+- **支持 Rex API revision 12 到 24：** Heeler 提供 revision 24，并接受 12 及以上的 revision，由 Rex 选择双方都支持的最新 revision。两者没有共同 revision 的 Rex 会被拒绝。**Close** 需要 revision 20 或更新版本，**Move to Workspace** 需要 revision 22 或更新版本。Heeler 基于 Rex 0.1.0-preview.14（revision 12）开发，并在 Rex 0.1.0-preview.23（revision 19）上核对过。Rex 0.1.0-preview.25 最高支持 revision 24。
+- **Linux：** preview.25 的实验环境使用 Debian 12 arm64。[平台证据](../../agents/rex-linux-lab.md)列出了在那里试过的操作和程序。
 - **颜色、光标形状和历史记录：** Rex 终端使用它自己的配色，与 Rex 中显示的一致；只有 Rex 保持内置颜色的部分才使用你的 Heeler 主题配色。Rex 不提供终端的光标形状，因此在程序重新设置之前光标保持 Heeler 的形状。全屏程序打开期间，其后方的历史记录要等程序关闭后才会显示。
 - **其他设备的尺寸不会适配屏幕：** 当终端保持着其他设备设定的、比你的屏幕更宽的尺寸时（见 [Sized for another device](#sized-for-another-device)），终端的行会按你的屏幕宽度折行，占满整行宽度的程序可能显示错乱。只要终端屏幕上有比你的屏幕更宽的行，光标、新的输出和你输入的内容也可能落在错误的行上，覆盖之前的文字，直到 **Fit to Screen** 重新绘制。Heeler 不会将其缩小显示，也不会截掉超出的部分。
 - **早期的 preview.14 观察：** Rex 曾在 iOS 模拟器中、针对 macOS 上的 Rex 0.1.0-preview.14 试用，并由测试客户端代替其他设备。除了在 iPhone 上从 Chat 发出的一条消息（见下文），这些都尚未在实体 iPhone 或 iPad 上试用，也尚未在 Rex 应用显示同一终端时试用。
-- **早期的模拟器 Chat 试用：** 在 iOS 模拟器中，Chat 已搭配在 macOS 上的 Rex 中运行的真实 Claude Code、Codex、Pi 和 Oh My Pi 试用：四者都试过阅读对话、**Send** 和 **Stop**，Claude Code 和 Codex 还试过 **Blocked** 提示上的按钮。在 iPhone 上，从 Chat 发出的一条消息送达了在 Rex 中运行的真实 Codex 0.169.0，并得到了回答。那是较早的构建，Codex 的回答里出现链接之后，它拒绝了之后的每一次 Send。Chat 现在能读懂这类链接，但之后还没有在 iPhone 或 iPad 上再试过 Chat。之后在 POSIX 上的试用见[各程序的 Chat 观察](../agents/rex-chat-parity.md)。
-- **附件证据：** 早期的模拟器试用在 Rex 终端中搭配 Claude Code、Codex、Grok Build、Antigravity CLI、Pi 和 Oh My Pi 暂存过图片，Claude Code 和 Codex 还收到过文本文件。[验收矩阵](../agents/rex-daily-acceptance.md)区分了已暂存的文件、已提交的消息和实体设备上的检查。
+- **早期的模拟器 Chat 试用：** 在 iOS 模拟器中，Chat 已搭配在 macOS 上的 Rex 中运行的真实 Claude Code、Codex、Pi 和 Oh My Pi 试用：四者都试过阅读对话、**Send** 和 **Stop**，Claude Code 和 Codex 还试过 **Blocked** 提示上的按钮。在 iPhone 上，从 Chat 发出的一条消息送达了在 Rex 中运行的真实 Codex 0.169.0，并得到了回答。那是较早的构建，Codex 的回答里出现链接之后，它拒绝了之后的每一次 Send。Chat 现在能读懂这类链接，但之后还没有在 iPhone 或 iPad 上再试过 Chat。之后在 POSIX 上的试用见[各程序的 Chat 观察](../../agents/rex-chat-parity.md)。
+- **附件证据：** 早期的模拟器试用在 Rex 终端中搭配 Claude Code、Codex、Grok Build、Antigravity CLI、Pi 和 Oh My Pi 暂存过图片，Claude Code 和 Codex 还收到过文本文件。[验收矩阵](../../agents/rex-daily-acceptance.md)区分了已暂存的文件、已提交的消息和实体设备上的检查。
 - **Windows 上的 Chat 逐步检查过：** 针对 Windows 11 上的 Rex 0.1.0-preview.23，Rex 终端中三个真实的 Claude Code 2.1.332 Agent 都被 Chat 在那里运行的进程读取找到，与各自的对话对应上，并通过 SFTP 读取了它们的对话文件。在该账户的 `AppData\Local\Temp` 中通过 SFTP 创建暂存文件夹、写入、重命名并删除文件也都可行。Windows 上的 Chat 和上传尚未在应用中完整试用。
 
-2026 年 11 月 27 日的实验环境在 macOS 和 Debian 上运行 Rex 0.1.0-preview.25，所用的 Heeler 构建协商到的是 revision 19。更早的 macOS 观察使用的是 revision 12 的 preview.14。[平台与程序证据](../agents/rex-daily-workflows.md)
+2026 年 11 月 27 日的实验环境在 macOS 和 Debian 上运行 Rex 0.1.0-preview.25，所用的 Heeler 构建协商到的是 revision 19。更早的 macOS 观察使用的是 revision 12 的 preview.14。[平台与程序证据](../../agents/rex-daily-workflows.md)
