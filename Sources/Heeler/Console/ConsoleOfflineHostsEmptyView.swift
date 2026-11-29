@@ -94,6 +94,8 @@ struct ConsoleOfflineHostsEmptyView: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .frame(minHeight: 44)
                 .hoverEffect(.highlight)
             }
             if canRetry, let onRetry {
@@ -108,6 +110,8 @@ struct ConsoleOfflineHostsEmptyView: View {
                     }
                 }
                 .buttonStyle(.bordered)
+                .controlSize(.large)
+                .frame(minWidth: 44, minHeight: 44)
                 .disabled(isRetrying)
                 .hoverEffect(.highlight)
             }
