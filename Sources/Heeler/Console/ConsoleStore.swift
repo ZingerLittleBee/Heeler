@@ -4341,7 +4341,8 @@ final class ConsoleStore {
             }
             cachedChats.observe(
                 observed, conversationTitles: conversationTitles,
-                coreScope: projection.chatCacheScope, on: host)
+                coreScope: projection.chatCacheScope,
+                awaitingPaneIDs: projection.panesAwaitingForeground, on: host)
         }
     }
 
@@ -4531,7 +4532,8 @@ final class ConsoleStore {
             if let agent = current[id]?.agent ?? departedByID[id] {
                 store.agentDidChange(agent)
             } else if connected,
-                !hostsAwaitingSnapshot.contains(id.hostID)
+                !hostsAwaitingSnapshot.contains(id.hostID),
+                !panesAwaitingForeground.contains(id)
             {
                 shedHiddenChatStore(id, store: store)
                 affectedWaiterHosts.insert(id.hostID)

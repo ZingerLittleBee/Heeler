@@ -1949,9 +1949,19 @@ final class AgentChatStore {
         }
         // The same id under another root is another file.
         let movedRoot = followed != nil && evidenceRoot != transcriptRoot
+        let rootsSavedCopy =
+            movedRoot && evidenceRoot == nil && resolution == .noSession && followed == reference
+        let savedScope = transcriptCacheScope
         evidenceRoot = transcriptRoot
         refreshCodexModelCatalogIfNeeded()
-        adopt(.bound(reference), replacingAgent: movedRoot)
+        if rootsSavedCopy, transcriptCacheScope == savedScope, let followed {
+            engine = makeEngine(followed)
+            restored = false
+            appliedRevision = nil
+            adopt(.bound(reference))
+        } else {
+            adopt(.bound(reference), replacingAgent: movedRoot)
+        }
     }
 
     private var codexCatalogScope: String {
