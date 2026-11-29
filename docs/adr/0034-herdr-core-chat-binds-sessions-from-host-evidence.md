@@ -709,6 +709,11 @@ Work can hold a Claude Code or Antigravity CLI Agent at Working in the list.
   conversation still not found then gets its three more tries again. Past
   those, a status, turn or foreground event makes no check for an Agent whose
   Chat is neither open nor watching.
+- The Console keeps at most eight hidden Chats in memory, across all Hosts
+  together, and after each check lets go of the least recently used that
+  shows nothing and watches no Background Work. With more Agents than that,
+  some checks leave only their saved Chat, which an opened Chat starts from,
+  and the check is not made again on that connection.
 
 ## Update 2026-11-29: Chat's Stop needs the turn Chat shows
 
