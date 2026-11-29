@@ -199,6 +199,26 @@ confirm or refine these points with test clients, not the app.
   SSH server refuses socket forwarding, until the next run of its checks.
 - One SSH session's forwarding survives core restarts: each connection is a
   new channel.
+- (Updated 2026-11-29.) The link's health check is one `server.status` on
+  channel 0. The keepalive's, after an interval that carried a line, reads
+  Connection slow… and pauses input when it is unanswered after 15 seconds,
+  and waits up to 30 seconds in all while lines keep arriving on the events
+  channel, so an answer held up by a slow link comes back without a
+  reconnect. Once 20 seconds pass with no line, counted from the later of the
+  last line and the check's start, the link is dropped as timed out and the
+  SSH connection is dialled again. The core sends a heartbeat every 15 seconds
+  into an events channel with nothing queued
+  ([observation](../agents/herdr-compatibility.md), herdr-core 0.1.13), and
+  the keepalive already reads an interval with no line as a lost link, so the
+  window relies on nothing the keepalive did not: it is that period with five
+  seconds to spare. Counting from the check's start keeps a line from before
+  the check from failing it at once. Under the link's own 10-second request
+  deadline, before Connection slow…, it dropped after 10. A check on a return
+  to the foreground, or when another Server of the Host loses its connection
+  (ADR 0058), gives up after five seconds whatever arrives, as on a Herdr TUI
+  Host, and one after a network change after three; either failure dials
+  again at once. A check that ends sooner than one already running replaces
+  it, and any other joins it, so a later check never moves a deadline back.
 - On Windows a core that stops between the pipe check and `connect` is
   started by `connect`; the window is one round trip. Every connect and
   reconnect repeats the check, so nothing about an earlier pipe is reused.

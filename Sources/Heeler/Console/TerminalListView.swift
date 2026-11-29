@@ -409,8 +409,8 @@ struct TerminalListView: View {
                             movePaneRequest = MovePaneRequest(terminal: currentTerminal(terminal), instance: console.hostCores[terminal.hostID])
                         }
                     }
-                    if capabilities(of: terminal).copiesPaneID {
-                        CopyPaneIDButton(paneID: terminal.paneID)
+                    if let paneID = capabilities(of: terminal).copyablePaneID(terminal.paneID) {
+                        CopyPaneIDButton(paneID: paneID)
                     }
                 }
                 if capabilities(of: terminal).closeTab {

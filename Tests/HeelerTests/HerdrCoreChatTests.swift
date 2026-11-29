@@ -144,6 +144,7 @@ struct HerdrCoreChatTests {
                 services: VirtualHostServices(files: files, heldStatus: heldStatus))
             let transport = transport
             store = ConsoleStore(
+                prefetchesProcessBoundChats: false,
                 chatCache: cache,
                 makeSession: { _, subscriptions in
                     EventsSession(

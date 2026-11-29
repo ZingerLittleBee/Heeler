@@ -141,6 +141,7 @@ struct HerdrCoreProgramChatTests {
                 services: ProgramChatServices(files: files, store: openCodeStore))
             let transport = transport
             store = ConsoleStore(
+                prefetchesProcessBoundChats: false,
                 chatCache: VolatileChatTranscriptCache(),
                 makeSession: { _, subscriptions in
                     EventsSession(

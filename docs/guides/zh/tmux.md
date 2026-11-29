@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tmux.md at d418c957 -->
+<!-- Translated from docs/guides/tmux.md at 5e7e903e -->
 # 连接 Tmux
 
 通过 SSH 将 Heeler 连接到你在 Mac 或 Linux Host 上运行的 Tmux 服务端，与 Herdr TUI 和 [Herdr Core](herdr-core.md) 并列使用。每个 Tmux socket 在 Heeler 中都是其 Host 的一个 Server，可在控制台和原生 [Chat](#chat) 中直接使用其中的会话、窗口与编程 Agent。
@@ -8,7 +8,7 @@
 - 在 iPhone 或 iPad 上安装 [Heeler](https://apps.apple.com/app/id6797263135)。
 - 在 Mac 上开启“远程登录”并记录其 SSH 指纹：[准备 Host](overlay-networks.md#准备-host)。在 Linux 上运行 OpenSSH。Tmux Host 不支持原生 Windows。
 - 登录 shell 的 `PATH` 中装有 Tmux 3.3 或更新版本（`tmux -V`）。Ubuntu 22.04 以及 AlmaLinux、Rocky Linux 9 自带 Tmux 3.2a，请先安装更新版本。
-- 在 Mac 上已启动 Tmux 服务端（`tmux` 或 `tmux -L <name>`）。在 Linux 上可以提前启动 Tmux，也可以稍后通过 **New Workspace** 启动。
+- 在 Mac 上已启动 Tmux 服务端（`tmux` 或 `tmux -L <name>`）。在 Linux 上可以提前启动 Tmux，在该 Server 的页面上轻点 **Start Tmux**，或稍后通过 **New Workspace** 启动。
 - 让 iPhone 或 iPad 能够连通 Host：处于同一局域网下直连、通过 [Overlay Network](overlay-networks.md) 连接，或经由 [Jump Host](vps-jump-host-setup.md) 中转。一个 Host 可以配置[多条路由](host-routes.md)。
 
 ## 添加 Host
@@ -55,12 +55,12 @@ Heeler 会通过你的登录 shell 在不启动任何服务的情况下查看一
 
 | Host 显示 | 操作方法 |
 | --- | --- |
-| **No Tmux server running** | 在 Host 上启动 `tmux`（或 `tmux -L <name>`），或在 Linux 上通过 **New Agent** 或 **New Terminal** 中的 **New Workspace** 启动。 |
+| **No Tmux server running** | 在 Host 上启动 `tmux`（或 `tmux -L <name>`），或在 Linux 上轻点该 Server 页面上的 **Start Tmux**，或通过 **New Agent** 或 **New Terminal** 中的 **New Workspace** 启动。 |
 | **Start Tmux on the Mac first** | 在 macOS 上无服务端运行时执行 **New Workspace** 会显示此提示，因为通过 SSH 启动的服务端不在你的 Mac 登录会话中，缺少登录钥匙串。请在 Mac 的“终端”中启动 `tmux`。 |
 | **Tmux is not installed** | 在登录 shell 的 `PATH` 中安装 Tmux 3.3 或更新版本，然后轻点 **Run Checks Again**。 |
 | **Update required** | 将 Host 上的 Tmux 升级到 3.3 或更新版本，然后轻点 **Run Checks Again**。 |
 
-在 Linux 上当没有 Tmux 服务端运行时，在 **New Agent** 或 **New Terminal** 中选择 **New Workspace** 会通过你的交互式登录 shell 启动服务端，使新建窗口继承你的 shell 配置。
+在 Linux 上当没有 Tmux 服务端运行时，在该 Server 页面的检查项下轻点 **Start Tmux** 并确认 **Start**，或在 **New Agent** 或 **New Terminal** 中选择 **New Workspace**，即可通过你的交互式登录 shell 启动服务端，使新建窗口继承你的 shell 配置。
 
 > [!NOTE]
 > 如果某个 Agent 会话的变量泄漏到了 Tmux 中，该 Server 的页面会发出提醒并说明清理方法。
@@ -70,7 +70,8 @@ Heeler 会通过你的登录 shell 在不启动任何服务的情况下查看一
 Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你原有的全局选项或快捷键绑定：
 
 - **Workspaces、Tabs 与 Panes：** 按 Tmux 自身的顺序，每个 Tmux 会话（session）是一个 Workspace，每个窗口（window）是一个 Tab，每个窗格（pane）是一个 Pane。链接到多个会话中的同一个窗口只显示一次。
-- **Agents 与 Terminals：** 正在运行 Claude Code、Codex、Grok Build、OpenCode、Pi 或 Oh My Pi 的窗格显示在 **Agents** 中。Shell 和其他程序显示在 **Terminals** 中。
+- **Agents 与 Terminals：** Heeler 会把识别出的前台程序列在 **Agents** 中，包括 Droid 和 Devin。Shell 和其他程序显示在 **Terminals** 中。
+- **标题：** Agent 和终端的行会显示窗格中程序设置的终端标题（去掉开头的状态符号），搜索也能找到它。仅标题本身的变化最多可能要 5 秒才会显示。标题仍为 Tmux 默认值（即主机名）的窗格视为没有标题：它的 Agent 行显示程序名称，终端行显示命令。你命名过的窗口（用 **Rename Tab**、新建时填写的 **Tab Name**，或在 Tmux 中命名）会改为在终端行显示窗口名称，与 Herdr TUI 上命名过的 Tab 一样；Tmux 按正在运行的命令自动命名的窗口不会。
 
 | 状态 | 含义 |
 | --- | --- |
@@ -89,13 +90,17 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 - **New Terminal：** 在所选工作区中打开一个运行登录 shell 的新窗口。
 - **New Workspace：** 以你输入的名称创建一个新的 Tmux 会话；留空时使用 Tmux 默认编号。
 - **Rename Workspace：** 在 Agent 或终端的 **More** 菜单中轻点 **Rename Workspace** 以重命名该 Tmux 会话。
-- **Worktrees：** 在 **New Agent** 中开启 **Start in a new worktree** 并输入 **Branch**，即可在独立的 Tmux 会话中检出 `~/.heeler/worktrees/<repository>/<branch>`。要移除它，轻点 **More > Worktree Details > Remove Worktree**；Heeler 会先关闭该 worktree 会话的所有窗格，再移除检出目录。
+- **Move to Workspace：** 从 Pane 菜单中选择一个现有工作区或 **New Workspace**。在拆分的窗口中，所选 Pane 会成为目标中的一个独立窗口，其他窗格留在原窗口中，原窗口的其他会话链接也保持不变。只含这一个 Pane 的窗口会随它一起移动。如果另一个用户会话也持有这个单窗格窗口，Heeler 会保留其链接并说明冲突。
+- **Rename Agent：** 设置或清除控制台中显示的管理名称。Heeler 会把它与前台的 Agent 进程关联起来。程序仍可独立更新它的终端标题和对话标题。
+- **Rename Tab：** 从 Pane 菜单设置窗口名称。指向该窗口的所有链接都会显示新名称。被明确命名的窗口会关闭 Tmux 的自动命名。新建窗口时将 **Tab Name** 留空，即使用 Host 的命名规则。
+- **Worktrees：** 在 **New Agent** 中开启 **Start in a new worktree**（**Branch** 留空会生成一个 `worktree/` 分支，**Base (optional)** 用于选择起始引用，默认基于 `HEAD`），即可在独立的 Tmux 会话中检出 `~/.heeler/worktrees/<repository>/<branch>`。要移除它，轻点 **More > Worktree Details > Remove Worktree**；Heeler 会先关闭该 worktree 会话的所有窗格，再移除检出目录。
 
 ## 使用 Agent
 
 即使同一个 Tmux 窗口被拆分为多个窗格，实时终端也会单独打开目标 Pane，任何查看者无需 Take Over 步骤即可直接输入：
 
 - **窗口尺寸：** 当你在 iPhone 或 iPad 上查看某个 Pane 时，Heeler 会将该窗口调整为适合屏幕的尺寸，并保持在同一窗口已打开的桌面终端范围内。离开该 Pane 后会将窗口尺寸交还给其他客户端，同一会话中的其他窗口则不会被调整尺寸。
+- **滚动与轻点：** 在跟踪鼠标的程序中，拖动即可滚动，**Earlier message** 和 **Newer message** 按钮可在其中逐条跳转，轻点会作为点击传给程序，与 Tmux 的 `mouse` 设置无关。窗格处于 Tmux 复制模式或其他 Tmux 模式时，这些操作都不会传给它；请先在桌面上退出该模式。
 - **Send 与 Stop：** **Send** 在确认同一个 Agent 仍位于窗格前台、未处于 **Blocked** 状态且可接收粘贴后，才会粘贴草稿并按下回车。当状态为 **Working** 或 **Blocked** 且草稿为空时，对所有受支持的 Agent（包括 Grok Build），**Send** 都会变为 **Stop**。
 - **Add：** 在 Composer 中轻点 **Add**，或在 Direct Input 的 **More** 菜单中轻点 **Add Image**、**Paste Image** 或 **Add File**，通过 SFTP 上传图片或文件并插入其路径。
 - **Changes 与 Skills：** 从 Agent 标题栏或 **More** 菜单打开 **Changes** 以查看所在目录未提交的 Git 变更，并在 Composer、Direct Input 或 Chat 中使用 `/` 或 **Skills** 浏览并插入 Host 上的技能。
@@ -137,13 +142,21 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 | 程序 | 会话说明 |
 | --- | --- |
 | Claude Code | 通过 **New Agent** 启动或搭配 [Claude Code hooks](#claude-code-hooks) 时跟随 `/clear` 与 `/resume`；否则请使用 **Choose a Conversation**。 |
+| Devin CLI | 在 macOS 和 Linux 上，打开一个带前台 ACP 写入者的[本地 Devin 会话](chat.md#devin-cli)。Host 上需要有 Python 3。 |
+| Droid | 在 macOS 和 Linux 上，**New Agent** 会提供 [Droid hook](chat.md#droid)。Chat 会跟随这个终端中的对话。 |
 | Codex | 以 `--no-daemon` 启动时在首条消息后绑定（参见[为什么需要 `--no-daemon`](chat.md#配置-host)）。 |
 | Grok Build | 当 Grok Build 只列出一个对话时绑定；执行 `/new` 后，请重启或使用 **Choose a Conversation**。 |
 | Pi | 通过 **New Agent** 启动或搭配 [Host Helper](#host-helper) 时绑定；否则请使用 **Choose a Conversation**。 |
 | Oh My Pi | 搭配 [Host Helper](#host-helper)，或在首条消息打开其会话文件后绑定；否则请使用 **Choose a Conversation**。 |
-| OpenCode | 在 Tmux Host 上关闭。仅提供终端视图。 |
+| Antigravity CLI | Chat 会跟随一个经过验证的本地 Agent 会话。 |
+| Amp | 在 macOS 和 Linux 上，从 Chat 安装 Heeler 的 Amp 插件，然后在 Amp 中重新加载插件（**Ctrl+O** → **plugins › reload**）。Chat 会在当前线程中阅读和发送；附件、命令和审批请使用终端。 |
+| OpenCode | 支持 macOS 和 Linux。由 Heeler 启动时，或搭配 Heeler 的 OpenCode 插件（从 Chat 中提供）时绑定。否则请使用 **Choose a Conversation**。 |
 
 当 Chat 无法证实某个 Pane 当前显示的是哪个对话时，会显示 **Can't Tell the Conversation** 以及 **Check Again** 和 **Choose a Conversation**。选择对话并轻点 **Use This Conversation** 后，在该 Agent 或 Tmux 服务端结束之前，Heeler 都会为该 Pane 记住这一选择。
+
+当 Chat 显示 Agent 的当前轮次时，**Stop** 会先确认同一轮次仍在该对话中运行，你选择的对话也一样。如果该 Pane 已切换到另一个对话，或该轮次已经结束，Stop 不会按下任何键，并提示无法确认当前轮次。请检查对话，或在 Agent 的终端中停止它。
+
+Heeler 连接后会在后台读取每个 Agent 的对话，因此打开 Chat 时历史已经读好，该 Agent 也会保留一份[已保存的 Chat](chat.md#host-离线时)。只有当 Heeler 能确定该 Pane 处于哪个对话，或你选择过对话时，它才会读取；OpenCode、Amp 和 Devin CLI 只在其 Chat 打开时读取。
 
 ## Host Helper
 
@@ -151,7 +164,7 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 
 - **Agent Notifications**（**Blocked**、**Error** 与 **Done**）、应用内横幅以及 **Live Activity**；
 - **[Usage](usage.md)**（Token Usage、Usage Limits 以及主屏幕和锁定屏幕小组件）；
-- **Codex、Grok Build 与 OpenCode 状态：** 为运行这些程序的窗格上报状态（Grok Build 还需开启 **Turn On Grok Build's Status**）；
+- **Codex、Grok Build、OpenCode、Oh My Pi 与 Antigravity CLI 状态：** 为运行这些程序的窗格上报 OSC 7501 状态（Grok Build 还需开启 **Turn On Grok Build's Status**）；
 - **Pi 与 Oh My Pi 状态及 Chat：** 安装 Heeler 扩展，使你手动启动的窗格也能上报 **Idle**、**Working**、**Done**、**Error** 及当前 Chat 对话；
 - **Claude Code 桌面端 Esc 清理：** 当你在桌面端按 Esc 拒绝权限提示时自动清除 **Blocked**。
 
@@ -162,11 +175,11 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 - **仅限装有 Tmux 3.3 或更新版本的 macOS 和 Linux：** 不支持原生 Windows，且仅支持通过 `-L` socket 名称而非自定义 `-S` 路径指定 Tmux 服务端。
 - **早于 3.5 的 Tmux：** **Shift-Return** 不会送达 Agent；请改用 **Control-J**（或在 Pi 之外使用 **Option-Return**）。
 - **`window-size largest` 下缩小桌面终端：** 当其他终端自行改变尺寸时 Tmux 不会发出通知，因此在 `window-size largest` 下，若桌面终端未分离或切换窗口而直接缩小，窗口尺寸会在下一次窗口或客户端变动时才重新收紧；若读取客户端尺寸失败，Heeler 不会改动窗口尺寸。
-- **不提供 Templates、Take Over 或重命名 Agent/Tab：** 不提供 Herdr Core Templates、Take Over、窗格缩放，也不支持从 Heeler 重命名 Agent 或 Tab；窗格标题由程序自身设置，Tab 名称跟随 Tmux 窗口名称。
-- **OpenCode Chat 已关闭：** OpenCode Agent 仅提供实时终端视图，且 OpenCode 在 Tmux 中的状态支持来自源码审阅而非实机运行。
+- **同时查看：** 可以在桌面端和 Heeler 中打开同一个 Pane，两边都能输入。不提供 Templates 和窗格缩放。
+- **暂无 Connection slow…：** Herdr TUI、Herdr Core 和 Rex Host 会在连接检查遇到缓慢的链路而迟迟没有应答时，在已打开的 Agent 的标题中显示 **Connection slow…**。Tmux Host 暂不显示。
 - **Pi 与 Oh My Pi 扩展：** 扩展会上报 **Idle**、**Working**、**Done** 与 **Error**，不上报 **Blocked**；通过 `npx` 启动的 Pi 不会加载扩展。
-- **已重定向输出的窗格：** 如果你已经在 Tmux 中自行重定向某个窗格的输出，Heeler 不会改动它，其中的 Codex、Grok Build 或 OpenCode 会保持 **Unknown**。
+- **已重定向输出的窗格：** 如果你已经在 Tmux 中自行重定向某个窗格的输出，Heeler 不会改动它，其中的 Codex、Grok Build、OpenCode、Oh My Pi 或 Antigravity CLI 会保持 **Unknown**。
 - **包装脚本：** 以子进程方式启动 Agent 的脚本会留在 **Terminals** 中；请在脚本末尾使用 `exec`（例如 `exec claude "$@"`），让 Agent 直接主导窗格。
-- **目前的实测范围：** Tmux Host 已在搭载 Tmux 3.3a 与 3.7b 的 macOS 自动化 SSH 测试夹具上验证；Linux Host（包括通过 **New Workspace** 启动已停止的服务端）以及在真实机器上搭配实时 Agent、**Chat**、Claude Code hooks 和 Host Helper 的完整应用流程尚未实机运行。
+- **目前的实测范围：** Tmux Host 已在 iOS 模拟器中针对 macOS（Tmux 3.3 与 3.7b）和 Debian 12（Tmux 3.3、3.3a 与 3.7b）Host 验证，包括通过 **New Workspace** 启动已停止的 Linux 服务端，并搭配了实时 Agent、**Chat**、Claude Code hooks 和 Host Helper。尚未在实体 iPhone 或 iPad 上试用。
 
-最后核对于 2026-11-12，核对依据为 macOS 测试夹具上的 Tmux 3.3a 与 3.7b。
+最后核对于 2026-11-27，核对依据为搭载 Tmux 3.3、3.3a 与 3.7b 的 macOS 和 Debian 12 Host。

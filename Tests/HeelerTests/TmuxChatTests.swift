@@ -128,6 +128,7 @@ struct TmuxChatTests {
             let tmux = self.tmux
             let clock = self.clock
             store = ConsoleStore(
+                prefetchesProcessBoundChats: false,
                 pins: pins,
                 chatCache: cache,
                 makeSession: { _, subscriptions in
@@ -244,7 +245,6 @@ struct TmuxChatTests {
             let unoffered = ChatProgram(rawValue: command) ?? .claude
             #expect(rig.store.chatStore(for: agent, program: unoffered) == nil)
         }
-        // Connecting and listing an Agent does not run background process or platform checks.
         #expect(await rig.checks == 0)
         #expect(rig.store.hostPlatforms[host.id] == nil)
     }

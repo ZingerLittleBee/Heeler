@@ -1657,8 +1657,8 @@ struct BlockedCardStoreTests {
         #expect(store.content == .unreadable)
         #expect(
             store.unreadableNote
-                == "OpenCode stopped with an error: Provider error: connection refused. herdr holds Chat's messages "
-                + "while it reports Blocked, so continue in the terminal.")
+                == "OpenCode stopped with an error: Provider error: connection refused. Chat sends no messages "
+                + "while OpenCode reports Blocked, so continue in the terminal.")
 
         // A step's error, before the row that ends the turn.
         var open = Self.failedTurn("Rate limit reached.\n  Retry later.")
@@ -1667,8 +1667,8 @@ struct BlockedCardStoreTests {
         await store.refresh()
         #expect(
             store.unreadableNote
-                == "OpenCode stopped with an error: Rate limit reached. Retry later. herdr holds Chat's messages "
-                + "while it reports Blocked, so continue in the terminal.")
+                == "OpenCode stopped with an error: Rate limit reached. Retry later. Chat sends no messages "
+                + "while OpenCode reports Blocked, so continue in the terminal.")
 
         // A question or an exclamation ends the sentence by itself, as
         // OpenCode 2.0.32 words a refused connection, and so does a
@@ -1682,7 +1682,7 @@ struct BlockedCardStoreTests {
             await store.refresh()
             #expect(
                 store.unreadableNote
-                    == "OpenCode stopped with an error: \(failure) herdr holds Chat's messages while it reports "
+                    == "OpenCode stopped with an error: \(failure) Chat sends no messages while OpenCode reports "
                     + "Blocked, so continue in the terminal.")
         }
 
@@ -1691,8 +1691,8 @@ struct BlockedCardStoreTests {
         await store.refresh()
         #expect(
             store.unreadableNote
-                == "OpenCode stopped with an error: \(String(repeating: "x", count: 200))… herdr holds Chat's "
-                + "messages while it reports Blocked, so continue in the terminal.")
+                == "OpenCode stopped with an error: \(String(repeating: "x", count: 200))… Chat sends no "
+                + "messages while OpenCode reports Blocked, so continue in the terminal.")
 
         // The next turn opened, and has shown no error.
         var next = Self.failedTurn("Provider error: connection refused")

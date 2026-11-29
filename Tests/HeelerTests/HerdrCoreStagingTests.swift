@@ -31,6 +31,7 @@ struct HerdrCoreStagingTests {
             let scripted = scripted
             await scripted.helper.configure { $0.platform = platform }
             console = ConsoleStore(
+                prefetchesProcessBoundChats: false,
                 makeSession: { _, subscriptions in
                     EventsSession(
                         subscriptions: subscriptions,

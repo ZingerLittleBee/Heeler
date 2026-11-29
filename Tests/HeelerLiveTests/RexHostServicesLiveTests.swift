@@ -518,7 +518,7 @@ extension RexHostServicesLiveTests {
 @MainActor
 @Suite("OpenCode history on a private Rex Host", .timeLimit(.minutes(2)))
 struct RexOpenCodeHistoryLiveTests {
-    @Test func choosingHistoryKeepsInputInTheTerminal() async throws {
+    @Test func choosingTheTerminalsHistoryLetsChatSendToIt() async throws {
         let fixture = try RexHostServicesLiveTests.Fixture.load("HEELER_REX_OPENCODE_LAB")
         let pane = RexPaneAddress(sessionID: try #require(fixture.rexSession), blockID: try #require(fixture.rexBlock)).paneID
         let peer = RexPaneAddress(sessionID: try #require(fixture.peerSession), blockID: try #require(fixture.peerBlock)).paneID
@@ -548,7 +548,7 @@ struct RexOpenCodeHistoryLiveTests {
         let chat = try #require(console.chatStore(for: agent, program: .opencode))
         defer { chat.end() }
         await chat.step()
-        try #require(chat.offersCandidates && chat.picksAreReadOnly)
+        try #require(chat.offersCandidates)
         await chat.listCandidates()
         guard case .listed(let list) = chat.candidates else {
             Issue.record("The private OpenCode sessions were not listed")
@@ -562,24 +562,27 @@ struct RexOpenCodeHistoryLiveTests {
             return
         }
         await chat.confirmCandidate(selected)
+        func showsSelected() -> Bool {
+            chat.conversation.transcript.recordedPrompts.contains { $0.text.contains(marker) }
+        }
         let readDeadline = ContinuousClock.now + .seconds(12)
-        while !chat.isReadingPickedConversation && ContinuousClock.now < readDeadline {
+        while !showsSelected() && ContinuousClock.now < readDeadline {
             await chat.step()
             try await Task.sleep(for: .milliseconds(100))
         }
-        try #require(chat.isReadingPickedConversation)
         let prompts = chat.conversation.transcript.recordedPrompts.map(\.text)
         try #require(prompts.contains { $0.contains(marker) } && !prompts.contains { $0.contains(peerMarker) })
+        #expect(!chat.offersCandidates)
         let query = try #require(console.chatHostFiles(for: host.id).queryOpenCode)
         func rows(_ id: OpenCodeSessionID) async throws -> [OpenCodeRowLine] {
             let result = try await query(.init(session: id, kind: .tail(budget: 65536)))
             guard case .records(let records) = result, !records.rows.isEmpty else { throw TransportError.cancelled }
             return records.rows
         }
-        let a = try await rows(id), b = try await rows(peerID)
+        let b = try await rows(peerID)
         let composer = console.composerSession(for: agent).composer
         composer.bindChatDraft(to: chat.composerSessionID, program: .opencode)
-        let draft = "HEELER_LAB_READ_ONLY_" + UUID().uuidString
+        let draft = "HEELER_LAB_PICKED_" + UUID().uuidString
         composer.replaceDraft(with: draft)
         chat.draftDidChange(to: draft)
         var policy = ComposerDeliveryPolicy.chat(rules: .init(program: .opencode, commands: []),
@@ -587,26 +590,19 @@ struct RexOpenCodeHistoryLiveTests {
             readScreen: { try await console.readAgentScreen(pane, on: host.id) },
             confirmSession: { await chat.confirmSessionBeforeSend(for: composer) })
         policy.sessionWrite = chat.composerWriteCheck(for: composer)
-        guard case .refused = await composer.send(policy: policy) else {
-            Issue.record("A read-only selection accepted input")
-            return
+        let sent = await composer.send(policy: policy)
+        try #require(sent == .submittedViaAttach || sent == .deliveredViaAttach, "\(String(describing: sent))")
+        func recorded(in session: OpenCodeSessionID) async throws -> Bool {
+            try await rows(session).contains { $0.line.range(of: Data(draft.utf8)) != nil }
         }
-        #expect(composer.draft == draft)
-        try #require(chat.offersCandidates)
-        await chat.listCandidates()
-        guard case .conversation = await chat.previewCandidate(other) else { throw TransportError.cancelled }
-        await chat.confirmCandidate(other)
-        let switchDeadline = ContinuousClock.now + .seconds(12)
-        while !chat.conversation.transcript.recordedPrompts.contains(where: { $0.text.contains(peerMarker) }),
-              ContinuousClock.now < switchDeadline {
-            await chat.step()
-            try await Task.sleep(for: .milliseconds(100))
+        let sendDeadline = ContinuousClock.now + .seconds(30)
+        while try await !recorded(in: id), ContinuousClock.now < sendDeadline {
+            try await Task.sleep(for: .milliseconds(200))
         }
-        let peerPrompts = chat.conversation.transcript.recordedPrompts.map(\.text)
-        #expect(chat.isReadingPickedConversation && peerPrompts.contains { $0.contains(peerMarker) })
-        #expect(!peerPrompts.contains { $0.contains(marker) })
-        let after = try await rows(id), peerAfter = try await rows(peerID)
-        #expect(after == a && peerAfter == b)
+        let selectedReceived = try await recorded(in: id)
+        #expect(selectedReceived)
+        let peerAfter = try await rows(peerID)
+        #expect(peerAfter == b)
     }
 }
 

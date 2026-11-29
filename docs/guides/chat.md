@@ -123,4 +123,6 @@ Answer in the terminal when Codex asks "Implement this plan?", or to type your o
 
 Heeler keeps recent conversations on your device, so you can still read them when the Host can't be reached. Their Agents stay in **Agents** with a **Saved** badge. Tool output and sending come back once the Host connects.
 
+On macOS and Linux Hosts, Herdr Core, Tmux, and Rex included, Heeler also reads each Agent's conversation in the background after it connects, so an Agent you haven't opened on this device gets a saved conversation too. It reads only a conversation it can tell the Agent is in, or one you chose, and reads OpenCode, Amp, and Devin CLI conversations only while their Chat is open. On native Windows Hosts, Heeler doesn't read conversations in the background.
+
 Last checked on 2026-10-25 against Herdr 0.9.5.

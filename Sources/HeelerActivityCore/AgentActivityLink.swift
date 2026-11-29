@@ -2,13 +2,13 @@ import Foundation
 
 /// `heeler://agent` deep links into the app. Heeler's own Live Activity names
 /// the Host by its local id: `heeler://agent/<hostID>/<paneID>` opens that
-/// Agent's detail and `heeler://agent/<hostID>` the Console. Pane ids contain
-/// `:` and are percent-encoded as a path component.
+/// Agent's detail and `heeler://agent/<hostID>` the Console. A pane id is
+/// percent-encoded as one path component.
 ///
 /// Another app cannot know that id, so it names the Host the way it reaches
 /// it, and the app looks the Host up among the saved ones:
 /// `heeler://agent?host=<address or name>&session=<name>&pane=<paneID>`.
-/// `session` is the herdr session, left out for the default one; without
+/// `session` is the session or tmux socket, left out for the default one; without
 /// `pane` the link opens the Console. Other query items are ignored. The
 /// scheme is registered in the app's Info.plist so other apps can open it.
 enum AgentActivityLink {
@@ -49,7 +49,7 @@ enum AgentActivityLink {
         /// The Host's local id, as Heeler's own links carry it.
         case id(UUID)
         /// A saved Host's address or name, as another app knows it, and the
-        /// herdr session it reaches; nil for the default session.
+        /// session or tmux socket it reaches; nil for the default one.
         case lookup(String, session: String?)
     }
 

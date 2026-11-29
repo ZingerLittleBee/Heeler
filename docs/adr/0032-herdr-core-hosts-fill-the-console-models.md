@@ -11,6 +11,10 @@ panes in the core document `herdr-app` and labels its Terminals
 `herdr.space` and `herdr.tab`. Herdr TUI support stays as it is, and every
 Server Kind is presented with Herdr TUI's Workspaces, Tabs, and Panes.
 
+Amended 2026-11-28 (see [Update 2026-11-28: Rename Agent and Move to Workspace](#update-2026-11-28-rename-agent-and-move-to-workspace)):
+Rename Agent is offered, and Move to Workspace relabels a Terminal into a
+desktop space without the desktop app.
+
 ## Decision
 
 - herdr-core gets its own Transport, codec, and projection. The projection
@@ -50,7 +54,8 @@ Server Kind is presented with Herdr TUI's Workspaces, Tabs, and Panes.
   name renames it, without automatic retry. A name typed for a new Workspace is
   applied the same way once the app has adopted it, and the field is hidden
   when the app cannot be reached. Derived Workspaces have no name to rename,
-  and Rename Agent is not offered.
+  and Rename Agent is not offered. (Amended 2026-11-28: Rename Agent is
+  offered; see the update below.)
 - A Terminal is an Agent while its foreground program is a known agent
   program, or, while the Terminal has a Program Status whose `app` is missing
   or unknown to Heeler, any program other than a shell. A Program Status with
@@ -360,3 +365,19 @@ with test clients, not the app.
   Terminal's record also goes once it passes the core's retention, about a day, or
   a cap on finished records, and its folder goes with it. The inherited access was
   seen on one machine, and the core sets none.
+
+## Update 2026-11-28: Rename Agent and Move to Workspace
+
+Rename Agent is offered on every herdr-core Host. The name is Heeler's
+management alias, kept in the Terminal's `heeler.agent-name` label with the
+foreground's process id and Agent kind, so a program that takes the Terminal
+later does not inherit it. Clearing the name clears the label. Like Heeler's
+other `heeler.*` labels it never places a Terminal.
+
+Move to Workspace sets a Terminal's `herdr.space` to another desktop space, or
+to a new space id, and its `herdr.tab` to a new tab id, with one
+`terminal.label`. These are the adoption labels Heeler's launches into a
+desktop space already carry, so the move needs no running desktop app and
+Heeler still never writes the `herdr-app` document. A derived Workspace is no
+destination, since it has no space to label into. Rename Workspace still goes
+through the running desktop app.

@@ -19,19 +19,34 @@ for any size it takes part in sizing every window of that session.
   under the one with the lowest id, so its Panes and Agents are not doubled.
   Heeler's own sessions (below) never show. Rename Workspace runs
   `rename-session`, a Tab's name is its window's name, and Rename Agent is not
-  offered, since programs set their own pane titles.
+  offered, since programs set their own pane titles. (Amended 2026-11-27:
+  Rename Agent is offered and sets the Agent's management name in the Pane's
+  `@heeler-agent-name`; it never changes the pane title.)
 - Inventory: one exec per connection runs a POSIX loop that asks
   `list-panes -a -F <format>` once a second and prints only when the answer
   changed, plus a heartbeat. It adds the argv of a Pane whose foreground program
   changed, by its command or by the program its `@heeler-status` names. The
-  format holds only fields that change when something happens: ids, names,
-  indexes, the foreground command, the current directory, the size,
-  `#{pane_dead}`, `#{pane_pipe}`, and the `@heeler-*` options of the pane and its
-  session. It never holds a pane title, a cursor position or an activity time,
-  which change on their own. The loop runs while the app is in the foreground
-  and connected, and the app converges its snapshots as it does Herdr TUI's. It
-  takes one of ADR 0017's four ordinary SSH sessions while it runs, leaving
-  three for one-shot commands, so a connection still opens at most nine.
+  format it asks each second holds only fields that change when something
+  happens: ids, names, indexes, the foreground command, the current directory,
+  the size, `#{pane_dead}`, `#{pane_pipe}`, the window's `#{automatic-rename}`,
+  and the `@heeler-*` options of the pane and its session. It never holds a
+  cursor position or an activity time, which change on their own. A pane
+  title changes on its own too, as a program's spinner turns, so a snapshot's
+  rows come from a second `list-panes` whose format adds `#{pane_title}`,
+  asked when the first answer changed and every five asks: any other change
+  prints at once with the titles of that moment, and titles alone print at
+  most once every five seconds. The title tmux gives a new pane, the host name
+  (`#{host}`), reads as none. Agents and Terminals read the title as on
+  herdr-core, with leading status glyphs stripped, and an Agent with no title
+  reads as its program. A window's name leads its Terminal rows, as a named
+  Herdr TUI Tab does, only while `automatic-rename` is off, as tmux leaves it
+  once `new-window -n`, `rename-window` or a program's rename sequence named
+  the window. A window tmux names after its command reads as an unnamed Tab,
+  so its rows show the title, else the command, and keep the window's name as
+  their Tab. The loop runs while the app is in the foreground and connected,
+  and the app converges its snapshots as it does Herdr TUI's. It takes one of
+  ADR 0017's four ordinary SSH sessions while it runs, leaving three for
+  one-shot commands, so a connection still opens at most nine.
 - Agents: a Pane is an Agent while its foreground program is a known agent
   program, read after ADR 0032's unwrapping of launch wrappers, `sh -c`,
   interpreters and `npx`; a shell in the foreground ends it, and a dead Pane
@@ -128,7 +143,14 @@ for any size it takes part in sizing every window of that session.
   written in tmux's double-quoted form, with `"`, `\`, `$`, `~`, `#`, `{`, `}`
   and `;` escaped and control characters as `\n`, `\r`, `\t` or `\ooo`; an
   argument of a one-shot command also escapes a trailing `;`, which tmux would
-  otherwise take as a command separator.
+  otherwise take as a command separator. (Amended 2026-11-29: the mouse
+  reports the view writes, in SGR, X10, UTF-8 or urxvt form, and its focus
+  reports `ESC [ I` and `ESC [ O` are not keys. Heeler sends them to the Pane
+  as written with `send-keys -H`, whatever the user's `mouse` and
+  `focus-events` settings, inside `if-shell -F` on `#{pane_in_mode}`, so a Pane
+  in copy mode or another tmux mode gets none of them. A wheel report past the
+  Pane's last column or row, from a view larger than the Pane, goes to the
+  Pane's middle column or row instead, by the size the last paint read.)
 - Composer Send keeps ADR 0035's checked steps. Its paste is one `set-buffer`
   into a buffer Heeler names, pasted with `paste-buffer -p -r -d`, so line feeds
   stay line feeds as in a herdr-core Send, and only while bracketed paste is on:
@@ -145,7 +167,9 @@ for any size it takes part in sizing every window of that session.
   Hosts.
 - Chat's Send, Stop and Blocked Card answers keep ADR 0035's rules and type
   through an Attach of Chat's own, which asks for no size and closes after the
-  action. Chat's screen checks read `capture-pane -e -p`.
+  action. Chat's screen checks read `capture-pane -e -p`. (Amended by ADR
+  0034's update of 2026-11-29: while Chat shows a turn, its Stop also needs
+  that turn still open in the conversation Chat shows.)
 - Launches: New Agent in a Workspace opens a window in its session with
   `new-window -d` at the chosen directory, leaving the session's current window
   as it was; New Workspace opens a session with the name the user typed, or
@@ -190,6 +214,14 @@ for any size it takes part in sizing every window of that session.
   foreground change, but `ps` costs a Mac with many processes more than the
   whole loop; the agents worth telling apart all name themselves in their
   status.
+- A working Agent's spinner retitles its pane several times a second, and a
+  snapshot is the whole inventory (about 10 KB for 60 panes, below) that the
+  app reads and rebuilds its rows from, so printing every title change would
+  send one each second while any Agent works. Five asks, the heartbeat's
+  period, cost one more `list-panes` per heartbeat and at most one snapshot
+  every five seconds for titles. The title a row shows drops the spinner's
+  glyphs, so it changes far less often than the pane's, and a change waits
+  five seconds at most.
 - Agent detail shows one Agent, and tmux users often split a window between an
   agent and a shell, so a per-pane control-mode view beats attaching a real
   tmux client, which draws the whole window.
@@ -214,6 +246,18 @@ for any size it takes part in sizing every window of that session.
   Separate one-shot execs have no order between them, so keys go through the
   Attach's client, as does first paint, which only lines up with `%output`
   there.
+- A mouse or focus report is already in the form the program asked for, since
+  the view follows the program's mouse modes from the Pane's paint and output,
+  so its bytes unchanged are what a terminal attached to the program would
+  send. tmux encodes a desktop terminal's mouse for a Pane only while `mouse`
+  is on, and a phone has no other way to scroll a program that tracks the
+  mouse. In a mode, tmux looks `send-keys -H` bytes up in the mode's key table
+  or hands them to the mode: a report would run copy-mode bindings, leave the
+  mode or, under vi keys, type a count whose prompt a control client cannot
+  answer, after which that client answers nothing. The test runs on the
+  server, in order with the keys, so a mode that starts between a report and
+  its delivery is still caught. It always gives two replies, the second one an
+  error when the Pane is gone, so the client takes it as two.
 
 ## Evidence
 
@@ -406,6 +450,44 @@ listed with `#{pane_dead}` 1; a window linked into two sessions without a group
 appeared twice in `list-panes -a`; and `new-window` without `-d` changed the
 session's current window.
 
+Live on 2026-11-29 with tmux 3.7b on macOS 27.0, against a private server
+killed afterwards: a new pane's `#{pane_title}` was the host name, equal to
+`#{host}`, for which `#{?#{==:#{pane_title},#{host}},,#{q:pane_title}}` printed
+nothing, while a title holding a comma, `#{`, `$`, quotes and a braille glyph
+printed in full and read back unchanged. `select-pane -T` with a tab and a
+newline left the title as it was, and an OSC 2 title holding a tab arrived
+without it. Under the loop, with a pane that retitled itself every 200 ms,
+snapshots came at 0, 5, 8 and 13 seconds: a `rename-window` at 7.5 seconds
+printed at once with that moment's title, and the next title came five asks
+after it. The loop read the same rows under `/bin/sh`, dash, ksh and bash.
+On the same day and tmux, `#{automatic-rename}` printed `1` for a window tmux
+named and `0` for one named by `new-window -n` or `rename-window`, and `0` for
+every window under `set -wg automatic-rename off`. The `format.c` and
+`options.c` of 3.3, 3.3a, 3.4, 3.5a, 3.6, 3.7 and 3.8 look a name up as an
+option before any other format and print a flag as a number.
+
+Reports, live on 2026-11-29 on the same Mac with tmux 3.7b and 3.8, against
+private servers killed afterwards, with a pane program logging the bytes it
+read:
+
+- Outside a mode, `send-keys -H` delivered SGR wheel reports, an X10 report
+  with UTF-8 coordinates and `ESC [ I` `ESC [ O` byte for byte, with `mouse`
+  off and on and `focus-events` off.
+- In copy mode the same bytes reached the program not at all. Under emacs keys
+  they left copy mode; under vi keys the control client answered nothing after
+  them. Behind the `if-shell` test, nothing reached a Pane in copy mode under
+  either keys or in clock mode, the mode stayed, and the client kept answering.
+  Three reports and a key on one line reached a Pane outside a mode in order.
+- Each test gave two replies flagged as the client's, also when its target Pane
+  did not exist, the second then an error. A Pane whose input
+  `select-pane -d` turned off got nothing.
+
+The `cmd-send-keys.c`, `cmd-if-shell.c` and `window.c` of 3.3, 3.3a, 3.4, 3.5a,
+3.6, 3.7 and 3.8 look a literal key up in a mode's key table, give a format
+test's command its own reply, and copy a key sent to a Pane to the window's
+other Panes under `synchronize-panes`, where tmux's own mouse events are not
+copied.
+
 ## Considered options
 
 - One control-mode client for inventory, with structural notifications pushed
@@ -436,6 +518,13 @@ session's current window.
 
 ## Consequences
 
+- A title a program sets can reach the Console up to five seconds late,
+  unless something else changes first. A pane whose title is the host name,
+  whoever set it, reads as untitled. tmux gives a pane the host name only when
+  it creates the pane, so after the Host's name changes, a pane made before
+  keeps the old name as its title and shows it until a program sets another.
+- Under `set -wg automatic-rename off` every window reads as named, so each
+  Terminal row leads with its window's name, the command it started with.
 - While a device shows a Pane, the desktop sees that window at the device's
   size where its own terminal is larger, and a window no other client shows
   keeps the device's size until one does. Because tmux sends no control-mode
@@ -469,6 +558,19 @@ session's current window.
   feeder so `tmux -C` sees raw stdin EOF while remaining alive on a streaming
   pane with queued output blocks, or if a non-Heeler `tmux -C` client detaches
   under `destroy-unattached on`.
+- (Updated 2026-11-29.) The loop's lines are the connection's heartbeat.
+  While the loop sent a line within the keepalive's interval, 30 seconds,
+  the keepalive asks nothing of the server, as Herdr TUI's keepalive pings
+  only an idle connection. A check on a return to the foreground, or when
+  another Server of the Host loses its connection (ADR 0058), always asks,
+  and gives up after five seconds whatever arrives, as on a Herdr TUI Host.
+  One after a network change gives up after three, and a check that gives up
+  dials again at once. A check that ends sooner than the ask in flight bounds it,
+  and any other joins it, so a later check never moves a deadline back. The
+  keepalive's ask keeps the probe's own bound. A tmux Host never reads
+  Connection slow…: with the heartbeat in place of the keepalive's ask, and
+  the other checks failing within five seconds, a slow answer could show it
+  only on a loop that lives yet stays quiet for a whole interval.
 - Inventory lags by up to a second. The Host spends about 1.8% of one core per
   60 Panes on macOS while the app is in the foreground, and more Panes cost
   more; Linux has not been measured.
@@ -487,6 +589,16 @@ session's current window.
   legacy keys and work in every mode, but Ctrl+@, Ctrl+[ and Ctrl+? reach the
   program as Ctrl+Space, Escape and Backspace even where it asked for a
   protocol that tells them apart, as a desktop terminal's control bytes do.
+- While a Pane is in a tmux mode, a drag or Message Jump sends nothing, and
+  Message Jump's Newer can show though the Pane did not scroll. A report goes
+  to the Pane whatever `mouse` and `focus-events` say, where a desktop terminal
+  reaches the program only with `mouse` on and focus only with `focus-events`
+  on. Under `synchronize-panes` it is copied to the window's other Panes, as
+  keys are. A wheel report is aimed by the size of the last paint, so one sent
+  while the desktop shrinks the Pane, before the repaint that follows, can land
+  past the new edge.
+  Only wheel reports are aimed: a tap past the Pane's edge, and SGR reports in
+  pixels, go as the view wrote them.
 - A bracketed paste whose end marker never comes takes what is typed after it
   as pasted text, sent once 1 MiB has gathered; what is held when the Attach
   ends is dropped.
