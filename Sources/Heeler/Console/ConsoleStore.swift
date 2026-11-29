@@ -1493,8 +1493,12 @@ final class ConsoleStore {
         let verification: ChatStopVerification?
         if projections[hostID] is RexConsoleProjection {
             verification = chatStores[agent.id]?.rexStopVerification() ?? unverified
+        } else if program.pinsComposerToSession {
+            verification = chatStores[agent.id]?.droidStopVerification() ?? unverified
+        } else if projections[hostID]?.usesProcessBoundChat == true {
+            verification = chatStores[agent.id]?.processBoundStopVerification()
         } else {
-            verification = program.pinsComposerToSession ? chatStores[agent.id]?.droidStopVerification() ?? unverified : nil
+            verification = nil
         }
         if let stop = projections[hostID]?.checkedChatStop(
             for: agent.agent.paneID,

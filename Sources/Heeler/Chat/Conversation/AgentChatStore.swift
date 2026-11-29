@@ -462,6 +462,26 @@ final class AgentChatStore {
     /// the same process is holding, while Esc always goes to its current one.
     func rexStopVerification() -> ChatStopVerification {
         if ampConnection?.isReadOnly == true { return { false } }
+        return openTurnStopVerification(admitsPick: false)
+    }
+
+    func processBoundStopVerification() -> ChatStopVerification {
+        guard conversation.transcript.turns.isEmpty else {
+            let verify = openTurnStopVerification(admitsPick: true)
+            return { [weak self] in
+                guard await verify(), let self else { return false }
+                return !self.program.confirmsSessionBeforeSend || self.coreTitleConcern == nil
+            }
+        }
+        let generation = conversationGeneration
+        return { [weak self] in
+            guard let self else { return false }
+            return !Task.isCancelled && self.conversationGeneration == generation
+                && self.conversation.transcript.turns.isEmpty
+        }
+    }
+
+    private func openTurnStopVerification(admitsPick: Bool) -> ChatStopVerification {
         let shown = followed
         let turn = activeRecordedTurn
         let pinnedSession = composerSessionID
@@ -473,10 +493,18 @@ final class AgentChatStore {
             let previousRead = self.readsBegun
             await self.step()
             guard self.lastAppliedRead > previousRead, self.activeRecordedTurn == turn,
-                  case .bound(let id, _, _) = try? await evidence() else { return false }
+                  let id = Self.stopSessionID(in: try? await evidence(), admitsPick: admitsPick) else { return false }
             return !Task.isCancelled && ConversationReference(program: self.program, sessionID: id).namesSameSession(as: shown)
                 && self.followed?.namesSameSession(as: shown) == true && self.activeRecordedTurn == turn
                 && (!self.program.pinsComposerToSession || self.composerSessionID == pinnedSession)
+        }
+    }
+
+    private static func stopSessionID(in evidence: ChatSessionEvidence?, admitsPick: Bool) -> String? {
+        switch evidence {
+        case .bound(let id, _, _)?: id
+        case .picked(let id, _)? where admitsPick: id
+        default: nil
         }
     }
 
