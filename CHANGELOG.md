@@ -39,6 +39,9 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep **Chat** open on a Rex Agent's conversation when the Agent exits while you are viewing it, as on herdr-core Hosts. Chat says the Agent is gone, or ended once its terminal closed, where the Agent detail used to show only Agent Gone. (PR #903)
+- Keep an Antigravity CLI Agent on a macOS or Linux Rex Host in **Chat** while Heeler checks its conversation, such as after Heeler launches, while the Host is too busy to answer in time, or while Heeler reconnects after returning from the background. Chat shows that it is looking for the conversation, where the Agent detail used to show the Terminal until a check succeeded. (PR #903)
+- Show both **Rename** and **Rename Tab** in an Agent's **More** menu on Rex and tmux Hosts, where the menu showed **Rename Tab** twice. (PR #903)
 - Stop Heeler from crashing when an iPhone Air or Pro Max turns to landscape while you type in **Chat** with a third-party keyboard. Bringing up that keyboard could free part of the message field while the screen was still moving it into the wider layout. (PR #900)
 - Stop Heeler from crashing on iPhone when going back from an Agent to the list. Going back cleared the list's selection while SwiftUI was still updating the navigation, and Heeler's answer to it updated the navigation again at once. (PR #901)
 - Stop Heeler from crashing when a Host connection closes or drops, most often as Heeler returns from the background. Heeler closed the connection's socket while the system was still watching it. (PR #899)
