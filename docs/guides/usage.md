@@ -34,7 +34,7 @@ The estimated cost is not a bill. It prices the tokens this Host's Transcripts s
 
 ### Turn on Claude Code limits
 
-Claude Code limits are off until you turn them on for each Host. Tap **Details** beside **Usage Limits**, then turn on **Claude Code limits**. The plugin, or on a Herdr Core, Tmux, or Rex Host the [Host Helper](herdr-core.md#host-helper), asks Claude Code on that computer for your plan limits; Heeler never handles your sign-in.
+Claude Code limits are off until you turn them on for each Host. In **Settings > Usage**, choose the Host, then turn on **Claude Code limits**. You can also get there from **Details** beside **Usage Limits** by tapping **Usage Settings**. The plugin, or on a Herdr Core, Tmux, or Rex Host the [Host Helper](herdr-core.md#host-helper), asks Claude Code on that computer for your plan limits; Heeler never handles your sign-in.
 
 ## Turn Usage off
 
