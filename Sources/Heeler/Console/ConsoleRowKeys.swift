@@ -119,7 +119,6 @@ struct MissingAgentPresentation: Equatable {
 
 struct ConsoleHostSectionHeaderView: View {
     let presentation: ConsoleHostSectionHeaderPresentation
-    var hasPartialServerFailure = false
     let onToggle: () -> Void
 
     var body: some View {
@@ -135,11 +134,6 @@ struct ConsoleHostSectionHeaderView: View {
                         .font(.footnote)
                         .foregroundStyle(presentation.readiness.tone.tint)
                         .lineLimit(1)
-                } else if hasPartialServerFailure {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.caption2)
-                        .foregroundStyle(HostConnectionTone.warning.tint)
-                        .accessibilityHidden(true)
                 }
                 Spacer(minLength: 0)
                 if presentation.showsStatusPills {
@@ -158,10 +152,7 @@ struct ConsoleHostSectionHeaderView: View {
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            hasPartialServerFailure && presentation.readiness.tone == .connected
-                ? String(localized: "\(presentation.accessibilityLabel), server issue")
-                : presentation.accessibilityLabel)
+        .accessibilityLabel(presentation.accessibilityLabel)
         .accessibilityValue(presentation.accessibilityValue)
         .accessibilityHint(presentation.accessibilityHint)
         .accessibilityAddTraits(.isHeader)

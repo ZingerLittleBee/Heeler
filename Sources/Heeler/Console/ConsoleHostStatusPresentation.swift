@@ -19,7 +19,6 @@ struct ConsoleHostStatusPresentation: Equatable, Identifiable {
         case reconnecting
         case cannotConnect
         case syncIssue
-        case partialFailure
         case loadingAgents
         case loadingTerminals
 
@@ -30,7 +29,6 @@ struct ConsoleHostStatusPresentation: Equatable, Identifiable {
             case .reconnecting: String(localized: "Reconnecting…")
             case .cannotConnect: String(localized: "Can't connect")
             case .syncIssue: String(localized: "Sync issue")
-            case .partialFailure: String(localized: "Server issue")
             case .loadingAgents: String(localized: "Loading Agents…")
             case .loadingTerminals: String(localized: "Loading Terminals…")
             }
@@ -43,10 +41,6 @@ struct ConsoleHostStatusPresentation: Equatable, Identifiable {
             case .reconnecting: String(localized: "\(count) reconnecting")
             case .cannotConnect: String(localized: "\(count) can't connect")
             case .syncIssue: String(localized: "\(count) sync issue")
-            case .partialFailure:
-                count == 1
-                    ? String(localized: "1 server issue")
-                    : String(localized: "\(count) server issues")
             case .loadingAgents: String(localized: "\(count) loading agents")
             case .loadingTerminals: String(localized: "\(count) loading terminals")
             }
@@ -163,26 +157,6 @@ struct ConsoleHostStatusPresentation: Equatable, Identifiable {
         sectionMessage = unprefixed ?? message
     }
 
-    private init(
-        partialFailureOn host: Host,
-        speakingFor group: ConsoleHostSectionGroup,
-        serverLabel: String,
-        detail: String,
-        isSecurityFailure: Bool
-    ) {
-        hostID = group.servers.first?.id ?? host.id
-        serverID = host.id
-        hostName = group.name
-        message = String(localized: "\(group.name) (\(serverLabel)): \(detail)")
-        sectionMessage = String(localized: "\(serverLabel): \(detail)")
-        systemImage = isSecurityFailure ? "exclamationmark.shield.fill" : "exclamationmark.triangle.fill"
-        severity = isSecurityFailure ? .critical : .warning
-        navigates = true
-        tone = .warning
-        condition = .partialFailure
-        isConnected = true
-    }
-
     private static let cannotConnect: (HostConnectionTone, Condition) = (.unavailable, .cannotConnect)
     private static let syncIssue: (HostConnectionTone, Condition) = (.warning, .syncIssue)
 
@@ -263,34 +237,7 @@ extension ConsoleHostStatusPresentation {
                 condition: condition,
                 rank: (-condition.tone.seriousness, isServerFailure ? 1 : 0, offset))
         }
-        if !conditions.isEmpty || connected.isEmpty {
-            return conditions.sorted { $0.rank < $1.rank }.map(\.condition)
-        }
-        let partialFailures = group.servers.enumerated().compactMap { offset, server -> RankedCondition? in
-            guard statuses[server.id] != .connected else { return nil }
-            let failure: TransportError?
-            switch statuses[server.id] {
-            case .failed(let error):
-                failure = error
-            case .connecting:
-                failure = standingFailures[server.id]
-            default:
-                failure = nil
-            }
-            guard let failure else { return nil }
-            let serverLabel = LaunchHostChoice.serverLabel(for: server)
-            let detail = failure.presentation(usesHerdrEndpoint: server.herdrEndpoint != nil).message
-            let condition = ConsoleHostStatusPresentation(
-                partialFailureOn: server,
-                speakingFor: group,
-                serverLabel: serverLabel,
-                detail: detail,
-                isSecurityFailure: failure.isHostKeySecurityFailure)
-            return RankedCondition(
-                condition: condition,
-                rank: (-condition.tone.seriousness, failure.isServerFailure ? 1 : 0, offset))
-        }
-        return partialFailures.sorted { $0.rank < $1.rank }.map(\.condition)
+        return conditions.sorted { $0.rank < $1.rank }.map(\.condition)
     }
 
     /// A Server's condition and where it stands among its Host's: the most
@@ -462,13 +409,13 @@ struct ConsoleHostIssueCornerPresentation: Equatable, Sendable {
         guard let first = issues.first else { return nil }
         issueCount = issues.count
         let stationary = issues.contains {
-            $0.condition == .cannotConnect || $0.condition == .syncIssue || $0.condition == .partialFailure
+            $0.condition == .cannotConnect || $0.condition == .syncIssue
         }
         hasStationaryProblem = stationary
         let activeProgress = issues.contains {
             switch $0.condition {
             case .reconnecting, .connecting, .loadingAgents, .loadingTerminals: true
-            case .paused, .cannotConnect, .syncIssue, .partialFailure: false
+            case .paused, .cannotConnect, .syncIssue: false
             }
         }
         animatesBar = !stationary && activeProgress
@@ -477,8 +424,7 @@ struct ConsoleHostIssueCornerPresentation: Equatable, Sendable {
                 AttentionKey(
                     hostID: issue.hostID,
                     isStationaryProblem: issue.condition == .cannotConnect
-                        || issue.condition == .syncIssue
-                        || issue.condition == .partialFailure)
+                        || issue.condition == .syncIssue)
             })
 
         if let summary = ConsoleHostIssueSummary(issues: issues) {
@@ -496,7 +442,7 @@ struct ConsoleHostIssueCornerPresentation: Equatable, Sendable {
             if first.navigates {
                 action = .openHost(first.serverID)
                 accessibilityHint =
-                    first.condition == .syncIssue || first.condition == .partialFailure
+                    first.condition == .syncIssue
                     ? String(localized: "Opens this Host's settings.")
                     : String(localized: "Shows this Host's connection details.")
             } else {

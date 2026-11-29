@@ -777,11 +777,6 @@ private struct TerminalHostHeader: View {
                         .font(.footnote)
                         .foregroundStyle(group.readiness.tone.tint)
                         .lineLimit(1)
-                } else if group.issues.contains(where: { $0.condition == .partialFailure }) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.caption2)
-                        .foregroundStyle(HostConnectionTone.warning.tint)
-                        .accessibilityHidden(true)
                 }
                 Spacer(minLength: 0)
                 if group.isCollapsed, group.terminalCount > 0 {
