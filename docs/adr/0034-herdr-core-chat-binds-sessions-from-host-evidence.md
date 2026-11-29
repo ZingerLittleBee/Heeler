@@ -663,3 +663,37 @@ list's query of a directory's roots is not, for herdr-core Hosts only.
   an argv a check brings off the Host. Only its last path part leaves, only when it
   holds nothing but `[A-Za-z0-9._-]`, which rules out `--token=x` but not a bare token
   a process set as its argv[0], and it is only ever compared to a program's name.
+
+## Update 2026-11-29: a background check after each connection
+
+The app also binds each Agent once per connection without Chat opening, on
+herdr-core, tmux and Rex Hosts on Linux and macOS, as Herdr TUI Hosts read
+each Agent's conversation after connecting. Chat then opens on what was read,
+a saved Chat entry exists for an Agent this device never opened, and Background
+Work can hold a Claude Code or Antigravity CLI Agent at Working in the list.
+
+- After a fresh snapshot, while the app is active, the Console takes one Agent
+  at a time per Host whose program's Chat opens there, and makes the check an
+  opened Chat makes. Suspending, a lost connection and removing the Host end it.
+  A program Chat reads by query (OpenCode, Devin, Amp), Antigravity CLI on a Rex
+  Host before its detail binds it, and native Windows Hosts are left out.
+- Only an exact binding, or a pick that stands, is followed: the conversation is
+  read and saved as an opened Chat's would be. Any other answer, can't tell and
+  multiple sessions included, leaves the Agent as it was, with nothing saved for
+  it, and the check is not made again on that connection, except that an Agent
+  still launching, with no conversation yet, or whose conversation has no file
+  yet is checked again at its next status change. A check that fails, and a
+  conversation not found yet, are tried again up to three times.
+- The connection's check clears no label it finds stale. A Chat this device
+  never showed clears none in its later background checks either, and does not
+  read a herdr-core Terminal's screen, since that read opens an attach of its
+  own. So it changes no Pane and sends no input, and the next check of an opened
+  Chat clears what it finds stale. When its Agent leaves for the shell, its
+  pick is not checked again.
+- A Chat that finds running Background Work keeps watching it while hidden, as a
+  Chat opened and left does, and so checks again on the events above until the
+  work ends.
+- The cost is one check, at most one exec and one SFTP read, per Agent per
+  connection, and then the conversation's own reads. Past those, a status, turn
+  or foreground event makes no check for an Agent whose Chat is neither open nor
+  watching.
