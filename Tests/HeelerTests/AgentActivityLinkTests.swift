@@ -40,7 +40,7 @@ struct AgentActivityLinkTests {
 }
 
 /// Another app knows a Host only the way it reaches it, so its link names an
-/// address or name and a herdr session, and the saved Hosts resolve it (#419).
+/// address or name and a session, and the saved Hosts resolve it (#419).
 @Suite("Agent link Host lookup")
 struct AgentLinkHostLookupTests {
     private static let studio = Host(
