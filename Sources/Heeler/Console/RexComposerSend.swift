@@ -116,8 +116,8 @@ final class RexComposerSend: CheckedComposerSend {
         var pasteStart = clock.now()
         switch await sendInLane([.paste(text)], on: requests, check: { @MainActor in
             try await self.stillHeld(held, on: requests, in: projection)
-            if route == .chat, !(await projection.admitsPickedChatInput(at: self.address, heldBy: held)) {
-                throw Halt(outcome: .refused(.inputNotReady(AgentChatStore.rexReadOnlyConversation)))
+            if route == .chat, !(await self.admitsPick(held, in: projection, verifying: verifying)) {
+                throw Halt(outcome: .refused(.inputNotReady(AgentChatStore.rexUnconfirmedConversation)))
             }
             if let verifying {
                 if let refusal = await verifying.refusal() { throw Halt(outcome: .refused(refusal)) }
@@ -133,8 +133,8 @@ final class RexComposerSend: CheckedComposerSend {
 
         let submitted = await sendInLane([.text(submit)], on: requests, check: { @MainActor in
             try await self.stillHoldsAfterPaste(held, on: requests, in: projection, pasteStart: pasteStart)
-            if route == .chat, !(await projection.admitsPickedChatInput(at: self.address, heldBy: held)) {
-                throw Halt(outcome: .refused(.notSubmitted(AgentChatStore.rexReadOnlyConversation)))
+            if route == .chat, !(await self.admitsPick(held, in: projection, verifying: verifying)) {
+                throw Halt(outcome: .refused(.notSubmitted(AgentChatStore.rexUnconfirmedAfterPaste)))
             }
             if let verifying {
                 if let refusal = await verifying.refusal(staged: text) { throw Halt(outcome: .refused(refusal)) }
@@ -151,6 +151,13 @@ final class RexComposerSend: CheckedComposerSend {
         case .success(.unknown): return .outcomeUnknown
         case .failure(let halt): return halt.outcome
         }
+    }
+
+    private func admitsPick(
+        _ held: RexAgentHolder, in projection: RexConsoleProjection, verifying: ComposerWriteVerification?
+    ) async -> Bool {
+        if verifying?.session != nil { return projection.holdsChatPickForeground(at: address, heldBy: held) }
+        return await projection.admitsPickedChatInput(at: address, heldBy: held)
     }
 
     /// `pieces` in the block's lane after `check`, which says why not by

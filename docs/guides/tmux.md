@@ -70,6 +70,7 @@ Heeler maps your Tmux layout directly into the Console without changing your exi
 
 - **Workspaces, Tabs, and Panes:** Each Tmux session is a Workspace, each window is a Tab, and each pane is a Pane, in Tmux's order. A window linked into more than one session appears once.
 - **Agents and Terminals:** Heeler lists recognized foreground harnesses in **Agents**, including Droid and Devin. Shells and other programs appear in **Terminals**.
+- **Titles:** Agent and Terminal rows show the terminal title a pane's program sets, without its leading status symbols, and search finds it. A change to the title alone can take up to five seconds to show. A pane whose title is still Tmux's default, the host name, counts as untitled: its Agent row shows the program's name, and its Terminal row the command. A window you named, with **Rename Tab**, a **Tab Name** when creating it, or in Tmux, leads its Terminal rows with its name instead, as a named Tab does on Herdr TUI. A window Tmux names after its running command doesn't.
 
 | Status | What it means |
 | --- | --- |
@@ -98,6 +99,7 @@ When Grok Build shows **Unknown**, tap **Unknown**, then **Turn On Grok Build's 
 Live terminals open on the Pane itself, even when a Tmux window is split across several panes, and any viewer can type without a Take Over step:
 
 - **Window sizing:** While you view a Pane on iPhone or iPad, Heeler sizes that window to fit your screen and stays within an open desktop terminal on the same window. Leaving the Pane hands window sizing back to your other clients, and other windows in the session are not resized.
+- **Scrolling and taps:** In a program that tracks the mouse, dragging scrolls it, the **Earlier message** and **Newer message** buttons step through it, and taps reach it as clicks, whatever Tmux's `mouse` setting. While the pane is in Tmux copy mode or another Tmux mode, none of these reach it; leave that mode on the desktop first.
 - **Send and Stop:** **Send** pastes your draft and presses Enter once it checks that the same Agent still leads the pane, is not **Blocked**, and accepts a paste. While **Working** or **Blocked** with an empty draft, **Send** becomes **Stop** for every supported Agent, Grok Build included.
 - **Add:** Tap **Add** in the Composer, or **Add Image**, **Paste Image**, or **Add File** under **More** in Direct Input, to upload an image or file over SFTP and insert its path.
 - **Changes and Skills:** Open **Changes** from an Agent's header or **More** menu to inspect uncommitted Git changes in its directory, and use `/` or **Skills** in the Composer, Direct Input, or Chat to browse and insert skills from the Host.
@@ -151,6 +153,10 @@ In **Chat**, you can read conversations, **Send** messages, **Stop** a turn, and
 
 When Chat cannot prove which conversation a Pane is showing, it displays **Can't Tell the Conversation** with **Check Again** and **Choose a Conversation**. Picking a conversation and tapping **Use This Conversation** remembers that choice for the Pane until the Agent or Tmux server ends.
 
+While Chat shows the Agent's turn, **Stop** first checks that the same turn is still running in that conversation, including one you chose. If the Pane has moved to another conversation or the turn has ended, Stop presses nothing and says it couldn't verify the active turn. Check the conversation, or stop the Agent in its terminal.
+
+After Heeler connects, it reads each Agent's conversation in the background, so Chat opens with the history already read and the Agent keeps a [saved Chat](chat.md#when-the-host-is-offline). It reads a conversation only when it can tell which one the Pane is in, or you chose one, and reads OpenCode, Amp, and Devin CLI only while their Chat is open.
+
 ## Host Helper
 
 Everyday terminal and Chat use do not require the Host Helper. Install it on macOS or Linux (Node.js 20 or newer) to add:
@@ -169,9 +175,10 @@ Open the Host in **Hosts**, tap its **Tmux** Server, tap **Host Helper**, review
 - **Tmux older than 3.5:** **Shift-Return** never reaches the Agent; use **Control-J** (or **Option-Return** outside Pi).
 - **Desktop terminal shrinking under `window-size largest`:** Tmux sends no notice when another terminal resizes on its own, so under `window-size largest` a desktop terminal that shrinks without detaching or changing windows is re-capped on the next window or client change rather than right away, and if reading client sizes fails Heeler leaves the window size alone.
 - **Concurrent viewers:** Open the same Pane on the desktop and in Heeler. Both can type. Templates and pane zoom are unavailable.
+- **No Connection slow… yet:** Herdr TUI, Herdr Core, and Rex Hosts show **Connection slow…** in an open Agent's title while a connection check waits on a slow link. Tmux Hosts don't show it yet.
 - **Pi and Oh My Pi extensions:** They report **Idle**, **Working**, **Done**, and **Error**, not **Blocked**, and starting Pi via `npx` does not load the extension.
 - **Panes already redirecting output:** If you already redirect a pane's output in Tmux, Heeler leaves it alone and Codex, Grok Build, OpenCode, Oh My Pi, or Antigravity CLI in that pane stays **Unknown**.
 - **Wrapper scripts:** A script that starts an Agent as a child process stays in **Terminals**; end the script with `exec`, such as `exec claude "$@"`, so the Agent leads the pane.
-- **What has been tested so far:** Tmux Hosts have been exercised against the automated SSH test fixture on macOS with Tmux 3.3a and 3.7b; Linux Hosts (including starting a stopped server from **New Workspace**) and end-to-end app runs with live Agents, **Chat**, Claude Code hooks, and the Host Helper on a real machine have not been run yet.
+- **What has been tested so far:** Tmux Hosts have been exercised in the iOS Simulator against macOS (Tmux 3.3 and 3.7b) and Debian 12 (Tmux 3.3, 3.3a, and 3.7b) Hosts, including starting a stopped Linux server from **New Workspace**, with live Agents, **Chat**, Claude Code hooks, and the Host Helper. They have not been tried on a physical iPhone or iPad.
 
-Last checked on 2026-11-12 against the test fixture on macOS with Tmux 3.3a and 3.7b.
+Last checked on 2026-11-27 against macOS and Debian 12 Hosts with Tmux 3.3, 3.3a, and 3.7b.

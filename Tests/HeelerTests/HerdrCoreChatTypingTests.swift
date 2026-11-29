@@ -100,6 +100,7 @@ struct HerdrCoreChatTypingTests {
             await scripted.setAttachPaint(try HerdrCoreChatTypingTests.paint(screen, modes: modes))
             let clock = clock
             let console = ConsoleStore(
+                prefetchesProcessBoundChats: false,
                 makeSession: { _, subscriptions in
                     EventsSession(
                         subscriptions: subscriptions,

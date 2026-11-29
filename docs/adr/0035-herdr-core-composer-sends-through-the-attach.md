@@ -101,6 +101,8 @@ the shell that stays behind, and a retry can deliver it twice.
   pad counts as an answer, since it is the only one a dialog without options has:
   its keys go only if the paint shows the dialog the card shows, or still none on
   a card that could read none. A viewer that only observes cannot type.
+  (Amended by ADR 0034's update of 2026-11-29: while Chat shows a turn, its Stop
+  also needs that turn still open in the conversation Chat shows.)
 - Chat's screen checks read a viewer's first paint. `terminal.read` has text
   only, and the emulator Heeler embeds reads text only, while every attach
   starts with the styled screen. Each read is an observing attach of its own

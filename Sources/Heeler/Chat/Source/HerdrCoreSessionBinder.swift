@@ -138,6 +138,8 @@ struct HerdrCoreSessionBinder: Sendable {
     /// How a Terminal's processes identify their Pane and server instance.
     var processScope = ProcessScope.herdrCore
 
+    @TaskLocal static var leavesLabels = false
+
     /// What an npm install runs as on Windows, where a program cannot retitle itself.
     static let windowsRuntimes: Set<String> = ["node", "bun"]
     static let homeVariable = "HOME"
@@ -609,7 +611,7 @@ struct HerdrCoreSessionBinder: Sendable {
 
     // MARK: Hints
 
-    /// The session hint for this process, after clearing one for another. The labels
+    /// The session hint for this process. The labels
     /// are read after the exec, not taken from the record the check began on: a
     /// process writes its label once, as its session starts, which may be while the
     /// exec runs. A failure to clear leaves it for the next check. For that reason a
@@ -625,7 +627,7 @@ struct HerdrCoreSessionBinder: Sendable {
             if String(hint.pid) == pid, hint.start == start { return [hint] }
             if tree.isRunning(String(hint.pid), from: hint.start, underTheNameOf: pid) { return [] }
         }
-        try? await clearLabels([HerdrCoreSessionHint.sessionLabel: value])
+        if !Self.leavesLabels { try? await clearLabels([HerdrCoreSessionHint.sessionLabel: value]) }
         return []
     }
 }

@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tailscale.md at d418c957 -->
+<!-- Translated from docs/guides/tailscale.md at f5dee266 -->
 
 # 通过 Tailscale 连接 Heeler
 

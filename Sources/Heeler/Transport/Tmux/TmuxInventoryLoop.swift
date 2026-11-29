@@ -16,9 +16,7 @@ import Foundation
 /// A row is a line of ids and numbers, then the names and other free text as
 /// space-separated `#{q:...}` fields ending in ` .`, since a directory or an
 /// option can hold spaces, tabs, newlines, `$` variables or control bytes (and
-/// tmux 3.4/3.5a run `strvis` over printed text). The format holds only what
-/// changes when something happens: no title, cursor position or activity time,
-/// which would print a snapshot every second.
+/// tmux 3.4/3.5a run `strvis` over printed text).
 ///
 /// `scripts/test-tmux-inventory-loop.py` runs the script through real shells
 /// against a real tmux.
@@ -33,6 +31,7 @@ enum TmuxInventoryLoop {
 
     /// How many asks pass between two `alive` lines while nothing changes.
     static let heartbeatTicks = 5
+    static let titleTicks = 5
     static let quietNameCheckTicks = 3
     /// A loop silent this long is taken for lost.
     static let silenceLimit = Duration.seconds(20)
@@ -45,7 +44,7 @@ enum TmuxInventoryLoop {
     private static let fixedFields = [
         "#{pid}", "#{start_time}", "#{session_id}", "#{window_id}", "#{window_index}",
         "#{pane_id}", "#{pane_index}", "#{pane_pid}", "#{pane_width}", "#{pane_height}",
-        "#{pane_dead}", "#{pane_pipe}",
+        "#{pane_dead}", "#{pane_pipe}", "#{automatic-rename}",
     ]
     /// What follows it, each shell-quoted (`#{q:...}`) and followed by a space.
     private static let textFields = [
@@ -53,8 +52,9 @@ enum TmuxInventoryLoop {
         "@heeler-status", "@heeler-session", "@heeler-pipe", "@heeler-attach", "@heeler-worktree",
         "@heeler-chat", "@heeler-agent-name",
     ]
+    private static let titleField = "#{?#{==:#{pane_title},#{host}},,#{q:pane_title}}"
     fileprivate static var fixedFieldCount: Int { fixedFields.count }
-    fileprivate static var textFieldCount: Int { textFields.count }
+    fileprivate static var textFieldCount: Int { textFields.count + 1 }
     /// A row whose text is longer than this is not one.
     fileprivate static let rowTextLimit = 1 << 20
 
@@ -66,6 +66,10 @@ enum TmuxInventoryLoop {
     /// `;` would not do: tmux takes one that ends an argument for the end of the
     /// command.
     static let format: String =
+        fixedFields.joined(separator: "\t")
+        + "\n" + (textFields.map { "#{q:\($0)}" } + [titleField]).joined(separator: " ") + " ."
+
+    static let changeFormat: String =
         fixedFields.joined(separator: "\t")
         + "\n" + textFields.map { "#{q:\($0)}" }.joined(separator: " ") + " ."
 
@@ -84,6 +88,7 @@ enum TmuxInventoryLoop {
             "s=\(quoted(socket))",
             "n=\(quoted(nonce))",
             "F=\(quoted(format))",
+            "K=\(quoted(changeFormat))",
             "P=/usr/bin/perl",
         ] + argumentReader + watcher + [
             // The shell that reads this waits on its input, which only ends, and
@@ -117,15 +122,24 @@ enum TmuxInventoryLoop {
             "tracked=",
             "trackedPids=",
             "previousNames=",
+            "rows=",
+            "shownRows=",
             "nc=0",
             "f=1",
             "i=0",
+            "j=0",
             "k=$(uname -s 2>/dev/null)",
             "while :; do",
-            #"c=$("$t" -N -u -S "$s" list-panes -a -F "$F" 2>/dev/null </dev/null) || break"#,
+            #"c=$("$t" -N -u -S "$s" list-panes -a -F "$K" 2>/dev/null </dev/null) || break"#,
             "r=",
-            #"if [ -n "$f" ] || [ "$c" != "$o" ]; then"#,
-            #"r=$({ printf '%s\n' "$g"; printf '%s body\n' "$n"; printf '%s\n' "$c"; } | awk -v n="$n" '"#,
+            "changed=",
+            #"if [ -n "$f" ] || [ "$c" != "$o" ] || [ "$j" -ge \#(titleTicks) ]; then"#,
+            #"rows=$("$t" -N -u -S "$s" list-panes -a -F "$F" 2>/dev/null </dev/null) || break"#,
+            "j=0",
+            #"if [ -n "$f" ] || [ "$c" != "$o" ] || [ "$rows" != "$shownRows" ]; then"#,
+            "changed=1",
+            "shownRows=$rows",
+            #"r=$({ printf '%s\n' "$g"; printf '%s body\n' "$n"; printf '%s\n' "$rows"; } | awk -v n="$n" '"#,
             awkQuotedFieldFunction,
             #"!b{if($0==n" body")b=1;else if(NF==2)G[$1]=$2;next}"#,
             #"{s=s $0 "\n"}"#,
@@ -151,6 +165,7 @@ enum TmuxInventoryLoop {
             #"trackedPids=$(printf '%s\n' "$tracked" | awk 'NF==6{if(!S[$2]++){l=(l?l",":"")$2}if(!S[$3]++){l=(l?l",":"")$3}}END{print l}')"#,
             "nc=0",
             "fi",
+            "fi",
             "names=$previousNames",
             #"if [ -n "$trackedPids" ]; then"#,
             #"if [ -n "$f" ] || [ "$c" != "$o" ] || [ "$nc" -ge \#(quietNameCheckTicks) ]; then"#,
@@ -164,8 +179,8 @@ enum TmuxInventoryLoop {
             "names=",
             "nc=0",
             "fi",
-            #"if [ -n "$f" ] || [ "$c" != "$o" ] || [ "$names" != "$previousNames" ]; then"#,
-            #"printf '%s begin\n%s\n%s argv\n' "$n" "$c" "$n" || return 0"#,
+            #"if [ -n "$changed" ] || [ "$names" != "$previousNames" ]; then"#,
+            #"printf '%s begin\n%s\n%s argv\n' "$n" "$shownRows" "$n" || return 0"#,
             #"printf '%s\n' "$r" | sed -n 's/^R //p' | a || return 0"#,
             #"[ -z "$names" ] || printf '%s\n' "$names" || return 0"#,
             #"printf '%s end\n' "$n" || return 0"#,
@@ -175,6 +190,7 @@ enum TmuxInventoryLoop {
             "i=0",
             "fi",
             "i=$((i + 1))",
+            "j=$((j + 1))",
             #"if [ "$i" -ge \#(heartbeatTicks) ]; then"#,
             #"printf '%s alive\n' "$n" || return 0"#,
             "i=0",
@@ -197,7 +213,7 @@ enum TmuxInventoryLoop {
     /// `a pane hex`.
     fileprivate static var argumentReader: [String] {
         [
-            "a() {",
+            "a() (",
             "w=${1:-}",
             "case $k in",
             "Linux)",
@@ -220,12 +236,12 @@ enum TmuxInventoryLoop {
             "fi",
             ";;",
             "esac",
-            #"if [ -n "$w" ]; then printf 'A %s %s %s\n' "$q" "$x" "$g" || return 1; else printf 'A %s %s\n' "$q" "$x" || return 1; fi"#,
+            #"if [ -n "$w" ]; then printf 'A %s %s %s\n' "$q" "$x" "$g" || exit 1; else printf 'A %s %s\n' "$q" "$x" || exit 1; fi"#,
             "done",
             ";;",
             "Darwin)",
             "r=$(cat)",
-            #"[ -n "$r" ] || return 0"#,
+            #"[ -n "$r" ] || exit 0"#,
             #"l=$(printf '%s\n' "$r" | awk '{printf "%s%s",(NR>1?",":""),$2}')"#,
             #"m=$(/bin/ps -o pid=,tpgid= -p "$l" 2>/dev/null </dev/null)"#,
             #"r=$({ printf '%s\n' "$m"; echo =; printf '%s\n' "$r"; } | awk '"#,
@@ -248,7 +264,7 @@ enum TmuxInventoryLoop {
             "if($?!=0){$g=\"-\";}else{chomp $t;$t=substr($t,0,\(argumentBytes));"
                 + "if(length $t){$x=unpack(\"H*\",$t);$k=\"a\";}}}}else{$g=\"-\";}",
             "print($w ? \"$k $q $x $g\\n\" : \"$k $q $x\\n\") or exit 1;}",
-            #"' -- "$w" || return 1"#,
+            #"' -- "$w" || exit 1"#,
             "else",
             #"printf '%s\n' "$r" | while read -r q p; do"#,
             "h=",
@@ -265,14 +281,14 @@ enum TmuxInventoryLoop {
             "h=${h%0a}",
             #"if [ -n "$h" ]; then k=a; x=$h; else k=A; x=-; fi"#,
             #"if [ -n "$w" ]; then printf '%s %s %s %s\n' "$k" "$q" "$x" "$p" || exit 1; else printf '%s %s %s\n' "$k" "$q" "$x" || exit 1; fi"#,
-            "done || return 1",
+            "done || exit 1",
             "fi",
             ";;",
             "*)",
-            #"while read -r q p; do if [ -n "$w" ]; then printf 'A %s - -\n' "$q" || return 1; else printf 'A %s -\n' "$q" || return 1; fi; done"#,
+            #"while read -r q p; do if [ -n "$w" ]; then printf 'A %s - -\n' "$q" || exit 1; else printf 'A %s -\n' "$q" || exit 1; fi; done"#,
             ";;",
             "esac",
-            "}",
+            ")",
         ]
     }
 
@@ -477,6 +493,10 @@ enum TmuxInventoryLoop {
         return bytes
     }
 
+    static func isPaneID(_ value: String) -> Bool {
+        Row.id(Data(value.utf8)[...], sigil: "%") == value
+    }
+
     /// A row's first line.
     fileprivate struct Row {
         let instance: TmuxServerInstance
@@ -490,6 +510,7 @@ enum TmuxInventoryLoop {
         let height: Int
         let isDead: Bool
         let hasPipe: Bool
+        let windowRenamesAutomatically: Bool
 
         init?(line: Data.SubSequence) {
             let fields = line.split(separator: UInt8(ascii: "\t"), omittingEmptySubsequences: false)
@@ -505,6 +526,7 @@ enum TmuxInventoryLoop {
                 let windowID = Self.id(fields[3], sigil: "@"), let windowIndex = number(4),
                 let paneID = Self.id(fields[5], sigil: "%"), let paneIndex = number(6),
                 let width = number(8), let height = number(9), let dead = number(10), let pipe = number(11),
+                let automaticRename = number(12),
                 // tmux 3.8 prints no `pane_pid` once a pane's terminal has closed,
                 // where earlier releases keep the one its process had.
                 let processID = number(7) ?? (fields[7].isEmpty ? 0 : nil)
@@ -520,16 +542,18 @@ enum TmuxInventoryLoop {
             self.height = height
             isDead = dead != 0
             hasPipe = pipe != 0
+            windowRenamesAutomatically = automaticRename != 0
         }
 
         func pane(fields: [String]) -> TmuxInventory.Pane {
             TmuxInventory.Pane(
                 sessionID: sessionID, sessionName: fields[0], windowID: windowID,
-                windowIndex: windowIndex, windowName: fields[1], paneID: paneID,
+                windowIndex: windowIndex, windowName: fields[1],
+                windowRenamesAutomatically: windowRenamesAutomatically, paneID: paneID,
                 paneIndex: paneIndex, processID: processID, command: fields[2], path: fields[3],
                 width: width, height: height, isDead: isDead, hasPipe: hasPipe,
                 status: fields[4], agentSession: fields[5], pipeMark: fields[6], attachMark: fields[7],
-                worktree: fields[8], chatPick: fields[9])
+                worktree: fields[8], chatPick: fields[9], title: fields[11])
         }
 
         static func positiveNumber(_ field: Data.SubSequence) -> Int? {

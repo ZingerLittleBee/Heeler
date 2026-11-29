@@ -270,7 +270,7 @@ actor EventsSession {
     private var runTask: Task<Void, Never>?
     private var keepaliveTask: Task<Void, Never>?
     /// Foreground checks and timed-out callers share one bounded probe.
-    private var connectionProbe: (id: UUID, timeout: Duration, task: Task<Bool, Never>)?
+    private var connectionProbe: (id: UUID, deadline: ContinuousClock.Instant, task: Task<Bool, Never>)?
     private var skipDelayOnProbeFailure = false
     private var backoffSleep: Task<Void, any Error>?
     private var backoffGeneration: UInt64?
@@ -992,15 +992,16 @@ actor EventsSession {
     // MARK: Keepalive
 
     private func startKeepalive(stream: HerdrEventStream) {
+        stopKeepalive()
         guard let keepalive, let transport = currentTransport else { return }
         keepaliveTask = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: keepalive.interval)
                 if Task.isCancelled { break }
+                guard self.liveStream === stream else { break }
                 guard self.connectionIsIdle(within: keepalive.interval) else { continue }
-                guard self.liveStream === stream,
-                    await self.checkConnection(transport)?.value == true
-                else { break }
+                guard let probe = self.checkConnection(transport) else { break }
+                _ = await probe.value
             }
         }
     }
@@ -1027,11 +1028,12 @@ actor EventsSession {
         else { return nil }
         if warnImmediately { setCheckingConnection(true) }
         let policy = keepalive ?? .default
-        let probeTimeout = overrideTimeout
-            ?? (warnImmediately ? policy.timeout - policy.warningDelay : policy.timeout)
+        let deadline = ContinuousClock.now.advanced(
+            by: overrideTimeout
+                ?? (warnImmediately ? policy.timeout - policy.warningDelay : policy.timeout))
         if let probe = connectionProbe {
             if skipDelayOnFailure { skipDelayOnProbeFailure = true }
-            guard probeTimeout < probe.timeout else { return probe.task }
+            guard probe.deadline > deadline else { return probe.task }
             probe.task.cancel()
             connectionProbe = nil
         }
@@ -1043,26 +1045,22 @@ actor EventsSession {
                 transport,
                 generation: generation,
                 id: id,
-                afterRequestTimeout: warnImmediately,
-                overrideTimeout: probeTimeout)
+                deadline: deadline)
             if self.connectionProbe?.id == id {
                 self.connectionProbe = nil
                 self.skipDelayOnProbeFailure = false
             }
             return recovered
         }
-        connectionProbe = (id, probeTimeout, task)
+        connectionProbe = (id, deadline, task)
         return task
     }
 
     private func runConnectionProbe(
         _ transport: any Transport, generation: UInt64, id: UUID,
-        afterRequestTimeout: Bool,
-        overrideTimeout: Duration? = nil
+        deadline: ContinuousClock.Instant
     ) async -> Bool {
         let policy = keepalive ?? .default
-        let timeout = overrideTimeout
-            ?? (afterRequestTimeout ? policy.timeout - policy.warningDelay : policy.timeout)
         let warning = Task {
             do { try await Task.sleep(for: policy.warningDelay) } catch { return }
             guard connectionProbe?.id == id, activationIsCurrent(generation),
@@ -1071,7 +1069,6 @@ actor EventsSession {
             setCheckingConnection(true)
         }
         defer { warning.cancel() }
-        let deadline = ContinuousClock.now.advanced(by: timeout)
         while true {
             do {
                 let started = ContinuousClock.now

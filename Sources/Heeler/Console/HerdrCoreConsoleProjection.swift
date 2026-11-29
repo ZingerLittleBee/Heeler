@@ -39,6 +39,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// See Standing Failure in `CONTEXT.md`.
     private(set) var standingFailure: TransportError?
     private(set) var latency: Duration?
+    private(set) var isCheckingConnection = false
     private(set) var routeID: UUID?
     private(set) var leakedEnvironmentNames: Set<String> = []
     /// As `HerdrCoreLocator.Location.kernel`: what a locator last found, this connection's once
@@ -285,6 +286,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     private func beginNewActivation() {
         status = .connecting
         latency = nil
+        isCheckingConnection = false
         routeID = nil
         leakedEnvironmentNames = []
         invalidateInventory()
@@ -295,7 +297,11 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
 
     private func handle(_ update: HerdrCoreHostSessionUpdate) {
         guard !hasEnded else { return }
+        isCheckingConnection = session.isCheckingConnection
         switch update {
+        case .connectionHealthChanged:
+            latency = session.currentLatency
+            publish()
         case .status(let status):
             self.status = status
             latency = session.currentLatency
@@ -1932,8 +1938,9 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         memory.coreID(for: host.id).map { ChatCacheKey.coreScope(session: host.sessionName, coreID: $0) }
     }
 
-    /// One check of the Agent's process: one exec and at most one SFTP read, past a
-    /// Codex holding several rollouts (ADR 0034).
+    /// One check of the Agent's process: at most one exec reads its processes, then
+    /// its program's own evidence adds reads, such as Droid's second exec and one
+    /// read per rollout a Codex holds (ADR 0034).
     func checkChatSession(paneID: String, program: ChatProgram) async throws -> ChatSessionEvidence {
         // No inventory is no evidence either way: a Chat keeps what it shows and
         // the snapshot's fresh inventory asks again. A Send here says it couldn't

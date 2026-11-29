@@ -708,8 +708,10 @@ extension ConsoleView {
                         movePaneRequest = MovePaneRequest(agent: currentAgent(agent), instance: console.hostCores[agent.hostID])
                     }
                 }
-                if offers.copiesPaneID, !isSaved {
-                    CopyPaneIDButton(paneID: agent.agent.paneID)
+                if offers.copiesPaneID, !isSaved,
+                    let paneID = console.capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID)
+                {
+                    CopyPaneIDButton(paneID: paneID)
                 }
                 if isSaved {
                     Divider()

@@ -5,12 +5,14 @@ The reference is Heeler on Herdr TUI 0.9.5, as shipped on origin/main at
 Herdr created the independent `feat/rex-daily-workflows` branch from that
 commit. The Xcode project builds Heeler 0.1.18 (43). The test Hosts run Rex
 0.1.0-preview.25 (`b070aae645f5`, native API 24). A normal connection on
-macOS 27.0.1 (26A434) or Debian 12.15 arm64 selects API 19. The older end of
+macOS 27.0.1 (26A434) or Debian 12.15 arm64 selected API 19. The older end of
 Heeler's range was exercised by a separately pinned client at API 12.
 Herdr TUI reports protocol 22. Xcode 27.2 (27B52) built the iOS 27.0
 Simulator app. The [daily acceptance matrix](rex-daily-acceptance.md) records results by Host, backend and running program for the November 27–28, 2026 runs.
 
 The [review handoff](rex-daily-handoff.md) records the exact application and test driver, user entry points, failure dispositions, and screenshots.
+
+Since these runs Heeler offers revisions 12 to 24, so a normal connection to preview.25 selects 24. Close (revision 20 or newer) and Move to Workspace for a single-pane Tab (22 or newer) are app actions. Remove Worktree runs once no Rex terminal is open in the checkout. On macOS and Linux, Host Helper 0.5.14 or newer supplies suspended notifications, Live Activities and Usage for Rex. The trace below keeps the candidate as accepted; [HostCapabilities](../../Sources/Heeler/Console/HostCapabilities.swift) is the current gate for the app actions, and [`ServerKind.usesHostHelper`](../../Sources/Heeler/Hosts/HostUpdates.swift) with the Helper's Windows-pipe checks is the gate for the Helper's services.
 
 ## Trace from the user entry
 
