@@ -4274,6 +4274,11 @@ final class ConsoleStore {
         capabilities(for: id.hostID).requiresBoundAntigravity && antigravityChat(for: id) == .checking
     }
 
+    private func backgroundChatProgram(for agent: ConsoleAgent) -> ChatProgram? {
+        guard agent.agent.kind != ChatProgram.agy.rawValue || !awaitsAntigravityCheck(agent.id) else { return nil }
+        return chatProgram(for: agent)
+    }
+
     private func hasBoundAntigravity(_ agent: ConsoleAgent) -> Bool {
         antigravityChat(for: agent.id) == .bound
     }
@@ -4401,7 +4406,7 @@ final class ConsoleStore {
             let candidates = projection.agentsByPane.values.filter { agent in
                 let offered =
                     processBound
-                    ? chatProgram(for: agent) != nil
+                    ? backgroundChatProgram(for: agent) != nil
                     : AgentChatAvailability.mayOfferChat(for: agent.agent, hasAdapter: { chatAdapter($0) != nil })
                 guard offered else { return false }
                 guard ChatProgram(rawValue: agent.agent.kind).flatMap(chatAdapter)?.readsByQuery != true
@@ -4422,7 +4427,7 @@ final class ConsoleStore {
                         guard !Task.isCancelled, isActive, projections[host.id] === projection,
                             projection.status == .connected, !projection.isAwaitingSnapshot,
                             projection.transportGeneration == generation, projection.chatCacheScope == scope,
-                            chatProgram(for: agent) == program else { break }
+                            backgroundChatProgram(for: agent) == program else { break }
                     }
                     guard projection.agentsByPane[agent.agent.paneID]?.agent.kind == agent.agent.kind else { continue }
                     let existing = chatStores[agent.id]
