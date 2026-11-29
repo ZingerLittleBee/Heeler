@@ -57,8 +57,9 @@ Native iOS companion app for [herdr](https://herdr.dev) and tmux, an agent conso
   claims the block's size, then returns it when the terminal leaves. Chat
   reads over SSH and types through the control link (ADRs 0049 to 0056).
   For versioned protocol behavior, consult [Rex compatibility](docs/agents/rex-compatibility.md).
-  `HostCapabilities` gates project operations, Chat programs and Host
-  services on each system; the [daily acceptance matrix](docs/agents/rex-daily-acceptance.md)
+  `HostCapabilities` gates project operations and Chat programs on each
+  system; Host Helper services follow `ServerKind.usesHostHelper` and the
+  Helper's Windows-pipe checks. The [daily acceptance matrix](docs/agents/rex-daily-acceptance.md)
   records what one dated candidate was verified to do.
 - UI depends on `Transport`, not SSH library types. Pane ids are opaque strings.
   Protocol negotiation enforces a floor, ignores unknown fields, and treats the
