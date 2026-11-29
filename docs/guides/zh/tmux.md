@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tmux.md at 87fd6466 -->
+<!-- Translated from docs/guides/tmux.md at 0d057c35 -->
 # 连接 Tmux
 
 通过 SSH 将 Heeler 连接到你在 Mac 或 Linux Host 上运行的 Tmux 服务端，与 Herdr TUI 和 [Herdr Core](herdr-core.md) 并列使用。每个 Tmux socket 在 Heeler 中都是其 Host 的一个 Server，可在控制台和原生 [Chat](#chat) 中直接使用其中的会话、窗口与编程 Agent。
@@ -71,6 +71,7 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 
 - **Workspaces、Tabs 与 Panes：** 按 Tmux 自身的顺序，每个 Tmux 会话（session）是一个 Workspace，每个窗口（window）是一个 Tab，每个窗格（pane）是一个 Pane。链接到多个会话中的同一个窗口只显示一次。
 - **Agents 与 Terminals：** Heeler 会把识别出的前台程序列在 **Agents** 中，包括 Droid 和 Devin。Shell 和其他程序显示在 **Terminals** 中。
+- **标题：** Agent 和终端的行会显示窗格中程序设置的终端标题（去掉开头的状态符号），搜索也能找到它。仅标题本身的变化最多可能要 5 秒才会显示。标题仍为 Tmux 默认值（即主机名）的窗格视为没有标题：它的 Agent 行显示程序名称，终端行显示命令。
 
 | 状态 | 含义 |
 | --- | --- |
@@ -152,6 +153,8 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 
 当 Chat 无法证实某个 Pane 当前显示的是哪个对话时，会显示 **Can't Tell the Conversation** 以及 **Check Again** 和 **Choose a Conversation**。选择对话并轻点 **Use This Conversation** 后，在该 Agent 或 Tmux 服务端结束之前，Heeler 都会为该 Pane 记住这一选择。
 
+Heeler 连接后会在后台读取每个 Agent 的对话，因此打开 Chat 时历史已经读好，该 Agent 也会保留一份[已保存的 Chat](chat.md#host-离线时)。只有当 Heeler 能确定该 Pane 处于哪个对话，或你选择过对话时，它才会读取；OpenCode、Amp 和 Devin CLI 只在其 Chat 打开时读取。
+
 ## Host Helper
 
 日常使用终端与 Chat 不需要 Host Helper。在装有 Node.js 20 或更新版本的 macOS 或 Linux 上安装它，可额外启用：
@@ -170,6 +173,7 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 - **早于 3.5 的 Tmux：** **Shift-Return** 不会送达 Agent；请改用 **Control-J**（或在 Pi 之外使用 **Option-Return**）。
 - **`window-size largest` 下缩小桌面终端：** 当其他终端自行改变尺寸时 Tmux 不会发出通知，因此在 `window-size largest` 下，若桌面终端未分离或切换窗口而直接缩小，窗口尺寸会在下一次窗口或客户端变动时才重新收紧；若读取客户端尺寸失败，Heeler 不会改动窗口尺寸。
 - **同时查看：** 可以在桌面端和 Heeler 中打开同一个 Pane，两边都能输入。不提供 Templates 和窗格缩放。
+- **暂无 Connection slow…：** Herdr TUI、Herdr Core 和 Rex Host 会在连接检查遇到缓慢的链路而迟迟没有应答时，在已打开的 Agent 的标题中显示 **Connection slow…**。Tmux Host 暂不显示。
 - **Pi 与 Oh My Pi 扩展：** 扩展会上报 **Idle**、**Working**、**Done** 与 **Error**，不上报 **Blocked**；通过 `npx` 启动的 Pi 不会加载扩展。
 - **已重定向输出的窗格：** 如果你已经在 Tmux 中自行重定向某个窗格的输出，Heeler 不会改动它，其中的 Codex、Grok Build、OpenCode、Oh My Pi 或 Antigravity CLI 会保持 **Unknown**。
 - **包装脚本：** 以子进程方式启动 Agent 的脚本会留在 **Terminals** 中；请在脚本末尾使用 `exec`（例如 `exec claude "$@"`），让 Agent 直接主导窗格。
