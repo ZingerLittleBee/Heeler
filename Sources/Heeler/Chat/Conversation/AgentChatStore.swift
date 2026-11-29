@@ -388,7 +388,7 @@ final class AgentChatStore {
                 guard self.program.pinsComposerToSession, self.source.requiresIndependentInputSession,
                       let scope = self.source.coreScope, target.rexServerScope == scope,
                       self.displayedDroidTarget == target, target.draftID(for: self.program) == owner,
-                      !self.isReadingPickedConversation, let shown, let id = target.sessionID,
+                      let shown, let id = target.sessionID,
                       self.followed?.namesSameSession(as: shown) == true else { return false }
                 return shown.namesSameSession(as: ConversationReference(program: self.program, sessionID: id))
             }
@@ -414,6 +414,7 @@ final class AgentChatStore {
     }
 
     static let rexReadOnlyConversation = String(localized: "This conversation is open for reading. Use the terminal for input until Rex can verify the active conversation.")
+    static let rexUnconfirmedConversation = String(localized: "Heeler couldn't confirm that the terminal is still in this conversation, so it sent nothing. Check the terminal, then try again.")
 
     var composerSessionInputCheck: ChatSessionInputCheck? {
         if ampConnection?.isReadOnly == true { return { false } }
@@ -426,7 +427,7 @@ final class AgentChatStore {
             guard let self, let read = self.source.sessionEvidence,
                   let fresh = try? await read(), !Task.isCancelled else { return false }
             switch fresh {
-            case .bound(let id, _, _):
+            case .bound(let id, _, _), .picked(let id, _):
                 guard let shown, self.followed?.namesSameSession(as: shown) == true else { return false }
                 return ConversationReference(program: self.program, sessionID: id).namesSameSession(as: shown)
             case .unavailable(.noConversationYet):
@@ -521,8 +522,6 @@ final class AgentChatStore {
     @ObservationIgnored private var staleTitle: String?
     /// Whether the last check bound a confirmed pick, which a send guard watches.
     private var followsPick = false
-    var picksAreReadOnly: Bool { source.requiresIndependentInputSession }
-    var isReadingPickedConversation: Bool { picksAreReadOnly && followsPick }
     /// Sends made on the pick, until a turn's end says whether each arrived.
     @ObservationIgnored private var pickGuardSends: Set<UUID> = []
     @ObservationIgnored private var pickGuardTurnEnd: Date?
@@ -2320,7 +2319,6 @@ final class AgentChatStore {
     /// Herdr TUI has no picks to make (ADR 0034).
     var offersCandidates: Bool {
         guard acceptsPicks else { return false }
-        if isReadingPickedConversation { return true }
         guard case .unavailable(let reason) = conversation.phase else { return false }
         return reason.leavesItToAPick
     }
@@ -2604,10 +2602,6 @@ final class AgentChatStore {
     /// process has outlived. Never while there is no conversation yet, since the
     /// first Send starts it (ADR 0034).
     func sessionRefusalBeforeCheck() -> String? {
-        if isReadingPickedConversation {
-            sessionEvidenceMayHaveChanged()
-            return Self.rexReadOnlyConversation
-        }
         guard source.sessionEvidence != nil, followed == nil, case .unavailable(let reason) = conversation.phase
         else { return nil }
         switch reason {
@@ -2652,8 +2646,6 @@ final class AgentChatStore {
             return String(
                 localized: "\(name) is still starting, so Heeler sent nothing. Send again once it's running.",
                 comment: "Why a Chat send went nowhere: the program's name")
-        case .picked where source.requiresIndependentInputSession:
-            return Self.rexReadOnlyConversation
         case .bound, .picked:
             break
         }

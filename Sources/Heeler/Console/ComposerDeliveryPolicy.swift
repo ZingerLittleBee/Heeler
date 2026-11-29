@@ -104,7 +104,7 @@ struct ComposerWriteVerification: Sendable {
     @MainActor func refusal(staged text: String? = nil) async -> ComposerRefusal? {
         if let refusal = await droid?.refusal(staged: text) { return refusal }
         if let session, !(await session(droid?.target)) {
-            return text == nil ? .inputNotReady(AgentChatStore.rexReadOnlyConversation)
+            return text == nil ? .inputNotReady(AgentChatStore.rexUnconfirmedConversation)
                 : .notSubmitted(String(localized: "The conversation changed after the paste. Check the terminal before sending again."))
         }
         return nil

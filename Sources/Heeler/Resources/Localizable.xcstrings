@@ -15635,7 +15635,6 @@
         }
       }
     },
-    "Choose a conversation to read its history. Send messages in the Agent terminal." : {},
     "Choose a directory by its full path." : {
       "localizations" : {
         "ja" : {
@@ -31056,6 +31055,7 @@
         }
       }
     },
+    "Heeler couldn't confirm that the terminal is still in this conversation, so it sent nothing. Check the terminal, then try again." : {},
     "Heeler couldn't find OpenCode's database at %@. Chat reads OpenCode's default database." : {
       "localizations" : {
         "ja" : {
@@ -82212,7 +82212,6 @@
         }
       }
     },
-    "View This Conversation" : {},
     "Voice Input" : {
       "localizations" : {
         "ja" : {

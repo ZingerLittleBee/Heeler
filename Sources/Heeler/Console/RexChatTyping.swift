@@ -190,7 +190,7 @@ final class RexChatTyping: CheckedChatTyping {
             if checksChatPick {
                 guard let projection else { throw TransportError.cancelled }
                 guard await projection.admitsPickedChatInput(at: address, heldBy: holder) else {
-                    throw Refusal(message: AgentChatStore.rexReadOnlyConversation)
+                    throw Refusal(message: AgentChatStore.rexUnconfirmedConversation)
                 }
             }
             try await check?(requests, holder)

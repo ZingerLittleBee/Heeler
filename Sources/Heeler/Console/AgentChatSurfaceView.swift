@@ -522,7 +522,7 @@ struct AgentChatSurfaceView: View {
     }
 
     private var showsChatInput: Bool {
-        !console.capabilities(for: agent.hostID).readOnlyChatPrograms.contains(program) && chat?.isReadingPickedConversation != true
+        !console.capabilities(for: agent.hostID).readOnlyChatPrograms.contains(program)
     }
 
     private var chatSurface: some View {
@@ -981,16 +981,6 @@ struct AgentChatSurfaceView: View {
         if chat?.ampConnection?.isReadOnly == true, chat?.displayedAmpBinding != nil {
             banners.append(Banner(id: "rex-amp-read-only", systemImage: "eye", text: AmpChatProblem.readOnly.explanation,
                 actionTitle: AgentDetailSurface.terminal.showTitle, action: { showAgentTerminal() }))
-        }
-        if chat?.isReadingPickedConversation == true {
-            var banner = Banner(id: "rex-picked-conversation", systemImage: "eye",
-                text: AgentChatStore.rexReadOnlyConversation, actionTitle: AgentDetailSurface.terminal.showTitle,
-                action: { showAgentTerminal() })
-            if offersCandidates {
-                banner.secondaryActionTitle = ChatCandidatePickerView.title
-                banner.secondaryAction = { isChoosingConversation = true }
-            }
-            banners.append(banner)
         }
         return banners
     }

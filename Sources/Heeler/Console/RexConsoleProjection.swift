@@ -1582,15 +1582,17 @@ final class RexConsoleProjection: ConsoleHostProjection {
         }
     }
 
-    /// Keyboard controls have no transcript of their own. If a Chat pick is
-    /// kept for this pane, only independent foreground evidence for that
-    /// exact conversation authorizes typing beside its history.
+    /// Keyboard controls have no transcript of their own.
     func admitsPickedChatInput(at address: RexPaneAddress, heldBy holder: RexAgentHolder) async -> Bool {
         guard let pick = memory.rexChatPicks(for: host.id)[address.paneID] else { return true }
         guard let program = ChatProgram(rawValue: holder.kind), holder.pid == pick.foregroundPID,
-              let expected = HerdrCoreSessionHint(label: pick.label),
-              case .bound(let id, _, _) = try? await checkChatSession(paneID: address.paneID, program: program)
+              let expected = HerdrCoreSessionHint(label: pick.label)
         else { return false }
+        let id: String
+        switch try? await checkChatSession(paneID: address.paneID, program: program) {
+        case .bound(let bound, _, _)?, .picked(let bound, _)?: id = bound
+        default: return false
+        }
         return ConversationReference(program: program, sessionID: id).namesSameSession(as:
             ConversationReference(program: program, sessionID: expected.session))
     }
