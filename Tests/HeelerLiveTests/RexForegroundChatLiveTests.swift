@@ -936,7 +936,7 @@ struct RexAntigravityChatLiveTests {
         let desktop = try await RexSSHTransport.connect(over: HeelerSSHTransport.connect(settings: ssh), socket: socket)
         defer { Task { await desktop.close() } }
         let host = Host(name: "heeler-lab-agy-bound", address: "127.0.0.1", port: lab.port, username: lab.user, serverKind: .rex)
-        let console = ConsoleStore(makeRexSession: { _ in link })
+        let console = ConsoleStore(prefetchesProcessBoundChats: false, makeRexSession: { _ in link })
         console.setHosts([host])
         defer { console.setHosts([]) }
         await console.resume()

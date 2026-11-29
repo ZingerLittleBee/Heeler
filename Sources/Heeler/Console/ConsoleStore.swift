@@ -314,7 +314,7 @@ final class ConsoleStore {
     init(
         snapshotRetryDelay: Duration = .seconds(2),
         chatPrefetchRetryDelay: Duration = .seconds(5),
-        prefetchesProcessBoundChats: Bool = false,
+        prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
         dismissedLaunchNotices: ChatLaunchNoticeDismissalStore = ChatLaunchNoticeDismissalStore(),

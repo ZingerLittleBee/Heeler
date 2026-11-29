@@ -117,6 +117,7 @@ struct RexStagingTests {
         let connection = connection ?? ScriptedRexHost(control: [.server(server)])
         let console = ConsoleStore(
             snapshotRetryDelay: .milliseconds(10),
+            prefetchesProcessBoundChats: false,
             pins: PinnedAgentsStore(
                 defaults: UserDefaults(suiteName: "rex-staging-pins-\(UUID().uuidString)") ?? .standard),
             makeSession: { _, subscriptions in

@@ -166,6 +166,7 @@ struct RexConsoleTests {
         let hosts = Mutex(servers.map { ScriptedRexHost(control: [.server($0)]) })
         return ConsoleStore(
             snapshotRetryDelay: .milliseconds(10),
+            prefetchesProcessBoundChats: false,
             // Its own suite, so a Pin never reaches the test host's defaults.
             pins: PinnedAgentsStore(
                 defaults: UserDefaults(suiteName: "rex-console-pins-\(UUID().uuidString)") ?? .standard),
