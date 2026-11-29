@@ -629,6 +629,23 @@ actor OverlayNetworkRuntime {
         }
     }
 
+    func handleNetworkPathChange(waitLimit: Duration = .seconds(2)) async {
+        let retiring = nodes
+        guard !retiring.isEmpty else { return }
+        let tasks = retiring.map { id, entry -> (UUID, Task<Void, Never>) in
+            cameUp.remove(id)
+            return (id, beginRetirement(id, entry))
+        }
+        let deadline = ContinuousClock.now.advanced(by: waitLimit)
+        for (id, task) in tasks {
+            if await Self.waitForRetirement(task, until: deadline),
+                retirements[id]?.task == task
+            {
+                retirements[id] = nil
+            }
+        }
+    }
+
     /// Ids of networks that currently hold a node, for tests.
     var activeNetworkIDs: Set<UUID> { Set(nodes.keys) }
 

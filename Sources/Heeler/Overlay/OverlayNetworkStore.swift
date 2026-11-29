@@ -420,6 +420,10 @@ final class OverlayNetworkStore {
         await runtime.suspend()
     }
 
+    func handleNetworkPathChange() async {
+        await runtime.handleNetworkPathChange()
+    }
+
     /// Brings the network's node up, then records what it reports.
     /// `cancelConnect` (or cancelling the calling task) ends it at once; a
     /// cancelled Connect records no failure.
