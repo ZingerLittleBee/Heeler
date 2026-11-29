@@ -6,7 +6,7 @@ The comparison follows the controls on a macOS or Linux Host at Heeler commit `1
 
 Every later section is a dated record. At `98d5aa697` the code has moved past these baseline rows:
 
-- **Changes and Skills** open on macOS and Linux Rex Hosts through `rexProjects`, and Agent rows read their Changes totals there too (`rowsReadChanges`, ADR 0056). Native Windows Rex offers neither. [Capabilities](../../Sources/Heeler/Console/HostCapabilities.swift)
+- **Changes and Skills** open on macOS and Linux Rex Hosts through `rexProjects`. Since `eb29161e8`, Agent rows read their Changes totals there too (`rowsReadChanges`, ADR 0056). Native Windows Rex offers neither. [Capabilities](../../Sources/Heeler/Console/HostCapabilities.swift)
 - **New Agent** is offered once Rex confirms command launch (`startsAgents`), so Hand Off's New Agent row appears too. Linked worktrees need macOS or Linux.
 - **Host Helper 0.5.14 or newer** serves macOS and Linux Rex Hosts. It follows the running Rex server over its control socket and never starts one. It sends Blocked, Error and Done notifications to registered devices, updates Live Activities, records Usage for the tab and widgets, and installs the Pi-family extension. Native Windows Rex has no Helper. [Helper Rex client](../../plugin/helper/rex/client.js) · [Server Kinds the Helper serves](../../Sources/Heeler/Hosts/HostUpdates.swift)
 - **Ports** is withheld from a named-pipe Rex Host by `isNativeWindows`. [Port gate](../../Sources/Heeler/Console/ConsoleStore.swift)
