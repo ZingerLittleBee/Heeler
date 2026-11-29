@@ -143,7 +143,14 @@ for any size it takes part in sizing every window of that session.
   written in tmux's double-quoted form, with `"`, `\`, `$`, `~`, `#`, `{`, `}`
   and `;` escaped and control characters as `\n`, `\r`, `\t` or `\ooo`; an
   argument of a one-shot command also escapes a trailing `;`, which tmux would
-  otherwise take as a command separator.
+  otherwise take as a command separator. (Amended 2026-11-29: the mouse
+  reports the view writes, in SGR, X10, UTF-8 or urxvt form, and its focus
+  reports `ESC [ I` and `ESC [ O` are not keys. Heeler sends them to the Pane
+  as written with `send-keys -H`, whatever the user's `mouse` and
+  `focus-events` settings, inside `if-shell -F` on `#{pane_in_mode}`, so a Pane
+  in copy mode or another tmux mode gets none of them. A wheel report past the
+  Pane's last column or row, from a view larger than the Pane, goes to the
+  Pane's middle column or row instead, by the size the last paint read.)
 - Composer Send keeps ADR 0035's checked steps. Its paste is one `set-buffer`
   into a buffer Heeler names, pasted with `paste-buffer -p -r -d`, so line feeds
   stay line feeds as in a herdr-core Send, and only while bracketed paste is on:
@@ -239,6 +246,18 @@ for any size it takes part in sizing every window of that session.
   Separate one-shot execs have no order between them, so keys go through the
   Attach's client, as does first paint, which only lines up with `%output`
   there.
+- A mouse or focus report is already in the form the program asked for, since
+  the view follows the program's mouse modes from the Pane's paint and output,
+  so its bytes unchanged are what a terminal attached to the program would
+  send. tmux encodes a desktop terminal's mouse for a Pane only while `mouse`
+  is on, and a phone has no other way to scroll a program that tracks the
+  mouse. In a mode, tmux looks `send-keys -H` bytes up in the mode's key table
+  or hands them to the mode: a report would run copy-mode bindings, leave the
+  mode or, under vi keys, type a count whose prompt a control client cannot
+  answer, after which that client answers nothing. The test runs on the
+  server, in order with the keys, so a mode that starts between a report and
+  its delivery is still caught. It always gives two replies, the second one an
+  error when the Pane is gone, so the client takes it as two.
 
 ## Evidence
 
@@ -447,6 +466,28 @@ every window under `set -wg automatic-rename off`. The `format.c` and
 `options.c` of 3.3, 3.3a, 3.4, 3.5a, 3.6, 3.7 and 3.8 look a name up as an
 option before any other format and print a flag as a number.
 
+Reports, live on 2026-11-29 on the same Mac with tmux 3.7b and 3.8, against
+private servers killed afterwards, with a pane program logging the bytes it
+read:
+
+- Outside a mode, `send-keys -H` delivered SGR wheel reports, an X10 report
+  with UTF-8 coordinates and `ESC [ I` `ESC [ O` byte for byte, with `mouse`
+  off and on and `focus-events` off.
+- In copy mode the same bytes reached the program not at all. Under emacs keys
+  they left copy mode; under vi keys the control client answered nothing after
+  them. Behind the `if-shell` test, nothing reached a Pane in copy mode under
+  either keys or in clock mode, the mode stayed, and the client kept answering.
+  Three reports and a key on one line reached a Pane outside a mode in order.
+- Each test gave two replies flagged as the client's, also when its target Pane
+  did not exist, the second then an error. A Pane whose input
+  `select-pane -d` turned off got nothing.
+
+The `cmd-send-keys.c`, `cmd-if-shell.c` and `window.c` of 3.3, 3.3a, 3.4, 3.5a,
+3.6, 3.7 and 3.8 look a literal key up in a mode's key table, give a format
+test's command its own reply, and copy a key sent to a Pane to the window's
+other Panes under `synchronize-panes`, where tmux's own mouse events are not
+copied.
+
 ## Considered options
 
 - One control-mode client for inventory, with structural notifications pushed
@@ -535,6 +576,16 @@ option before any other format and print a flag as a number.
   legacy keys and work in every mode, but Ctrl+@, Ctrl+[ and Ctrl+? reach the
   program as Ctrl+Space, Escape and Backspace even where it asked for a
   protocol that tells them apart, as a desktop terminal's control bytes do.
+- While a Pane is in a tmux mode, a drag or Message Jump sends nothing, and
+  Message Jump's Newer can show though the Pane did not scroll. A report goes
+  to the Pane whatever `mouse` and `focus-events` say, where a desktop terminal
+  reaches the program only with `mouse` on and focus only with `focus-events`
+  on. Under `synchronize-panes` it is copied to the window's other Panes, as
+  keys are. A wheel report is aimed by the size of the last paint, so one sent
+  while the desktop shrinks the Pane, before the repaint that follows, can land
+  past the new edge.
+  Only wheel reports are aimed: a tap past the Pane's edge, and SGR reports in
+  pixels, go as the view wrote them.
 - A bracketed paste whose end marker never comes takes what is typed after it
   as pasted text, sent once 1 MiB has gathered; what is held when the Attach
   ends is dropped.
