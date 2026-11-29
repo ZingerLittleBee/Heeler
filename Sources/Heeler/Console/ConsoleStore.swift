@@ -286,12 +286,17 @@ final class ConsoleStore {
     @ObservationIgnored private var foregroundChatLoadWaiters: [Host.ID: [UUID: CheckedContinuation<Void, Never>]] = [:]
     @ObservationIgnored private var foregroundChatLoadObservedHosts: Set<Host.ID> = []
     @ObservationIgnored private var networkPausedHostIDs: Set<Host.ID> = []
-    private struct RexAntigravityBinding: Equatable {
+    private struct RexAntigravityCheck: Equatable {
         let instance: String
         let pid: Int
-        let conversation: String
+        let conversation: String?
     }
-    private var rexAntigravityBindings: [ConsoleAgent.ID: RexAntigravityBinding] = [:]
+    private enum RexAntigravityChat {
+        case bound
+        case checking
+        case unavailable
+    }
+    private var rexAntigravityChecks: [ConsoleAgent.ID: RexAntigravityCheck] = [:]
     @ObservationIgnored private var chatSessionEventRevisions: [ConsoleAgent.ID: UInt64] = [:]
     @ObservationIgnored private var terminalSnapshotRevisions: [Host.ID: UInt64] = [:]
     @ObservationIgnored private var terminalTransportGenerations: [Host.ID: UInt64] = [:]
@@ -2894,13 +2899,8 @@ final class ConsoleStore {
     private func rebuild(scopedHostIDs: Set<Host.ID>? = nil) {
         dirtyHostIDs.removeAll()
         needsFullRebuild = false
-        for (id, binding) in rexAntigravityBindings {
-            guard let rex = projections[id.hostID] as? RexConsoleProjection,
-                  rex.server?.instanceID == binding.instance,
-                  rex.antigravityForeground(in: id.paneID) == binding.pid else {
-                rexAntigravityBindings.removeValue(forKey: id)
-                continue
-            }
+        for (id, check) in rexAntigravityChecks where !antigravityCheckHolds(check, at: id) {
+            rexAntigravityChecks.removeValue(forKey: id)
         }
         rebuildCoalesceTask?.cancel()
         rebuildCoalesceTask = nil
@@ -4225,27 +4225,55 @@ final class ConsoleStore {
     /// the same process without Rex announcing a new foreground.
     func refreshAntigravityBinding(for agent: ConsoleAgent) async {
         let id = agent.id
-        guard let rex = projections[id.hostID] as? RexConsoleProjection,
-              let instance = rex.server?.instanceID, let pid = rex.antigravityForeground(in: id.paneID) else {
-            rexAntigravityBindings.removeValue(forKey: id)
+        guard let rex = projections[id.hostID] as? RexConsoleProjection else {
+            rexAntigravityChecks.removeValue(forKey: id)
             return
         }
-        let evidence = try? await rex.checkChatSession(paneID: id.paneID, program: .agy)
+        guard rex.isInventoryCurrent, rex.departedAgentsByPane[id.paneID] == nil else { return }
+        guard let instance = rex.server?.instanceID, let pid = rex.antigravityForeground(in: id.paneID) else {
+            rexAntigravityChecks.removeValue(forKey: id)
+            return
+        }
+        let evidence: ChatSessionEvidence
+        do {
+            evidence = try await rex.checkChatSession(paneID: id.paneID, program: .agy)
+        } catch {
+            return
+        }
         guard !Task.isCancelled, projections[id.hostID] === rex, rex.server?.instanceID == instance,
               rex.antigravityForeground(in: id.paneID) == pid else { return }
-        let binding: RexAntigravityBinding?
-        if case .bound(let conversation, _, _) = evidence {
-            binding = RexAntigravityBinding(instance: instance, pid: pid, conversation: conversation)
+        let conversation: String?
+        if case .bound(let bound, _, _) = evidence {
+            conversation = bound
         } else {
-            binding = nil
+            conversation = nil
         }
-        if rexAntigravityBindings[id] != binding { rexAntigravityBindings[id] = binding }
+        let check = RexAntigravityCheck(instance: instance, pid: pid, conversation: conversation)
+        if rexAntigravityChecks[id] != check { rexAntigravityChecks[id] = check }
+    }
+
+    func awaitsAntigravityCheck(_ id: ConsoleAgent.ID) -> Bool {
+        capabilities(for: id.hostID).requiresBoundAntigravity && antigravityChat(for: id) == .checking
     }
 
     private func hasBoundAntigravity(_ agent: ConsoleAgent) -> Bool {
-        guard let rex = projections[agent.hostID] as? RexConsoleProjection,
-              let binding = rexAntigravityBindings[agent.id] else { return false }
-        return binding.instance == rex.server?.instanceID && binding.pid == rex.antigravityForeground(in: agent.agent.paneID)
+        antigravityChat(for: agent.id) == .bound
+    }
+
+    private func antigravityChat(for id: ConsoleAgent.ID) -> RexAntigravityChat {
+        guard let rex = projections[id.hostID] as? RexConsoleProjection else { return .unavailable }
+        if let check = rexAntigravityChecks[id], antigravityCheckHolds(check, at: id) {
+            return check.conversation == nil ? .unavailable : .bound
+        }
+        guard rex.departedAgentsByPane[id.paneID] == nil else { return .unavailable }
+        guard rex.isInventoryCurrent else { return .checking }
+        return rex.antigravityForeground(in: id.paneID) == nil ? .unavailable : .checking
+    }
+
+    private func antigravityCheckHolds(_ check: RexAntigravityCheck, at id: ConsoleAgent.ID) -> Bool {
+        guard let rex = projections[id.hostID] as? RexConsoleProjection else { return false }
+        guard rex.isInventoryCurrent, rex.departedAgentsByPane[id.paneID] == nil else { return true }
+        return check.instance == rex.server?.instanceID && check.pid == rex.antigravityForeground(in: id.paneID)
     }
 
     func chatProgram(for agent: ConsoleAgent, keepingTo corePin: TerminalCorePin? = nil) -> ChatProgram? {
@@ -4256,7 +4284,9 @@ final class ConsoleStore {
         }
         let capabilities = capabilities(for: agent.hostID)
         guard capabilities.chat else { return nil }
-        if capabilities.requiresBoundAntigravity, agent.agent.kind == ChatProgram.agy.rawValue, !hasBoundAntigravity(agent) {
+        if capabilities.requiresBoundAntigravity, agent.agent.kind == ChatProgram.agy.rawValue,
+            antigravityChat(for: agent.id) == .unavailable
+        {
             return nil
         }
         if let program = ChatProgram(rawValue: agent.agent.kind), !capabilities.offersChat(for: program) {

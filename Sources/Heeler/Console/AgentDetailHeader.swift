@@ -509,8 +509,9 @@ private struct AgentDetailHeaderMenuItems: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ForEach(actions) { @Sendable action in
+        ForEach(Array(actions.enumerated()), id: \.offset) { @Sendable item in
             MainActorContent {
+                let action = item.element
                 Button(action: action.perform) {
                     Label(action.title, systemImage: action.systemImage)
                     if let subtitle = action.subtitle {

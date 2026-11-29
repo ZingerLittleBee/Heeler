@@ -355,6 +355,10 @@ struct AgentChatSurfaceView: View {
         .onChange(of: composer.composedDraft) { _, draft in
             chat?.draftDidChange(to: draft)
         }
+        .onChange(of: chat.map(ObjectIdentifier.init)) { previous, current in
+            guard previous == nil, current != nil, isOnStage() else { return }
+            chat?.show(viewerID)
+        }
         // The writer's lock can become readable after Chat has loaded the
         // session. Bind when its displayed draft owner becomes available.
         .onChange(of: chat?.composerSessionID, initial: true) { _, session in
@@ -897,7 +901,10 @@ struct AgentChatSurfaceView: View {
     }
 
     private var livePresentation: ChatSurfacePresentation {
-        ChatSurfacePresentation(
+        if chat == nil, isHostConnected, isBoundAntigravity, console.awaitsAntigravityCheck(agent.id) {
+            return .locating
+        }
+        return ChatSurfacePresentation(
             conversation: chat?.conversation, hasPendingEchoes: !pendingEchoes.isEmpty,
             isHostConnected: isHostConnected, checkingLaunch: chat?.isCheckingLaunch ?? false,
             departure: console.chatDeparture(of: agent.id))
