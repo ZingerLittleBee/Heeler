@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tmux.md at dbf7a161 -->
+<!-- Translated from docs/guides/tmux.md at dc0797ce -->
 # 连接 Tmux
 
 通过 SSH 将 Heeler 连接到你在 Mac 或 Linux Host 上运行的 Tmux 服务端，与 Herdr TUI 和 [Herdr Core](herdr-core.md) 并列使用。每个 Tmux socket 在 Heeler 中都是其 Host 的一个 Server，可在控制台和原生 [Chat](#chat) 中直接使用其中的会话、窗口与编程 Agent。
@@ -152,6 +152,8 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 | OpenCode | 支持 macOS 和 Linux。由 Heeler 启动时，或搭配 Heeler 的 OpenCode 插件（从 Chat 中提供）时绑定。否则请使用 **Choose a Conversation**。 |
 
 当 Chat 无法证实某个 Pane 当前显示的是哪个对话时，会显示 **Can't Tell the Conversation** 以及 **Check Again** 和 **Choose a Conversation**。选择对话并轻点 **Use This Conversation** 后，在该 Agent 或 Tmux 服务端结束之前，Heeler 都会为该 Pane 记住这一选择。
+
+当 Chat 显示 Agent 的当前轮次时，**Stop** 会先确认同一轮次仍在该对话中运行，你选择的对话也一样。如果该 Pane 已切换到另一个对话，或该轮次已经结束，Stop 不会按下任何键，并提示无法确认当前轮次。请检查对话，或在 Agent 的终端中停止它。
 
 Heeler 连接后会在后台读取每个 Agent 的对话，因此打开 Chat 时历史已经读好，该 Agent 也会保留一份[已保存的 Chat](chat.md#host-离线时)。只有当 Heeler 能确定该 Pane 处于哪个对话，或你选择过对话时，它才会读取；OpenCode、Amp 和 Devin CLI 只在其 Chat 打开时读取。
 
