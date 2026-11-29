@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/chat.md at 87fd6466 -->
+<!-- Translated from docs/guides/chat.md at b07088ac -->
 # 在 Chat 中使用 Agent
 
 在 iPhone 或 iPad 上通过 Heeler 的原生 Chat 使用你的编程 Agent。你可以阅读对话并通过 SSH 回复，Agent 继续在 Host 上运行。
@@ -123,5 +123,7 @@ Codex 询问 "Implement this plan?" 时，或者要在 Oh My Pi、Grok Build、O
 ## Host 离线时
 
 Heeler 会在设备上保存最近的对话，即使连不上 Host 也能继续阅读。这些 Agent 会留在 **Agents** 中，并带有 **Saved** 标记。Host 重新连接后，工具输出和发送功能都会恢复。
+
+在 macOS 和 Linux 的 Host 上（包括 Herdr Core、Tmux 和 Rex），Heeler 连接后还会在后台读取每个 Agent 的对话，因此你在这台设备上还没打开过的 Agent 也会保存对话。它只读取能确定 Agent 所处的对话，或你选择过的对话；OpenCode、Amp 和 Devin CLI 的对话只在其 Chat 打开时读取。在原生 Windows Host 上，Heeler 不会在后台读取对话。
 
 最后核对于 2026-10-25，基于 Herdr 0.9.5。
