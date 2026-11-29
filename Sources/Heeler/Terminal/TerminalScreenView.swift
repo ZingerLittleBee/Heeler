@@ -1266,6 +1266,11 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     func linkCandidate(at point: CGPoint, isPointer: Bool) -> String? {
         guard !hasInlineSelection, touchMenuDismissalObserver == nil,
               !isTouchScrollMomentumRunning else { return nil }
+        // Let the native tap focus the terminal where it normally would.
+        // This also applies when the input area changes during the gesture.
+        if !isPointer, isLocalInputEnabled, tapAction(at: point) == .report(raisesKeyboard: true) {
+            return nil
+        }
         return webLink(at: point, isPointer: isPointer)
     }
 
