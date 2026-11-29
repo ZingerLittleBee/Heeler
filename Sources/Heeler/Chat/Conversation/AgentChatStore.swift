@@ -246,6 +246,8 @@ final class AgentChatStore {
     /// Changes whenever Chat starts following another conversation, which
     /// the timeline opens at its end instead of diffing into.
     private(set) var conversationGeneration = 0
+    private(set) var followGeneration = 0
+    @ObservationIgnored private var lastFollow = Follow(generation: 0, follows: false)
     /// Each message `updateSends(_:)` reported, by Composer message id.
     private(set) var sendStatuses: [UUID: SendStatus] = [:]
     /// The dialog the Agent waits on while herdr reports it Blocked.
@@ -2123,6 +2125,7 @@ final class AgentChatStore {
         guard next != resolution || replacingAgent else { return }
         if next != .noSession { forgetStaleSession() }
         resolution = next
+        noteFollow()
         blocked.update(awaitingSession: next == .noSession)
         if !replacingAgent, isAwaitingSession {
             conversation.phase = .unavailable(awaitingReason)
@@ -2220,6 +2223,7 @@ final class AgentChatStore {
         pickGuardTurnEnd = nil
         transcriptReadFailure = nil
         conversationGeneration += 1
+        noteFollow()
         // herdr reports another session: whatever went astray, Chat follows
         // the one the Agent is in now.
         sessionConcern = nil
@@ -2423,8 +2427,21 @@ final class AgentChatStore {
     /// the displayed thread. Release its reader and show the current explanation.
     private func leaveUnconfirmedConversation() {
         resolution = .noSession
+        noteFollow()
         continuedSession = nil
         followReference()
+    }
+
+    private struct Follow: Equatable {
+        let generation: Int
+        let follows: Bool
+    }
+
+    private func noteFollow() {
+        let follow = Follow(generation: conversationGeneration, follows: followed != nil && resolution != .noSession)
+        guard follow != lastFollow else { return }
+        lastFollow = follow
+        followGeneration += 1
     }
 
     /// A `/` command is the program's to answer, and many never reach a Transcript,

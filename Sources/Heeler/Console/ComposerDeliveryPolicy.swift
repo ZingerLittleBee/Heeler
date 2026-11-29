@@ -151,8 +151,8 @@ struct ComposerDeliveryPolicy: Sendable {
     /// a viewer of its own. Nothing on a Herdr TUI Host.
     var coreAttach: AgentAttachStore?
     /// Which conversation Chat follows, a number that changes whenever it
-    /// follows another (`AgentChatStore.conversationGeneration`). A refusal
-    /// about the input box notes it, and ends once Chat follows another.
+    /// follows another. A refusal about the input box notes it, and ends
+    /// once Chat follows another.
     var conversation: (@MainActor () -> Int)?
     var shownDraftOwner: (@MainActor () -> String?)?
 

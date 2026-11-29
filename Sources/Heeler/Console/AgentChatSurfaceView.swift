@@ -463,11 +463,11 @@ struct AgentChatSurfaceView: View {
             }
         }
         .onChange(of: chat?.conversationGeneration, initial: true) { _, generation in
-            guard let generation else { return }
+            guard generation != nil else { return }
             welcomeModel = nil
             welcomeEffort = nil
-            composer.conversationDidChange(to: generation)
         }
+        .modifier(ComposerFollowWatch(chat: chat, composer: composer))
         .onChange(of: chat?.sendStatuses, initial: true) { _, statuses in
             guard let statuses else { return }
             composer.settleUnknownOutcomes(recorded: Set(statuses.filter { $0.value == .recorded }.keys))
@@ -1228,7 +1228,7 @@ struct AgentChatSurfaceView: View {
     /// Which conversation Chat follows, noted with a refusal.
     private var conversationStamp: (@MainActor () -> Int)? {
         guard let chat else { return nil }
-        return { chat.conversationGeneration }
+        return { chat.followGeneration }
     }
 
     /// Whether the program still shows the conversation Chat shows, for a
@@ -2546,6 +2546,18 @@ private struct ChatFloatingTimelineControlsOverlay: View {
         .padding(.trailing, max(0, ChatTimelineMetrics.horizontalPadding - ChatMessageJumpControl.hitInset))
         .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
         .frame(maxWidth: .infinity)
+    }
+}
+
+private struct ComposerFollowWatch: ViewModifier {
+    let chat: AgentChatStore?
+    let composer: AgentComposerStore
+
+    func body(content: Content) -> some View {
+        content.onChange(of: chat?.followGeneration, initial: true) { _, generation in
+            guard let generation else { return }
+            composer.conversationDidChange(to: generation)
+        }
     }
 }
 
