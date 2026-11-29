@@ -1009,8 +1009,12 @@ final class AttachTerminalStore {
                 #if DEBUG
                 restorationTrace.emit(.firstOutputBytes, generation: acquiredTransportGeneration)
                 #endif
-                observeOutput(bytes)
-                hasTakenOutput = true
+                if !bytes.isEmpty {
+                    observeOutput(bytes)
+                }
+                if !hasTakenOutput {
+                    hasTakenOutput = true
+                }
                 feed.write(bytes, consumed: { session.outputConsumed($0) })
                 if let inputGeneration, modes.hasNamedWin32InputMode {
                     input.sessionDidPaint(inputGeneration)
