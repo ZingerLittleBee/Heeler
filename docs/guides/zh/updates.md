@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/updates.md at 87fd6466 -->
+<!-- Translated from docs/guides/updates.md at f049b3a5 -->
 # 更新 Heeler 插件与 Host Helper
 
 新版本的 Heeler 可能带来更新的 Heeler 插件（用于 Herdr TUI Host），或更新的 Host Helper（用于 Herdr Core、Tmux 和 Rex Host）。可以在 Heeler 中更新；如果在 App 中更新一直失败，再手动更新。
