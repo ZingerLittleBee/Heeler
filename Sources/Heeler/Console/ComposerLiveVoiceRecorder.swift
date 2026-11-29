@@ -220,17 +220,24 @@ private struct ComposerLiveVoiceText: View {
     }
 }
 
-/// Pulses beside the time while the microphone is open.
 private struct ComposerRecordingDot: View {
     @State private var isDim = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Circle()
             .fill(Color(uiColor: .systemRed))
             .frame(width: 8, height: 8)
-            .opacity(isDim ? 0.25 : 1)
-            .animation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true), value: isDim)
-            .onAppear { isDim = true }
+            .opacity(reduceMotion ? 1 : (isDim ? 0.25 : 1))
+            .animation(
+                reduceMotion ? nil : .easeInOut(duration: 0.6).repeatForever(autoreverses: true),
+                value: isDim)
+            .onAppear {
+                if !reduceMotion { isDim = true }
+            }
+            .onChange(of: reduceMotion) { _, reduced in
+                isDim = !reduced
+            }
             .accessibilityHidden(true)
     }
 }

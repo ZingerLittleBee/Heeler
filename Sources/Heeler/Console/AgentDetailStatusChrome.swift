@@ -13,64 +13,53 @@ struct AgentDetailStatusChrome: View {
     var session: AgentSessionSettings? = nil
     var sessionControls: AgentSessionControls? = nil
     let chromeColorScheme: ColorScheme
-    /// Set where an Unknown Agent has something to explain, on a core Host.
     @Environment(\.showAgentStatusExplanation) private var showStatusExplanation
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let _ = PerfTrace.count("AgentDetailStatusChrome.body")
         let store = changes?.store
-        // A divider only between two groups that both show, so a Checkout
-        // not read yet, or a clean one, leaves no stray rule behind.
         let showsGit = store.map {
             TideGitItem(phase: $0.phase, timedOutKeepingContent: $0.timedOutKeepingContent) != nil
         } ?? false
         let showsTotals = store.map {
             ChangesBadge(phase: $0.phase, timedOutKeepingContent: $0.timedOutKeepingContent) != nil
         } ?? false
-        // Only a line that shows the Checkout opens it.
         let open = showsGit || showsTotals ? changes?.open : nil
         let showsSession = session?.notablePermissionMode != nil
             || (session != nil && sessionControls?.setPermissionMode != nil)
-        // No spacing of its own, so a divider sits closer to its neighbours
-        // than the line's spacing would put it: the rule already separates
-        // them, and the branch needs the width.
+        let isAccessibilitySize = dynamicTypeSize.isAccessibilitySize
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             if let title = status.displayTitle {
                 statusLabel(title)
-                    .fixedSize()
+                    .lineLimit(1)
+                    .modifier(ConditionalFixedSize(enabled: !isAccessibilitySize))
+                    .layoutPriority(2)
                 if showsGit || showsSession { StatusLineDivider() }
             } else if let showStatusExplanation {
                 unknownStatusButton(showStatusExplanation)
-                    .fixedSize()
+                    .lineLimit(1)
+                    .modifier(ConditionalFixedSize(enabled: !isAccessibilitySize))
+                    .layoutPriority(2)
                 if showsGit || showsSession { StatusLineDivider() }
             } else {
-                // No status to show, but the line keeps its height, so the
-                // controls below do not move when one arrives.
                 Text(verbatim: "\u{200B}")
                     .font(.caption2.weight(.medium))
                     .accessibilityHidden(true)
             }
             if let session, showsSession {
-                // Short and fixed: the branch (priority -1) truncates instead.
                 AgentPermissionModeLabel(settings: session, controls: sessionControls)
+                    .layoutPriority(1)
                 if showsGit { StatusLineDivider() }
             }
-            // The git item and the totals open Changes. The gap between
-            // them does not, nor do the status and the latency: the gap is
-            // most of the line over a clean Checkout, right under the
-            // keyboard grabber and over the input.
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 if let store {
-                    // Gives way first: only its branch shortens.
                     TideGitPrompt(store: store)
                         .modifier(OpensChanges(open: open))
                         .layoutPriority(-1)
                 }
-                Spacer(minLength: 24)
+                Spacer(minLength: 8)
                 if let store {
-                    // Regular weight, as the latency beside it: the inks
-                    // already make the totals stand out, and a heavier
-                    // weight read larger.
                     ChangesRowTotals(
                         store: store, font: .caption2,
                         identifier: "agent-status-changes")
@@ -80,7 +69,9 @@ struct AgentDetailStatusChrome: View {
             if let hostTelemetry {
                 if showsTotals { StatusLineDivider() }
                 hostTelemetryLabel(hostTelemetry)
-                    .fixedSize()
+                    .lineLimit(1)
+                    .modifier(ConditionalFixedSize(enabled: !isAccessibilitySize))
+                    .layoutPriority(1)
             }
         }
         .padding(.horizontal, 16)
@@ -334,13 +325,13 @@ extension AgentSessionSettings {
     static let effortChoices = ["low", "medium", "high", "xhigh", "max"]
 }
 
-/// Permission mode stays beside the Composer; model and effort live in the title.
 struct AgentPermissionModeLabel: View {
     let settings: AgentSessionSettings
     var controls: AgentSessionControls? = nil
     @State private var confirmsBypass = false
     @Environment(\.colorScheme) private var colorScheme
-    private static let touchSlop: CGFloat = 8
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private static let touchSlop: CGFloat = 15
 
     var body: some View {
         Group {
@@ -362,7 +353,6 @@ struct AgentPermissionModeLabel: View {
         let isSwitching = controls?.isSwitchingPermissionMode == true
         let prefix = mode.isEmpty && !isSwitching ? "" : (mode == "plan" ? "⏸\u{FE0E} " : "⏵⏵ ")
         let text = HStack(alignment: .firstTextBaseline, spacing: 0) {
-            // Left out when empty: even an empty Text makes the line taller.
             if !prefix.isEmpty {
                 Text(verbatim: prefix)
                     .opacity(isSwitching ? 0 : 1)
@@ -380,7 +370,8 @@ struct AgentPermissionModeLabel: View {
         }
             .font(.caption2.weight(.medium))
             .foregroundStyle(permissionInk(mode))
-            .fixedSize()
+            .lineLimit(1)
+            .modifier(ConditionalFixedSize(enabled: !dynamicTypeSize.isAccessibilitySize))
         if let controls, let setPermissionMode = controls.setPermissionMode {
             Menu {
                 Picker("Permission mode", selection: Binding(
@@ -397,10 +388,11 @@ struct AgentPermissionModeLabel: View {
                 }
                 .labelsHidden()
             } label: {
-                text.padding(.vertical, Self.touchSlop).contentShape(Rectangle())
+                text
+                    .padding(.vertical, Self.touchSlop)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
-            // A finger's height without the room: a taller label would lift
-            // the status line above one that has no menu.
             .padding(.vertical, -Self.touchSlop)
             .disabled(!controls.isEnabled)
             .accessibilityLabel("Permission mode")
@@ -416,8 +408,6 @@ struct AgentPermissionModeLabel: View {
         }
     }
 
-    /// Claude Code 2.1.319's standard dark/light permission colors, separate
-    /// from herdr's Agent lifecycle palette.
     private func permissionInk(_ mode: String) -> Color {
         let dark = colorScheme == .dark
         let rgb: UInt32
@@ -433,6 +423,19 @@ struct AgentPermissionModeLabel: View {
             red: Double((rgb >> 16) & 0xFF) / 255,
             green: Double((rgb >> 8) & 0xFF) / 255,
             blue: Double(rgb & 0xFF) / 255)
+    }
+}
+
+private struct ConditionalFixedSize: ViewModifier {
+    let enabled: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.fixedSize()
+        } else {
+            content
+        }
     }
 }
 
