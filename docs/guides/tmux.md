@@ -70,6 +70,7 @@ Heeler maps your Tmux layout directly into the Console without changing your exi
 
 - **Workspaces, Tabs, and Panes:** Each Tmux session is a Workspace, each window is a Tab, and each pane is a Pane, in Tmux's order. A window linked into more than one session appears once.
 - **Agents and Terminals:** Heeler lists recognized foreground harnesses in **Agents**, including Droid and Devin. Shells and other programs appear in **Terminals**.
+- **Titles:** Agent and Terminal rows show the terminal title a pane's program sets, without its leading status symbols, and search finds it. A change to the title alone can take up to five seconds to show. A pane whose title is still Tmux's default, the host name, counts as untitled: its Agent row shows the program's name, and its Terminal row the command.
 
 | Status | What it means |
 | --- | --- |
@@ -151,6 +152,8 @@ In **Chat**, you can read conversations, **Send** messages, **Stop** a turn, and
 
 When Chat cannot prove which conversation a Pane is showing, it displays **Can't Tell the Conversation** with **Check Again** and **Choose a Conversation**. Picking a conversation and tapping **Use This Conversation** remembers that choice for the Pane until the Agent or Tmux server ends.
 
+After Heeler connects, it reads each Agent's conversation in the background, so Chat opens with the history already read and the Agent keeps a [saved Chat](chat.md#when-the-host-is-offline). It reads a conversation only when it can tell which one the Pane is in, or you chose one, and reads OpenCode, Amp, and Devin CLI only while their Chat is open.
+
 ## Host Helper
 
 Everyday terminal and Chat use do not require the Host Helper. Install it on macOS or Linux (Node.js 20 or newer) to add:
@@ -169,6 +172,7 @@ Open the Host in **Hosts**, tap its **Tmux** Server, tap **Host Helper**, review
 - **Tmux older than 3.5:** **Shift-Return** never reaches the Agent; use **Control-J** (or **Option-Return** outside Pi).
 - **Desktop terminal shrinking under `window-size largest`:** Tmux sends no notice when another terminal resizes on its own, so under `window-size largest` a desktop terminal that shrinks without detaching or changing windows is re-capped on the next window or client change rather than right away, and if reading client sizes fails Heeler leaves the window size alone.
 - **Concurrent viewers:** Open the same Pane on the desktop and in Heeler. Both can type. Templates and pane zoom are unavailable.
+- **No Connection slow… yet:** Herdr TUI, Herdr Core, and Rex Hosts show **Connection slow…** in an open Agent's title while a connection check waits on a slow link. Tmux Hosts don't show it yet.
 - **Pi and Oh My Pi extensions:** They report **Idle**, **Working**, **Done**, and **Error**, not **Blocked**, and starting Pi via `npx` does not load the extension.
 - **Panes already redirecting output:** If you already redirect a pane's output in Tmux, Heeler leaves it alone and Codex, Grok Build, OpenCode, Oh My Pi, or Antigravity CLI in that pane stays **Unknown**.
 - **Wrapper scripts:** A script that starts an Agent as a child process stays in **Terminals**; end the script with `exec`, such as `exec claude "$@"`, so the Agent leads the pane.
