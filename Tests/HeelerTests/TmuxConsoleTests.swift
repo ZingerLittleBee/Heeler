@@ -843,7 +843,7 @@ private actor HangingSecondAskTmuxTransport: TmuxTransport {
 
     var isConnected: Bool { !closed }
 
-    func status(deadline: Duration?) async throws -> TmuxServerStatus {
+    func status() async throws -> TmuxServerStatus {
         statusCallCount += 1
         if hangOnSecondAsk, statusCallCount == 2 {
             enteredSecondAsk = true

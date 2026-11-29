@@ -1386,10 +1386,10 @@ actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnection {
             guard await isConnected else { throw TransportError.sshUnreachable(detail: "The SSH connection is closed.") }
         }
 
-        func runTmuxProbe(_ script: Data, throughLoginShell: Bool, deadline: Duration?) async throws -> GitExecResult {
+        func runTmuxProbe(_ script: Data, throughLoginShell: Bool) async throws -> GitExecResult {
             try await requireConnected()
             return try await host.onOpenDial(id) {
-                try await $0.runTmuxProbe(script, throughLoginShell: throughLoginShell, deadline: deadline)
+                try await $0.runTmuxProbe(script, throughLoginShell: throughLoginShell)
             }
         }
 
@@ -2566,7 +2566,7 @@ actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnection {
         GitExecResult(stdout: Data(text.utf8), stderr: Data(), exitStatus: 0)
     }
 
-    func runTmuxProbe(_ script: Data, throughLoginShell: Bool, deadline: Duration?) async throws -> GitExecResult {
+    func runTmuxProbe(_ script: Data, throughLoginShell: Bool) async throws -> GitExecResult {
         let body = String(decoding: script, as: UTF8.self)
         log.append(throughLoginShell ? "probe login" : "probe stored")
         scripts.append(body)

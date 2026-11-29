@@ -1198,7 +1198,7 @@ private struct RecordingTmuxTransport: TmuxTransport {
     var hostServices: any HostServices { base.hostServices }
     var hostHelperHost: any HostHelperHost { base.hostHelperHost }
     var isConnected: Bool { get async { await base.isConnected } }
-    func status(deadline: Duration?) async throws -> TmuxServerStatus { try await base.status(deadline: deadline) }
+    func status() async throws -> TmuxServerStatus { try await base.status() }
     func resolvedPaths() async -> TmuxPaths? { await base.resolvedPaths() }
     func hostFacts() async -> TmuxHostFacts { await base.hostFacts() }
     func adoptStoredPaths(_ storedPaths: TmuxPaths?) async { await base.adoptStoredPaths(storedPaths) }
