@@ -1921,8 +1921,6 @@ final class RexConsoleProjection: ConsoleHostProjection {
         return try await gitHub.runGitHubScript(script, isMutation: isMutation)
     }
 
-    /// A Rex Host has no plugin, Notifications or Usage files, and its plugin
-    /// surfaces say it is the Server Kind's doing.
     func withNotificationTransport<Value: Sendable>(
         _: @escaping @Sendable (any Transport) async throws -> Value
     ) async throws -> Value {
