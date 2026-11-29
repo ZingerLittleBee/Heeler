@@ -1302,10 +1302,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         guard !isAwaitingSnapshot, let activeServer = server else {
             throw TransportError.tmuxServerGone
         }
-        async let foregroundRead = readPaneForeground(paneID)
-        async let titleRead = readPaneTitle(paneID, on: activeServer)
-        let foreground = try await foregroundRead
-        let paneTitle = try await titleRead
+        let foreground = try await readPaneForeground(paneID)
         guard server?.instance == activeServer.instance else {
             throw TransportError.tmuxServerGone
         }
@@ -1333,7 +1330,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         let listed = agentsByPane[paneID]?.agent
         let workspaceID = listed?.workspaceID ?? sample.pane.sessionID
         let tabID = listed?.tabID ?? sample.pane.windowID
-        let terminalTitle = paneTitle.isEmpty ? nil : paneTitle
+        let terminalTitle = sample.pane.title.isEmpty ? nil : sample.pane.title
         let stripped = terminalTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
         titleRenameTokens[paneID] =
             "tmux:\(sample.instance.id):\(foregroundPID):\(kind):\(sample.pane.agentSession):\(sample.pane.chatPick)"
@@ -1364,22 +1361,6 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         if let error = AgentTitleRenameError.fromCheckedSend(outcome) {
             throw error
         }
-    }
-
-    private func readPaneTitle(_ paneID: String, on activeServer: TmuxServerStatus) async throws -> String {
-        let command = TmuxLaunch.checked(
-            target: paneID,
-            instance: activeServer.instance,
-            condition: "#{&&:#{==:#{pane_id},\(paneID)},#{==:#{pane_dead},0}}",
-            commands: [["display-message", "-p", "-t", paneID, "#{q:pane_title} ."]],
-            paths: activeServer.paths)
-        let result = try await perform(command)
-        guard let decoded = TmuxQuotedField.decodeLine(result.stdout, count: 1),
-            let title = decoded.first
-        else {
-            throw TransportError.tmuxPaneGone
-        }
-        return title
     }
 
     func readAgentScreen(_ paneID: String) async throws -> ANSIScreen {
