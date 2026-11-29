@@ -109,7 +109,7 @@ actor HerdrCoreHostSession {
     private var activationGeneration: UInt64 = 0
     private var runTask: Task<Void, Never>?
     private var keepaliveTask: Task<Void, Never>?
-    private var connectionProbe: (id: UUID, task: Task<Bool, Never>)?
+    private var connectionProbe: (id: UUID, deadline: ContinuousClock.Instant, task: Task<Bool, Never>)?
     private var backoffSleep: Task<Void, any Error>?
     private var backoffGeneration: UInt64?
     private var lifecycleTransition: Task<Void, Never>?
@@ -657,8 +657,9 @@ actor HerdrCoreHostSession {
         on stream: HerdrCoreEventStream, transport: any HerdrCoreTransport, timeout overrideTimeout: Duration? = nil
     ) -> Task<Bool, Never>? {
         guard phase == .active, liveStream === stream else { return nil }
+        let deadline = ContinuousClock.now.advanced(by: overrideTimeout ?? (keepalive ?? .default).timeout)
         if let probe = connectionProbe {
-            guard overrideTimeout != nil else { return probe.task }
+            guard overrideTimeout != nil, probe.deadline > deadline else { return probe.task }
             probe.task.cancel()
             connectionProbe = nil
         }
@@ -670,7 +671,7 @@ actor HerdrCoreHostSession {
             if self.connectionProbe?.id == id { self.connectionProbe = nil }
             return answered
         }
-        connectionProbe = (id, task)
+        connectionProbe = (id, deadline, task)
         return task
     }
 

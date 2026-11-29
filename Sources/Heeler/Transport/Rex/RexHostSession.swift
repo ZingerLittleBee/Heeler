@@ -110,7 +110,9 @@ actor RexHostSession {
     private var runTask: Task<Void, Never>?
     private var waitSleep: Task<Void, any Error>?
     private var lifecycleTransition: Task<Void, Never>?
-    private var connectionProbe: (id: UUID, link: RexControlLink, task: Task<Void, Never>)?
+    private var connectionProbe: (
+        id: UUID, link: RexControlLink, deadline: ContinuousClock.Instant, task: Task<Void, Never>
+    )?
     /// Which follow may publish, so a late inventory from one that stopped is
     /// dropped, and what the last one published and on which server
     /// instance, whose details the next one on the same instance starts from.
@@ -271,12 +273,13 @@ actor RexHostSession {
     /// which keep the link from going silent.
     func revalidate(timeout: Duration? = nil) async {
         guard phase == .active, liveServer != nil, let link else { return }
-        if let probe = connectionProbe, probe.link === link {
-            guard timeout != nil else { return }
-            probe.task.cancel()
-        }
         let policy = KeepalivePolicy.default
         let silence = timeout ?? revalidateDeadline
+        let silentBy = ContinuousClock.now.advanced(by: silence)
+        if let probe = connectionProbe, probe.link === link {
+            guard timeout != nil, probe.deadline > silentBy else { return }
+            probe.task.cancel()
+        }
         let deadline = RexDeliveryDeadline(silence: silence, limit: max(silence, policy.timeout))
         let id = UUID()
         let generation = activationGeneration
@@ -301,7 +304,7 @@ actor RexHostSession {
                 await dropInDoubt(link)
             }
         }
-        connectionProbe = (id, link, task)
+        connectionProbe = (id, link, silentBy, task)
     }
 
     private func probeIsCurrent(_ id: UUID, on link: RexControlLink, generation: UInt64) -> Bool {
