@@ -86,6 +86,8 @@ actor HerdrCoreHostSession {
     /// dead link drops promptly instead of waiting out the full request timeout.
     static let networkChangeProbeTimeout: Duration = .seconds(3)
 
+    static let probeSilence: Duration = .seconds(20)
+
     private var phase: Phase = .suspended
     private var currentTransport: (any HerdrCoreTransport)?
     private var hasEstablishedConnection = false
@@ -103,6 +105,7 @@ actor HerdrCoreHostSession {
     private var liveCoreID: String?
     /// A line arrived since the keepalive last looked, heartbeats included.
     private(set) var hasTrafficSinceLastKeepalive = false
+    private var lastLineAt = ContinuousClock.now
     private var activationGeneration: UInt64 = 0
     private var runTask: Task<Void, Never>?
     private var keepaliveTask: Task<Void, Never>?
@@ -461,6 +464,7 @@ actor HerdrCoreHostSession {
                 for try await event in stream.events {
                     guard activationIsCurrent(generation) else { break }
                     hasTrafficSinceLastKeepalive = true
+                    lastLineAt = .now
                     linkCarriedTraffic = true
                     switch event {
                     case .heartbeat, .unknown:
@@ -675,7 +679,7 @@ actor HerdrCoreHostSession {
         overrideTimeout: Duration?
     ) async -> Bool {
         let policy = keepalive ?? .default
-        let timeout = overrideTimeout ?? policy.timeout
+        let started = ContinuousClock.now
         let warning = Task {
             do { try await Task.sleep(for: policy.warningDelay) } catch { return }
             guard probeIsCurrent(id, on: stream, generation: generation) else { return }
@@ -684,12 +688,16 @@ actor HerdrCoreHostSession {
         defer { warning.cancel() }
         do {
             let latency: Duration
-            if overrideTimeout != nil {
-                latency = try await AsyncDeadline.run(for: timeout) {
-                    try await self.measureLatency(on: transport, deadline: timeout)
+            if let overrideTimeout {
+                latency = try await AsyncDeadline.run(for: overrideTimeout) {
+                    try await self.measureLatency(on: transport, deadline: overrideTimeout)
                 }
             } else {
-                latency = try await measureLatency(on: transport, deadline: timeout)
+                latency = try await AsyncDeadline.run(
+                    for: Self.probeSilence, sleep: { try await self.awaitSilence($0, since: started) }
+                ) {
+                    try await self.measureLatency(on: transport, deadline: policy.timeout)
+                }
             }
             guard probeIsCurrent(id, on: stream, generation: generation) else { return false }
             publishLatency(latency, measuredOn: stream)
@@ -706,6 +714,16 @@ actor HerdrCoreHostSession {
                 ? .timedOut : Self.transportFailure(error)
             await keepaliveDidFail(failure, on: stream)
             return false
+        }
+    }
+
+    private func awaitSilence(_ silence: Duration, since start: ContinuousClock.Instant) async throws {
+        var quietSince = max(lastLineAt, start)
+        while true {
+            try await Task.sleep(until: quietSince.advanced(by: silence), clock: .continuous)
+            let latest = max(lastLineAt, start)
+            guard latest > quietSince else { return }
+            quietSince = latest
         }
     }
 
