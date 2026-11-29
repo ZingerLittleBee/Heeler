@@ -108,6 +108,12 @@ final class RexConsoleProjection: ConsoleHostProjection {
     /// Chat's typing by Pane, kept so the screen it last read is the one its
     /// keys are checked against. Another server's Panes are other Panes.
     private var chatTypings: [String: RexChatTyping] = [:]
+    private struct TerminalReconcileSignature: Equatable {
+        let core: String?
+        let shells: Set<ShellTerminalIdentity>
+        let agents: [String: String]
+    }
+    private var lastReconcileSignature: TerminalReconcileSignature?
 
     init(
         host: Host, session: RexHostSession, memory: HerdrCoreHostMemory = HerdrCoreHostMemory(),
@@ -181,7 +187,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
         switch status {
         case .connected:
             await session.revalidate(timeout: RexHostSession.networkChangeProbeTimeout)
-        case .reconnecting:
+        case .reconnecting, .connecting:
             beginNewActivation()
             await session.retry()
         default:
@@ -389,6 +395,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
         checkoutTask = nil
         askedCheckouts = Set(knownCheckouts.keys)
         titleRenameTokens = [:]
+        lastReconcileSignature = nil
     }
 
     /// Each inventory is the server's whole list, so Pins on Panes it no
@@ -426,8 +433,17 @@ final class RexConsoleProjection: ConsoleHostProjection {
             }
         ) { first, _ in first }
         workspaces = builder.workspaceRows(launchDirectory: { directories[$0] })
+        let signature = TerminalReconcileSignature(
+            core: inventoryCore,
+            shells: Set(terminalsByPane.values.lazy.filter { !$0.isAgent }.map {
+                ShellTerminalIdentity(paneID: $0.paneID, tabID: $0.tabID, terminalID: $0.terminalID)
+            }),
+            agents: agents.mapValues(\.agent.terminalID))
         isAwaitingSnapshot = false
-        sidebarRevision &+= 1
+        if lastReconcileSignature != signature {
+            lastReconcileSignature = signature
+            sidebarRevision &+= 1
+        }
         refreshMissingCheckouts(in: inventory)
     }
 
@@ -475,22 +491,25 @@ final class RexConsoleProjection: ConsoleHostProjection {
     /// left unseen before a relaunch still reads Done after it. A terminal
     /// never known to host an Agent costs nothing.
     private func noteTurns(in inventory: RexInventory) {
-        let known = memory.rexTurnStates(for: host.id)
         var listed: Set<String> = []
-        for session in inventory.sessions {
-            for terminal in session.terminals {
-                let paneID = RexPaneAddress(sessionID: session.id, blockID: terminal.blockID).paneID
-                listed.insert(paneID)
-                let details = terminal.details
-                let kind = RexAgentRule.agentKind(in: details)
-                if let kind, let report = RexAgentRule.report(of: details, heldBy: kind) {
-                    let isShown = shownAgents.contains(paneID)
-                    memory.updateRexTurnState(of: paneID, for: host.id) { state in
+        memory.updateRexTurnStates(for: host.id) { states in
+            for session in inventory.sessions {
+                for terminal in session.terminals {
+                    let paneID = RexPaneAddress(sessionID: session.id, blockID: terminal.blockID).paneID
+                    listed.insert(paneID)
+                    let details = terminal.details
+                    let kind = RexAgentRule.agentKind(in: details)
+                    if let kind, let report = RexAgentRule.report(of: details, heldBy: kind) {
+                        let isShown = shownAgents.contains(paneID)
+                        var state = states[paneID] ?? RexTurnState()
                         state.note(report, kind: kind)
                         if isShown { state.markSeen() }
+                        states[paneID] = state
+                    } else if states[paneID] != nil, kind == nil ? details.program != nil : details.status != nil {
+                        var state = states[paneID] ?? RexTurnState()
+                        state.noteNoAgent()
+                        states[paneID] = state
                     }
-                } else if known[paneID] != nil, kind == nil ? details.program != nil : details.status != nil {
-                    memory.updateRexTurnState(of: paneID, for: host.id) { $0.noteNoAgent() }
                 }
             }
         }
@@ -528,8 +547,10 @@ final class RexConsoleProjection: ConsoleHostProjection {
         guard !opening.isEmpty else { return }
         let wasDone = doneTerminals
         let marksBefore = seenMarks
-        for paneID in opening {
-            memory.updateRexTurnState(of: paneID, for: host.id) { $0.markSeen() }
+        memory.updateRexTurnStates(for: host.id) { states in
+            for paneID in opening {
+                states[paneID]?.markSeen()
+            }
         }
         reportSeenMarks(ifChangedFrom: marksBefore)
         guard doneTerminals != wasDone, inventory != nil else { return }
