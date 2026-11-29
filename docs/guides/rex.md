@@ -82,7 +82,7 @@ Tap a terminal in **Terminals** to open it. An Agent in **Agents** opens like an
 - **Typing and pasting:** Type in Text or Keys mode, tap **Paste**, or send a Snippet. You can type whichever device set the terminal's size. What you type reaches the terminal in order, and Heeler never sends it twice: when the connection drops before Rex answers, the terminal shows **Connection dropped** with **Reattach**, and nothing typed after that point was sent. Keys typed while Heeler reconnects are not sent either; the terminal reconnects and paints again. A paste too large to send in one piece is blocked rather than split; paste less at a time.
 - **Ending:** When a terminal closes in Rex or its program exits, its view ends.
 - **Rex restarting:** When Rex restarts and brings back its sessions, its terminals, your pins and Chat stay. An open terminal reconnects and shows a fresh screen, since what ran in it started again or ended.
-- **Slow connection:** When Heeler returns to the foreground or the network changes, it asks Rex whether the connection still answers. If Rex takes more than 15 seconds to answer, an open Agent's title reads **Connection slow…** and you can't type or send until it answers, without reconnecting. A connection that stops answering reconnects instead.
+- **Slow connection:** When Heeler returns to the foreground or the network changes, it asks Rex whether the connection still answers. If Rex keeps sending other data, such as a terminal's redraw, but takes more than 15 seconds to answer, an open Agent's title reads **Connection slow…** and you can't type or send until it answers, without reconnecting. A connection that goes quiet for about 5 seconds (3 after a network change) reconnects instead.
 
 When a terminal stops, it says why:
 
