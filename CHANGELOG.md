@@ -50,6 +50,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Show a Rex Agent's saved messages as soon as its **Chat** opens after Heeler launches, instead of **Looking for the conversation…** while the Rex Host reads each terminal's foreground program. (PR #912)
 - Drop a dead connection to a Herdr TUI Host about 3 seconds after the network changes, even when it changes again during that check, as on herdr-core and Rex Hosts. Each further change restarted the check, so the Host held a dead link until 3 seconds after the last one. (PR #909)
 - Keep checking an idle Herdr TUI Host's connection in the background after the network changes during one of those checks. Heeler stopped checking until the Host reconnected, so a link that died later could look connected until you returned to Heeler or a request timed out. (PR #909)
 - Clear a notice under the **Chat** Composer about the conversation, such as **Claude Code now shows another conversation. Chat is switching to it; check it, then send again.**, once Chat stops following that conversation and shows only its saved messages, as when it can't tell which conversation the Agent is in. A notice given while Chat follows none clears once it follows one again. (PR #909)
