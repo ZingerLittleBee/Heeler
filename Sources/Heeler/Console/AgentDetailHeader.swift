@@ -97,7 +97,7 @@ struct AgentDetailHeader: View {
 
     var body: some View {
         let _ = PerfTrace.count("AgentDetailHeader.body")
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .top, spacing: 8) {
             leadingSlot
             if showsTitle, let title {
                 titlePill(title)
@@ -158,14 +158,6 @@ struct AgentDetailHeader: View {
         ].compactMap { $0 }
         let largeContentText = subtitleParts.isEmpty
             ? primary : "\(primary)\n\(subtitleParts.joined(separator: " · "))"
-        let pillLabel = AgentDetailHeaderTitleLabel(
-            palette: palette,
-            title: title,
-            statusTitle: statusTitle,
-            sessionSettings: sessionSettings,
-            offersModelMenu: !(sessionControls?.modelChoices.isEmpty ?? true)
-        )
-        .dynamicTypeSize(.xSmall ... .xLarge)
 
         Group {
             if let controls = sessionControls, !controls.modelChoices.isEmpty {
@@ -198,7 +190,7 @@ struct AgentDetailHeader: View {
                         }
                     }
                 } label: {
-                    pillLabel
+                    titleLabel(title)
                         .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
@@ -208,7 +200,7 @@ struct AgentDetailHeader: View {
                 .accessibilityHint("Select model and effort for \(title.title)")
                 .accessibilityIdentifier("agent-header-model")
             } else {
-                pillLabel
+                titleLabel(title)
             }
         }
         .accessibilityShowsLargeContentViewer {
@@ -224,94 +216,55 @@ struct AgentDetailHeader: View {
             }
         }
     }
-}
 
-private struct AgentDetailHeaderTitleLabel: View {
-    let palette: TerminalThemePalette
-    let title: AgentDetailHeaderTitle
-    let statusTitle: String?
-    let sessionSettings: AgentSessionSettings?
-    let offersModelMenu: Bool
-
-    @ScaledMetric(relativeTo: .caption) private var claudeMarkSize: CGFloat = 18
-    @ScaledMetric(relativeTo: .caption) private var defaultMarkSize: CGFloat = 12
-    @ScaledMetric(relativeTo: .caption2) private var chevronSize: CGFloat = 10
-
-    var body: some View {
+    private func titleLabel(_ title: AgentDetailHeaderTitle) -> some View {
         let mark = AgentKindMark(kind: title.kind)
-        let markSize: CGFloat = mark.artwork == AgentKindMark.artwork(for: .claude) ? claudeMarkSize : defaultMarkSize
+        let markSize: CGFloat = mark.artwork == AgentKindMark.artwork(for: .claude) ? 18 : 12
         let hasModel = !(sessionSettings?.model ?? "").isEmpty
-        let hasEffort = !(sessionSettings?.effort ?? "").isEmpty
-        let hasFolder = title.folder != nil
-        HStack(spacing: 5) {
-            VStack(spacing: 1) {
-                HStack(spacing: 6) {
-                    if statusTitle != nil {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .tint(palette.foreground)
-                            .accessibilityHidden(true)
-                    }
-                    Text(statusTitle ?? title.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(palette.foreground)
-                        .lineLimit(1)
+        let offersModelMenu = !(sessionControls?.modelChoices.isEmpty ?? true)
+        return VStack(spacing: 1) {
+            HStack(spacing: 6) {
+                if statusTitle != nil {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(palette.foreground)
+                        .accessibilityHidden(true)
                 }
-                subtitleContent(
-                    mark: mark, markSize: markSize, hasFolder: hasFolder,
-                    hasModel: hasModel, hasEffort: hasEffort)
-                    .font(.caption)
-                    .foregroundStyle(palette.foreground.opacity(0.6))
+                Text(statusTitle ?? title.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.foreground)
                     .lineLimit(1)
             }
-            if offersModelMenu {
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: chevronSize, weight: .semibold))
-                    .foregroundStyle(palette.foreground.opacity(0.55))
-                    .accessibilityHidden(true)
+            Group {
+                if title.folder != nil && hasModel {
+                    ViewThatFits(in: .horizontal) {
+                        subtitleRow(
+                            title, mark: mark, markSize: markSize, includeFolder: true,
+                            offersModelMenu: offersModelMenu)
+                        subtitleRow(
+                            title, mark: mark, markSize: markSize, includeFolder: false,
+                            offersModelMenu: offersModelMenu)
+                    }
+                } else {
+                    subtitleRow(
+                        title, mark: mark, markSize: markSize, includeFolder: true,
+                        offersModelMenu: offersModelMenu)
+                }
             }
+            .font(.system(size: 12))
+            .foregroundStyle(palette.foreground.opacity(0.6))
+            .lineLimit(1)
         }
-        .padding(.horizontal, offersModelMenu ? 14 : 16)
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity, minHeight: AgentDetailHeader.controlSize)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: Self.controlSize, maxHeight: Self.controlSize)
         .headerGlass(in: .capsule)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 
-    @ViewBuilder
-    private func subtitleContent(
-        mark: AgentKindMark, markSize: CGFloat,
-        hasFolder: Bool, hasModel: Bool, hasEffort: Bool
-    ) -> some View {
-        if hasModel {
-            if hasFolder && hasEffort {
-                ViewThatFits(in: .horizontal) {
-                    subtitleRow(mark: mark, markSize: markSize, includeFolder: true, includeEffort: true)
-                    subtitleRow(mark: mark, markSize: markSize, includeFolder: false, includeEffort: true)
-                    subtitleRow(mark: mark, markSize: markSize, includeFolder: false, includeEffort: false)
-                }
-            } else if hasFolder {
-                ViewThatFits(in: .horizontal) {
-                    subtitleRow(mark: mark, markSize: markSize, includeFolder: true, includeEffort: false)
-                    subtitleRow(mark: mark, markSize: markSize, includeFolder: false, includeEffort: false)
-                }
-            } else if hasEffort {
-                ViewThatFits(in: .horizontal) {
-                    subtitleRow(mark: mark, markSize: markSize, includeFolder: false, includeEffort: true)
-                    subtitleRow(mark: mark, markSize: markSize, includeFolder: false, includeEffort: false)
-                }
-            } else {
-                subtitleRow(mark: mark, markSize: markSize, includeFolder: false, includeEffort: false)
-            }
-        } else {
-            subtitleRow(mark: mark, markSize: markSize, includeFolder: true, includeEffort: false)
-        }
-    }
-
     private func subtitleRow(
-        mark: AgentKindMark, markSize: CGFloat,
-        includeFolder: Bool, includeEffort: Bool
+        _ title: AgentDetailHeaderTitle, mark: AgentKindMark, markSize: CGFloat,
+        includeFolder: Bool, offersModelMenu: Bool
     ) -> some View {
         HStack(spacing: 4) {
             Group {
@@ -322,12 +275,11 @@ private struct AgentDetailHeaderTitleLabel: View {
                         .scaledToFit()
                 } else {
                     Text(verbatim: mark.monogram)
-                        .font(.caption2.weight(.semibold))
-                        .fontDesign(.rounded)
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
                 }
             }
             .frame(width: markSize, height: markSize)
-            .frame(height: defaultMarkSize)
+            .frame(height: 12)
             .accessibilityHidden(true)
             let shownFolder = includeFolder ? title.folder : nil
             if let folder = shownFolder {
@@ -345,13 +297,13 @@ private struct AgentDetailHeaderTitleLabel: View {
                     .accessibilityHidden(true)
                 Text(verbatim: AgentSessionSettings.modelTitle(rawModel))
                     .truncationMode(.middle)
-                    .layoutPriority(2)
-                if includeEffort, let effort = sessionSettings?.effort, !effort.isEmpty {
+                    .layoutPriority(1)
+                if let effort = sessionSettings?.effort, !effort.isEmpty {
                     Text(verbatim: "·")
                         .fixedSize()
                         .accessibilityHidden(true)
                     Text(verbatim: effort)
-                        .layoutPriority(1)
+                        .layoutPriority(2)
                 }
             } else if offersModelMenu {
                 Text(verbatim: "·")
