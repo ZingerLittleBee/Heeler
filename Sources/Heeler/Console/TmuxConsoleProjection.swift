@@ -505,6 +505,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         for pane in organization.panes {
             rows[pane.paneID]?.gridColumns = pane.width
             rows[pane.paneID]?.gridRows = pane.height
+            rows[pane.paneID]?.tabLabelIsAutomatic = pane.windowRenamesAutomatically
         }
         terminalsByPane = rows
         agentsByPane = agents

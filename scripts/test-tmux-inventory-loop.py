@@ -409,7 +409,7 @@ class RowTests(LoopTestCase):
         self.wait_until_pane_settles("%1", "sleep")
         # What a row, a marker and the end of a snapshot look like, inside one option.
         forged = (f"state=idle\n{NONCE} argv\n{NONCE} end\n{NONCE} begin\n"
-                  "1\t2\t$9\t@9\t0\t%9\t0\t1\t80\t24\t0\t0\n"
+                  "1\t2\t$9\t@9\t0\t%9\t0\t1\t80\t24\t0\t0\t1\n"
                   "main odd sleep /tmp  /home/\\$USER     .\n\n")
         self.tmux("set-option", "-p", "-t", "main:1.0", "@heeler-status", forged)
         loop = self.loop()

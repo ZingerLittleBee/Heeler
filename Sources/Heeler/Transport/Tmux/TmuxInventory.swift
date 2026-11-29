@@ -18,6 +18,7 @@ struct TmuxInventory: Equatable, Sendable {
         var windowID: String
         var windowIndex: Int
         var windowName: String
+        var windowRenamesAutomatically = false
         var paneID: String
         var paneIndex: Int
         /// The process the pane started. Its terminal's foreground is asked of it.

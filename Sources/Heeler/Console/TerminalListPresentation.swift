@@ -157,8 +157,9 @@ struct TerminalRowPresentation: Equatable {
 
     init(terminal: ConsoleTerminal, showsWorkspace: Bool = false, showsTab: Bool = false) {
         let namedTitle = terminal.paneLabel.flatMap { $0.isEmpty ? nil : $0 }
-        title = namedTitle ?? terminal.customTabLabel ?? terminal.displayTitle
-        let titleIsTab = namedTitle == nil && terminal.customTabLabel != nil
+        let namedTab = terminal.tabLabelIsAutomatic ? nil : terminal.customTabLabel
+        title = namedTitle ?? namedTab ?? terminal.displayTitle
+        let titleIsTab = namedTitle == nil && namedTab != nil
         tab = titleIsTab ? nil : terminal.displayTabTitle
         var parts: [String] = []
         if showsWorkspace { parts.append(terminal.workspaceLabel ?? terminal.hostName) }

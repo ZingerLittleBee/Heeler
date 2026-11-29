@@ -43,7 +43,7 @@ enum TmuxInventoryLoop {
     private static let fixedFields = [
         "#{pid}", "#{start_time}", "#{session_id}", "#{window_id}", "#{window_index}",
         "#{pane_id}", "#{pane_index}", "#{pane_pid}", "#{pane_width}", "#{pane_height}",
-        "#{pane_dead}", "#{pane_pipe}",
+        "#{pane_dead}", "#{pane_pipe}", "#{automatic-rename}",
     ]
     /// What follows it, each shell-quoted (`#{q:...}`) and followed by a space.
     private static let textFields = [
@@ -503,6 +503,7 @@ enum TmuxInventoryLoop {
         let height: Int
         let isDead: Bool
         let hasPipe: Bool
+        let windowRenamesAutomatically: Bool
 
         init?(line: Data.SubSequence) {
             let fields = line.split(separator: UInt8(ascii: "\t"), omittingEmptySubsequences: false)
@@ -518,6 +519,7 @@ enum TmuxInventoryLoop {
                 let windowID = Self.id(fields[3], sigil: "@"), let windowIndex = number(4),
                 let paneID = Self.id(fields[5], sigil: "%"), let paneIndex = number(6),
                 let width = number(8), let height = number(9), let dead = number(10), let pipe = number(11),
+                let automaticRename = number(12),
                 // tmux 3.8 prints no `pane_pid` once a pane's terminal has closed,
                 // where earlier releases keep the one its process had.
                 let processID = number(7) ?? (fields[7].isEmpty ? 0 : nil)
@@ -533,12 +535,14 @@ enum TmuxInventoryLoop {
             self.height = height
             isDead = dead != 0
             hasPipe = pipe != 0
+            windowRenamesAutomatically = automaticRename != 0
         }
 
         func pane(fields: [String]) -> TmuxInventory.Pane {
             TmuxInventory.Pane(
                 sessionID: sessionID, sessionName: fields[0], windowID: windowID,
-                windowIndex: windowIndex, windowName: fields[1], paneID: paneID,
+                windowIndex: windowIndex, windowName: fields[1],
+                windowRenamesAutomatically: windowRenamesAutomatically, paneID: paneID,
                 paneIndex: paneIndex, processID: processID, command: fields[2], path: fields[3],
                 width: width, height: height, isDead: isDead, hasPipe: hasPipe,
                 status: fields[4], agentSession: fields[5], pipeMark: fields[6], attachMark: fields[7],

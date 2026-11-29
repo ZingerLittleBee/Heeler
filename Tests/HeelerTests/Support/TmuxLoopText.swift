@@ -84,6 +84,7 @@ enum TmuxLoopText {
             String(pane.windowIndex), pane.paneID, String(pane.paneIndex),
             tmux38Escaped && pane.isDead ? "" : String(pane.processID),
             String(pane.width), String(pane.height), pane.isDead ? "1" : "0", pane.hasPipe ? "1" : "0",
+            pane.windowRenamesAutomatically ? "1" : "0",
         ]
         let header = fixed.joined(separator: "\t")
         let body =
@@ -137,7 +138,8 @@ extension TmuxInventory.Pane {
     /// would say it of a pane running `command`.
     static func make(
         session: Int = 0, sessionName: String = "main", window: Int = 0, windowIndex: Int = 0,
-        windowName: String = "first", pane: Int = 0, paneIndex: Int = 0, processID: Int = 4000,
+        windowName: String = "first", windowRenamesAutomatically: Bool = false, pane: Int = 0, paneIndex: Int = 0,
+        processID: Int = 4000,
         command: String = "zsh", path: String = "/home/dev", width: Int = 80, height: Int = 24,
         isDead: Bool = false, hasPipe: Bool = false, status: String = "", agentSession: String = "",
         pipeMark: String = "", attachMark: String = "", worktree: String = "", chatPick: String = "",
@@ -145,7 +147,8 @@ extension TmuxInventory.Pane {
     ) -> TmuxInventory.Pane {
         var made = TmuxInventory.Pane(
             sessionID: "$\(session)", sessionName: sessionName, windowID: "@\(window)", windowIndex: windowIndex,
-            windowName: windowName, paneID: "%\(pane)", paneIndex: paneIndex, processID: processID,
+            windowName: windowName, windowRenamesAutomatically: windowRenamesAutomatically, paneID: "%\(pane)",
+            paneIndex: paneIndex, processID: processID,
             command: command, path: path, width: width, height: height, isDead: isDead, hasPipe: hasPipe,
             status: status, agentSession: agentSession, pipeMark: pipeMark, attachMark: attachMark,
             worktree: worktree, chatPick: chatPick, title: title)
