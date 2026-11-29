@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/herdr-core.md at 27aaafb9 -->
+<!-- Translated from docs/guides/herdr-core.md at 2cd718e0 -->
 # 连接 Herdr Core
 
 Herdr 桌面端中的 Agent 归属于 Herdr Core，这是一个独立于 Herdr TUI 的服务端。在同时运行两者的机器上，它们各自是 Heeler 中同一个 Host 的一个 Server。大多数人在 Mac 上搭配 Herdr 桌面端运行 Herdr Core，Heeler 也支持连接 Linux Herdr Core 与[原生 Windows](#native-windows) `herdr-core.exe`。在 macOS 和 Linux 上，Agent Notifications、Live Activity 和 Usage 需要 [Host Helper](#host-helper)。

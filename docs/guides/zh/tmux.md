@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/tmux.md at 3e09eb03 -->
+<!-- Translated from docs/guides/tmux.md at 5e7e903e -->
 # 连接 Tmux
 
 通过 SSH 将 Heeler 连接到你在 Mac 或 Linux Host 上运行的 Tmux 服务端，与 Herdr TUI 和 [Herdr Core](herdr-core.md) 并列使用。每个 Tmux socket 在 Heeler 中都是其 Host 的一个 Server，可在控制台和原生 [Chat](#chat) 中直接使用其中的会话、窗口与编程 Agent。
