@@ -4201,6 +4201,7 @@ final class ConsoleStore {
                             projection.transportGeneration == generation, projection.chatCacheScope == scope,
                             chatProgram(for: agent) == program else { break }
                     }
+                    guard projection.agentsByPane[agent.agent.paneID]?.agent.kind == agent.agent.kind else { continue }
                     let existing = chatStores[agent.id]
                     guard let chat = chatStore(for: agent, program: program) else { continue }
                     if !processBound, !chat.isVisible {
