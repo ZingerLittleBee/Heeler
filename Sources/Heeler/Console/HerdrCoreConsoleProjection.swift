@@ -127,6 +127,8 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// What the last `herdr-app status` on this link said.
     private var isDesktopAppRunning = false
     private var desktopAppCheck: Task<Void, Never>?
+    private var revalidationTask: Task<Void, Never>?
+    private var revalidationID: UInt64 = 0
     /// Names typed for new Workspaces, by space, until the app adopts the space.
     private var typedSpaceNames: [String: String] = [:]
     /// Hears every seen mark of this Host when one changes, for its Host Helper.
@@ -205,24 +207,22 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         await session.resume()
     }
 
-    /// One attempt on a stopped session, else a question to the live link, as
-    /// a Herdr TUI Host is re-proved on a foreground return.
+    private static let foregroundRevalidationTimeout: Duration = .seconds(5)
+
     func revalidate() async {
         if case .failed = status {
             beginNewActivation()
             await session.retry()
         } else {
-            await session.revalidate()
-            await checkDesktopApp()
+            startRevalidation(timeout: Self.foregroundRevalidationTimeout)
         }
     }
 
     func handleNetworkPathChange() async {
         switch status {
         case .connected:
-            await session.revalidate(timeout: HerdrCoreHostSession.networkChangeProbeTimeout)
-            await checkDesktopApp()
-        case .reconnecting:
+            startRevalidation(timeout: HerdrCoreHostSession.networkChangeProbeTimeout, forceReplace: true)
+        case .reconnecting, .connecting:
             beginNewActivation()
             await session.retry()
         default:
@@ -230,7 +230,28 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         }
     }
 
+    private func startRevalidation(timeout: Duration, forceReplace: Bool = false) {
+        guard !hasEnded else { return }
+        if revalidationTask != nil {
+            guard forceReplace else { return }
+            revalidationTask?.cancel()
+            revalidationTask = nil
+        }
+        revalidationID &+= 1
+        let id = revalidationID
+        revalidationTask = Task { @MainActor [weak self, session] in
+            await session.revalidate(timeout: timeout)
+            guard let self, !Task.isCancelled, !self.hasEnded, self.revalidationID == id else { return }
+            self.revalidationTask = nil
+            if self.herdrAppRename, self.status == .connected {
+                Task { [weak self] in await self?.checkDesktopApp() }
+            }
+        }
+    }
+
     func suspend() async {
+        revalidationTask?.cancel()
+        revalidationTask = nil
         await session.suspend()
     }
 
@@ -252,9 +273,11 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         checkoutTask?.cancel()
         environmentTask?.cancel()
         desktopAppCheck?.cancel()
+        revalidationTask?.cancel()
         consumeTask = nil
         latencyTask = nil
         environmentTask = nil
+        revalidationTask = nil
         wakeProgramWaiters()
         Task { [session] in await session.end() }
     }
@@ -340,6 +363,8 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         hasAskedHome = home != nil
         desktopAppCheck?.cancel()
         desktopAppCheck = nil
+        revalidationTask?.cancel()
+        revalidationTask = nil
         isDesktopAppRunning = false
         titleRenameTokens = [:]
     }
@@ -356,13 +381,21 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             forgetDroppedPicks(at: terminal, except: held)
         }
         pickLabelsBetweenLinks = [:]
-        for record in records {
-            noteTurns(of: record.address) { state, kind in
+        let marksBefore = shownAgents.isEmpty ? [:] : seenMarks
+        memory.updateTurnStates(for: host.id) { states in
+            for record in records {
+                let kind = HerdrCoreAgentRule.agent(in: record)?.kind
+                let isShown = shownAgents.contains(record.address)
+                var state = states[record.address] ?? HerdrCoreTurnState()
                 state.noteSnapshot(
                     turn: record.turn, word: record.status?.normalizedState, kind: kind,
                     reported: record.reported)
+                if kind == nil { state.noteNoAgent() }
+                if isShown { state.markEndedTurnSeen() }
+                states[record.address] = state
             }
         }
+        if !shownAgents.isEmpty { reportSeenMarks(ifChangedFrom: marksBefore) }
         transportGeneration = max(transportGeneration, session.currentConnectionGeneration)
         sidebarRevision &+= 1
         readDocument()
@@ -518,8 +551,12 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         if herdrAppRename { Task { await checkDesktopApp() } }
         let wasDone = doneTerminals
         let marksBefore = seenMarks
-        for address in opened {
-            memory.updateTurnState(of: address, for: host.id) { $0.markSeen() }
+        memory.updateTurnStates(for: host.id) { states in
+            for address in opened {
+                var state = states[address] ?? HerdrCoreTurnState()
+                state.markSeen()
+                states[address] = state
+            }
         }
         reportSeenMarks(ifChangedFrom: marksBefore)
         guard doneTerminals != wasDone else { return }
@@ -602,8 +639,9 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// before its program is lost or finishes (ADR 0032). It waits while the same
     /// program holds the Terminal, and departs if that program's end comes next.
     private func noteDepartedAgents(listed agents: [String: ConsoleAgent]) {
+        let recordsByAddress = Dictionary(records.map { ($0.address, $0) }) { first, _ in first }
         for (address, agent) in agentsByPane where agents[address] == nil {
-            guard let record = records.first(where: { $0.address == address }) else { continue }
+            guard let record = recordsByAddress[address] else { continue }
             if record.hasFinished || record.isRestarting {
                 depart(agent, at: address)
             } else if record.status == nil, let pid = record.foreground?.pid, pid == listedAgentPIDs[address] {
@@ -611,7 +649,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             }
         }
         for (address, leaving) in leavingAgentsByPane {
-            guard agents[address] == nil, let record = records.first(where: { $0.address == address }),
+            guard agents[address] == nil, let record = recordsByAddress[address],
                 record.status == nil
             else {
                 leavingAgentsByPane[address] = nil
@@ -625,10 +663,10 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             }
         }
         departedAgentsByPane = departedAgentsByPane.filter { address, _ in
-            agents[address] == nil && records.contains { $0.address == address }
+            agents[address] == nil && recordsByAddress[address] != nil
         }
         listedAgentPIDs = agents.keys.reduce(into: [:]) { pids, address in
-            pids[address] = records.first { $0.address == address }?.foreground?.pid
+            pids[address] = recordsByAddress[address]?.foreground?.pid
         }
     }
 

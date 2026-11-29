@@ -633,7 +633,7 @@ enum ChatFileLink: AttributedStringKey {
     }
 
     static func enabling(in content: AttributedString, enabled: Bool) -> AttributedString {
-        guard enabled else { return content }
+        guard enabled, content.runs.contains(where: { $0[Self.self] != nil }) else { return content }
         var result = content
         for run in content.runs {
             guard let path = run[Self.self] else { continue }

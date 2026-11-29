@@ -78,13 +78,17 @@ final class HostRouteUpgrader {
         let held = await leases.route(for: machine.id)
         let candidates = HostRouteUpgrade.candidates(among: record.routes, holding: held)
         guard !candidates.isEmpty, let faster = await probe(record, candidates) else { return }
-        // The Host may have left that route while the probe was out.
-        guard await leases.route(for: machine.id) == held else { return }
+        guard await leases.route(for: machine.id) == held else {
+            await leases.discardStashedConnection(for: machine.id)
+            return
+        }
         Self.log.notice("Moving a Host to a direct route that came into reach")
         await leases.move(machine.id, to: faster)
-        // A Server that is dialing already follows the Host's route there;
-        // redial connected Servers concurrently so multi-server Hosts move at once.
         let serverIDs = machine.servers.map(\.id).filter(isConnected)
+        guard !serverIDs.isEmpty else {
+            await leases.discardStashedConnection(for: machine.id)
+            return
+        }
         await withTaskGroup(of: Void.self) { group in
             for serverID in serverIDs {
                 group.addTask { await self.redial(serverID) }

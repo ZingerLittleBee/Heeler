@@ -72,7 +72,9 @@ final class HeelerAppModel {
             chatCache: FileChatTranscriptCache(), hostFileCache: HostFileCache(),
             usageWidgets: AgentUsageWidgetPublisher(),
             gitHubCache: FileGitHubListCache(),
-            coreHostMemory: HerdrCoreHostMemory(defaults: .standard),
+            coreHostMemory: HerdrCoreHostMemory(
+                defaults: .standard,
+                saveDebounce: HerdrCoreHostMemory.defaultSaveDebounce),
             harnessEdits: HarnessConfigEditStore(defaults: .standard),
             pendingTitleRenames: PendingAgentTitleRenameStore(defaults: .standard)),
         overlayNetworks: OverlayNetworkStore = OverlayNetworkStore(),
@@ -238,7 +240,6 @@ final class HeelerAppModel {
         liveActivities.agentsDidChange(console.agents)
 
         Task {
-            console.setHosts(hostStore.hosts, hostsOutOfSight: hostStore.hostsOutOfSight)
             notificationPreferences.setHosts(hostStore.hosts, rexKernels: console.hostCoreKernels)
             await console.resume()
         }
@@ -272,16 +273,38 @@ final class HeelerAppModel {
                 checkRoutes: { await routeUpgrader.check() }
             ).run()
         }
-        Task { [console] in
-            for await _ in NetworkPathChanges.stream() {
-                // A change arrives as a burst of path updates; settle briefly
-                // then probe live links and check direct route upgrades together.
-                try? await Task.sleep(for: Self.networkPathSettleDelay)
-                async let revalidation: Void = console.networkPathDidChange()
-                async let upgrade: Void = routeUpgrader.check()
-                _ = await (revalidation, upgrade)
+        Task { [console, overlayNetworks] in
+            var settleTask: Task<Void, Never>?
+            var wasUnsatisfied = false
+            for await signature in NetworkPathChanges.stream() {
+                settleTask?.cancel()
+                settleTask = nil
+                guard signature.isSatisfied else {
+                    wasUnsatisfied = true
+                    await console.networkPathDidChange(isSatisfied: false)
+                    continue
+                }
+                let returningOnline = wasUnsatisfied
+                wasUnsatisfied = false
+                settleTask = Task {
+                    if !returningOnline {
+                        do { try await Task.sleep(for: Self.networkPathSettleDelay) } catch { return }
+                    }
+                    guard !Task.isCancelled else { return }
+                    await overlayNetworks.handleNetworkPathChange()
+                    guard !Task.isCancelled else { return }
+                    async let revalidation: Void = console.networkPathDidChange(isSatisfied: true)
+                    async let upgrade: Void = routeUpgrader.check()
+                    _ = await (revalidation, upgrade)
+                }
             }
+            settleTask?.cancel()
         }
+        observers.append(
+            NotificationObserverToken(name: UIApplication.didReceiveMemoryWarningNotification) { [weak console] in
+                console?.handleMemoryWarning()
+            }
+        )
         Task { await pushRegistration.refresh() }
         // Existing installs' Notification Keys predate the app-group
         // mirror; refresh it off the main actor before a locked widget
@@ -315,6 +338,7 @@ final class HeelerAppModel {
             // app while we were backgrounded.
             Task { await pushRegistration.refresh() }
         case .background:
+            console.flushCoreHostMemory()
             activity.didEnterBackground()
             // Heeler has no audio background mode; what was heard is sent.
             voiceInput.stopRecording()
@@ -443,12 +467,11 @@ final class HeelerAppModel {
 private final class StoreChangeObserver<Value: Equatable> {
     private let read: @MainActor () -> Value
     private let onChange: @MainActor (Value, Value) -> Void
-    private var lastValue: Value
+    private var lastValue: Value?
 
     init(read: @escaping @MainActor () -> Value, onChange: @escaping @MainActor (Value, Value) -> Void) {
         self.read = read
         self.onChange = onChange
-        lastValue = read()
         track()
     }
 
@@ -458,9 +481,34 @@ private final class StoreChangeObserver<Value: Equatable> {
         } onChange: { [weak self] in
             Task { @MainActor in self?.track() }
         }
-        guard value != lastValue else { return }
-        let old = lastValue
+        guard let old = lastValue else {
+            lastValue = value
+            return
+        }
+        guard value != old else { return }
         lastValue = value
         onChange(old, value)
+    }
+}
+
+private final class NotificationObserverToken {
+    private let center: NotificationCenter
+    private let token: any NSObjectProtocol
+
+    init(
+        center: NotificationCenter = .default,
+        name: Notification.Name,
+        onReceive: @escaping @MainActor @Sendable () -> Void
+    ) {
+        self.center = center
+        token = center.addObserver(forName: name, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                onReceive()
+            }
+        }
+    }
+
+    deinit {
+        center.removeObserver(token)
     }
 }

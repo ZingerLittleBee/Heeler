@@ -48,83 +48,169 @@ actor ChatRowBuilder {
 
     private struct Memo {
         var source: Source
-        /// Part of the row's height, so a change is a new revision too.
         var topSpacing: CGFloat
         var revision: Int
         var blocks: [ChatMarkdownBlock]
         var row: ChatRow
     }
 
-    private var memos: [ChatRowID: Memo] = [:]
+    private var entryMemos: [ChatRowID: Memo] = [:]
+    private var pendingMemos: [ChatRowID: Memo] = [:]
+    private var olderMemo: Memo?
+    private var cachedEntriesRevision: Int?
+    private var cachedEntryCount = 0
+    private var cachedHasOlderRow = false
+    private var cachedEntryRows: [ChatRow] = []
     private var lastRevision = 0
 
     func rows(for input: ChatTimelineInput) -> [ChatRow] {
+        let hasOlderRow = input.older != .reachedStart
         var rows: [ChatRow] = []
-        rows.reserveCapacity(input.entries.count + input.pending.count + 1)
-        var next: [ChatRowID: Memo] = [:]
-        next.reserveCapacity(input.entries.count + input.pending.count + 1)
+        rows.reserveCapacity(input.entries.count + input.pending.count + (hasOlderRow ? 1 : 0))
 
-        func append(_ id: ChatRowID, _ source: Source) {
-            // Diffable data sources raise on duplicate identifiers; the
-            // adapters never repeat an id, so a repeat is dropped.
-            guard next[id] == nil else {
-                assertionFailure("duplicate Chat row \(id)")
-                return
-            }
-            let probeContent = Self.content(for: source, blocks: [])
-            let spacing = Self.spacing(before: probeContent, after: rows.last?.content)
-            let memo: Memo
-            if let old = memos[id], old.topSpacing == spacing, old.source == source {
-                memo = old
-            } else {
-                lastRevision += 1
-                let existing = memos[id]
-                let blocks = Self.blocks(for: source, reusing: existing)
-                let builtContent = Self.content(for: source, blocks: blocks)
-                let markedText: AttributedString?
-                let messageImages: [ChatImageLink.Reference]
-                let inlineDiffs: [String: ChatFileDiff]
-                if let existing, existing.source == source {
-                    markedText = existing.row.precomputedMarkedText
-                    messageImages = existing.row.precomputedMessageImages ?? []
-                    inlineDiffs = existing.row.precomputedInlineDiffs
-                } else {
-                    markedText = ChatRow.computeMarkedText(for: builtContent)
-                    messageImages = ChatRow.computeMessageImages(for: builtContent, markedText: markedText)
-                    inlineDiffs = ChatRow.computeInlineDiffs(for: builtContent)
-                }
-                let builtRow = ChatRow(
-                    id: id,
-                    content: builtContent,
-                    revision: lastRevision,
-                    topSpacing: spacing,
-                    precomputedMarkedText: markedText,
-                    precomputedMessageImages: messageImages,
-                    precomputedInlineDiffs: inlineDiffs)
-                memo = Memo(
-                    source: source, topSpacing: spacing, revision: lastRevision,
-                    blocks: blocks, row: builtRow)
-            }
-            next[id] = memo
+        if hasOlderRow {
+            let source = Source.older(input.older)
+            let spacing = Self.spacing(before: source, after: nil)
+            let memo = buildMemo(id: .olderHistory, source: source, spacing: spacing, existing: olderMemo)
+            olderMemo = memo
             rows.append(memo.row)
+        } else {
+            olderMemo = nil
         }
 
-        if input.older != .reachedStart {
-            append(.olderHistory, .older(input.older))
+        if let revision = input.entriesRevision,
+            revision == cachedEntriesRevision,
+            input.entries.count == cachedEntryCount,
+            hasOlderRow == cachedHasOlderRow
+        {
+            rows.append(contentsOf: cachedEntryRows)
+        } else {
+            var entryRows: [ChatRow] = []
+            entryRows.reserveCapacity(input.entries.count)
+            var seenEntryIDs = Set<ChatRowID>(minimumCapacity: input.entries.count)
+            var previousContent = rows.last?.content
+
+            for entry in input.entries {
+                let id = ChatRowID.entry(entry.id)
+                guard seenEntryIDs.insert(id).inserted else {
+                    assertionFailure("duplicate Chat row \(id)")
+                    continue
+                }
+                let source = Source.entry(entry.content)
+                let spacing = Self.spacing(before: source, after: previousContent)
+                let existing = entryMemos[id]
+                let memo: Memo
+                if let existing, existing.topSpacing == spacing, existing.source == source {
+                    memo = existing
+                } else {
+                    memo = buildMemo(id: id, source: source, spacing: spacing, existing: existing)
+                    entryMemos[id] = memo
+                }
+                entryRows.append(memo.row)
+                previousContent = memo.row.content
+            }
+
+            if entryMemos.count > seenEntryIDs.count {
+                entryMemos = entryMemos.filter { seenEntryIDs.contains($0.key) }
+            }
+            cachedEntriesRevision = input.entriesRevision
+            cachedEntryCount = input.entries.count
+            cachedHasOlderRow = hasOlderRow
+            cachedEntryRows = entryRows
+            rows.append(contentsOf: entryRows)
         }
-        for entry in input.entries {
-            append(.entry(entry.id), .entry(entry.content))
+
+        if input.pending.isEmpty {
+            if !pendingMemos.isEmpty { pendingMemos.removeAll(keepingCapacity: true) }
+        } else {
+            var seenPendingIDs = Set<ChatRowID>(minimumCapacity: input.pending.count)
+            for echo in input.pending {
+                let id = ChatRowID.pending(echo.id)
+                guard seenPendingIDs.insert(id).inserted else {
+                    assertionFailure("duplicate Chat row \(id)")
+                    continue
+                }
+                let source = Source.pending(echo)
+                let spacing = Self.spacing(before: source, after: rows.last?.content)
+                let existing = pendingMemos[id]
+                let memo: Memo
+                if let existing, existing.topSpacing == spacing, existing.source == source {
+                    memo = existing
+                } else {
+                    memo = buildMemo(id: id, source: source, spacing: spacing, existing: existing)
+                    pendingMemos[id] = memo
+                }
+                rows.append(memo.row)
+            }
+            if pendingMemos.count > seenPendingIDs.count {
+                pendingMemos = pendingMemos.filter { seenPendingIDs.contains($0.key) }
+            }
         }
-        for echo in input.pending {
-            append(.pending(echo.id), .pending(echo))
-        }
-        memos = next
+
         return rows
     }
 
-    /// Forgets every row, as when the conversation changes.
     func reset() {
-        memos = [:]
+        entryMemos = [:]
+        pendingMemos = [:]
+        olderMemo = nil
+        cachedEntriesRevision = nil
+        cachedEntryCount = 0
+        cachedHasOlderRow = false
+        cachedEntryRows = []
+    }
+
+    private func buildMemo(id: ChatRowID, source: Source, spacing: CGFloat, existing: Memo?) -> Memo {
+        if let existing, existing.topSpacing == spacing, existing.source == source {
+            return existing
+        }
+        lastRevision += 1
+        let blocks = Self.blocks(for: source, reusing: existing)
+        let builtContent = Self.content(for: source, blocks: blocks)
+        let markedText: AttributedString?
+        let messageImages: [ChatImageLink.Reference]
+        let inlineDiffs: [String: ChatFileDiff]
+        if let existing, existing.source == source {
+            markedText = existing.row.precomputedMarkedText
+            messageImages = existing.row.precomputedMessageImages ?? []
+            inlineDiffs = existing.row.precomputedInlineDiffs
+        } else {
+            markedText = ChatRow.computeMarkedText(for: builtContent)
+            messageImages = ChatRow.computeMessageImages(for: builtContent, markedText: markedText)
+            inlineDiffs = ChatRow.computeInlineDiffs(for: builtContent)
+        }
+        let builtRow = ChatRow(
+            id: id,
+            content: builtContent,
+            revision: lastRevision,
+            topSpacing: spacing,
+            precomputedMarkedText: markedText,
+            precomputedMessageImages: messageImages,
+            precomputedInlineDiffs: inlineDiffs)
+        return Memo(
+            source: source, topSpacing: spacing, revision: lastRevision,
+            blocks: blocks, row: builtRow)
+    }
+
+    private static func spacing(before source: Source, after previous: ChatRow.Content?) -> CGFloat {
+        guard let previous else { return 8 }
+        switch source {
+        case .entry(.user), .pending:
+            return 24
+        case .entry(.notice(let notice)) where notice.userCommandText != nil:
+            return 24
+        case .entry(.tool), .entry(.reasoning):
+            switch previous {
+            case .tool, .reasoning, .toolGroup: return 4
+            default: return 10
+            }
+        case .entry(.divider):
+            return 20
+        case .older:
+            return 0
+        case .entry(.assistant), .entry(.plan), .entry(.questions), .entry(.notice):
+            return 12
+        }
     }
 
     private static func markdownSource(of source: Source) -> String? {

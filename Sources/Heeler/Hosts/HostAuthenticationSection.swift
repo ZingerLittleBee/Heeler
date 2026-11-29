@@ -7,8 +7,10 @@ import SwiftUI
 struct HostAuthenticationSection: View {
     @Binding var authMethod: Host.AuthMethod
     @Binding var password: String
-    /// The password field's prompt, which says when a blank keeps the stored one.
     let passwordPrompt: String
+    var isPasswordFocused: FocusState<Bool>.Binding? = nil
+    var passwordSubmitLabel: SubmitLabel? = nil
+    var onPasswordSubmit: (() -> Void)? = nil
 
     @State private var authorizedKeysLine: String?
     @State private var rsaPublicKeyLine: String?
@@ -31,7 +33,7 @@ struct HostAuthenticationSection: View {
             case .rsaKey:
                 rsaKeyRows
             case .password:
-                SecureField(passwordPrompt, text: $password)
+                passwordField
             }
         } header: {
             Text("Authentication")
@@ -49,8 +51,18 @@ struct HostAuthenticationSection: View {
         }
     }
 
-    /// The method row, which also carries the section's loading and dialogs: a
-    /// row is one view, where the section is several.
+    @ViewBuilder
+    private var passwordField: some View {
+        let field = SecureField(passwordPrompt, text: $password)
+            .submitLabel(passwordSubmitLabel ?? .return)
+            .onSubmit { onPasswordSubmit?() }
+        if let isPasswordFocused {
+            field.focused(isPasswordFocused)
+        } else {
+            field
+        }
+    }
+
     private var methodPicker: some View {
         Picker("Method", selection: $authMethod) {
             Text("Device Key").tag(Host.AuthMethod.deviceKey)

@@ -46,10 +46,15 @@ actor TailscaleNode: OverlayNode {
     }
 
     func start(timeout: Duration) async throws {
+        _ = try await startReturningStatus(timeout: timeout)
+    }
+
+    private func startReturningStatus(timeout: Duration) async throws -> TailscaleStatus {
         startWaiters += 1
         do {
-            try await startUntilOnline(timeout: timeout)
+            let status = try await startUntilOnline(timeout: timeout)
             startWaiters -= 1
+            return status
         } catch {
             startWaiters -= 1
             guard Task.isCancelled else { throw error }
@@ -68,7 +73,7 @@ actor TailscaleNode: OverlayNode {
         _ = beginStop()
     }
 
-    private func startUntilOnline(timeout: Duration) async throws {
+    private func startUntilOnline(timeout: Duration) async throws -> TailscaleStatus {
         let deadline = OverlayDeadline(after: timeout)
         let generation = startGeneration
         let handle = try await ensureHandle()
@@ -84,7 +89,7 @@ actor TailscaleNode: OverlayNode {
                     lastStatus = .online(addresses: addresses)
                     cameOnline = true
                     if onlineSince == nil { onlineSince = .now }
-                    return
+                    return status
                 case .needsLogin(let url):
                     lastStatus = .needsLogin(url)
                     throw OverlayError.loginRequired(url)
@@ -108,11 +113,10 @@ actor TailscaleNode: OverlayNode {
             throw OverlayError.invalidDestination("A Tailscale dial needs a host and a port.")
         }
         let deadline = OverlayDeadline(after: timeout)
-        try await start(timeout: deadline.remaining)
+        let status = try await startReturningStatus(timeout: deadline.remaining)
         guard let handle else { throw OverlayError.cancelled }
-        // Names (MagicDNS) are left to tsnet.
         if let ip = OverlayAddress.ipLiteral(trimmedHost) {
-            try await refuseUnroutable(ip, handle: handle, deadline: deadline)
+            try await refuseUnroutable(ip, handle: handle, initialStatus: status, deadline: deadline)
         }
         guard self.handle == handle else { throw OverlayError.cancelled }
 
@@ -122,31 +126,28 @@ actor TailscaleNode: OverlayNode {
             name: "tailscale.dial",
             timeout: deadline.remaining,
             abandon: { result in
-                // The dial outlived its caller: nobody owns this descriptor.
                 if case .success(let descriptor) = result { Darwin.close(descriptor) }
             }
         ) { () -> Result<Int32, OverlayError> in
             native.dial(handle, address: address)
         }
         let descriptor = try result.get()
-        // libtailscale pumps the other socketpair end itself and stops when
-        // this end closes, so there is nothing more to release.
         return OverlayDialedStream(descriptor: descriptor, release: {})
     }
 
-    /// tsnet does not refuse an address no peer owns: the dial would hang
-    /// until its deadline. This fails it at once when the network map routes
-    /// nothing there (no peer address, subnet route, or exit node). tsnet
-    /// reports Running before the network map lists every peer, so within
-    /// `networkMapSettle` of coming online an unroutable address is checked
-    /// again until it routes or that window ends. An unreadable status, or
-    /// one without a network map, leaves the dial to tsnet.
-    private func refuseUnroutable(_ ip: String, handle: Int32, deadline: OverlayDeadline) async throws {
-        while let status = await readStatus(handle), self.handle == handle, status.canRoute(to: ip) == false {
+    private func refuseUnroutable(
+        _ ip: String,
+        handle: Int32,
+        initialStatus: TailscaleStatus,
+        deadline: OverlayDeadline
+    ) async throws {
+        var current: TailscaleStatus? = initialStatus
+        while let status = current, self.handle == handle, status.canRoute(to: ip) == false {
             guard let onlineSince, ContinuousClock.now - onlineSince < networkMapSettle else {
                 throw OverlayError.dialFailed("\(ip) is not on this tailnet.")
             }
             try await deadline.pause(Self.statusPollInterval)
+            current = await readStatus(handle)
         }
     }
 

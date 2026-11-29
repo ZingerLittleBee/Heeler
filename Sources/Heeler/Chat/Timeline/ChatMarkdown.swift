@@ -36,24 +36,38 @@ struct ChatMarkdownBlock: Sendable, Equatable {
         var columns: [Alignment]
         /// Header first, then body rows. Empty cells retain their positions.
         var rows: [[AttributedString]]
-        /// Pre-styled cells for `opensImages == false` so main-thread cell
-        /// layout avoids iterating runs on every scroll pass.
         let styledRows: [[AttributedString]]
+        let styledRowsWithFileLinks: [[AttributedString]]
         let hasImageLinks: Bool
+        let hasFileLinks: Bool
 
         init(columns: [Alignment], rows: [[AttributedString]]) {
             self.columns = columns
             self.rows = rows
             var sawImage = false
-            self.styledRows = rows.map { row in
+            var sawFile = false
+            let styled = rows.map { row in
                 row.map { cell in
-                    if !sawImage, cell.runs.contains(where: { $0[ChatImageLink.PathAttribute.self] != nil }) {
-                        sawImage = true
+                    if !sawImage || !sawFile {
+                        for run in cell.runs {
+                            if !sawImage, run[ChatImageLink.PathAttribute.self] != nil {
+                                sawImage = true
+                            }
+                            if !sawFile, run[ChatFileLink.self] != nil {
+                                sawFile = true
+                            }
+                            if sawImage && sawFile { break }
+                        }
                     }
                     return ChatMarkdownView.styled(cell, in: .subheadline, opensImages: false)
                 }
             }
+            self.styledRows = styled
+            self.styledRowsWithFileLinks = sawFile
+                ? styled.map { row in row.map { ChatFileLink.enabling(in: $0, enabled: true) } }
+                : styled
             self.hasImageLinks = sawImage
+            self.hasFileLinks = sawFile
         }
 
         static func == (lhs: Table, rhs: Table) -> Bool {
@@ -75,10 +89,10 @@ struct ChatMarkdownBlock: Sendable, Equatable {
     /// block's is its text, with each line that is an image's path marked
     /// (`ChatImageLink.markingLines`).
     let content: AttributedString
-    /// Pre-styled inline content in the block's default font when image-link
-    /// rewriting is not needed, computed off the main actor alongside parsing.
     let styledContent: AttributedString
+    let styledContentWithFileLinks: AttributedString
     let hasImageLinks: Bool
+    let hasFileLinks: Bool
     /// The block as plain text, for Select Text and VoiceOver. A list item
     /// starts with its marker and a space, so a numbered list keeps its
     /// numbers when it is selected or read aloud. Empty for a thematic break.
@@ -100,16 +114,29 @@ struct ChatMarkdownBlock: Sendable, Equatable {
         self.table = table
         self.kind = kind
         self.content = content
-        self.hasImageLinks = content.runs.contains { $0[ChatImageLink.PathAttribute.self] != nil }
+        var sawImage = false
+        var sawFile = false
+        for run in content.runs {
+            if !sawImage, run[ChatImageLink.PathAttribute.self] != nil { sawImage = true }
+            if !sawFile, run[ChatFileLink.self] != nil { sawFile = true }
+            if sawImage && sawFile { break }
+        }
+        self.hasImageLinks = sawImage
+        self.hasFileLinks = sawFile
+        let styled: AttributedString
         switch kind {
         case .paragraph, .listItem:
-            self.styledContent = ChatMarkdownView.styled(content, in: .body, opensImages: false)
+            styled = ChatMarkdownView.styled(content, in: .body, opensImages: false)
         case .heading(let level):
-            self.styledContent = ChatMarkdownView.styled(
+            styled = ChatMarkdownView.styled(
                 content, in: ChatMarkdownView.headingFont(level), opensImages: false)
         case .code, .table, .thematicBreak, .html:
-            self.styledContent = content
+            styled = content
         }
+        self.styledContent = styled
+        self.styledContentWithFileLinks = sawFile
+            ? ChatFileLink.enabling(in: styled, enabled: true)
+            : styled
         self.text = text
         self.listDepth = listDepth
         self.quoteDepth = quoteDepth

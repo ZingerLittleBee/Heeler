@@ -396,14 +396,12 @@ struct HostListView: View {
                         Text(
                             String(localized: "The saved Host catalog could not be read. Its original data was preserved; reinstalling or adding a Host would risk losing it."))
                     }
-                } else if store.hosts.isEmpty, store.coreCatalogLoadError == nil {
+                } else if store.hosts.isEmpty, unreadableKindCatalogMessages.isEmpty {
                     ContentUnavailableView {
                         Label("No Hosts", systemImage: "server.rack")
                     } description: {
                         Text("Add a machine that runs Herdr, Tmux or Rex to get started.")
                     } actions: {
-                        // Scan to Pair is the primary add-Host action; the
-                        // manual form is the fallback (ADR 0007).
                         Button("Scan to Pair", systemImage: "qrcode.viewfinder") {
                             isScanningToPair = true
                         }
@@ -413,16 +411,16 @@ struct HostListView: View {
                     }
                 } else {
                     List {
-                        if store.coreCatalogLoadError != nil {
+                        if !unreadableKindCatalogMessages.isEmpty {
                             Section {
-                                Label {
-                                    Text(
-                                        String(localized: "The saved Herdr Core Hosts could not be read. Their original data was preserved, and no Herdr Core Host can be added.")
-                                    )
-                                    .font(.footnote)
-                                } icon: {
-                                    Image(systemName: "externaldrive.badge.exclamationmark")
-                                        .foregroundStyle(.orange)
+                                ForEach(unreadableKindCatalogMessages, id: \.self) { message in
+                                    Label {
+                                        Text(message)
+                                            .font(.footnote)
+                                    } icon: {
+                                        Image(systemName: "externaldrive.badge.exclamationmark")
+                                            .foregroundStyle(.orange)
+                                    }
                                 }
                             }
                         }
@@ -798,6 +796,23 @@ struct HostListView: View {
         path += Self.requestedPath(id, opensHostHelper: false, in: store, isRequested: false)
     }
 
+    private var unreadableKindCatalogMessages: [String] {
+        var messages: [String] = []
+        if store.coreCatalogLoadError != nil {
+            messages.append(
+                String(localized: "The saved Herdr Core Hosts could not be read. Their original data was preserved, and no Herdr Core Host can be added."))
+        }
+        if store.tmuxCatalogLoadError != nil {
+            messages.append(
+                String(localized: "The saved Tmux Hosts could not be read. Their original data was preserved, and no Tmux Host can be added."))
+        }
+        if store.rexCatalogLoadError != nil {
+            messages.append(
+                String(localized: "The saved Rex Hosts could not be read. Their original data was preserved, and no Rex Host can be added."))
+        }
+        return messages
+    }
+
     private func retryAction(
         for id: Host.ID
     ) -> (@MainActor @Sendable () async -> Void)? {
@@ -1136,14 +1151,9 @@ private struct HostRetryButton: View {
                     if isBusy { ProgressView().controlSize(.small) }
                 }
                 .frame(width: discSize, height: discSize)
-                // Gray on gray: the stopped Host's red reason stays the one
-                // color in the row.
                 .background(Self.disc, in: Circle())
-                // Generous hit target without inflating compact row height.
-                .frame(width: max(36, discSize), height: max(36, discSize))
+                .frame(width: max(44, discSize), height: max(44, discSize))
                 .contentShape(Rectangle())
-                .padding(.vertical, -4)
-                .padding(.horizontal, -2)
         }
         .buttonStyle(.borderless)
         .accessibilityLabel("Retry")

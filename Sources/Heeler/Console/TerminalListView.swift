@@ -16,9 +16,10 @@ struct TerminalListView: View {
     /// Opens a terminal the list just created.
     let onOpen: (ConsoleTerminal) -> Void
     let onOpenHost: (Host.ID) -> Void
-    /// Lists every Host problem in a sheet, from the By Workspace summary.
     let onShowHostIssues: () -> Void
     let onNewTerminal: () -> Void
+    var onRetryHostIssues: (() -> Void)? = nil
+    var isRetryingHostIssues = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isSidebarColumn) private var isSidebarColumn
@@ -90,12 +91,18 @@ struct TerminalListView: View {
 
     @ViewBuilder
     private var byWorkspace: some View {
-        let (workspaces, hasVisibleIssues) = resolvedByWorkspace()
-        if workspaces.isEmpty && !hasVisibleIssues {
+        let (workspaces, visibleIssues) = resolvedByWorkspace()
+        if workspaces.isEmpty && visibleIssues.isEmpty {
             emptyState
         } else if workspaces.isEmpty {
-            (isSidebarColumn ? Color.clear : Color(uiColor: .systemGroupedBackground))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ConsoleOfflineHostsEmptyView(
+                issues: visibleIssues,
+                onShowIssues: onShowHostIssues,
+                onOpenHost: onOpenHost,
+                onRetry: onRetryHostIssues,
+                isRetrying: isRetryingHostIssues)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(isSidebarColumn ? .clear : Color(uiColor: .systemGroupedBackground))
         } else {
             List(selection: $selection) {
                 ForEach(workspaces) { @Sendable workspace in
@@ -104,7 +111,6 @@ struct TerminalListView: View {
             }
             .listStyle(.insetGrouped)
             .listSectionSpacing(.compact)
-            // The sidebar's own fill behind the cards, as By Host shows.
             .scrollContentBackground(.hidden)
             .background(isSidebarColumn ? .clear : Color(uiColor: .systemGroupedBackground))
             .modifier(ConsoleSidebarListTint())
@@ -116,11 +122,18 @@ struct TerminalListView: View {
     private var byHost: some View {
         let groups = resolvedByHost()
         let hasWorkspaces = groups.contains { !$0.workspaces.isEmpty }
-        if !hasWorkspaces && groups.allSatisfy(\.issues.isEmpty) {
+        let groupIssues = groups.flatMap(\.issues)
+        if !hasWorkspaces && groupIssues.isEmpty {
             emptyState
         } else if !hasWorkspaces {
-            (isSidebarColumn ? Color.clear : Color(uiColor: .systemGroupedBackground))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ConsoleOfflineHostsEmptyView(
+                issues: groupIssues,
+                onShowIssues: onShowHostIssues,
+                onOpenHost: onOpenHost,
+                onRetry: onRetryHostIssues,
+                isRetrying: isRetryingHostIssues)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(isSidebarColumn ? .clear : Color(uiColor: .systemGroupedBackground))
         } else {
             // A plain list, as in the Agents tab, so each Host's header pins
             // while its Workspaces scroll under it. Workspaces are rows of the
@@ -156,18 +169,18 @@ struct TerminalListView: View {
         }
     }
 
-    private func resolvedByWorkspace() -> (workspaces: [TerminalWorkspaceGroup], hasVisibleIssues: Bool) {
+    private func resolvedByWorkspace() -> (workspaces: [TerminalWorkspaceGroup], visibleIssues: [ConsoleHostStatusPresentation]) {
         if !isSidebarListShown, let cached = hiddenSidebarCache.byWorkspace {
             return cached
         }
         let current = projection
         let workspaces = current.workspaces(
             filteredHostIDs: filteredHostIDs, searchQuery: searchQuery)
-        let hasVisibleIssues =
-            workspaces.isEmpty
-            && searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !current.issues(filteredHostIDs: filteredHostIDs).isEmpty
-        let result = (workspaces, hasVisibleIssues)
+        let visibleIssues: [ConsoleHostStatusPresentation] =
+            workspaces.isEmpty && searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? current.issues(filteredHostIDs: filteredHostIDs)
+            : []
+        let result = (workspaces, visibleIssues)
         hiddenSidebarCache.byWorkspace = result
         return result
     }
@@ -386,7 +399,7 @@ struct TerminalListView: View {
                         }
                     }
                     if console.capabilities(for: terminal.hostID).renamesExistingTabs {
-                        Button("Rename Tab", systemImage: "pencil") {
+                        Button("Rename Tab", systemImage: "rectangle.and.pencil.and.ellipsis") {
                             tabRename = TabRenameRequest(hostID: terminal.hostID, tabID: terminal.tabID,
                                                          label: terminal.tabLabel ?? "", instance: console.hostCores[terminal.hostID])
                         }
@@ -764,6 +777,11 @@ private struct TerminalHostHeader: View {
                         .font(.footnote)
                         .foregroundStyle(group.readiness.tone.tint)
                         .lineLimit(1)
+                } else if group.issues.contains(where: { $0.condition == .partialFailure }) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(HostConnectionTone.warning.tint)
+                        .accessibilityHidden(true)
                 }
                 Spacer(minLength: 0)
                 if group.isCollapsed, group.terminalCount > 0 {
@@ -804,7 +822,7 @@ private struct TerminalHostHeader: View {
 
 @MainActor
 private final class HiddenTerminalListCache {
-    var byWorkspace: (workspaces: [TerminalWorkspaceGroup], hasVisibleIssues: Bool)?
+    var byWorkspace: (workspaces: [TerminalWorkspaceGroup], visibleIssues: [ConsoleHostStatusPresentation])?
     var byHost: [TerminalHostGroup]?
 }
 

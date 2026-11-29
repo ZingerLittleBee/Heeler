@@ -71,6 +71,7 @@ private struct BlockedDialogCard: View {
     @State private var previewChoice: Int?
     @State private var pinnedChoicesHeight: CGFloat = 0
     @FocusState private var isTextFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(card: BlockedCard, store: BlockedCardStore, maxHeight: CGFloat) {
         self.card = card
@@ -508,9 +509,15 @@ private struct BlockedDialogCard: View {
                 perform(.expandQuestions)
             }
         case .codexAsyncQuestion:
-            Button("Skip Question") { perform(.skipQuestion) }
-                .font(.subheadline)
-                .buttonStyle(.borderless)
+            Button {
+                perform(.skipQuestion)
+            } label: {
+                Text("Skip Question")
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+            }
+            .font(.subheadline)
+            .buttonStyle(.borderless)
         case .grokQuestion where dialog.options.contains(where: { $0.role == .otherText }):
             Text("Type your own answer in the terminal.")
                 .font(.footnote)
@@ -594,7 +601,9 @@ private struct BlockedDialogCard: View {
         if !options.isEmpty {
             BlockedOptionGroup {
                 Button {
-                    showsMoreAnswers.toggle()
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
+                        showsMoreAnswers.toggle()
+                    }
                 } label: {
                     HStack(spacing: 8) {
                         Text(
@@ -607,6 +616,7 @@ private struct BlockedDialogCard: View {
                         Image(systemName: "chevron.down")
                             .font(.footnote.weight(.semibold))
                             .rotationEffect(.degrees(showsMoreAnswers ? 180 : 0))
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: showsMoreAnswers)
                             .accessibilityHidden(true)
                     }
                     .foregroundStyle(.secondary)
@@ -757,30 +767,23 @@ private struct BlockedDialogCard: View {
                         localized: "Tell \(dialog.program.chatName) what to do",
                         comment: "Placeholder of the note field on a permission card: the program's name"),
                     text: $text, isFocused: $isTextFocused)
-                HStack(spacing: 8) {
-                    if let decline = dialog.options.first(where: { $0.role == .decline }) {
-                        Button {
-                            perform(.amend(ordinal: decline.ordinal, note: text))
-                        } label: {
-                            Text("Decline with Note")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(BlockedButtonStyle(tone: .destructive))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        noteEntryButtons(stacked: false)
                     }
-                    if let allow = dialog.options.first(where: { $0.role == .approve }) {
-                        Button {
-                            perform(.amend(ordinal: allow.ordinal, note: text))
-                        } label: {
-                            Text("Allow with Note")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(BlockedButtonStyle(tone: .filled))
+                    .fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 8) {
+                        noteEntryButtons(stacked: true)
                     }
                 }
                 .disabled(!hasText)
-                Button("Cancel") {
+                Button {
                     isAddingNote = false
                     text = ""
+                } label: {
+                    Text("Cancel")
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
                 }
                 .font(.subheadline)
                 .buttonStyle(.borderless)
@@ -791,10 +794,53 @@ private struct BlockedDialogCard: View {
                 isTextFocused = true
             } label: {
                 Label("Add a Note", systemImage: "text.bubble")
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
             }
             .font(.subheadline)
             .buttonStyle(.borderless)
         }
+    }
+
+    @ViewBuilder
+    private func noteEntryButtons(stacked: Bool) -> some View {
+        let decline = dialog.options.first(where: { $0.role == .decline })
+        let allow = dialog.options.first(where: { $0.role == .approve })
+        if stacked {
+            if let allow {
+                allowWithNoteButton(allow, stacked: true)
+            }
+            if let decline {
+                declineWithNoteButton(decline, stacked: true)
+            }
+        } else {
+            if let decline {
+                declineWithNoteButton(decline, stacked: false)
+            }
+            if let allow {
+                allowWithNoteButton(allow, stacked: false)
+            }
+        }
+    }
+
+    private func declineWithNoteButton(_ decline: DialogOption, stacked: Bool) -> some View {
+        Button {
+            perform(.amend(ordinal: decline.ordinal, note: text))
+        } label: {
+            Text("Decline with Note")
+                .frame(maxWidth: .infinity, maxHeight: stacked ? nil : .infinity)
+        }
+        .buttonStyle(BlockedButtonStyle(tone: .destructive))
+    }
+
+    private func allowWithNoteButton(_ allow: DialogOption, stacked: Bool) -> some View {
+        Button {
+            perform(.amend(ordinal: allow.ordinal, note: text))
+        } label: {
+            Text("Allow with Note")
+                .frame(maxWidth: .infinity, maxHeight: stacked ? nil : .infinity)
+        }
+        .buttonStyle(BlockedButtonStyle(tone: .filled))
     }
 
     /// The plan's feedback row: sent back, or approved with the note, which
@@ -1454,17 +1500,33 @@ private struct BlockedChangeBox: View {
     }
 }
 
-/// A plan is prose, so it stays on the card's quiet fill rather than the
-/// terminal's black.
 private struct BlockedPlanBox: View {
     let text: String
+    @State private var blocks: [ChatMarkdownBlock] = []
+    @State private var parsedText: String?
 
     var body: some View {
-        ChatMarkdownView(blocks: ChatMarkdown.blocks(from: text))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, BlockedCardStyle.rowInset)
-            .padding(.vertical, 12)
-            .background(ThemeVeil.control, in: BlockedCardStyle.shape)
+        Group {
+            if parsedText == text {
+                ChatMarkdownView(blocks: blocks)
+            } else {
+                Text(verbatim: text)
+                    .font(.body)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, BlockedCardStyle.rowInset)
+        .padding(.vertical, 12)
+        .background(ThemeVeil.control, in: BlockedCardStyle.shape)
+        .task(id: text) {
+            let source = text
+            let parsed = await Task.detached(priority: .userInitiated) {
+                ChatMarkdown.blocks(from: source)
+            }.value
+            guard !Task.isCancelled else { return }
+            blocks = parsed
+            parsedText = source
+        }
     }
 }
 

@@ -6,7 +6,10 @@ import SwiftUI
 /// and forwards the tap.
 struct AgentNotificationBannerView: View {
     let banner: AgentNotificationBanner
+    var onDismiss: () -> Void = {}
     let onTap: () -> Void
+    @State private var dragOffset: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: onTap) {
@@ -26,10 +29,29 @@ struct AgentNotificationBannerView: View {
             .background(.regularMaterial, in: .rect(cornerRadius: 14))
         }
         .buttonStyle(.plain)
-        // System-banner width: on an iPad a full-width bar would be shouting.
         .frame(maxWidth: 520)
         .padding(.horizontal)
+        .offset(y: min(0, dragOffset))
+        .gesture(
+            DragGesture(minimumDistance: 8)
+                .onChanged { value in
+                    dragOffset = min(0, value.translation.height)
+                }
+                .onEnded { value in
+                    if value.translation.height < -24 || value.predictedEndTranslation.height < -48 {
+                        onDismiss()
+                    } else {
+                        withAnimation(reduceMotion ? nil : .snappy) {
+                            dragOffset = 0
+                        }
+                    }
+                }
+        )
         .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens this Agent")
+        .accessibilityAction(named: "Dismiss") {
+            onDismiss()
+        }
         .accessibilityIdentifier("console.agentNotificationBanner")
     }
 }

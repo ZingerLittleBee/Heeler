@@ -128,6 +128,7 @@ struct ChatBackgroundWorkActivityCard: View {
     @State private var headlineIsTruncated = false
     @State private var terminalIsTruncated = false
     @ScaledMetric(relativeTo: .callout) private var glyphColumn: CGFloat = 18
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isExpandable: Bool {
         inspectDroid != nil || row.reportedOutput != nil || row.hasIntrinsicExpandableContent || headlineIsTruncated || terminalIsTruncated
@@ -148,7 +149,7 @@ struct ChatBackgroundWorkActivityCard: View {
 
     private func toggleExpand() {
         guard isExpandable else { return }
-        withAnimation(.snappy(duration: 0.22)) {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) {
             if expandedCards.contains(row.id) {
                 expandedCards.remove(row.id)
             } else {

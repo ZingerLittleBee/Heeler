@@ -32,6 +32,7 @@ struct OverlayNetworkDetailView: View {
     @State private var query = ""
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Injected app-wide by `ContentView`; absent in previews, where
     /// machines offer no Add Host….
     @Environment(HostStore.self) private var hostStore: HostStore?
@@ -272,7 +273,7 @@ struct OverlayNetworkDetailView: View {
                 }
             }
             .padding(.vertical, 4)
-            .animation(.snappy, value: headline)
+            .animation(reduceMotion ? nil : .snappy, value: headline)
             deviceRow(network, status: status, details: details, waitReason: waitReason)
         } footer: {
             if let footer = statusFooter(

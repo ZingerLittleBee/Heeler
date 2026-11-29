@@ -83,6 +83,8 @@ struct AgentUsageDashboard: View {
     @State private var accountsHostID: Host.ID?
     @State private var breakdown = AgentUsageBreakdown.Kind.models
     @State private var width: CGFloat = 0
+    @ScaledMetric(relativeTo: .largeTitle) private var heroFontSize: CGFloat = 40
+    @ScaledMetric(relativeTo: .largeTitle) private var wideHeroFontSize: CGFloat = 56
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -116,7 +118,9 @@ struct AgentUsageDashboard: View {
             if isWide {
                 ToolbarItem(placement: .topBarTrailing) { widePicker }
                 if !showsLimits {
-                    ToolbarItem(placement: .topBarTrailing) { rangePicker.frame(width: 300) }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        rangePicker.fixedSize(horizontal: true, vertical: false)
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Refresh", systemImage: "arrow.clockwise") {
@@ -132,13 +136,12 @@ struct AgentUsageDashboard: View {
         .modifier(AgentUsageSettingsDestinations())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .modifier(AgentUsageSubtitle(scope: scope))
-        // Every Host polls while the page is on screen: the scope menu and
-        // an iPad's sidebar show each one's figures whatever the scope. So
-        // does every Server of a Host, whichever one its reading comes from.
         .background {
             ForEach(entries) { entry in
                 ForEach(entry.servers) { server in
-                    Color.clear.task(id: server.store.refreshKey) { await server.store.refresh() }
+                    if server.id == entry.recordID || !entry.isConnected || entry.store.refreshFailure != nil {
+                        Color.clear.task(id: server.store.refreshKey) { await server.store.refresh() }
+                    }
                 }
             }
         }
@@ -164,24 +167,65 @@ struct AgentUsageDashboard: View {
     private var isWide: Bool { allowsColumns && width >= 860 }
 
     private func refresh() async {
-        let stores = scopedEntries.flatMap(\.servers).map(\.store)
         await withDiscardingTaskGroup { group in
-            for store in stores {
-                group.addTask { await store.pullToRefresh() }
+            for entry in scopedEntries {
+                if entry.isConnected {
+                    let activeStore = entry.store
+                    let siblingStores = entry.servers.filter { $0.id != entry.recordID }.map(\.store)
+                    group.addTask {
+                        await Self.refreshConnectedEntry(
+                            activeStore: activeStore,
+                            siblingStores: siblingStores)
+                    }
+                } else {
+                    let stores = entry.servers.map(\.store)
+                    for store in stores {
+                        group.addTask { await store.pullToRefresh() }
+                    }
+                }
+            }
+        }
+    }
+
+    private nonisolated static func refreshConnectedEntry(
+        activeStore: AgentUsageStore,
+        siblingStores: [AgentUsageStore]
+    ) async {
+        await activeStore.pullToRefresh()
+        let activeFailed = await MainActor.run {
+            if case .failed = activeStore.state {
+                return true
+            }
+            return activeStore.refreshFailure != nil
+        }
+        guard activeFailed, !siblingStores.isEmpty else { return }
+        await withDiscardingTaskGroup { siblingGroup in
+            for sibling in siblingStores {
+                siblingGroup.addTask { await sibling.pullToRefresh() }
             }
         }
     }
 
     private var controls: some View {
-        HStack(spacing: 10) {
-            Picker("Metric", selection: $metric) {
-                ForEach(AgentUsageMetric.allCases) { Text($0.title).tag($0) }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                metricPicker
+                    .fixedSize(horizontal: true, vertical: false)
+                rangePicker
             }
-            .frame(width: 148)
-            rangePicker
+            VStack(spacing: 8) {
+                metricPicker
+                rangePicker
+            }
         }
         .pickerStyle(.segmented)
         .padding(.top, 8)
+    }
+
+    private var metricPicker: some View {
+        Picker("Metric", selection: $metric) {
+            ForEach(AgentUsageMetric.allCases) { Text($0.title).tag($0) }
+        }
     }
 
     private var rangePicker: some View {
@@ -191,7 +235,6 @@ struct AgentUsageDashboard: View {
         .pickerStyle(.segmented)
     }
 
-    /// Est. Cost, Tokens or Limits.
     private var widePicker: some View {
         Picker("View", selection: Binding(
             get: { showsLimits ? nil : metric },
@@ -204,7 +247,7 @@ struct AgentUsageDashboard: View {
             Text("Limits").tag(AgentUsageMetric?.none)
         }
         .pickerStyle(.segmented)
-        .frame(width: 280)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     @ViewBuilder
@@ -263,42 +306,76 @@ struct AgentUsageDashboard: View {
             label = Text("\(metricName) · \(rangeName)")
         }
         return VStack(alignment: .leading, spacing: 0) {
-            label
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(metric == .cost
-                    ? AgentUsageStyle.cost(summary.estimatedCostUSD, locale: locale)
-                    : AgentUsageStyle.tokens(summary.tokens.total, locale: locale))
-                    .font(.system(size: 40, weight: .semibold))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                if metric == .tokens {
-                    Text("tokens").font(.title3)
+            HStack(alignment: .center, spacing: 8) {
+                label
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if selectedDay != nil {
+                    Button {
+                        selectedDay = nil
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "xmark.circle.fill")
+                            Text("Reset")
+                        }
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear selected day")
+                    .accessibilityHint("Shows \(rangeName) totals")
+                    .accessibilityIdentifier("usage.hero.resetDay")
                 }
             }
-            Text(otherFigure(summary, hostCount: scope.included.count))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-            if let unpriced = summary.unpricedTokens, unpriced > 0, metric == .cost {
-                Text("Includes unpriced tokens (\(AgentUsageStyle.tokens(unpriced, locale: locale)))")
-                    .font(.footnote)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(metric == .cost
+                        ? AgentUsageStyle.cost(summary.estimatedCostUSD, locale: locale)
+                        : AgentUsageStyle.tokens(summary.tokens.total, locale: locale))
+                        .font(.system(size: heroFontSize, weight: .semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                    if metric == .tokens {
+                        Text("tokens").font(.title3)
+                    }
+                }
+                Text(otherFigure(summary, hostCount: scope.included.count))
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                if let unpriced = summary.unpricedTokens, unpriced > 0, metric == .cost {
+                    Text("Includes unpriced tokens (\(AgentUsageStyle.tokens(unpriced, locale: locale)))")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if !scope.excluded.isEmpty {
+                    Text(notIncluded(scope))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 3)
+                }
             }
-            if !scope.excluded.isEmpty {
-                Text(notIncluded(scope))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+            .onTapGesture {
+                if selectedDay != nil { selectedDay = nil }
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(selectedDay != nil ? .isButton : [])
+            .accessibilityHint(
+                selectedDay != nil
+                    ? String(localized: "Double-tap to clear the selected day and show \(rangeName).")
+                    : "")
         }
         .padding(.top, 18)
         .padding(.horizontal, 4)
-        .contentShape(.rect)
-        .onTapGesture { selectedDay = nil }
-        .accessibilityElement(children: .combine)
     }
 
     /// "211M tokens on these 2 Hosts": the figure the hero does not lead with.
@@ -334,7 +411,13 @@ struct AgentUsageDashboard: View {
                 String(localized: "Usage Limits"),
                 detail: scope.included.count > 1 && !chips.isEmpty ? String(localized: "per Host") : nil
             ) {
-                Button("Details") { isShowingLimits = true }
+                Button {
+                    isShowingLimits = true
+                } label: {
+                    Text("Details")
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
             }
             if chips.isEmpty {
                 Button { isShowingLimits = true } label: {
@@ -568,7 +651,7 @@ struct AgentUsageDashboard: View {
                 Text(metric == .cost
                     ? AgentUsageStyle.cost(summary.estimatedCostUSD, locale: locale)
                     : AgentUsageStyle.tokens(summary.tokens.total, locale: locale))
-                    .font(.system(size: 56, weight: .semibold))
+                    .font(.system(size: wideHeroFontSize, weight: .semibold))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
@@ -641,17 +724,22 @@ struct AgentUsageDashboard: View {
 
     private func wideBreakdown(_ scope: AgentUsageScope) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Breakdown")
-                    .font(.title3.bold())
-                    .fixedSize()
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                Picker("Breakdown", selection: $breakdown) {
-                    ForEach(AgentUsageBreakdown.Kind.allCases) { Text($0.title).tag($0) }
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text("Breakdown")
+                        .font(.title3.bold())
+                        .fixedSize()
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    breakdownPicker
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 300)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Breakdown")
+                        .font(.title3.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    breakdownPicker
+                }
             }
             AgentUsageBreakdownTable(scope: scope, kind: breakdown, metric: metric)
                 .padding(.horizontal, 16)
@@ -659,16 +747,20 @@ struct AgentUsageDashboard: View {
         }
     }
 
+    private var breakdownPicker: some View {
+        Picker("Breakdown", selection: $breakdown) {
+            ForEach(AgentUsageBreakdown.Kind.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+    }
+
     // MARK: Breakdown
 
     private func breakdownSection(_ scope: AgentUsageScope) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader(String(localized: "Breakdown"), detail: String(localized: "Last 30 days"))
-            Picker("Breakdown", selection: $breakdown) {
-                ForEach(AgentUsageBreakdown.Kind.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .padding(.bottom, 10)
+            breakdownPicker
+                .padding(.bottom, 10)
             AgentUsageBreakdown(scope: scope, kind: breakdown, metric: metric, limit: 4)
                 .padding(.horizontal, 16)
                 .background(cardBackground)

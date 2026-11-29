@@ -204,12 +204,14 @@ final class HostConsoleProjection: ConsoleHostProjection {
     /// reports `.connecting` while that attempt runs, and the Standing
     /// Failure keeps every status-derived surface presenting the same
     /// guidance until the activation answers.
+    private static let foregroundRevalidationTimeout: Duration = .seconds(5)
+
     func revalidate() async {
         if case .failed = status {
             beginNewActivation()
             await session.retry()
         } else {
-            await session.startRevalidation()
+            await session.startRevalidation(timeout: Self.foregroundRevalidationTimeout)
         }
     }
 
@@ -217,7 +219,7 @@ final class HostConsoleProjection: ConsoleHostProjection {
         switch status {
         case .connected:
             await session.startRevalidation(timeout: EventsSession.networkChangeProbeTimeout)
-        case .reconnecting:
+        case .reconnecting, .connecting:
             beginNewActivation()
             await session.retry()
         default:
