@@ -9,12 +9,17 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- See Changes totals in the Agents list, the branch and totals on the Agent detail's status line, and the branch on **By Workspace** repository cards for Rex Agents on macOS and Linux.
+- Use **Copy Pane ID** on Rex Hosts. It copies the terminal's block id (`block:<uuid>`), which `rex send -b`, `rex capture -b` and `rex focus` take; add `-s <session>` when running them from a Rex terminal in another session.
+- See each tmux Pane's terminal title in Agent and Terminal rows, with status glyphs stripped as on Herdr TUI, and find it with search. A change to the title alone can take up to five seconds to show.
+- Open an Agent's **Chat** with its history already read on herdr-core, tmux and Rex Hosts on macOS and Linux. Heeler checks each Agent's conversation in the background after connecting, keeps a saved Chat for it, and shows Claude Code and Antigravity CLI Agents as **Working** while their Background Work runs. Heeler reads a conversation only when it can tell which one the terminal is in.
+- See **Connection slow…** with input paused on herdr-core and Rex Hosts while a health check waits on a slow link, as on Herdr TUI Hosts, and recover without reconnecting once it answers. A Rex Host's latency also refreshes when Heeler returns to the foreground.
 - Turn **Usage** off for one Host from its page in **Settings › Usage**. A Host that is off leaves the Usage tab, the iPad sidebar, Host detail and the widgets, and Heeler reads nothing from it, in the background either. (PR #894)
 - Install and update the **Host Helper** on macOS and Linux Rex Hosts to enable encrypted **Agent Notifications**, **Live Activities**, **Usage** (Token Usage, Usage Limits, and widgets), and **Accounts**. (PR #884)
 - Rename a Rex Tab (`session.set_window_label`), create and remove Git worktrees from **New Agent**, inspect **Unknown** status explanations and apply Grok Build's `program_status = "on"` configuration edit, and pick Antigravity CLI models and effort levels (`agy models`) once bound in Chat on macOS and Linux Rex Hosts. (PR #884)
 - Close a Rex Agent or Terminal (undoable `block.close` / `session.close_window` on Rex servers offering API revision 20 or newer) and **Move to Workspace** (transferring a single-pane window to another existing or new Rex session via `session.transfer_window` on servers offering revision 22 or newer). (PR #884)
 - Rename an Agent's conversation title across `herdr-core`, `tmux`, and POSIX Rex Hosts (including deferred queueing while the Agent is working), and keep process-bound offline **Saved Chats** across `herdr-core`, `tmux`, and Rex Hosts. (PR #884)
-- Use **Copy Pane ID**, **Rename Agent** (console management alias), and **Move to Workspace** (between desktop spaces or into a new desktop space while the Herdr desktop app runs) on `herdr-core` Hosts. (PR #884)
+- Use **Copy Pane ID**, **Rename Agent** (console management alias), and **Move to Workspace** (between desktop spaces or into a new desktop space) on `herdr-core` Hosts. (PR #884)
 - Start a stopped Linux `tmux` server from its Server page with **Start tmux**, read OSC 7501 status for **Oh My Pi** and **Antigravity CLI** through the `tmux` Host Helper `pipe-pane` reader, and track **Droid** `done` status on `tmux` and `herdr-core` Hosts. (PR #884)
 - Show Oh My Pi's live context-window usage strip in the Agent terminal across backends, resolving the session file automatically when the backend does not report a direct path. (PR #884)
 - Expand Native Windows support: launch Agents from **New Agent** on Native Windows Rex Hosts over PowerShell, open Native Windows Rex **Chat** for **Grok Build**, **Pi**, and **Oh My Pi** alongside **Claude Code**, browse **Files** on Native Windows Rex Hosts, and open file-backed **Chat** over SFTP on Native Windows Herdr TUI Hosts (Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, and Droid). (PR #884)
@@ -29,6 +34,9 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Send from **Chat** and answer Blocked cards in a conversation picked with **Choose a Conversation** on a Rex Host, as on herdr-core and tmux. Each write first checks that the same Agent and conversation still hold the terminal, and Heeler drops the choice if a message you send doesn't appear in it. **Stop** still needs a conversation Heeler identified on its own.
+- Show the generic card, with its numbered options and keys, for a prompt Heeler can't recognize on a Rex Host, and the keys on a Blocked screen with no prompt, as on herdr-core and tmux.
+- Open `heeler://agent?host=…&session=…&pane=…` links from other apps on herdr-core, tmux and Rex Hosts when no Herdr TUI Host matches. There `session` is the herdr-core session or the tmux socket name, and a Rex link leaves `session` out and names the pane as `<session id>/<block id>`. A link that matches more than one Host still opens the Console.
 - Move the **Claude Code limits**, **Codex limits** and **Antigravity limits** switches from **Usage Limits** to each Host's page in **Settings › Usage**, kept once for the Host rather than for each of its Servers. **Usage Limits** opens these settings from its gear button and from a program whose limits are off. (PR #894)
 - Show **Close Agent**'s trash icon in red, like its title, in an Agent's **More** menus. (PR #884)
 - Speak Rex API revisions 12 to 24 (raising the protocol ceiling from 19 while staying compatible with older servers offering revisions 12 to 23). (PR #884)
