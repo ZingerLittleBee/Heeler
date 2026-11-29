@@ -477,7 +477,9 @@ option before any other format and print a flag as a number.
 
 - A title a program sets can reach the Console up to five seconds late,
   unless something else changes first. A pane whose title is the host name,
-  whoever set it, reads as untitled.
+  whoever set it, reads as untitled. tmux gives a pane the host name only when
+  it creates the pane, so after the Host's name changes, a pane made before
+  keeps the old name as its title and shows it until a program sets another.
 - Under `set -wg automatic-rename off` every window reads as named, so each
   Terminal row leads with its window's name, the command it started with.
 - While a device shows a Pane, the desktop sees that window at the device's
