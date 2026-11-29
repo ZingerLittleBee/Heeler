@@ -27,7 +27,7 @@ extension HerdrCoreSessionBinder {
         let labels = await currentLabels() ?? record.labels
         guard let value = labels[HerdrCoreSessionHint.pickLabel] else { return evidence }
         func dropped() async -> ChatSessionEvidence {
-            try? await clearLabels([HerdrCoreSessionHint.pickLabel: value])
+            if !Self.leavesLabels { try? await clearLabels([HerdrCoreSessionHint.pickLabel: value]) }
             return evidence
         }
         guard let hint = HerdrCoreSessionHint(label: value), await !isDroppedPick(value) else {

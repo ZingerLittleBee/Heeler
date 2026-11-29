@@ -9,7 +9,7 @@ upload order, with the floating-window presentation first.
 | Order | Export | Focus |
 | --- | --- | --- |
 | 1 | `exports/01-fits-your-workspace.png` | A real floating Heeler window on iPad |
-| 2 | `exports/01a-herdr-tmux-rex.png` | One Host's row and its four Servers: Herdr TUI, herdr-core, tmux and Rex |
+| 2 | `exports/01a-herdr-tmux-rex.png` | One Host's row and its four Servers: Herdr TUI, Herdr Core, Tmux and Rex |
 | 3 | `exports/01b-just-say-it.png` | Voice Input: the recording bar, then the transcribed draft |
 | 4 | `exports/02-every-agent-one-console.png` | Agent sidebar and a selected Claude Code conversation |
 | 5 | `exports/03-type-directly-stay-in-flow.png` | Direct Input with its shortcut row and the iOS keyboard |

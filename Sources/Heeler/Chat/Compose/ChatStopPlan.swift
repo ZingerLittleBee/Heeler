@@ -107,9 +107,8 @@ struct ChatStopPlan: Sendable {
     static let unreadableScreenMessage = String(localized: "Heeler couldn't check the Agent's screen, so Stop pressed nothing.")
 
     /// The Composer's Stop for this plan, in line with the Agent page's keys.
-    /// A tap calls `agentKeys.deliver(keys, unless: check)`. Without a guard
-    /// there is no check and nothing is read. With one, the check runs inside
-    /// the keys queue: `context()` (a throw gives `unreadableScreenMessage`),
+    /// A tap calls `agentKeys.deliver(keys, unless: check)`. With a guard, the
+    /// check runs inside the keys queue: `context()` (a throw gives `unreadableScreenMessage`),
     /// then the guard (`.refuse(r)` gives `r`). `.sent` maps to `.sent`,
     /// `.withheld(r)` to `.failed(r)`, and `.failed` to
     /// `.failed(unreachableMessage)`.
@@ -125,7 +124,7 @@ struct ChatStopPlan: Sendable {
         confirmTarget: ChatStopVerification? = nil
     ) -> AgentComposerInterrupt {
         let keys = keys
-        let check = screenGuard.map { Self.check($0, context: context, confirmTarget: confirmTarget) }
+        let check = Self.check(screenGuard, context: context, confirmTarget: confirmTarget)
         return AgentComposerInterrupt(wait: wait, accessibilityHint: accessibilityHint) {
             let after = followThrough?()
             switch await agentKeys.deliver(keys, unless: check) {
@@ -141,12 +140,14 @@ struct ChatStopPlan: Sendable {
     /// The guard's check over a fresh context: why to press nothing, or nil
     /// to press.
     @MainActor private static func check(
-        _ screenGuard: @escaping @Sendable (ChatStopContext) -> ChatStopVerdict,
+        _ screenGuard: (@Sendable (ChatStopContext) -> ChatStopVerdict)?,
         context: @escaping @MainActor () async throws -> ChatStopContext,
         confirmTarget: ChatStopVerification?
-    ) -> @MainActor () async -> String? {
-        {
+    ) -> (@MainActor () async -> String?)? {
+        guard screenGuard != nil || confirmTarget != nil else { return nil }
+        return {
             if let confirmTarget, !(await confirmTarget()) { return changedDroidTurn }
+            guard let screenGuard else { return nil }
             guard let stopContext = try? await context() else { return unreadableScreenMessage }
             switch screenGuard(stopContext) {
             case .press: return nil

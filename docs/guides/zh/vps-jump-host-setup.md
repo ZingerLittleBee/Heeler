@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/vps-jump-host-setup.md at 5171f178 -->
+<!-- Translated from docs/guides/vps-jump-host-setup.md at f5dee266 -->
 
 # 通过 VPS 配置远程访问
 

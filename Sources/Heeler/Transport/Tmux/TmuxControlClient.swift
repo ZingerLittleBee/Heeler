@@ -104,9 +104,9 @@ actor TmuxControlClient {
 
     /// Sends `command` without waiting for its reply, which is dropped. Its
     /// effects come in order with everything sent before and after it.
-    func post(_ command: TmuxControlCommand) throws {
+    func post(_ command: TmuxControlCommand, replies: Int = 1) throws {
         if let end { throw Ended(end: end) }
-        waiters.append(.dropped)
+        waiters.append(contentsOf: repeatElement(Waiter.dropped, count: replies))
         lineSink.yield(Self.line(command))
     }
 

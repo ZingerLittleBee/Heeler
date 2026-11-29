@@ -112,10 +112,10 @@ no invented ratings, price, company identity, or macOS app support.
 Sharing uses `public/social-card.jpg`, a 1200×630 card with the Heeler mark,
 iPhone/iPad product description, and the real Agent List screenshot, and
 Twitter's `summary_large_image` card. The screenshot comes from
-`src/assets/screens/console-iphone.png`: crop 1206×1690 from the top-left,
-resize to 398×558, and place at (750, 36), without redrawing the UI. The docs
-site has an identical copy. When replacing it, update both copies together
-and keep the metadata dimensions and alt accurate.
+`src/assets/screens/console-iphone.png`: crop the full width from the top,
+at 398:558 (1320×1851), resize to 398×558, and place at (750, 36), without
+redrawing the UI. The docs site has an identical copy. When replacing it,
+update both copies together and keep the metadata dimensions and alt accurate.
 
 Browser icons are resized from `public/logo.png`: PNG at 48 (`favicon`), 180
 (`apple-touch-icon`), 192 and 512 (`icon-192`, `icon-512`) pixels, plus an ICO

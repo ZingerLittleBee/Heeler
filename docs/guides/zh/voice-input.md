@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/voice-input.md at 68d4be8c -->
+<!-- Translated from docs/guides/voice-input.md at e56116aa -->
 # 使用 Voice Input
 
 轻点 Composer 中 **Send** 旁的麦克风即可开口说话，再点一下结束。Voice Input 会把转写出的文字插在草稿的光标处，在 Agent 终端和 [Chat](chat.md) 的 Composer 中都能使用，发送前可以先修改。
@@ -9,10 +9,10 @@
 
 1. 打开 **Settings > Voice Input**，或者在尚未配置 Voice Input 时直接轻点 Composer 里的麦克风。
 2. 在 **Service** 中选择 **OpenAI**（`gpt-transcribe`）、**DeepInfra** 或 **SiliconFlow (China)**（`Qwen/Qwen3-ASR-1.7B`）、**ElevenLabs**（`scribe_v3`）、**Volcengine (China)**（豆包流式语音识别模型 2.0）或 **Custom**。
-3. 如果选了 **Custom**，填写以下三项：
+3. 如果选了 **Custom**，填写以下各项：
    - **Base URL**：兼容 OpenAI `audio/transcriptions` 接口的 `https://` 地址。
    - **Model**：服务要求的模型名称。
-   - **Send Language**：开启后会附带设备的首选语言。如果服务拒绝该语言设置，请保持关闭。
+   - 可选的 **Advanced Request Fields**：语言提示，以及服务文档列出的其他表单字段。
 4. 填写 **API Key**，然后轻点 **Save**。
 5. 第一次保存某个服务时，Heeler 会弹出 **Send Recordings to …?** 确认。轻点 **Send Recordings** 确认。
 
@@ -41,9 +41,27 @@
 
 ## 语言
 
+无论设备的首选语言是什么，语言一开始都是 **Automatic**。
+
+使用 **OpenAI** 时，打开 **Languages**，选择你会说的语言，例如中文和英语。
+
+使用 **DeepInfra** 时，选择一种 **Language**；如果会混着说几种语言，保持 **Automatic**。它的 API 只记载了一个语言参数，这个参数对托管的 Qwen3-ASR 是否生效，尚未用真实 key 验证。SiliconFlow 的 API 没有记载语言参数，因此始终自动识别。
+
+使用 **ElevenLabs** 时，让 **Languages** 保持 **Automatic**，或者先选主要语言，再选录音中可能出现的其他语言。
+
 使用 **Volcengine** 时无需设置语言，它能识别普通话、各地方言和英语，也能识别中英混说。
 
-使用 **ElevenLabs** 时，**Languages** 默认自动识别。手动选择时，先选主要语言，再选录音中可能出现的其他语言。
+语言选择按服务分别保存，轻点 **Save** 后生效。
+
+## 自定义请求字段
+
+填好有效的 Custom URL 和模型后，在 **Advanced Request Fields** 中添加字段，打开它所在的行，编辑字段名和取值。在字段或取值上滑动即可删除。例如，按服务文档的要求添加 `languages[]` 并填入 `zh` 和 `en` 两个取值，或者添加 `language` 并只填入一个取值 `zh`。
+
+字段名按输入原样发送。一个字段有多个取值时，会以同一个 multipart 字段名重复发送，Heeler 不会自动加上 `[]`。数字和布尔值以文本形式填写。`file` 和 `model` 是保留字段。字段重复、字段名无效，或 `language` 与 `languages` 字段相互冲突时，无法保存，并会显示原因。
+
+Custom 中的 `prompt` 字段会取代共用的 Prompt，`response_format` 会取代默认的 `json`。取值可以是空字符串。响应仍须是带 `text` 字段的 JSON，或是 `text/plain`；不支持流式响应。这些是表单字段，不是 HTTP header，身份验证请仍放在 **API Key** 中。服务接受并使用哪些字段，由服务自己决定。
+
+字段按规范化后的 URL 和模型分别保存。修改 URL 或模型后，打开的是该目标自己的字段；新的目标从空白开始。没有轻点 **Save** 就返回或取消，已保存的配置保持不变。升级时，如果旧版的 **Send Language** 处于开启状态，它会变成一个 `language` 字段，值为升级当时设备的第一首选语言。之后更改系统语言不会改变它。
 
 ## Keywords 和 Prompt
 
@@ -75,4 +93,4 @@
 
 录音会按所选服务的条款上传，费用记在你的 key 上，Heeler 的开发者收不到录音、文字或 key。详见[隐私政策的 Voice Input 一节](../../../PRIVACY.md#voice-input)。
 
-最后核对于 2026-11-05。
+最后核对于 2026-11-06。

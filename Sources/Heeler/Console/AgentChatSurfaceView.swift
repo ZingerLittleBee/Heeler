@@ -367,11 +367,11 @@ struct AgentChatSurfaceView: View {
             }
         }
         .onChange(of: chat?.conversationGeneration, initial: true) { _, generation in
-            guard let generation else { return }
+            guard generation != nil else { return }
             welcomeModel = nil
             welcomeEffort = nil
-            composer.conversationDidChange(to: generation)
         }
+        .modifier(ComposerFollowWatch(chat: chat, composer: composer))
         .onChange(of: chat?.sendStatuses, initial: true) { _, statuses in
             guard let statuses else { return }
             composer.settleUnknownOutcomes(recorded: Set(statuses.filter { $0.value == .recorded }.keys))
@@ -418,7 +418,7 @@ struct AgentChatSurfaceView: View {
     }
 
     private var showsChatInput: Bool {
-        !console.capabilities(for: agent.hostID).readOnlyChatPrograms.contains(program) && chat?.isReadingPickedConversation != true
+        !console.capabilities(for: agent.hostID).readOnlyChatPrograms.contains(program)
     }
 
     private var chatSurface: some View {
@@ -880,16 +880,6 @@ struct AgentChatSurfaceView: View {
             banners.append(Banner(id: "rex-amp-read-only", systemImage: "eye", text: AmpChatProblem.readOnly.explanation,
                 actionTitle: AgentDetailSurface.terminal.showTitle, action: { showAgentTerminal() }))
         }
-        if chat?.isReadingPickedConversation == true {
-            var banner = Banner(id: "rex-picked-conversation", systemImage: "eye",
-                text: AgentChatStore.rexReadOnlyConversation, actionTitle: AgentDetailSurface.terminal.showTitle,
-                action: { showAgentTerminal() })
-            if offersCandidates {
-                banner.secondaryActionTitle = ChatCandidatePickerView.title
-                banner.secondaryAction = { isChoosingConversation = true }
-            }
-            banners.append(banner)
-        }
         return banners
     }
 
@@ -1095,6 +1085,9 @@ struct AgentChatSurfaceView: View {
             heldSession: heldSession, sendConcern: sendConcern, willReadScreen: registerSends,
             conversation: conversationStamp)
         policy.sessionWrite = chat?.composerWriteCheck(for: composer)
+        if let chat, chat.tracksConversationDraft, !program.pinsComposerToSession {
+            policy.shownDraftOwner = { chat.composerSessionID }
+        }
         if isBoundAntigravity {
             policy.restrictAntigravityToMessages()
         }
@@ -1136,7 +1129,7 @@ struct AgentChatSurfaceView: View {
     /// Which conversation Chat follows, noted with a refusal.
     private var conversationStamp: (@MainActor () -> Int)? {
         guard let chat else { return nil }
-        return { chat.conversationGeneration }
+        return { chat.followGeneration }
     }
 
     /// Whether the program still shows the conversation Chat shows, for a
@@ -2283,8 +2276,7 @@ struct AgentChatSurfaceView: View {
                 sharedModals.movePaneRequest = MovePaneRequest(agent: agent, instance: session.corePin.joined)
             })
         }
-        if offers.copyPaneID {
-            let paneID = agent.agent.paneID
+        if offers.copyPaneID, let paneID = console.capabilities(for: agent.hostID).copyablePaneID(agent.agent.paneID) {
             actions.append(AgentDetailHeaderAction(
                 id: "copy-pane-id", title: "Copy Pane ID", systemImage: PaneIDCopy.symbol, subtitle: paneID
             ) {
@@ -2450,6 +2442,18 @@ private struct ChatFloatingTimelineControlsOverlay: View {
         .padding(.trailing, max(0, ChatTimelineMetrics.horizontalPadding - ChatMessageJumpControl.hitInset))
         .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
         .frame(maxWidth: .infinity)
+    }
+}
+
+private struct ComposerFollowWatch: ViewModifier {
+    let chat: AgentChatStore?
+    let composer: AgentComposerStore
+
+    func body(content: Content) -> some View {
+        content.onChange(of: chat?.followGeneration, initial: true) { _, generation in
+            guard let generation else { return }
+            composer.conversationDidChange(to: generation)
+        }
     }
 }
 

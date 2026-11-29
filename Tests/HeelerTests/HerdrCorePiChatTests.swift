@@ -123,6 +123,7 @@ struct HerdrCorePiChatTests {
                 services: PiVirtualHostServices(files: files))
             let transport = transport
             store = ConsoleStore(
+                prefetchesProcessBoundChats: false,
                 chatCache: VolatileChatTranscriptCache(),
                 makeSession: { _, subscriptions in
                     EventsSession(

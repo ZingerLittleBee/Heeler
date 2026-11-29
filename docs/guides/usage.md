@@ -4,7 +4,7 @@ Check Claude Code, Codex, and Antigravity CLI Usage Limits on iPhone or iPad, wi
 
 Usage also shows how many tokens each Host's Agents used over the last 30 days, with what those tokens would cost at API list prices. The estimated cost is not your subscription bill.
 
-You need [Heeler](https://apps.apple.com/app/id6797263135) on your iPhone or iPad and a macOS or Linux Host with the Heeler plugin 0.7.0 or newer, or the Host Helper on a [Herdr Core](herdr-core.md#host-helper) or [Tmux](tmux.md#host-helper) Host. Antigravity CLI usage requires plugin 0.10.0 or newer (or Host Helper 0.5.8 or newer), and its Usage Limits also need `agy` 1.1.11 or newer on the Host.
+You need [Heeler](https://apps.apple.com/app/id6797263135) on your iPhone or iPad and a macOS or Linux Host with the Heeler plugin 0.7.0 or newer, or the Host Helper on a [Herdr Core](herdr-core.md#host-helper), [Tmux](tmux.md#host-helper), or [Rex](rex.md#host-helper) Host. Antigravity CLI usage requires plugin 0.10.0 or newer (or Host Helper 0.5.8 or newer), and its Usage Limits also need `agy` 1.1.11 or newer on the Host.
 
 ## Set up the Host
 
@@ -34,7 +34,7 @@ The estimated cost is not a bill. It prices the tokens this Host's Transcripts s
 
 ### Turn on Claude Code limits
 
-Claude Code limits are off until you turn them on for each Host. Tap **Details** beside **Usage Limits**, then turn on **Claude Code limits**. The plugin, or on a Herdr Core or Tmux Host the [Host Helper](herdr-core.md#host-helper), asks Claude Code on that computer for your plan limits; Heeler never handles your sign-in.
+Claude Code limits are off until you turn them on for each Host. In **Settings > Usage**, choose the Host, then turn on **Claude Code limits**. You can also get there from **Details** beside **Usage Limits** by tapping **Usage Settings**. The plugin, or on a Herdr Core, Tmux, or Rex Host the [Host Helper](herdr-core.md#host-helper), asks Claude Code on that computer for your plan limits; Heeler never handles your sign-in.
 
 ## Turn Usage off
 

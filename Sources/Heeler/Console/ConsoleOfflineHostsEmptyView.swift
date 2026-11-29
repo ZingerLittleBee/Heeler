@@ -9,9 +9,7 @@ struct ConsoleOfflineHostsEmptyView: View {
 
     private var hasFailure: Bool {
         issues.contains {
-            $0.condition == .cannotConnect
-                || $0.condition == .syncIssue
-                || $0.condition == .partialFailure
+            $0.condition == .cannotConnect || $0.condition == .syncIssue
         }
     }
 
@@ -25,7 +23,7 @@ struct ConsoleOfflineHostsEmptyView: View {
         !hasFailure && issues.contains {
             switch $0.condition {
             case .connecting, .reconnecting, .loadingAgents, .loadingTerminals: true
-            case .paused, .cannotConnect, .syncIssue, .partialFailure: false
+            case .paused, .cannotConnect, .syncIssue: false
             }
         }
     }
@@ -37,7 +35,7 @@ struct ConsoleOfflineHostsEmptyView: View {
             case .connecting: return String(localized: "Connecting to \(issue.hostName)…")
             case .reconnecting: return String(localized: "Reconnecting to \(issue.hostName)…")
             case .cannotConnect: return String(localized: "Can't Connect to \(issue.hostName)")
-            case .syncIssue, .partialFailure: return String(localized: "Host Issue on \(issue.hostName)")
+            case .syncIssue: return String(localized: "Host Issue on \(issue.hostName)")
             case .loadingAgents: return String(localized: "Loading Agents…")
             case .loadingTerminals: return String(localized: "Loading Terminals…")
             }

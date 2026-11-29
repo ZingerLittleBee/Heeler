@@ -1,19 +1,21 @@
-<!-- Translated from docs/guides/chat-troubleshooting.md at 03606d07 -->
+<!-- Translated from docs/guides/chat-troubleshooting.md at 776bba9e -->
 # Chat 疑难排解
 
 这里是 [Chat](chat.md) 中最常见问题的处理方法。Chat 里的其他提示大多会直接说明该怎么做。如果 Chat 做不到某件事，轻点 **Show Agent Terminal**，在终端中继续。
 
 ## 没有 Show Chat
 
-在 macOS 和 Linux 的 Herdr TUI Host 上，Chat 支持 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI 以及 Amp（需在 Heeler 0.1.24 或更新版本中通过 Chat 安装 Heeler 的 Amp 插件并在 Amp 中重新加载插件）。Herdr Core（包括原生 Windows 上的）、Tmux 或 Rex（包括原生 Windows 上的）Host 在各系统上为哪些程序打开 Chat，请参阅 [Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 和 [Rex](rex.md#chat)。此外，Heeler 启动后，在 Host 连接上之前，**Show Chat** 也不会出现。
+在 macOS 和 Linux 的 Herdr TUI Host 上，Chat 支持 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Amp 和 Factory Droid。Amp 需要 Heeler 0.1.24 或更新版本，请从 Chat 安装 Heeler 的 Amp 插件，并在 Amp 中重新加载。[Herdr Core](herdr-core.md#chat)、[Tmux](tmux.md#chat) 和 [Rex](rex.md#chat) 指南列出了各 Host 系统上支持的程序，包括 Herdr Core 和 Rex 的原生 Windows。Host 连接后才会出现 **Show Chat**。
 
 ## Waiting for Conversation
 
 Herdr 还没有告诉 Heeler 这个 Agent 正在哪个对话中。
 
-1. 对于 Codex，发送第一条提示；每次启动或恢复（resume）后都需要发送一条。对于 OpenCode，在终端中打开一个对话，或在那里发送第一条消息。
+1. 对于 Codex，发送第一条提示；每次启动或恢复（resume）后都需要发送一条。对于 OpenCode，在终端中打开一个对话，或在那里发送第一条消息。对于 Droid，请在文件夹信任卡片上核对 Host 和完整目录。如果 Chat 引导你到终端，请在该 Agent 的终端中完成信任。
 2. 在 Host 上运行 `herdr integration status`，如果该程序的集成不是 `current`，安装它（参见[配置 Host](chat.md#配置-host)），然后重启 Agent。
 3. 轻点 **Check Again**。
+
+对于在 Herdr Core、Tmux 或 Rex 上自行启动的 Droid，如果 Chat 提示缺少 hook，请使用 **Install Droid Hook…**，然后在该终端中恢复 Droid。[Droid 设置](chat.md#droid)
 
 如果已经发送过提示，Codex 仍在等待，很可能是启动时没有加 `--no-daemon`：参见下一节。
 
@@ -32,7 +34,7 @@ Codex 在 [openai/codex#48500](https://github.com/openai/codex/issues/48500) 中
 | **Codex** | 新启动的 `--no-daemon` Codex 会在收到第一条消息（在 Chat 或终端发送均可）后开始对话。如果 Chat 仍无法确定——例如执行 `/new` 后 Codex 同时保持多个会话打开——请退出 Codex，运行 `codex resume --no-daemon` 并选择对应对话。如果 Codex 启动时未带 `--no-daemon`，参见 [Codex Started Without --no-daemon](#codex-started-without---no-daemon)。 |
 | **Claude Code** | Claude Code 在到达输入提示符后才会登记会话。请在终端完成登录，或回答信任目录等启动提示。 |
 | **Grok Build** | Grok Build 运行时会列出当前活跃对话。执行 `/new` 后，同一个进程会同时列出新旧两个对话，请重启 Grok Build 或使用 **Choose a Conversation**。 |
-| **Pi 与 Oh My Pi** | Pi 和 Oh My Pi 通过 Heeler 的扩展（`heeler-session.js`）上报当前对话。在 macOS 和 Linux 的 Herdr Core 与 Tmux Host 上，请在该 Host 的详情页安装 [Host Helper](herdr-core.md#host-helper) 并重启 Agent。在 [Rex](rex.md#pi-与-oh-my-pi) 和[原生 Windows](herdr-core.md#chat) Host 上，请在 Chat 中轻点 **Add Heeler's Extension…** 并重启 Agent。如果扩展已经安装，说明该 Agent 是在安装前启动的，或启动时带了 `--no-extensions`——请启用扩展后重启。未装扩展时，Oh My Pi 仍会在首条消息之后跟上对话。 |
+| **Pi 与 Oh My Pi** | Pi 和 Oh My Pi 通过 Heeler 的扩展（`heeler-session.js`）上报当前对话。在 macOS 和 Linux 的 Herdr Core、Tmux 与 Rex Host 上，请在该 Host 的详情页安装 [Host Helper](herdr-core.md#host-helper) 并重启 Agent。在没有安装 Helper 的 [Rex](rex.md#pi-与-oh-my-pi) Host 上（原生 Windows 上的 Rex 都属于这种情况），以及[原生 Windows 上的 Herdr Core](herdr-core.md#chat) Host 上，请在 Chat 中轻点 **Add Heeler's Extension…** 并重启 Agent。如果扩展已经安装，说明该 Agent 是在安装前启动的，或启动时带了 `--no-extensions`——请启用扩展后重启。未装扩展时，Oh My Pi 仍会在首条消息之后跟上对话。 |
 | **Antigravity CLI** | Antigravity CLI 在发送首条消息时才创建对话；Chat 只会向无参数启动的 `agy` 发送首条消息，其他启动方式请先在终端发送。如果该对话已在另一个终端打开，第二个终端不会持有它的锁，请先关闭另一个终端。 |
 | **OpenCode** | 从 **New Agent** 启动的 OpenCode 2.1 及以上版本，或配置了 Heeler 插件（**Let Chat Follow OpenCode…**）的 OpenCode 会上报当前对话。 |
 | **Windows 无法读取进程** | Heeler 无法在 Host 上读取该 Agent 的进程信息。请让 `herdr-core` 与 SSH 会话以相同权限运行（均使用非管理员权限），并避免 PowerShell 处于受限语言模式（Constrained Language Mode）。 |
@@ -40,7 +42,7 @@ Codex 在 [openai/codex#48500](https://github.com/openai/codex/issues/48500) 中
 ## Conversation Not Found
 
 - 如果 Agent 是用自定义配置目录启动的（例如 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 或 `GROK_HOME`），请在 **Settings > Agents & Accounts** 中将该目录添加为 Account，这样 Chat 就会在其中查找 Transcript，然后轻点 **Check Again**。
-- Rex Host 没有 Accounts 文件；此外，使用其他数据库（例如 `OPENCODE_DB`）的 OpenCode Agent 也无法被找到——Chat 只读取 OpenCode 的默认数据库。
+- 没有安装 [Host Helper](rex.md#host-helper) 的 Rex Host（原生 Windows 上的 Rex 都属于这种情况）没有 Accounts 文件，Chat 只在默认目录中查找。此外，使用其他数据库（例如 `OPENCODE_DB`）的 OpenCode Agent 也无法被找到——Chat 只读取 OpenCode 的默认数据库。
 
 ## Chat 提示终端显示的是另一个对话
 

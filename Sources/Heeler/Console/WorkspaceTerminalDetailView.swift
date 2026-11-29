@@ -133,8 +133,7 @@ struct WorkspaceTerminalDetailView: View {
                     surfaceRetention: entry.surfaceRetention,
                     title: terminal.displayTitle,
                     backTitle: backTitle,
-                    copyablePaneID: console.capabilities(for: terminal.hostID).copiesPaneID
-                        ? terminal.paneID : nil,
+                    copyablePaneID: console.capabilities(for: terminal.hostID).copyablePaneID(terminal.paneID),
                     workspaceDrawer: workspaceDrawer,
                     keyboardHandoff: keyboardHandoff,
                     backReturnsToAgent: false,

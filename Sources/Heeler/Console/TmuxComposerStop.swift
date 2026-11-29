@@ -126,6 +126,8 @@ final class TmuxComposerStop {
         if case .chat = seat, program.pinsComposerToSession {
             guard let confirmTarget, await confirmTarget() else { return .failed(ChatStopPlan.changedDroidTurn) }
             verifiedTurn = true
+        } else if case .chat = seat, let confirmTarget, !(await confirmTarget()) {
+            return .failed(ChatStopPlan.changedDroidTurn)
         }
         if let screenGuard = plan.screenGuard {
             switch await send.capturePane(clock.sleep) {

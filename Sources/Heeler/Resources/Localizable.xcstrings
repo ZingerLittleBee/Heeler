@@ -139,6 +139,16 @@
     "%@ (%@)" : {
       "shouldTranslate" : false
     },
+    "%@ (%@): %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (%2$@): %3$@"
+          }
+        }
+      }
+    },
     "%@ Check the network's settings." : {
       "comment" : "Overlay failure explanation. %@ is the overlay's own detail sentence, which may be English.",
       "localizations" : {
@@ -2941,6 +2951,7 @@
         }
       }
     },
+    "%@, server issue" : {},
     "%@, socket found" : {
       "comment" : "Server Kind detection. Argument: the herdr-core version.",
       "localizations" : {
@@ -5073,6 +5084,7 @@
         }
       }
     },
+    "%lld server issues" : {},
     "%lld steps" : {
       "localizations" : {
         "en" : {
@@ -5958,6 +5970,7 @@
         }
       }
     },
+    "1 server issue" : {},
     "1 terminal" : {
       "comment" : "Terminal count, singular; matches '%lld terminals'.",
       "localizations" : {
@@ -12506,6 +12519,7 @@
         }
       }
     },
+    "Back to Agents" : {},
     "Back to Console" : {
       "localizations" : {
         "ja" : {
@@ -13844,6 +13858,7 @@
         }
       }
     },
+    "Can't Connect to %@" : {},
     "Can't Open" : {
       "localizations" : {
         "ja" : {
@@ -15635,7 +15650,6 @@
         }
       }
     },
-    "Choose a conversation to read its history. Send messages in the Agent terminal." : {},
     "Choose a directory by its full path." : {
       "localizations" : {
         "ja" : {
@@ -16414,6 +16428,7 @@
       }
     },
     "Clear its scrollback, then reattach." : {},
+    "Clear selected day" : {},
     "Clear text" : {
       "comment" : "Accessibility label for the button that clears the rename text field.",
       "localizations" : {
@@ -18005,6 +18020,7 @@
         }
       }
     },
+    "Complete" : {},
     "Completed" : {
       "comment" : "A subagent's recorded event",
       "localizations" : {
@@ -19858,6 +19874,7 @@
       }
     },
     "Could Not Turn On" : {},
+    "Could not capture screenshot" : {},
     "Could not change the Accounts. Check the Host connection and try again." : {
       "localizations" : {
         "ja" : {
@@ -20676,6 +20693,7 @@
         }
       }
     },
+    "Couldn't Import File" : {},
     "Couldn't Load Folders" : {
       "localizations" : {
         "ja" : {
@@ -23391,6 +23409,7 @@
         }
       }
     },
+    "Double-tap to clear the selected day and show %@." : {},
     "Down Arrow" : {
       "localizations" : {
         "ja" : {
@@ -31056,6 +31075,8 @@
         }
       }
     },
+    "Heeler couldn't confirm that the terminal is still in this conversation, so it sent nothing. Check the terminal, then try again." : {},
+    "Heeler couldn't confirm that the terminal is still in this conversation, so the message was not submitted. The text may still be in the Agent's input." : {},
     "Heeler couldn't find OpenCode's database at %@. Chat reads OpenCode's default database." : {
       "localizations" : {
         "ja" : {
@@ -35295,6 +35316,7 @@
         }
       }
     },
+    "Host Issue on %@" : {},
     "Host System" : {},
     "Host Unavailable" : {
       "localizations" : {
@@ -35451,6 +35473,7 @@
         }
       }
     },
+    "Hosts Not Connected" : {},
     "Hosts Unavailable" : {
       "localizations" : {
         "ja" : {
@@ -44093,6 +44116,7 @@
         }
       }
     },
+    "No text on the clipboard to paste." : {},
     "No transcript updates for over 10 minutes." : {
       "localizations" : {
         "ja" : {
@@ -47491,46 +47515,46 @@
         }
       }
     },
-    "OpenCode stopped with an error: %@ Herdr holds Chat's messages while it reports Blocked, so continue in the terminal." : {
+    "OpenCode stopped with an error: %@ Chat sends no messages while OpenCode reports Blocked, so continue in the terminal." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenCode はエラーで停止しました: %@ Herdr は対応待ちを報告している間チャットのメッセージを保留するため、ターミナルで続けてください。"
+            "value" : "OpenCode はエラーで停止しました: %@ OpenCode が対応待ちを報告している間、チャットはメッセージを送信しないため、ターミナルで続けてください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenCode 因错误停止：%@ 在其报告待处理期间，Herdr 会暂存对话发出的消息，请在终端中继续。"
+            "value" : "OpenCode 因错误停止：%@ 在 OpenCode 报告待处理期间，对话不会发送消息，请在终端中继续。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenCode 因錯誤而停止：%@ Herdr 在回報「待處理」期間會保留對話的訊息，請改在終端機中繼續。"
+            "value" : "OpenCode 因錯誤而停止：%@ OpenCode 回報「待處理」期間，對話不會傳送訊息，請改在終端機中繼續。"
           }
         }
       }
     },
-    "OpenCode stopped with an error: %@. Herdr holds Chat's messages while it reports Blocked, so continue in the terminal." : {
+    "OpenCode stopped with an error: %@. Chat sends no messages while OpenCode reports Blocked, so continue in the terminal." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenCode はエラーで停止しました: %@。Herdr は対応待ちを報告している間チャットのメッセージを保留するため、ターミナルで続けてください。"
+            "value" : "OpenCode はエラーで停止しました: %@。OpenCode が対応待ちを報告している間、チャットはメッセージを送信しないため、ターミナルで続けてください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenCode 因错误停止：%@。在其报告待处理期间，Herdr 会暂存对话发出的消息，请在终端中继续。"
+            "value" : "OpenCode 因错误停止：%@。在 OpenCode 报告待处理期间，对话不会发送消息，请在终端中继续。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenCode 因錯誤而停止：%@。Herdr 在回報「待處理」期間會保留對話的訊息，請改在終端機中繼續。"
+            "value" : "OpenCode 因錯誤而停止：%@。OpenCode 回報「待處理」期間，對話不會傳送訊息，請改在終端機中繼續。"
           }
         }
       }
@@ -48541,6 +48565,7 @@
         }
       }
     },
+    "Opens this Agent" : {},
     "Opens this Agent in Heeler" : {
       "localizations" : {
         "ja" : {
@@ -50300,6 +50325,7 @@
         }
       }
     },
+    "Pending" : {},
     "Per day" : {
       "localizations" : {
         "ja" : {
@@ -55538,6 +55564,7 @@
         }
       }
     },
+    "Reset" : {},
     "Reset %@" : {
       "comment" : "A Usage Limits window that has reset, with when",
       "localizations" : {
@@ -57851,6 +57878,7 @@
         }
       }
     },
+    "Screenshot added to message" : {},
     "Scrolls the Agent to the next message you sent, then back to live output" : {
       "localizations" : {
         "ja" : {
@@ -58998,6 +59026,7 @@
         }
       }
     },
+    "Server issue" : {},
     "Servers" : {
       "localizations" : {
         "ja" : {
@@ -59903,6 +59932,7 @@
         }
       }
     },
+    "Show Host Issues" : {},
     "Show More" : {
       "localizations" : {
         "ja" : {
@@ -60532,6 +60562,7 @@
         }
       }
     },
+    "Shows %@ totals" : {},
     "Shows %lld calls" : {
       "comment" : "Accessibility hint of a folded tool group",
       "localizations" : {
@@ -67386,6 +67417,7 @@
         }
       }
     },
+    "The Host catalog could not be read, so changes were not saved." : {},
     "The Host connection changed. Reopen Rename." : {
       "localizations" : {
         "ja" : {
@@ -70258,6 +70290,7 @@
         }
       }
     },
+    "The changes could not be saved." : {},
     "The check was cancelled before it finished." : {
       "localizations" : {
         "ja" : {
@@ -70805,7 +70838,6 @@
         }
       }
     },
-    "The conversation changed after the paste. Check the terminal before sending again." : {},
     "The conversation file cannot be read" : {
       "localizations" : {
         "ja" : {
@@ -73368,6 +73400,7 @@
         }
       }
     },
+    "The saved Rex Hosts could not be read. Their original data was preserved, and no Rex Host can be added." : {},
     "The saved Snippets could not be read, so nothing was changed." : {
       "localizations" : {
         "ja" : {
@@ -73434,6 +73467,7 @@
         }
       }
     },
+    "The saved Tmux Hosts could not be read. Their original data was preserved, and no Tmux Host can be added." : {},
     "The saved overlay networks could not be read" : {
       "localizations" : {
         "ja" : {
@@ -75428,6 +75462,7 @@
         }
       }
     },
+    "This Host is no longer in the catalog." : {},
     "This Host runs an old Heeler plugin under its former name, and the current plugin is disabled. Remove the old copy, then install the current plugin and turn it on." : {
       "comment" : "Plugin notice",
       "localizations" : {
@@ -82212,7 +82247,6 @@
         }
       }
     },
-    "View This Conversation" : {},
     "Voice Input" : {
       "localizations" : {
         "ja" : {

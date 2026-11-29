@@ -104,8 +104,8 @@ struct ComposerWriteVerification: Sendable {
     @MainActor func refusal(staged text: String? = nil) async -> ComposerRefusal? {
         if let refusal = await droid?.refusal(staged: text) { return refusal }
         if let session, !(await session(droid?.target)) {
-            return text == nil ? .inputNotReady(AgentChatStore.rexReadOnlyConversation)
-                : .notSubmitted(String(localized: "The conversation changed after the paste. Check the terminal before sending again."))
+            return text == nil ? .inputNotReady(AgentChatStore.rexUnconfirmedConversation)
+                : .notSubmitted(AgentChatStore.rexUnconfirmedAfterPaste)
         }
         return nil
     }
@@ -151,9 +151,10 @@ struct ComposerDeliveryPolicy: Sendable {
     /// a viewer of its own. Nothing on a Herdr TUI Host.
     var coreAttach: AgentAttachStore?
     /// Which conversation Chat follows, a number that changes whenever it
-    /// follows another (`AgentChatStore.conversationGeneration`). A refusal
-    /// about the input box notes it, and ends once Chat follows another.
+    /// follows another. A refusal about the input box notes it, and ends
+    /// once Chat follows another.
     var conversation: (@MainActor () -> Int)?
+    var shownDraftOwner: (@MainActor () -> String?)?
 
     static let terminal = ComposerDeliveryPolicy(
         route: .terminal, insertsIntoAttachWhenBlocked: true, outgoingText: { $0 },

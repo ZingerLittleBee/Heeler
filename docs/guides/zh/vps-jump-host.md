@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/vps-jump-host.md at d65d8b36 -->
+<!-- Translated from docs/guides/vps-jump-host.md at f5dee266 -->
 
 # VPS Jump Host 与反向隧道部署参考
 

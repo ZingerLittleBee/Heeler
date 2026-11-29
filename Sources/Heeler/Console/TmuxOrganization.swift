@@ -69,20 +69,25 @@ enum TmuxOrganization {
             let kind = TmuxAgentRule.agentKind(in: pane)
             let status = kind == nil ? .unknown : statuses[pane.paneID] ?? .unknown
             let directory = pane.path.isEmpty ? nil : pane.path
+            let terminalTitle = pane.title.isEmpty ? nil : pane.title
+            let stripped = terminalTitle.map(TerminalTitleGlyphs.strip)
             panes.append(
                 PaneInfo(
                     agentStatus: status, focused: false, paneID: pane.paneID, revision: 0,
                     tabID: pane.windowID, terminalID: pane.paneID, workspaceID: pane.sessionID, agent: kind,
-                    cwd: pane.path, foregroundCwd: directory, label: nil, terminalTitle: nil,
-                    terminalTitleStripped: nil, title: pane.command.isEmpty ? nil : pane.command))
+                    cwd: pane.path, foregroundCwd: directory, label: nil, terminalTitle: terminalTitle,
+                    terminalTitleStripped: stripped, title: pane.command.isEmpty ? nil : pane.command))
             if let kind {
                 let name = pane.namedProgram == kind ? pane.managementName : nil
                 agents.append(
                     AgentInfo(
                         agentStatus: status, focused: false, paneID: pane.paneID, revision: 0,
                         tabID: pane.windowID, terminalID: pane.paneID, workspaceID: pane.sessionID,
-                        agent: kind, cwd: pane.path, foregroundCwd: directory, name: name, terminalTitle: nil,
-                        terminalTitleStripped: AgentNotificationIdentity.kindLabel(kind), tokens: [:]))
+                        agent: kind, cwd: pane.path, foregroundCwd: directory, name: name,
+                        terminalTitle: terminalTitle,
+                        terminalTitleStripped: stripped.flatMap { $0.isEmpty ? nil : $0 }
+                            ?? AgentNotificationIdentity.kindLabel(kind),
+                        tokens: [:]))
             }
         }
         return Result(
