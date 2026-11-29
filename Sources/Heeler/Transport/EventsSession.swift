@@ -960,15 +960,16 @@ actor EventsSession {
     // MARK: Keepalive
 
     private func startKeepalive(stream: HerdrEventStream) {
+        stopKeepalive()
         guard let keepalive, let transport = currentTransport else { return }
         keepaliveTask = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: keepalive.interval)
                 if Task.isCancelled { break }
+                guard self.liveStream === stream else { break }
                 guard self.connectionIsIdle(within: keepalive.interval) else { continue }
-                guard self.liveStream === stream,
-                    await self.checkConnection(transport)?.value == true
-                else { break }
+                guard let probe = self.checkConnection(transport) else { break }
+                _ = await probe.value
             }
         }
     }
