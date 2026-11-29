@@ -101,10 +101,12 @@ actor RexHostSession {
     /// A stalled read or a failed revalidation leaves the SSH connection in
     /// doubt, so the next attempt dials.
     private var transportSuspect = false
+    private var skipNextReconnectDelay = false
     private var hasEstablishedConnection = false
     private var liveServer: RexServerStatus?
     private var activationGeneration: UInt64 = 0
     private var runTask: Task<Void, Never>?
+    private var revalidationTask: (id: UUID, timeout: Duration, task: Task<Void, Never>)?
     private var waitSleep: Task<Void, any Error>?
     private var lifecycleTransition: Task<Void, Never>?
     /// Which follow may publish, so a late inventory from one that stopped is
@@ -268,14 +270,46 @@ actor RexHostSession {
     func revalidate(timeout: Duration? = nil) async {
         guard phase == .active, liveServer != nil, let link else { return }
         let silence = timeout ?? revalidateDeadline
+        if let current = revalidationTask {
+            if silence >= current.timeout { return }
+            current.task.cancel()
+            revalidationTask = nil
+        }
+        let id = UUID()
         let deadline = RexDeliveryDeadline(silence: silence, limit: max(silence, .seconds(30)))
-        Task { [weak self] in
-            do {
-                _ = try await link.call("server.status", payload: JSONValue?.none, waiting: deadline)
-            } catch {
-                await self?.dropInDoubt(link)
+        let task = Task { [weak self] in
+            await self?.runRevalidation(id: id, link: link, deadline: deadline)
+        }
+        revalidationTask = (id, silence, task)
+    }
+
+    private func runRevalidation(
+        id: UUID, link: RexControlLink, deadline: RexDeliveryDeadline
+    ) async {
+        defer {
+            if revalidationTask?.id == id {
+                revalidationTask = nil
             }
         }
+        guard phase == .active, self.link === link else { return }
+        let started = ContinuousClock.now
+        do {
+            _ = try await link.call("server.status", payload: JSONValue?.none, waiting: deadline)
+            let latency = started.duration(to: .now)
+            guard phase == .active, self.link === link, liveServer != nil else { return }
+            latencyBox.withLock { $0 = latency }
+            latencyContinuation.yield()
+        } catch is CancellationError {
+        } catch {
+            guard phase == .active, self.link === link else { return }
+            skipNextReconnectDelay = true
+            await dropInDoubt(link)
+        }
+    }
+
+    private func cancelRevalidation() {
+        revalidationTask?.task.cancel()
+        revalidationTask = nil
     }
 
     /// Takes the connection down until `resume()`.
@@ -399,6 +433,7 @@ actor RexHostSession {
                 announce(server, apiRevision: link.apiRevision, latency: started.duration(to: .now), routeID: transport.routeID)
                 let followed = ContinuousClock.now
                 let follow = await follow(link, server: server)
+                cancelRevalidation()
                 guard activationIsCurrent(generation) else { break }
                 // A follow that read the inventory and lasted was healthy: its
                 // end is news, and the next link is tried at once.
@@ -408,6 +443,7 @@ actor RexHostSession {
                 }
                 failure = await settle(link, after: follow.ending)
             } catch {
+                cancelRevalidation()
                 guard activationIsCurrent(generation) else { break }
                 failure = await settleFailedAttempt(error)
             }
@@ -418,7 +454,15 @@ actor RexHostSession {
                 return
             }
             attempt += 1
-            let delay = retryAtOnce ? Duration.zero : reconnectPolicy.delay(beforeAttempt: attempt)
+            let delay: Duration
+            if skipNextReconnectDelay {
+                skipNextReconnectDelay = false
+                delay = .zero
+            } else if retryAtOnce {
+                delay = .zero
+            } else {
+                delay = reconnectPolicy.delay(beforeAttempt: attempt)
+            }
             yieldStatus(.reconnecting(attempt: attempt, delay: delay, failure: failure))
             if delay > .zero { try? await wait(delay) }
         }
@@ -646,6 +690,8 @@ actor RexHostSession {
     private func windDown(leaving: Bool, abandon: Bool = false) async {
         waitSleep?.cancel()
         waitSleep = nil
+        cancelRevalidation()
+        skipNextReconnectDelay = false
         let task = runTask
         runTask = nil
         task?.cancel()
