@@ -559,26 +559,18 @@ copied.
   pane with queued output blocks, or if a non-Heeler `tmux -C` client detaches
   under `destroy-unattached on`.
 - (Updated 2026-11-29.) The loop's lines are the connection's heartbeat.
-  While it follows the server, the health check, which is the keepalive's ask
-  of the server and the one on a return to the foreground or when another
-  Server of the Host loses its connection (ADR 0058), lets the stored paths'
-  probe answer within 30 seconds instead of its own 14. Unanswered after 15
-  seconds it reads Connection slow… and pauses input, and an answer that
-  comes later returns without a reconnect. Once 12 seconds pass with no line
-  from the loop, counted from the later of the last line and the check's
-  start, the check fails as timed out and the SSH connection is dialled
-  again. The loop prints at least every five asks, about five seconds, so the
-  window is two of those periods with two seconds to spare, and a dead link
-  drops sooner than under the probe's own bound. Counting from the check's
-  start keeps a return to the foreground, whose last line can be old, from
-  failing at once. A snapshot counts as a line once its end arrives, so a
-  link too slow to bring one within 12 seconds of the last line during a
-  check is dropped. Without a running loop there is no heartbeat, so the
-  check keeps the probe's own bound and never reads Connection slow…, and
-  once the loop ends during a check, the check waits on the probe's deadline
-  alone. A check after a network
-  change gives up after three seconds whatever arrives, and a second network
-  change joins a check that already ends sooner.
+  While the loop sent a line within the keepalive's interval, 30 seconds,
+  the keepalive asks nothing of the server, as Herdr TUI's keepalive pings
+  only an idle connection. A check on a return to the foreground, or when
+  another Server of the Host loses its connection (ADR 0058), always asks,
+  and gives up after five seconds whatever arrives, as on a Herdr TUI Host.
+  One after a network change gives up after three, and a check that gives up
+  dials again at once. A check that ends sooner than the ask in flight bounds it,
+  and any other joins it, so a later check never moves a deadline back. The
+  keepalive's ask keeps the probe's own bound. A tmux Host never reads
+  Connection slow…: with the heartbeat in place of the keepalive's ask, and
+  the other checks failing within five seconds, a slow answer could show it
+  only on a loop that lives yet stays quiet for a whole interval.
 - Inventory lags by up to a second. The Host spends about 1.8% of one core per
   60 Panes on macOS while the app is in the foreground, and more Panes cost
   more; Linux has not been measured.
