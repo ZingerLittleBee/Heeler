@@ -48,7 +48,7 @@ Heeler は、iPhone と iPad で使える独立したオープンソースのエ
 
 | Skills | Hosts | ロック画面のウィジェット |
 | --- | --- | --- |
-| <img src="docs/images/skills-iphone.png" width="240" alt="iPhone での Composer の Skills の候補" /> | <img src="docs/images/hosts-iphone.png" width="240" alt="iPhone で Host を接続状態ごとにまとめ、レイテンシとともに表示する Hosts タブ" /> | <img src="docs/images/widgets-lock-iphone.png" width="240" alt="iPhone のロック画面に置いた Usage と Usage Limits のアクセサリウィジェット" /> |
+| <img src="docs/images/skills-iphone.png" width="240" alt="iPhone での Composer の Skills の候補" /> | <img src="docs/images/hosts-iphone.png" width="240" alt="iPhone で各マシンのサーバーとレイテンシを表示する Hosts タブ" /> | <img src="docs/images/widgets-lock-iphone.png" width="240" alt="iPhone のロック画面に置いた Usage と Usage Limits のアクセサリウィジェット" /> |
 
 </details>
 

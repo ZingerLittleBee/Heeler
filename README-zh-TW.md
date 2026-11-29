@@ -48,7 +48,7 @@ Heeler 是 iPhone 和 iPad 上獨立、開源的 Agent 主控台，也是一款 
 
 | 技能 | 主機 | 鎖定畫面小工具 |
 | --- | --- | --- |
-| <img src="docs/images/skills-iphone.png" width="240" alt="iPhone 上輸入框的技能建議" /> | <img src="docs/images/hosts-iphone.png" width="240" alt="iPhone 上的主機分頁，依連線狀態將主機分組並顯示延遲" /> | <img src="docs/images/widgets-lock-iphone.png" width="240" alt="iPhone 鎖定畫面上的用量及用量上限小工具" /> |
+| <img src="docs/images/skills-iphone.png" width="240" alt="iPhone 上輸入框的技能建議" /> | <img src="docs/images/hosts-iphone.png" width="240" alt="iPhone 上的主機分頁，每台機器顯示它的伺服器與延遲" /> | <img src="docs/images/widgets-lock-iphone.png" width="240" alt="iPhone 鎖定畫面上的用量及用量上限小工具" /> |
 
 </details>
 
