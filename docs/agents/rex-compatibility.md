@@ -97,12 +97,12 @@ observation to a newer server. The [Linux lab](rex-linux-lab.md) and
   and types, Chat's Stop and the terminal Composer's
   (`RexConsoleProjection.checkedTerminalStop`) press keys through it, and
   `RexComposerSend` pastes and submits. A conversation chosen with Choose a
-  Conversation takes this input too: in the lane,
-  `RexConsoleProjection.admitsPickedChatInput` needs the foreground's process
-  ID to be the pick's and a fresh check to name the chosen session. Stop
-  still needs an independent binding. An unrecognized dialog's generic card
-  and the key pad type through the same checks, and a recognized dialog
-  never takes their keys
+  Conversation takes this input too: in the lane, the foreground's process
+  ID has to be the pick's (`RexConsoleProjection.holdsChatPickForeground`),
+  and the one fresh check the write makes has to name the chosen session.
+  Stop still needs an independent binding. An unrecognized dialog's generic
+  card and the key pad check the holder and the screen in the lane, not
+  Chat's conversation, and a recognized dialog never takes their keys
   ([ADR 0055's update of 2026-11-29](../adr/0055-rex-chat-types-on-the-control-connection.md#update-2026-11-29-a-chosen-conversation-takes-chats-input)).
   See [Chat's reads and input](#chats-reads-and-input).
 - New Terminal and New Workspace share the creation path of a Rex

@@ -259,12 +259,21 @@ do the same.
   while the foreground's process ID and start match it and the Host shows no
   exact evidence.
 - Every write keeps the checks a bound conversation gets, in the block lane:
-  the holder, and `RexConsoleProjection.admitsPickedChatInput`, which needs
-  the foreground's process ID to be the pick's and a fresh check to name the
-  chosen session. Each paste, Enter and card key also compares fresh
-  evidence with the conversation Chat shows. A card answers one verified,
-  unanswered request in the chosen record, or a Claude question under the
-  record's end (update of 2026-11-28).
+  the holder, and a foreground whose process ID is still the pick's
+  (`RexConsoleProjection.holdsChatPickForeground`). Each paste, Enter and
+  card key on a recognized dialog then compares one fresh check with the
+  conversation Chat shows, which names the chosen session only while the
+  binder keeps the pick. Keys with no conversation check of their own still
+  get the full `RexConsoleProjection.admitsPickedChatInput`. A paste or Enter
+  that made both checks read the process tree twice inside the submit
+  window. A card answers one verified, unanswered request in the chosen
+  record, or a Claude question under the record's end (update of
+  2026-11-28).
+- A Send whose own check finds the terminal in another conversation moves
+  Chat there and is refused, as on herdr-core and tmux. Its text comes back
+  in the Composer on screen, the new conversation's, with the reason, rather
+  than being parked with the conversation Chat left. An Enter refused after
+  the paste says the text may still be in the Agent's input.
 - ADR 0034's pick guard applies. If a message sent on the pick is missing
   from the chosen record once the next reported turn has ended, the pick is
   dropped and Chat asks again. A message that reached another conversation
@@ -273,8 +282,11 @@ do the same.
   its open recorded turn, so on a pick it sends the user to the terminal.
 - A dialog Heeler does not recognize gets the generic card, and a Blocked
   screen with no dialog gets the key pad, as on the other Server Kinds. Their
-  keys take the same lane checks: the holder, the shown conversation, and a
-  screen read in the lane that still shows the same unrecognized dialog, or
-  still none. A recognized dialog never takes these keys. One without a
-  single verified request still opens the terminal, with no key pad, and so
-  does a screen that cannot be read through Rex.
+  keys answer the screen, not a record, so they take the holder and pick
+  foreground checks and a screen read in the lane that still shows the same
+  unrecognized dialog, or still none, but no check of Chat's conversation,
+  as on herdr-core and tmux. That check could only fail while Chat followed
+  no conversation, and it failed on a stale one though the prompt had not
+  changed. A recognized dialog never takes these keys. One without a single
+  verified request still opens the terminal, with no key pad, and so does a
+  screen that cannot be read through Rex.
