@@ -19,7 +19,9 @@ for any size it takes part in sizing every window of that session.
   under the one with the lowest id, so its Panes and Agents are not doubled.
   Heeler's own sessions (below) never show. Rename Workspace runs
   `rename-session`, a Tab's name is its window's name, and Rename Agent is not
-  offered, since programs set their own pane titles.
+  offered, since programs set their own pane titles. (Amended 2026-11-27:
+  Rename Agent is offered and sets the Agent's management name in the Pane's
+  `@heeler-agent-name`; it never changes the pane title.)
 - Inventory: one exec per connection runs a POSIX loop that asks
   `list-panes -a -F <format>` once a second and prints only when the answer
   changed, plus a heartbeat. It adds the argv of a Pane whose foreground program
