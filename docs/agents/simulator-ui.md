@@ -22,7 +22,9 @@ modes = {
 }
 mode, path = sys.argv[1:]
 links = (b"https://example.com/first\r\n"
-         b"\x1b]8;;https://example.org/second\x1b\\Label\x1b]8;;\x1b\\\r\n\r\n")
+         b"\x1b]8;;https://example.org/second\x1b\\Label\x1b]8;;\x1b\\\r\n"
+         + b"\r\n" * 8
+         + b"$ https://example.com/prompt")
 
 with open(path, "xb", buffering=0) as log, open("/dev/tty", "r+b", buffering=0) as terminal:
     settings = termios.tcgetattr(terminal)
@@ -52,6 +54,15 @@ before and after each gesture so each event can be attributed to its input.
 | `cell` | Repeat the link checks. Check the PTY log after moving the pointer between rows, clicking a blank cell, and opening a link at a stationary pointer. The program sees actual motion and the blank-cell press and release. Link activation adds no mouse events. |
 | `pixel` | Repeat the cell-mode checks. Park the pointer, touch a different row, then click with the pointer. Verify the PTY sees the actual pointer location. Double-click a visible link. During the second press, move slightly within the same cell and release at a different position. Check that both clicks reach the PTY in order, with the second press, held motion, and release at their actual pixel coordinates. |
 | `remote-shift` | With Shift reserved by the foreground program, verify it receives its pointer clicks on both link rows and the app stays in the terminal. |
+
+On iPhone with local terminal input enabled, hide the keyboard and tap the
+prompt's URL with a finger. The terminal takes focus and opens the keyboard.
+Type a marker and verify the PTY receives it. Hide the keyboard again and
+tap the plain URL above the blank rows. Verify its destination opens.
+Repeat with an alternate-screen program. Keep the output URL above both the
+caret band and the bottom quarter, where a finger tap normally focuses the
+keyboard. Check a prompt URL in that bottom input area and the output URL
+separately.
 
 Start each gesture check from a visible link. Drag, long-press, and
 double- and triple-click without activating it, and verify the native
