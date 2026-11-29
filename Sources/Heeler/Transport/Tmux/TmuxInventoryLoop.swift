@@ -206,7 +206,7 @@ enum TmuxInventoryLoop {
     /// `a pane hex`.
     fileprivate static var argumentReader: [String] {
         [
-            "a() {",
+            "a() (",
             "w=${1:-}",
             "case $k in",
             "Linux)",
@@ -229,12 +229,12 @@ enum TmuxInventoryLoop {
             "fi",
             ";;",
             "esac",
-            #"if [ -n "$w" ]; then printf 'A %s %s %s\n' "$q" "$x" "$g" || return 1; else printf 'A %s %s\n' "$q" "$x" || return 1; fi"#,
+            #"if [ -n "$w" ]; then printf 'A %s %s %s\n' "$q" "$x" "$g" || exit 1; else printf 'A %s %s\n' "$q" "$x" || exit 1; fi"#,
             "done",
             ";;",
             "Darwin)",
             "r=$(cat)",
-            #"[ -n "$r" ] || return 0"#,
+            #"[ -n "$r" ] || exit 0"#,
             #"l=$(printf '%s\n' "$r" | awk '{printf "%s%s",(NR>1?",":""),$2}')"#,
             #"m=$(/bin/ps -o pid=,tpgid= -p "$l" 2>/dev/null </dev/null)"#,
             #"r=$({ printf '%s\n' "$m"; echo =; printf '%s\n' "$r"; } | awk '"#,
@@ -257,7 +257,7 @@ enum TmuxInventoryLoop {
             "if($?!=0){$g=\"-\";}else{chomp $t;$t=substr($t,0,\(argumentBytes));"
                 + "if(length $t){$x=unpack(\"H*\",$t);$k=\"a\";}}}}else{$g=\"-\";}",
             "print($w ? \"$k $q $x $g\\n\" : \"$k $q $x\\n\") or exit 1;}",
-            #"' -- "$w" || return 1"#,
+            #"' -- "$w" || exit 1"#,
             "else",
             #"printf '%s\n' "$r" | while read -r q p; do"#,
             "h=",
@@ -274,14 +274,14 @@ enum TmuxInventoryLoop {
             "h=${h%0a}",
             #"if [ -n "$h" ]; then k=a; x=$h; else k=A; x=-; fi"#,
             #"if [ -n "$w" ]; then printf '%s %s %s %s\n' "$k" "$q" "$x" "$p" || exit 1; else printf '%s %s %s\n' "$k" "$q" "$x" || exit 1; fi"#,
-            "done || return 1",
+            "done || exit 1",
             "fi",
             ";;",
             "*)",
-            #"while read -r q p; do if [ -n "$w" ]; then printf 'A %s - -\n' "$q" || return 1; else printf 'A %s -\n' "$q" || return 1; fi; done"#,
+            #"while read -r q p; do if [ -n "$w" ]; then printf 'A %s - -\n' "$q" || exit 1; else printf 'A %s -\n' "$q" || exit 1; fi; done"#,
             ";;",
             "esac",
-            "}",
+            ")",
         ]
     }
 
