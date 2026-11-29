@@ -698,6 +698,11 @@ struct AgentChatSurfaceView: View {
             .accessibilityIdentifier("chat.departed")
         case .locating:
             ChatLocatingView()
+        case .readTimedOut:
+            ChatReadTimeoutView(
+                timeoutRetry: chat?.timeoutRetry, isChecking: checkAgain != nil,
+                retryNow: { startCheckAgain() },
+                showAgentTerminal: { showAgentTerminal() })
         case .awaitingHost:
             // The banner above says how the connection is going.
             ContentUnavailableView(
@@ -808,7 +813,8 @@ struct AgentChatSurfaceView: View {
                         systemImage: banner.systemImage, text: banner.text,
                         showsProgress: banner.showsProgress, actionTitle: banner.actionTitle,
                         action: banner.action, secondaryActionTitle: banner.secondaryActionTitle,
-                        secondaryAction: banner.secondaryAction, dismiss: banner.dismiss)
+                        secondaryAction: banner.secondaryAction, dismiss: banner.dismiss,
+                        retryCountdown: banner.retryCountdown)
                 }
             }
         }
@@ -830,6 +836,7 @@ struct AgentChatSurfaceView: View {
         var secondaryActionTitle: String?
         var secondaryAction: (() -> Void)?
         var dismiss: (() -> Void)?
+        var retryCountdown: ChatRetryCountdown?
     }
 
     private var bannerContent: [Banner] {
@@ -846,6 +853,10 @@ struct AgentChatSurfaceView: View {
             case .readFailure:
                 banner.actionTitle = String(localized: "Retry")
                 banner.action = { chat?.retry() }
+            case .readTimedOut:
+                banner.actionTitle = String(localized: "Retry Now")
+                banner.action = { chat?.retry() }
+                banner.retryCountdown = ChatRetryCountdown(nextAttempt: chat?.timeoutRetry?.nextAttempt)
             case .unavailable(let reason, _):
                 if offersCandidates {
                     banner.actionTitle = ChatCandidatePickerView.title
