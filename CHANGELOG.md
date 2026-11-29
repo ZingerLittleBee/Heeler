@@ -29,6 +29,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Improve Console responsiveness, network recovery, and memory use: pipeline Rex inventory reads, batch tmux environment and inventory commands, switch SSH and overlay connections from polling to event-driven blocking I/O, recycle active Tailscale and ZeroTier tunnels on network changes, and shed hidden Chat memory under memory pressure. (PR #902)
 - Move the **Claude Code limits**, **Codex limits** and **Antigravity limits** switches from **Usage Limits** to each Host's page in **Settings › Usage**, kept once for the Host rather than for each of its Servers. **Usage Limits** opens these settings from its gear button and from a program whose limits are off. (PR #894)
 - Show **Close Agent**'s trash icon in red, like its title, in an Agent's **More** menus. (PR #884)
 - Speak Rex API revisions 12 to 24 (raising the protocol ceiling from 19 while staying compatible with older servers offering revisions 12 to 23). (PR #884)
@@ -39,6 +40,9 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Show distinct **Rename** and **Rename Tab** entries in an Agent's **More** menu, keep the compact **Back** button and terminal top gradient scrim visible, clamp floating Agent header and switcher Dynamic Type sizes with Large Content Viewer support on long press, and remove hidden accessibility elements over the Agent switcher. (PR #902)
+- Show an offline empty state with retry and issues actions in **Agents** when every enabled Host is offline, display a lightweight warning when only some Servers on a Host fail, return cleanly from stale restored Agent routes, and finish **Usage** refreshes without lingering when a Host has mixed Server states. (PR #902)
+- Respect **Reduce Motion** on overlay network status and Chat jump controls, enlarge compact touch targets across Hosts and Composer controls, keep the **New Host** wizard footer clear of the Connect bar, add clipboard feedback and manual fallback in **Pairing** and screenshot feedback in **Port Preview**, and allow accessible swipe-up dismissal of notification banners. (PR #902)
 - Put a message back in the **Chat** draft, with its images, when **Stop** withdraws it from Claude Code before the reply starts. Claude Code returns such a message to its input box, where it stayed while Chat showed it as sent. Chat now empties the box only while it shows exactly that message. If the box keeps other text, the next send says Stop may have put a message back. (PR #897)
 - Show **Send** instead of **Stop** in **Chat** when Claude Code or Antigravity CLI shows Working only because of Background Work, which Stop cannot end. (PR #897)
 - Answer Claude Code's questions from **Chat** on a Rex Host. Claude Code records a question only once it is answered, so Chat found no open request to check and sent every question to the terminal. (PR #891)
