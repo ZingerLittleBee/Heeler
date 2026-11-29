@@ -196,6 +196,7 @@ struct ConsoleView: View {
     @State private var tabBarRequest = ConsoleTabBarBridge.Request()
     /// The pop a collapsed split view said it is making; see `compactColumn(for:)`.
     @State private var compactPop = CompactPop()
+    @State private var listPick: ConsoleListPick?
     /// Tracks builder environment stamps separately for rows and detail so
     /// local `@State` ticks (such as folding one Workspace card or measuring
     /// a bar) never invalidate unrelated `KeyedContent` rows.
@@ -492,6 +493,11 @@ struct ConsoleView: View {
             }
         }
         .animation(.snappy, value: bannerStore.banner)
+        .onChange(of: listPick) {
+            guard let pick = listPick else { return }
+            pickFromList(pick.selection)
+            if listPick == pick { listPick = nil }
+        }
         .onChange(of: notificationRouter.path) { old, path in
             if agentShellRoute?.agentID != path.last { agentShellRoute = nil }
             guard !path.isEmpty else { return }
@@ -1133,12 +1139,12 @@ struct ConsoleView: View {
     private func compactColumn(for tab: ConsoleTab) -> Binding<NavigationSplitViewColumn> {
         Binding(
             get: {
-                guard let detailOnStage else { return .sidebar }
+                guard let shown = pickedDetail else { return .sidebar }
                 // Still on stage until it has left the screen, but the split
                 // view is already going back: told the detail is on top by a
                 // pass of `body` in between, it pushes the detail again.
                 if let leaving = compactPop.leaving, leaving.tab == tab,
-                    leaving.detail == detailOnStage
+                    leaving.detail == shown
                 {
                     return .sidebar
                 }
@@ -1146,8 +1152,8 @@ struct ConsoleView: View {
             },
             set: { column in
                 compactPop.leaving =
-                    if column == .sidebar, horizontalSizeClass == .compact, let detailOnStage {
-                        CompactPop.Leaving(tab: tab, detail: detailOnStage)
+                    if column == .sidebar, horizontalSizeClass == .compact, let shown = pickedDetail {
+                        CompactPop.Leaving(tab: tab, detail: shown)
                     } else {
                         nil
                     }
@@ -1709,23 +1715,38 @@ struct ConsoleView: View {
     private var selectedItem: Binding<ConsoleSelection?> {
         Binding(
             get: {
-                guard let shown = detailOnStage else { return nil }
-                // Beside the list only: pushed over it, the row is out of reach.
-                return horizontalSizeClass == .regular
-                    ? detailCores.listSelection(for: shown, console: console) : shown
+                if let listPick { return listPick.selection }
+                return listSelection(showing: detailOnStage)
             },
-            set: { selection in
-                switch selection {
-                case .agent(let id): selectAgent(id)
-                case .terminal(let id):
-                    if let terminal = console.terminals.first(where: { $0.id == id }) {
-                        selectTerminal(terminal)
-                    }
-                case .leftBehind: break
-                case nil: clearSelection()
-                }
-                if selection != nil { detailDidOpenFromSidebar() }
+            set: {
+                compactPop.leaving = nil
+                listPick = ConsoleListPick(selection: $0)
             })
+    }
+
+    private var pickedDetail: ConsoleSelection? {
+        if let listPick { return listPick.selection }
+        return detailOnStage
+    }
+
+    private func listSelection(showing shown: ConsoleSelection?) -> ConsoleSelection? {
+        guard let shown else { return nil }
+        // Beside the list only: pushed over it, the row is out of reach.
+        return horizontalSizeClass == .regular
+            ? detailCores.listSelection(for: shown, console: console) : shown
+    }
+
+    private func pickFromList(_ selection: ConsoleSelection?) {
+        switch selection {
+        case .agent(let id): selectAgent(id)
+        case .terminal(let id):
+            if let terminal = console.terminals.first(where: { $0.id == id }) {
+                selectTerminal(terminal)
+            }
+        case .leftBehind: break
+        case nil: clearSelection()
+        }
+        if selection != nil { detailDidOpenFromSidebar() }
     }
 
     /// A pick in portrait hides the sidebar shown for it, whether a row
@@ -1827,9 +1848,9 @@ struct ConsoleView: View {
     private func changeSelection(_ change: () -> Void) {
         // A pick or a pop reported since is the later word.
         compactPop.leaving = nil
-        let before = selectedItem.wrappedValue
+        let before = listSelection(showing: detailOnStage)
         change()
-        let after = selectedItem.wrappedValue
+        let after = listSelection(showing: detailOnStage)
         guard let before, let after, before != after,
               let window = sceneWindow?.window
         else { return }
@@ -4676,6 +4697,11 @@ private final class CompactPop {
     /// The detail a pop under way is leaving, in the tab whose split view
     /// said so. Held outside the view's state: nothing redraws for it.
     var leaving: Leaving?
+}
+
+private struct ConsoleListPick: Equatable {
+    let id = UUID()
+    let selection: ConsoleSelection?
 }
 
 /// What the Console sidebar's split-view selection can hold. Only Agents

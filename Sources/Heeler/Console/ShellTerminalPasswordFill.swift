@@ -256,7 +256,7 @@ final class ShellTerminalPasswordTextField: UITextField {
         super.didMoveToWindow()
         guard window != nil, !hasTakenFocus else { return }
         hasTakenFocus = true
-        becomeFirstResponder()
+        holdingViewChainUntilNextTurn { _ = becomeFirstResponder() }
     }
 
     /// Hiding the text again while editing would make the next keystroke

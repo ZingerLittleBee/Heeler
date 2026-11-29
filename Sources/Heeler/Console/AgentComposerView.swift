@@ -1704,7 +1704,7 @@ final class AgentComposerUITextView: UITextView {
         super.didMoveToWindow()
         guard window != nil, claimsKeyboardWhenReady else { return }
         claimsKeyboardWhenReady = false
-        _ = becomeFirstResponder()
+        holdingViewChainUntilNextTurn { _ = becomeFirstResponder() }
     }
 
     /// A hardware Return sends and Shift-Return starts a new line. The

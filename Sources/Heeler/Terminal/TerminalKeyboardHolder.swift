@@ -63,6 +63,16 @@ final class TerminalKeyboardHolder: UITextView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         guard window != nil else { return }
-        becomeFirstResponder()
+        holdingViewChainUntilNextTurn { _ = becomeFirstResponder() }
+    }
+}
+
+extension UIView {
+    func holdingViewChainUntilNextTurn(_ body: () -> Void) {
+        let chain = Array(sequence(first: self, next: \.superview))
+        body()
+        DispatchQueue.main.async {
+            withExtendedLifetime(chain) {}
+        }
     }
 }
