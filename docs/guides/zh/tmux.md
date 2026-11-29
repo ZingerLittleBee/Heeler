@@ -105,7 +105,6 @@ Heeler 会直接将你的 Tmux 结构映射到控制台中，而不会改动你�
 - **Add：** 在 Composer 中轻点 **Add**，或在 Direct Input 的 **More** 菜单中轻点 **Add Image**、**Paste Image** 或 **Add File**，通过 SFTP 上传图片或文件并插入其路径。
 - **Changes 与 Skills：** 从 Agent 标题栏或 **More** 菜单打开 **Changes** 以查看所在目录未提交的 Git 变更，并在 Composer、Direct Input 或 Chat 中使用 `/` 或 **Skills** 浏览并插入 Host 上的技能。
 - **Close：** 关闭 Agent 或终端会关闭其对应的窗格或窗口。
-- **连接缓慢：** Heeler 会定期检查连接，回到前台时也会检查。某次检查等待 Tmux 超过 15 秒时，已打开的 Agent 的标题会显示 **Connection slow…**，此时你无法输入或发送。Tmux 应答后，输入随即恢复，无需重新连接。如果检查期间 Host 连续 12 秒没有发送任何数据，或 Tmux 在 30 秒内仍无应答，Heeler 会重新连接。
 
 ### Direct Input 中的换行键
 
@@ -177,6 +176,7 @@ Heeler 连接后会在后台读取每个 Agent 的对话，因此打开 Chat 时
 - **早于 3.5 的 Tmux：** **Shift-Return** 不会送达 Agent；请改用 **Control-J**（或在 Pi 之外使用 **Option-Return**）。
 - **`window-size largest` 下缩小桌面终端：** 当其他终端自行改变尺寸时 Tmux 不会发出通知，因此在 `window-size largest` 下，若桌面终端未分离或切换窗口而直接缩小，窗口尺寸会在下一次窗口或客户端变动时才重新收紧；若读取客户端尺寸失败，Heeler 不会改动窗口尺寸。
 - **同时查看：** 可以在桌面端和 Heeler 中打开同一个 Pane，两边都能输入。不提供 Templates 和窗格缩放。
+- **暂无 Connection slow…：** Herdr TUI、Herdr Core 和 Rex Host 会在连接检查遇到缓慢的链路而迟迟没有应答时，在已打开的 Agent 的标题中显示 **Connection slow…**。Tmux Host 暂不显示。
 - **Pi 与 Oh My Pi 扩展：** 扩展会上报 **Idle**、**Working**、**Done** 与 **Error**，不上报 **Blocked**；通过 `npx` 启动的 Pi 不会加载扩展。
 - **已重定向输出的窗格：** 如果你已经在 Tmux 中自行重定向某个窗格的输出，Heeler 不会改动它，其中的 Codex、Grok Build、OpenCode、Oh My Pi 或 Antigravity CLI 会保持 **Unknown**。
 - **包装脚本：** 以子进程方式启动 Agent 的脚本会留在 **Terminals** 中；请在脚本末尾使用 `exec`（例如 `exec claude "$@"`），让 Agent 直接主导窗格。

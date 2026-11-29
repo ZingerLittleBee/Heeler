@@ -104,7 +104,6 @@ Live terminals open on the Pane itself, even when a Tmux window is split across 
 - **Add:** Tap **Add** in the Composer, or **Add Image**, **Paste Image**, or **Add File** under **More** in Direct Input, to upload an image or file over SFTP and insert its path.
 - **Changes and Skills:** Open **Changes** from an Agent's header or **More** menu to inspect uncommitted Git changes in its directory, and use `/` or **Skills** in the Composer, Direct Input, or Chat to browse and insert skills from the Host.
 - **Close:** Closing an Agent or Terminal closes its pane or window.
-- **Slow connection:** Heeler checks the connection regularly and when it returns to the foreground. While a check waits more than 15 seconds for Tmux, an open Agent's title reads **Connection slow…** and you can't type or send. Once Tmux answers, input comes back without reconnecting. If the Host sends nothing at all for 12 seconds during a check, or Tmux doesn't answer within 30 seconds, Heeler reconnects.
 
 ### Newline keys in Direct Input
 
@@ -176,6 +175,7 @@ Open the Host in **Hosts**, tap its **Tmux** Server, tap **Host Helper**, review
 - **Tmux older than 3.5:** **Shift-Return** never reaches the Agent; use **Control-J** (or **Option-Return** outside Pi).
 - **Desktop terminal shrinking under `window-size largest`:** Tmux sends no notice when another terminal resizes on its own, so under `window-size largest` a desktop terminal that shrinks without detaching or changing windows is re-capped on the next window or client change rather than right away, and if reading client sizes fails Heeler leaves the window size alone.
 - **Concurrent viewers:** Open the same Pane on the desktop and in Heeler. Both can type. Templates and pane zoom are unavailable.
+- **No Connection slow… yet:** Herdr TUI, Herdr Core, and Rex Hosts show **Connection slow…** in an open Agent's title while a connection check waits on a slow link. Tmux Hosts don't show it yet.
 - **Pi and Oh My Pi extensions:** They report **Idle**, **Working**, **Done**, and **Error**, not **Blocked**, and starting Pi via `npx` does not load the extension.
 - **Panes already redirecting output:** If you already redirect a pane's output in Tmux, Heeler leaves it alone and Codex, Grok Build, OpenCode, Oh My Pi, or Antigravity CLI in that pane stays **Unknown**.
 - **Wrapper scripts:** A script that starts an Agent as a child process stays in **Terminals**; end the script with `exec`, such as `exec claude "$@"`, so the Agent leads the pane.
