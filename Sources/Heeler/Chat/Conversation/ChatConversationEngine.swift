@@ -237,8 +237,8 @@ struct ChatConversationSnapshot: Equatable, Sendable {
     /// file was rewritten, replaced or moved, or is shorter than the saved
     /// document read it to.
     var layoutGeneration = 0
-    /// Bumped whenever anything above changes.
     var revision = 0
+    var entriesVersion: UInt64 = 0
 }
 
 /// What a reducer is built from: the file it reads and, for a program whose
@@ -461,6 +461,7 @@ actor ChatConversationEngine {
     private var context = ChatProjectionContext()
     private var needsProjection = false
     private var snapshot = ChatConversationSnapshot()
+    private var nextEntriesVersion: UInt64 = 0
     private var lastSave: (revision: Int, date: Date)?
     private let workflowLimits: WorkflowLimits
     /// Journals by the Workflow's id, for the Workflows the transcript
@@ -561,7 +562,7 @@ actor ChatConversationEngine {
                 break
             }
             cached = document
-            update {
+            update(mayChangeEntries: true) {
                 $0.transcript = Self.restoredTranscript(from: document)
                 $0.readOffset = document.coverageEnd
                 $0.isFromCache = !document.entries.isEmpty
@@ -1747,7 +1748,7 @@ actor ChatConversationEngine {
         olderSearch = nil
         needsProjection = false
         let restored = Self.restoredTranscript(from: cached)
-        update {
+        update(mayChangeEntries: true) {
             $0.transcript = restored
             $0.phase = .following(path: path)
             $0.readFailure = nil
@@ -1927,7 +1928,7 @@ actor ChatConversationEngine {
             case (false, .loading) where olderSearch != nil: .loading
             case (false, _): .available
             }
-        update {
+        update(mayChangeEntries: true) {
             $0.transcript = transcript
             $0.older = older
             $0.readOffset = source.readOffset
@@ -1947,10 +1948,19 @@ actor ChatConversationEngine {
         error is CancellationError || error as? TransportError == .cancelled
     }
 
-    private func update(_ change: (inout ChatConversationSnapshot) -> Void) {
+    private func update(mayChangeEntries: Bool = false, _ change: (inout ChatConversationSnapshot) -> Void) {
         var next = snapshot
         change(&next)
-        guard next != snapshot else { return }
+        if mayChangeEntries {
+            if next.transcript.entries != snapshot.transcript.entries {
+                nextEntriesVersion &+= 1
+                next.entriesVersion = nextEntriesVersion
+            } else if next == snapshot {
+                return
+            }
+        } else if next == snapshot {
+            return
+        }
         next.revision = snapshot.revision + 1
         snapshot = next
     }

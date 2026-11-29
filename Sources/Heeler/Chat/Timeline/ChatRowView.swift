@@ -264,15 +264,81 @@ private struct ChatUserBubble: View {
     }
 }
 
+private struct ChatAttachmentFlowLayout: Layout {
+    var horizontalSpacing: CGFloat = 6
+    var verticalSpacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        let lines = computeLines(maxWidth: maxWidth, subviews: subviews)
+        let width = lines.map(\.width).max() ?? 0
+        let height = lines.reduce(CGFloat(0)) { $0 + $1.height }
+            + CGFloat(max(0, lines.count - 1)) * verticalSpacing
+        return CGSize(width: min(width, maxWidth), height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let lines = computeLines(maxWidth: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for line in lines {
+            var x = bounds.maxX - line.width
+            for item in line.items {
+                let itemY = y + (line.height - item.size.height) / 2
+                subviews[item.index].place(
+                    at: CGPoint(x: x, y: itemY),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: item.size.width, height: item.size.height))
+                x += item.size.width + horizontalSpacing
+            }
+            y += line.height + verticalSpacing
+        }
+    }
+
+    private struct LineItem {
+        let index: Int
+        let size: CGSize
+    }
+
+    private struct Line {
+        var items: [LineItem] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func computeLines(maxWidth: CGFloat, subviews: Subviews) -> [Line] {
+        var lines: [Line] = []
+        var current = Line()
+        let itemProposal = ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
+        for index in subviews.indices {
+            let measured = subviews[index].sizeThatFits(itemProposal)
+            let size = CGSize(width: min(measured.width, maxWidth), height: measured.height)
+            let nextWidth = current.items.isEmpty ? size.width : current.width + horizontalSpacing + size.width
+            if !current.items.isEmpty, nextWidth > maxWidth {
+                lines.append(current)
+                current = Line(items: [LineItem(index: index, size: size)], width: size.width, height: size.height)
+            } else {
+                current.items.append(LineItem(index: index, size: size))
+                current.width = nextWidth
+                current.height = max(current.height, size.height)
+            }
+        }
+        if !current.items.isEmpty {
+            lines.append(current)
+        }
+        return lines
+    }
+}
+
 private struct ChatAttachmentChips: View {
     let message: ChatUserMessage
 
     var body: some View {
-        HStack(spacing: 6) {
+        ChatAttachmentFlowLayout(horizontalSpacing: 6, verticalSpacing: 4) {
             if message.imageCount > 0 {
                 Label(
                     message.imageCount == 1 ? "1 image" : "\(message.imageCount) images",
                     systemImage: "photo")
+                    .lineLimit(1)
             }
             ForEach(message.attachmentLabels.indices, id: \.self) { @Sendable index in
                 MainActorContent {
@@ -280,10 +346,9 @@ private struct ChatAttachmentChips: View {
                         .lineLimit(1)
                 }
             }
-            // Only while the program holds it: once delivered, the bubble
-            // reads like any other, as in the program's own terminal.
             if message.delivery == .queued {
                 Label(Self.queuedText, systemImage: "clock")
+                    .lineLimit(1)
             }
         }
         .font(.caption)
@@ -371,6 +436,7 @@ private struct ChatReasoningRow: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -403,9 +469,10 @@ private struct ChatTurnHeaderRow: View {
     let toggle: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             switch header.state {
             case .working(let since):
                 TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -418,6 +485,7 @@ private struct ChatTurnHeaderRow: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .accessibilityAddTraits(.updatesFrequently)
             case .worked(let duration):
                 Button(action: toggle) {
@@ -432,6 +500,7 @@ private struct ChatTurnHeaderRow: View {
                     }
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -441,7 +510,7 @@ private struct ChatTurnHeaderRow: View {
             }
             Rectangle()
                 .fill(Color(uiColor: .separator))
-                .frame(height: 1 / 3)
+                .frame(height: 1 / max(displayScale, 1))
                 .accessibilityHidden(true)
         }
     }
@@ -519,7 +588,7 @@ private struct ChatToolGroupRow: View {
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -653,7 +722,7 @@ private struct ChatSubagentActivityRow: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -754,7 +823,7 @@ private struct ChatToolRow: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -1266,6 +1335,7 @@ private struct ChatNoticeRow: View {
 
 private struct ChatDividerRow: View {
     let divider: ChatDivider
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         VStack(spacing: 4) {
@@ -1285,7 +1355,6 @@ private struct ChatDividerRow: View {
                     .multilineTextAlignment(.center)
             }
         }
-        // The preview's lines, not the whole summary the detail holds.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [title, divider.accessibilityPreview].compactMap { $0 }.joined(separator: ", ")))
     }
@@ -1293,7 +1362,7 @@ private struct ChatDividerRow: View {
     private var line: some View {
         Rectangle()
             .fill(Color(uiColor: .separator))
-            .frame(height: 1 / 3)
+            .frame(height: 1 / max(displayScale, 1))
             .frame(maxWidth: .infinity)
     }
 
