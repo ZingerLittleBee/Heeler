@@ -29,7 +29,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
-- When reading a conversation times out, **Chat** says the Host is slow to answer and counts down to its next try, waiting longer after each timeout up to 30 seconds, with **Retry Now** and **Show Agent Terminal**. Saved messages stay on screen under a banner.
+- When reading a conversation times out, **Chat** says the Host is slow to answer and counts down to its next try, waiting longer after each timeout up to 30 seconds, with **Retry Now** and **Show Agent Terminal**. Saved messages stay on screen under a banner. (PR #910)
 - Improve Console responsiveness, network recovery, and memory use: pipeline Rex inventory reads, batch tmux environment and inventory commands, switch SSH and overlay connections from polling to event-driven blocking I/O, recycle active Tailscale and ZeroTier tunnels on network changes, and shed hidden Chat memory under memory pressure. (PR #902)
 - Move the **Claude Code limits**, **Codex limits** and **Antigravity limits** switches from **Usage Limits** to each Host's page in **Settings › Usage**, kept once for the Host rather than for each of its Servers. **Usage Limits** opens these settings from its gear button and from a program whose limits are off. (PR #894)
 - Show **Close Agent**'s trash icon in red, like its title, in an Agent's **More** menus. (PR #884)
