@@ -24,6 +24,8 @@ struct PairingScanView: View {
     /// Add Host for the machine just paired, once its look has ended.
     @State private var wizard: NewHostWizard?
     @State private var cameraAccess: CameraAccess = .undetermined
+    @State private var emptyPasteFeedback: String?
+    @State private var emptyPasteDismissTask: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
 
     init(
@@ -81,6 +83,7 @@ struct PairingScanView: View {
                 }
             }
             .task { await resolveCameraAccess() }
+            .onDisappear { emptyPasteDismissTask?.cancel() }
             .onChange(of: store.pairedHost) { _, paired in
                 guard let paired else { return }
                 dismiss()
@@ -114,7 +117,7 @@ struct PairingScanView: View {
             ContentUnavailableView {
                 Label("Camera Access Needed", systemImage: "camera")
             } description: {
-                Text(store.scanFailureMessage ?? deniedCameraCopy)
+                Text(emptyPasteFeedback ?? store.scanFailureMessage ?? deniedCameraCopy)
             } actions: {
                 pastePairingCodeButton
                 Button("Open Settings") { openSettings() }
@@ -128,7 +131,8 @@ struct PairingScanView: View {
                     Label("Scanning Unavailable", systemImage: "camera")
                 } description: {
                     Text(
-                        store.scanFailureMessage
+                        emptyPasteFeedback
+                            ?? store.scanFailureMessage
                             ?? String(localized: "This device cannot scan QR codes. Paste a Pairing Code, or add the Host manually instead."))
                 } actions: {
                     pastePairingCodeButton
@@ -138,37 +142,53 @@ struct PairingScanView: View {
         }
     }
 
-    /// The manual fallback: hand off to the presenter (which owns the manual
-    /// Host form) and close this sheet, mirroring the `onPaired` hand-off.
     private func addManually() {
         onAddManually()
         dismiss()
     }
 
     private var scannerViewport: some View {
-        PairingCodeScanner { store.submit(scannedCode: $0) }
-            .ignoresSafeArea(edges: .bottom)
-            .overlay(alignment: .bottom) {
-                VStack(spacing: 12) {
-                    pastePairingCodeButton
-                    Text(
-                        store.scanFailureMessage
-                            ?? String(localized: "Point the camera at the Pairing Code shown on the computer."))
-                        .font(.callout)
-                        .multilineTextAlignment(.center)
-                        .padding(12)
-                        .background(.regularMaterial, in: .rect(cornerRadius: 12))
+        PairingCodeScanner {
+            emptyPasteDismissTask?.cancel()
+            emptyPasteFeedback = nil
+            store.submit(scannedCode: $0)
+        }
+        .ignoresSafeArea(edges: .bottom)
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        pastePairingCodeButton
+                        addManuallyOverlayButton
+                    }
+                    VStack(spacing: 10) {
+                        pastePairingCodeButton
+                        addManuallyOverlayButton
+                    }
                 }
-                .padding()
+                Text(
+                    emptyPasteFeedback
+                        ?? store.scanFailureMessage
+                        ?? String(localized: "Point the camera at the Pairing Code shown on the computer."))
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .padding(12)
+                    .background(.regularMaterial, in: .rect(cornerRadius: 12))
             }
+            .padding()
+        }
     }
 
-    /// User-initiated paste so iOS can show its pasteboard prompt against a
-    /// tap, not against a background read (#204). Feeds the same `submit`
-    /// path a scan uses; empty clipboard is a no-op, not a new error.
     private var pastePairingCodeButton: some View {
         Button("Paste Pairing Code") { pastePairingCode() }
             .buttonStyle(.borderedProminent)
+    }
+
+    private var addManuallyOverlayButton: some View {
+        Button("Add Manually") { addManually() }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .background(.regularMaterial, in: Capsule())
     }
 
     private var deniedCameraCopy: String {
@@ -178,7 +198,20 @@ struct PairingScanView: View {
     private func pastePairingCode() {
         let pasted = UIPasteboard.general.string?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !pasted.isEmpty else { return }
+        guard !pasted.isEmpty else {
+            let message = String(localized: "No text on the clipboard to paste.")
+            emptyPasteFeedback = message
+            AccessibilityNotification.Announcement(message).post()
+            emptyPasteDismissTask?.cancel()
+            emptyPasteDismissTask = Task {
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { return }
+                emptyPasteFeedback = nil
+            }
+            return
+        }
+        emptyPasteDismissTask?.cancel()
+        emptyPasteFeedback = nil
         store.submit(scannedCode: pasted)
     }
 
@@ -222,6 +255,15 @@ private struct PairingCeremonyView: View {
         case active
         case done
         case failed
+
+        var accessibilityStatus: String {
+            switch self {
+            case .pending: String(localized: "Pending")
+            case .active: String(localized: "In progress")
+            case .done: String(localized: "Complete")
+            case .failed: String(localized: "Failed")
+            }
+        }
     }
 
     var body: some View {
@@ -324,6 +366,9 @@ private struct PairingCeremonyView: View {
                     .foregroundStyle(.red)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(status.accessibilityStatus)
     }
 
     private func title(for step: PairingStep) -> String {
@@ -378,9 +423,14 @@ private struct PairingCodeScanner: UIViewControllerRepresentable {
 
     func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {
         guard !scanner.isScanning else { return }
-        // Fails only when capture is unavailable (already gated on
-        // authorization and isSupported); the denied path covers the rest.
         try? scanner.startScanning()
+    }
+
+    static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
+        if scanner.isScanning {
+            scanner.stopScanning()
+        }
+        scanner.delegate = nil
     }
 
     @MainActor
