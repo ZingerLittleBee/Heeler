@@ -169,6 +169,33 @@ enum TmuxLaunch {
             paths: paths, loginShell: false)
     }
 
+    static func endUnattachedAttachSessions(
+        ids: [String], instance: TmuxServerInstance, paths: TmuxPaths
+    ) -> Command? {
+        let validIDs = ids.filter { isID($0, prefix: "$") }
+        guard !validIDs.isEmpty else { return nil }
+        if validIDs.count == 1, let only = validIDs.first {
+            return endUnattachedAttachSession(id: only, instance: instance, paths: paths)
+        }
+        let format = [
+            "#{&&:#{==:#{pid}:#{start_time},\(instance.pid):\(instance.startTime)},",
+            "#{&&:#{==:#{session_attached},0},#{!=:#{@heeler-attach},}}}",
+        ].joined()
+        var lines: [String] = [
+            "t=\(HerdrCoreLocator.quoted(paths.executable))",
+            "s=\(HerdrCoreLocator.quoted(paths.socket))",
+            "rc=0",
+        ]
+        for id in validIDs {
+            let kill = ["kill-session", "-t", id].map(TmuxControlCommand.quoted).joined(separator: " ")
+            let args = shellArguments(["if-shell", "-F", "-t", id, format, kill]).joined(separator: " ")
+            lines.append("err=$(\"$t\" -N -S \"$s\" \(args) 2>&1 >/dev/null); st=$?")
+            lines.append("if [ \"$st\" -ne 0 ]; then case \"$err\" in *\"can't find session:\"*|*\"can't find target:\"*) ;; *) rc=1 ;; esac; fi")
+        }
+        lines.append("exit \"$rc\"")
+        return Command(script: Data((lines.joined(separator: "\n") + "\n").utf8), throughLoginShell: false)
+    }
+
     /// The session name for a Worktree: the branch, with `.` and `:` replaced by
     /// `-` because tmux rejects both in a session name, then `-2`, `-3`, …
     /// while that name is already taken.
@@ -295,6 +322,30 @@ enum TmuxLaunch {
     /// its id (`$n`), never its name, and filtered on the Host so no value crosses SSH.
     static func showEnvironment(session: String, paths: TmuxPaths) -> Command {
         environmentNamesCommand(["-u", "show-environment", "-t", session, "-s"], paths: paths)
+    }
+
+    static func showEnvironmentBatch(
+        sessions: [String], paths: TmuxPaths, nonce: String
+    ) -> Command {
+        var lines: [String] = [
+            "t=\(HerdrCoreLocator.quoted(paths.executable))",
+            "s=\(HerdrCoreLocator.quoted(paths.socket))",
+            "n=\(HerdrCoreLocator.quoted(nonce))",
+            "a=\(HerdrCoreLocator.quoted(environmentNamesAwk))",
+        ]
+        let globalAsk = (["\"$t\"", "-N", "-S", "\"$s\""] + shellArguments(["-u", "show-environment", "-g", "-s"]))
+            .joined(separator: " ")
+        lines.append("printf '%s global\\n' \"$n\"")
+        lines.append("e=$(\(globalAsk)) || exit \"$?\"")
+        lines.append("[ -z \"$e\" ] || printf '%s\\n' \"$e\" | LC_ALL=C awk \"$a\"")
+        for id in sessions {
+            let ask = (["\"$t\"", "-N", "-S", "\"$s\""] + shellArguments(["-u", "show-environment", "-t", id, "-s"]))
+                .joined(separator: " ")
+            lines.append("printf '%s session %s\\n' \"$n\" \(shellWord(id))")
+            lines.append("e=$(\(ask)) || exit \"$?\"")
+            lines.append("[ -z \"$e\" ] || printf '%s\\n' \"$e\" | LC_ALL=C awk \"$a\"")
+        }
+        return Command(script: Data((lines.joined(separator: "\n") + "\n").utf8), throughLoginShell: false)
     }
 
     /// The last non-empty line. A login shell's startup files may print before it.

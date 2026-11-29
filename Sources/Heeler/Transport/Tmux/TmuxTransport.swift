@@ -68,6 +68,8 @@ protocol TmuxTransport: HostHelperConnection {
     /// Letting go of the stream closes the exec.
     func inventory() async throws -> AsyncThrowingStream<TmuxInventory, any Error>
 
+    func inventoryEvents() async throws -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error>
+
     /// Opens an Attach on `pane` of the server the last `status()` answered
     /// (ADR 0045): a session of Heeler's own holding the Pane's window, with
     /// one control client attached to it, and the Pane's first paint. It holds
@@ -89,6 +91,25 @@ protocol TmuxTransport: HostHelperConnection {
 extension TmuxTransport {
     func abandon() async {
         try? await close()
+    }
+
+    func inventoryEvents() async throws -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error> {
+        let source = try await inventory()
+        let (stream, continuation) = AsyncThrowingStream.makeStream(of: TmuxInventoryLoop.Event.self)
+        let task = Task {
+            do {
+                for try await item in source {
+                    continuation.yield(.inventory(item))
+                }
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        continuation.onTermination = { _ in
+            task.cancel()
+        }
+        return stream
     }
 }
 
@@ -294,6 +315,16 @@ actor TmuxSSHTransport: TmuxTransport {
     // MARK: Inventory
 
     func inventory() async throws -> AsyncThrowingStream<TmuxInventory, any Error> {
+        let (channel, nonce) = try await openInventoryChannel()
+        return Self.inventories(from: channel, nonce: nonce, silenceLimit: loopSilenceLimit)
+    }
+
+    func inventoryEvents() async throws -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error> {
+        let (channel, nonce) = try await openInventoryChannel()
+        return Self.inventoryEventStream(from: channel, nonce: nonce, silenceLimit: loopSilenceLimit)
+    }
+
+    private func openInventoryChannel() async throws -> (any WindowsTerminalExecChannel, String) {
         try requireOpen()
         guard let paths else { throw TransportError.tmuxServerNotRunning(socketName: socketName) }
         let nonce = nonce()
@@ -303,11 +334,9 @@ actor TmuxSSHTransport: TmuxTransport {
             try? await channel.close(timeout: Self.closeTimeout)
             throw TransportError.sshUnreachable(detail: String(localized: "The SSH connection is closed."))
         }
-        return Self.inventories(from: channel, nonce: nonce, silenceLimit: loopSilenceLimit)
+        return (channel, nonce)
     }
 
-    /// Reads the loop until it says its server is gone, its exec ends, or it
-    /// goes silent for longer than its heartbeat allows.
     private static func inventories(
         from channel: any WindowsTerminalExecChannel, nonce: String, silenceLimit: Duration
     ) -> AsyncThrowingStream<TmuxInventory, any Error> {
@@ -335,7 +364,37 @@ actor TmuxSSHTransport: TmuxTransport {
         }
         continuation.onTermination = { _ in
             reading.cancel()
-            // A read in flight ends with its channel, not with its task.
+            Task { try? await channel.close(timeout: closeTimeout) }
+        }
+        return stream
+    }
+
+    private static func inventoryEventStream(
+        from channel: any WindowsTerminalExecChannel, nonce: String, silenceLimit: Duration
+    ) -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error> {
+        let (stream, continuation) = AsyncThrowingStream.makeStream(of: TmuxInventoryLoop.Event.self)
+        let reading = Task {
+            var reader = TmuxInventoryLoop.Reader(nonce: nonce)
+            var failure: (any Error)?
+            do {
+                loop: while !Task.isCancelled {
+                    guard let bytes = try await channel.read(maximumBytes: 64 * 1024, timeout: silenceLimit)
+                    else { break }
+                    for event in reader.read(bytes) {
+                        switch event {
+                        case .inventory, .alive: continuation.yield(event)
+                        case .gone: break loop
+                        }
+                    }
+                }
+            } catch {
+                failure = error
+            }
+            try? await channel.close(timeout: closeTimeout)
+            continuation.finish(throwing: failure)
+        }
+        continuation.onTermination = { _ in
+            reading.cancel()
             Task { try? await channel.close(timeout: closeTimeout) }
         }
         return stream
