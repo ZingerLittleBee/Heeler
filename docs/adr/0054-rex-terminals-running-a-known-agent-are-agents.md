@@ -240,7 +240,9 @@ client on the local socket with inert stand-in agents in lab sessions
   worktree, Changes and Skills read when opened, and the conversation title
   rename. Rename Workspace, Rename Agent, Rename Tab and New Agent, through
   Windows PowerShell, are offered on native Windows too. A row still reads no
-  Changes totals (`rowsReadChanges`).
+  Changes totals (`rowsReadChanges`). (Updated 2026-11-29: on macOS and Linux
+  a row reads them, see
+  [ADR 0056's update of 2026-11-29](0056-rex-agents-open-the-agent-detail-with-chat.md#update-2026-11-29-row-changes-totals).)
 - Close is offered at a negotiated revision of 20 or newer. Heeler reads each
   terminal's foreground again and refuses when its process or Agent kind
   changed since the inventory listed it, then sends `block.close` or
