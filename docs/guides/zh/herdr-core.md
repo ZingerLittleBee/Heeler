@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/herdr-core.md at 87fd6466 -->
+<!-- Translated from docs/guides/herdr-core.md at 3b47afaa -->
 # 连接 Herdr Core
 
 Herdr 桌面端中的 Agent 归属于 Herdr Core，这是一个独立于 Herdr TUI 的服务端。在同时运行两者的机器上，它们各自是 Heeler 中同一个 Host 的一个 Server。大多数人在 Mac 上搭配 Herdr 桌面端运行 Herdr Core，Heeler 也支持连接 Linux Herdr Core 与[原生 Windows](#native-windows) `herdr-core.exe`。在 macOS 和 Linux 上，Agent Notifications、Live Activity 和 Usage 需要 [Host Helper](#host-helper)。
@@ -101,6 +101,7 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 - **Send 与 Stop：** 仅当同一个 Agent 仍持有该终端时，**Send** 才会粘贴草稿并按下回车。当状态为 **Working** 且草稿为空时，**Send** 会变为 **Stop**。对于 Grok Build，请通过 Direct Input 或工具键盘按下 **Control-C**。
 - **Add：** 在 Composer 中轻点 **Add**，或在 Direct Input 的 **More** 下轻点 **Add Image** 或 **Add File**，即可上传文件并插入其路径。
 - **Close：** 关闭标签页或窗格会结束其终端。
+- **连接缓慢：** Heeler 会定期检查连接，回到前台时也会检查。某次检查等待 core 超过 15 秒时，已打开的 Agent 的标题会显示 **Connection slow…**，此时你无法输入或发送。core 应答后，输入随即恢复，无需重新连接。如果 30 秒内仍无应答，Heeler 会重新连接。
 
 如果 Host 未响应某一步 Send，Heeler 绝不会重复发送该消息，而是提供 **Edit Draft** 以便你先检查终端。当 **Send** 或 **Stop** 无法干净地完成时，Composer 会保留草稿并显示提示：
 
@@ -131,6 +132,7 @@ Heeler 会在不启动任何服务的情况下查看一次，并列出这台机�
 | OpenCode | 支持 macOS 和 Linux。由 Heeler 启动时，或搭配 Heeler 的 OpenCode 插件（从 Chat 中提供）时绑定。否则请使用 **Choose a Conversation**。 |
 
 - **Can't Tell the Conversation：** 当 Chat 无法证实当前对话时，会显示 **Can't Tell the Conversation** 以及解决方法和 **Check Again**。在 macOS 和 Linux 上，轻点 **Choose a Conversation**，预览对话后轻点 **Use This Conversation**。
+- **后台读取：** 在 macOS 和 Linux 上，Heeler 连接后会在后台读取每个 Agent 的对话，因此打开 Chat 时历史已经读好，该 Agent 也会保留一份[已保存的 Chat](chat.md#host-离线时)。只有当 Heeler 能确定该终端处于哪个对话，或你选择过对话时，它才会读取；OpenCode、Amp 和 Devin CLI 只在其 Chat 打开时读取。
 - **Windows 上的 Pi 与 Oh My Pi：** 在 Chat 中轻点 **Add Heeler's Extension…**，查看 `.pi\agent\extensions`、`.omp\agent\extensions` 以及 Oh My Pi 配置文件夹，轻点 **Add to … Folders** 写入 `heeler-session.js`，然后重启该 Agent。
 
 ## Host Helper
