@@ -697,7 +697,15 @@ Work can hold a Claude Code or Antigravity CLI Agent at Working in the list.
   transcript, and only the screen read that Chat skips would see it, so they
   neither keep it watching nor hold the Agent at Working until the Chat shows.
   Its Swarm task workers still do.
-- The cost is one check, at most one exec and one SFTP read, per Agent per
-  connection, and then the conversation's own reads. Past those, a status, turn
-  or foreground event makes no check for an Agent whose Chat is neither open nor
-  watching.
+- The cost per Agent per connection is one check, usually one exec and the reads
+  of the program's own evidence, and then the conversation's own reads. A Codex
+  check reads the head of each rollout its process holds, up to eight. A Droid
+  check takes up to four execs: its processes and the session its hook reports
+  are read once, and again when that first pass names no session. A check that
+  fails or is cut short, and a conversation not found yet or not read, is made
+  at most three more times while the Agent's record stays the same. An Agent
+  still launching, with no conversation yet, or whose conversation has no file
+  yet or is not found, is checked again at each of its status changes, and a
+  conversation still not found then gets its three more tries again. Past
+  those, a status, turn or foreground event makes no check for an Agent whose
+  Chat is neither open nor watching.
