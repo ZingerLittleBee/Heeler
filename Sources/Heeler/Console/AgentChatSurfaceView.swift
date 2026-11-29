@@ -355,9 +355,8 @@ struct AgentChatSurfaceView: View {
         .onChange(of: composer.composedDraft) { _, draft in
             chat?.draftDidChange(to: draft)
         }
-        .onChange(of: chat.map(ObjectIdentifier.init)) { previous, current in
-            guard previous == nil, current != nil, isOnStage() else { return }
-            chat?.show(viewerID)
+        .onChange(of: chat.map(ObjectIdentifier.init)) {
+            ChatStageEntry.chatDidChange(to: chat, viewer: viewerID, isOnStage: isOnStage())
         }
         // The writer's lock can become readable after Chat has loaded the
         // session. Bind when its displayed draft owner becomes available.
@@ -2585,6 +2584,19 @@ private struct ChatScrollEdgeEffect: View {
             .frame(height: height)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+}
+
+/// Follows the Chat in place when the Console ends one and makes another, as
+/// after a long time away when the Host reconnects, or makes the first only
+/// once its Host is back after a relaunch. Chat otherwise follows only on
+/// appear, so the Chat in place would never read and would stay loading
+/// until Chat appeared again.
+@MainActor
+enum ChatStageEntry {
+    static func chatDidChange(to chat: AgentChatStore?, viewer: UUID, isOnStage: Bool) {
+        guard let chat, isOnStage else { return }
+        chat.show(viewer)
     }
 }
 
