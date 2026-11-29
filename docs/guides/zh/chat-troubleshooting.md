@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/chat-troubleshooting.md at 24d0400e -->
+<!-- Translated from docs/guides/chat-troubleshooting.md at 4a6fc97d -->
 # Chat 疑难排解
 
 这里是 [Chat](chat.md) 中最常见问题的处理方法。Chat 里的其他提示大多会直接说明该怎么做。如果 Chat 做不到某件事，轻点 **Show Agent Terminal**，在终端中继续。
@@ -42,7 +42,7 @@ Codex 在 [openai/codex#48500](https://github.com/openai/codex/issues/48500) 中
 ## Conversation Not Found
 
 - 如果 Agent 是用自定义配置目录启动的（例如 `CLAUDE_CONFIG_DIR`、`CODEX_HOME` 或 `GROK_HOME`），请在 **Settings > Agents & Accounts** 中将该目录添加为 Account，这样 Chat 就会在其中查找 Transcript，然后轻点 **Check Again**。
-- Rex Host 没有 Accounts 文件；此外，使用其他数据库（例如 `OPENCODE_DB`）的 OpenCode Agent 也无法被找到——Chat 只读取 OpenCode 的默认数据库。
+- 没有安装 [Host Helper](rex.md#host-helper) 的 Rex Host（原生 Windows 上的 Rex 都属于这种情况）没有 Accounts 文件，Chat 只在默认目录中查找。此外，使用其他数据库（例如 `OPENCODE_DB`）的 OpenCode Agent 也无法被找到——Chat 只读取 OpenCode 的默认数据库。
 
 ## Chat 提示终端显示的是另一个对话
 
