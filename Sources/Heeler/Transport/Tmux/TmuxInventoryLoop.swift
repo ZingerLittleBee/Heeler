@@ -16,9 +16,7 @@ import Foundation
 /// A row is a line of ids and numbers, then the names and other free text as
 /// space-separated `#{q:...}` fields ending in ` .`, since a directory or an
 /// option can hold spaces, tabs, newlines, `$` variables or control bytes (and
-/// tmux 3.4/3.5a run `strvis` over printed text). The format holds only what
-/// changes when something happens: no title, cursor position or activity time,
-/// which would print a snapshot every second.
+/// tmux 3.4/3.5a run `strvis` over printed text).
 ///
 /// `scripts/test-tmux-inventory-loop.py` runs the script through real shells
 /// against a real tmux.
@@ -33,6 +31,7 @@ enum TmuxInventoryLoop {
 
     /// How many asks pass between two `alive` lines while nothing changes.
     static let heartbeatTicks = 5
+    static let titleTicks = 5
     /// A loop silent this long is taken for lost.
     static let silenceLimit = Duration.seconds(20)
     /// The most of one process's arguments that leaves the Host.
@@ -52,8 +51,9 @@ enum TmuxInventoryLoop {
         "@heeler-status", "@heeler-session", "@heeler-pipe", "@heeler-attach", "@heeler-worktree",
         "@heeler-chat", "@heeler-agent-name",
     ]
+    private static let titleField = "#{?#{==:#{pane_title},#{host}},,#{q:pane_title}}"
     fileprivate static var fixedFieldCount: Int { fixedFields.count }
-    fileprivate static var textFieldCount: Int { textFields.count }
+    fileprivate static var textFieldCount: Int { textFields.count + 1 }
     /// A row whose text is longer than this is not one.
     fileprivate static let rowTextLimit = 1 << 20
 
@@ -65,6 +65,10 @@ enum TmuxInventoryLoop {
     /// `;` would not do: tmux takes one that ends an argument for the end of the
     /// command.
     static let format: String =
+        fixedFields.joined(separator: "\t")
+        + "\n" + (textFields.map { "#{q:\($0)}" } + [titleField]).joined(separator: " ") + " ."
+
+    static let changeFormat: String =
         fixedFields.joined(separator: "\t")
         + "\n" + textFields.map { "#{q:\($0)}" }.joined(separator: " ") + " ."
 
@@ -83,6 +87,7 @@ enum TmuxInventoryLoop {
             "s=\(quoted(socket))",
             "n=\(quoted(nonce))",
             "F=\(quoted(format))",
+            "K=\(quoted(changeFormat))",
             "P=/usr/bin/perl",
         ] + argumentReader + watcher + [
             // The shell that reads this waits on its input, which only ends, and
@@ -115,14 +120,23 @@ enum TmuxInventoryLoop {
             "g=",
             "tracked=",
             "previousNames=",
+            "rows=",
+            "shownRows=",
             "f=1",
             "i=0",
+            "j=0",
             "k=$(uname -s 2>/dev/null)",
             "while :; do",
-            #"c=$("$t" -N -u -S "$s" list-panes -a -F "$F" 2>/dev/null </dev/null) || break"#,
+            #"c=$("$t" -N -u -S "$s" list-panes -a -F "$K" 2>/dev/null </dev/null) || break"#,
             "r=",
-            #"if [ -n "$f" ] || [ "$c" != "$o" ]; then"#,
-            #"r=$({ printf '%s\n' "$g"; printf '%s body\n' "$n"; printf '%s\n' "$c"; } | awk -v n="$n" '"#,
+            "changed=",
+            #"if [ -n "$f" ] || [ "$c" != "$o" ] || [ "$j" -ge \#(titleTicks) ]; then"#,
+            #"rows=$("$t" -N -u -S "$s" list-panes -a -F "$F" 2>/dev/null </dev/null) || break"#,
+            "j=0",
+            #"if [ -n "$f" ] || [ "$c" != "$o" ] || [ "$rows" != "$shownRows" ]; then"#,
+            "changed=1",
+            "shownRows=$rows",
+            #"r=$({ printf '%s\n' "$g"; printf '%s body\n' "$n"; printf '%s\n' "$rows"; } | awk -v n="$n" '"#,
             awkQuotedFieldFunction,
             #"!b{if($0==n" body")b=1;else if(NF==2)G[$1]=$2;next}"#,
             #"{s=s $0 "\n"}"#,
@@ -146,6 +160,7 @@ enum TmuxInventoryLoop {
             #"g=$(printf '%s\n' "$r" | sed -n 's/^S //p')"#,
             #"tracked=$(printf '%s\n' "$r" | sed -n 's/^N //p')"#,
             "fi",
+            "fi",
             // Only explicitly named Agents need a process check on a quiet tick.
             // A replacement of the same kind can leave every tmux field identical.
             "names=",
@@ -157,8 +172,8 @@ enum TmuxInventoryLoop {
             #"printf 'N %s %s %s\n' "$pane" "$program" "$name""#,
             "done)",
             "fi",
-            #"if [ -n "$f" ] || [ "$c" != "$o" ] || [ "$names" != "$previousNames" ]; then"#,
-            #"printf '%s begin\n%s\n%s argv\n' "$n" "$c" "$n" || return 0"#,
+            #"if [ -n "$changed" ] || [ "$names" != "$previousNames" ]; then"#,
+            #"printf '%s begin\n%s\n%s argv\n' "$n" "$shownRows" "$n" || return 0"#,
             #"printf '%s\n' "$r" | sed -n 's/^R //p' | a || return 0"#,
             #"[ -z "$names" ] || printf '%s\n' "$names" || return 0"#,
             #"printf '%s end\n' "$n" || return 0"#,
@@ -168,6 +183,7 @@ enum TmuxInventoryLoop {
             "i=0",
             "fi",
             "i=$((i + 1))",
+            "j=$((j + 1))",
             #"if [ "$i" -ge \#(heartbeatTicks) ]; then"#,
             #"printf '%s alive\n' "$n" || return 0"#,
             "i=0",
@@ -522,7 +538,7 @@ enum TmuxInventoryLoop {
                 paneIndex: paneIndex, processID: processID, command: fields[2], path: fields[3],
                 width: width, height: height, isDead: isDead, hasPipe: hasPipe,
                 status: fields[4], agentSession: fields[5], pipeMark: fields[6], attachMark: fields[7],
-                worktree: fields[8], chatPick: fields[9])
+                worktree: fields[8], chatPick: fields[9], title: fields[11])
         }
 
         static func positiveNumber(_ field: Data.SubSequence) -> Int? {

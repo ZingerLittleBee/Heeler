@@ -23,8 +23,9 @@ struct TmuxInventoryLoopTests {
     @Test func theOneServerCommandCarriesNoStartAndTheSocketPath() {
         let script = script()
         let commands = script.split(separator: "\n").filter { $0.contains("\"$t\"") }
-        #expect(commands.count == 1)
-        #expect(commands.allSatisfy { $0.contains(#""$t" -N -u -S "$s" list-panes -a -F "$F""#) })
+        #expect(commands.count == 2)
+        #expect(commands.first?.contains(#""$t" -N -u -S "$s" list-panes -a -F "$K""#) == true)
+        #expect(commands.last?.contains(#""$t" -N -u -S "$s" list-panes -a -F "$F""#) == true)
         #expect(script.contains("\nt='/usr/bin/tmux'\n"))
         #expect(script.contains("\ns='/tmp/tmux-501/default'\n"))
         #expect(!script.contains(" -L "))
@@ -47,8 +48,8 @@ struct TmuxInventoryLoopTests {
         #expect(script().contains("sleep 1\n"))
     }
 
-    @Test func theFormatHoldsOnlyWhatChangesWhenSomethingHappens() {
-        let format = TmuxInventoryLoop.format
+    @Test func theChangeFormatHoldsOnlyWhatChangesWhenSomethingHappensAndRowsAddTheTitle() {
+        let format = TmuxInventoryLoop.changeFormat
         var names: [String] = []
         var rest = Substring(format)
         while let open = rest.range(of: "#{") {
@@ -71,6 +72,9 @@ struct TmuxInventoryLoopTests {
         }
         // Twelve fixed fields on the row's first line and ten shell-quoted text fields after it.
         #expect(names.count == 12 + 11)
+        #expect(
+            TmuxInventoryLoop.format
+                == String(format.dropLast(2)) + " #{?#{==:#{pane_title},#{host}},,#{q:pane_title}} .")
     }
 
     // MARK: Reading

@@ -43,6 +43,7 @@ struct TmuxInventory: Equatable, Sendable {
         var attachMark = ""
         var worktree = ""
         var chatPick = ""
+        var title = ""
         /// Present only while the named foreground process still owns the tty.
         var namedProgram: String?
         var managementName: String?
