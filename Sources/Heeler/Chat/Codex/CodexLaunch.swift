@@ -37,6 +37,11 @@ enum ChatLaunchNotice: String, Codable, Equatable, Sendable {
     }
 }
 
+struct CodexThreadHold: Equatable, Sendable {
+    let threads: Set<String>
+    let launchesOnSharedServer: Bool
+}
+
 /// Remembers which live Agent terminal instances have had their launch notice
 /// banner dismissed, so the banner stays hidden across app restarts while the
 /// same terminal keeps running, and drops entries once the notice clears, the

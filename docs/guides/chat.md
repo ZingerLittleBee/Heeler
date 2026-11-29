@@ -28,7 +28,7 @@ Start Codex with `--no-daemon`, and continue a conversation with `codex --no-dae
 codex --no-daemon
 ```
 
-Codex's shared background server can't tell Herdr which terminal a conversation is in, so Chat could keep waiting or show another Agent's conversation. Turning off `daemon_auto_start` in Codex's settings isn't enough.
+Codex's shared background server can't tell Herdr which terminal a conversation is in, so Chat shows no conversation for a Codex started without `--no-daemon`. Turning off `daemon_auto_start` in Codex's settings isn't enough.
 
 Until Codex fixes this, add an alias to your shell's startup file (such as `~/.zshrc`, `~/.bashrc`, or `~/.config/fish/config.fish`). It also covers Agents that Herdr brings back after a restart:
 

@@ -40,6 +40,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Stop **Chat** showing another terminal's conversation for a Codex Agent on a Herdr TUI Host. Chat now shows a conversation Herdr reports only when the Agent's own Codex has it open. A Codex started without `--no-daemon` shows **Codex Started Without --no-daemon** instead, and a `--no-daemon` Codex that Herdr reports another terminal's conversation for shows **Another Terminal's Conversation**.
 - Restore the Agent detail header title pill to its compact 44 pt height, centered layout, and fixed typography without a trailing model switcher chevron while keeping Large Content Viewer support on long press. (PR #907)
 - Allow sending messages to Antigravity CLI after a turn that created or edited an unreviewed artifact on Rex, `herdr-core`, and `tmux` Hosts. Antigravity CLI 1.5.18 reports `blocked` (`Approve plan`) while showing `1 artifact · /artifact to review` above its open prompt box, which previously marked the Agent Blocked and refused Composer Send. (PR #904)
 - Give **Rename Tab** its own icon in an Agent's **More** menu, keep the compact **Back** button and terminal top gradient scrim visible, clamp floating Agent header and switcher Dynamic Type sizes with Large Content Viewer support on long press, and remove hidden accessibility elements over the Agent switcher. (PR #902)

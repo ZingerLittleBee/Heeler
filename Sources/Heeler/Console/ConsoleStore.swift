@@ -1403,6 +1403,16 @@ final class ConsoleStore {
         if program.pinsComposerToSession, let tui = hostProjection as? HostConsoleProjection {
             source.sessionEvidence = { try await tui.droidSessionEvidence(paneID: paneID, program: program) }
         }
+        if program == .codex, hostProjection is HostConsoleProjection {
+            let agentID = agent.id
+            source.codexThreadHold = { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                guard !(await self.isSavedChat(agentID)),
+                    let tui = try await self.projection(for: hostID) as? HostConsoleProjection
+                else { return nil }
+                return try await tui.codexThreadHold(paneID: paneID)
+            }
+        }
         if let processBound {
             source.processInfo = nil
             source.coreScope = resolvedCoreScope

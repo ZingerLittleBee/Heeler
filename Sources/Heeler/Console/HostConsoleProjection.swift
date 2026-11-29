@@ -461,6 +461,30 @@ final class HostConsoleProjection: ConsoleHostProjection {
         }
     }
 
+    func codexThreadHold(paneID: String) async throws -> CodexThreadHold? {
+        let info = try await processInfo(paneID: paneID)
+        guard let group = info.foregroundProcessGroupID else { return nil }
+        let root = String(group)
+        let facts = try await withHostServices {
+            try await $0.readProcesses(
+                .init(
+                    pids: [root], readsOpenFiles: true,
+                    argumentsAmong: HerdrCoreSessionBinder.codexDaemonArguments, descendantsOf: root))
+        }
+        guard case .value(let descendants)? = facts[root]?.descendants else { return nil }
+        let codexes = ([root] + descendants).compactMap { facts[$0] }.filter {
+            $0.name == ChatProgram.codex.rawValue && !HerdrCoreSessionBinder.isCodexDaemon($0)
+        }
+        guard !codexes.isEmpty else { return nil }
+        var threads: Set<String> = []
+        for codex in codexes {
+            guard case .value = codex.openFiles else { return nil }
+            threads.formUnion(HerdrCoreSessionBinder.codexThreads(heldBy: codex))
+        }
+        return CodexThreadHold(
+            threads: threads, launchesOnSharedServer: CodexLaunch.launchesOnSharedServer(info) == true)
+    }
+
     func fileStager(beside _: String, keepingTo _: TerminalCorePin) -> FileStager {
         let session = session
         return { file, reporter in

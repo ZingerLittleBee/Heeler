@@ -29,7 +29,7 @@ herdr integration install claude
 codex --no-daemon
 ```
 
-Codex 的共享后台服务无法告诉 Herdr 对话在哪个终端里，Chat 可能一直等待，或显示另一个 Agent 的对话。只在 Codex 设置中关闭 `daemon_auto_start` 是不够的。
+Codex 的共享后台服务无法告诉 Herdr 对话在哪个终端里，所以启动时没加 `--no-daemon` 的 Codex，Chat 不显示它的对话。只在 Codex 设置中关闭 `daemon_auto_start` 是不够的。
 
 在 Codex 修复之前，可以在 shell 的启动文件（如 `~/.zshrc`、`~/.bashrc` 或 `~/.config/fish/config.fish`）中加一个别名。Herdr 重启后恢复的 Agent 也会用上它：
 

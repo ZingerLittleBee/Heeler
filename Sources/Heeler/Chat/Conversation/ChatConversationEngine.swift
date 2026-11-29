@@ -57,9 +57,10 @@ enum ChatUnavailableReason: Equatable, Sendable {
     /// The Agent's process carries a variable that stops the program keeping
     /// a Transcript, so there is no file to wait for (ADR 0034).
     case transcriptOff(ChatTranscriptOffVariable, coreCarriesIt: Bool)
-    /// A herdr-core Codex on the shared daemon, whose windows' sessions look alike
-    /// from outside. Only reopening it with `--no-daemon` offers Chat (ADR 0034).
+    /// A Codex on the shared daemon, whose windows' sessions look alike from
+    /// outside. Only reopening it with `--no-daemon` offers Chat (ADR 0034, ADR 0068).
     case codexSharedDaemon
+    case codexReportedElsewhere
     /// A herdr-core program that shows no conversation yet and makes one with its
     /// first message: Antigravity CLI before its first prompt (ADR 0034). There is
     /// nothing to choose, and a Send starts it.
@@ -70,7 +71,7 @@ enum ChatUnavailableReason: Equatable, Sendable {
     /// the conversation again.
     var hidesConversation: Bool {
         switch self {
-        case .startScreen, .amp: true
+        case .startScreen, .amp, .codexReportedElsewhere: true
         default: false
         }
     }

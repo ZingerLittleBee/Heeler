@@ -10646,6 +10646,28 @@
         }
       }
     },
+    "Another Terminal's Conversation" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のターミナルの会話"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一个终端的对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一個終端機的對話"
+          }
+        }
+      }
+    },
     "Another change to this item is still running." : {
       "localizations" : {
         "ja" : {
@@ -34393,6 +34415,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Herdr 拒絕了請求"
+          }
+        }
+      }
+    },
+    "Herdr reported a Codex conversation that isn't open in this terminal, so Chat doesn't show it. A shared Codex server started in this terminal reports other terminals' conversations here." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr が報告した Codex の会話はこのターミナルで開かれていないため、チャットには表示しません。このターミナルで起動した Codex の共有サーバーが、他のターミナルの会話をここに報告しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr 报告的 Codex 对话没有在这个终端里打开，所以对话不显示它。在这个终端里启动的 Codex 共享服务器会把其他终端的对话报告到这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr 回報的 Codex 對話並未在這個終端機中開啟，因此對話檢視不會顯示它。在這個終端機啟動的 Codex 共用伺服器會把其他終端機的對話回報到這裡。"
+          }
+        }
+      }
+    },
+    "Herdr reported another terminal's Codex conversation." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr は別のターミナルの Codex の会話を報告しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr 报告的是另一个终端的 Codex 对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herdr 回報的是另一個終端機的 Codex 對話。"
           }
         }
       }
