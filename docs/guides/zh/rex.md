@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/rex.md at f73fbed8 -->
+<!-- Translated from docs/guides/rex.md at 92aa63c0 -->
 # 连接 Rex
 
 通过 SSH 将 Heeler 连接到 Mac、Linux 或 Windows Host 上已在运行的 Rex 服务端，在 Rex 继续运行这些终端的同时，在 iPhone 或 iPad 上打开它们。Host 上的 Rex 服务端在 Heeler 中是该 Host 的一个 Server，与 Herdr TUI、[Herdr Core](herdr-core.md) 和 [Tmux](tmux.md) 并列。
@@ -83,7 +83,7 @@ Heeler 从服务端读取你的 Rex 结构。
 - **输入与粘贴：** 在 Text 或 Keys 模式下输入、轻点 **Paste**，或发送 Snippet。无论终端尺寸由哪台设备设定，你都可以输入。你输入的内容按顺序到达终端，Heeler 绝不会重复发送：如果连接在 Rex 回复前断开，终端会显示 **Connection dropped** 和 **Reattach**，此后输入的内容都没有发送。Heeler 重新连接期间输入的按键同样不会发送；终端会重新连接并重新绘制。过大、无法一次发送的粘贴会被阻止而不会拆分；请分几次粘贴。
 - **结束：** 当终端在 Rex 中关闭或其中的程序退出时，它的视图随之结束。
 - **Rex 重启：** 当 Rex 重启并恢复其会话时，其中的终端、你的 Pin 和 Chat 都会保留。已打开的终端会重新连接并显示新屏幕，因为原先在其中运行的程序已经重新启动或结束了。
-- **连接缓慢：** Heeler 回到前台或网络发生变化时，会询问 Rex 连接是否仍有应答。如果 Rex 超过 15 秒仍未应答，已打开的 Agent 的标题会显示 **Connection slow…**，在它应答之前你无法输入或发送，期间不会重新连接。不再应答的连接则会重新连接。
+- **连接缓慢：** Heeler 回到前台或网络发生变化时，会询问 Rex 连接是否仍有应答。如果 Rex 仍在发送其他数据（例如终端重绘），但超过 15 秒仍未应答，已打开的 Agent 的标题会显示 **Connection slow…**，在它应答之前你无法输入或发送，期间不会重新连接。连接安静约 5 秒（网络变化后为 3 秒）则会重新连接。
 
 终端停止时会说明原因：
 
