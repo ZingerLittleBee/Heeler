@@ -1326,7 +1326,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         raisesKeyboardWhenReady = false
         // A keyboard that never left reports no did-show, only a frame change.
         beginKeyboardTransitionLayoutDeferral(endsOnFrameChange: true)
-        raiseKeyboard()
+        holdingViewChainUntilNextTurn { raiseKeyboard() }
         // Only a first responder is handed the settle signal that ends this
         // freeze (see `notificationSettlesOwnKeyboard`), so a claim UIKit
         // refused leaves nothing that can end it: the grid stays frozen and

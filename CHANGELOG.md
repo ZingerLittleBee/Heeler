@@ -39,6 +39,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Stop Heeler from crashing when an iPhone Air or Pro Max turns to landscape while you type in **Chat** with a third-party keyboard. Bringing up that keyboard could free part of the message field while the screen was still moving it into the wider layout. (PR #900)
 - Stop Heeler from crashing on iPhone when going back from an Agent to the list. Going back cleared the list's selection while SwiftUI was still updating the navigation, and Heeler's answer to it updated the navigation again at once. (PR #901)
 - Stop Heeler from crashing when a Host connection closes or drops, most often as Heeler returns from the background. Heeler closed the connection's socket while the system was still watching it. (PR #899)
 - Put a message back in the **Chat** draft, with its images, when **Stop** withdraws it from Claude Code before the reply starts. Claude Code returns such a message to its input box, where it stayed while Chat showed it as sent. Chat now empties the box only while it shows exactly that message. If the box keeps other text, the next send says Stop may have put a message back. (PR #897)
