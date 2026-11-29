@@ -91,9 +91,9 @@ struct HostCapabilities: Equatable, Sendable {
     /// A Host that names a Workspace it creates, such as a tmux session, and
     /// does not also name Tabs. Existing memberwise callers leave it off.
     var namesCreatedWorkspaces = false
-    /// A Pane's id is the server's own, the one its command line takes for the
-    /// Pane (`herdr pane read`, `tmux send-keys -t`), so a row offers to copy
-    /// it.
+    /// A row offers to copy the id `copyablePaneID(_:)` gives, the one the
+    /// server's command line takes for the Pane (`herdr pane read`,
+    /// `tmux send-keys -t`, `rex capture -b`).
     var copiesPaneID = false
     var copiesRexBlockIDs = false
 
