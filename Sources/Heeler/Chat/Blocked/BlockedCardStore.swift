@@ -30,6 +30,7 @@ struct BlockedScreenIO: Sendable {
     /// A tmux Pane may retain the preceding process's Working report at first trust.
     var checksTrustWithStaleWorkingReport = false
     var readScreen: @Sendable () async throws -> ANSIScreen
+    var readOpensAttach = false
     var sendKeys: @Sendable ([String]) async throws -> Void
     var paste: @Sendable (String) async throws -> Void
     /// Where getting ready to type shows the screen again and can take seconds, as

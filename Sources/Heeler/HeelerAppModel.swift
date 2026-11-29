@@ -69,6 +69,7 @@ final class HeelerAppModel {
         sceneDirectory: AgentSceneDirectory,
         hostStore: HostStore = HostStore(),
         console: ConsoleStore = ConsoleStore(
+            prefetchesProcessBoundChats: true,
             chatCache: FileChatTranscriptCache(), hostFileCache: HostFileCache(),
             usageWidgets: AgentUsageWidgetPublisher(),
             gitHubCache: FileGitHubListCache(),

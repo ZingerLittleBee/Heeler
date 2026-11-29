@@ -132,6 +132,7 @@ final class HerdrCoreChatTyping: CheckedChatTyping {
             guard let self else { throw TransportError.cancelled }
             return try await self.readScreen()
         }
+        screen.readOpensAttach = true
         screen.typeWhileShowing = { [weak self] typing, stillShows in
             guard let self else { throw TransportError.cancelled }
             switch typing {

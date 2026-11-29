@@ -215,6 +215,7 @@ final class ConsoleStore {
     @ObservationIgnored private let connectTmux: @Sendable (Host) async throws -> any TmuxTransport
     @ObservationIgnored private let snapshotRetryDelay: Duration
     @ObservationIgnored private let chatPrefetchRetryDelay: Duration
+    @ObservationIgnored private let prefetchesProcessBoundChats: Bool
     @ObservationIgnored private var isActive = false
     /// The most recently enqueued lifecycle transition. Suspend and resume
     /// are each several awaits long, so without a chain a resume racing a
@@ -279,7 +280,7 @@ final class ConsoleStore {
     /// without Chat: not offered, not prefetched, and no reason to ask for
     /// its Host's platform.
     @ObservationIgnored private let chatAdapter: @Sendable (ChatProgram) -> ChatTranscriptAdapter?
-    /// One Chat per Agent whose detail has shown it, kept like the Composer
+    /// One Chat per Agent, kept like the Composer
     /// so leaving and returning keeps the conversation and its position.
     @ObservationIgnored private var chatStores: [ConsoleAgent.ID: AgentChatStore] = [:]
     private struct RexAntigravityBinding: Equatable {
@@ -313,6 +314,7 @@ final class ConsoleStore {
     init(
         snapshotRetryDelay: Duration = .seconds(2),
         chatPrefetchRetryDelay: Duration = .seconds(5),
+        prefetchesProcessBoundChats: Bool = false,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
         dismissedLaunchNotices: ChatLaunchNoticeDismissalStore = ChatLaunchNoticeDismissalStore(),
@@ -388,6 +390,7 @@ final class ConsoleStore {
         agentTerminals = AgentTerminalCache(budget: terminalBudget)
         self.snapshotRetryDelay = snapshotRetryDelay
         self.chatPrefetchRetryDelay = chatPrefetchRetryDelay
+        self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
         self.rowLayouts = rowLayouts
         self.dismissedLaunchNotices = dismissedLaunchNotices
@@ -3035,7 +3038,12 @@ final class ConsoleStore {
     }
 
     private func mayOfferChat(on projection: any ConsoleHostProjection) -> Bool {
-        projection.host.capabilities.chat
+        let chat =
+            projection.host.serverKind == .herdrCore
+            ? prefetchesProcessBoundChats
+                && (projection.kernel == HerdrCoreLocator.linuxKernel || projection.kernel == HerdrCoreLocator.macOSKernel)
+            : projection.host.capabilities.chat
+        return chat
             && projection.agentsByPane.values.contains(where: {
                 AgentChatAvailability.mayOfferChat(for: $0.agent, hasAdapter: { chatAdapter($0) != nil })
             })
@@ -4134,7 +4142,13 @@ final class ConsoleStore {
         defer { PerfTrace.end(span) }
         for projection in projections.values {
             let host = projection.host
-            guard host.capabilities.chat, !projection.usesProcessBoundChat, isActive,
+            let processBound = projection.usesProcessBoundChat
+            let scope = processBound ? projection.chatCacheScope : nil
+            let prefetches =
+                processBound
+                ? prefetchesProcessBoundChats && capabilities(for: host.id).chat && scope != nil
+                : host.capabilities.chat
+            guard prefetches, isActive,
                 projection.status == .connected, !projection.isAwaitingSnapshot else {
                 chatPrefetchTasks[host.id]?.cancel()
                 chatPrefetchTasks[host.id] = nil
@@ -4159,14 +4173,17 @@ final class ConsoleStore {
             guard chatPrefetchTasks[host.id] == nil else { continue }
             let generation = projection.transportGeneration
             let candidates = projection.agentsByPane.values.filter { agent in
-                guard AgentChatAvailability.mayOfferChat(for: agent.agent, hasAdapter: { chatAdapter($0) != nil })
-                else { return false }
+                let offered =
+                    processBound
+                    ? chatProgram(for: agent) != nil
+                    : AgentChatAvailability.mayOfferChat(for: agent.agent, hasAdapter: { chatAdapter($0) != nil })
+                guard offered else { return false }
                 // A conversation read by query costs an exec on the Host,
                 // and the key changes with every status (ADR 0025): only an
                 // open Chat reads it.
                 guard ChatProgram(rawValue: agent.agent.kind).flatMap(chatAdapter)?.readsByQuery != true
                 else { return false }
-                return chatPrefetched[agent.id] != chatPrefetchKey(agent, generation: generation)
+                return chatPrefetched[agent.id] != chatPrefetchKey(agent, generation: generation, scope: scope)
             }
             guard !candidates.isEmpty else { continue }
             chatPrefetchTasks[host.id] = Task { [weak self, weak projection] in
@@ -4175,34 +4192,71 @@ final class ConsoleStore {
                 for agent in candidates {
                     guard !Task.isCancelled, isActive, projections[host.id] === projection,
                         projection.status == .connected, !projection.isAwaitingSnapshot,
-                        projection.transportGeneration == generation else { break }
-                    guard let program = ChatProgram(rawValue: agent.agent.kind),
-                        let chat = chatStore(for: agent, program: program) else { continue }
-                    if !chat.isVisible {
+                        projection.transportGeneration == generation, projection.chatCacheScope == scope else { break }
+                    guard let program = ChatProgram(rawValue: agent.agent.kind) else { continue }
+                    if processBound, chatStores[agent.id]?.isVisible != true {
+                        await yieldToForegroundChatLoad(on: host.id)
+                        guard !Task.isCancelled, isActive, projections[host.id] === projection,
+                            projection.status == .connected, !projection.isAwaitingSnapshot,
+                            projection.transportGeneration == generation, projection.chatCacheScope == scope,
+                            chatProgram(for: agent) == program else { break }
+                    }
+                    let existing = chatStores[agent.id]
+                    guard let chat = chatStore(for: agent, program: program) else { continue }
+                    if !processBound, !chat.isVisible {
                         await yieldToForegroundChatLoad(on: host.id)
                         guard !Task.isCancelled, isActive, projections[host.id] === projection,
                             projection.status == .connected, !projection.isAwaitingSnapshot,
                             projection.transportGeneration == generation else { break }
                     }
-                    let key = chatPrefetchKey(agent, generation: generation)
+                    let key = chatPrefetchKey(agent, generation: generation, scope: scope)
                     chatPrefetched[agent.id] = key
                     chatPrefetchActiveAgent[host.id] = agent.id
                     let read = PerfTrace.beginInterval("chat.prefetch", "pane=\(agent.agent.paneID)")
-                    let prefetched = await chat.prefetch()
+                    let outcome: AgentChatStore.BindingPrefetch =
+                        if processBound { await chat.prefetchBinding() } else { .read(await chat.prefetch()) }
                     PerfTrace.endInterval(
-                        read, "ok=\(prefetched) entries=\(chat.conversation.transcript.entries.count)")
+                        read, "outcome=\(outcome) entries=\(chat.conversation.transcript.entries.count)")
                     if chatPrefetchActiveAgent[host.id] == agent.id {
                         chatPrefetchActiveAgent[host.id] = nil
                     }
+                    let prefetched: Bool?
+                    switch outcome {
+                    case .read(let completed):
+                        prefetched = completed
+                    case .unchecked, .unbound:
+                        prefetched = nil
+                        if existing !== chat, !chat.isVisible, chatStores[agent.id] === chat {
+                            chat.end()
+                            chatStores[agent.id] = nil
+                            chatSessionEventRevisions[agent.id] = nil
+                        }
+                    }
                     guard !Task.isCancelled else { return }
-                    let snapshot = chat.conversation
                     let latestStatus = projection.agentsByPane[agent.agent.paneID]?.agent.status ?? agent.agent.status
-                    chatPrefetchAwaitingTurnStatus[agent.id] =
-                        Self.chatPrefetchRearmsOnStatusChange(snapshot) ? latestStatus : nil
+                    if case .unbound(let evidence) = outcome {
+                        chatPrefetchAwaitingTurnStatus[agent.id] =
+                            Self.chatPrefetchBindsAfterATurn(evidence) ? latestStatus : nil
+                        chatPrefetchRetries[agent.id] = nil
+                        continue
+                    }
+                    let snapshot = chat.conversation
+                    if prefetched != nil {
+                        chatPrefetchAwaitingTurnStatus[agent.id] =
+                            Self.chatPrefetchRearmsOnStatusChange(snapshot) ? latestStatus : nil
+                    }
                     let retries = chatPrefetchRetries[agent.id].flatMap { $0.key == key ? $0.count : nil } ?? 0
-                    if !prefetched {
-                        chatPrefetched[agent.id] = nil
-                        needsRetry = true
+                    if prefetched != true {
+                        if processBound {
+                            chatPrefetchRetries[agent.id] = (key, retries + 1)
+                            if retries < Self.processBoundPrefetchRetries {
+                                chatPrefetched[agent.id] = nil
+                                needsRetry = true
+                            }
+                        } else {
+                            chatPrefetched[agent.id] = nil
+                            needsRetry = true
+                        }
                     } else {
                         let tracksRetry = snapshot.readFailure != nil || Self.chatPrefetchWaits(on: snapshot.phase)
                         chatPrefetchRetries[agent.id] = tracksRetry ? (key, retries + 1) : nil
@@ -4217,6 +4271,15 @@ final class ConsoleStore {
                 chatPrefetchTasks[host.id] = nil
                 reconcileChatPrefetches()
             }
+        }
+    }
+
+    nonisolated static let processBoundPrefetchRetries = 3
+
+    nonisolated static func chatPrefetchBindsAfterATurn(_ evidence: ChatSessionEvidence) -> Bool {
+        switch evidence {
+        case .launching, .unavailable(.noConversationYet): true
+        default: false
         }
     }
 
@@ -4269,8 +4332,9 @@ final class ConsoleStore {
         return chatPrefetchRetries(after: retries, phase: snapshot.phase)
     }
 
-    private func chatPrefetchKey(_ agent: ConsoleAgent, generation: UInt64) -> String {
-        "\(generation):\(agent.agent.terminalID):\(agent.agent.kind):\(agent.agent.agentSession?.value ?? "")"
+    private func chatPrefetchKey(_ agent: ConsoleAgent, generation: UInt64, scope: String?) -> String {
+        let key = "\(generation):\(agent.agent.terminalID):\(agent.agent.kind):\(agent.agent.agentSession?.value ?? "")"
+        return scope.map { "\(key):\($0)" } ?? key
     }
 
     /// Hands each Chat its Agent's latest record, and ends the Chats of
@@ -4322,7 +4386,7 @@ final class ConsoleStore {
                 store.end()
                 chatStores[id] = nil
                 chatSessionEventRevisions[id] = nil
-                processBound?.settleChatPick(paneID: id.paneID, program: store.program)
+                if store.hasBeenShown { processBound?.settleChatPick(paneID: id.paneID, program: store.program) }
             }
         }
     }

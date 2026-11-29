@@ -587,6 +587,8 @@ final class AgentChatStore {
     @ObservationIgnored private var loopID: UUID?
     @ObservationIgnored private var isWatchingWhileHidden = false
     @ObservationIgnored private var hasPrefetched = false
+    @ObservationIgnored private(set) var hasBeenShown = false
+    private var isUnseenBackgroundRead: Bool { !hasBeenShown && (isWatchingWhileHidden || isRunningUnviewedPrefetch) }
     @ObservationIgnored private var lastReportedRunningBackgroundWork = false
     /// The last loop's end, saving included; a new loop waits for it.
     @ObservationIgnored private var finishing: Task<Void, Never>?
@@ -837,6 +839,7 @@ final class AgentChatStore {
         }
         viewers.insert(viewer)
         isVisible = true
+        hasBeenShown = true
         needsAgentRefresh = true
         needsLaunchCheck = true
         needsAgyScreenCheck = true
@@ -935,7 +938,7 @@ final class AgentChatStore {
     /// the snapshot for read failures. Busy hidden readers return false so
     /// reconnect can retry after a cancelled earlier pass finishes.
     @discardableResult
-    func prefetch() async -> Bool {
+    func prefetch(refreshingAgent: Bool = true) async -> Bool {
         guard !isSuspended, !Task.isCancelled else { return false }
         if isVisible { return loop.map { !$0.isCancelled } ?? false }
         if isWatchingWhileHidden {
@@ -945,7 +948,7 @@ final class AgentChatStore {
         }
         guard loop == nil else { return false }
         hasPrefetched = true
-        needsAgentRefresh = true
+        if refreshingAgent { needsAgentRefresh = true }
         let previous = finishing
         let id = UUID()
         loopID = id
@@ -975,6 +978,42 @@ final class AgentChatStore {
             task.cancel()
         }
         return !Task.isCancelled && !task.isCancelled
+    }
+
+    enum BindingPrefetch: Equatable {
+        case read(Bool)
+        case unchecked
+        case unbound(ChatSessionEvidence)
+    }
+
+    func prefetchBinding() async -> BindingPrefetch {
+        guard let sessionEvidence = source.sessionEvidence, !isVisible, !isWatchingWhileHidden else {
+            return .read(await prefetch())
+        }
+        if let finishing { await finishing.value }
+        guard !isSuspended, !Task.isCancelled, !isVisible, loop == nil else { return .unchecked }
+        let recordRevision = sessionRecordRevision
+        let read: (ChatSessionEvidence, DroidDialogTarget?)
+        do {
+            read = try await HerdrCoreSessionBinder.$leavesLabels.withValue(true) {
+                try await readEvidence(sessionEvidence)
+            }
+        } catch {
+            return .unchecked
+        }
+        guard !Task.isCancelled, !isSuspended, !isVisible, loop == nil, recordRevision == sessionRecordRevision
+        else { return .unchecked }
+        let (evidence, target) = read
+        switch evidence {
+        case .bound, .picked: break
+        default: return .unbound(evidence)
+        }
+        lastAgentRefresh = now()
+        agentRefreshFailure = nil
+        updateReadFailure()
+        adoptEvidence(evidence, droid: target)
+        needsAgentRefresh = false
+        return .read(await prefetch(refreshingAgent: false))
     }
 
     // MARK: Requests
@@ -1762,7 +1801,9 @@ final class AgentChatStore {
                     needsAgentRefresh = true
                     return nil
                 }
-                let (evidence, target) = try await readEvidence(sessionEvidence)
+                let (evidence, target) = try await HerdrCoreSessionBinder.$leavesLabels.withValue(isUnseenBackgroundRead) {
+                    try await readEvidence(sessionEvidence)
+                }
                 guard !Task.isCancelled, recordRevision == sessionRecordRevision else { return nil }
                 agentRefreshFailure = nil
                 updateReadFailure()
@@ -2827,6 +2868,7 @@ final class AgentChatStore {
         guard program == .agy,
             isHostConnected,
             !agyScreenCheckUnavailable,
+            !(isUnseenBackgroundRead && source.screen.readOpensAttach),
             case .following = conversation.phase,
             !conversation.isFromCache,
             conversation.readFailure == nil
