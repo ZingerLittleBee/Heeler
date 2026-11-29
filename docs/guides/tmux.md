@@ -70,7 +70,7 @@ Heeler maps your Tmux layout directly into the Console without changing your exi
 
 - **Workspaces, Tabs, and Panes:** Each Tmux session is a Workspace, each window is a Tab, and each pane is a Pane, in Tmux's order. A window linked into more than one session appears once.
 - **Agents and Terminals:** Heeler lists recognized foreground harnesses in **Agents**, including Droid and Devin. Shells and other programs appear in **Terminals**.
-- **Titles:** Agent and Terminal rows show the terminal title a pane's program sets, without its leading status symbols, and search finds it. A change to the title alone can take up to five seconds to show. A pane whose title is still Tmux's default, the host name, counts as untitled: its Agent row shows the program's name, and its Terminal row the command.
+- **Titles:** Agent and Terminal rows show the terminal title a pane's program sets, without its leading status symbols, and search finds it. A change to the title alone can take up to five seconds to show. A pane whose title is still Tmux's default, the host name, counts as untitled: its Agent row shows the program's name, and its Terminal row the command. A window you named, with **Rename Tab**, a **Tab Name** when creating it, or in Tmux, leads its Terminal rows with its name instead, as a named Tab does on Herdr TUI. A window Tmux names after its running command doesn't.
 
 | Status | What it means |
 | --- | --- |
