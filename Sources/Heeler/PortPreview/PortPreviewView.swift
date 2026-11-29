@@ -13,8 +13,34 @@ struct PortPreviewView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page: PortPreviewPage?
     @State private var isShowingPorts = false
+    @State private var screenshotFeedback: ScreenshotFeedback?
+    @State private var feedbackDismissTask: Task<Void, Never>?
+
+    private enum ScreenshotFeedback: Equatable {
+        case staged
+        case failed
+
+        var message: String {
+            switch self {
+            case .staged: String(localized: "Screenshot added to message")
+            case .failed: String(localized: "Could not capture screenshot")
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .staged: "checkmark.circle.fill"
+            case .failed: "exclamationmark.triangle.fill"
+            }
+        }
+
+        var isError: Bool {
+            self == .failed
+        }
+    }
 
     var body: some View {
         Group {
@@ -51,7 +77,10 @@ struct PortPreviewView: View {
             if before == .background, phase != .background { session.returnedToForeground() }
         }
         .onChange(of: session.recoveries) { page?.reload() }
-        .onDisappear { page?.close() }
+        .onDisappear {
+            feedbackDismissTask?.cancel()
+            page?.close()
+        }
     }
 
     /// What decides the page on screen: the address asked for, and which
@@ -102,6 +131,26 @@ struct PortPreviewView: View {
             } else {
                 ProgressView()
             }
+            if let feedback = screenshotFeedback {
+                Label {
+                    Text(feedback.message)
+                        .font(.subheadline.weight(.medium))
+                } icon: {
+                    Image(systemName: feedback.symbol)
+                        .foregroundStyle(feedback.isError ? Color.orange : Color.green)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: Capsule())
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("port-preview-screenshot-feedback")
+            }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
@@ -150,8 +199,13 @@ struct PortPreviewView: View {
                 isShowingPorts = true
             } label: {
                 VStack(spacing: 1) {
-                    Text(verbatim: (page?.current ?? session.target)?.address ?? "")
-                        .font(.subheadline.weight(.semibold))
+                    HStack(spacing: 4) {
+                        Text(verbatim: (page?.current ?? session.target)?.address ?? "")
+                            .font(.subheadline.weight(.semibold))
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
                     Text(
                         "on \(session.hostName)",
                         comment: "Under a page's address in a port preview: the Host whose localhost the page comes from.")
@@ -180,7 +234,12 @@ struct PortPreviewView: View {
                 Button("Send Screenshot to Agent", systemImage: "camera.viewfinder") {
                     guard let page else { return }
                     Task {
-                        if let picture = await page.snapshot() { sendScreenshot(picture) }
+                        if let picture = await page.snapshot() {
+                            sendScreenshot(picture)
+                            showScreenshotFeedback(.staged)
+                        } else {
+                            showScreenshotFeedback(.failed)
+                        }
                     }
                 }
                 .disabled(page?.phase != .loaded)
@@ -212,6 +271,25 @@ struct PortPreviewView: View {
 
     private func contentModeTitle(isSwapped: Bool) -> LocalizedStringKey {
         showsDesktopNext(isSwapped: isSwapped) ? "Request Desktop Website" : "Request Mobile Website"
+    }
+
+    private func showScreenshotFeedback(_ feedback: ScreenshotFeedback) {
+        let generator = UINotificationFeedbackGenerator()
+        generator.notificationOccurred(feedback.isError ? .error : .success)
+        AccessibilityNotification.Announcement(feedback.message).post()
+        feedbackDismissTask?.cancel()
+        withAnimation(reduceMotion ? nil : .snappy) {
+            screenshotFeedback = feedback
+        }
+        feedbackDismissTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+                if screenshotFeedback == feedback {
+                    screenshotFeedback = nil
+                }
+            }
+        }
     }
 }
 
