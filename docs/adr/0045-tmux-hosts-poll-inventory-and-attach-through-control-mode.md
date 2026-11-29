@@ -559,8 +559,9 @@ copied.
   pane with queued output blocks, or if a non-Heeler `tmux -C` client detaches
   under `destroy-unattached on`.
 - (Updated 2026-11-29.) The loop's lines are the connection's heartbeat.
-  While it follows the server, the health check, the keepalive's ask of the
-  server and the one on a return to the foreground, lets the stored paths'
+  While it follows the server, the health check, which is the keepalive's ask
+  of the server and the one on a return to the foreground or when another
+  Server of the Host loses its connection (ADR 0058), lets the stored paths'
   probe answer within 30 seconds instead of its own 14. Unanswered after 15
   seconds it reads Connection slow… and pauses input, and an answer that
   comes later returns without a reconnect. Once 12 seconds pass with no line
@@ -573,8 +574,9 @@ copied.
   failing at once. A snapshot counts as a line once its end arrives, so a
   link too slow to bring one within 12 seconds of the last line during a
   check is dropped. Without a running loop there is no heartbeat, so the
-  check keeps the probe's own bound and never reads Connection slow…, and a
-  loop that ends during a check lifts the window. A check after a network
+  check keeps the probe's own bound and never reads Connection slow…, and
+  once the loop ends during a check, the check waits on the probe's deadline
+  alone. A check after a network
   change gives up after three seconds whatever arrives, and a second network
   change joins a check that already ends sooner.
 - Inventory lags by up to a second. The Host spends about 1.8% of one core per
