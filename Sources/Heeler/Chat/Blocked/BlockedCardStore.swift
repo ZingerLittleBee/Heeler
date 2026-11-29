@@ -1265,17 +1265,10 @@ final class BlockedCardStore {
             }
             try await io.type(typing, whileShowing: verify)
         } else {
-            let session = actingSessionCheck ?? shownSessionCheck ?? (leavesDialogsToCards ? captureSessionCheck?() : nil)
-            if captureSessionCheck != nil, session == nil { throw TransportError.cancelled }
-            let verify: @Sendable (ANSIScreen) async -> Bool = { screen in
-                guard check(screen) else { return false }
-                if let session { return await session.verify() }
-                return true
-            }
             if leavesDialogsToCards, io.typeWhileShowing == nil {
-                guard try await verify(io.readScreen()) else { throw HerdrCoreChatTyping.Refusal(message: Self.changedMessage) }
+                guard try await check(io.readScreen()) else { throw HerdrCoreChatTyping.Refusal(message: Self.changedMessage) }
             }
-            try await io.type(typing, whileShowing: verify)
+            try await io.type(typing, whileShowing: { check($0) })
         }
     }
 
