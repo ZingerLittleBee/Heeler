@@ -36,7 +36,7 @@ BUNDLE_ID = "dev.bybee.heeler"
 DEFAULT_ROOT = "/tmp/heeler-shots"
 MARKER = ".store-shots"
 CLAUDE_SIDECARS = ("session-env", "file-history", "todos", "tasks", "debug")
-PREF_KEYS_TO_CLEAR = ("com.apple.UIKit.UISplitViewController.Root", "agent-input-mode",
+PREF_KEYS_TO_CLEAR = ("com.apple.UIKit.UISplitViewController.Root", "agent-input-mode", "agent-row-layouts",
                       "console.last-list-tab", "pinned-agents", "terminal-list.collapsed-workspaces")
 
 
@@ -160,12 +160,6 @@ def seeded_fingerprints(status: dict) -> dict:
             named = f"{address}:{port}"
             known[f"{version}|{len(named.encode())}|{named}|{algorithm}"] = value
     return known
-
-
-def seeded_row_layouts(status: dict) -> bytes:
-    layout = {"rows_by_agent": {}, "row_gap": 0, "rows": [[{"token": "workspace"}], [{"token": "path"}], []]}
-    pairs = [item for host in status["hosts"] for item in (host["id"], layout)]
-    return json.dumps({"version": 1, "hostLayouts": pairs}, separators=(",", ":")).encode()
 
 
 def alive(pid: int) -> bool:
@@ -373,7 +367,6 @@ class Rig:
             if plist.exists() and not backup.exists():
                 shutil.copy2(plist, backup)
             prefs["hosts"] = seeded_hosts(status)
-            prefs["agent-row-layouts"] = seeded_row_layouts(status)
             for host in status["hosts"]:
                 prefs[f"usage.claude-limits.{host['id']}"] = True
             prefs["knownHostFingerprints"] = seeded_fingerprints(status)

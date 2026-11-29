@@ -56,10 +56,15 @@ with `store-shots.py restore "$UDID"`.
 
 The Hosts row shows `user@address`, so the Hosts point at `studio-mac.local`
 and `build-server.local`, which `dns-sd` answers with `127.0.0.1` until
-`store-shots.py down`. Seeding also gives each Host the two-line Console rows
-(workspace, then path) and turns on its Claude Code limits. Both Hosts share
-one `HOME`, so Usage's All Hosts counts every session twice; pick Studio Mac
-before capturing it.
+`store-shots.py down`. Seeding also clears saved Agent List Fields, so the
+Console shows the default rows from the plugin's `sidebar.json` (workspace,
+then the Agent's name), and turns on each Host's Claude Code limits. Both Hosts
+share one `HOME`, so Usage's All Hosts counts every session twice; pick Studio
+Mac before capturing it.
+
+On iPhone the eleven rows fit the screen, so the large title always comes with
+the search field. The title collapses once the rows arrive after launch; pull
+the list down to show both.
 
 Drive the app as [the UI runbook](simulator-ui.md) describes. Before a capture:
 
@@ -92,8 +97,9 @@ process (it restarts on demand, and booted simulators keep running), then open
 Device Hub again.
 
 Search finishes its tasks within seconds, and a working Agent sorts below the
-Done ones. To show its ring turning, give it a new task, take a burst of
-captures and keep a frame where its ring is yellow.
+Done ones unless the list is scrolled, which keeps its order. To show its ring
+turning, give it a new task, take a burst of captures and keep a frame where
+its ring is yellow.
 
 ### Lock Screen
 
