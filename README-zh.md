@@ -115,7 +115,7 @@ Heeler 只需要 SSH 访问和一个运行中的后端：不改服务器，连�
 heeler://agent?host=my-mac&session=work&pane=w1%3Ap1
 ```
 
-`host` 是已保存 Host 的地址或名称（忽略大小写），`session` 是 Herdr 会话（省略即默认会话），`pane` 是窗格 ID（省略则打开 Console）。每个值都要做百分号编码，空格写成 `%20` 而不是 `+`。匹配不到已保存的 Host，或匹配到多个时，链接会打开 Console。
+`host` 是已保存 Host 的地址或名称（忽略大小写），`session` 是 Herdr 会话（省略即默认会话），`pane` 是窗格 ID（省略则打开 Console）。每个值都要做百分号编码，空格写成 `%20` 而不是 `+`。没有匹配的 Herdr TUI Host 时，链接会在 Herdr Core、Tmux 和 Rex Host 中查找：此时 `session` 是 Herdr Core 会话或 Tmux 套接字名称；Rex Host 没有会话，链接省略 `session`，窗格写作 `<session id>/<block id>`。匹配不到已保存的 Host，或匹配到多个时，链接会打开 Console。
 
 ## 参与贡献
 

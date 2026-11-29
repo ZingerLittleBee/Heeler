@@ -115,7 +115,7 @@ Private keys are generated on the device and stay in the Keychain. A Host's key 
 heeler://agent?host=my-mac&session=work&pane=w1%3Ap1
 ```
 
-`host` is a saved Host's address or name (case is ignored), `session` is the Herdr session (leave it out for the default), and `pane` is the pane id (leave it out to open the Console). Percent-encode each value, with `%20` for a space rather than `+`. A link that matches no saved Host, or more than one, opens the Console.
+`host` is a saved Host's address or name (case is ignored), `session` is the Herdr session (leave it out for the default), and `pane` is the pane id (leave it out to open the Console). Percent-encode each value, with `%20` for a space rather than `+`. When no Herdr TUI Host matches, the link is looked up among the Herdr Core, Tmux, and Rex Hosts, where `session` is the Herdr Core session or the Tmux socket name; a Rex Host has no session, so its link leaves `session` out and names the pane as `<session id>/<block id>`. A link that matches no saved Host, or more than one, opens the Console.
 
 ## Contributing
 
