@@ -28,20 +28,25 @@ for any size it takes part in sizing every window of that session.
   changed, by its command or by the program its `@heeler-status` names. The
   format it asks each second holds only fields that change when something
   happens: ids, names, indexes, the foreground command, the current directory,
-  the size, `#{pane_dead}`, `#{pane_pipe}`, and the `@heeler-*` options of the
-  pane and its session. It never holds a cursor position or an activity time,
-  which change on their own. A pane title changes on its own too, as a
-  program's spinner turns, so a snapshot's rows come from a second
-  `list-panes` whose format adds `#{pane_title}`, asked when the first answer
-  changed and every five asks: any other change prints at once with the titles
-  of that moment, and titles alone print at most once every five seconds. The
-  title tmux gives a new pane, the host name (`#{host}`), reads as none. Agents
-  and Terminals read the title as on herdr-core, with leading status glyphs
-  stripped, and an Agent with no title reads as its program. The loop runs
-  while the app is in the foreground and connected, and the app converges its
-  snapshots as it does Herdr TUI's. It takes one of ADR 0017's four ordinary
-  SSH sessions while it runs, leaving three for one-shot commands, so a
-  connection still opens at most nine.
+  the size, `#{pane_dead}`, `#{pane_pipe}`, the window's `#{automatic-rename}`,
+  and the `@heeler-*` options of the pane and its session. It never holds a
+  cursor position or an activity time, which change on their own. A pane
+  title changes on its own too, as a program's spinner turns, so a snapshot's
+  rows come from a second `list-panes` whose format adds `#{pane_title}`,
+  asked when the first answer changed and every five asks: any other change
+  prints at once with the titles of that moment, and titles alone print at
+  most once every five seconds. The title tmux gives a new pane, the host name
+  (`#{host}`), reads as none. Agents and Terminals read the title as on
+  herdr-core, with leading status glyphs stripped, and an Agent with no title
+  reads as its program. A window's name leads its Terminal rows, as a named
+  Herdr TUI Tab does, only while `automatic-rename` is off, as tmux leaves it
+  once `new-window -n`, `rename-window` or a program's rename sequence named
+  the window. A window tmux names after its command reads as an unnamed Tab,
+  so its rows show the title, else the command, and keep the window's name as
+  their Tab. The loop runs while the app is in the foreground and connected,
+  and the app converges its snapshots as it does Herdr TUI's. It takes one of
+  ADR 0017's four ordinary SSH sessions while it runs, leaving three for
+  one-shot commands, so a connection still opens at most nine.
 - Agents: a Pane is an Agent while its foreground program is a known agent
   program, read after ADR 0032's unwrapping of launch wrappers, `sh -c`,
   interpreters and `npx`; a shell in the foreground ends it, and a dead Pane
@@ -434,6 +439,11 @@ without it. Under the loop, with a pane that retitled itself every 200 ms,
 snapshots came at 0, 5, 8 and 13 seconds: a `rename-window` at 7.5 seconds
 printed at once with that moment's title, and the next title came five asks
 after it. The loop read the same rows under `/bin/sh`, dash, ksh and bash.
+On the same day and tmux, `#{automatic-rename}` printed `1` for a window tmux
+named and `0` for one named by `new-window -n` or `rename-window`, and `0` for
+every window under `set -wg automatic-rename off`. The `format.c` and
+`options.c` of 3.3, 3.3a, 3.4, 3.5a, 3.6, 3.7 and 3.8 look a name up as an
+option before any other format and print a flag as a number.
 
 ## Considered options
 
@@ -468,6 +478,8 @@ after it. The loop read the same rows under `/bin/sh`, dash, ksh and bash.
 - A title a program sets can reach the Console up to five seconds late,
   unless something else changes first. A pane whose title is the host name,
   whoever set it, reads as untitled.
+- Under `set -wg automatic-rename off` every window reads as named, so each
+  Terminal row leads with its window's name, the command it started with.
 - While a device shows a Pane, the desktop sees that window at the device's
   size where its own terminal is larger, and a window no other client shows
   keeps the device's size until one does. Because tmux sends no control-mode
