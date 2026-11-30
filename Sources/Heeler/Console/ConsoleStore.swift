@@ -3847,6 +3847,10 @@ final class ConsoleStore {
         return cachedChats.agents(on: projection.host).first { $0.id == id }.map { pendingTitleRenames.applying(to: $0) }
     }
 
+    func isRestoringSavedChats(on hostID: Host.ID) -> Bool {
+        cachedChats.restoringHosts.contains(hostID)
+    }
+
     /// What became of an Agent a detail stays open on, for its Chat to say. Nil
     /// while the Agent is there.
     func chatDeparture(of id: ConsoleAgent.ID) -> ChatAgentDeparture? {

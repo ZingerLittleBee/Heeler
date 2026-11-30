@@ -14,6 +14,7 @@ final class ConsoleChatCache {
     /// Each Host's last loaded plugin sidebar snapshot, saved with its
     /// entries so layout fields and sort order do not jump while connecting.
     private(set) var sidebarSnapshots: [Host.ID: AgentRowLayoutSnapshot] = [:]
+    private(set) var restoringHosts: Set<Host.ID> = []
     @ObservationIgnored var onChange: (@MainActor (Host.ID?) -> Void)?
     @ObservationIgnored private let cache: any ChatTranscriptCache
     @ObservationIgnored private let writeDebounce: Duration
@@ -62,6 +63,7 @@ final class ConsoleChatCache {
         for id in hosts.keys where hosts[id] != incoming[id] {
             loads[id]?.cancel()
             loads[id] = nil
+            restoringHosts.remove(id)
             flushPendingDirectoryWrite(for: id)
             if records[id] != nil || structures[id] != nil || sidebarSnapshots[id] != nil {
                 records[id] = nil
@@ -80,6 +82,7 @@ final class ConsoleChatCache {
         }
         for host in changed {
             let revision = revisions[host.id, default: 0]
+            restoringHosts.insert(host.id)
             loads[host.id] = Task { [weak self, cache] in
                 let saved = await cache.loadAgentDirectory(for: host)
                 guard !Task.isCancelled, let self, hosts[host.id] == host,
@@ -95,6 +98,7 @@ final class ConsoleChatCache {
                 if changedLoaded {
                     onChange?(host.id)
                 }
+                restoringHosts.remove(host.id)
             }
         }
     }

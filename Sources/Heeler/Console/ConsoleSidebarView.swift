@@ -712,7 +712,8 @@ extension ConsoleView {
             } else {
                 let presentation = MissingAgentPresentation(
                     agentID: id, console: console, hosts: hosts)
-                missingAgentSurface(presentation)
+                missingAgentSurface(
+                    presentation, isRestoring: console.isRestoringSavedChats(on: id.hostID))
             }
         } else if let selectedTerminal {
             WorkspaceTerminalDetailView(
@@ -785,12 +786,15 @@ extension ConsoleView {
     }
 
     @ViewBuilder
-    func missingAgentSurface(_ presentation: MissingAgentPresentation) -> some View {
-        if presentation.renderingMode == .progress {
+    func missingAgentSurface(
+        _ presentation: MissingAgentPresentation, isRestoring: Bool
+    ) -> some View {
+        if isRestoring || presentation.renderingMode == .progress {
             MissingAgentProgressView(
                 presentation: presentation,
                 theme: terminal.themes.selection(for: themeAppearance),
-                appearance: themeAppearance)
+                appearance: themeAppearance,
+                showsStatus: !isRestoring)
         } else {
             ContentUnavailableView {
                 Label(presentation.title, systemImage: presentation.systemImage)
