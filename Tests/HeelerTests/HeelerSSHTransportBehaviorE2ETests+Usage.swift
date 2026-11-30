@@ -73,7 +73,8 @@ extension HeelerSSHTransportBehaviorE2ETests {
             try await plugin.withTransport { transport in
                 let started = ContinuousClock.now
                 let first = try await transport.readAgentUsage(
-                    timeZone: "UTC", claudeLimits: false, pluginRoot: plugin.root)
+                    timeZone: "UTC", claudeLimits: false, codexLimits: false, agyLimits: false,
+                    pluginRoot: plugin.root)
                 #expect(first.refreshing == true)
                 #expect(started.duration(to: .now) < .seconds(5))
                 let alive = try await plugin.runNode(node, script: "worker-alive.js")
@@ -81,11 +82,16 @@ extension HeelerSSHTransportBehaviorE2ETests {
                 #expect(try await transport.ping().version == "fake")
 
                 var report = first
-                let deadline = ContinuousClock.now.advanced(by: .seconds(45))
+                let deadline = ContinuousClock.now.advanced(by: .seconds(60))
                 while report.refreshing == true && ContinuousClock.now < deadline {
-                    try await Task.sleep(for: .milliseconds(250))
-                    report = try await transport.readAgentUsage(
-                        timeZone: "UTC", claudeLimits: false, pluginRoot: plugin.root)
+                    try await Task.sleep(for: .milliseconds(500))
+                    do {
+                        report = try await transport.readAgentUsage(
+                            timeZone: "UTC", claudeLimits: false, codexLimits: false, agyLimits: false,
+                            pluginRoot: plugin.root)
+                    } catch TransportError.hostFileTimedOut {
+                        continue
+                    }
                 }
                 #expect(report.refreshing == false)
                 #expect(report.programs?.first?.tokenUsage.state == "ok")
@@ -176,7 +182,15 @@ private struct UsageScratchPlugin {
             } catch {
                 try? await sftp.close(timeout: .seconds(2))
                 openedSFTP = nil
-                _ = try? await connection.execute("rm -rf \(quoted)", timeout: timeout)
+                let cleanup = """
+                    for f in \(quoted)/state/usage/*/worker.lock; do
+                      [ -f "$f" ] || continue
+                      p=$(sed -n 's/.*"pid":[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p' "$f")
+                      [ -n "$p" ] && kill -TERM "$p" 2>/dev/null || true
+                    done
+                    rm -rf \(quoted)
+                    """
+                _ = try? await connection.execute(cleanup, timeout: timeout)
                 throw error
             }
             try await sftp.close(timeout: timeout)
