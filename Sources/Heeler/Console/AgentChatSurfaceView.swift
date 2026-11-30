@@ -1928,7 +1928,7 @@ struct AgentChatSurfaceView: View {
     /// Chat's Stop: the program's Stop plan, in line with the Agent page's
     /// keys, as typed keys would arrive.
     private var stopInterrupt: AgentComposerInterrupt? {
-        guard program != .amp, !isBoundAntigravity else { return nil }
+        guard program != .amp else { return nil }
         return console.chatInterrupt(
             for: agent, program: program, keepingTo: session.corePin,
             context: stopContext, agentKeys: session.agentKeys,
@@ -1957,7 +1957,7 @@ struct AgentChatSurfaceView: View {
     /// Background Work keeps the Agent Working after its foreground turn
     /// already finished, there is no open foreground turn to place.
     private var stopFollowThrough: (@MainActor () -> ChatStopFollowThrough?)? {
-        guard program == .agy, !isBoundAntigravity, let chat else { return nil }
+        guard program == .agy, let chat else { return nil }
         let composer = composer
         return {
             guard chat.agent.status == .working else { return nil }
@@ -1966,7 +1966,7 @@ struct AgentChatSurfaceView: View {
                     reading: AgyBackgroundTaskStop.Transcript(chat: chat) {
                         ChatComposerEchoes.awaitsRecord(composer.messages, statuses: chat.sendStatuses)
                     },
-                    io: chat.screenIO, mayContinue: { !composer.messages.contains { $0.state == .sending } })
+                    io: chat.stopScreenIO, mayContinue: { !composer.messages.contains { $0.state == .sending } })
             else { return nil }
             return {
                 let notice = await followThrough()
