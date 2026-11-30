@@ -2123,6 +2123,10 @@ actor HeelerSSHTransport: Transport {
         await connection.delayNextSFTPWriteForTesting(delay)
     }
 
+    func releaseNotificationSFTPWriteDelayForTesting() async {
+        await connection.releaseSFTPWriteDelayForTesting()
+    }
+
     func holdNextOutboundWriteParkForTesting(
         _ hold: @escaping @Sendable () async -> Void
     ) async {

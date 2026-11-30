@@ -65,7 +65,9 @@ extension WeakNetworkE2ETests {
         let fixture = try #require(WeakNetworkFixture.current)
         try await fixture.control.reset()
         let environment = fixture.environment
-        let seeder = try await HeelerSSHTransport.connect(settings: environment.directSettings())
+        var seederSettings = environment.directSettings()
+        seederSettings.gitExecTimeout = .seconds(60)
+        let seeder = try await HeelerSSHTransport.connect(settings: seederSettings)
         defer { Task { try? await seeder.close() } }
         let root = "\"$HOME\"/changes-overrun-" + UUID().uuidString
         let cleanup = Data("{ rm -rf \(root); } </dev/null\n".utf8)

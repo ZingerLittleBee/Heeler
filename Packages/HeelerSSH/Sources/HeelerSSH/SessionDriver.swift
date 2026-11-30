@@ -214,6 +214,7 @@ actor SessionDriver {
     private var nextDirectTCPIPInboundBufferFullHoldForTesting: (@Sendable () async -> Void)?
     private var nextSFTPWriteDelayForTesting: Duration?
     private var sftpWriteDelayIsActiveForTesting = false
+    private var sftpWriteDelayReleaseWaiterForTesting: CheckedContinuation<Void, any Error>?
     private var nextSessionWaitHoldForTesting: (@Sendable () async throws -> Void)?
     private var nextExecStderrReadErrorForTesting: SSHError?
     private var nextExecStdoutOwnerErrorForTesting: SSHError?
@@ -2591,17 +2592,7 @@ actor SessionDriver {
         try await withDiagnosticPhase("SFTP write file \(fileID)") {
             guard !data.isEmpty else { return }
             #if DEBUG
-            if let delay = nextSFTPWriteDelayForTesting {
-                nextSFTPWriteDelayForTesting = nil
-                sftpWriteDelayIsActiveForTesting = true
-                do {
-                    try await Task.sleep(for: delay)
-                    sftpWriteDelayIsActiveForTesting = false
-                } catch {
-                    sftpWriteDelayIsActiveForTesting = false
-                    throw error
-                }
-            }
+            try await runSFTPWriteDelayForTestingIfNeeded()
             #endif
             let deadline = ContinuousClock.now.advanced(by: timeout)
             try await withSFTPUse(id: sftpID, deadline: deadline) {
@@ -3143,6 +3134,49 @@ actor SessionDriver {
 
     func delayNextSFTPWriteForTesting(_ delay: Duration) {
         nextSFTPWriteDelayForTesting = delay
+    }
+
+    func releaseSFTPWriteDelayForTesting() {
+        finishSFTPWriteDelayForTesting(throwing: nil)
+    }
+
+    private func runSFTPWriteDelayForTestingIfNeeded() async throws {
+        guard let delay = nextSFTPWriteDelayForTesting else { return }
+        nextSFTPWriteDelayForTesting = nil
+        sftpWriteDelayIsActiveForTesting = true
+        let timer = Task { [weak self] in
+            do {
+                try await Task.sleep(for: delay)
+            } catch {
+                return
+            }
+            await self?.finishSFTPWriteDelayForTesting(throwing: nil)
+        }
+        defer {
+            timer.cancel()
+            sftpWriteDelayIsActiveForTesting = false
+        }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else {
+                    sftpWriteDelayReleaseWaiterForTesting = continuation
+                }
+            }
+        } onCancel: {
+            Task { await self.finishSFTPWriteDelayForTesting(throwing: CancellationError()) }
+        }
+    }
+
+    private func finishSFTPWriteDelayForTesting(throwing error: (any Error)?) {
+        guard let waiter = sftpWriteDelayReleaseWaiterForTesting else { return }
+        sftpWriteDelayReleaseWaiterForTesting = nil
+        if let error {
+            waiter.resume(throwing: error)
+        } else {
+            waiter.resume()
+        }
     }
 
     var isSFTPWriteDelayedForTesting: Bool {
