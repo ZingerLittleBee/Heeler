@@ -202,11 +202,19 @@ struct DialogFocusState: Sendable, Hashable {
     /// scrollback or one of the card's fields has the keyboard, and keys
     /// would miss the options.
     var keysMissOptions: Bool
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: a `<select>` dropdown overlay is
+    /// currently expanded below its value row.
+    var dropdownOpen: Bool
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: ordinals of the options whose row
+    /// marks a saved note, `✎ note` on a chosen option or `✎ draft` on one
+    /// that is not. The screen never shows a closed note's text.
+    var notedOrdinals: Set<Int>
 
     init(
         focusedOrdinal: Int? = nil, checked: Set<Int> = [], inputText: String? = nil,
         notesText: String? = nil, savedNotes: String? = nil, feedbackOrdinal: Int? = nil,
-        composerDraftGuard: Bool = false, keysMissOptions: Bool = false
+        composerDraftGuard: Bool = false, keysMissOptions: Bool = false, dropdownOpen: Bool = false,
+        notedOrdinals: Set<Int> = []
     ) {
         self.focusedOrdinal = focusedOrdinal
         self.checked = checked
@@ -216,6 +224,8 @@ struct DialogFocusState: Sendable, Hashable {
         self.feedbackOrdinal = feedbackOrdinal
         self.composerDraftGuard = composerDraftGuard
         self.keysMissOptions = keysMissOptions
+        self.dropdownOpen = dropdownOpen
+        self.notedOrdinals = notedOrdinals
     }
 }
 
@@ -258,6 +268,23 @@ struct DialogSubject: Sendable, Hashable {
     var environment: String?
     /// Questions: the question text shown on this page.
     var question: String?
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: Esc releases keyboard focus to
+    /// the composer first, and a second Esc there cancels the ask and ends
+    /// the turn.
+    var escReleasesFocus = false
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: the active control kind and its
+    /// screen metadata (dropdown selection, single-line/numeric input, or
+    /// multiline textarea).
+    var ompFieldKind: OMPFieldKind?
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: the option label named by an open
+    /// inline `Note for <label>` editor.
+    var ompNoteTarget: String?
+
+    enum OMPFieldKind: Sendable, Hashable {
+        case choice(error: String? = nil)
+        case select(currentLabel: String, total: Int, isRequired: Bool, error: String? = nil)
+        case text(isMultiline: Bool, isNumber: Bool, isRequired: Bool, rangeHint: String? = nil, error: String? = nil)
+    }
     /// Claude's question headers in tab order (`Colors`, `Size`), without
     /// the Submit tab. A single question shows its one header chip. Oh My
     /// Pi's tabs likewise, shown only for several questions.
@@ -342,19 +369,26 @@ struct BlockedDialog: Sendable, Hashable {
         options.indices.contains(ordinal - 1) ? options[ordinal - 1] : nil
     }
 
-    /// An Oh My Pi question under a draft in its prompt (`Finish or clear
-    /// the current prompt to answer`) takes no answer, only Stop.
+    /// An Oh My Pi question whose composer holds focus (draft guard or
+    /// focus released to the composer) takes no answer, only Stop.
     var answersHeldByDraft: Bool {
         [.ompQuestion, .ompQuestionReview].contains(kind) && focus.composerDraftGuard
     }
 
+    /// Whether the card should disable answer controls while keeping Stop
+    /// enabled (a draft guard, or an Oh My Pi HTML form whose keyboard focus
+    /// moved to the composer).
+    var answersHeld: Bool {
+        answersHeldByDraft || ([.ompQuestion, .ompQuestionReview].contains(kind) && focus.keysMissOptions)
+    }
+
     /// A multi-select question's page: Claude's, with a `Next` or `Submit`
-    /// button under its answers, and Antigravity CLI's, whose answers have
-    /// check boxes.
+    /// button under its answers, and Antigravity CLI's or Oh My Pi 19.2.1's
+    /// HTML form, whose answers have check boxes.
     var isMultiSelect: Bool {
         switch kind {
         case .claudeQuestion: options.contains { $0.role == .next }
-        case .agyQuestion: options.contains { $0.isChecked != nil }
+        case .agyQuestion, .ompQuestion: options.contains { $0.isChecked != nil }
         default: false
         }
     }

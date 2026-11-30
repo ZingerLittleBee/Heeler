@@ -106,7 +106,7 @@ struct WorkspaceTerminalDetailView: View {
             if isMissing {
                 terminalSurface {
                     TerminalStatusDialog(
-                        glyph: .symbol("terminal"),
+                        systemImage: "terminal",
                         title: String(localized: "Terminal Closed"),
                         message: console.terminalEndedMessage(keepingTo: corePin, on: terminal.hostID)
                             ?? String(localized: "This pane is no longer available on the Host."),
@@ -132,6 +132,7 @@ struct WorkspaceTerminalDetailView: View {
                     offersTakeOver: console.capabilities(for: terminal.hostID).takeOver,
                     surfaceRetention: entry.surfaceRetention,
                     title: terminal.displayTitle,
+                    hostName: console.hostName(for: terminal.hostID),
                     backTitle: backTitle,
                     copyablePaneID: console.capabilities(for: terminal.hostID).copyablePaneID(terminal.paneID),
                     workspaceDrawer: workspaceDrawer,
@@ -147,7 +148,7 @@ struct WorkspaceTerminalDetailView: View {
             } else if let failure {
                 terminalSurface {
                     TerminalStatusDialog(
-                        glyph: .symbol("exclamationmark.triangle"),
+                        systemImage: "exclamationmark.triangle",
                         title: String(localized: "Couldn't Open Terminal"),
                         message: failure,
                         palette: themePalette,
@@ -161,9 +162,13 @@ struct WorkspaceTerminalDetailView: View {
                 }
             } else {
                 terminalSurface {
-                    TerminalStatusDialog(
-                        glyph: .progress, title: String(localized: "Opening Terminal…"),
-                        palette: themePalette, dimsBackground: false)
+                    HostLinkStatus(
+                        link: .opening,
+                        hostName: console.hostName(for: terminal.hostID),
+                        title: String(localized: "Opening Terminal…"),
+                        detail: nil,
+                        theme: settings.themes.selection(for: themeAppearance),
+                        appearance: themeAppearance)
                 }
                 // The keyboard this screen inherits must not drop while
                 // the connection is prepared; see `TerminalKeyboardHolder`.
@@ -329,6 +334,7 @@ struct WorkspaceTerminalDetailView: View {
                 sceneID: sceneRouting?.sceneID,
                 generation: console.hostConnectionGenerations[terminal.hostID],
                 corePin: corePin,
+                retainsWhenHidden: console.capabilities(for: terminal.hostID).retainsHiddenTerminals,
                 isPresented: { isSelected() },
                 runTerminal: console.terminalRunner(for: terminal.hostID, keepingTo: corePin))
             guard !Task.isCancelled else {

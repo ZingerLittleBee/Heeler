@@ -70,6 +70,7 @@ struct AgentDetailHeader: View {
     /// clear so the expanded title stays centred; a vertical bar stands
     /// outside the content and needs no horizontal reservation.
     var controlPlacement = AgentDetailHeaderControlPlacement.floating
+    var holdsControlRoom = false
 
     @State private var trailingWidth: CGFloat = 0
     @State private var trailingSafeInset: CGFloat = 0
@@ -78,14 +79,16 @@ struct AgentDetailHeader: View {
     /// Both side slots are this wide while expanded, so the title sits at the
     /// header's centre rather than between controls of different widths.
     private var slotWidth: CGFloat {
-        controlPlacement == .horizontalToolbar
+        if holdsControlRoom { return Self.sharedCapsuleWidth }
+        return controlPlacement == .horizontalToolbar
             ? barControlsWidth : max(trailingWidth, Self.controlSize)
     }
 
+    static let sharedCapsuleWidth = 2 * capsuleButtonWidth + 2 * capsuleInset
+
     /// As wide as `AgentDetailHeaderTrailingControls` draws in the bar.
     private var barControlsWidth: CGFloat {
-        guard surfaceSwitch != nil else { return Self.controlSize }
-        return 2 * Self.capsuleButtonWidth + 2 * Self.capsuleInset
+        surfaceSwitch == nil ? Self.controlSize : Self.sharedCapsuleWidth
     }
 
     private var showsTitle: Bool { isExpanded || statusTitle != nil }
@@ -135,6 +138,8 @@ struct AgentDetailHeader: View {
             if showsTitle {
                 Color.clear.frame(width: slotWidth, height: Self.controlSize)
             }
+        case .floating where holdsControlRoom:
+            Color.clear.frame(width: slotWidth, height: Self.controlSize)
         case .floating:
             AgentDetailHeaderTrailingControls(
                 palette: palette, isExpanded: $isExpanded, actions: actions,
@@ -151,7 +156,7 @@ struct AgentDetailHeader: View {
     private func titlePill(_ title: AgentDetailHeaderTitle) -> some View {
         let mark = AgentKindMark(kind: title.kind)
         let primary = statusTitle ?? title.title
-        let subtitleParts = [
+        let subtitleParts = title.connection.map { [$0] } ?? [
             mark.artwork == nil ? mark.label : nil,
             title.folder,
             sessionSettings?.modelLine,
@@ -236,7 +241,13 @@ struct AgentDetailHeader: View {
                     .lineLimit(1)
             }
             Group {
-                if title.folder != nil && hasModel {
+                if let connection = title.connection {
+                    HStack(spacing: 4) {
+                        Image(systemName: "desktopcomputer")
+                            .accessibilityHidden(true)
+                        Text(verbatim: connection)
+                    }
+                } else if title.folder != nil && hasModel {
                     ViewThatFits(in: .horizontal) {
                         subtitleRow(
                             title, mark: mark, markSize: markSize, includeFolder: true,
@@ -522,6 +533,7 @@ struct AgentDetailHeaderTitle: Equatable {
     let title: String
     let kind: String
     let directory: String?
+    var connection: String?
 
     var folder: String? { directory.map(RemoteHostPath.lastComponent(of:)) }
 }
@@ -535,6 +547,12 @@ extension AgentDetailHeaderTitle {
             title: AgentTerminalView.displayTitle(for: agent),
             kind: agent.agent.kind,
             directory: agent.agent.cwd.isEmpty ? nil : agent.agent.cwd)
+    }
+
+    init(hostName: String, serverKind: ServerKind?) {
+        self.init(
+            title: hostName, kind: "", directory: nil,
+            connection: serverKind?.displayName ?? String(localized: "Host"))
     }
 }
 

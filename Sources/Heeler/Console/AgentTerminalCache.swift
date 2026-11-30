@@ -11,6 +11,7 @@ final class AgentTerminalCache {
         let attach: AgentAttachStore
         let surfaceRetention = TerminalSurfaceRetention()
         fileprivate let corePin: TerminalCorePin
+        fileprivate let retainsWhenHidden: Bool
         fileprivate let lifetime: Lifetime
         fileprivate var expiry: Task<Void, Never>?
         fileprivate var presentationOwnerID: UUID
@@ -23,13 +24,15 @@ final class AgentTerminalCache {
 
         fileprivate init(
             agentID: ConsoleAgent.ID, terminalID: String,
-            attach: AgentAttachStore, corePin: TerminalCorePin, lifetime: Lifetime, ownerID: UUID,
+            attach: AgentAttachStore, corePin: TerminalCorePin, retainsWhenHidden: Bool,
+            lifetime: Lifetime, ownerID: UUID,
             sceneID: UUID?, holder: AnyObject?
         ) {
             self.agentID = agentID
             self.terminalID = terminalID
             self.attach = attach
             self.corePin = corePin
+            self.retainsWhenHidden = retainsWhenHidden
             self.lifetime = lifetime
             self.presentationOwnerID = ownerID
             self.presentationSceneID = sceneID
@@ -72,6 +75,7 @@ final class AgentTerminalCache {
     func acquire(
         agent: ConsoleAgent, console: ConsoleStore, ownerID: UUID, sceneID: UUID? = nil,
         holder: AnyObject? = nil, corePin: TerminalCorePin? = nil,
+        retainsWhenHidden: Bool? = nil,
         isPresented: @escaping @MainActor () -> Bool = { true }
     ) -> Entry {
         if let current = entries[agent.id], current.terminalID == agent.agent.terminalID,
@@ -89,6 +93,7 @@ final class AgentTerminalCache {
         if let old = entries[agent.id] { evict(old) }
         let predecessor = teardowns[agent.id]
         let pin = corePin ?? TerminalCorePin()
+        let retains = retainsWhenHidden ?? console.capabilities(for: agent.hostID).retainsHiddenTerminals
         let runner = console.terminalRunner(for: agent.hostID, keepingTo: pin)
         let lifetime = Lifetime()
         lifetime.isPresented = isPresented
@@ -112,7 +117,8 @@ final class AgentTerminalCache {
         attach.input.isEnabled = console.isHostReadyForInput(agent.hostID)
         let entry = Entry(
             agentID: agent.id, terminalID: agent.agent.terminalID,
-            attach: attach, corePin: pin, lifetime: lifetime, ownerID: ownerID, sceneID: sceneID, holder: holder)
+            attach: attach, corePin: pin, retainsWhenHidden: retains, lifetime: lifetime,
+            ownerID: ownerID, sceneID: sceneID, holder: holder)
         entries[agent.id] = entry
         return entry
     }
@@ -203,6 +209,10 @@ final class AgentTerminalCache {
         entry.attach.leaveInteractionsForRetention()
         entry.attach.setTerminalViewed(false)
         entry.surfaceRetention.detachCallbacks(keepingKeyboard: keepingKeyboard)
+        guard entry.retainsWhenHidden else {
+            evict(entry, keepingKeyboard: keepingKeyboard)
+            return
+        }
         budget.markIdle(key: key(for: entry), ownerID: entry.lifetime.ownerID)
         entry.expiry?.cancel()
         entry.expiry = Task { @MainActor [weak self, weak entry] in
@@ -211,6 +221,14 @@ final class AgentTerminalCache {
             guard !entry.lifetime.visible, entries[entry.agentID] === entry else { return }
             await evict(entry).value
         }
+    }
+
+    /// Releases the Agent's currently visible entry owned by `ownerID`. Used
+    /// when a detail exits after SwiftUI skipped a second `onDisappear`, so an
+    /// already-released entry keeps its timer untouched.
+    func release(agentID: ConsoleAgent.ID, ownerID: UUID, keepingKeyboard: Bool = false) {
+        guard let entry = entries[agentID], entry.lifetime.visible else { return }
+        release(entry, ownerID: ownerID, keepingKeyboard: keepingKeyboard)
     }
 
     func removeHost(_ hostID: Host.ID) async {
@@ -264,7 +282,7 @@ final class AgentTerminalCache {
     }
 
     @discardableResult
-    private func evict(_ entry: Entry) -> Task<Void, Never> {
+    private func evict(_ entry: Entry, keepingKeyboard: Bool = false) -> Task<Void, Never> {
         let id = entry.agentID
         guard entry.lifetime.retained else { return teardowns[id] ?? Task {} }
         entry.expiry?.cancel()
@@ -279,7 +297,7 @@ final class AgentTerminalCache {
         let task = Task { @MainActor in
             await prior?.value
             await leaving.value
-            entry.surfaceRetention.clear()
+            entry.surfaceRetention.clear(keepingKeyboard: keepingKeyboard)
             budget.remove(key: key, ownerID: entry.lifetime.ownerID)
         }
         teardowns[id] = task

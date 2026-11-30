@@ -855,6 +855,123 @@ struct HostStoreTests {
         }
     }
 
+    @Test func aVanishedSharedCatalogAfterPriorSaveIsUnreadableAndRefusesAdd() throws {
+        let (defaults, cleanup) = try makeDefaults()
+        defer { cleanup() }
+        let secrets = InMemorySecretStore()
+        try HostStore(defaults: defaults, secrets: secrets).add(Host.fixture(name: "Saved"))
+        defaults.removeObject(forKey: "hosts")
+
+        let store = HostStore(defaults: defaults, secrets: secrets)
+
+        #expect(store.catalogLoadError == .catalogUnreadable)
+        #expect(store.isCatalogUnavailable)
+        #expect(store.hosts.isEmpty)
+        #expect(store.hostsOutOfSight == nil)
+        #expect(throws: HostStoreError.catalogUnreadable) {
+            try store.add(Host.fixture(name: "Replacement"))
+        }
+        #expect(defaults.object(forKey: "hosts") == nil)
+    }
+
+    @Test func aVanishedKindOnlyCatalogAfterPriorSaveIsUnreadableAndRefusesAdd() throws {
+        let (defaults, cleanup) = try makeDefaults()
+        defer { cleanup() }
+        let secrets = InMemorySecretStore()
+        try HostStore(defaults: defaults, secrets: secrets).add(coreHost())
+        defaults.removeObject(forKey: Self.coreKey)
+
+        let store = HostStore(defaults: defaults, secrets: secrets)
+
+        #expect(store.catalogLoadError == .catalogUnreadable)
+        #expect(store.isCatalogUnavailable)
+        #expect(store.hosts.isEmpty)
+        #expect(store.hostsOutOfSight == nil)
+        #expect(throws: HostStoreError.catalogUnreadable) {
+            try store.add(Host.fixture(name: "Replacement"))
+        }
+        #expect(defaults.object(forKey: Self.coreKey) == nil)
+    }
+
+    @Test func removingTheLastHostStillReloadsAsAnEmptyWritableCatalog() throws {
+        let (defaults, cleanup) = try makeDefaults()
+        defer { cleanup() }
+        let secrets = InMemorySecretStore()
+        let first = Host.fixture(name: "Only")
+        let initial = HostStore(defaults: defaults, secrets: secrets)
+        try initial.add(first)
+        try initial.remove(first.id)
+
+        let reloaded = HostStore(defaults: defaults, secrets: secrets)
+        #expect(reloaded.catalogLoadError == nil)
+        #expect(!reloaded.isCatalogUnavailable)
+        #expect(reloaded.hosts.isEmpty)
+        let added = Host.fixture(name: "Next")
+        try reloaded.add(added)
+        #expect(HostStore(defaults: defaults, secrets: secrets).hosts == [added])
+    }
+
+    @Test func addRefusesToOverwriteAPersistedCatalogThatWasAbsentAtLaunch() throws {
+        let (defaults, cleanup) = try makeDefaults()
+        defer { cleanup() }
+        let secrets = InMemorySecretStore()
+        // Store initializes while defaults appear completely empty.
+        let emptyAtLaunch = HostStore(defaults: defaults, secrets: secrets)
+        #expect(emptyAtLaunch.catalogLoadError == nil)
+        #expect(emptyAtLaunch.hosts.isEmpty)
+
+        // The real catalog becomes visible in defaults later.
+        let (seededDefaults, cleanupSeeded) = try makeDefaults()
+        defer { cleanupSeeded() }
+        let saved = Host.fixture(name: "Original")
+        try HostStore(defaults: seededDefaults, secrets: InMemorySecretStore()).add(saved)
+        let savedBytes = try #require(seededDefaults.data(forKey: "hosts"))
+        defaults.set(savedBytes, forKey: "hosts")
+
+        let replacement = Host.fixture(name: "Replacement", authMethod: .password)
+        #expect(throws: HostStoreError.catalogUnreadable) {
+            try emptyAtLaunch.add(replacement, password: "secret")
+        }
+        #expect(emptyAtLaunch.catalogLoadError == .catalogUnreadable)
+        #expect(emptyAtLaunch.hosts.isEmpty)
+        #expect(defaults.data(forKey: "hosts") == savedBytes)
+        #expect(try emptyAtLaunch.password(for: replacement) == nil)
+    }
+
+    @Test func loadingDefersWhileProtectedDataIsUnavailableAndReloadsOnceAvailable() throws {
+        let (defaults, cleanup) = try makeDefaults()
+        defer { cleanup() }
+        let secrets = InMemorySecretStore()
+        let saved = Host.fixture(name: "Saved")
+        try HostStore(defaults: defaults, secrets: secrets).add(saved)
+        let savedBytes = try #require(defaults.data(forKey: "hosts"))
+
+        var protectedDataAvailable = false
+        let store = HostStore(
+            defaults: defaults, secrets: secrets,
+            isProtectedDataAvailable: { protectedDataAvailable })
+
+        #expect(store.isAwaitingProtectedData)
+        #expect(store.isCatalogUnavailable)
+        #expect(store.catalogLoadError == nil)
+        #expect(store.hosts.isEmpty)
+        #expect(store.hostsOutOfSight == nil)
+        #expect(throws: HostStoreError.catalogUnreadable) {
+            try store.add(Host.fixture(name: "WhileLocked"))
+        }
+        #expect(defaults.data(forKey: "hosts") == savedBytes)
+        #expect(!store.reloadIfAwaitingProtectedData())
+
+        protectedDataAvailable = true
+        #expect(store.reloadIfAwaitingProtectedData())
+        #expect(!store.isAwaitingProtectedData)
+        #expect(!store.isCatalogUnavailable)
+        #expect(store.hosts == [saved])
+        #expect(store.hostsOutOfSight == [])
+        // A second call after loading is a no-op.
+        #expect(!store.reloadIfAwaitingProtectedData())
+    }
+
     @Test func addPersistsAcrossInstances() throws {
         let (defaults, cleanup) = try makeDefaults()
         defer { cleanup() }

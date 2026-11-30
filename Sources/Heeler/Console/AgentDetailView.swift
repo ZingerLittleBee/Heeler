@@ -504,6 +504,7 @@ struct AgentDetailView: View {
                     isClosingTerminal: openTerminal.isClosingTerminal,
                     onCloseTerminal: { openTerminal.closeTerminal() },
                     finishedMessage: console.terminalEndedMessage(keepingTo: session.corePin, on: agent.hostID),
+                    hostName: hosts.first { $0.id == agent.hostID }?.displayName,
                     workspaceDrawer: workspaceDrawer,
                     keyboardHandoff: keyboardHandoff
                 ) {
@@ -658,9 +659,12 @@ struct AgentDetailView: View {
             let console = console
             let viewer = presenceToken
             let sceneID = sceneRouting?.sceneID
+            let agentID = agent.id
+            let ownerID = retentionOwnerID
             mount.scheduleExit(isVisible: isVisible) {
                 focus.leave()
                 console.setAgentShown(nil, viewer: viewer, scene: sceneID)
+                console.agentTerminals.release(agentID: agentID, ownerID: ownerID)
                 session.detailDidDisappear(key)
             }
         }

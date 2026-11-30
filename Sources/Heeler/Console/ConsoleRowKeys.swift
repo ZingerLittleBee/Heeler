@@ -18,7 +18,15 @@ struct MissingAgentPresentation: Equatable {
     let cause: Cause
     let title: String
     let systemImage: String
-    let message: String
+    let detail: String
+    let hostName: String?
+    let serverKind: ServerKind?
+    private let namesHost: Bool
+
+    var message: String {
+        guard namesHost, let hostName else { return detail }
+        return "\(hostName): \(detail)"
+    }
 
     var renderingMode: RenderingMode {
         switch cause {
@@ -40,11 +48,9 @@ struct MissingAgentPresentation: Equatable {
         hostStandingFailures: [Host.ID: TransportError] = [:]
     ) {
         let host = hosts.first { $0.id == agentID.hostID }
-        let hostName = host?.displayName
+        hostName = host?.displayName
+        serverKind = host?.serverKind
         let usesHerdrEndpoint = host?.herdrEndpoint != nil
-        func named(_ text: String) -> String {
-            hostName.map { "\($0): \(text)" } ?? text
-        }
         func applyFailed(_ failure: TransportError) -> (
             Cause, String, String, String
         ) {
@@ -53,7 +59,7 @@ struct MissingAgentPresentation: Equatable {
                 String(localized: "Host Unavailable"),
                 failure.isHostKeySecurityFailure
                     ? "exclamationmark.shield.fill" : "exclamationmark.triangle.fill",
-                named(failure.presentation(usesHerdrEndpoint: usesHerdrEndpoint).message)
+                failure.presentation(usesHerdrEndpoint: usesHerdrEndpoint).message
             )
         }
         let hostStatus = hostStatuses[agentID.hostID]
@@ -63,40 +69,47 @@ struct MissingAgentPresentation: Equatable {
             cause = .hostSuspended
             title = String(localized: "Connection Paused")
             systemImage = "pause.circle"
-            message = named(String(localized: "The connection is paused until Heeler becomes active."))
+            detail = String(localized: "The connection is paused until Heeler becomes active.")
+            namesHost = true
         case .connecting:
             if let standingFailure {
-                (cause, title, systemImage, message) = applyFailed(standingFailure)
+                (cause, title, systemImage, detail) = applyFailed(standingFailure)
             } else {
                 cause = .hostConnecting
                 title = String(localized: "Connecting…")
                 systemImage = "dot.radiowaves.left.and.right"
-                message = named(String(localized: "Opening the connection."))
+                detail = String(localized: "Opening the connection.")
             }
+            namesHost = true
         case .reconnecting(_, _, let failure):
             cause = .hostReconnecting
             title = String(localized: "Reconnecting…")
             systemImage = "arrow.trianglehead.2.clockwise"
-            message = named(failure.presentation.summary)
+            detail = failure.presentation.summary
+            namesHost = true
         case .failed(let failure):
-            (cause, title, systemImage, message) = applyFailed(failure)
+            (cause, title, systemImage, detail) = applyFailed(failure)
+            namesHost = true
         case .connected:
             if hostsAwaitingSnapshot.contains(agentID.hostID) || panesAwaitingForeground.contains(agentID) {
                 cause = .hostLoadingAgents
                 title = String(localized: "Loading Agents…")
                 systemImage = "hourglass"
-                message = named(String(localized: "Fetching the latest Agents."))
+                detail = String(localized: "Fetching the latest Agents.")
+                namesHost = true
             } else {
                 cause = .paneGone
                 title = String(localized: "Agent Gone")
                 systemImage = "rectangle.on.rectangle.slash"
-                message = Self.paneGoneMessage
+                detail = Self.paneGoneMessage
+                namesHost = false
             }
         case .ended, nil:
             cause = .paneGone
             title = String(localized: "Agent Gone")
             systemImage = "rectangle.on.rectangle.slash"
-            message = Self.unreportedMessage
+            detail = Self.unreportedMessage
+            namesHost = false
         }
     }
 

@@ -119,10 +119,11 @@ extension HostRemovalDependencies {
             didRemoveHost: { [weak liveActivities] id in
                 liveActivities?.forgetHost(id)
             },
-            forgetHostRecords: { id in
+            forgetHostRecords: { [weak console] id in
                 await knownHosts.forgetHost(id)
                 recentLaunches.forgetWorkspace(for: id)
                 recentLaunches.forgetHost(id)
+                await console?.forgetRemovedHost(id)
             },
             forgetHostDirectory: { connection in
                 recentLaunches.forgetDirectory(for: connection)
@@ -389,12 +390,14 @@ struct HostListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if store.catalogLoadError != nil {
+                if store.isCatalogUnavailable {
                     ContentUnavailableView {
                         Label("Hosts Unavailable", systemImage: "externaldrive.badge.exclamationmark")
                     } description: {
                         Text(
-                            String(localized: "The saved Host catalog could not be read. Its original data was preserved; reinstalling or adding a Host would risk losing it."))
+                            store.isAwaitingProtectedData
+                                ? String(localized: "Unlock this device to load your saved Hosts.")
+                                : String(localized: "The saved Host catalog could not be read. Its original data was preserved; reinstalling or adding a Host would risk losing it."))
                     }
                 } else if store.hosts.isEmpty, unreadableKindCatalogMessages.isEmpty {
                     ContentUnavailableView {
@@ -462,11 +465,11 @@ struct HostListView: View {
                     Button("Scan to Pair", systemImage: "qrcode.viewfinder") {
                         isScanningToPair = true
                     }
-                    .disabled(store.catalogLoadError != nil)
+                    .disabled(store.isCatalogUnavailable)
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Add Host", systemImage: "plus") { isAddingHost = true }
-                        .disabled(store.catalogLoadError != nil)
+                        .disabled(store.isCatalogUnavailable)
                 }
                 if settings != nil {
                     // An app option, so it does not share the Hosts actions' glass.

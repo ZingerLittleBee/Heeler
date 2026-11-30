@@ -175,8 +175,8 @@ final class TerminalSurfaceRetention {
         return surface
     }
 
-    func clear() {
-        detachCallbacks()
+    func clear(keepingKeyboard: Bool = false) {
+        detachCallbacks(keepingKeyboard: keepingKeyboard)
         surface = nil
         feed = nil
     }

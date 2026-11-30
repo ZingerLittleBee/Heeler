@@ -85,7 +85,7 @@ private struct BlockedDialogCard: View {
         store.progress == .ready && (!dialog.program.pinsComposerToSession || (card.target != nil
             && ([.devinWorkspaceTrust, .droidWorkspaceTrust].contains(dialog.kind) || card.request?.callID != nil)))
     }
-    private var hasText: Bool { !text.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var headerDetail: String? {
         if dialog.kind == .devinQuestion, let questions = card.request?.questions, questions.count > 1,
            let index = questions.firstIndex(where: { $0.text == dialog.subject.question }) {
@@ -129,6 +129,12 @@ private struct BlockedDialogCard: View {
             // keyboard it raises.
             textEntry
                 .disabled(!isReady)
+            // Above Stop, under any field: what Stop does.
+            if [.ompQuestion, .ompQuestionReview].contains(dialog.kind) {
+                Text("Stop cancels the question and ends Oh My Pi's turn.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             BlockedCardFooter(
                 notice: store.notice, stopTitle: stopTitle, isReady: isReady, canStop: store.canStop,
                 stop: { perform(.dismiss) },
@@ -239,6 +245,22 @@ private struct BlockedDialogCard: View {
                 Text(verbatim: subject.question ?? dialog.title)
                     .font(.body.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
+                if case .text(_, _, _, let rangeHint?, _) = subject.ompFieldKind {
+                    Text(verbatim: rangeHint)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if let fieldError = ompFieldError {
+                    Label {
+                        Text(verbatim: fieldError)
+                            .foregroundStyle(.secondary)
+                    } icon: {
+                        Image(systemName: "exclamationmark.circle")
+                            .foregroundStyle(BlockedCardStyle.caution)
+                    }
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
         case .claudeQuestionReview, .ompQuestionReview:
             // Not on the answers' fill: these rows answer nothing.
@@ -252,7 +274,12 @@ private struct BlockedDialogCard: View {
                             Text(verbatim: pair.question)
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
-                            Text(verbatim: pair.answer)
+                            if pair.answer.isEmpty {
+                                Text("Not answered")
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text(verbatim: pair.answer)
+                            }
                         }
                     }
                 }
@@ -358,12 +385,12 @@ private struct BlockedDialogCard: View {
     /// What sends a multi-select page's answers: Claude's button, or
     /// Antigravity CLI's Enter, which turns to the next question until the
     /// last. Also what sends the answer chosen beside its preview: Claude's
-    /// Enter.
+    /// Enter, and an Oh My Pi HTML form's text or dropdown field.
     private var selectionTitle: String {
         if let button = dialog.options.first(where: { $0.role == .next }) { return button.label }
-        // A page of Claude's form turns to the next question, or to the
-        // review page, which submits.
-        if dialog.kind == .claudeQuestion, dialog.subject.questionHeaders.count > 1 {
+        // A page of Claude's or Oh My Pi's multi-question form turns to the
+        // next question, or to the review page, which submits.
+        if [.claudeQuestion, .ompQuestion].contains(dialog.kind), dialog.subject.questionHeaders.count > 1 {
             return String(localized: "Next")
         }
         return dialog.questionPage.map { $0.index < $0.count } == true
@@ -371,11 +398,12 @@ private struct BlockedDialogCard: View {
             : String(localized: "Submit", comment: "Sends the chosen answers on a question's last page")
     }
 
-    /// Antigravity CLI's `Write-in...` on a multi-select question. Enter in
-    /// its field submits the checked answers with the text, so the field
-    /// goes with Submit rather than a Send of its own.
+    /// Antigravity CLI's `Write-in...` or Oh My Pi 19.2.1's `Other:` on a
+    /// multi-select question. Enter in its field submits the checked answers
+    /// with the text, so the field goes with Submit rather than a Send of its
+    /// own.
     private var writeInWithSelection: DialogOption? {
-        guard dialog.kind == .agyQuestion, isMultiSelect else { return nil }
+        guard [.agyQuestion, .ompQuestion].contains(dialog.kind), isMultiSelect else { return nil }
         return dialog.options.first { $0.role == .otherText && $0.input != nil }
     }
 
@@ -384,7 +412,7 @@ private struct BlockedDialogCard: View {
         BlockedPrimaryButton(title: selectionTitle) {
             perform(.submitSelection(selection, text: text))
         }
-        .disabled((selection.isEmpty && text == nil) || dialog.answersHeldByDraft)
+        .disabled((selection.isEmpty && text == nil) || dialog.answersHeld)
     }
 
     /// The question this page asks as the call spells it out, where the
@@ -466,14 +494,25 @@ private struct BlockedDialogCard: View {
     private var choices: some View {
         if dialog.subject.showsPreviews {
             previewChoices
+        } else if dialog.kind == .ompQuestion, dialog.focus.notesText != nil {
+            EmptyView()
+        } else if dialog.kind == .ompQuestion,
+            case .select(let currentLabel, let total, _, _) = dialog.subject.ompFieldKind
+        {
+            ompSelectChoices(currentLabel: currentLabel, total: total)
+                .disabled(dialog.answersHeld)
+        } else if dialog.kind == .ompQuestion, case .text = dialog.subject.ompFieldKind {
+            EmptyView()
         } else if isMultiSelect {
             optionRows(dialog.options.filter { $0.role == .answer }) { option in
                 BlockedOptionRow(
-                    label: option.label, detail: option.detail, mark: .check(selection.contains(option.ordinal))
+                    label: option.label, detail: option.detail, mark: .check(selection.contains(option.ordinal)),
+                    accessory: noteAccessory(option)
                 ) {
                     selection.formSymmetricDifference([option.ordinal])
                 }
             }
+            .disabled(dialog.answersHeld)
             // With a field, Submit goes under it (`textEntry`).
             if writeInWithSelection == nil {
                 selectionButton(writing: nil)
@@ -496,7 +535,7 @@ private struct BlockedDialogCard: View {
                     optionRows(rest, row: answerRow)
                 }
             }
-            .disabled(dialog.answersHeldByDraft)
+            .disabled(dialog.answersHeld)
         }
         if let note = dialog.note {
             Text(verbatim: note)
@@ -523,23 +562,118 @@ private struct BlockedDialogCard: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         case .ompQuestion, .ompQuestionReview:
-            VStack(alignment: .leading, spacing: 4) {
-                if dialog.focus.composerDraftGuard {
-                    Text(verbatim: DialogPlanError.composerDraft.message)
+            let typesInTerminal = dialog.options.contains(where: { $0.role == .otherText && $0.input == nil })
+            if dialog.focus.composerDraftGuard || dialog.focus.keysMissOptions || typesInTerminal {
+                VStack(alignment: .leading, spacing: 4) {
+                    if dialog.focus.composerDraftGuard {
+                        Text(verbatim: DialogPlanError.composerDraft.message)
+                    } else if dialog.focus.keysMissOptions {
+                        Text("Oh My Pi's question doesn't have focus. Press ↑ in the terminal to return to it, or Stop to cancel.")
+                    }
+                    if typesInTerminal {
+                        Text("Type your own answer in the terminal.")
+                    }
                 }
-                if dialog.options.contains(where: { $0.role == .otherText }) {
-                    Text("Type your own answer in the terminal.")
-                }
-                Text("Stop cancels the question and ends Oh My Pi's turn.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
         case .openCodeQuestion:
             Text("Type your own answer in the terminal.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         default:
             EmptyView()
+        }
+    }
+
+    private var ompFieldError: String? {
+        switch dialog.subject.ompFieldKind {
+        case .choice(let error), .select(_, _, _, let error), .text(_, _, _, _, let error):
+            error
+        case nil:
+            nil
+        }
+    }
+
+    private func ompSelectCurrentIndex(total: Int) -> Int {
+        if let focused = dialog.focus.focusedOrdinal, (1...total).contains(focused) { return focused }
+        if let known = dialog.options.first(where: { !$0.label.isEmpty })?.ordinal, (1...total).contains(known) {
+            return known
+        }
+        return 1
+    }
+
+    private static func selectOptionMatches(_ candidate: String, shown: String) -> Bool {
+        let cand = DialogRowScanner.comparable(candidate)
+        let cur = DialogRowScanner.comparable(shown)
+        if cand == cur { return true }
+        if shown.hasSuffix("…") {
+            let prefix = DialogRowScanner.comparable(String(shown.dropLast()))
+            return !prefix.isEmpty && cand.hasPrefix(prefix)
+        }
+        return false
+    }
+
+    /// An Oh My Pi 19.2.1 `<select>` dropdown: lists every option from the
+    /// matched transcript `ask` call when available, falling back to a stepper
+    /// over the screen's `‹ Label ›  i/N` indicator when no transcript call is
+    /// matched.
+    @ViewBuilder
+    private func ompSelectChoices(currentLabel: String, total: Int) -> some View {
+        let currentIndex = ompSelectCurrentIndex(total: total)
+        if let asked = askedQuestion, asked.options.count == total,
+            Self.selectOptionMatches(asked.options[currentIndex - 1].label, shown: currentLabel)
+        {
+            BlockedOptionGroup {
+                ForEach(Array(asked.options.enumerated()), id: \.offset) { @Sendable index, option in
+                    MainActorContent {
+                        let ordinal = index + 1
+                        BlockedOptionRow(
+                            label: option.label, detail: option.detail, mark: .choice(ordinal == currentIndex)
+                        ) {
+                            perform(.choose(ordinal: ordinal))
+                        }
+                        .divided(index > 0)
+                    }
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Button {
+                        perform(.focus(ordinal: currentIndex - 1))
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .frame(minWidth: 32, minHeight: 32)
+                    }
+                    .buttonStyle(BlockedButtonStyle(isCompact: true))
+                    .disabled(currentIndex <= 1)
+                    .accessibilityLabel("Previous Option")
+
+                    VStack(spacing: 2) {
+                        Text(verbatim: currentLabel)
+                            .font(.callout.weight(.semibold))
+                            .multilineTextAlignment(.center)
+                        Text(String(localized: "\(currentIndex) of \(total)"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    Button {
+                        perform(.focus(ordinal: currentIndex + 1))
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .frame(minWidth: 32, minHeight: 32)
+                    }
+                    .buttonStyle(BlockedButtonStyle(isCompact: true))
+                    .disabled(currentIndex >= total)
+                    .accessibilityLabel("Next Option")
+                }
+                BlockedPrimaryButton(title: selectionTitle) {
+                    perform(.choose(ordinal: currentIndex))
+                }
+            }
         }
     }
 
@@ -639,8 +773,32 @@ private struct BlockedDialogCard: View {
     }
 
     private func answerRow(_ option: DialogOption) -> BlockedOptionRow {
-        BlockedOptionRow(label: option.label, detail: option.detail, emphasis: emphasis(of: option)) {
+        BlockedOptionRow(
+            label: option.label, detail: option.detail, emphasis: emphasis(of: option),
+            accessory: noteAccessory(option)
+        ) {
             perform(.choose(ordinal: option.ordinal))
+        }
+    }
+
+    /// Oh My Pi 19.2.1's HTML form: a radio or checkbox option opens its
+    /// note editor in the terminal, which the card then shows
+    /// (`ompTextEntry`). The option's choice stays as it was.
+    private func noteAccessory(_ option: DialogOption) -> BlockedOptionRow.Accessory? {
+        guard dialog.kind == .ompQuestion, case .choice = dialog.subject.ompFieldKind, option.role == .answer
+        else { return nil }
+        let label = option.label
+        let ordinal = option.ordinal
+        return if dialog.focus.notedOrdinals.contains(ordinal) {
+            BlockedOptionRow.Accessory(
+                title: String(localized: "Edit Note"), systemImage: "square.and.pencil",
+                accessibilityLabel: String(localized: "Edit Note for \(label)")
+            ) { perform(.openNote(ordinal: ordinal)) }
+        } else {
+            BlockedOptionRow.Accessory(
+                title: String(localized: "Add Note"), systemImage: "plus.bubble",
+                accessibilityLabel: String(localized: "Add Note for \(label)")
+            ) { perform(.openNote(ordinal: ordinal)) }
         }
     }
 
@@ -708,6 +866,15 @@ private struct BlockedDialogCard: View {
                         .disabled(!hasText)
                 }
             }
+        case .ompQuestion:
+            // An opened note brings its saved text to edit, in focus.
+            ompTextEntry
+                .onChange(of: dialog.focus.notesText == nil, initial: true) { wasClosed, closed in
+                    text = closed ? "" : dialog.focus.notesText ?? ""
+                    // After the update that adds the field, which can't
+                    // take focus before it exists.
+                    if wasClosed, !closed { Task { isTextFocused = true } }
+                }
         case .codexQuestion:
             // `None of the above` answers as it is, or with notes.
             if let field = dialog.options.first(where: { $0.role == .otherText }) {
@@ -725,6 +892,97 @@ private struct BlockedDialogCard: View {
         default:
             EmptyView()
         }
+    }
+
+    /// Oh My Pi 19.2.1 HTML form typed input: `<input>`, `<textarea>`, radio
+    /// or checkbox `Other:`, and an open inline option note editor.
+    @ViewBuilder
+    private var ompTextEntry: some View {
+        if let openNote = dialog.focus.notesText {
+            let target = dialog.subject.ompNoteTarget ?? String(localized: "Option")
+            let ordinal = dialog.focus.focusedOrdinal ?? 1
+            VStack(alignment: .leading, spacing: 10) {
+                Text(String(localized: "Note for \(target)"))
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                BlockedTextField(
+                    placeholder: String(localized: "Add a note"), text: $text, isFocused: $isTextFocused)
+                Text("Oh My Pi sends a note only with a chosen option.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                // Blank text removes a saved note, as Enter does in the
+                // terminal; the same text saves it unchanged.
+                let removes = !openNote.isEmpty && !hasText
+                let unchanged =
+                    !openNote.isEmpty
+                    && text.trimmingCharacters(in: .whitespaces) == openNote.trimmingCharacters(in: .whitespaces)
+                HStack(spacing: 8) {
+                    Button("Keep") { perform(.focus(ordinal: ordinal)) }
+                        .buttonStyle(BlockedButtonStyle())
+                    Button {
+                        perform(unchanged ? .choose(ordinal: ordinal) : .amend(ordinal: ordinal, note: text))
+                    } label: {
+                        Text(removes ? "Remove Note" : "Save Note")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(BlockedButtonStyle(tone: .filled))
+                    .disabled(openNote.isEmpty && !hasText)
+                }
+            }
+            .disabled(dialog.answersHeld)
+        } else if case .text(let isMultiline, let isNumber, let isRequired, _, _) = dialog.subject.ompFieldKind {
+            VStack(alignment: .leading, spacing: 10) {
+                if let existing = dialog.focus.inputText {
+                    BlockedCardText(existing)
+                    BlockedPrimaryButton(title: selectionTitle) {
+                        perform(.choose(ordinal: 1))
+                    }
+                    Text("Edit or clear this value in the terminal.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    let placeholder = ompFieldPlaceholder(isMultiline: isMultiline, isNumber: isNumber)
+                    BlockedTextField(
+                        placeholder: placeholder, text: $text, isFocused: $isTextFocused,
+                        isMultiline: isMultiline,
+                        keyboardType: isNumber ? .numbersAndPunctuation : .default)
+                    BlockedPrimaryButton(
+                        title: !isRequired && !hasText ? String(localized: "Skip") : selectionTitle
+                    ) {
+                        perform(hasText ? .respond(ordinal: 1, text: text) : .choose(ordinal: 1))
+                    }
+                    .disabled(isRequired && !hasText)
+                }
+            }
+            .disabled(dialog.answersHeld)
+        } else if writeInWithSelection != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                BlockedTextField(
+                    placeholder: String(localized: "Type your own answer"), text: $text, isFocused: $isTextFocused)
+                selectionButton(writing: hasText ? text : nil)
+            }
+            .disabled(dialog.answersHeld)
+        } else if !isMultiSelect,
+            let field = dialog.options.first(where: { $0.role == .otherText && $0.input != nil })
+        {
+            HStack(spacing: 8) {
+                BlockedTextField(
+                    placeholder: String(localized: "Type your own answer"), text: $text, isFocused: $isTextFocused)
+                Button("Send") { perform(.respond(ordinal: field.ordinal, text: text)) }
+                    .buttonStyle(BlockedButtonStyle())
+                    .disabled(!hasText)
+            }
+            .disabled(dialog.answersHeld)
+        }
+    }
+
+    private func ompFieldPlaceholder(isMultiline: Bool, isNumber: Bool) -> String {
+        if let option = dialog.options.first, case .placeholder(let shown) = option.input, !shown.isEmpty {
+            return shown
+        }
+        if isMultiline { return String(localized: "Type your notes") }
+        if isNumber { return String(localized: "Enter a number") }
+        return String(localized: "Type your answer")
     }
 
     /// Notes the terminal already holds for a question with previews, in
@@ -1319,13 +1577,44 @@ struct BlockedOptionRow: View {
         case check(Bool)
     }
 
+    /// A second button at the row's end, which acts on the option without
+    /// choosing it.
+    struct Accessory {
+        let title: String
+        let systemImage: String
+        let accessibilityLabel: String
+        let action: () -> Void
+    }
+
     let label: String
     var detail: String? = nil
     var emphasis: BlockedOptionEmphasis = .plain
     var mark: Mark = .none
+    var accessory: Accessory? = nil
     let action: () -> Void
 
     var body: some View {
+        if let accessory {
+            HStack(spacing: 0) {
+                choice
+                Button(action: accessory.action) {
+                    Label(accessory.title, systemImage: accessory.systemImage)
+                        .font(.footnote.weight(.medium))
+                        .padding(.trailing, BlockedCardStyle.rowInset)
+                        .padding(.leading, 8)
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.borderless)
+                .fixedSize()
+                .accessibilityLabel(accessory.accessibilityLabel)
+            }
+        } else {
+            choice
+        }
+    }
+
+    private var choice: some View {
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: Self.markSpacing) {
                 markSymbol
@@ -1407,18 +1696,33 @@ struct BlockedTextField: View {
     let placeholder: String
     @Binding var text: String
     var isFocused: FocusState<Bool>.Binding
+    var isMultiline = false
+    var keyboardType: UIKeyboardType = .default
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: isMultiline ? .top : .center, spacing: 10) {
             Image(systemName: "pencil")
                 .foregroundStyle(.secondary)
+                .padding(.top, isMultiline ? 4 : 0)
                 .accessibilityHidden(true)
-            TextField(placeholder, text: $text)
-                .focused(isFocused)
-                .submitLabel(.done)
+            Group {
+                if isMultiline {
+                    TextField(placeholder, text: $text, axis: .vertical)
+                        .lineLimit(3...6)
+                } else {
+                    TextField(placeholder, text: $text)
+                        .submitLabel(.done)
+                }
+            }
+            .focused(isFocused)
+            .keyboardType(keyboardType)
         }
         .padding(.horizontal, BlockedCardStyle.rowInset)
+        .padding(.vertical, isMultiline ? 10 : 0)
         .frame(minHeight: 46)
+        // A card short of room squeezes the row, and the lines it holds
+        // would spill out over the card.
+        .fixedSize(horizontal: false, vertical: isMultiline)
         .background(ThemeVeil.control, in: BlockedCardStyle.shape)
         .overlay {
             if isFocused.wrappedValue {

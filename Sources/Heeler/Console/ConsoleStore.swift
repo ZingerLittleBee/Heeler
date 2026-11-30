@@ -276,6 +276,9 @@ final class ConsoleStore {
     /// The connection whose saved Chat bindings were last re-proved, per Host.
     @ObservationIgnored private var chatCacheValidatedGenerations: [Host.ID: UInt64] = [:]
     @ObservationIgnored private var chatCacheRetention: Task<Void, Never>?
+    /// Whether this store has observed at least one non-empty Host catalog in
+    /// this process, used to prevent a cold empty launch from sweeping caches.
+    @ObservationIgnored private var hasSeenCatalogHosts = false
     /// How Chat reads each program's transcripts; nil leaves the program
     /// without Chat: not offered, not prefetched, and no reason to ask for
     /// its Host's platform.
@@ -465,7 +468,23 @@ final class ConsoleStore {
             coreHostMemory.retainHosts(
                 retained.union(hosts.lazy.filter { $0.serverKind == .tmux || $0.serverKind == .rex }.map(\.id)))
             harnessEdits.retainHosts(retained)
-            pendingTitleRenames.retainHosts(hostsOutOfSight.union(incoming.keys))
+            let retainedHosts = hostsOutOfSight.union(catalogHosts.map(\.id))
+            pendingTitleRenames.retainHosts(retainedHosts)
+            // Never sweep on-device caches to an empty set on a cold empty
+            // launch: removed Hosts clear their caches on removal, and a
+            // transient empty read before any Host was seen must not wipe saved
+            // Chats or downloaded files.
+            if !retainedHosts.isEmpty || hasSeenCatalogHosts {
+                dismissedLaunchNotices.retainHosts(retainedHosts)
+                chatCacheRetention = Task { [previous = chatCacheRetention, chatCache, hostFileCache] in
+                    await previous?.value
+                    await chatCache.retainHosts(retainedHosts)
+                    await hostFileCache.retainHosts(retainedHosts)
+                }
+            }
+        }
+        if !catalogHosts.isEmpty {
+            hasSeenCatalogHosts = true
         }
         cachedChats.setHosts(hosts)
         gitHub.setCatalog(catalogHosts, hostsOutOfSight: hostsOutOfSight)
@@ -486,13 +505,6 @@ final class ConsoleStore {
         }
         for (id, store) in chatStores where incoming[id.hostID] != projections[id.hostID]?.host {
             shedHiddenChatStore(id, store: store)
-        }
-        let hostIDs = Set(incoming.keys)
-        dismissedLaunchNotices.retainHosts(hostIDs)
-        chatCacheRetention = Task { [previous = chatCacheRetention, chatCache, hostFileCache] in
-            await previous?.value
-            await chatCache.retainHosts(hostIDs)
-            await hostFileCache.retainHosts(hostIDs)
         }
         for (id, projection) in projections where incoming[id] != projection.host {
             resumeAllForegroundChatLoadWaiters(on: id)
@@ -520,7 +532,26 @@ final class ConsoleStore {
             startProjection(for: host)
         }
         rebuild()
-        publishUsageWidgets()
+        if hostsOutOfSight != nil || !catalog.isEmpty {
+            publishUsageWidgets()
+        }
+    }
+
+    /// Removes on-device caches owned by a Host explicitly removed by the user.
+    func forgetRemovedHost(_ hostID: Host.ID) async {
+        dismissedLaunchNotices.removeHost(hostID)
+        let previous = chatCacheRetention
+        let task = Task { [chatCache, hostFileCache] in
+            await previous?.value
+            await chatCache.removeHost(hostID)
+            await hostFileCache.removeHost(hostID)
+        }
+        chatCacheRetention = task
+        await task.value
+    }
+
+    func settleCacheRetention() async {
+        await chatCacheRetention?.value
     }
 
     func resume() async {
@@ -1344,9 +1375,15 @@ final class ConsoleStore {
     func chatStore(for agent: ConsoleAgent, program: ChatProgram) -> AgentChatStore? {
         let capabilities = capabilities(for: agent.hostID)
         let savedChat = isSavedChat(agent.id)
+        let checksAntigravity = program == .agy && capabilities.requiresBoundAntigravity
+        if !savedChat, checksAntigravity, capabilities.offersChat(for: program),
+           antigravityChat(for: agent.id) == .checking, let existing = chatStores[agent.id], existing.program == program
+        {
+            touchChatStore(agent.id)
+            return existing
+        }
         guard savedChat
-            || (capabilities.offersChat(for: program)
-                && (!(program == .agy && capabilities.requiresBoundAntigravity) || hasBoundAntigravity(agent)))
+            || (capabilities.offersChat(for: program) && (!checksAntigravity || hasBoundAntigravity(agent)))
         else { return nil }
         if let existing = chatStores[agent.id], existing.program == program {
             touchChatStore(agent.id)
@@ -3815,7 +3852,19 @@ final class ConsoleStore {
                 return applyingClientTitles(to: previous)
             }
         }
-        return chatDisplayAgents.first { $0.id == id } ?? departedAgents.first { $0.id == id }
+        if let shown = chatDisplayAgents.first(where: { $0.id == id }) ?? departedAgents.first(where: { $0.id == id }) {
+            return shown
+        }
+        guard panesAwaitingForeground.contains(id), let projection = projections[id.hostID] else { return nil }
+        return cachedChats.agents(on: projection.host).first { $0.id == id }.map { pendingTitleRenames.applying(to: $0) }
+    }
+
+    func hostName(for hostID: Host.ID) -> String? {
+        catalogHost(hostID)?.displayName
+    }
+
+    func isRestoringSavedChats(on hostID: Host.ID) -> Bool {
+        cachedChats.restoringHosts.contains(hostID)
     }
 
     /// What became of an Agent a detail stays open on, for its Chat to say. Nil
@@ -4272,7 +4321,9 @@ final class ConsoleStore {
         }
         guard rex.isInventoryCurrent, rex.departedAgentsByPane[id.paneID] == nil else { return }
         guard let instance = rex.server?.instanceID, let pid = rex.antigravityForeground(in: id.paneID) else {
-            rexAntigravityChecks.removeValue(forKey: id)
+            if let check = rexAntigravityChecks[id], !antigravityCheckHolds(check, at: id) {
+                rexAntigravityChecks.removeValue(forKey: id)
+            }
             return
         }
         let evidence: ChatSessionEvidence
@@ -4312,14 +4363,15 @@ final class ConsoleStore {
             return check.conversation == nil ? .unavailable : .bound
         }
         guard rex.departedAgentsByPane[id.paneID] == nil else { return .unavailable }
-        guard rex.isInventoryCurrent else { return .checking }
+        guard rex.isInventoryCurrent, !rex.awaitsForeground(in: id.paneID) else { return .checking }
         return rex.antigravityForeground(in: id.paneID) == nil ? .unavailable : .checking
     }
 
     private func antigravityCheckHolds(_ check: RexAntigravityCheck, at id: ConsoleAgent.ID) -> Bool {
         guard let rex = projections[id.hostID] as? RexConsoleProjection else { return false }
         guard rex.isInventoryCurrent, rex.departedAgentsByPane[id.paneID] == nil else { return true }
-        return check.instance == rex.server?.instanceID && check.pid == rex.antigravityForeground(in: id.paneID)
+        guard check.instance == rex.server?.instanceID else { return false }
+        return check.pid == rex.antigravityForeground(in: id.paneID) || rex.mayStillHoldAntigravity(check.pid, in: id.paneID)
     }
 
     func chatProgram(for agent: ConsoleAgent, keepingTo corePin: TerminalCorePin? = nil) -> ChatProgram? {

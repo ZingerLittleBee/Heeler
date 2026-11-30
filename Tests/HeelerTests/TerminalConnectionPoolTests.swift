@@ -356,6 +356,64 @@ struct TerminalConnectionPoolTests {
         await pool.suspend()
     }
 
+    @Test func nonRetainingReleaseDetachesImmediatelyAndAwaitsTeardownBeforeReopening() async throws {
+        let pool = TerminalConnectionPool()
+        let probe = PoolSessionProbe()
+        let host = UUID()
+        let owner = UUID()
+        let shell = identity("one")
+        let gate = ScriptedTransportCallGate()
+        await probe.setEndGate(gate, for: "one")
+        let first = try await pool.select(
+            hostID: host, identity: shell, ownerID: owner,
+            generation: 1, retainsWhenHidden: false, runTerminal: runner(probe))
+        first.store.viewDidResize(cols: 62, rows: 97)
+        try #require(await eventually { await probe.requests.count == 1 })
+
+        pool.release(hostID: host, identity: shell, ownerID: owner)
+        #expect(pool.entries.isEmpty)
+        #expect(pool.reclaim(hostID: host, identity: shell, ownerID: owner, generation: 1) == nil)
+        await gate.waitForEntry()
+
+        let reopened = Task {
+            try await pool.select(
+                hostID: host, identity: shell, ownerID: owner,
+                generation: 1, retainsWhenHidden: false, runTerminal: runner(probe))
+        }
+        await Task.yield()
+        #expect(await probe.requests.count == 1)
+
+        await gate.open()
+        let second = try await reopened.value
+        #expect(second !== first)
+        #expect(await probe.ended == ["one"])
+        second.store.viewDidResize(cols: 62, rows: 97)
+        try #require(await eventually { await probe.requests.count == 2 })
+        await pool.suspend()
+    }
+
+    @Test func nonRetainingReleaseFreesSharedBudgetSlotAfterTeardown() async throws {
+        let budget = TerminalRetentionBudget(maximumPerHost: 1)
+        let pool = TerminalConnectionPool(maximumShellsPerHost: 1, budget: budget)
+        let probe = PoolSessionProbe()
+        let host = UUID()
+        let owner = UUID()
+        let shell = identity("one")
+        let entry = try await pool.select(
+            hostID: host, identity: shell, ownerID: owner,
+            generation: 1, retainsWhenHidden: false, runTerminal: runner(probe))
+        entry.store.viewDidResize(cols: 62, rows: 97)
+        try #require(await eventually { await probe.requests.count == 1 })
+
+        pool.release(hostID: host, identity: shell, ownerID: owner)
+        try #require(await eventually { await probe.ended == ["one"] })
+
+        try await budget.admit(
+            key: .init(hostID: host, terminalID: "agent"), ownerID: UUID(),
+            isVisible: { true }, onEvict: {})
+        await pool.suspend()
+    }
+
     @Test func nonTmuxReconcileKeepsIdlePinnedShellWhileTmuxServerChangeEvictsIt() async throws {
         let pool = TerminalConnectionPool()
         let probe = PoolSessionProbe()

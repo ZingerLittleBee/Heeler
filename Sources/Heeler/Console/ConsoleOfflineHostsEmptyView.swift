@@ -58,7 +58,7 @@ struct ConsoleOfflineHostsEmptyView: View {
 
     private var descriptionText: String {
         if issues.count == 1, let issue = issues.first {
-            return issue.message
+            return issue.condition == .connecting ? "" : issue.message
         }
         return ConsoleHostIssueSummary(issues: issues)?.detail ?? ""
     }

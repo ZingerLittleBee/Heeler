@@ -79,7 +79,8 @@ final class HeelerAppModel {
             pendingTitleRenames: PendingAgentTitleRenameStore(defaults: .standard)),
         overlayNetworks: OverlayNetworkStore = OverlayNetworkStore(),
         activity: AppActivityCoordinator = AppActivityCoordinator(),
-        liveActivityHosts: LiveActivityHostPublisher = LiveActivityHostPublisher()
+        liveActivityHosts: LiveActivityHostPublisher = LiveActivityHostPublisher(),
+        protectedDataNotificationCenter: NotificationCenter = .default
     ) {
         self.pushRegistration = pushRegistration
         self.sceneDirectory = sceneDirectory
@@ -217,7 +218,33 @@ final class HeelerAppModel {
         console.onTmuxPathsResolved = { [weak hostStore] id, paths in
             try? hostStore?.noteTmuxPaths(paths, for: id)
         }
-        liveActivityHosts.publish(hostStore.hosts)
+        if !hostStore.isCatalogUnavailable {
+            liveActivityHosts.publish(hostStore.hosts)
+        }
+        // If this process started before first unlock, reload the Host catalog
+        // as soon as protected data becomes available so a background launch
+        // never keeps an empty catalog in memory.
+        observers.append(
+            NotificationObserverToken(
+                center: protectedDataNotificationCenter,
+                name: UIApplication.protectedDataDidBecomeAvailableNotification
+            ) { [weak self] in
+                self?.protectedDataDidBecomeAvailable()
+            }
+        )
+    }
+
+    private func protectedDataDidBecomeAvailable() {
+        guard hostStore.reloadIfAwaitingProtectedData() else { return }
+        if !hostStore.isCatalogUnavailable {
+            liveActivityHosts.publish(hostStore.hosts)
+        }
+        console.setHosts(hostStore.hosts, hostsOutOfSight: hostStore.hostsOutOfSight)
+        if isStarted {
+            notificationPreferences.setHosts(hostStore.hosts, rexKernels: console.hostCoreKernels)
+            liveActivities.layoutsDidChange()
+            hostUpdates.catalogDidChange()
+        }
     }
 
     var terminal: TerminalSettings {
@@ -231,6 +258,7 @@ final class HeelerAppModel {
     func start() {
         guard !isStarted else { return }
         isStarted = true
+        protectedDataDidBecomeAvailable()
 
         // The banner store diffs the Agent list for foreground Blocked/Done
         // transitions (#77); both it and the Live Activities take the
@@ -332,6 +360,7 @@ final class HeelerAppModel {
         bannerStore.setRexForeground(phase == .active, agents: console.agents)
         switch phase {
         case .active:
+            protectedDataDidBecomeAvailable()
             activity.didBecomeActive()
             // Re-probes notification permission on every return, grace
             // period or not: the user may have flipped it in the Settings
@@ -351,6 +380,8 @@ final class HeelerAppModel {
     /// The Usage widgets' app refresh task: reads the Hosts whose figures
     /// went stale and asks for the next run.
     func refreshUsageInBackground() async {
+        protectedDataDidBecomeAvailable()
+        guard !hostStore.isCatalogUnavailable else { return }
         guard await scheduleUsageRefresh(), let publisher = console.usageWidgets else { return }
         await AgentUsageBackgroundRefresh.live().run(
             hosts: hostStore.integratedHosts, publisher: publisher, isUsageEnabled: { console.isUsageEnabled })
@@ -360,6 +391,7 @@ final class HeelerAppModel {
     /// and withdraws the request once none is.
     @discardableResult
     private func scheduleUsageRefresh() async -> Bool {
+        guard !hostStore.isCatalogUnavailable else { return false }
         guard console.isUsageEnabled, let publisher = console.usageWidgets, !hostStore.integratedHosts.isEmpty,
             await publisher.widgetsInstalled()
         else {
@@ -383,7 +415,9 @@ final class HeelerAppModel {
 
         observe({ hostStore.hosts }) { [weak self] hosts in
             guard let self else { return }
-            liveActivityHosts.publish(hosts)
+            if !hostStore.isCatalogUnavailable {
+                liveActivityHosts.publish(hosts)
+            }
             console.setHosts(hosts, hostsOutOfSight: hostStore.hostsOutOfSight)
             notificationPreferences.setHosts(hosts, rexKernels: console.hostCoreKernels)
             liveActivities.layoutsDidChange()

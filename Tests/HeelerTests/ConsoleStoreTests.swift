@@ -300,10 +300,13 @@ struct ConsoleStoreTests {
         var expectedTUI = HostCapabilities(
             startsAgents: true, startsTerminals: true, renameAgent: true, renamesWorkspaces: true, worktrees: true, uploads: true,
             composerSend: true, chat: true, tabNames: true, closeTab: true,
-            syncLayoutFromPlugin: true, copiesPaneID: true, movesPanes: true)
+            syncLayoutFromPlugin: true, retainsHiddenTerminals: false, copiesPaneID: true, movesPanes: true)
         expectedTUI.renamesConversationTitles = true
         #expect(store.capabilities(for: tui.id) == expectedTUI)
         #expect(store.capabilities(for: tui.id).renameWorkspace(id: "w1"))
+        #expect(!HostCapabilities(serverKind: .herdrTUI, platform: .nativeWindows).retainsHiddenTerminals)
+        #expect(HostCapabilities(serverKind: .tmux).retainsHiddenTerminals)
+        #expect(HostCapabilities(serverKind: .rex).retainsHiddenTerminals)
         var expectedCore = HostCapabilities(
             startsAgents: false, startsTerminals: false, renameAgent: true, renamesWorkspaces: false, worktrees: false, uploads: false,
             composerSend: false, chat: false, tabNames: false, closeTab: true,

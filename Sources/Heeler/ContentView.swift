@@ -242,7 +242,8 @@ private struct RestoredAgentReconciler: ViewModifier {
         if console.detailAgent(for: id) != nil {
             return (false, true)
         }
-        let catalogsClean = hosts.catalogLoadError == nil
+        let catalogsClean = !hosts.isAwaitingProtectedData
+            && hosts.catalogLoadError == nil
             && hosts.coreCatalogLoadError == nil
             && hosts.tmuxCatalogLoadError == nil
             && hosts.rexCatalogLoadError == nil

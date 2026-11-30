@@ -51,7 +51,7 @@ struct OMPDialogPlanner {
             return Self.deny
         case .amend, .respond, .approvePlan:
             throw .unsupported(String(localized: "Oh My Pi takes no note with an approval."))
-        case .submitSelection, .expandQuestions, .skipQuestion, .focus:
+        case .submitSelection, .expandQuestions, .skipQuestion, .focus, .openNote:
             throw .unsupported(String(localized: "The approval has no such action."))
         }
     }
@@ -66,42 +66,265 @@ struct OMPDialogPlanner {
     }
 
     /// Digits do nothing on a question: one arrow key per row, each checked,
-    /// then Enter, which answers and turns to the next tab, or submits on
-    /// the review page. Esc cancels the question and ends the turn. While
-    /// the prompt below holds a draft, every key but Esc goes to the draft.
+    /// then Enter, which answers and turns to the next page, or submits on
+    /// the review page. On OMP 19.2.1's `HtmlFormDialog`:
+    /// - checkbox groups and `<select multiple>` toggle differing options with
+    ///   Space before Enter (optionally pasting into `Other:`),
+    /// - `<select>` dropdowns close any open overlay with Esc, step with
+    ///   Left/Right, and submit with Enter,
+    /// - `<input>` / `<textarea>` fields paste text (preserving newlines in
+    ///   `<textarea>`) and submit with Enter,
+    /// - `n` on a highlighted radio or checkbox option opens its note editor
+    ///   without picking it,
+    /// - an open inline option note saves with Enter or closes with Esc, and
+    /// - Esc while the form holds focus first releases focus to the composer
+    ///   where a second Esc cancels the ask and ends the turn.
     private func question(_ action: DialogAction) throws(DialogPlanError) -> DialogActionPlan {
         if action == .dismiss {
-            return DialogActionPlan(steps: [.keys(["esc"])], confirmation: confirmation)
+            return dismissQuestion()
         }
         guard !dialog.focus.composerDraftGuard else { throw .composerDraft }
+        guard !dialog.focus.keysMissOptions else { throw Self.unfocusedQuestion }
+        if dialog.focus.notesText != nil {
+            return try openNoteAction(action)
+        }
+        switch dialog.subject.ompFieldKind {
+        case .select(_, let total, _, _):
+            return try selectQuestion(action, total: total)
+        case .text(let isMultiline, _, let isRequired, _, _):
+            return try textQuestion(action, isMultiline: isMultiline, isRequired: isRequired)
+        case .choice, nil:
+            break
+        }
+        guard !dialog.hasTypedText else { throw .textFieldNotEmpty }
         switch action {
         case .choose(let ordinal):
             guard let option = dialog.option(ordinal) else { throw .noSuchOption(ordinal) }
             switch option.role {
-            case .answer, .submit:
+            case .answer:
+                guard !dialog.isMultiSelect else {
+                    throw .unsupported(String(localized: "A multi-select question takes its answers as a set."))
+                }
                 var builder = StepBuilder(dialog: dialog)
                 try builder.press(option)
-                if option.role == .answer { builder.append(pageTurn()) }
+                builder.append(pageTurn())
+                return DialogActionPlan(steps: builder.steps, confirmation: confirmation)
+            case .submit:
+                var builder = StepBuilder(dialog: dialog)
+                try builder.press(option)
                 return DialogActionPlan(steps: builder.steps, confirmation: confirmation)
             case .otherText:
-                throw Self.typedAnswer
+                throw option.input != nil ? .needsText : Self.typedAnswer
             default:
                 throw .noSuchOption(ordinal)
             }
-        case .respond, .amend:
+        case .respond(let ordinal, let text):
+            guard let option = dialog.option(ordinal) else { throw .noSuchOption(ordinal) }
+            guard option.role == .otherText, option.input != nil else { throw Self.typedAnswer }
+            guard !dialog.isMultiSelect else {
+                throw .unsupported(String(localized: "A multi-select question takes its answers as a set."))
+            }
+            let clean = try DialogActionPlanner.fieldText(text)
+            var builder = StepBuilder(dialog: dialog)
+            try builder.move(to: option.ordinal)
+            builder.paste(clean)
+            builder.expect(.inputText(clean))
+            builder.keys("enter")
+            builder.append(pageTurn())
+            return DialogActionPlan(steps: builder.steps, confirmation: confirmation)
+        case .submitSelection(let ordinals, let text):
+            return try submitSelection(ordinals, text: text)
+        case .openNote(let ordinal):
+            guard let option = dialog.option(ordinal) else { throw .noSuchOption(ordinal) }
+            guard case .choice = dialog.subject.ompFieldKind, option.role == .answer else {
+                throw .unsupported(String(localized: "Oh My Pi takes notes only on the question's options."))
+            }
+            // Up and Down only move the highlight; Space and Enter pick.
+            var builder = StepBuilder(dialog: dialog)
+            try builder.move(to: ordinal)
+            builder.keys("n")
+            builder.expect(.noteOpen(ordinal: ordinal))
+            return DialogActionPlan(steps: builder.steps, confirmation: .stepsChecked)
+        case .amend:
             throw Self.typedAnswer
-        case .dismiss, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .focus:
+        case .dismiss, .approvePlan, .expandQuestions, .skipQuestion, .focus:
             throw .unsupported(String(localized: "The question has no such action."))
         }
+    }
+
+    private func dismissQuestion() -> DialogActionPlan {
+        guard dialog.subject.escReleasesFocus else {
+            return DialogActionPlan(steps: [.keys(["esc"])], confirmation: confirmation)
+        }
+        var steps: [DialogStep] = []
+        if dialog.focus.notesText != nil {
+            steps.append(.keys(["esc"]))
+            steps.append(.expect(.notesClosed))
+        }
+        if dialog.focus.dropdownOpen {
+            steps.append(.keys(["esc"]))
+            steps.append(.expect(.dropdownClosed))
+        }
+        if !dialog.focus.keysMissOptions, !dialog.focus.composerDraftGuard {
+            steps.append(.keys(["esc"]))
+            steps.append(.expect(.focusReleased))
+        }
+        steps.append(.keys(["esc"]))
+        return DialogActionPlan(steps: steps, confirmation: confirmation)
+    }
+
+    /// The open note's Save and Keep. Save puts the card's text in place of
+    /// what the editor holds, so editing a saved note replaces it: ctrl+u
+    /// clears the editor first, its caret being at the end of the note
+    /// `n` opened. Blank text removes the note, as in the terminal.
+    private func openNoteAction(_ action: DialogAction) throws(DialogPlanError) -> DialogActionPlan {
+        switch action {
+        case .amend(let ordinal, let note):
+            guard dialog.option(ordinal) != nil else { throw .noSuchOption(ordinal) }
+            let open = dialog.focus.notesText ?? ""
+            var steps: [DialogStep] = []
+            if !open.isEmpty {
+                steps += [.keys(["ctrl+u"]), .expect(.notes(""))]
+            }
+            if note.trimmingCharacters(in: .whitespaces).isEmpty, !open.isEmpty {
+                steps += [.keys(["enter"]), .expect(.notesClosed)]
+                return DialogActionPlan(steps: steps, confirmation: .stepsChecked)
+            }
+            let clean = try DialogActionPlanner.fieldText(note)
+            steps += [.paste(clean), .expect(.notes(clean)), .keys(["enter"]), .expect(.notesClosed)]
+            return DialogActionPlan(steps: steps, confirmation: .stepsChecked)
+        case .choose(let ordinal):
+            guard dialog.option(ordinal) != nil else { throw .noSuchOption(ordinal) }
+            return DialogActionPlan(steps: [.keys(["enter"]), .expect(.notesClosed)], confirmation: .stepsChecked)
+        case .focus(let ordinal):
+            guard dialog.option(ordinal) != nil else { throw .noSuchOption(ordinal) }
+            return DialogActionPlan(steps: [.keys(["esc"]), .expect(.notesClosed)], confirmation: .stepsChecked)
+        case .dismiss, .respond, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .openNote:
+            throw .unsupported(String(localized: "Save or close Oh My Pi's note editor before answering."))
+        }
+    }
+
+    private func selectQuestion(_ action: DialogAction, total: Int) throws(DialogPlanError) -> DialogActionPlan {
+        switch action {
+        case .choose(let ordinal):
+            guard (1...total).contains(ordinal) else { throw .noSuchOption(ordinal) }
+            var builder = StepBuilder(dialog: dialog)
+            if dialog.focus.dropdownOpen {
+                builder.keys("esc")
+                builder.expect(.dropdownClosed)
+            }
+            try builder.move(to: ordinal, axis: .horizontal)
+            builder.keys("enter")
+            builder.append(pageTurn())
+            return DialogActionPlan(steps: builder.steps, confirmation: confirmation)
+        case .focus(let ordinal):
+            guard (1...total).contains(ordinal) else { throw .noSuchOption(ordinal) }
+            var builder = StepBuilder(dialog: dialog)
+            if dialog.focus.dropdownOpen {
+                builder.keys("esc")
+                builder.expect(.dropdownClosed)
+            }
+            try builder.move(to: ordinal, axis: .horizontal)
+            return DialogActionPlan(steps: builder.steps, confirmation: .stepsChecked)
+        case .dismiss, .amend, .respond, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .openNote:
+            throw .unsupported(String(localized: "The question has no such action."))
+        }
+    }
+
+    private func textQuestion(
+        _ action: DialogAction, isMultiline: Bool, isRequired: Bool
+    ) throws(DialogPlanError) -> DialogActionPlan {
+        switch action {
+        case .respond(let ordinal, let text):
+            guard ordinal == 1 else { throw .noSuchOption(ordinal) }
+            guard !dialog.hasTypedText else { throw .textFieldNotEmpty }
+            let clean =
+                if isMultiline {
+                    try DialogActionPlanner.multilineFieldText(text)
+                } else {
+                    try DialogActionPlanner.fieldText(text)
+                }
+            var builder = StepBuilder(dialog: dialog)
+            builder.paste(clean)
+            builder.expect(.inputText(clean))
+            builder.keys("enter")
+            builder.append(pageTurn())
+            return DialogActionPlan(steps: builder.steps, confirmation: confirmation)
+        case .choose(let ordinal):
+            guard ordinal == 1 else { throw .noSuchOption(ordinal) }
+            guard dialog.focus.inputText != nil || !isRequired else { throw .needsText }
+            var builder = StepBuilder(dialog: dialog)
+            builder.keys("enter")
+            builder.append(pageTurn())
+            return DialogActionPlan(steps: builder.steps, confirmation: confirmation)
+        case .dismiss, .amend, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .focus, .openNote:
+            throw .unsupported(String(localized: "The question has no such action."))
+        }
+    }
+
+    private func submitSelection(
+        _ ordinals: Set<Int>, text: String?
+    ) throws(DialogPlanError) -> DialogActionPlan {
+        guard dialog.isMultiSelect else {
+            throw .unsupported(String(localized: "The question has no such action."))
+        }
+        var cleanText: String?
+        var otherOption: DialogOption?
+        if let text {
+            guard let other = dialog.options.first(where: { $0.role == .otherText && $0.input != nil }) else {
+                throw Self.typedAnswer
+            }
+            cleanText = try DialogActionPlanner.fieldText(text)
+            otherOption = other
+        }
+        guard !ordinals.isEmpty || cleanText != nil else { throw .emptySelection }
+        for ordinal in ordinals.sorted() {
+            guard let option = dialog.option(ordinal) else { throw .noSuchOption(ordinal) }
+            guard option.role == .answer else {
+                throw .unsupported(String(localized: "Option \(ordinal) is not an answer Heeler can check."))
+            }
+        }
+        let toggles = dialog.options.filter {
+            $0.role == .answer && ordinals.contains($0.ordinal) != dialog.focus.checked.contains($0.ordinal)
+        }
+        var builder = StepBuilder(dialog: dialog)
+        var checked = dialog.focus.checked
+        for option in toggles {
+            try builder.move(to: option.ordinal)
+            builder.keys("space")
+            checked.formSymmetricDifference([option.ordinal])
+            builder.expect(.checked(checked))
+        }
+        if let cleanText, let otherOption {
+            try builder.move(to: otherOption.ordinal)
+            builder.paste(cleanText)
+            builder.expect(.inputText(cleanText))
+        } else if toggles.isEmpty, let focused = dialog.focus.focusedOrdinal,
+            dialog.option(focused)?.role != .answer,
+            let answer = dialog.options.last(where: { $0.role == .answer })
+        {
+            try builder.move(to: answer.ordinal)
+        }
+        builder.keys("enter")
+        builder.append(pageTurn())
+        return DialogActionPlan(steps: builder.steps, confirmation: confirmation)
     }
 
     private static let typedAnswer = DialogPlanError.unsupported(
         String(localized: "Heeler doesn't type into Oh My Pi's questions. Write your own answer or a note in the terminal."))
 
-    /// Answering a tab shows the next one, and after the last the review.
+    private static let unfocusedQuestion = DialogPlanError.unsupported(
+        String(localized: "Oh My Pi's question doesn't have focus. Answer it in the terminal."))
+
+    /// Answering a page shows the next one, and after the last the review.
     private func pageTurn() -> [DialogStep] {
+        guard dialog.kind == .ompQuestion else { return [] }
+        if let (index, count) = dialog.questionPage, count > 1 {
+            let next = index < count ? "Question \(index + 1)/\(count)" : OMPDialogParser.reviewTitle
+            return [.expect(.page(next))]
+        }
         let headers = dialog.subject.questionHeaders
-        guard dialog.kind == .ompQuestion, headers.count > 1, let current = dialog.progress,
+        guard headers.count > 1, let current = dialog.progress,
             let index = headers.firstIndex(of: current)
         else { return [] }
         let next = headers.indices.contains(index + 1) ? headers[index + 1] : OMPDialogParser.reviewTitle

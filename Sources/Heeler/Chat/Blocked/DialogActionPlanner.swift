@@ -70,6 +70,20 @@ enum DialogActionPlanner {
         guard !trimmed.isEmpty else { throw .emptyText }
         return trimmed
     }
+
+    /// `text` as a multi-line textarea takes it over bracketed paste: line
+    /// breaks normalized to LF, outer whitespace trimmed, and control
+    /// characters (including Tab and Esc) rejected.
+    static func multilineFieldText(_ text: String) throws(DialogPlanError) -> String {
+        let normalized = TerminalTextSafety.normalizingNewlines(text)
+            .replacingOccurrences(of: "\u{2028}", with: "\n")
+            .replacingOccurrences(of: "\u{2029}", with: "\n")
+        guard TerminalTextSafety.containsOnlySafeScalars(normalized), !normalized.unicodeScalars.contains("\t")
+        else { throw .unsafeText }
+        let trimmed = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw .emptyText }
+        return trimmed
+    }
 }
 
 extension BlockedDialog {
@@ -210,6 +224,8 @@ private struct ClaudeDialogPlanner {
             try focus(ordinal)
         case .expandQuestions, .skipQuestion:
             throw .unsupported(String(localized: "Only Codex queues questions."))
+        case .openNote:
+            throw .unsupported(String(localized: "The question has no such action."))
         }
     }
 
@@ -459,7 +475,7 @@ private struct CodexDialogPlanner {
         case .amend, .respond, .approvePlan:
             throw .unsupported(
                 String(localized: "Codex ignores text on approvals; decline, then tell Codex in the composer."))
-        case .submitSelection, .expandQuestions, .skipQuestion, .focus:
+        case .submitSelection, .expandQuestions, .skipQuestion, .focus, .openNote:
             throw .unsupported(String(localized: "The approval has no such action."))
         }
     }
@@ -510,7 +526,7 @@ private struct CodexDialogPlanner {
             }
             return DialogActionPlan(
                 steps: [.keys(["esc"])], confirmation: .fingerprintChangeOrUnblocked, focusesComposer: true)
-        case .amend, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .focus:
+        case .amend, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .focus, .openNote:
             throw .unsupported(String(localized: "The question has no such action."))
         }
     }
@@ -523,7 +539,7 @@ private struct CodexDialogPlanner {
             DialogActionPlan(steps: [.keys(["shift+left"])], confirmation: .fingerprintChange)
         case .dismiss:
             DialogActionPlan(steps: [.keys(["esc"])], confirmation: .fingerprintChangeOrUnblocked, focusesComposer: true)
-        case .choose, .amend, .respond, .approvePlan, .submitSelection, .skipQuestion, .focus:
+        case .choose, .amend, .respond, .approvePlan, .submitSelection, .skipQuestion, .focus, .openNote:
             throw .unsupported(String(localized: "Open the questions first."))
         }
     }
@@ -542,7 +558,7 @@ private struct CodexDialogPlanner {
             return DialogActionPlan(steps: builder.steps, confirmation: .queuedNotice(dialog.title))
         case .skipQuestion:
             return DialogActionPlan(steps: [.keys(["ctrl+]"])], confirmation: .fingerprintChangeOrUnblocked)
-        case .dismiss, .amend, .respond, .approvePlan, .submitSelection, .expandQuestions, .focus:
+        case .dismiss, .amend, .respond, .approvePlan, .submitSelection, .expandQuestions, .focus, .openNote:
             throw .unsupported(String(localized: "Codex offers only an answer or a skip here."))
         }
     }
@@ -561,7 +577,7 @@ private struct CodexDialogPlanner {
             return DialogActionPlan(steps: builder.steps, confirmation: .fingerprintChange)
         case .dismiss:
             return DialogActionPlan(steps: [.keys(["esc"])], confirmation: .fingerprintChange)
-        case .amend, .respond, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .focus:
+        case .amend, .respond, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .focus, .openNote:
             throw .unsupported(String(localized: "The trust screen has no such action."))
         }
     }

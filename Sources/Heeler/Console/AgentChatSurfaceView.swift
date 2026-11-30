@@ -417,6 +417,15 @@ struct AgentChatSurfaceView: View {
         program == .agy && console.capabilities(for: agent.hostID).requiresBoundAntigravity
     }
 
+    private var isCheckingAntigravityConversation: Bool {
+        chat != nil && isBoundAntigravity && console.awaitsAntigravityCheck(agent.id)
+    }
+
+    private var headerStatusTitle: String? {
+        if let recovery = console.connectionRecoveryTitle(for: agent.hostID) { return recovery }
+        return isCheckingAntigravityConversation ? String(localized: "Checking conversation…") : nil
+    }
+
     private var showsChatInput: Bool {
         !console.capabilities(for: agent.hostID).readOnlyChatPrograms.contains(program)
     }
@@ -514,7 +523,7 @@ struct AgentChatSurfaceView: View {
                     actions: backHeaderActions,
                     surfaceSwitch: terminalSurfaceSwitch,
                     title: AgentDetailHeaderTitle(agent),
-                    statusTitle: console.connectionRecoveryTitle(for: agent.hostID),
+                    statusTitle: headerStatusTitle,
                     sessionSettings: sessionSettings,
                     sessionControls: sessionControls,
                     controlPlacement: headerControlPlacement)
@@ -689,6 +698,15 @@ struct AgentChatSurfaceView: View {
 
     @ViewBuilder
     private var placeholder: some View {
+        if chat?.isReadingSavedCopy == true, presentation != .timeline {
+            ProgressView()
+        } else {
+            presentationPlaceholder
+        }
+    }
+
+    @ViewBuilder
+    private var presentationPlaceholder: some View {
         switch presentation {
         case .timeline, .readFailed:
             EmptyView()
@@ -840,10 +858,15 @@ struct AgentChatSurfaceView: View {
     }
 
     private var bannerContent: [Banner] {
+        let checking = isCheckingAntigravityConversation
         let lines = ChatBannerLine.lines(
             hostStatus: console.hostStatuses[agent.hostID], conversation: chat?.conversation,
             hasPendingEchoes: !pendingEchoes.isEmpty, launchNotice: chat?.visibleLaunchNotice,
-            departure: console.chatDeparture(of: agent.id))
+            departure: console.chatDeparture(of: agent.id)
+        ).filter { line in
+            guard checking, case .unavailable(.noSession, _) = line else { return true }
+            return false
+        }
         var banners = lines.map { line in
             var banner = Banner(
                 id: line.id, systemImage: line.systemImage, text: line.text, showsProgress: line.showsProgress)
@@ -1223,7 +1246,7 @@ struct AgentChatSurfaceView: View {
             usesVerticalToolbar: usesVerticalToolbar,
             headerSharesBar: headerSharesBar,
             backHeaderTop: backHeaderTop,
-            statusTitle: console.connectionRecoveryTitle(for: agent.hostID),
+            statusTitle: headerStatusTitle,
             sessionSettings: sessionSettings,
             isSessionControlsEnabled: isSessionControlsEnabled,
             switchingSettingRaw: switchingSetting?.rawValue,
