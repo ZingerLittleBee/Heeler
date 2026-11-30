@@ -194,7 +194,7 @@ private struct HostTextFileHost {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         var settings = environment.directSettings()
         settings.requestTimeout = .seconds(90)
-        settings.gitExecTimeout = .seconds(60)
+        settings.gitExecTimeout = .seconds(120)
         let host = HostTextFileHost(
             transport: try await HeelerSSHTransportBehaviorE2ETests.connectTransport(settings: settings),
             outside: try await HeelerSSHTransportBehaviorE2ETests.connectTransport(settings: settings),

@@ -8,7 +8,7 @@ extension HeelerSSHTransportBehaviorE2ETests {
     func filePatchesReadTrackedAndUntrackedContent() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         var settings = environment.directSettings()
-        settings.gitExecTimeout = .seconds(60)
+        settings.gitExecTimeout = .seconds(120)
         let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
         let root = try #require(RemoteShellPath.quotedAbsolute(

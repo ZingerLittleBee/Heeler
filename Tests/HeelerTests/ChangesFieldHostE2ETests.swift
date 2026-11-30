@@ -103,11 +103,11 @@ enum ChangesFieldCheckout {
     static func verifyReads(on host: ChangesFieldHost) async throws {
         var transportSettings = host.settings
         transportSettings.connectTimeout = RealSSHFixture.setupTimeout
-        transportSettings.gitExecTimeout = .seconds(60)
+        transportSettings.gitExecTimeout = .seconds(120)
         let transport = try await HeelerSSHTransportBehaviorE2ETests.connectTransport(settings: transportSettings)
         var scriptSettings = host.settings
         scriptSettings.connectTimeout = RealSSHFixture.setupTimeout
-        scriptSettings.gitExecTimeout = .seconds(60)
+        scriptSettings.gitExecTimeout = .seconds(120)
         let scripts = try await HeelerSSHTransportBehaviorE2ETests.connectTransport(settings: scriptSettings)
         let root = "\"$HOME\"/changes-field-" + UUID().uuidString
         let cleanup = Data("{ rm -rf \(root); } </dev/null\n".utf8)

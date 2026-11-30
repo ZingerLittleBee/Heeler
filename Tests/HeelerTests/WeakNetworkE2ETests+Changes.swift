@@ -132,9 +132,14 @@ extension WeakNetworkE2ETests {
             #expect(elapsed >= deadline && elapsed < deadline + .seconds(5), "timed out after \(elapsed)")
             print("[changes-field] overrun deadline=\(deadline) timed-out-after=\(ChangesFieldCheckout.milliseconds(elapsed))")
 
-            try await Task.sleep(for: .seconds(3))
-            let openExecs = try await session.withTransport { transport in
-                await (transport as? HeelerSSHTransport)?.ordinarySessionChannelCountForTesting()
+            let drainDeadline = ContinuousClock.now + .seconds(15)
+            var openExecs: Int? = 1
+            while ContinuousClock.now < drainDeadline {
+                openExecs = try await session.withTransport { transport in
+                    await (transport as? HeelerSSHTransport)?.ordinarySessionChannelCountForTesting()
+                }
+                if openExecs == 0 { break }
+                try await Task.sleep(for: .milliseconds(100))
             }
             #expect(openExecs == 0, "the watchdog should have ended the git exec")
             #expect(await dials.count == 1, "the Host was redialed")

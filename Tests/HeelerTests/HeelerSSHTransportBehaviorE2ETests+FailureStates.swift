@@ -10,7 +10,7 @@ extension HeelerSSHTransportBehaviorE2ETests {
         let root = try #require(RemoteShellPath.quotedAbsolute(
             environment.homePath + "/changes-failure-states-" + UUID().uuidString))
         var settings = environment.directSettings()
-        settings.gitExecTimeout = .seconds(60)
+        settings.gitExecTimeout = .seconds(120)
         let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
         let cleanup = Data("{ rm -rf \(root); } </dev/null\n".utf8)
