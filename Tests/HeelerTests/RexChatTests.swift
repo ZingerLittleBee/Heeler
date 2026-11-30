@@ -629,11 +629,16 @@ struct RexChatTests {
         try await waitUntil("Pi's terminal") {
             rig.projection.kernel != nil && !rig.projection.isAwaitingSnapshot && details(rig)?.processID == 4242
         }
-        // What Rex announced as Pi started, before Pi took its name.
         await server.push(
             "block_event",
             Self.blockEvent(
-                "process_changed", ["foreground": ["pid": 4242, "name": "node", "argv0": "node"]]),
+                "process_changed",
+                [
+                    "foreground": [
+                        "pid": 4242, "name": "node", "argv0": "node",
+                        "script": "/usr/lib/node_modules/@mariozechner/pi-coding-agent/dist/cli.js",
+                    ]
+                ]),
             session: "session:studio")
         try await waitUntil("the announced foreground") { details(rig)?.argv0 == "node" }
 

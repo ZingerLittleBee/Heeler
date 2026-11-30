@@ -765,26 +765,21 @@ struct RexConsoleTests {
     /// kinds, and each block has one holder. A Terminal's stays, until its
     /// block closes.
     @Test func theTerminalPoolHoldsNoRexAgentsTerminal() async throws {
-        let world = FakeRexWorld(sessions: [studioRunningCodex(reporting: "working")])
+        let world = FakeRexWorld(sessions: [FakeRexWorld.studio()])
         let servers = await served(world)
         let console = store(servers: servers)
         defer { console.setHosts([]) }
         let rex = rex
         console.setHosts([rex])
         await console.resume()
-        // The Agent's status publishes before the other terminals' reads
-        // answer (ADR 0054), and the inventory they bring lets its pooled
-        // connection go like any other: wait for those reads too, so it cannot
-        // land between the selections below and their count.
-        try await waitUntil("the Agent with its status, and every terminal's details") {
-            console.agents.first?.agent.status == .working && console.panesAwaitingForeground.isEmpty
+        try await waitUntil("every terminal's details") {
+            !console.hostsAwaitingSnapshot.contains(rex.id) && console.panesAwaitingForeground.isEmpty
         }
-        let agentRow = try #require(console.terminals.first { $0.isAgent })
+        let leftPane = RexPaneAddress(sessionID: "session:studio", blockID: "block:left").paneID
         let soloPane = RexPaneAddress(sessionID: "session:studio", blockID: "block:solo").paneID
+        let leftRow = try #require(console.terminals.first { $0.paneID == leftPane })
         let soloRow = try #require(console.terminals.first { $0.paneID == soloPane })
-        // Selected as a Terminals screen selects its terminal; neither is
-        // sized, so neither opens a data link.
-        for row in [agentRow, soloRow] {
+        for row in [leftRow, soloRow] {
             let pin = console.corePin(on: rex.id)
             _ = try await console.terminalConnections.select(
                 hostID: rex.id,
@@ -797,11 +792,10 @@ struct RexConsoleTests {
         await servers[0].push(
             "block_event",
             blockEvent(
-                "program_status_changed",
-                ["id": "", "record": world.sessions[0].windows[0].layers[0].blocks[2].record("blocked", app: "codex"),
-                 "reason": "report"]),
+                "process_changed",
+                ["foreground": ["pid": 5150, "name": "codex", "argv0": "codex", "cwd": "/home/dev/app"]]),
             session: "session:studio")
-        try await waitUntil("the new status") { console.agents.first?.agent.status == .blocked }
+        try await waitUntil("the Agent") { console.agents.first?.agent.paneID == leftPane }
         try await waitUntil("the Agent's pooled connection gone") {
             console.terminalConnections.entries.keys.map(\.identity.paneID) == [soloPane]
         }
