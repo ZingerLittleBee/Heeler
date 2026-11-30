@@ -482,14 +482,8 @@ struct WeakNetworkE2ETests {
         _ profile: WeakNetworkProfile,
         on control: WeakNetworkProxyControl
     ) async throws {
-        do {
-            try await control.reset()
-            try await control.apply(profile)
-        } catch WeakNetworkProxyError.unreachable {
-            try await Task.sleep(for: .milliseconds(100))
-            try await control.reset()
-            try await control.apply(profile)
-        }
+        try await control.reset()
+        try await control.apply(profile)
     }
 
     private func waitUntil(

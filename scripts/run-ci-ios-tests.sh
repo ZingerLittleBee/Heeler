@@ -548,7 +548,7 @@ ln -s "$streamlocal_socket" "$fixture_home/.config/herdr/sessions/fixture/herdr.
     > "$fixture_dir/fake-herdr.log" 2>&1 &
 fake_herdr_pid=$!
 
-"$fixture_python" "$repo_root/scripts/fixtures/weak-network-proxy.py" \
+"$fixture_python" -u "$repo_root/scripts/fixtures/weak-network-proxy.py" \
     --listen-port "$weak_network_port" \
     --control-port "$weak_network_control_port" \
     --target-host 127.0.0.1 \
@@ -578,13 +578,15 @@ done
     "$modern_port" "$post_quantum_port" "$legacy_port" "$restricted_port" "$stall_port" \
     "$streamlocal_global_policy_port" "$streamlocal_key_policy_port" "$jump_target_port" \
     "$jump_forwarding_denied_port" "$weak_network_port" "$weak_network_control_port" <<'PYWAIT'
-import os, socket, sys, time
+import json, os, socket, sys, time
 
 pairing_port = int(sys.argv[1])
 pending_paths = set(sys.argv[2:5])
 ports = [int(p) for p in sys.argv[5:]]
 modern_port = ports[0]
-pending_v4 = set(ports[1:])
+weak_control_port = ports[-1]
+pending_v4 = set(ports[1:-1])
+pending_weak_control = True
 pending_banners = {
     (socket.AF_INET, "127.0.0.1", modern_port),
     (socket.AF_INET, "127.0.0.1", pairing_port),
@@ -600,6 +602,22 @@ def probe_banner(family: int, host: str, port: int, timeout: float) -> bool:
     except OSError:
         return False
 
+def probe_weak_control(port: int, timeout: float) -> bool:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(timeout)
+            s.connect(("127.0.0.1", port))
+            s.sendall(b'{"command":"stats"}\n')
+            data = bytearray()
+            while b"\n" not in data:
+                chunk = s.recv(4096)
+                if not chunk:
+                    return False
+                data.extend(chunk)
+            return json.loads(data.split(b"\n", 1)[0]).get("ok") is True
+    except (OSError, ValueError):
+        return False
+
 deadline = time.monotonic() + 20.0
 while time.monotonic() < deadline:
     for port in list(pending_v4):
@@ -611,10 +629,14 @@ while time.monotonic() < deadline:
         remaining = max(0.1, min(2.0, deadline - time.monotonic()))
         if probe_banner(target[0], target[1], target[2], remaining):
             pending_banners.discard(target)
+    if pending_weak_control:
+        remaining = max(0.1, min(2.0, deadline - time.monotonic()))
+        if probe_weak_control(weak_control_port, remaining):
+            pending_weak_control = False
     for path in list(pending_paths):
         if os.path.exists(path):
             pending_paths.discard(path)
-    if not pending_v4 and not pending_banners and not pending_paths:
+    if not pending_v4 and not pending_banners and not pending_weak_control and not pending_paths:
         raise SystemExit(0)
     time.sleep(0.1)
 raise SystemExit("Timed out waiting for SSH fixture daemons to listen")
