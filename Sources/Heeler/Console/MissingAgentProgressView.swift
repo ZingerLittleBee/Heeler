@@ -77,6 +77,7 @@ struct MissingAgentProgressView: View {
     private func status(_ palette: TerminalThemePalette) -> some View {
         VStack(spacing: 28) {
             HostLinkDiagram(link: link, hostName: hostName, palette: palette)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: link)
                 .accessibilityHidden(true)
             VStack(spacing: 4) {
                 Text(presentation.title)
@@ -91,7 +92,6 @@ struct MissingAgentProgressView: View {
         }
         .frame(maxWidth: 320)
         .padding(24)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: presentation.cause)
     }
 
     private var link: HostLinkDiagram.Link {
