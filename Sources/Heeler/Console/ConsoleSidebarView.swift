@@ -787,17 +787,10 @@ extension ConsoleView {
     @ViewBuilder
     func missingAgentSurface(_ presentation: MissingAgentPresentation) -> some View {
         if presentation.renderingMode == .progress {
-            let theme = terminal.themes.selection(for: themeAppearance)
-            ZStack {
-                theme.surfaceBackground(for: themeAppearance)
-                    .ignoresSafeArea(edges: detailSurfaceEdges(for: currentTab))
-                TerminalStatusDialog(
-                    glyph: .progress,
-                    title: presentation.title,
-                    message: presentation.message,
-                    palette: theme.palette(for: themeAppearance),
-                    dimsBackground: false)
-            }
+            MissingAgentProgressView(
+                presentation: presentation,
+                theme: terminal.themes.selection(for: themeAppearance),
+                appearance: themeAppearance)
         } else {
             ContentUnavailableView {
                 Label(presentation.title, systemImage: presentation.systemImage)
