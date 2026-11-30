@@ -194,9 +194,10 @@ private struct HostTextFileHost {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         var settings = environment.directSettings()
         settings.requestTimeout = .seconds(30)
+        settings.gitExecTimeout = .seconds(60)
         let host = HostTextFileHost(
-            transport: try await HeelerSSHTransport.connect(settings: settings),
-            outside: try await HeelerSSHTransport.connect(settings: settings),
+            transport: try await HeelerSSHTransportBehaviorE2ETests.connectTransport(settings: settings),
+            outside: try await HeelerSSHTransportBehaviorE2ETests.connectTransport(settings: settings),
             directory: "\(environment.homePath)/.heeler-ci/host-text-\(UUID().uuidString.lowercased())")
         try await host.shell("mkdir -p \"$d\"")
         return host
