@@ -1,14 +1,13 @@
 ---
 name: credit-issue-reporters
-description: Credit the GitHub users who opened the issues a change fixes, as Co-authored-by trailers on its commits and PR description. Use when committing work that refs or closes an issue, or when opening or updating a PR linked to one.
+description: Credit the GitHub users who opened the issues a PR fixes, as Co-authored-by trailers in its description. Use when opening or updating a PR linked to an issue.
 ---
 
 # Credit issue reporters
 
-Whoever opened an issue co-authors the change that fixes it. GitHub credits a
-co-author only from a trailer in a commit, so the commits carry the credit and
-the PR description repeats it for readers. The trailer rules, and the hook and
-CI that enforce them, are in
+Whoever opened an issue co-authors the PR that fixes it. Only the PR
+description carries their trailers. The trailer rules, and the CI check that
+enforces them, are in
 [CONTRIBUTING.md](../../../CONTRIBUTING.md#commit-attribution).
 
 ## 1. Find the issues
@@ -38,26 +37,19 @@ Copy the id and login exactly as returned. Use the login as the name when the
 profile name is empty, contains `<`, `>` or `@`, or matches `bot` or an agent
 name from `ATTRIBUTION_AGENT_RE` in `.github/scripts/attribution-lib.sh`. If
 the login matches too, CI rejects every trailer for that person: leave them out.
-Write one trailer per person, however many of their issues the change touches.
+Write one trailer per person, however many of their issues the PR touches.
 
-## 3. Add the trailers
+## 3. Add the trailers to the PR description
 
-- **Commits**: a commit that references an issue ends with its reporter's
-  trailer, in its own paragraph after the reference:
+Put every trailer just above the final `Closes #n` or `refs #n` line, one
+paragraph each, so that line stays last and the `<br>` check in
+[issue-tracker.md](../../../docs/agents/issue-tracker.md) still prints 0:
 
-  ```text
-  refs #893
+```text
+Co-authored-by: Phillipe Lopes <5330156+paflopes@users.noreply.github.com>
 
-  Co-authored-by: Phillipe Lopes <5330156+paflopes@users.noreply.github.com>
-  ```
+Closes #893
+```
 
-  Add it while writing the commit. Rewording an existing commit rewrites
-  history, and a pushed one needs a force push: ask the maintainer first.
-- **PR description**: put every trailer just above the final `Closes #n` or
-  `refs #n` line, one paragraph each, so that line stays last and the `<br>`
-  check in [issue-tracker.md](../../../docs/agents/issue-tracker.md) still
-  prints 0.
-
-Done when each reporter's trailer is in every commit that references their
-issue and in the PR description. In the handoff, name who was credited and who
-was left out, with the reason.
+Done when the PR description carries each reporter's trailer. In the handoff,
+name who was credited and who was left out, with the reason.
