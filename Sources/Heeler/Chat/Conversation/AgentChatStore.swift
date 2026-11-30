@@ -24,6 +24,7 @@ struct AgentChatSource: Sendable {
     /// which say how its program was launched; nil where nothing can read
     /// them.
     var processInfo: (@Sendable () async throws -> PaneProcessInfo)?
+    var codexThreadHold: (@Sendable () async throws -> CodexThreadHold?)?
     /// The Agent's pane, which a Blocked card reads and answers.
     var screen: BlockedScreenIO = .unavailable
     /// A herdr-core Host reports no session, so Chat checks the Agent's process
@@ -564,6 +565,21 @@ final class AgentChatStore {
     /// another (`checkStartScreen`).
     @ObservationIgnored private var staleSession: ConversationReference?
     @ObservationIgnored private var staleTitle: String?
+    private enum CodexReportCheck: Equatable {
+        case held(ConversationReference)
+        case unverified(ConversationReference)
+        case foreign(ConversationReference, onSharedServer: Bool)
+
+        var reference: ConversationReference {
+            switch self {
+            case .held(let reference), .unverified(let reference), .foreign(let reference, _): reference
+            }
+        }
+    }
+    @ObservationIgnored private var codexReportCheck: CodexReportCheck?
+    @ObservationIgnored private var codexHoldUnreadable = false
+    @ObservationIgnored private var needsCodexHoldCheck = false
+    @ObservationIgnored private var codexHoldCheckFailedAt: Date?
     /// Whether the last check bound a confirmed pick, which a send guard watches.
     private var followsPick = false
     /// Sends made on the pick, until a turn's end says whether each arrived.
@@ -1219,6 +1235,7 @@ final class AgentChatStore {
         failedOpens = 0
         screenCheckRequested = true
         needsLaunchCheck = true
+        needsCodexHoldCheck = true
         needsAgyScreenCheck = true
         loadedCodexCatalogScope = nil
         refreshCodexModelCatalogIfNeeded()
@@ -1431,6 +1448,7 @@ final class AgentChatStore {
                 dismissedLaunchNotices.clear(hostID: source.hostID, terminalID: previousTerminalID)
             }
             forgetStaleSession()
+            codexReportCheck = nil
             evidenceReason = nil
             dismissedLaunchNotice = dismissedLaunchNotices.dismissedNotice(
                 hostID: source.hostID, terminalID: next.terminalID)
@@ -1447,7 +1465,10 @@ final class AgentChatStore {
         let bindingReturned = !checksProcess && isAwaitingSession && staleSession == nil && reported != .noSession
         let previous = ChatAgentActivity(agent.status)
         agent = next
-        if statusChanged || sessionChanged || identityChanged { needsLaunchCheck = true }
+        if statusChanged || sessionChanged || identityChanged {
+            needsLaunchCheck = true
+            needsCodexHoldCheck = true
+        }
         if sessionChanged || identityChanged || bindingReturned {
             sessionRecordRevision += 1
             if checksProcess {
@@ -1530,6 +1551,8 @@ final class AgentChatStore {
         guard !Task.isCancelled else { return }
         await resolvePendingAgySessionIfNeeded()
         guard !Task.isCancelled, !hasUnresolvedAgySession else { return }
+        if !backingOff, codexHoldCheckIsDue { await checkCodexHold() }
+        guard !Task.isCancelled else { return }
         // The query may select another session. Restore that session's own
         // document before waiting for its transcript, too.
         await restoreIfNeeded()
@@ -1682,7 +1705,8 @@ final class AgentChatStore {
             // the directory was loading. Its cache must precede remote work.
             guard recordRevision == sessionRecordRevision else { continue }
             guard engine == nil, resolution == .noSession,
-                case .bound(let reference) = ConversationReference.resolve(session), reference.program == program
+                case .bound(let reference) = ConversationReference.resolve(session), reference.program == program,
+                !awaitsCodexHold(reference)
             else { break }
             // Keep resolution unresolved: a saved binding permits local
             // display, never remote reads of an unconfirmed session.
@@ -1929,7 +1953,9 @@ final class AgentChatStore {
             blocked.update(activity: ChatAgentActivity(fresh.status))
             noteActivity(ChatAgentActivity(fresh.status))
             forgetStaleSession()
+            codexReportCheck = nil
             needsLaunchCheck = true
+            needsCodexHoldCheck = true
         }
         adopt(resolveReported(fresh.agentSession), replacingAgent: identityChanged)
     }
@@ -2149,6 +2175,65 @@ final class AgentChatStore {
         hasCheckedLaunch = true
     }
 
+    private func awaitsCodexHold(_ reference: ConversationReference) -> Bool {
+        guard source.codexThreadHold != nil, !codexHoldUnreadable else { return false }
+        switch codexReportCheck {
+        case .held(reference)?, .unverified(reference)?: return false
+        default: return true
+        }
+    }
+
+    private var codexHoldCheckIsDue: Bool {
+        guard source.codexThreadHold != nil, !codexHoldUnreadable, case .bound(let reference) = resolution,
+            codexReportCheck != .held(reference)
+        else { return false }
+        if needsCodexHoldCheck { return true }
+        if let codexHoldCheckFailedAt {
+            return now().timeIntervalSince(codexHoldCheckFailedAt) >= timing.sessionRecheck
+        }
+        return codexReportCheck?.reference != reference
+    }
+
+    private func checkCodexHold() async {
+        guard let read = source.codexThreadHold, case .bound(let reference) = resolution else { return }
+        needsCodexHoldCheck = false
+        let recordRevision = sessionRecordRevision
+        let hold: CodexThreadHold?
+        do {
+            hold = try await read()
+        } catch {
+            guard !Task.isCancelled, recordRevision == sessionRecordRevision, resolution == .bound(reference),
+                !(error is CancellationError)
+            else { return }
+            let failure = error as? TransportError
+            if let failure, failure == .cancelled || Self.isLinkFailure(failure) {
+                codexHoldCheckFailedAt = now()
+                return
+            }
+            if case .hostFeatureUnavailable? = failure { codexHoldUnreadable = true }
+            hold = nil
+        }
+        guard !Task.isCancelled, recordRevision == sessionRecordRevision, resolution == .bound(reference) else {
+            return
+        }
+        codexHoldCheckFailedAt = nil
+        let check: CodexReportCheck =
+            if let hold, let thread = ConversationReference.canonicalUUID(reference.sessionID) {
+                if hold.threads.contains(thread) {
+                    .held(reference)
+                } else if !hold.threads.isEmpty || hold.launchesOnSharedServer {
+                    .foreign(reference, onSharedServer: hold.threads.isEmpty)
+                } else {
+                    .unverified(reference)
+                }
+            } else {
+                .unverified(reference)
+            }
+        guard check != codexReportCheck else { return }
+        codexReportCheck = check
+        followReference()
+    }
+
     private func clearDismissedLaunchNotice() {
         guard dismissedLaunchNotice != nil else { return }
         dismissedLaunchNotice = nil
@@ -2271,7 +2356,7 @@ final class AgentChatStore {
     private func followReference(force: Bool = false, cachedReference: ConversationReference? = nil) {
         var target = cachedReference
         if case .bound(let reference) = resolution, reference.program == program {
-            target = continuedSession ?? reference
+            target = awaitsCodexHold(reference) ? nil : continuedSession ?? reference
         }
         guard target != followed || force else {
             if target == nil {
@@ -2345,20 +2430,28 @@ final class AgentChatStore {
     }
 
     private func showUnavailable() {
-        let reason: ChatUnavailableReason =
-            switch resolution {
-            case .noSession: evidenceReason ?? .noSession(program)
-            case .unidentified: .unidentifiedSession(program)
-            case .unsupported, .bound: .unsupportedSession
-            }
         var next = ChatConversationSnapshot()
         // Before its first check a core Agent still may bind, with no herdr to
         // wait for: it stays looking.
-        if source.sessionEvidence == nil || evidenceReason != nil {
+        if source.sessionEvidence == nil || evidenceReason != nil, let reason = unavailableReason {
             next.phase = .unavailable(reason)
         }
         next.readFailure = agentRefreshFailure
         if conversation != next { conversation = next }
+    }
+
+    private var unavailableReason: ChatUnavailableReason? {
+        switch resolution {
+        case .noSession: evidenceReason ?? .noSession(program)
+        case .unidentified: .unidentifiedSession(program)
+        case .bound(let reference) where awaitsCodexHold(reference): foreignCodexReason(reference)
+        case .unsupported, .bound: .unsupportedSession
+        }
+    }
+
+    private func foreignCodexReason(_ reference: ConversationReference) -> ChatUnavailableReason? {
+        guard case .foreign(reference, let onSharedServer)? = codexReportCheck else { return nil }
+        return onSharedServer ? .codexSharedDaemon : .codexReportedElsewhere
     }
 
     private func reportBoundProcessSession(sessionID: String) {

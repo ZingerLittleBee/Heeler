@@ -288,7 +288,7 @@ class Rig:
                              "--cwd", str(self.workspace / agent.repo), "--label", agent.label)
         pane = created["result"]["root_pane"]["pane_id"]
         extra = (["--permission-mode", "acceptEdits", "--settings", '{"language":"English"}']
-                 if agent.kind == "claude" else ["-a", "on-request", "-s", "workspace-write"])
+                 if agent.kind == "claude" else ["--no-daemon", "-a", "on-request", "-s", "workspace-write"])
         reply = self.herdr(agent.session, "agent", "start", agent.name, "--kind", agent.kind,
                            "--pane", pane, "--timeout", "40000", "--", *extra, check=False)
         if reply.get("error", {}).get("code") == "agent_not_ready":

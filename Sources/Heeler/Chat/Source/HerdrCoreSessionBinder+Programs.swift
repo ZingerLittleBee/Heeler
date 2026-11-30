@@ -15,7 +15,7 @@ extension HerdrCoreSessionBinder {
     private static let rolloutHeadLimit = 256 * 1024
     static let codexHomeVariable = "CODEX_HOME"
     /// `app-server --managed-daemon`, and its `app-server daemon pid-update-loop`.
-    private static let codexDaemonArguments = ["--managed-daemon", "app-server", "pid-update-loop"]
+    static let codexDaemonArguments = ["--managed-daemon", "app-server", "pid-update-loop"]
 
     /// Embedded Codex holds its own rollout from the first prompt. The shared
     /// daemon holds every window's and no window holds any, so a daemon under the
@@ -97,7 +97,7 @@ extension HerdrCoreSessionBinder {
         return arguments.contains("--managed-daemon")
     }
 
-    private static func isCodexDaemon(_ process: HostProcessReader.Facts?) -> Bool {
+    static func isCodexDaemon(_ process: HostProcessReader.Facts?) -> Bool {
         guard case .value(let arguments)? = process?.arguments else { return false }
         return arguments.contains("--managed-daemon")
             || (arguments.contains("app-server") && arguments.contains("pid-update-loop"))
@@ -165,6 +165,18 @@ extension HerdrCoreSessionBinder {
             else { return nil }
             return HeldRollout(path: path, name: name)
         }
+    }
+
+    static func codexThreads(heldBy process: HostProcessReader.Facts) -> Set<String> {
+        guard case .value(let files) = process.openFiles else { return [] }
+        var threads = Set(rollouts(heldBy: process).compactMap { ConversationReference.canonicalUUID($0.name.threadID) })
+        for path in files where path.contains("/thread-writer-locks/") {
+            guard let leaf = path.split(separator: "/").last, leaf.hasSuffix(".lock"),
+                let thread = ConversationReference.canonicalUUID(String(leaf.dropLast(".lock".count)))
+            else { continue }
+            threads.insert(thread)
+        }
+        return threads
     }
 
     struct RolloutHead {

@@ -24,6 +24,7 @@ extension ChatUnavailableReason {
         case .transcriptOff: String(localized: "Transcript Saving Is Off")
         case .codexSharedDaemon:
             String(localized: "Codex Started Without \(ChatLaunchNotice.unbrokenNoDaemon)")
+        case .codexReportedElsewhere: String(localized: "Another Terminal's Conversation")
         }
     }
 
@@ -156,6 +157,8 @@ extension ChatUnavailableReason {
             variable.explanation(coreCarriesIt: coreCarriesIt)
         case .codexSharedDaemon:
             String(localized: "Codex runs on its shared background server here, where one terminal's conversation looks like another's. Exit Codex, run codex resume \(ChatLaunchNotice.unbrokenNoDaemon), and pick the conversation in Codex's list. \(ChatLaunchNotice.stopSharedServer)")
+        case .codexReportedElsewhere:
+            String(localized: "Herdr reported a Codex conversation that isn't open in this terminal, so Chat doesn't show it. A shared Codex server started in this terminal reports other terminals' conversations here.")
         }
     }
 
@@ -196,7 +199,7 @@ extension ChatUnavailableReason {
     ) -> URL? {
         if let notice = self.launchNotice(launchNotice) { return notice.guideURL(localization: localization) }
         switch self {
-        case .codexSharedDaemon:
+        case .codexSharedDaemon, .codexReportedElsewhere:
             return ChatTroubleshootingGuide.url(for: .codexSharedServer, localization: localization)
         case .cannotTellSession, .multipleSessions, .cannotTellSessionOnWindows, .cannotReadProcessesOnWindows,
             .extensionNotLoaded, .cannotTellSessionOnRex:
@@ -314,6 +317,8 @@ extension ChatUnavailableReason {
             saved
                 ? String(localized: "Codex runs on its shared background server, so Chat can't tell this conversation. Showing saved messages.")
                 : String(localized: "Codex runs on its shared background server, so Chat can't tell this conversation.")
+        case .codexReportedElsewhere:
+            String(localized: "Herdr reported another terminal's Codex conversation.")
         }
     }
 
@@ -342,7 +347,7 @@ extension ChatUnavailableReason {
             false
         case .noSession, .notFound, .mismatched, .startScreen, .cannotTellSession, .multipleSessions,
             .cannotTellSessionOnWindows, .cannotReadProcessesOnWindows, .extensionNotLoaded, .transcriptOff,
-            .codexSharedDaemon, .cannotTellSessionOnRex:
+            .codexSharedDaemon, .codexReportedElsewhere, .cannotTellSessionOnRex:
             true
         case .sessionStore(_, let problem): problem.isRetryable
         default: false

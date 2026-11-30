@@ -531,7 +531,9 @@ screen, or Ctrl+C in Grok Build once its screen shows the turn running. For
 Grok Build, Chat holds a message when the Agent shows another session, and
 marks one Grok Build recorded elsewhere. When OpenCode leaves the
 conversation herdr reported, as after its `/new`, Chat says so and shows no
-conversation.
+conversation. For Codex, Chat follows a conversation herdr reports only once a
+Codex process in the Agent's pane holds that thread; one on Codex's shared
+server holds none, so there Chat shows no conversation (ADR 0068).
 On herdr-core no server names the conversation. Chat takes it from what the
 Host shows about the Agent's own process, or from the user's one-time choice
 among the candidates it lists, and when it can do neither it says so and how to
