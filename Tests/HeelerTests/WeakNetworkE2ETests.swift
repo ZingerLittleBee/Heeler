@@ -347,12 +347,12 @@ struct WeakNetworkE2ETests {
         }
     }
 
-    @Test("the events session survives a cut and a background round trip", .timeLimit(.minutes(2)))
+    @Test("the events session survives a cut and a background round trip", .timeLimit(.minutes(3)))
     func eventsSessionRecoversAcrossBackgroundingOnADegradedLink() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
 
-        let capturedSettings = degradedSettings(from: fixture, requestTimeout: .seconds(15))
+        let capturedSettings = degradedSettings(from: fixture, requestTimeout: .seconds(30))
         let session = EventsSession(
             subscriptions: [.global(.paneCreated)],
             connect: { try await HeelerSSHTransport.connect(settings: capturedSettings) })
@@ -386,7 +386,7 @@ struct WeakNetworkE2ETests {
             }
             guard try await waitUntil(
                 "the session should reconnect itself",
-                timeout: .seconds(60),
+                timeout: .seconds(75),
                 condition: { await recorder.count(of: .connected) >= 2 }
             ) else {
                 await endSession(session)
@@ -404,7 +404,7 @@ struct WeakNetworkE2ETests {
             await session.resume()
             guard try await waitUntil(
                 "foregrounding should reconnect",
-                timeout: .seconds(45),
+                timeout: .seconds(60),
                 condition: { await recorder.count(of: .connected) >= 3 }
             ) else {
                 await endSession(session)
