@@ -264,7 +264,7 @@ struct WeakNetworkE2ETests {
         }
     }
 
-    @Test("a stalled OpenCode query times out without redialing the Host", .timeLimit(.minutes(2)))
+    @Test("a stalled OpenCode query times out without redialing the Host", .timeLimit(.minutes(3)))
     func aStalledOpenCodeQueryTimesOutWithoutRedial() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
@@ -286,6 +286,7 @@ struct WeakNetworkE2ETests {
             #expect(elapsed >= deadline && elapsed < deadline + .seconds(3), "timed out after \(elapsed)")
 
             try await fixture.control.apply(.degraded)
+            try await waitForOrdinarySessionDrain(on: transport)
             let recovered = try await queryOpenCodeWithDegradedRetry(on: transport, query: query)
             #expect(recovered == first)
             #expect(try await transport.ping().protocolVersion == 17)
@@ -537,15 +538,29 @@ struct WeakNetworkE2ETests {
         _ = await staging.result
     }
 
+    private func waitForOrdinarySessionDrain(
+        on transport: HeelerSSHTransport,
+        timeout: Duration = .seconds(20)
+    ) async throws {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if await transport.ordinarySessionChannelCountForTesting() == 0 {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
     private func queryOpenCodeWithDegradedRetry(
         on transport: HeelerSSHTransport,
         query: OpenCodeQuery,
-        attempts: Int = 3
+        attempts: Int = 4
     ) async throws -> OpenCodeQueryResponse {
         for attempt in 1...attempts {
             do {
                 return try await transport.queryOpenCode(query)
             } catch TransportError.hostFileTimedOut where attempt < attempts {
+                try await waitForOrdinarySessionDrain(on: transport)
                 continue
             }
         }

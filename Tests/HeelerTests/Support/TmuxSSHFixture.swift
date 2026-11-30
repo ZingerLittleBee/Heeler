@@ -386,7 +386,15 @@ struct TmuxSSHFixture: Sendable {
             for d in \(directories); do
                 for f in "$d"/*; do
                     [ -S "$f" ] || continue
-                    \(program) -N -S "$f" kill-server </dev/null >/dev/null 2>&1
+                    \(program) -N -S "$f" kill-server </dev/null >/dev/null 2>&1 &
+                    kp=$!
+                    i=0
+                    while kill -0 "$kp" 2>/dev/null && [ "$i" -lt 30 ]; do
+                        sleep 0.1
+                        i=$((i + 1))
+                    done
+                    kill -KILL "$kp" 2>/dev/null || true
+                    wait "$kp" 2>/dev/null || true
                     rm -f "$f"
                 done
             done
