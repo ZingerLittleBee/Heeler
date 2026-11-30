@@ -9,6 +9,27 @@ ATTRIBUTION_AGENT_RE='Claude|Copilot|Cursor|Codex|OpenAI|Devin|Gemini|Jules|Wind
 # are not treated as addresses.
 ATTRIBUTION_EMAIL_RE='[A-Za-z0-9._%+-]+@[A-Za-z][A-Za-z0-9.-]*\.[A-Za-z]{2,}'
 
+# Remove only complete human credit lines before applying the existing bans.
+# Leave unverified lines in the input so a failed lookup cannot grant credit.
+attribution_without_human_credits() {
+  local line account login id name
+  local trailer='^Co-authored-by: ([^<>@[:space:]]([^<>@[:cntrl:]]*[^<>@[:space:]])?) <([1-9][0-9]*)\+([a-zA-Z0-9-]+)@users\.noreply\.github\.com>$'
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    if [[ $line =~ $trailer ]]; then
+      name=${BASH_REMATCH[1]} id=${BASH_REMATCH[3]} login=${BASH_REMATCH[4]}
+      if ! printf '%s\n' "$name" "$login" | grep -iE "(^|[^[:alnum:]])(${ATTRIBUTION_AGENT_RE}|bot)([^[:alnum:]]|$)" >/dev/null &&
+         [[ -z $(printf '%s\n' "$line" | attribution_generated_lines) ]]; then
+        if account=$(gh api "users/$login" --jq '[.id, .login, .type] | join(":")') &&
+           [[ $account == "$id:$login:User" ]]; then
+          continue
+        fi
+      fi
+    fi
+    printf '%s\n' "${line//$'\r'/}"
+  done
+}
+
 # Print Co-authored-by lines from stdin. Always exits 0.
 attribution_co_author_lines() {
   grep -iE '^[[:space:]]*Co-authored-by:' || true
@@ -26,6 +47,8 @@ attribution_email_lines() {
 # Always exits 0.
 attribution_generated_lines() {
   grep -iE \
+    -e '^[[:space:]]*Amp-Thread-ID[[:space:]]*:' \
+    -e 'https?://ampcode\.com/threads/T-[[:alnum:]-]+' \
     -e '🤖[[:space:]]*Generated' \
     -e 'Assisted-by:' \
     -e "Generated[[:space:]]+(with|by)[:[:space:]].*(${ATTRIBUTION_AGENT_RE})" \

@@ -104,8 +104,8 @@ Native iOS companion app for [herdr](https://herdr.dev) and tmux, an agent conso
   run `make plugin` before the `make testflight` that bundles it. Content
   changed without a bump stays on `main` until the next bump. `plugin/` on
   `main` stays directly installable, because older apps install from it.
-- Commits and PRs carry no attribution trailers or email addresses; local hooks
-  and CI enforce the [contribution policy](CONTRIBUTING.md#commit-attribution).
+- Follow the [commit attribution policy](CONTRIBUTING.md#commit-attribution)
+  when crediting human contributors in commit messages and PR descriptions.
   Commits reference issues with `refs #<n>`; a PR that resolves an issue ends
   its body with `Closes #<n>`, a partial one with `refs #<n>`.
 
