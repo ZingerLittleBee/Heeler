@@ -107,7 +107,8 @@ extension HeelerSSHTransportBehaviorE2ETests {
                         timeZone: "UTC", claudeLimits: false, pluginRoot: plugin.root)
                 }
                 #expect(started.duration(to: clock.now) < .seconds(12))
-                #expect(try await transport.ping().version == "fake")
+                let ping = try await transport.ping()
+                #expect(ping.version == "fake")
             }
         }
     }
