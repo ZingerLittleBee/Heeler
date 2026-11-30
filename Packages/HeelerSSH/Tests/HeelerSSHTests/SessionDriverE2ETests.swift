@@ -1316,24 +1316,27 @@ struct SessionDriverE2ETests {
             } catch {
                 await phaseFailure.release()
                 _ = await removal.value
+                try? await connection.close(timeout: .seconds(2))
                 throw error
             }
             let queuedClose = Task {
                 do {
-                    try await sftp.close(timeout: .zero)
+                    try await sftp.close(
+                        timeout: SessionDriverE2ETests.phaseGateObservationBudget)
                     await closeProbe.finish(error: nil)
                 } catch {
                     await closeProbe.finish(error: error as? SSHError)
                 }
             }
             do {
-                try await waitUntilTrue("caller close should queue behind compensation") {
+                try await requireEventually("caller close should queue behind compensation") {
                     await connection.operationWaiterCountForTesting == 1
                 }
             } catch {
                 await phaseFailure.release()
                 _ = await removal.value
                 await queuedClose.value
+                try? await connection.close(timeout: .seconds(2))
                 throw error
             }
             #expect(await closeProbe.completed == false)
