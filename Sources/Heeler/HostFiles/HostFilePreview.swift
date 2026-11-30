@@ -408,7 +408,7 @@ final class HostFilePreview: Identifiable {
         if let url = copyOnDevice() { return url }
         let download = try await cache.newDownload(named: name)
         do {
-            try data.write(to: download, options: .completeFileProtectionUnlessOpen)
+            try data.write(to: download, options: [.atomic, .completeFileProtectionUnlessOpen])
         } catch {
             await cache.discard(download)
             throw error
@@ -574,7 +574,10 @@ enum HostFileCopy {
             throw CocoaError(.fileWriteUnknown)
         }
         let handle = try FileHandle(forWritingTo: destination)
-        defer { try? handle.close() }
+        var closed = false
+        defer {
+            if !closed { try? handle.close() }
+        }
         var received: UInt64 = 0
         while received < size {
             try Task.checkCancellation()
@@ -585,5 +588,7 @@ enum HostFileCopy {
             await progress(received)
         }
         try Task.checkCancellation()
+        try handle.close()
+        closed = true
     }
 }

@@ -252,7 +252,8 @@ struct ConsoleView: View {
                 }
             }
             .onChange(of: hosts.consoleHosts, initial: true) { _, consoleHosts in
-                guard hosts.catalogLoadError == nil,
+                guard !hosts.isAwaitingProtectedData,
+                    hosts.catalogLoadError == nil,
                     hosts.coreCatalogLoadError == nil,
                     hosts.tmuxCatalogLoadError == nil,
                     hosts.rexCatalogLoadError == nil
