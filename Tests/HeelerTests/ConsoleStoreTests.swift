@@ -1269,12 +1269,14 @@ struct ConsoleStoreTests {
                 hostID: host.id, hostName: host.displayName, agent: saved,
                 workspaceLabel: nil, repositoryCheckout: nil))],
             for: host)
-        let transport = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        let first = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        let second = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        let queue = TransportQueue([first, second])
         let store = ConsoleStore(
             snapshotRetryDelay: .milliseconds(10), chatCache: cache,
             makeSession: { _, subscriptions in
                 EventsSession(
-                    subscriptions: subscriptions, connect: { transport },
+                    subscriptions: subscriptions, connect: { try await queue.next() },
                     reconnectPolicy: Self.fastPolicy, keepalive: nil)
             })
         defer { store.setHosts([]) }
@@ -1283,15 +1285,21 @@ struct ConsoleStoreTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil("the first connection should keep the saved binding") {
+            guard store.hostStatuses[host.id] == .connected,
+                store.hostPlatforms[host.id] == .posix,
+                store.agents.count == 1
+            else { return false }
             await store.cachedChats.settled()
             return await store.cachedChats.cachedSession(for: live, on: host) == savedSession
         }
 
         await trustKey(2)
-        await transport.failEventStream(.channelFailed(detail: "scripted reconnect"))
+        try await first.close()
         try await waitUntil("the reconnect should drop the other machine's binding") {
             await store.cachedChats.settled()
-            guard store.hostStatuses[host.id] == .connected else { return false }
+            guard store.hostStatuses[host.id] == .connected,
+                store.hostConnectionGenerations[host.id] == 1
+            else { return false }
             return await store.cachedChats.cachedSession(for: live, on: host) == nil
         }
         #expect(await cache.loadAgentDirectory(for: host).agents.isEmpty)
