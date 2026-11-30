@@ -4,7 +4,7 @@ import Foundation
 /// leaf's ancestry, including invisible extension/state entries. File order
 /// alone would resurrect messages abandoned by /tree or a branch switch.
 struct PiTranscriptReducer: ChatTranscriptReducer {
-    static let revision = 10
+    static let revision = 11
 
     private struct Record: Sendable {
         let offset: UInt64
@@ -129,6 +129,9 @@ struct PiTranscriptReducer: ChatTranscriptReducer {
         /// The text each write call names, which its result leaves out,
         /// and the call's line, which an expanded row reads it from again.
         var writes: [String: (content: String, call: ChatOutputReference)] = [:]
+        /// HTML form option labels by call id, control `name`, and submitted
+        /// `value`, so JSON-only results map option values back to their labels.
+        var askOptionLabels: [String: [String: [String: String]]] = [:]
         /// Calls that show no row, and whose results show none.
         var hiddenCalls: Set<String> = []
 
@@ -310,16 +313,15 @@ struct PiTranscriptReducer: ChatTranscriptReducer {
                             // Any other device is a tool Oh My Pi drives by a
                             // write to `xd://<tool>`, its arguments as JSON in
                             // `content`: a row for that tool, not a file.
-                            let tool =
-                                if let device {
-                                    Self.tool(
-                                        name: device, arguments: Self.deviceArguments(block["arguments"]),
-                                        callID: callID, activity: context.activity, directory: directory)
-                                } else {
-                                    Self.tool(
-                                        name: name, arguments: block["arguments"], callID: callID,
-                                        activity: context.activity, directory: directory)
-                                }
+                            let toolName = device ?? name
+                            let toolArguments = device != nil ? Self.deviceArguments(block["arguments"]) : block["arguments"]
+                            let parsed = Self.tool(
+                                name: toolName, arguments: toolArguments, callID: callID,
+                                activity: context.activity, directory: directory)
+                            let tool = parsed.activity
+                            if !parsed.optionLabels.isEmpty {
+                                askOptionLabels[callID] = parsed.optionLabels
+                            }
                             calls[callID] = transcript.entries.count
                             callPaths[callID] = device == nil ? path : nil
                             if device == nil, path == nil, let input = block["arguments"]?["input"]?.stringValue {
@@ -399,23 +401,33 @@ struct PiTranscriptReducer: ChatTranscriptReducer {
                         let name = device ?? message["toolName"]?.stringValue
                         tool = Self.tool(
                             name: name ?? "Tool", arguments: nil, callID: callID,
-                            activity: context.activity, directory: directory)
+                            activity: context.activity, directory: directory).activity
                         if name == nil { tool.title = String(localized: "Tool") }
                     }
                     // The write call whose text the row shows as its output.
                     var writtenBy: ChatOutputReference?
                     if message["isError"] == .bool(true) {
                         tool.status =
-                            if resultText.hasPrefix(Self.deniedPrefix) || resultText == Self.askCancelled {
+                            if resultText.hasPrefix(Self.deniedPrefix) || Self.askCancelledResults.contains(resultText) {
                                 .declined
-                            } else if Self.abortedResults.contains(resultText) {
+                            } else if Self.abortedResults.contains(resultText)
+                                || resultText == Self.askInterrupted
+                                || resultText.hasPrefix(Self.askInterrupted + ".")
+                            {
                                 .interrupted
                             } else {
                                 .failed
                             }
                     } else {
                         tool.status = .succeeded
-                        Self.recordAnswers(message["details"], in: &tool.questions)
+                        Self.recordAnswers(
+                            message["details"], resultText: resultText,
+                            optionLabels: askOptionLabels[callID] ?? [:], in: &tool.questions)
+                        if tool.kind == .question, tool.title == tool.name, let first = tool.questions.first?.text,
+                            !first.isEmpty
+                        {
+                            tool.title = String(first.prefix(500))
+                        }
                         if let changes = PiFileChanges.changes(
                             details: message["details"], callPath: callPaths[callID], directory: directory)
                         {
@@ -572,7 +584,7 @@ struct PiTranscriptReducer: ChatTranscriptReducer {
 
     private static func tool(
         name: String, arguments: JSONValue?, callID: String, activity: ChatAgentActivity, directory: String?
-    ) -> ChatToolActivity {
+    ) -> (activity: ChatToolActivity, optionLabels: [String: [String: String]]) {
         let kind: ChatToolActivity.Kind
         switch name.lowercased() {
         case "bash", "exec", "python": kind = .command
@@ -587,7 +599,25 @@ struct PiTranscriptReducer: ChatTranscriptReducer {
         case "ask", "ask_user": kind = .question
         default: kind = .other
         }
-        let questions = kind == .question ? Self.questions(arguments?["questions"]) : []
+        let questions: [ChatQuestion]
+        let optionLabels: [String: [String: String]]
+        if kind == .question {
+            let legacy = Self.questions(arguments?["questions"])
+            if !legacy.isEmpty {
+                questions = legacy
+                optionLabels = [:]
+            } else if let html = arguments?["html"]?.stringValue ?? arguments?.stringValue {
+                let form = PiHTMLForm.parse(html)
+                questions = form.questions
+                optionLabels = form.optionLabels
+            } else {
+                questions = []
+                optionLabels = [:]
+            }
+        } else {
+            questions = []
+            optionLabels = [:]
+        }
         // Paths read relative to the session's directory, and Oh My Pi's
         // free-form edit patch names its files only in its headers.
         let paths =
@@ -609,9 +639,12 @@ struct PiTranscriptReducer: ChatTranscriptReducer {
             case .blocked: .awaitingApproval
             default: .interrupted
             }
-        return ChatToolActivity(
-            kind: kind, name: name, title: String(summary.prefix(500)), subtitle: subtitle, status: status,
-            questions: questions, callID: callID)
+        return (
+            ChatToolActivity(
+                kind: kind, name: name, title: String(summary.prefix(500)), subtitle: subtitle, status: status,
+                questions: questions, callID: callID),
+            optionLabels
+        )
     }
 
     /// Oh My Pi's `ask` questions. Optional fields arrive as JSON null.
@@ -639,10 +672,16 @@ struct PiTranscriptReducer: ChatTranscriptReducer {
         }
     }
 
-    /// The options an answered `ask` selected: one question's in
-    /// `selectedOptions`, several questions' in `results` by id.
-    private static func recordAnswers(_ details: JSONValue?, in questions: inout [ChatQuestion]) {
-        func answer(_ value: JSONValue?) -> String? {
+    /// The options or form answers an answered `ask` recorded:
+    /// - omp <= 18.18.2: one question's `selectedOptions`, or several questions'
+    ///   `results` by `id`.
+    /// - omp >= 18.18.3 (HTML form): `details.answers` (`[{name, question, answer}]`),
+    ///   or JSON keyed by control `name` in `resultText`.
+    private static func recordAnswers(
+        _ details: JSONValue?, resultText: String, optionLabels: [String: [String: String]],
+        in questions: inout [ChatQuestion]
+    ) {
+        func legacyAnswer(_ value: JSONValue?) -> String? {
             guard case .array(let selected) = value?["selectedOptions"] else { return nil }
             let labels = selected.compactMap(\.stringValue)
             return labels.isEmpty ? nil : labels.joined(separator: ", ")
@@ -651,11 +690,129 @@ struct PiTranscriptReducer: ChatTranscriptReducer {
             for result in results {
                 guard let index = questions.firstIndex(where: { $0.id != nil && $0.id == result["id"]?.stringValue })
                 else { continue }
-                questions[index].answer = answer(result) ?? questions[index].answer
+                questions[index].answer = legacyAnswer(result) ?? questions[index].answer
             }
-        } else if questions.count == 1, let given = answer(details) {
-            questions[0].answer = given
+            return
         }
+        if questions.count == 1, let given = legacyAnswer(details) {
+            questions[0].answer = given
+            return
+        }
+        if case .array(let answers) = details?["answers"], !answers.isEmpty {
+            if questions.isEmpty {
+                questions = answers.compactMap { item in
+                    let name = item["name"]?.stringValue
+                    let text = item["question"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard let prompt = (text?.isEmpty == false ? text : name), !prompt.isEmpty else { return nil }
+                    let raw = item["answer"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let answer = raw?.isEmpty == false ? raw : nil
+                    return ChatQuestion(id: name, text: prompt, answer: answer)
+                }
+                return
+            }
+            for item in answers {
+                let raw = item["answer"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let answer = raw, !answer.isEmpty else { continue }
+                let name = item["name"]?.stringValue
+                let prompt = item["question"]?.stringValue
+                let index =
+                    questions.firstIndex(where: { $0.id != nil && $0.id == name })
+                    ?? (prompt.flatMap { text in questions.firstIndex(where: { $0.text == text }) })
+                    ?? (questions.count == 1 && answers.count == 1 ? 0 : nil)
+                if let index {
+                    questions[index].answer = answer
+                }
+            }
+            return
+        }
+        guard !questions.isEmpty, case .object(let values) = Self.extractJSONObject(from: resultText) else { return }
+        for index in questions.indices where questions[index].answer == nil {
+            let key: String?
+            if let id = questions[index].id, values[id] != nil {
+                key = id
+            } else if questions.count == 1, values.count == 1 {
+                key = values.keys.first
+            } else {
+                key = nil
+            }
+            guard let key, let value = values[key] else { continue }
+            let labels = optionLabels[key] ?? [:]
+            if let formatted = Self.formatFormValue(value, optionLabels: labels) {
+                questions[index].answer = formatted
+            }
+        }
+    }
+
+    /// Formats one submitted HTML form JSON value into display text, mapping
+    /// option values back to their `<label>` text when known.
+    private static func formatFormValue(_ value: JSONValue, optionLabels: [String: String]) -> String? {
+        func single(_ entry: JSONValue) -> String? {
+            switch entry {
+            case .string(let text):
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { return nil }
+                return optionLabels[text] ?? optionLabels[trimmed] ?? trimmed
+            case .number(let number):
+                let raw = Int(exactly: number).map(String.init) ?? String(number)
+                return optionLabels[raw] ?? raw
+            case .bool(let flag):
+                let raw = flag ? "true" : "false"
+                return optionLabels[raw] ?? (flag ? "Yes" : "No")
+            case .null, .array, .object:
+                return nil
+            }
+        }
+        switch value {
+        case .array(let items):
+            let formatted = items.compactMap(single)
+            return formatted.isEmpty ? nil : formatted.joined(separator: ", ")
+        default:
+            return single(value)
+        }
+    }
+
+    /// Extracts the first balanced JSON object from an `ask` result's text
+    /// (such as `"User answers:\n{\"opcao\":\"a\"}"` or raw JSON).
+    private static func extractJSONObject(from text: String) -> JSONValue? {
+        var search = text.startIndex
+        while let open = text[search...].firstIndex(of: "{") {
+            var index = open
+            var depth = 0
+            var inString = false
+            var escaped = false
+            while index < text.endIndex {
+                let ch = text[index]
+                if inString {
+                    if escaped {
+                        escaped = false
+                    } else if ch == "\\" {
+                        escaped = true
+                    } else if ch == "\"" {
+                        inString = false
+                    }
+                } else {
+                    if ch == "\"" {
+                        inString = true
+                    } else if ch == "{" {
+                        depth += 1
+                    } else if ch == "}" {
+                        depth -= 1
+                        if depth == 0 {
+                            let slice = text[open...index]
+                            if let decoded = try? JSONDecoder().decode(JSONValue.self, from: Data(slice.utf8)),
+                                case .object = decoded
+                            {
+                                return decoded
+                            }
+                            break
+                        }
+                    }
+                }
+                index = text.index(after: index)
+            }
+            search = text.index(after: open)
+        }
+        return nil
     }
 
     /// Oh My Pi's `skill-prompt` as `/name arguments` when the prompt starts
@@ -699,9 +856,13 @@ struct PiTranscriptReducer: ChatTranscriptReducer {
     /// Pi's assistant error for a turn the user stopped.
     private static let piAbort = "This operation was aborted"
     /// Oh My Pi's results for a call the user declined: an approval denied,
-    /// or a question dismissed.
+    /// or a question dismissed (`ask` v18 and HTML form v19).
     private static let deniedPrefix = "Tool call denied by user:"
-    private static let askCancelled = "Ask tool was cancelled by the user"
+    private static let askCancelledResults: Set<String> = [
+        "Ask tool was cancelled by the user",
+        "Ask input was cancelled",
+    ]
+    private static let askInterrupted = "Ask interrupted by message"
     /// How soon after a turn's tool results Pi writes a steer it delivers:
     /// observed within a millisecond, far below any prompt typed later.
     private static let steerWriteWindow: TimeInterval = 2
@@ -749,5 +910,902 @@ struct PiTranscriptReducer: ChatTranscriptReducer {
     private static func date(_ record: Record) -> Date? {
         guard let text = record.value["timestamp"]?.stringValue else { return nil }
         return ClaudeTranscriptProjection.date(text)
+    }
+}
+
+/// Parses Oh My Pi's HTML `<form>` `ask` payloads (omp >= 18.18.3) into
+/// `ChatQuestion` items and per-field option value-to-label maps.
+private enum PiHTMLForm {
+    struct Parsed {
+        var questions: [ChatQuestion]
+        var optionLabels: [String: [String: String]]
+    }
+
+    static func parse(_ html: String) -> Parsed {
+        let document = Parser.parse(html)
+        let root = firstElement(named: "form", in: document) ?? document
+        var builder = Builder(root: root)
+        return builder.build()
+    }
+
+    // MARK: - Lightweight HTML Tree
+
+    private struct Element {
+        let tag: String
+        let attributes: [String: String]
+        var children: [Node] = []
+
+        func attribute(_ name: String) -> String? { attributes[name] }
+        func hasAttribute(_ name: String) -> Bool { attributes[name] != nil }
+    }
+
+    private enum Node {
+        case element(Element)
+        case text(String)
+    }
+
+    private static let voidTags: Set<String> = [
+        "area", "base", "br", "col", "embed", "hr", "img", "input",
+        "link", "meta", "param", "source", "track", "wbr",
+    ]
+    private static let rawTextTags: Set<String> = ["script", "style"]
+    private static let skippedTags: Set<String> = [
+        "script", "style", "template", "noscript", "head", "title", "meta", "link", "iframe", "button",
+    ]
+    private static let controlTags: Set<String> = ["input", "select", "textarea"]
+    private static let ignoredInputTypes: Set<String> = [
+        "hidden", "submit", "button", "reset", "file", "image",
+    ]
+    private static let headingTags: Set<String> = ["h1", "h2", "h3", "h4", "h5", "h6"]
+    private static let paragraphTags: Set<String> = ["p", "blockquote", "pre", "figcaption", "dt", "dd"]
+    private static let blockContainerTags: Set<String> = [
+        "div", "section", "article", "main", "header", "footer", "aside", "form",
+        "li", "tr", "details", "summary", "dl", "nav",
+    ]
+
+    private static func firstElement(named tag: String, in element: Element) -> Element? {
+        if element.tag == tag { return element }
+        for child in element.children {
+            if case .element(let sub) = child, let found = firstElement(named: tag, in: sub) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    private enum Parser {
+        static func parse(_ html: String) -> Element {
+            var stack: [Element] = [Element(tag: "#root", attributes: [:])]
+            var index = html.startIndex
+
+            func popTo(_ targetIndex: Int) {
+                while stack.count > targetIndex {
+                    let completed = stack.removeLast()
+                    stack[stack.count - 1].children.append(.element(completed))
+                }
+            }
+
+            func appendText(_ raw: String) {
+                let decoded = decodeEntities(raw)
+                guard !decoded.isEmpty else { return }
+                stack[stack.count - 1].children.append(.text(decoded))
+            }
+
+            while index < html.endIndex {
+                guard let lt = html[index...].firstIndex(of: "<") else {
+                    appendText(String(html[index...]))
+                    break
+                }
+                if lt > index {
+                    appendText(String(html[index..<lt]))
+                }
+                let next = html.index(after: lt)
+                guard next < html.endIndex else {
+                    appendText("<")
+                    break
+                }
+                let first = html[next]
+
+                // Comment or declaration (<!-- ... -->, <!DOCTYPE ...>, <?...?>)
+                if first == "!" || first == "?" {
+                    if html[next...].hasPrefix("!--") {
+                        let bodyStart = html.index(next, offsetBy: 3)
+                        if let closeRange = html[bodyStart...].range(of: "-->") {
+                            index = closeRange.upperBound
+                        } else {
+                            index = html.endIndex
+                        }
+                    } else if let gt = html[next...].firstIndex(of: ">") {
+                        index = html.index(after: gt)
+                    } else {
+                        index = html.endIndex
+                    }
+                    continue
+                }
+
+                // Closing tag </tag>
+                if first == "/" {
+                    let nameStart = html.index(after: next)
+                    var cursor = nameStart
+                    while cursor < html.endIndex, isTagNameChar(html[cursor]) {
+                        cursor = html.index(after: cursor)
+                    }
+                    let tagName = html[nameStart..<cursor].lowercased()
+                    if let gt = html[cursor...].firstIndex(of: ">") {
+                        index = html.index(after: gt)
+                    } else {
+                        index = html.endIndex
+                    }
+                    if !tagName.isEmpty,
+                        let match = (1..<stack.count).reversed().first(where: { stack[$0].tag == tagName })
+                    {
+                        popTo(match)
+                    }
+                    continue
+                }
+
+                // Not a tag name start: treat `<` as literal text.
+                guard isASCIIAlpha(first) else {
+                    appendText("<")
+                    index = next
+                    continue
+                }
+
+                var cursor = next
+                while cursor < html.endIndex, isTagNameChar(html[cursor]) {
+                    cursor = html.index(after: cursor)
+                }
+                let tagName = html[next..<cursor].lowercased()
+                let (attributes, selfClosing, afterTag) = parseAttributes(in: html, from: cursor)
+                index = afterTag
+
+                // Implicit closing for common unclosed HTML tags.
+                if let top = stack.last?.tag {
+                    if tagName == "option", top == "option" {
+                        popTo(stack.count - 1)
+                    } else if tagName == "optgroup", top == "option" || top == "optgroup" {
+                        while stack.count > 1, let cur = stack.last?.tag, cur == "option" || cur == "optgroup" {
+                            popTo(stack.count - 1)
+                        }
+                    } else if tagName == "li", top == "li" {
+                        popTo(stack.count - 1)
+                    } else if tagName == "p", top == "p" {
+                        popTo(stack.count - 1)
+                    }
+                }
+
+                let element = Element(tag: tagName, attributes: attributes)
+                if selfClosing || voidTags.contains(tagName) {
+                    stack[stack.count - 1].children.append(.element(element))
+                    continue
+                }
+
+                // Raw-text elements (<script>, <style>) consume verbatim until their close tag.
+                if rawTextTags.contains(tagName) {
+                    let closeToken = "</\(tagName)"
+                    if let closeRange = html[index...].range(of: closeToken, options: .caseInsensitive) {
+                        var afterClose = closeRange.upperBound
+                        if let gt = html[afterClose...].firstIndex(of: ">") {
+                            afterClose = html.index(after: gt)
+                        } else {
+                            afterClose = html.endIndex
+                        }
+                        index = afterClose
+                    } else {
+                        index = html.endIndex
+                    }
+                    stack[stack.count - 1].children.append(.element(element))
+                    continue
+                }
+
+                stack.append(element)
+            }
+
+            popTo(1)
+            return stack[0]
+        }
+
+        private static func parseAttributes(
+            in html: String, from start: String.Index
+        ) -> (attributes: [String: String], selfClosing: Bool, nextIndex: String.Index) {
+            var attributes: [String: String] = [:]
+            var cursor = start
+            var selfClosing = false
+
+            while cursor < html.endIndex {
+                while cursor < html.endIndex, html[cursor].isWhitespace {
+                    cursor = html.index(after: cursor)
+                }
+                guard cursor < html.endIndex else { break }
+                let ch = html[cursor]
+                if ch == ">" {
+                    return (attributes, selfClosing, html.index(after: cursor))
+                }
+                if ch == "/" {
+                    let peek = html.index(after: cursor)
+                    if peek < html.endIndex, html[peek] == ">" {
+                        return (attributes, true, html.index(after: peek))
+                    }
+                    cursor = peek
+                    continue
+                }
+
+                let nameStart = cursor
+                while cursor < html.endIndex {
+                    let c = html[cursor]
+                    if c.isWhitespace || c == "=" || c == ">" || c == "/" { break }
+                    cursor = html.index(after: cursor)
+                }
+                let attrName = html[nameStart..<cursor].lowercased()
+                if attrName.isEmpty {
+                    cursor = html.index(after: cursor)
+                    continue
+                }
+
+                while cursor < html.endIndex, html[cursor].isWhitespace {
+                    cursor = html.index(after: cursor)
+                }
+                if cursor < html.endIndex, html[cursor] == "=" {
+                    cursor = html.index(after: cursor)
+                    while cursor < html.endIndex, html[cursor].isWhitespace {
+                        cursor = html.index(after: cursor)
+                    }
+                    var value = ""
+                    if cursor < html.endIndex, html[cursor] == "\"" || html[cursor] == "'" {
+                        let quote = html[cursor]
+                        cursor = html.index(after: cursor)
+                        let valStart = cursor
+                        while cursor < html.endIndex, html[cursor] != quote {
+                            cursor = html.index(after: cursor)
+                        }
+                        value = decodeEntities(String(html[valStart..<cursor]))
+                        if cursor < html.endIndex {
+                            cursor = html.index(after: cursor)
+                        }
+                    } else {
+                        let valStart = cursor
+                        while cursor < html.endIndex {
+                            let c = html[cursor]
+                            if c.isWhitespace || c == ">" { break }
+                            if c == "/" {
+                                let peek = html.index(after: cursor)
+                                if peek < html.endIndex, html[peek] == ">" { break }
+                            }
+                            cursor = html.index(after: cursor)
+                        }
+                        value = decodeEntities(String(html[valStart..<cursor]))
+                    }
+                    if attributes[attrName] == nil {
+                        attributes[attrName] = value
+                    }
+                } else {
+                    if attributes[attrName] == nil {
+                        attributes[attrName] = ""
+                    }
+                }
+                selfClosing = false
+            }
+            return (attributes, selfClosing, cursor)
+        }
+
+        private static func isASCIIAlpha(_ ch: Character) -> Bool {
+            guard let scalar = ch.unicodeScalars.first, ch.unicodeScalars.count == 1 else { return false }
+            return (scalar.value >= 65 && scalar.value <= 90) || (scalar.value >= 97 && scalar.value <= 122)
+        }
+
+        private static func isTagNameChar(_ ch: Character) -> Bool {
+            guard let scalar = ch.unicodeScalars.first, ch.unicodeScalars.count == 1 else { return false }
+            let v = scalar.value
+            return (v >= 65 && v <= 90) || (v >= 97 && v <= 122) || (v >= 48 && v <= 57) || v == 45 || v == 95
+                || v == 58
+        }
+    }
+
+    // MARK: - Form-to-Question Extraction
+
+    private struct Builder {
+        private struct Option {
+            let value: String
+            let label: String
+            let isChecked: Bool
+        }
+
+        private enum FieldKind {
+            case singleChoice
+            case multiChoice
+            case text
+        }
+
+        private struct Field {
+            let name: String
+            let kind: FieldKind
+            var ownLabel: String?
+            var placeholder: String?
+            var options: [Option] = []
+        }
+
+        private enum Block {
+            case text(String, heading: Bool)
+            case other
+            case field(Int)
+        }
+
+        private struct Section {
+            var title: String?
+            var blocks: [Block] = []
+        }
+
+        private let root: Element
+        private var labelFor: [String: String] = [:]
+        private var consumedForTargets: Set<String> = []
+        private var sections: [Section] = [Section()]
+        private var currentSection = 0
+        private var fields: [Field] = []
+        private var groups: [String: Int] = [:]
+        private var looseText = ""
+
+        init(root: Element) {
+            self.root = root
+        }
+
+        mutating func build() -> Parsed {
+            var controlIDs: Set<String> = []
+            collectControlIDs(root, into: &controlIDs)
+            collectLabelFor(root, controlIDs: controlIDs)
+
+            walkChildren(root, wrappingLabel: nil)
+            flushLoose()
+
+            var questions: [ChatQuestion] = []
+            var optionLabels: [String: [String: String]] = [:]
+
+            for section in sections {
+                let fieldCount = section.blocks.reduce(0) { count, block in
+                    if case .field = block { return count + 1 }
+                    return count
+                }
+                for (blockIndex, block) in section.blocks.enumerated() {
+                    guard case .field(let fieldIndex) = block else { continue }
+                    let field = fields[fieldIndex]
+                    let caption = precedingCaption(before: blockIndex, in: section.blocks)
+                    let sectionTitle = nonEmpty(section.title)
+                    let singleCheckboxPrompt =
+                        field.kind == .multiChoice && field.options.count == 1 ? nonEmpty(field.options[0].label) : nil
+
+                    let prompt: String
+                    if let own = nonEmpty(field.ownLabel) {
+                        prompt = own
+                    } else if let caption {
+                        prompt = caption
+                    } else if fieldCount > 1, let checkboxPrompt = singleCheckboxPrompt {
+                        prompt = checkboxPrompt
+                    } else if let sectionTitle {
+                        prompt = sectionTitle
+                    } else if let checkboxPrompt = singleCheckboxPrompt {
+                        prompt = checkboxPrompt
+                    } else if let placeholder = nonEmpty(field.placeholder) {
+                        prompt = placeholder
+                    } else {
+                        prompt = humanize(field.name)
+                    }
+
+                    let header = (sectionTitle != nil && sectionTitle != prompt) ? sectionTitle : nil
+                    let chatOptions = field.options.map { ChatQuestion.Option(label: $0.label) }
+                    let recommendedIndex: Int? =
+                        field.kind == .singleChoice ? field.options.lastIndex(where: \.isChecked) : nil
+
+                    questions.append(
+                        ChatQuestion(
+                            id: field.name,
+                            header: header,
+                            text: prompt,
+                            options: chatOptions,
+                            isMultiSelect: field.kind == .multiChoice,
+                            recommendedIndex: recommendedIndex
+                        ))
+
+                    if !field.options.isEmpty {
+                        var map: [String: String] = [:]
+                        for option in field.options where map[option.value] == nil {
+                            map[option.value] = option.label
+                        }
+                        optionLabels[field.name] = map
+                    }
+                }
+            }
+
+            if questions.isEmpty, let fallback = fallbackPrompt() {
+                questions = [ChatQuestion(text: fallback)]
+            }
+
+            return Parsed(questions: questions, optionLabels: optionLabels)
+        }
+
+        private func precedingCaption(before blockIndex: Int, in blocks: [Block]) -> String? {
+            var idx = blockIndex - 1
+            while idx >= 0 {
+                switch blocks[idx] {
+                case .text(let text, _):
+                    return nonEmpty(text)
+                case .other:
+                    idx -= 1
+                case .field:
+                    return nil
+                }
+            }
+            return nil
+        }
+
+        private func fallbackPrompt() -> String? {
+            for section in sections {
+                if let title = nonEmpty(section.title) { return title }
+            }
+            for section in sections {
+                for block in section.blocks {
+                    if case .text(let text, heading: true) = block, let value = nonEmpty(text) {
+                        return value
+                    }
+                }
+            }
+            for section in sections {
+                for block in section.blocks {
+                    if case .text(let text, heading: false) = block, let value = nonEmpty(text) {
+                        return value
+                    }
+                }
+            }
+            return nonEmpty(extractText(root, excludingControls: true))
+        }
+
+        private mutating func flushLoose() {
+            let trimmed = collapseWhitespace(looseText)
+            looseText = ""
+            if !trimmed.isEmpty {
+                sections[currentSection].blocks.append(.text(trimmed, heading: false))
+            }
+        }
+
+        private mutating func startSection(title: String?) {
+            flushLoose()
+            if sections[currentSection].title == nil && sections[currentSection].blocks.isEmpty {
+                sections[currentSection].title = nonEmpty(title)
+            } else {
+                sections.append(Section(title: nonEmpty(title)))
+                currentSection = sections.count - 1
+            }
+        }
+
+        private mutating func walkChildren(_ element: Element, wrappingLabel: String?) {
+            for child in element.children {
+                walk(child, wrappingLabel: wrappingLabel)
+            }
+        }
+
+        private mutating func walk(_ node: Node, wrappingLabel: String?) {
+            switch node {
+            case .text(let text):
+                if wrappingLabel == nil {
+                    looseText.append(text)
+                }
+            case .element(let el):
+                let tag = el.tag
+                if skippedTags.contains(tag) { return }
+
+                switch tag {
+                case "br":
+                    if wrappingLabel == nil {
+                        looseText.append(" ")
+                    }
+                case "hr":
+                    flushLoose()
+                    sections[currentSection].blocks.append(.other)
+                case "fieldset":
+                    let legend = directLegend(in: el)
+                    startSection(title: legend)
+                    for child in el.children {
+                        if case .element(let sub) = child, sub.tag == "legend" { continue }
+                        walk(child, wrappingLabel: nil)
+                    }
+                    startSection(title: nil)
+                case "booldeck":
+                    flushLoose()
+                    walkBoolDeck(el)
+                case "label":
+                    if containsControl(el) {
+                        flushLoose()
+                        let labelText = nonEmpty(extractText(el, excludingControls: true))
+                        walkChildren(el, wrappingLabel: labelText ?? wrappingLabel)
+                    } else if let target = nonEmpty(el.attribute("for")), labelFor[target] != nil,
+                        consumedForTargets.insert(target).inserted
+                    {
+                        return
+                    } else if wrappingLabel == nil {
+                        looseText.append(extractText(el, excludingControls: true))
+                    }
+                case "input":
+                    flushLoose()
+                    handleInput(el, wrappingLabel: wrappingLabel)
+                case "select":
+                    flushLoose()
+                    handleSelect(el, wrappingLabel: wrappingLabel)
+                case "textarea":
+                    flushLoose()
+                    handleTextArea(el, wrappingLabel: wrappingLabel)
+                case _ where headingTags.contains(tag):
+                    flushLoose()
+                    if containsControl(el) {
+                        walkChildren(el, wrappingLabel: wrappingLabel)
+                    } else if let text = nonEmpty(extractText(el, excludingControls: true)) {
+                        sections[currentSection].blocks.append(.text(text, heading: true))
+                    }
+                case _ where paragraphTags.contains(tag):
+                    flushLoose()
+                    if containsControl(el) {
+                        walkChildren(el, wrappingLabel: wrappingLabel)
+                    } else if let text = nonEmpty(extractText(el, excludingControls: true)) {
+                        sections[currentSection].blocks.append(.text(text, heading: false))
+                    }
+                case "ul", "ol", "table":
+                    flushLoose()
+                    if containsControl(el) {
+                        walkChildren(el, wrappingLabel: wrappingLabel)
+                    } else {
+                        sections[currentSection].blocks.append(.other)
+                    }
+                case _ where blockContainerTags.contains(tag):
+                    flushLoose()
+                    walkChildren(el, wrappingLabel: wrappingLabel)
+                    flushLoose()
+                default:
+                    if containsControl(el) {
+                        walkChildren(el, wrappingLabel: wrappingLabel)
+                    } else if wrappingLabel == nil {
+                        looseText.append(extractText(el, excludingControls: true))
+                    }
+                }
+            }
+        }
+
+        private mutating func handleInput(_ el: Element, wrappingLabel: String?) {
+            let type = (el.attribute("type") ?? "text").lowercased()
+            guard !ignoredInputTypes.contains(type) else { return }
+            guard let name = nonEmpty(el.attribute("name")) else { return }
+
+            let disabled = el.hasAttribute("disabled")
+            let idLabel = nonEmpty(el.attribute("id")).flatMap { labelFor[$0] }
+            let directLabel =
+                nonEmpty(wrappingLabel) ?? nonEmpty(idLabel) ?? nonEmpty(el.attribute("aria-label"))
+                ?? nonEmpty(el.attribute("title"))
+
+            if type == "radio" || type == "checkbox" {
+                guard !disabled else { return }
+                let value = el.attribute("value") ?? "on"
+                let optionLabel = directLabel ?? value
+                let option = Option(value: value, label: optionLabel, isChecked: el.hasAttribute("checked"))
+                let groupKey = "\(type)\0\(name)"
+                if let existing = groups[groupKey] {
+                    fields[existing].options.append(option)
+                } else {
+                    let kind: FieldKind = type == "radio" ? .singleChoice : .multiChoice
+                    let field = Field(
+                        name: name, kind: kind, ownLabel: nil, placeholder: nil, options: [option])
+                    let index = fields.count
+                    fields.append(field)
+                    groups[groupKey] = index
+                    sections[currentSection].blocks.append(.field(index))
+                }
+            } else {
+                let field = Field(
+                    name: name, kind: .text, ownLabel: directLabel,
+                    placeholder: nonEmpty(el.attribute("placeholder")), options: [])
+                let index = fields.count
+                fields.append(field)
+                sections[currentSection].blocks.append(.field(index))
+            }
+        }
+
+        private mutating func handleSelect(_ el: Element, wrappingLabel: String?) {
+            guard let name = nonEmpty(el.attribute("name")) else { return }
+            let idLabel = nonEmpty(el.attribute("id")).flatMap { labelFor[$0] }
+            let ownLabel =
+                nonEmpty(wrappingLabel) ?? nonEmpty(idLabel) ?? nonEmpty(el.attribute("aria-label"))
+                ?? nonEmpty(el.attribute("title"))
+
+            var options: [Option] = []
+            collectSelectOptions(el, parentDisabled: el.hasAttribute("disabled"), into: &options)
+
+            let kind: FieldKind = el.hasAttribute("multiple") ? .multiChoice : .singleChoice
+            let field = Field(name: name, kind: kind, ownLabel: ownLabel, placeholder: nil, options: options)
+            let index = fields.count
+            fields.append(field)
+            sections[currentSection].blocks.append(.field(index))
+        }
+
+        private func collectSelectOptions(_ element: Element, parentDisabled: Bool, into options: inout [Option]) {
+            for child in element.children {
+                guard case .element(let el) = child else { continue }
+                if el.tag == "optgroup" {
+                    collectSelectOptions(
+                        el, parentDisabled: parentDisabled || el.hasAttribute("disabled"), into: &options)
+                } else if el.tag == "option" {
+                    guard !parentDisabled, !el.hasAttribute("disabled") else { continue }
+                    let label =
+                        nonEmpty(extractText(el, excludingControls: false)) ?? nonEmpty(el.attribute("label"))
+                        ?? el.attribute("value") ?? ""
+                    let value = el.attribute("value") ?? label
+                    guard !label.isEmpty || !value.isEmpty else { continue }
+                    options.append(
+                        Option(
+                            value: value, label: label.isEmpty ? value : label,
+                            isChecked: el.hasAttribute("selected")))
+                }
+            }
+        }
+
+        private mutating func handleTextArea(_ el: Element, wrappingLabel: String?) {
+            guard let name = nonEmpty(el.attribute("name")) else { return }
+            let idLabel = nonEmpty(el.attribute("id")).flatMap { labelFor[$0] }
+            let ownLabel =
+                nonEmpty(wrappingLabel) ?? nonEmpty(idLabel) ?? nonEmpty(el.attribute("aria-label"))
+                ?? nonEmpty(el.attribute("title"))
+            let field = Field(
+                name: name, kind: .text, ownLabel: ownLabel,
+                placeholder: nonEmpty(el.attribute("placeholder")), options: [])
+            let index = fields.count
+            fields.append(field)
+            sections[currentSection].blocks.append(.field(index))
+        }
+
+        private mutating func walkBoolDeck(_ deck: Element) {
+            let deckYes = nonEmpty(deck.attribute("yes")) ?? "Yes"
+            let deckNo = nonEmpty(deck.attribute("no")) ?? "No"
+            var cards: [Element] = []
+            collectCards(deck, into: &cards)
+            for card in cards {
+                guard let name = nonEmpty(card.attribute("name")) else { continue }
+                let yes = nonEmpty(card.attribute("yes")) ?? deckYes
+                let no = nonEmpty(card.attribute("no")) ?? deckNo
+                let question = cardPrompt(card) ?? humanize(name)
+                let field = Field(
+                    name: name,
+                    kind: .singleChoice,
+                    ownLabel: question,
+                    placeholder: nil,
+                    options: [
+                        Option(value: "true", label: yes, isChecked: false),
+                        Option(value: "false", label: no, isChecked: false),
+                    ])
+                let index = fields.count
+                fields.append(field)
+                sections[currentSection].blocks.append(.field(index))
+            }
+        }
+
+        private func collectCards(_ element: Element, into cards: inout [Element]) {
+            for child in element.children {
+                guard case .element(let el) = child else { continue }
+                if el.tag == "card" {
+                    cards.append(el)
+                } else {
+                    collectCards(el, into: &cards)
+                }
+            }
+        }
+
+        private func cardPrompt(_ card: Element) -> String? {
+            if let text = nonEmpty(extractCardText(card)) { return text }
+            return firstMediaAlt(in: card)
+        }
+
+        private func extractCardText(_ element: Element) -> String {
+            var parts: [String] = []
+            for child in element.children {
+                switch child {
+                case .text(let text):
+                    parts.append(text)
+                case .element(let el):
+                    if skippedTags.contains(el.tag) || el.tag == "pre" || el.tag == "svg" || el.tag == "img" {
+                        continue
+                    }
+                    if el.tag == "br" {
+                        parts.append(" ")
+                    } else {
+                        parts.append(extractCardText(el))
+                    }
+                }
+            }
+            return collapseWhitespace(parts.joined(separator: " "))
+        }
+
+        private func firstMediaAlt(in element: Element) -> String? {
+            for child in element.children {
+                guard case .element(let el) = child else { continue }
+                if el.tag == "img", let alt = nonEmpty(el.attribute("alt")) {
+                    return alt
+                }
+                if el.tag == "svg" {
+                    if let aria = nonEmpty(el.attribute("aria-label")) { return aria }
+                    if let title = firstElement(named: "title", in: el),
+                        let text = nonEmpty(extractText(title, excludingControls: false))
+                    {
+                        return text
+                    }
+                }
+                if let nested = firstMediaAlt(in: el) { return nested }
+            }
+            return nil
+        }
+
+        private func collectControlIDs(_ element: Element, into ids: inout Set<String>) {
+            for child in element.children {
+                guard case .element(let el) = child else { continue }
+                if skippedTags.contains(el.tag) { continue }
+                if controlTags.contains(el.tag) {
+                    if el.tag == "input",
+                        ignoredInputTypes.contains((el.attribute("type") ?? "text").lowercased())
+                    {
+                        continue
+                    }
+                    if let id = nonEmpty(el.attribute("id")) {
+                        ids.insert(id)
+                    }
+                }
+                collectControlIDs(el, into: &ids)
+            }
+        }
+
+        private mutating func collectLabelFor(_ element: Element, controlIDs: Set<String>) {
+            for child in element.children {
+                guard case .element(let el) = child else { continue }
+                if skippedTags.contains(el.tag) { continue }
+                if el.tag == "label", !containsControl(el),
+                    let target = nonEmpty(el.attribute("for")), controlIDs.contains(target),
+                    labelFor[target] == nil,
+                    let text = nonEmpty(extractText(el, excludingControls: true))
+                {
+                    labelFor[target] = text
+                    continue
+                }
+                collectLabelFor(el, controlIDs: controlIDs)
+            }
+        }
+
+        private func directLegend(in fieldset: Element) -> String? {
+            for child in fieldset.children {
+                if case .element(let el) = child, el.tag == "legend" {
+                    return nonEmpty(extractText(el, excludingControls: true))
+                }
+            }
+            return nil
+        }
+
+        private func containsControl(_ element: Element) -> Bool {
+            for child in element.children {
+                guard case .element(let el) = child else { continue }
+                if skippedTags.contains(el.tag) { continue }
+                if controlTags.contains(el.tag) {
+                    if el.tag != "input"
+                        || !ignoredInputTypes.contains((el.attribute("type") ?? "text").lowercased())
+                    {
+                        return true
+                    }
+                }
+                if containsControl(el) { return true }
+            }
+            return false
+        }
+
+        private func extractText(_ element: Element, excludingControls: Bool) -> String {
+            var buffer = ""
+            func append(_ node: Node) {
+                switch node {
+                case .text(let text):
+                    buffer.append(text)
+                case .element(let el):
+                    if skippedTags.contains(el.tag) { return }
+                    if excludingControls && controlTags.contains(el.tag) { return }
+                    if el.tag == "br" {
+                        buffer.append(" ")
+                        return
+                    }
+                    let isBlock = blockContainerTags.contains(el.tag) || paragraphTags.contains(el.tag)
+                        || headingTags.contains(el.tag)
+                    if isBlock { buffer.append(" ") }
+                    for child in el.children { append(child) }
+                    if isBlock { buffer.append(" ") }
+                }
+            }
+            for child in element.children { append(child) }
+            return collapseWhitespace(buffer)
+        }
+    }
+
+    // MARK: - Text & Entity Helpers
+
+    private static func nonEmpty(_ text: String?) -> String? {
+        guard let text else { return nil }
+        let collapsed = collapseWhitespace(text)
+        return collapsed.isEmpty ? nil : collapsed
+    }
+
+    private static func humanize(_ name: String) -> String {
+        let spaced = name.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
+        return collapseWhitespace(spaced)
+    }
+
+    private static func collapseWhitespace(_ text: String) -> String {
+        var result = ""
+        var inSpace = true
+        for ch in text {
+            if ch.isWhitespace || ch == "\u{00A0}" {
+                if !inSpace {
+                    result.append(" ")
+                    inSpace = true
+                }
+            } else {
+                result.append(ch)
+                inSpace = false
+            }
+        }
+        if result.last == " " {
+            result.removeLast()
+        }
+        return result
+    }
+
+    private static func decodeEntities(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+        var result = ""
+        result.reserveCapacity(text.count)
+        var index = text.startIndex
+        while index < text.endIndex {
+            guard let amp = text[index...].firstIndex(of: "&") else {
+                result.append(contentsOf: text[index...])
+                break
+            }
+            result.append(contentsOf: text[index..<amp])
+            let afterAmp = text.index(after: amp)
+            if let semi = text[afterAmp...].firstIndex(of: ";"),
+                text.distance(from: afterAmp, to: semi) <= 12,
+                let decoded = decodeEntity(text[afterAmp..<semi])
+            {
+                result.append(decoded)
+                index = text.index(after: semi)
+            } else {
+                result.append("&")
+                index = afterAmp
+            }
+        }
+        return result
+    }
+
+    private static func decodeEntity(_ body: Substring) -> String? {
+        if body.hasPrefix("#") {
+            let digits = body.dropFirst()
+            let codePoint: UInt32?
+            if digits.hasPrefix("x") || digits.hasPrefix("X") {
+                codePoint = UInt32(digits.dropFirst(), radix: 16)
+            } else {
+                codePoint = UInt32(digits, radix: 10)
+            }
+            guard let codePoint, let scalar = Unicode.Scalar(codePoint) else { return nil }
+            return String(scalar)
+        }
+        switch body {
+        case "amp": return "&"
+        case "lt": return "<"
+        case "gt": return ">"
+        case "quot": return "\""
+        case "apos": return "'"
+        case "nbsp": return " "
+        case "mdash": return "—"
+        case "ndash": return "–"
+        case "hellip": return "…"
+        case "lsquo": return "‘"
+        case "rsquo": return "’"
+        case "ldquo": return "“"
+        case "rdquo": return "”"
+        default: return nil
+        }
     }
 }
