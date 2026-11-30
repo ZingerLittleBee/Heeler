@@ -91,8 +91,9 @@ Two artifact families are generated or shared — never hand-edit them:
 
 ## Commit attribution
 
-To credit a human contributor, including an issue reporter, put this trailer
-on its own line in the commit message or PR description (never the PR title):
+To credit a human contributor, put this trailer on its own line in the commit
+message or PR description (never the PR title). Credit an issue reporter in the
+description of the PR that fixes their issue, not in its commits:
 
 ```text
 Co-authored-by: Name <id+login@users.noreply.github.com>
