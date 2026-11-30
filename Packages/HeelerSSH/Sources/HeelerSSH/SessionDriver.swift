@@ -1198,6 +1198,9 @@ actor SessionDriver {
                 } else {
                     normalized = (error as? SSHError).map(normalize)
                 }
+                #if DEBUG
+                try? await runStreamLocalTimeoutHookForTestingIfNeeded(normalized ?? error)
+                #endif
                 if let id = oneShotID {
                     do {
                         try await cleanChannel(
