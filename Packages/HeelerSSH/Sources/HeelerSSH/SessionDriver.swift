@@ -198,6 +198,8 @@ actor SessionDriver {
         let waiter: DriverWaiter
     }
     private var channelOpenWaiters: [UInt64: DriverWaiter] = [:]
+    private var nextTransportSendAdmissionWaiterID: UInt64 = 0
+    private var transportSendAdmissionWaiters: [UInt64: DriverWaiter] = [:]
     private var nextPTYTeardownWaiterID: UInt64 = 0
     private var ptyTeardownWaiters: [UInt64: PTYTeardownWaiter] = [:]
     private var sftpUses: [UInt64: Int] = [:]
@@ -3109,7 +3111,7 @@ actor SessionDriver {
                 streamLocalChannels.removeAll()
                 ptyChannels.removeAll()
                 sftpClients.removeAll()
-                transportSendOwner = nil
+                clearTransportSendOwner()
                 activity.releaseAllWaiters()
                 closeDescriptor()
                 readScratch.removeAll(keepingCapacity: false)
@@ -3707,11 +3709,10 @@ actor SessionDriver {
             if Task.isCancelled { throw SSHError.cancelled }
             guard valid else { throw SSHError.connectionInvalidated }
             var madeProgress = false
+            var outerDirections: SocketDirections = []
+            var outerWriteBlockedOutbound = false
 
             if !innerEOF, toOuter.count < bufferLimit {
-                // Capture errno with the result: anything between the syscall
-                // and the check can clobber it, and the errno is the whole
-                // content of the report.
                 let (readCount, readErrno) = scratch.withUnsafeMutableBytes {
                     bytes -> (Int, Int32) in
                     let result = Darwin.read(bridgeDescriptor, bytes.baseAddress, bytes.count)
@@ -3746,7 +3747,12 @@ actor SessionDriver {
                     toOuter.removeFirst(written)
                     forwardedToHost += written
                     madeProgress = true
-                } else if written != Int(LIBSSH2_ERROR_EAGAIN) {
+                } else if written == Int(LIBSSH2_ERROR_EAGAIN) {
+                    outerDirections.formUnion(sessionDirections(session))
+                    if sessionReportsOutbound(session) {
+                        outerWriteBlockedOutbound = true
+                    }
+                } else {
                     notePumpFailure(
                         "channel write",
                         libssh2Code: Int32(clamping: written),
@@ -3756,7 +3762,7 @@ actor SessionDriver {
                 }
             }
 
-            if !outerEOF, toInner.count < bufferLimit {
+            if !outerEOF, !outerWriteBlockedOutbound, toInner.count < bufferLimit {
                 let maximumReadCount = min(scratch.count, bufferLimit - toInner.count)
                 let readCount = scratch.withUnsafeMutableBytes { bytes -> Int in
                     guard let baseAddress = bytes.baseAddress else { return 0 }
@@ -3782,7 +3788,9 @@ actor SessionDriver {
                     }
 #endif
                     madeProgress = true
-                } else if readCount != 0 && readCount != Int(LIBSSH2_ERROR_EAGAIN) {
+                } else if readCount == Int(LIBSSH2_ERROR_EAGAIN) {
+                    outerDirections.formUnion(sessionDirections(session))
+                } else if readCount != 0 {
                     notePumpFailure(
                         "channel read",
                         libssh2Code: Int32(clamping: readCount),
@@ -3822,11 +3830,6 @@ actor SessionDriver {
                 case .blocked:
                     break
                 case .peerClosed:
-                    // The nested session closes its socket before the pump has
-                    // necessarily delivered the last bytes already read from
-                    // the outer channel. No consumer remains for this
-                    // direction, and that full-descriptor close also ends the
-                    // opposite one.
                     toInner.removeAll(keepingCapacity: true)
                     innerEOF = true
                     madeProgress = true
@@ -3834,8 +3837,6 @@ actor SessionDriver {
             }
 
             if outerEOF, toInner.isEmpty {
-                // `toInner` only grows while `outerEOF` is false, so no later
-                // bridge write can misread this local shutdown as peer close.
                 _ = Darwin.shutdown(bridgeDescriptor, SHUT_WR)
             }
             if innerEOF, toOuter.isEmpty { return }
@@ -3845,16 +3846,9 @@ actor SessionDriver {
                 if !innerEOF, toOuter.count < bufferLimit { innerDirections.insert(.read) }
                 if !toInner.isEmpty { innerDirections.insert(.write) }
                 let pumpDeadline = ContinuousClock.now.advanced(by: .seconds(60))
-                // The one wait in the driver that needs no SessionActivity
-                // watch. `forwarding` is a hard mutual-exclusion gate: every
-                // other entry point refuses while it is set, and `close`
-                // throws rather than run. Once this pump is up, the outer
-                // session has no other operation that could drain the socket
-                // out from under it, so the socket edge is the only edge
-                // there is. Do not copy this to a site that shares a session.
                 do {
                     try await socket?.wait(
-                        for: sessionDirections(session),
+                        for: outerDirections,
                         alongside: [
                             .init(
                                 descriptor: bridgeDescriptor,
@@ -3987,7 +3981,7 @@ actor SessionDriver {
             result: result,
             isCurrentOwner: true,
             hasOutbound: sessionReportsOutbound(session))
-        if disposition == .clear { transportSendOwner = nil }
+        if disposition == .clear { clearTransportSendOwner() }
         return disposition
     }
 
@@ -4027,6 +4021,11 @@ actor SessionDriver {
         }
     }
 
+    private func clearTransportSendOwner() {
+        transportSendOwner = nil
+        resumeAllTransportSendAdmissionWaiters()
+    }
+
     private func waitForTransportSendAdmission(
         owner: UInt64,
         deadline: ContinuousClock.Instant,
@@ -4034,16 +4033,22 @@ actor SessionDriver {
         priority: OperationPriority = .normal
     ) async throws {
         while let existing = transportSendOwner, existing != owner {
-            let session = try requireSession()
-            let plan = sessionWaitPlan(session)
-            releaseOperation()
+            _ = try requireSession()
+            if cancellable {
+                try checkProgress(deadline: deadline)
+            } else if ContinuousClock.now >= deadline {
+                throw noteTimedOut()
+            }
+            nextTransportSendAdmissionWaiterID &+= 1
+            let waiterID = nextTransportSendAdmissionWaiterID
+            SSHDiagnosticOperation.current?.recordWait("transport send admission")
             do {
-                try await awaitSessionProgress(
-                    plan,
-                    until: deadline,
-                    cancellable: cancellable,
-                    waitingFor: "transport send admission")
+                try await waitForTransportSendAdmissionSignal(
+                    id: waiterID,
+                    deadline: deadline,
+                    cancellable: cancellable)
             } catch {
+                if error as? SSHError == .timedOut { noteTimedOutOnce() }
                 await acquireOperation(priority: priority)
                 throw error
             }
@@ -4053,6 +4058,76 @@ actor SessionDriver {
             } else if ContinuousClock.now >= deadline {
                 throw noteTimedOut()
             }
+            guard valid else { throw SSHError.connectionInvalidated }
+        }
+    }
+
+    private func waitForTransportSendAdmissionSignal(
+        id: UInt64,
+        deadline: ContinuousClock.Instant,
+        cancellable: Bool
+    ) async throws {
+        if cancellable {
+            try await withTaskCancellationHandler {
+                try await parkTransportSendAdmissionWaiterUntilDeadline(
+                    id: id,
+                    deadline: deadline,
+                    cancellable: true)
+            } onCancel: {
+                Task {
+                    await self.resumeTransportSendAdmissionWaiter(
+                        id: id,
+                        .failure(SSHError.cancelled))
+                }
+            }
+        } else {
+            try await parkTransportSendAdmissionWaiterUntilDeadline(
+                id: id,
+                deadline: deadline,
+                cancellable: false)
+        }
+    }
+
+    private func parkTransportSendAdmissionWaiterUntilDeadline(
+        id: UInt64,
+        deadline: ContinuousClock.Instant,
+        cancellable: Bool
+    ) async throws {
+        try await withCheckedThrowingContinuation {
+            (continuation: CheckedContinuation<Void, any Error>) in
+            guard !cancellable || !Task.isCancelled else {
+                releaseOperation()
+                continuation.resume(throwing: SSHError.cancelled)
+                return
+            }
+            let deadlineTask = Task {
+                do {
+                    try await Task.sleep(until: deadline, clock: .continuous)
+                } catch {
+                    return
+                }
+                self.resumeTransportSendAdmissionWaiter(id: id, .failure(SSHError.timedOut))
+            }
+            transportSendAdmissionWaiters[id] = DriverWaiter(
+                continuation: continuation,
+                deadlineTask: deadlineTask)
+            releaseOperation()
+        }
+    }
+
+    private func resumeTransportSendAdmissionWaiter(
+        id: UInt64,
+        _ result: Result<Void, any Error>
+    ) {
+        guard let waiter = transportSendAdmissionWaiters.removeValue(forKey: id) else { return }
+        waiter.deadlineTask.cancel()
+        waiter.continuation.resume(with: result)
+    }
+
+    private func resumeAllTransportSendAdmissionWaiters() {
+        let ids = Array(transportSendAdmissionWaiters.keys)
+        for id in ids {
+            resumeTransportSendAdmissionWaiter(id: id, .success(()))
         }
     }
 
@@ -4874,7 +4949,7 @@ actor SessionDriver {
                     let readOwnsSend = transportSendOwner == stdoutOwner
                         || transportSendOwner == stderrOwner
                     if readOwnsSend, !sessionReportsOutbound(try requireSession()) {
-                        transportSendOwner = nil
+                        clearTransportSendOwner()
                     }
                 }
 
@@ -6199,7 +6274,7 @@ actor SessionDriver {
         wakeSFTPIdleWaiters()
         activity.releaseAllWaiters()
         InvalidatedSessionTeardown.reclaim(&session)
-        transportSendOwner = nil
+        clearTransportSendOwner()
         closeDescriptor()
         readScratch.removeAll(keepingCapacity: false)
     }
