@@ -139,16 +139,6 @@
     "%@ (%@)" : {
       "shouldTranslate" : false
     },
-    "%@ (%@): %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ (%2$@): %3$@"
-          }
-        }
-      }
-    },
     "%@ Check the network's settings." : {
       "comment" : "Overlay failure explanation. %@ is the overlay's own detail sentence, which may be English.",
       "localizations" : {
@@ -2951,7 +2941,6 @@
         }
       }
     },
-    "%@, server issue" : {},
     "%@, socket found" : {
       "comment" : "Server Kind detection. Argument: the herdr-core version.",
       "localizations" : {
@@ -5084,7 +5073,6 @@
         }
       }
     },
-    "%lld server issues" : {},
     "%lld steps" : {
       "localizations" : {
         "en" : {
@@ -5970,7 +5958,6 @@
         }
       }
     },
-    "1 server issue" : {},
     "1 terminal" : {
       "comment" : "Terminal count, singular; matches '%lld terminals'.",
       "localizations" : {
@@ -15320,6 +15307,7 @@
         }
       }
     },
+    "Checking conversation…" : {},
     "Checking notification status" : {
       "localizations" : {
         "ja" : {
@@ -59097,7 +59085,6 @@
         }
       }
     },
-    "Server issue" : {},
     "Servers" : {
       "localizations" : {
         "ja" : {

@@ -636,6 +636,11 @@ final class RexConsoleProjection: ConsoleHostProjection {
         }
     }
 
+    func awaitsForeground(in paneID: String) -> Bool {
+        guard status == .connected, !isAwaitingSnapshot, let address = RexPaneAddress(paneID: paneID) else { return false }
+        return listedDetails(at: address)?.awaitsForeground == true
+    }
+
     func mayStillHoldAntigravity(_ pid: Int, in paneID: String) -> Bool {
         guard status == .connected, !isAwaitingSnapshot,
               let address = RexPaneAddress(paneID: paneID), let details = listedDetails(at: address) else { return false }
@@ -654,6 +659,11 @@ final class RexConsoleProjection: ConsoleHostProjection {
         else { return .unavailable(chatCannotTell(program)) }
         let unavailable = ChatSessionEvidence.unavailable(chatCannotTell(program))
         let antigravityPID = program == .agy ? antigravityForeground(in: paneID) : nil
+        if program == .agy, antigravityPID == nil, listed.awaitsForeground
+            || (listed.status == nil && RexAgentRule.agentKind(in: listed) == ChatProgram.agy.rawValue)
+        {
+            throw TransportError.cancelled
+        }
         guard program != .agy || antigravityPID != nil else { return unavailable }
         let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: activeServer)
         if program == .agy {
