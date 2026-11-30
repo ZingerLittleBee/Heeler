@@ -2016,7 +2016,7 @@ struct AgentChatSurfaceView: View {
     /// zero with the last row.
     private var backgroundWorkStrip: some View {
         VStack(spacing: 0) {
-            if !isBoundAntigravity, let chat, presentation == .timeline {
+            if let chat, presentation == .timeline {
                 BackgroundWorkInset(
                     chat: chat,
                     isHostConnected: isHostConnected,
