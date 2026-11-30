@@ -59,7 +59,7 @@ Heeler 是 iPhone 和 iPad 上独立、开源的 Agent 控制台，也是一款 
 ## 功能
 
 - **Console**：所有机器上的 Agent 汇成一个实时列表，Blocked 排最前，可按 Host 过滤。
-- **Chat**：以原生消息阅读 Agent 的对话，用按钮回答 Blocked 的 Agent。支持 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode 和 Antigravity CLI。[Chat 教程](https://docs.heeler.bybee.dev/zh/chat)
+- **Chat**：以原生消息阅读 Agent 的对话，用按钮回答 Blocked 的 Agent。macOS 和 Linux 上支持 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Droid、Amp 和 Devin CLI，原生 Windows 上支持的程序较少。[Chat 教程](https://docs.heeler.bybee.dev/zh/chat)
 - **实时终端**：libghostty 渲染的 Agent 真实终端，支持原生历史回看和选择；也可以在 Agent 的目录打开普通 shell。
 - **通知与实时活动**：Agent 进入 Blocked 或 Done 时收到端到端加密的推送，锁屏和灵动岛上实时显示 Agent。中继读不到内容。[隐私说明](PRIVACY.md)
 - **Usage**：Claude Code、Codex 与 Antigravity CLI 的 Usage Limits 及重置时间，最多 30 天的 Token Usage 和估算 API 费用，以及主屏和锁屏小组件。[Usage 教程](https://docs.heeler.bybee.dev/zh/usage)
@@ -103,9 +103,9 @@ Heeler 只需要 SSH 访问和一个运行中的后端：不改服务器，连�
 - **Herdr TUI**：经 stream-local 转发直连 `herdr.sock`，使用 Herdr 的 JSON API，终端运行在 SSH PTY 上。OpenSSH 默认允许这种转发，但 [Fedora 或 RHEL 上的 SELinux](https://docs.heeler.bybee.dev/zh/selinux) 可能会拦截。
 - **Herdr Core**：与 core 的套接字之间只有一条分帧链路。
 - **Tmux**：通过控制模式按 Pane 接入，与桌面客户端并存，Agent 状态由 Claude Code 钩子、Pi/Oh My Pi 扩展以及可选的 Host Helper 上报。
-- **Rex**：与已在运行的 Rex 服务器之间有一条 WebSocket 链路（macOS/Linux 走 Unix 套接字，Windows 原生环境走 Rex 自带的 stdio 桥接），每个打开的终端另用一条通道。Heeler 绝不会启动 Rex 服务器，Rex 上也没有通知、实时活动和 Usage（Windows 上的 Chat 仅支持 Claude Code）。
+- **Rex**：与已在运行的 Rex 服务器之间有一条 WebSocket 链路（macOS/Linux 走 Unix 套接字，Windows 原生环境走 Rex 自带的 stdio 桥接），每个打开的终端另用一条通道。Heeler 绝不会启动 Rex 服务器。原生 Windows 上，Rex 的 Chat 支持 Claude Code、Grok Build、Pi 和 Oh My Pi。
 
-在 macOS 和 Linux Host 上，通知、实时活动和 Usage 由 [Heeler 插件](plugin/README.md)（Herdr TUI）或可选的 Host Helper（Herdr Core、Tmux）提供。[更新插件与 Host Helper](https://docs.heeler.bybee.dev/zh/updates)
+在 macOS 和 Linux Host 上，通知、实时活动和 Usage 由 [Heeler 插件](plugin/README.md)（Herdr TUI）或可选的 Host Helper（Herdr Core、Tmux、Rex）提供。[更新插件与 Host Helper](https://docs.heeler.bybee.dev/zh/updates)
 
 私钥在设备上生成，不离开 Keychain。Host 的密钥由 Pairing Code 固定，或在首次连接时由你核对指纹后确认。传输层的选型依据记录在 [`docs/adr/`](docs/adr)。
 
