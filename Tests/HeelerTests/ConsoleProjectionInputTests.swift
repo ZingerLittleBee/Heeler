@@ -41,6 +41,7 @@ struct ConsoleProjectionInputTests {
         defer { rig.store.setHosts([]) }
         let session = rig.store.composerSession(for: rig.agent)
         let replacement = ScriptedInputProjection(host: rig.host, offersSend: true)
+        replacement.agentsByPane = [rig.agent.agent.paneID: rig.agent]
         rig.installed.current = replacement
         var edited = rig.host
         edited.name = "renamed"

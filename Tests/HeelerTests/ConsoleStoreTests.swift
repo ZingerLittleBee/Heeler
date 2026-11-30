@@ -715,6 +715,8 @@ struct ConsoleStoreTests {
             await transport.scriptChat(files: files.hostFiles(), agent: Agent(info))
         }
 
+        var chatTiming = AgentChatStore.Timing()
+        chatTiming.timeoutBackoff = []
         let store = ConsoleStore(
             snapshotRetryDelay: .milliseconds(10),
             chatPrefetchRetryDelay: .milliseconds(10),
@@ -723,7 +725,8 @@ struct ConsoleStoreTests {
                     subscriptions: subscriptions, connect: { transport },
                     reconnectPolicy: Self.fastPolicy, keepalive: nil)
             },
-            chatAdapter: { _ in NumberedChatReducer.adapter() })
+            chatAdapter: { _ in NumberedChatReducer.adapter() },
+            chatTiming: chatTiming)
         defer { store.setHosts([]) }
 
         store.setHosts([host])
@@ -3984,7 +3987,6 @@ struct ConsoleStoreTests {
 
         let transport = ScriptedTransport(snapshot: .fixture(agents: [firstAgent]))
         await transport.scriptChat(files: gatedFiles, agent: Agent(firstAgent))
-        await transport.scriptChat(files: gatedFiles, agent: Agent(secondAgent))
         let changesRead = try ChangesStoreTests.read(GitProbeRecordings.hostile)
         await transport.scriptChangesReads([.success(changesRead), .success(changesRead)])
 
@@ -4020,6 +4022,7 @@ struct ConsoleStoreTests {
 
         // Introduce a second Agent candidate and visible list rows while the foreground
         // Chat initial open is still in flight.
+        await transport.scriptChat(files: gatedFiles, agent: Agent(secondAgent))
         await transport.setSnapshot(.fixture(agents: [firstAgent, secondAgent]))
         await store.refreshTerminalInventory(on: host.id)
         let secondRow = try #require(store.agents.first { $0.id == secondID })
