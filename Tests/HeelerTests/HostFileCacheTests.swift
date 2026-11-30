@@ -166,6 +166,45 @@ struct HostFileCacheTests {
         #expect(await cache.file(for: opened, openedBy: "agent") != nil)
         #expect(await cache.diskUsage() == 8)
     }
+
+    @Test func rejectsDownloadsWhoseSizeDoesNotMatchAndEvictsTruncatedCopies() async throws {
+        let (cache, cleanup) = Self.makeCache()
+        defer { cleanup() }
+        let host = UUID()
+        let key = Self.key(host, "/home/dev/video.mp4", size: 4)
+
+        // Short/0-byte download is rejected and stays with the caller.
+        let truncated = try await cache.newDownload(named: "video.mp4")
+        try Data().write(to: truncated)
+        #expect(await cache.keep(truncated, for: key, openedBy: "agent") == nil)
+        #expect(FileManager.default.fileExists(atPath: truncated.path))
+        await cache.discard(truncated)
+
+        #expect(await cache.keep(Data("ab".utf8), named: "video.mp4", for: key, openedBy: "agent") == nil)
+        #expect(await cache.file(for: key, openedBy: "agent") == nil)
+
+        // A valid copy is kept, then truncated on disk: reading it detects the
+        // mismatch and evicts the corrupt copy instead of serving 0 bytes.
+        let kept = try #require(await cache.keep(Data("abcd".utf8), named: "video.mp4", for: key, openedBy: "agent"))
+        try Data().write(to: kept)
+        #expect(await cache.file(for: key, openedBy: "agent") == nil)
+        #expect(!FileManager.default.fileExists(atPath: kept.path))
+    }
+
+    @Test func removingOneHostDropsOnlyItsCopiesAndRefusesLateKeeps() async throws {
+        let (cache, cleanup) = Self.makeCache()
+        defer { cleanup() }
+        let kept = UUID()
+        let removed = UUID()
+        _ = try #require(await cache.keep(Data("abcd".utf8), named: "a.png", for: Self.key(kept), openedBy: "agent"))
+        _ = try #require(await cache.keep(Data("abcd".utf8), named: "a.png", for: Self.key(removed), openedBy: "agent"))
+
+        await cache.removeHost(removed)
+
+        #expect(await cache.file(for: Self.key(kept), openedBy: "agent") != nil)
+        #expect(await cache.file(for: Self.key(removed), openedBy: "agent") == nil)
+        #expect(await cache.keep(Data("abcd".utf8), named: "a.png", for: Self.key(removed), openedBy: "agent") == nil)
+    }
 }
 
 /// One file on a Host, counting the reads that carry its bytes.

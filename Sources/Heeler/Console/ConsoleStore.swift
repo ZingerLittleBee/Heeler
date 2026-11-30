@@ -276,6 +276,9 @@ final class ConsoleStore {
     /// The connection whose saved Chat bindings were last re-proved, per Host.
     @ObservationIgnored private var chatCacheValidatedGenerations: [Host.ID: UInt64] = [:]
     @ObservationIgnored private var chatCacheRetention: Task<Void, Never>?
+    /// Whether this store has observed at least one non-empty Host catalog in
+    /// this process, used to prevent a cold empty launch from sweeping caches.
+    @ObservationIgnored private var hasSeenCatalogHosts = false
     /// How Chat reads each program's transcripts; nil leaves the program
     /// without Chat: not offered, not prefetched, and no reason to ask for
     /// its Host's platform.
@@ -465,7 +468,23 @@ final class ConsoleStore {
             coreHostMemory.retainHosts(
                 retained.union(hosts.lazy.filter { $0.serverKind == .tmux || $0.serverKind == .rex }.map(\.id)))
             harnessEdits.retainHosts(retained)
-            pendingTitleRenames.retainHosts(hostsOutOfSight.union(incoming.keys))
+            let retainedHosts = hostsOutOfSight.union(catalogHosts.map(\.id))
+            pendingTitleRenames.retainHosts(retainedHosts)
+            // Never sweep on-device caches to an empty set on a cold empty
+            // launch: removed Hosts clear their caches on removal, and a
+            // transient empty read before any Host was seen must not wipe saved
+            // Chats or downloaded files.
+            if !retainedHosts.isEmpty || hasSeenCatalogHosts {
+                dismissedLaunchNotices.retainHosts(retainedHosts)
+                chatCacheRetention = Task { [previous = chatCacheRetention, chatCache, hostFileCache] in
+                    await previous?.value
+                    await chatCache.retainHosts(retainedHosts)
+                    await hostFileCache.retainHosts(retainedHosts)
+                }
+            }
+        }
+        if !catalogHosts.isEmpty {
+            hasSeenCatalogHosts = true
         }
         cachedChats.setHosts(hosts)
         gitHub.setCatalog(catalogHosts, hostsOutOfSight: hostsOutOfSight)
@@ -486,13 +505,6 @@ final class ConsoleStore {
         }
         for (id, store) in chatStores where incoming[id.hostID] != projections[id.hostID]?.host {
             shedHiddenChatStore(id, store: store)
-        }
-        let hostIDs = Set(incoming.keys)
-        dismissedLaunchNotices.retainHosts(hostIDs)
-        chatCacheRetention = Task { [previous = chatCacheRetention, chatCache, hostFileCache] in
-            await previous?.value
-            await chatCache.retainHosts(hostIDs)
-            await hostFileCache.retainHosts(hostIDs)
         }
         for (id, projection) in projections where incoming[id] != projection.host {
             resumeAllForegroundChatLoadWaiters(on: id)
@@ -520,7 +532,26 @@ final class ConsoleStore {
             startProjection(for: host)
         }
         rebuild()
-        publishUsageWidgets()
+        if hostsOutOfSight != nil || !catalog.isEmpty {
+            publishUsageWidgets()
+        }
+    }
+
+    /// Removes on-device caches owned by a Host explicitly removed by the user.
+    func forgetRemovedHost(_ hostID: Host.ID) async {
+        dismissedLaunchNotices.removeHost(hostID)
+        let previous = chatCacheRetention
+        let task = Task { [chatCache, hostFileCache] in
+            await previous?.value
+            await chatCache.removeHost(hostID)
+            await hostFileCache.removeHost(hostID)
+        }
+        chatCacheRetention = task
+        await task.value
+    }
+
+    func settleCacheRetention() async {
+        await chatCacheRetention?.value
     }
 
     func resume() async {
