@@ -478,7 +478,7 @@ final class AgentChatStore {
 
     func processBoundStopVerification() -> ChatStopVerification {
         guard conversation.transcript.turns.isEmpty else {
-            let verify = openTurnStopVerification(admitsPick: true)
+            let verify = openTurnStopVerification(admitsPick: program != .codex)
             return { [weak self] in
                 guard await verify(), let self else { return false }
                 return !self.program.confirmsSessionBeforeSend || self.coreTitleConcern == nil
