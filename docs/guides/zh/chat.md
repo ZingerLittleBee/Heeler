@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/chat.md at 53d26f4e -->
+<!-- Translated from docs/guides/chat.md at 340a98be -->
 # 在 Chat 中使用 Agent
 
 在 iPhone 或 iPad 上通过 Heeler 的原生 Chat 使用你的编程 Agent。你可以阅读对话并通过 SSH 回复，Agent 继续在 Host 上运行。
@@ -39,7 +39,7 @@ alias codex='codex --no-daemon'
 
 用了别名后，直接运行 `codex` 和 `codex resume` 即可：Codex 不接受重复两次的 `--no-daemon`。
 
-在 macOS 或 Linux 的 Rex Host 上使用 Antigravity CLI 时，请打开 **Terminal** 发送首条消息。当 Heeler 能把前台进程与其官方对话对应起来后，**Chat** 即可使用。Heeler 检查期间，你上次在 Chat 中查看的 Agent 会留在 Chat，并显示正在查找对话。如果没有匹配的对话，则显示终端。历史、消息和附件请用 Chat；审批对话框、命令和 Stop 请打开同一个 Agent 的终端。
+在 macOS 或 Linux 的 Rex Host 上使用 Antigravity CLI 时，请打开 **Terminal** 发送首条消息。当 Heeler 能把前台进程与其官方对话对应起来后，**Chat** 即可使用。Heeler 检查期间，你上次在 Chat 中查看的 Agent 会留在 Chat，并显示正在查找对话。如果没有匹配的对话，则显示终端。历史、消息、附件和 **Stop** 请用 Chat，Stop 也会结束这一轮启动的后台命令；审批对话框和命令请打开同一个 Agent 的终端。
 
 在 macOS 和 Linux 上，Amp 的 Chat 通过 Heeler 的 Amp 插件，在 Herdr TUI、Herdr Core、Tmux 和 Rex Host 上阅读该终端中所选的线程，并向它发送消息。附件、命令和审批请使用终端。参见 [Rex 上的 Amp 设置](rex.md#chat)。
 

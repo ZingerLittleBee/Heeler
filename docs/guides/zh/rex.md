@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/rex.md at 92aa63c0 -->
+<!-- Translated from docs/guides/rex.md at 340a98be -->
 # 连接 Rex
 
 通过 SSH 将 Heeler 连接到 Mac、Linux 或 Windows Host 上已在运行的 Rex 服务端，在 Rex 继续运行这些终端的同时，在 iPhone 或 iPad 上打开它们。Host 上的 Rex 服务端在 Heeler 中是该 Host 的一个 Server，与 Herdr TUI、[Herdr Core](herdr-core.md) 和 [Tmux](tmux.md) 并列。
@@ -145,7 +145,7 @@ Chat 会把草稿和已暂存的附件保留在你准备它们时所在的对话
 | Pi | 通过 [Heeler 的扩展](#pi-与-oh-my-pi)绑定，Pi 一启动即可。执行 `/new` 后，Chat 会在发送你的下一条消息前重新检查。 |
 | Oh My Pi | 通过 [Heeler 的扩展](#pi-与-oh-my-pi)绑定，Oh My Pi 一启动即可。没有扩展时，Chat 会在它的首条消息之后跟上对话。执行 `/new` 后，Chat 会在发送你的下一条消息前重新检查。 |
 | OpenCode | 在 macOS 和 Linux 上，通过 Heeler 的 OpenCode 插件（从 Chat 中提供）绑定，插件在 OpenCode 的配置文件夹中记录前台进程的会话。没有插件时，请使用 **Choose a Conversation**。 |
-| Antigravity CLI | 在 macOS 和 Linux 上，先在该 Agent 的终端中发送首条消息。等前台进程持有该对话的独占写锁、且其官方 transcript 可以读取后，打开 Chat 即可阅读历史并发送消息或附件。审批、命令和 Stop 请在该终端中进行。桌面端切换会话后，Chat 会等待识别出新的对话。 |
+| Antigravity CLI | 在 macOS 和 Linux 上，先在该 Agent 的终端中发送首条消息。等前台进程持有该对话的独占写锁、且其官方 transcript 可以读取后，打开 Chat 即可阅读历史、发送消息或附件，以及 **Stop** 一轮对话并结束它启动的后台命令。审批和命令请在该终端中进行。桌面端切换会话后，Chat 会等待识别出新的对话。 |
 | Amp | 在 macOS 和 Linux 上，在正在运行的 Amp 终端中打开 Chat。如果出现 **Install on This Host** 或 **Update on This Host**，请确认。在该终端中按 **Ctrl+O**，搜索 **reload**，然后选择 **plugins › reload**。你在 Amp 中切换线程时，Chat 会跟随，并在当前线程中发送。附加文件、运行命令或回答请求，请使用 **Show Agent Terminal**。 |
 | 其他 Agent | Rex Host 上暂不提供 Chat，会以其终端打开。在 Windows 上，Codex、Antigravity CLI、Amp、OpenCode、Droid 和 Devin CLI 也是如此。 |
 
