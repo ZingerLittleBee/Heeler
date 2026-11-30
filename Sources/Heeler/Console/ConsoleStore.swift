@@ -1291,16 +1291,28 @@ final class ConsoleStore {
         if let tmux = projections[hostID] as? TmuxConsoleProjection {
             return tmux.terminalStop(
                 for: agent.agent.paneID, keepingTo: pin, attach: attach,
-                live: { [weak self] in self?.projections[hostID] })
+                live: { [weak self] in self?.projections[hostID] }
+            ).map { flushingRebuildAfter($0) }
         }
         switch projections[hostID]?.checkedTerminalStop(
             for: agent.agent.paneID, keepingTo: pin,
             live: { [weak self] in self?.projections[hostID] }
         ) {
-        case .interrupt(let interrupt): return interrupt
+        case .interrupt(let interrupt): return flushingRebuildAfter(interrupt)
         case .keepSend: return nil
         case nil: return .terminal(forAgentKind: agent.agent.kind, pressEsc)
         }
+    }
+
+    private func flushingRebuildAfter(_ interrupt: AgentComposerInterrupt) -> AgentComposerInterrupt {
+        var wrapped = interrupt
+        let perform = interrupt.perform
+        wrapped.perform = { [weak self] in
+            let outcome = await perform()
+            self?.flushScheduledRebuild()
+            return outcome
+        }
+        return wrapped
     }
 
     func composerStore(for agent: ConsoleAgent) -> AgentComposerStore {
@@ -1595,7 +1607,7 @@ final class ConsoleStore {
             confirmTarget: verification,
             live: { [weak self] in self?.projections[hostID] })
         {
-            return stop
+            return flushingRebuildAfter(stop)
         }
         return chatStopPlan(for: agent, program: program).composerInterrupt(
             context: context, agentKeys: agentKeys, followThrough: followThrough, confirmTarget: verification)
