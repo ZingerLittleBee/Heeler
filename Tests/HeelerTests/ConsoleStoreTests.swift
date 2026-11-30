@@ -3900,8 +3900,11 @@ struct ConsoleStoreTests {
 
         try await waitUntil("online Host lists its Agent and offline Host begins retrying") {
             let count = await attempts.attemptCount
-            return store.agents.count == 1 && count >= 1
+            return store.agents.count == 1
+                && store.hostPlatforms[online.id] == .posix
+                && count >= 1
         }
+        let baselineAttempts = await attempts.attemptCount
 
         let agentsInvalidated = Mutex(false)
         let capabilitiesInvalidated = Mutex(false)
@@ -3920,7 +3923,7 @@ struct ConsoleStoreTests {
         }
 
         try await waitUntil("offline Host runs more reconnect attempts") {
-            await attempts.attemptCount >= 3
+            await attempts.attemptCount >= baselineAttempts + 2
         }
         try await Task.sleep(for: .milliseconds(30))
 
