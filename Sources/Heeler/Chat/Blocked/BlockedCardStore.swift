@@ -998,6 +998,9 @@ final class BlockedCardStore {
         _ action: DialogAction, on dialog: BlockedDialog, plan: DialogActionPlan
     ) -> BlockedAnswerKind {
         if action == .expandQuestions { return .unknown }
+        // An Oh My Pi option note saves or closes inside the form, which
+        // still waits on its answers. Stop still cancels the whole form.
+        if dialog.kind == .ompQuestion, dialog.focus.notesText != nil, action != .dismiss { return .unknown }
         if plan.steps.contains(where: {
             if case .expect(.page) = $0 { return true }
             return false

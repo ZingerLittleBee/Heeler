@@ -2946,6 +2946,19 @@ struct BlockedCardStoreTests {
         let pageOnePlan = try DialogActionPlanner.plan(.choose(ordinal: 1), for: codexPageOne)
         #expect(BlockedCardStore.answerKind(.choose(ordinal: 1), on: codexPageOne, plan: pageOnePlan) == .unknown)
 
+        // Saving an Oh My Pi option note leaves the form open, still blocked.
+        let ompNoteOpen = try #require(
+            BlockedDialogParser.parse(try ScreenFixture.screen("omp-47-html-form-note-a-open"), program: .omp).dialog)
+        let saveNote = DialogAction.amend(ordinal: 1, note: "Start with the parser")
+        let saveNotePlan = try DialogActionPlanner.plan(saveNote, for: ompNoteOpen)
+        #expect(BlockedCardStore.answerKind(saveNote, on: ompNoteOpen, plan: saveNotePlan) == .unknown)
+        let ompNoteTyped = try #require(
+            BlockedDialogParser.parse(try ScreenFixture.screen("omp-47-html-form-note-b-typed"), program: .omp).dialog)
+        let keepTypedPlan = try DialogActionPlanner.plan(.choose(ordinal: 1), for: ompNoteTyped)
+        #expect(BlockedCardStore.answerKind(.choose(ordinal: 1), on: ompNoteTyped, plan: keepTypedPlan) == .unknown)
+        let stopFromNotePlan = try DialogActionPlanner.plan(.dismiss, for: ompNoteOpen)
+        #expect(BlockedCardStore.answerKind(.dismiss, on: ompNoteOpen, plan: stopFromNotePlan) == .decline)
+
         // 2. Generic dialog options: permission role, request match, fallback labels, and unknown.
         let genericRows = Self.genericClaudeRows(
             title: "Which database?",
