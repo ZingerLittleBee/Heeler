@@ -1,5 +1,7 @@
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 
 @testable import Heeler
 
@@ -1133,6 +1135,57 @@ struct BlockedCardStoreTests {
         #expect(store.progress == .ready)
         #expect(store.notice == nil)
         #expect(store.content == .none)
+    }
+
+    /// What Stop does sits above Stop, under the field and its button, as it
+    /// does under the options of a choice.
+    @Test func anOMPTextFieldCardExplainsStopBelowTheField() async throws {
+        let pane = FakePane(try ScreenFixture.screen("omp-46-html-form-textarea-a-empty"))
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(readScreen: { try await pane.read() }, sendKeys: { _ in }, paste: { _ in }),
+            clock: ManualClock().clock)
+        let request = Self.ompAsk(
+            "call_ta_2",
+            [FakeQuestionTUI.Question(header: "Notes", text: "Release notes", options: [])])
+        store.update(transcript: Self.transcript(pending: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card = store.content else {
+            Issue.record("Expected an OMP textarea card, got \(store.content)")
+            return
+        }
+
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: BlockedCardView(store: store, maxHeight: 430, openTerminal: {}).padding())
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            previous?.makeKeyAndVisible()
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        window.layoutIfNeeded()
+
+        var frames: [String: CGRect] = [:]
+        func visit(_ element: NSObject) {
+            if element.isAccessibilityElement, let label = element.accessibilityLabel, frames[label] == nil {
+                frames[label] = element.accessibilityFrame
+            }
+            for child in element.accessibilityElements ?? [] {
+                if let child = child as? NSObject { visit(child) }
+            }
+            (element as? UIView)?.subviews.forEach(visit)
+        }
+        visit(window)
+        // The field's button, under the field.
+        let submit = try #require(frames["Submit"])
+        let hint = try #require(frames["Stop cancels the question and ends Oh My Pi's turn."])
+        let stop = try #require(frames["Stop"])
+        #expect(submit.maxY <= hint.minY)
+        #expect(hint.maxY <= stop.minY)
     }
 
     @Test func aGuardedQuestionSendsNoKeysAndSaysWhy() async throws {

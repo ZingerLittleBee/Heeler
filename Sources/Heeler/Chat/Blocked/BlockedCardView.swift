@@ -129,6 +129,12 @@ private struct BlockedDialogCard: View {
             // keyboard it raises.
             textEntry
                 .disabled(!isReady)
+            // Above Stop, under any field: what Stop does.
+            if [.ompQuestion, .ompQuestionReview].contains(dialog.kind) {
+                Text("Stop cancels the question and ends Oh My Pi's turn.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             BlockedCardFooter(
                 notice: store.notice, stopTitle: stopTitle, isReady: isReady, canStop: store.canStop,
                 stop: { perform(.dismiss) },
@@ -555,19 +561,21 @@ private struct BlockedDialogCard: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         case .ompQuestion, .ompQuestionReview:
-            VStack(alignment: .leading, spacing: 4) {
-                if dialog.focus.composerDraftGuard {
-                    Text(verbatim: DialogPlanError.composerDraft.message)
-                } else if dialog.focus.keysMissOptions {
-                    Text("Oh My Pi's question doesn't have focus. Press ↑ in the terminal to return to it, or Stop to cancel.")
+            let typesInTerminal = dialog.options.contains(where: { $0.role == .otherText && $0.input == nil })
+            if dialog.focus.composerDraftGuard || dialog.focus.keysMissOptions || typesInTerminal {
+                VStack(alignment: .leading, spacing: 4) {
+                    if dialog.focus.composerDraftGuard {
+                        Text(verbatim: DialogPlanError.composerDraft.message)
+                    } else if dialog.focus.keysMissOptions {
+                        Text("Oh My Pi's question doesn't have focus. Press ↑ in the terminal to return to it, or Stop to cancel.")
+                    }
+                    if typesInTerminal {
+                        Text("Type your own answer in the terminal.")
+                    }
                 }
-                if dialog.options.contains(where: { $0.role == .otherText && $0.input == nil }) {
-                    Text("Type your own answer in the terminal.")
-                }
-                Text("Stop cancels the question and ends Oh My Pi's turn.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
         case .openCodeQuestion:
             Text("Type your own answer in the terminal.")
                 .font(.footnote)
