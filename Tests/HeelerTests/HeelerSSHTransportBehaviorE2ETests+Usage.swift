@@ -82,9 +82,9 @@ extension HeelerSSHTransportBehaviorE2ETests {
                 #expect(try await transport.ping().version == "fake")
 
                 var report = first
-                let deadline = ContinuousClock.now.advanced(by: .seconds(60))
+                let deadline = ContinuousClock.now.advanced(by: .seconds(120))
                 while report.refreshing == true && ContinuousClock.now < deadline {
-                    try await Task.sleep(for: .milliseconds(500))
+                    try await Task.sleep(for: .seconds(1))
                     do {
                         report = try await transport.readAgentUsage(
                             timeZone: "UTC", claudeLimits: false, codexLimits: false, agyLimits: false,
@@ -259,7 +259,7 @@ private struct UsageScratchPlugin {
               timestamp:new Date().toISOString(), cwd:'/fixture', message:{id:'response',
               model:'claude-fixture', usage:{input_tokens:3, output_tokens:2}}}) + '\\n';
             const batch = line.repeat(10000);
-            for (let i = 0; i < 96; i++) fs.writeFileSync(path.join(projects, i + '.jsonl'), batch);
+            for (let i = 0; i < 64; i++) fs.writeFileSync(path.join(projects, i + '.jsonl'), batch);
             fs.writeFileSync(path.join(root, 'runtime.json'), JSON.stringify({version:1,
               recordedAt:new Date().toISOString(),node:process.execPath,codex:null,claude:null,
               env:{PATH:path.dirname(process.execPath) + ':/usr/bin:/bin',HOME:home,

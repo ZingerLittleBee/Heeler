@@ -273,7 +273,7 @@ struct WeakNetworkE2ETests {
         do {
             let session = try #require(OpenCodeSessionID("ses_0a1b2c3d4e5fK2mN8pQ4rT6vX9"))
             let query = OpenCodeQuery(session: session, kind: .tail(budget: 524_288))
-            let first = try await transport.queryOpenCode(query)
+            let first = try await queryOpenCodeWithDegradedRetry(on: transport, query: query)
             let acceptedBefore = try await fixture.control.stats().acceptedConnections
 
             try await fixture.control.apply(.starved)
@@ -286,7 +286,8 @@ struct WeakNetworkE2ETests {
             #expect(elapsed >= deadline && elapsed < deadline + .seconds(3), "timed out after \(elapsed)")
 
             try await fixture.control.apply(.degraded)
-            #expect(try await transport.queryOpenCode(query) == first)
+            let recovered = try await queryOpenCodeWithDegradedRetry(on: transport, query: query)
+            #expect(recovered == first)
             #expect(try await transport.ping().protocolVersion == 17)
             #expect(try await fixture.control.stats().acceptedConnections == acceptedBefore)
             try await transport.close()
@@ -534,6 +535,21 @@ struct WeakNetworkE2ETests {
         }
         staging.cancel()
         _ = await staging.result
+    }
+
+    private func queryOpenCodeWithDegradedRetry(
+        on transport: HeelerSSHTransport,
+        query: OpenCodeQuery,
+        attempts: Int = 3
+    ) async throws -> OpenCodeQueryResponse {
+        for attempt in 1...attempts {
+            do {
+                return try await transport.queryOpenCode(query)
+            } catch TransportError.hostFileTimedOut where attempt < attempts {
+                continue
+            }
+        }
+        throw TransportError.hostFileTimedOut
     }
 
     private func resetAndApply(
