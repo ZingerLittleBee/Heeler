@@ -258,6 +258,10 @@ struct DialogSubject: Sendable, Hashable {
     var environment: String?
     /// Questions: the question text shown on this page.
     var question: String?
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: Esc releases keyboard focus to
+    /// the composer first, and a second Esc there cancels the ask and ends
+    /// the turn.
+    var escReleasesFocus = false
     /// Claude's question headers in tab order (`Colors`, `Size`), without
     /// the Submit tab. A single question shows its one header chip. Oh My
     /// Pi's tabs likewise, shown only for several questions.
@@ -342,19 +346,26 @@ struct BlockedDialog: Sendable, Hashable {
         options.indices.contains(ordinal - 1) ? options[ordinal - 1] : nil
     }
 
-    /// An Oh My Pi question under a draft in its prompt (`Finish or clear
-    /// the current prompt to answer`) takes no answer, only Stop.
+    /// An Oh My Pi question whose composer holds focus (draft guard or
+    /// focus released to the composer) takes no answer, only Stop.
     var answersHeldByDraft: Bool {
         [.ompQuestion, .ompQuestionReview].contains(kind) && focus.composerDraftGuard
     }
 
+    /// Whether the card should disable answer controls while keeping Stop
+    /// enabled (a draft guard, or an Oh My Pi HTML form whose keyboard focus
+    /// moved to the composer).
+    var answersHeld: Bool {
+        answersHeldByDraft || ([.ompQuestion, .ompQuestionReview].contains(kind) && focus.keysMissOptions)
+    }
+
     /// A multi-select question's page: Claude's, with a `Next` or `Submit`
-    /// button under its answers, and Antigravity CLI's, whose answers have
-    /// check boxes.
+    /// button under its answers, and Antigravity CLI's or Oh My Pi 19.2.1's
+    /// HTML form, whose answers have check boxes.
     var isMultiSelect: Bool {
         switch kind {
         case .claudeQuestion: options.contains { $0.role == .next }
-        case .agyQuestion: options.contains { $0.isChecked != nil }
+        case .agyQuestion, .ompQuestion: options.contains { $0.isChecked != nil }
         default: false
         }
     }

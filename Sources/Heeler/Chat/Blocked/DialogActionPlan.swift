@@ -51,6 +51,10 @@ enum DialogStep: Sendable, Hashable {
 enum DialogExpectation: Sendable, Hashable {
     /// The same dialog with focus on this option.
     case focus(ordinal: Int)
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: Esc released keyboard focus from
+    /// the form to the composer, leaving the same dialog on screen without
+    /// focus so a second Esc cancels the ask.
+    case focusReleased
     /// Claude: the same dialog, Tab having turned this option's row into an
     /// empty note field.
     case feedbackMode(ordinal: Int)
@@ -197,7 +201,7 @@ extension DialogExpectation {
                 == DialogRowScanner.comparable(page)
         case .queuedNotice(let title):
             return CodexQueuedNotice.shows(answerTo: title, in: observation.screen)
-        case .focus, .feedbackMode, .inputText, .notes, .notesClosed, .checked:
+        case .focus, .focusReleased, .feedbackMode, .inputText, .notes, .notesClosed, .checked:
             break
         }
         guard let dialog = observation.result.dialog, dialog.fingerprint.matches(fingerprint) else { return false }
@@ -205,6 +209,8 @@ extension DialogExpectation {
         switch self {
         case .focus(let ordinal):
             return focus.focusedOrdinal == ordinal
+        case .focusReleased:
+            return focus.focusedOrdinal == nil && focus.keysMissOptions
         case .feedbackMode(let ordinal):
             return focus.focusedOrdinal == ordinal && focus.feedbackOrdinal == ordinal && focus.inputText == nil
         case .inputText(let text):

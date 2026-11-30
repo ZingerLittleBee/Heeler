@@ -308,9 +308,167 @@ struct OMPDialogParserTests {
     }
 
     @Test func piNeverParses() throws {
-        for stem in ["omp-24-approval-a-dialog", "omp-31-plan-review", "omp-27-ask-a-dialog"] {
+        for stem in [
+            "omp-24-approval-a-dialog", "omp-31-plan-review", "omp-27-ask-a-dialog",
+            "omp-38-html-form-radio-a-dialog", "omp-39-html-form-multiq-a-q1", "omp-40-html-form-checkbox-a-dialog",
+        ] {
             #expect(BlockedDialogParser.parse(try ScreenFixture.screen(stem), program: .pi) == .none)
         }
+    }
+
+    // MARK: HTML form dialog (OMP 19.2.1+)
+
+    /// Issue #893: Oh My Pi 19.2.1's single-radio `HtmlFormDialog` sits above
+    /// the working-status row above the status band and draws one borderless
+    /// section with Unicode radios (`◉`/`○`), `Other: type your own`, and
+    /// `Submit`. Moving focus, releasing focus with Esc, typing a draft (which
+    /// adds a scrollbar and skip notice), and wrapping at 62 columns all keep
+    /// the same fingerprint.
+    @Test func htmlFormSingleRadioMatchesAcrossFocusEscDraftAndNarrowWidth() throws {
+        let pending = try dialog("omp-38-html-form-radio-a-dialog")
+        #expect(pending.kind == .ompQuestion)
+        #expect(pending.program == .omp)
+        #expect(pending.title == "Teste: qual opção você escolhe?")
+        #expect(pending.subject.question == "Teste: qual opção você escolhe?")
+        #expect(pending.subject.questionHeaders.isEmpty)
+        #expect(pending.subject.escReleasesFocus)
+        #expect(pending.progress == nil)
+        #expect(!pending.isMultiSelect)
+        #expect(pending.options.map(\.label) == ["Opção A", "Opção B", "Opção C", "Other (type your own)"])
+        #expect(pending.options.map(\.role) == [.answer, .answer, .answer, .otherText])
+        #expect(pending.options.allSatisfy { $0.number == nil && $0.isChecked == nil && $0.input == nil })
+        #expect(pending.focus == DialogFocusState(focusedOrdinal: 1))
+        #expect(!pending.answersHeld)
+
+        let moved = try dialog("omp-38-html-form-radio-b-after-down")
+        #expect(moved.focus == DialogFocusState(focusedOrdinal: 2))
+        #expect(moved.fingerprint == pending.fingerprint)
+
+        // First Esc hands keyboard focus to the composer; the form stays open
+        // without `❯` and sets `keysMissOptions` without changing fingerprint.
+        let afterEsc = try dialog("omp-38-html-form-radio-c-after-esc")
+        #expect(afterEsc.focus == DialogFocusState(focusedOrdinal: nil, keysMissOptions: true))
+        #expect(!afterEsc.answersHeldByDraft)
+        #expect(afterEsc.answersHeld)
+        #expect(afterEsc.fingerprint == pending.fingerprint)
+        let afterEscObservation = DialogObservation(
+            screen: try ScreenFixture.screen("omp-38-html-form-radio-c-after-esc"), program: .omp)
+        #expect(DialogExpectation.focusReleased.isMet(by: afterEscObservation, fingerprint: pending.fingerprint))
+
+        // Typing a draft into the composer adds a scrollbar and warning row;
+        // stripping both keeps the option labels and fingerprint intact.
+        let drafted = try dialog("omp-38-html-form-radio-d-draft")
+        #expect(drafted.focus == DialogFocusState(focusedOrdinal: nil, composerDraftGuard: true, keysMissOptions: true))
+        #expect(drafted.answersHeldByDraft)
+        #expect(drafted.answersHeld)
+        #expect(drafted.options.map(\.label) == pending.options.map(\.label))
+        #expect(drafted.fingerprint == pending.fingerprint)
+
+        // Phone width (62 columns).
+        let narrow = try dialog("omp-38-html-form-radio-e-62")
+        #expect(narrow.fingerprint == pending.fingerprint)
+        #expect(narrow.focus == pending.focus)
+
+        // Second Esc cancels the ask and leaves no dialog on screen.
+        #expect(try parse("omp-38-html-form-radio-h-cancelled") == .none)
+    }
+
+    @Test func htmlFormSubmitViewParsesAsReviewAndTracksEscRelease() throws {
+        let submit = try dialog("omp-38-html-form-radio-f-submit")
+        #expect(submit.kind == .ompQuestionReview)
+        #expect(submit.title == "Review answers")
+        #expect(submit.progress == "Review answers")
+        #expect(submit.subject.escReleasesFocus)
+        #expect(
+            submit.subject.reviewAnswers == [
+                .init(question: "Teste: qual opção você escolhe?", answer: "Opção A")
+            ])
+        #expect(submit.options.map(\.label) == ["Submit"])
+        #expect(submit.options.map(\.role) == [.submit])
+        #expect(submit.focus == DialogFocusState(focusedOrdinal: 1))
+
+        let afterEsc = try dialog("omp-38-html-form-radio-g-submit-after-esc")
+        #expect(afterEsc.kind == .ompQuestionReview)
+        #expect(afterEsc.focus == DialogFocusState(focusedOrdinal: nil, keysMissOptions: true))
+        #expect(afterEsc.fingerprint == submit.fingerprint)
+    }
+
+    /// Multi-question HTML form (`Ask · N of M answered`) folds neighboring
+    /// questions into `○`/`✓` + pill chips and finishes on the focused `Submit`
+    /// review view.
+    @Test func htmlFormMultiQuestionWalksPagesToSubmitReview() throws {
+        let q1 = try dialog("omp-39-html-form-multiq-a-q1")
+        #expect(q1.kind == .ompQuestion)
+        #expect(q1.title == "Pick a fruit")
+        #expect(q1.progress == "Question 1/2")
+        #expect(q1.questionPage?.index == 1)
+        #expect(q1.questionPage?.count == 2)
+        #expect(q1.subject.questionHeaders == ["Pick a fruit", "Pick a size"])
+        #expect(q1.subject.escReleasesFocus)
+        #expect(q1.options.map(\.label) == ["apple", "pear", "Other (type your own)"])
+        #expect(q1.focus.focusedOrdinal == 1)
+
+        let q2 = try dialog("omp-39-html-form-multiq-b-q2")
+        #expect(q2.kind == .ompQuestion)
+        #expect(q2.title == "Pick a size")
+        #expect(q2.progress == "Question 2/2")
+        #expect(q2.subject.questionHeaders == ["Pick a fruit", "Pick a size"])
+        #expect(q2.options.map(\.label) == ["small", "large", "Other (type your own)"])
+        #expect(q2.focus.focusedOrdinal == 1)
+        #expect(q2.fingerprint != q1.fingerprint)
+
+        let review = try dialog("omp-39-html-form-multiq-c-submit")
+        #expect(review.kind == .ompQuestionReview)
+        #expect(review.progress == "Review answers")
+        #expect(review.subject.escReleasesFocus)
+        #expect(
+            review.subject.reviewAnswers == [
+                .init(question: "Pick a fruit", answer: "pear"),
+                .init(question: "Pick a size", answer: "small"),
+            ])
+        #expect(review.options.map(\.label) == ["Submit"])
+        #expect(review.focus.focusedOrdinal == 1)
+    }
+
+    @Test func htmlFormCheckboxGroupParsesMultiSelectAndKeepsFingerprintOnToggle() throws {
+        let unchecked = try dialog("omp-40-html-form-checkbox-a-dialog")
+        #expect(unchecked.kind == .ompQuestion)
+        #expect(unchecked.isMultiSelect)
+        #expect(unchecked.title == "Which features do you want?")
+        #expect(unchecked.subject.escReleasesFocus)
+        #expect(unchecked.options.map(\.label) == ["Auth & SSO", "Audit logs", "Webhooks", "Other (type your own)"])
+        #expect(unchecked.options.map(\.isChecked) == [false, false, false, false])
+        #expect(unchecked.focus == DialogFocusState(focusedOrdinal: 1, checked: []))
+
+        let checked = try dialog("omp-40-html-form-checkbox-b-checked")
+        #expect(checked.isMultiSelect)
+        #expect(checked.options.map(\.isChecked) == [true, false, false, false])
+        #expect(checked.focus == DialogFocusState(focusedOrdinal: 1, checked: [1]))
+        #expect(checked.fingerprint == unchecked.fingerprint)
+    }
+
+    @Test func htmlFormCaptionSplitsBoldLegendFromParagraphQuestion() throws {
+        let dialog = try dialog("omp-42-html-form-caption-radio")
+        #expect(dialog.kind == .ompQuestion)
+        #expect(dialog.subject.question == "Pick how to roll out this release to production.")
+        #expect(dialog.body == ["Deploy strategy", "Pick how to roll out this release to production."])
+        #expect(
+            dialog.options.map(\.label) == [
+                "Canary rollout (10% first)", "Blue/green instant switch", "Other (type your own)",
+            ])
+    }
+
+    /// Dropdown and text HTML forms are still detected as OMP panels (never
+    /// `.none`), returning borderless `displayLines` so the user can read them
+    /// in the fallback card.
+    @Test func htmlFormSelectAndTextStayUnrecognizedWithDisplayLines() throws {
+        let excerpt = try #require(try parse("omp-41-html-form-select-text").excerpt)
+        #expect(excerpt.numbered.isEmpty)
+        #expect(excerpt.reason.contains("choice questions"))
+        let lines = try #require(excerpt.displayLines)
+        #expect(lines.first == "Ask · 1 of 2 answered")
+        #expect(lines.contains { $0.contains("US East") })
+        #expect(!lines.joined(separator: "\n").contains("╭"))
     }
 
     // MARK: Helpers

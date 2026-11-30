@@ -1005,6 +1005,46 @@ struct BlockedCardStoreTests {
         #expect(store.content == .none)
     }
 
+    @Test func anOMPHTMLFormDismissSendsEscWaitsForFocusReleaseThenSendsSecondEsc() async throws {
+        let initial = try ScreenFixture.screen("omp-38-html-form-radio-a-dialog")
+        let afterEsc1 = try ScreenFixture.screen("omp-38-html-form-radio-c-after-esc")
+        let cancelled = try ScreenFixture.screen("omp-38-html-form-radio-h-cancelled")
+        let pane = FakePane(initial)
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { try await pane.read() },
+                sendKeys: { keys in
+                    let count = await pane.keys.count
+                    await pane.send(keys)
+                    if keys == ["esc"] {
+                        await pane.show(count == 0 ? afterEsc1 : cancelled)
+                    }
+                },
+                paste: { await pane.paste($0) }),
+            clock: ManualClock().clock)
+        let request = Self.ompAsk(
+            "call_ask_1",
+            [FakeQuestionTUI.Question(header: "", text: "Teste: qual opção você escolhe?", options: ["Opção A", "Opção B", "Opção C"])])
+        store.update(transcript: Self.transcript(pending: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected an answerable OMP HTML form card, got \(store.content)")
+            return
+        }
+        #expect(card.dialog.kind == .ompQuestion)
+        #expect(card.dialog.subject.escReleasesFocus)
+        #expect(card.request?.callID == "call_ask_1")
+
+        await store.perform(.dismiss)
+
+        #expect(await pane.keys == [["esc"], ["esc"]])
+        #expect(store.progress == .ready)
+        #expect(store.notice == nil)
+        #expect(store.content == .none)
+    }
+
     @Test func aGuardedQuestionSendsNoKeysAndSaysWhy() async throws {
         let tui = FakeQuestionTUI(.omp, [Self.fruit])
         await tui.holdDraft("my draft text")

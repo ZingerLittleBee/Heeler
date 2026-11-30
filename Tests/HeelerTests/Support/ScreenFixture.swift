@@ -61,6 +61,13 @@ enum ScreenFixture {
         "omp-30-plan-mode-on", "omp-31-plan-review", "omp-32-plan-after-esc", "omp-33-after-exit-2",
         "omp-34-ask-multi-62", "omp-35-compact-nothing-62", "omp-36-approval-edit-18-12",
         "omp-37-approval-session-a-after-down", "omp-37-approval-session-b-draft",
+        "omp-38-html-form-radio-a-dialog", "omp-38-html-form-radio-b-after-down",
+        "omp-38-html-form-radio-c-after-esc", "omp-38-html-form-radio-d-draft",
+        "omp-38-html-form-radio-e-62", "omp-38-html-form-radio-f-submit",
+        "omp-38-html-form-radio-g-submit-after-esc", "omp-38-html-form-radio-h-cancelled",
+        "omp-39-html-form-multiq-a-q1", "omp-39-html-form-multiq-b-q2", "omp-39-html-form-multiq-c-submit",
+        "omp-40-html-form-checkbox-a-dialog", "omp-40-html-form-checkbox-b-checked",
+        "omp-41-html-form-select-text", "omp-42-html-form-caption-radio",
     ]
 
     static let grok = [

@@ -66,42 +66,106 @@ struct OMPDialogPlanner {
     }
 
     /// Digits do nothing on a question: one arrow key per row, each checked,
-    /// then Enter, which answers and turns to the next tab, or submits on
-    /// the review page. Esc cancels the question and ends the turn. While
-    /// the prompt below holds a draft, every key but Esc goes to the draft.
+    /// then Enter, which answers and turns to the next page, or submits on
+    /// the review page. On OMP 19.2.1's `HtmlFormDialog`, checkbox groups
+    /// toggle each differing option with Space before Enter, and Esc while
+    /// the form holds focus first releases focus to the composer where a
+    /// second Esc cancels the ask and ends the turn. While the prompt below
+    /// holds a draft or already holds focus, every key but a single Esc goes
+    /// to the composer.
     private func question(_ action: DialogAction) throws(DialogPlanError) -> DialogActionPlan {
         if action == .dismiss {
+            if dialog.subject.escReleasesFocus, !dialog.focus.keysMissOptions, !dialog.focus.composerDraftGuard {
+                return DialogActionPlan(
+                    steps: [.keys(["esc"]), .expect(.focusReleased), .keys(["esc"])],
+                    confirmation: confirmation)
+            }
             return DialogActionPlan(steps: [.keys(["esc"])], confirmation: confirmation)
         }
         guard !dialog.focus.composerDraftGuard else { throw .composerDraft }
+        guard !dialog.focus.keysMissOptions else { throw Self.unfocusedQuestion }
+        guard !dialog.hasTypedText else { throw .textFieldNotEmpty }
         switch action {
         case .choose(let ordinal):
             guard let option = dialog.option(ordinal) else { throw .noSuchOption(ordinal) }
             switch option.role {
-            case .answer, .submit:
+            case .answer:
+                guard !dialog.isMultiSelect else {
+                    throw .unsupported(String(localized: "A multi-select question takes its answers as a set."))
+                }
                 var builder = StepBuilder(dialog: dialog)
                 try builder.press(option)
-                if option.role == .answer { builder.append(pageTurn()) }
+                builder.append(pageTurn())
+                return DialogActionPlan(steps: builder.steps, confirmation: confirmation)
+            case .submit:
+                var builder = StepBuilder(dialog: dialog)
+                try builder.press(option)
                 return DialogActionPlan(steps: builder.steps, confirmation: confirmation)
             case .otherText:
                 throw Self.typedAnswer
             default:
                 throw .noSuchOption(ordinal)
             }
+        case .submitSelection(let ordinals, let text):
+            return try submitSelection(ordinals, text: text)
         case .respond, .amend:
             throw Self.typedAnswer
-        case .dismiss, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .focus:
+        case .dismiss, .approvePlan, .expandQuestions, .skipQuestion, .focus:
             throw .unsupported(String(localized: "The question has no such action."))
         }
+    }
+
+    private func submitSelection(
+        _ ordinals: Set<Int>, text: String?
+    ) throws(DialogPlanError) -> DialogActionPlan {
+        guard dialog.isMultiSelect else {
+            throw .unsupported(String(localized: "The question has no such action."))
+        }
+        guard text == nil else { throw Self.typedAnswer }
+        guard !ordinals.isEmpty else { throw .emptySelection }
+        for ordinal in ordinals.sorted() {
+            guard let option = dialog.option(ordinal) else { throw .noSuchOption(ordinal) }
+            guard option.role == .answer else {
+                throw .unsupported(String(localized: "Option \(ordinal) is not an answer Heeler can check."))
+            }
+        }
+        let toggles = dialog.options.filter {
+            $0.role == .answer && ordinals.contains($0.ordinal) != dialog.focus.checked.contains($0.ordinal)
+        }
+        var builder = StepBuilder(dialog: dialog)
+        var checked = dialog.focus.checked
+        for option in toggles {
+            try builder.move(to: option.ordinal)
+            builder.keys("space")
+            checked.formSymmetricDifference([option.ordinal])
+            builder.expect(.checked(checked))
+        }
+        if toggles.isEmpty, let focused = dialog.focus.focusedOrdinal,
+            dialog.option(focused)?.role != .answer,
+            let answer = dialog.options.last(where: { $0.role == .answer })
+        {
+            try builder.move(to: answer.ordinal)
+        }
+        builder.keys("enter")
+        builder.append(pageTurn())
+        return DialogActionPlan(steps: builder.steps, confirmation: confirmation)
     }
 
     private static let typedAnswer = DialogPlanError.unsupported(
         String(localized: "Heeler doesn't type into Oh My Pi's questions. Write your own answer or a note in the terminal."))
 
-    /// Answering a tab shows the next one, and after the last the review.
+    private static let unfocusedQuestion = DialogPlanError.unsupported(
+        String(localized: "Oh My Pi's question doesn't have focus. Answer it in the terminal."))
+
+    /// Answering a page shows the next one, and after the last the review.
     private func pageTurn() -> [DialogStep] {
+        guard dialog.kind == .ompQuestion else { return [] }
+        if let (index, count) = dialog.questionPage, count > 1 {
+            let next = index < count ? "Question \(index + 1)/\(count)" : OMPDialogParser.reviewTitle
+            return [.expect(.page(next))]
+        }
         let headers = dialog.subject.questionHeaders
-        guard dialog.kind == .ompQuestion, headers.count > 1, let current = dialog.progress,
+        guard headers.count > 1, let current = dialog.progress,
             let index = headers.firstIndex(of: current)
         else { return [] }
         let next = headers.indices.contains(index + 1) ? headers[index + 1] : OMPDialogParser.reviewTitle

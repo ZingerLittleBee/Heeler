@@ -384,7 +384,7 @@ private struct BlockedDialogCard: View {
         BlockedPrimaryButton(title: selectionTitle) {
             perform(.submitSelection(selection, text: text))
         }
-        .disabled((selection.isEmpty && text == nil) || dialog.answersHeldByDraft)
+        .disabled((selection.isEmpty && text == nil) || dialog.answersHeld)
     }
 
     /// The question this page asks as the call spells it out, where the
@@ -496,7 +496,7 @@ private struct BlockedDialogCard: View {
                     optionRows(rest, row: answerRow)
                 }
             }
-            .disabled(dialog.answersHeldByDraft)
+            .disabled(dialog.answersHeld)
         }
         if let note = dialog.note {
             Text(verbatim: note)
@@ -526,6 +526,8 @@ private struct BlockedDialogCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 if dialog.focus.composerDraftGuard {
                     Text(verbatim: DialogPlanError.composerDraft.message)
+                } else if dialog.focus.keysMissOptions {
+                    Text("Oh My Pi's question doesn't have focus. Press ↑ in the terminal to return to it, or Stop to cancel.")
                 }
                 if dialog.options.contains(where: { $0.role == .otherText }) {
                     Text("Type your own answer in the terminal.")

@@ -3,16 +3,16 @@ import Foundation
 /// Reads Oh My Pi's dialog panels from a visible-screen read.
 ///
 /// OMP draws a dialog as a rounded panel titled in its top border,
-/// `╭─ Allow tool: bash ─…╮`, with `├─…┤` rules between its sections and
-/// its key hints in the last one. The panel is either the screen's last row
-/// (a question without a draft replaces the composer, the plan review fills
-/// the screen) or rests directly on the status band, whose `╰─` prompt stays
-/// below it (an approval, or a question while the prompt holds a draft).
-/// Tool renderings in the history are panels too, but untitled (`╭───╮`) or
-/// with a rule before the title (`╭─── Ask 1 questions`), and never touch the
-/// band. A tool approval and a single-select question are known dialogs; any
-/// other titled panel holds sending as an excerpt for the generic card. OMP
-/// binds no digits, so the excerpt offers none.
+/// `╭─ Allow tool: bash ─…╮`, with `├─…┤` rules between its sections in
+/// 18.x and one borderless-section column for 19.2.1's `HtmlFormDialog`.
+/// The panel is either the screen's last row, rests directly on the status
+/// band, or (in 19.2.1) sits just above the working-status row above the
+/// status band. Tool renderings in the history are panels too, but untitled
+/// (`╭───╮`) or with a rule before the title (`╭─── Ask 1 questions`), and
+/// never carry `╭─ Title ─╮`. A tool approval, legacy single-select `Ask`,
+/// and 19.2.1 `HtmlFormDialog` radio/checkbox/review pages are known
+/// dialogs; any other titled panel holds sending as an excerpt for the
+/// generic card. OMP binds no digits, so the excerpt offers none.
 enum OMPDialogParser {
     static func parse(_ screen: ANSIScreen) -> DialogParseResult {
         guard let panel = OMPPanel.bottom(of: screen) else { return .none }
@@ -23,7 +23,13 @@ enum OMPDialogParser {
             return approval(panel, title: title, on: screen)
         }
         if title == "Ask" {
+            if panel.sections.count == 1 {
+                return htmlForm(panel, progress: nil, on: screen)
+            }
             return ask(panel, on: screen)
+        }
+        if let progress = htmlFormProgress(from: title), panel.sections.count == 1 {
+            return htmlForm(panel, progress: progress, on: screen)
         }
         return unrecognized(panel, on: screen, String(localized: "Heeler does not know Oh My Pi's \u{201C}\(title)\u{201D} panel."))
     }
@@ -225,6 +231,432 @@ enum OMPDialogParser {
                 subject: subject))
     }
 
+    // MARK: HTML form dialog (OMP 19.2.1+)
+
+    private struct HTMLFormProgress {
+        let answered: Int
+        let total: Int
+    }
+
+    /// `Ask · 1 of 2 answered` -> `(1, 2)`.
+    private static func htmlFormProgress(from title: String) -> HTMLFormProgress? {
+        guard let match = title.wholeMatch(of: /Ask · (\d+) of (\d+) answered/),
+            let answered = Int(match.1), let total = Int(match.2), total > 0
+        else { return nil }
+        return HTMLFormProgress(answered: answered, total: total)
+    }
+
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: one section without `├─…┤` rules,
+    /// showing the open field's group (legend, optional caption, choice rows
+    /// with Unicode `◉`/`○` or `☑`/`☐`, optional `Other: type your own`),
+    /// neighboring questions folded to `✓`/`○` + option chips, and a trailing
+    /// `Submit` row (or a `⚠ Sending your message skips…` warning when the
+    /// composer below holds a draft).
+    ///
+    /// Radio and checkbox choice groups and the focused-Submit review view
+    /// parse as `.ompQuestion` / `.ompQuestionReview` with
+    /// `subject.escReleasesFocus = true`; dropdowns, text fields, and open
+    /// note editors stay `.unrecognized` with borderless `displayLines`.
+    private static func htmlForm(
+        _ panel: OMPPanel, progress: HTMLFormProgress?, on screen: ANSIScreen
+    ) -> DialogParseResult {
+        let unsupported = String(
+            localized: "Heeler answers only Oh My Pi's choice questions. Answer this one in the terminal.")
+        guard let rawSection = panel.rawSections.first, !rawSection.isEmpty else {
+            return unrecognized(panel, on: screen, unsupported)
+        }
+
+        // Strip trailing skip-notice rows (`⚠ Sending your message skips…`)
+        // drawn below the scrollable body when the composer holds a draft.
+        var bodyRows = rawSection
+        var isGuarded = false
+        if let warningIndex = bodyRows.lastIndex(where: { $0?.text.hasPrefix(htmlSkipNoticePrefix) == true }) {
+            isGuarded = true
+            bodyRows = Array(bodyRows[..<warningIndex])
+        }
+
+        // Strip a right-edge scrollbar column (`█`/`│`) drawn when the column
+        // overflows its viewport, so scrolled options keep their clean labels
+        // and blank rows stay blank block separators.
+        let cleanedRows = strippingScrollbar(from: bodyRows)
+
+        // An open inline note editor takes keys, so leave it to the terminal.
+        if cleanedRows.contains(where: { line in
+            guard let line else { return false }
+            return (line.indent >= 4 && line.text.hasPrefix("Note for ") && line.text.contains("enter save"))
+                || (line.indent >= 4 && line.text.contains("▏"))
+        }) {
+            return unrecognized(panel, on: screen, unsupported)
+        }
+
+        var blocks = splitBlocks(cleanedRows)
+        guard !blocks.isEmpty else { return unrecognized(panel, on: screen, unsupported) }
+
+        // Trailing `Submit` block (`  Submit` or `❯ Submit`, optionally with `N flagged`).
+        var hasSubmitRow = false
+        var submitFocused = false
+        if let last = blocks.last, last.count == 1, let submit = parseHTMLSubmit(last[0]) {
+            hasSubmitRow = true
+            submitFocused = submit.isFocused
+            blocks.removeLast()
+        }
+
+        // Locate the open choice block (if any).
+        let openBlockIndices = blocks.indices.filter { index in
+            blocks[index].contains(where: isHTMLChoiceStart)
+        }
+        guard openBlockIndices.count <= 1 else { return unrecognized(panel, on: screen, unsupported) }
+
+        if let openIndex = openBlockIndices.first {
+            let openBlock = blocks[openIndex]
+            guard let parsed = parseHTMLChoiceBlock(openBlock) else {
+                return unrecognized(panel, on: screen, unsupported)
+            }
+            var foldedBefore: [String] = []
+            for block in blocks[..<openIndex] {
+                if let folded = parseHTMLFoldedBlock(block) {
+                    foldedBefore.append(folded.question)
+                }
+            }
+            var foldedAfter: [String] = []
+            for block in blocks[(openIndex + 1)...] {
+                if let folded = parseHTMLFoldedBlock(block) {
+                    foldedAfter.append(folded.question)
+                }
+            }
+            let allQuestions = foldedBefore + [parsed.question] + foldedAfter
+            let questionHeaders: [String]
+            let pageProgress: String?
+            if let progress, progress.total > 1 {
+                if allQuestions.count == progress.total {
+                    questionHeaders = allQuestions
+                    pageProgress = "Question \(foldedBefore.count + 1)/\(progress.total)"
+                } else {
+                    questionHeaders = allQuestions.count > 1 ? allQuestions : []
+                    pageProgress = nil
+                }
+            } else {
+                questionHeaders = []
+                pageProgress = nil
+            }
+            let focusedOptions = parsed.options.filter(\.isFocused)
+            guard focusedOptions.count <= 1 else { return unrecognized(panel, on: screen, unsupported) }
+            let focusedOrdinal = focusedOptions.first?.ordinal
+            let focusedInputText: String? =
+                if let focused = focusedOptions.first, case .text(let text) = focused.input { text } else { nil }
+            var subject = DialogSubject()
+            subject.question = parsed.question
+            subject.questionHeaders = questionHeaders
+            subject.escReleasesFocus = true
+            return .dialog(
+                BlockedDialog(
+                    kind: .ompQuestion, title: parsed.question, sourceSuffix: nil, positionLabel: nil,
+                    body: parsed.body, progress: pageProgress, options: parsed.options, rows: panel.rows,
+                    fingerprint: DialogFingerprint(
+                        program: .omp, kind: .ompQuestion, title: parsed.question, sourceSuffix: nil,
+                        body: parsed.body, progress: pageProgress, options: parsed.options),
+                    focus: DialogFocusState(
+                        focusedOrdinal: focusedOrdinal, checked: parsed.checked, inputText: focusedInputText,
+                        composerDraftGuard: isGuarded, keysMissOptions: focusedOrdinal == nil),
+                    subject: subject))
+        }
+
+        // No open choice block: if every block is a folded question above a
+        // Submit row, this is the Submit / review view.
+        guard hasSubmitRow, !blocks.isEmpty else { return unrecognized(panel, on: screen, unsupported) }
+        var reviewAnswers: [DialogSubject.ReviewAnswer] = []
+        var headers: [String] = []
+        var body: [String] = []
+        for block in blocks {
+            guard let folded = parseHTMLFoldedBlock(block) else {
+                return unrecognized(panel, on: screen, unsupported)
+            }
+            headers.append(folded.question)
+            reviewAnswers.append(DialogSubject.ReviewAnswer(question: folded.question, answer: folded.answer))
+            body.append(folded.answer.isEmpty ? folded.question : "\(folded.question): \(folded.answer)")
+        }
+        let submit = DialogOption(ordinal: 1, number: nil, label: submitTab, role: .submit, isFocused: submitFocused)
+        var subject = DialogSubject()
+        subject.questionHeaders = headers
+        subject.reviewAnswers = reviewAnswers
+        subject.escReleasesFocus = true
+        return .dialog(
+            BlockedDialog(
+                kind: .ompQuestionReview, title: reviewTitle, sourceSuffix: nil, positionLabel: nil, body: body,
+                progress: reviewTitle, options: [submit], rows: panel.rows,
+                fingerprint: DialogFingerprint(
+                    program: .omp, kind: .ompQuestionReview, title: reviewTitle, sourceSuffix: nil, body: body,
+                    progress: reviewTitle, options: [submit]),
+                focus: DialogFocusState(
+                    focusedOrdinal: submitFocused ? submit.ordinal : nil, composerDraftGuard: isGuarded,
+                    keysMissOptions: !submitFocused),
+                subject: subject))
+    }
+
+    private static let htmlSkipNoticePrefix = "⚠ "
+
+    private static func strippingScrollbar(from rows: [OMPPanel.Line?]) -> [OMPPanel.Line?] {
+        let nonNil = rows.compactMap { $0 }
+        guard nonNil.count >= 2,
+            nonNil.allSatisfy({ line in
+                let inner = line.rawInner
+                return inner.hasSuffix("█ ") || inner.hasSuffix("│ ")
+            })
+        else { return rows }
+        return rows.map { line in
+            guard let line else { return nil }
+            let withoutBar = line.rawInner.dropLast(2)
+            let trimmed = withoutBar.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { return nil }
+            let indent = withoutBar.prefix { ScreenRow.isBlank($0) }.count
+            return OMPPanel.Line(text: trimmed, indent: indent, row: line.row, rawInner: String(withoutBar))
+        }
+    }
+
+    private static func splitBlocks(_ rows: [OMPPanel.Line?]) -> [[OMPPanel.Line]] {
+        var blocks: [[OMPPanel.Line]] = []
+        var current: [OMPPanel.Line] = []
+        for row in rows {
+            if let row {
+                current.append(row)
+            } else if !current.isEmpty {
+                blocks.append(current)
+                current = []
+            }
+        }
+        if !current.isEmpty { blocks.append(current) }
+        return blocks
+    }
+
+    private static func parseHTMLSubmit(_ line: OMPPanel.Line) -> (isFocused: Bool, Void)? {
+        guard let (rest, isFocused) = pointed(line.text) else { return nil }
+        guard rest == submitTab || rest.range(of: #"^Submit\s+\d+ flagged$"#, options: .regularExpression) != nil else {
+            return nil
+        }
+        // Focused `❯ Submit` sits at indent 1; unfocused `  Submit` sits at indent 3.
+        guard isFocused ? line.indent == 1 : line.indent >= 2 else { return nil }
+        return (isFocused, ())
+    }
+
+    /// Whether `line` starts an open HTML form radio/checkbox option row.
+    /// Open options have `❯ ` at indent 1 or unfocused `◉`/`○`/`☑`/`☐` at
+    /// indent >= 3, which distinguishes them from folded unanswered questions
+    /// (`○ Question…` at indent 1).
+    private static func isHTMLChoiceStart(_ line: OMPPanel.Line) -> Bool {
+        parseHTMLChoiceLine(line) != nil
+    }
+
+    private struct HTMLChoiceRow {
+        let label: String
+        let isFocused: Bool
+        let isCheckbox: Bool
+        let isChecked: Bool
+        let isOther: Bool
+        let typedOther: String?
+    }
+
+    private static let htmlRadioGlyphs: Set<Character> = ["◉", "○"]
+    private static let htmlCheckboxGlyphs: Set<Character> = ["☑", "☐"]
+
+    private static func parseHTMLChoiceLine(_ line: OMPPanel.Line) -> HTMLChoiceRow? {
+        guard let (rest, isFocused) = pointed(line.text) else { return nil }
+        guard isFocused || line.indent >= 3 else { return nil }
+        guard let glyph = rest.first else { return nil }
+        let isRadio = htmlRadioGlyphs.contains(glyph)
+        let isCheckbox = htmlCheckboxGlyphs.contains(glyph)
+        guard isRadio || isCheckbox else { return nil }
+        let afterGlyph = rest.dropFirst()
+        guard let space = afterGlyph.first, ScreenRow.isBlank(space) else { return nil }
+        let isChecked = glyph == "◉" || glyph == "☑"
+        let rawLabel = afterGlyph.trimmingCharacters(in: .whitespaces)
+        if rawLabel.hasPrefix("Other:") {
+            let typed = typedOtherText(in: line, rawLabel: rawLabel)
+            let label = typed.map { "Other: \($0)" } ?? otherLabel
+            return HTMLChoiceRow(
+                label: label, isFocused: isFocused, isCheckbox: isCheckbox, isChecked: isChecked, isOther: true,
+                typedOther: typed)
+        }
+        var cleaned = stripHTMLOptionNoteMarker(rawLabel)
+        if cleaned.hasSuffix(recommendedSuffix) {
+            cleaned = String(cleaned.dropLast(recommendedSuffix.count))
+        }
+        guard !cleaned.isEmpty else { return nil }
+        return HTMLChoiceRow(
+            label: cleaned, isFocused: isFocused, isCheckbox: isCheckbox, isChecked: isChecked, isOther: false,
+            typedOther: nil)
+    }
+
+    /// Reads any user-typed text from an `Other:` row, ignoring the reverse-video
+    /// caret space and the dim `type your own` placeholder.
+    private static func typedOtherText(in line: OMPPanel.Line, rawLabel: String) -> String? {
+        // Inspect the row's runs after `Other:` so an inverted caret space and
+        // dim placeholder never read as typed text.
+        var seenOther = false
+        var buffer = ""
+        var nonPlaceholder = ""
+        var hasPlaceholderOnly = false
+        for run in line.row.runs {
+            if !seenOther {
+                buffer += run.text
+                if let range = buffer.range(of: "Other:") {
+                    seenOther = true
+                    let tail = String(buffer[range.upperBound...])
+                    if !tail.trimmingCharacters(in: .whitespaces).isEmpty {
+                        nonPlaceholder += tail
+                    }
+                }
+                continue
+            }
+            if run.text == "│" || run.text == "█" { break }
+            if run.style.isReverse, run.text.allSatisfy(ScreenRow.isBlank) { continue }
+            let trimmed = run.text.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+            // Stop at the panel's right border (or scrollbar + border).
+            let stripped = trimmed.hasSuffix("│") ? String(trimmed.dropLast()).trimmingCharacters(in: .whitespaces) : trimmed
+            if stripped.isEmpty { continue }
+            if stripped == "type your own", run.style.foreground != nil || run.style.isDim {
+                hasPlaceholderOnly = true
+                continue
+            }
+            nonPlaceholder += stripped
+        }
+        let typed = nonPlaceholder.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty { return typed }
+        if hasPlaceholderOnly { return nil }
+        let fallback = rawLabel.dropFirst("Other:".count).trimmingCharacters(in: .whitespaces)
+        return (fallback.isEmpty || fallback == "type your own") ? nil : fallback
+    }
+
+    private static func stripHTMLOptionNoteMarker(_ text: String) -> String {
+        for suffix in ["  ✎ note", "  ✎ draft"] where text.hasSuffix(suffix) {
+            return String(text.dropLast(suffix.count)).trimmingCharacters(in: .whitespaces)
+        }
+        return text
+    }
+
+    private struct ParsedHTMLChoiceBlock {
+        let question: String
+        let body: [String]
+        let options: [DialogOption]
+        let checked: Set<Int>
+    }
+
+    private static func parseHTMLChoiceBlock(_ block: [OMPPanel.Line]) -> ParsedHTMLChoiceBlock? {
+        guard let firstOptionIndex = block.firstIndex(where: isHTMLChoiceStart), firstOptionIndex > 0 else {
+            return nil
+        }
+        let headerLines = Array(block[..<firstOptionIndex])
+        let optionLines = Array(block[firstOptionIndex...])
+
+        var rows: [HTMLChoiceRow] = []
+        var expectedCheckbox: Bool?
+        for line in optionLines {
+            if let choice = parseHTMLChoiceLine(line) {
+                if let expected = expectedCheckbox, expected != choice.isCheckbox { return nil }
+                expectedCheckbox = choice.isCheckbox
+                rows.append(choice)
+            } else if line.indent >= 5, !rows.isEmpty, !rows[rows.count - 1].isOther {
+                // Wrapped continuation of the preceding option label.
+                let last = rows[rows.count - 1]
+                let joined = stripHTMLOptionNoteMarker("\(last.label) \(line.text)")
+                rows[rows.count - 1] = HTMLChoiceRow(
+                    label: joined, isFocused: last.isFocused, isCheckbox: last.isCheckbox,
+                    isChecked: last.isChecked, isOther: false, typedOther: nil)
+            } else {
+                return nil
+            }
+        }
+
+        let isCheckbox = expectedCheckbox ?? false
+        var options: [DialogOption] = []
+        var checked: Set<Int> = []
+        for row in rows {
+            let ordinal = options.count + 1
+            if row.isOther {
+                let input: InputRowState? = row.typedOther.map { .text($0) }
+                options.append(
+                    DialogOption(
+                        ordinal: ordinal, number: nil, label: row.label, role: .otherText,
+                        isFocused: row.isFocused, isChecked: isCheckbox ? row.isChecked : nil, input: input))
+            } else {
+                options.append(
+                    DialogOption(
+                        ordinal: ordinal, number: nil, label: row.label, role: .answer,
+                        isFocused: row.isFocused, isChecked: isCheckbox ? row.isChecked : nil))
+                if isCheckbox, row.isChecked { checked.insert(ordinal) }
+            }
+        }
+        guard options.contains(where: { $0.role == .answer }) else { return nil }
+
+        // Separate bold legend line(s) from an optional non-bold caption paragraph.
+        let boldCount = headerLines.prefix(while: isBoldContentLine).count
+        let question: String
+        let body: [String]
+        if boldCount > 0, boldCount < headerLines.count {
+            let heading = headerLines[..<boldCount].map(\.text).joined(separator: " ")
+            let caption = headerLines[boldCount...].map(\.text).joined(separator: " ")
+            question = caption
+            body = [heading, caption]
+        } else {
+            question = headerLines.map(\.text).joined(separator: " ")
+            body = [question]
+        }
+        guard !question.isEmpty else { return nil }
+        return ParsedHTMLChoiceBlock(question: question, body: body, options: options, checked: checked)
+    }
+
+    private static func isBoldContentLine(_ line: OMPPanel.Line) -> Bool {
+        // First non-border, non-blank run inside the panel carries the heading style.
+        for run in line.row.runs {
+            let trimmed = run.text.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty || trimmed == "│" { continue }
+            return run.style.isBold
+        }
+        return false
+    }
+
+    private struct FoldedHTMLQuestion {
+        let question: String
+        let answer: String
+    }
+
+    /// A folded question block: `✓ Question…` / `○ Question…` / `! Question…`
+    /// at indent 1, followed by option pills or answer text at indent >= 3.
+    private static func parseHTMLFoldedBlock(_ block: [OMPPanel.Line]) -> FoldedHTMLQuestion? {
+        guard let first = block.first, first.indent <= 2, let mark = first.text.first,
+            mark == "✓" || mark == "○" || mark == "!"
+        else { return nil }
+        let rest = first.text.dropFirst()
+        guard let space = rest.first, ScreenRow.isBlank(space) else { return nil }
+        let question = rest.trimmingCharacters(in: .whitespaces)
+        guard !question.isEmpty else { return nil }
+
+        // Answer summary rows follow the question (pills with background fill,
+        // or plain answer text).
+        let summaryLines = block.dropFirst()
+        var chosenPills: [String] = []
+        var sawPills = false
+        for line in summaryLines {
+            for run in line.row.runs where run.style.background != nil {
+                let text = run.text.trimmingCharacters(in: .whitespaces)
+                guard !text.isEmpty else { continue }
+                sawPills = true
+                if text.hasPrefix("✓ ") {
+                    let label = String(text.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                    if !label.isEmpty { chosenPills.append(label) }
+                }
+            }
+        }
+        let answer: String
+        if sawPills {
+            answer = chosenPills.joined(separator: ", ")
+        } else {
+            let text = summaryLines.map(\.text).joined(separator: " ")
+            answer = text == "type your answer" ? "" : text
+        }
+        return FoldedHTMLQuestion(question: question, answer: answer)
+    }
+
     /// `<pointer> <radio> label`, or the radio alone off focus.
     private static func choice(_ text: String) -> (label: String, isFocused: Bool)? {
         guard let (rest, isFocused) = pointed(text), rest.first == radio else { return nil }
@@ -336,6 +768,9 @@ private struct OMPPanel {
     /// The rows between the side borders, blank ones dropped, split at each
     /// `├─…┤` rule.
     let sections: [[Line]]
+    /// The same sections with `nil` entries preserving blank rows inside the
+    /// box (used by OMP 19.2.1's `HtmlFormDialog` to separate folded groups).
+    let rawSections: [[Line?]]
 
     struct Line {
         /// The text between the side borders, trimmed.
@@ -343,45 +778,83 @@ private struct OMPPanel {
         /// Blank cells between the left border and the text.
         let indent: Int
         let row: ScreenRow
+        /// The raw slice between the left and right `│` borders.
+        let rawInner: String
     }
 
-    /// The lowest panel, when it ends the screen or rests on the status
-    /// band. An untitled panel is a tool's rendering, not a dialog.
+    /// The lowest panel, when it ends the screen, rests on the status band,
+    /// or (OMP 19.2.1) sits just above the working-status row above the
+    /// status band. An untitled panel is a tool's rendering, not a dialog.
     static func bottom(of screen: ANSIScreen) -> OMPPanel? {
         let rows = screen.rows
         guard let last = rows.lastIndex(where: { !$0.isBlank }) else { return nil }
         let bottom: Int
+        let requiresTitle: Bool
         if isBottomBorder(rows[last]) {
             bottom = last
+            requiresTitle = false
         } else if let prompt = rows.indices.last(where: { PiInputBoxDetector.isOMPPrompt(rows[$0]) }), prompt >= 2,
-            PiInputBoxDetector.isOMPStatusBand(rows[prompt - 1]), isBottomBorder(rows[prompt - 2])
+            PiInputBoxDetector.isOMPStatusBand(rows[prompt - 1])
         {
-            bottom = prompt - 2
+            if isBottomBorder(rows[prompt - 2]) {
+                bottom = prompt - 2
+                requiresTitle = false
+            } else if let docked = dockedBottom(above: prompt - 1, in: rows) {
+                bottom = docked
+                requiresTitle = true
+            } else {
+                return nil
+            }
         } else {
             return nil
         }
-        var sections: [[Line]] = [[]]
+        var rawSections: [[Line?]] = [[]]
         var index = bottom - 1
         while index >= 0 {
             let text = rows[index].trimmedText
             if text.hasPrefix("╭"), text.hasSuffix("╮") { break }
             if text.hasPrefix("├"), text.hasSuffix("┤") {
-                sections.insert([], at: 0)
+                rawSections.insert([], at: 0)
             } else if text.hasPrefix("│"), text.hasSuffix("│"), text.count >= 2 {
                 let inner = text.dropFirst().dropLast()
                 let trimmed = inner.trimmingCharacters(in: .whitespaces)
-                if !trimmed.isEmpty {
+                if trimmed.isEmpty {
+                    rawSections[0].insert(nil, at: 0)
+                } else {
                     let indent = inner.prefix { ScreenRow.isBlank($0) }.count
-                    sections[0].insert(Line(text: trimmed, indent: indent, row: rows[index]), at: 0)
+                    rawSections[0].insert(
+                        Line(text: trimmed, indent: indent, row: rows[index], rawInner: String(inner)), at: 0)
                 }
             } else {
                 return nil
             }
             index -= 1
         }
-        guard index >= 0 else { return OMPPanel(rows: 0..<(bottom + 1), title: nil, sections: sections) }
+        let sections = rawSections.map { $0.compactMap { $0 } }
+        guard index >= 0 else {
+            guard !requiresTitle else { return nil }
+            return OMPPanel(rows: 0..<(bottom + 1), title: nil, sections: sections, rawSections: rawSections)
+        }
         guard let title = title(of: rows[index].trimmedText) else { return nil }
-        return OMPPanel(rows: index..<(bottom + 1), title: title, sections: sections)
+        return OMPPanel(rows: index..<(bottom + 1), title: title, sections: sections, rawSections: rawSections)
+    }
+
+    /// Finds an OMP 19.2.1 ask panel docked above the working-status row
+    /// above the status band (skipping at most 4 blank or status rows).
+    private static func dockedBottom(above bandIndex: Int, in rows: [ScreenRow]) -> Int? {
+        let lower = max(0, bandIndex - 4)
+        for candidate in stride(from: bandIndex - 1, through: lower, by: -1) {
+            if isBottomBorder(rows[candidate]) { return candidate }
+            let trimmed = rows[candidate].trimmedText
+            if trimmed.isEmpty { continue }
+            // Stop before crossing another box or prompt.
+            if trimmed.hasPrefix("╭") || trimmed.hasPrefix("│") || trimmed.hasPrefix("├")
+                || trimmed.hasPrefix("╰─")
+            {
+                return nil
+            }
+        }
+        return nil
     }
 
     private static func isBottomBorder(_ row: ScreenRow) -> Bool {
