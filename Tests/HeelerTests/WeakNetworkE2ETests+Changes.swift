@@ -97,9 +97,11 @@ extension WeakNetworkE2ETests {
         var attachedTerminal: TerminalAttachSession?
         await session.resume()
         do {
-            guard try await Self.waitUntil("the degraded link should connect", timeout: .seconds(45)) {
-                await statuses.contains(.connected)
-            } else {
+            guard try await Self.waitUntil(
+                "the degraded link should connect",
+                timeout: .seconds(45),
+                condition: { await statuses.contains(.connected) }
+            ) else {
                 await Task.detached { await session.end() }.value
                 await Task.detached { try? await fixture.control.reset() }.value
                 _ = await Task.detached { try? await seeder.runGitScript(cleanup) }.value

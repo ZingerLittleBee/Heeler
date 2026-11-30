@@ -366,38 +366,47 @@ struct WeakNetworkE2ETests {
 
         await session.resume()
         do {
-            guard try await waitUntil("the degraded link should connect", timeout: .seconds(45)) {
-                await recorder.count(of: .connected) >= 1
-            } else {
+            guard try await waitUntil(
+                "the degraded link should connect",
+                timeout: .seconds(45),
+                condition: { await recorder.count(of: .connected) >= 1 }
+            ) else {
                 await endSession(session)
                 return
             }
 
             #expect(try await fixture.control.cut() > 0)
-            guard try await waitUntil("the loss should surface as a reconnect", timeout: .seconds(30)) {
-                await recorder.hasReconnected
-            } else {
+            guard try await waitUntil(
+                "the loss should surface as a reconnect",
+                timeout: .seconds(30),
+                condition: { await recorder.hasReconnected }
+            ) else {
                 await endSession(session)
                 return
             }
-            guard try await waitUntil("the session should reconnect itself", timeout: .seconds(60)) {
-                await recorder.count(of: .connected) >= 2
-            } else {
+            guard try await waitUntil(
+                "the session should reconnect itself",
+                timeout: .seconds(60),
+                condition: { await recorder.count(of: .connected) >= 2 }
+            ) else {
                 await endSession(session)
                 return
             }
 
             await session.suspend()
-            guard try await waitUntil("backgrounding should suspend the session") {
-                await recorder.statuses.last == .suspended
-            } else {
+            guard try await waitUntil(
+                "backgrounding should suspend the session",
+                condition: { await recorder.statuses.last == .suspended }
+            ) else {
                 await endSession(session)
                 return
             }
             await session.resume()
-            guard try await waitUntil("foregrounding should reconnect", timeout: .seconds(45)) {
-                await recorder.count(of: .connected) >= 3
-            } else {
+            guard try await waitUntil(
+                "foregrounding should reconnect",
+                timeout: .seconds(45),
+                condition: { await recorder.count(of: .connected) >= 3 }
+            ) else {
                 await endSession(session)
                 return
             }
