@@ -1699,7 +1699,7 @@ final class AgentChatStore {
     }
 
     private func restoreIfNeeded() async {
-        while engine == nil, resolution == .noSession, evidenceReason == nil {
+        while engine == nil, resolution == .noSession {
             let recordRevision = sessionRecordRevision
             let session = await source.cachedSession(agent)
             guard !Task.isCancelled else { return }
