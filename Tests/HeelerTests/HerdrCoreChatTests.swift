@@ -268,7 +268,9 @@ struct HerdrCoreChatTests {
     @Test func hostCapabilitiesOfferChatOnlyWhereItReads() {
         for platform in [HostPlatform.posix, .nativeWindows, nil] {
             #expect(HostCapabilities(serverKind: .herdrTUI, platform: platform).chat)
-            #expect(HostCapabilities(serverKind: .herdrTUI, platform: platform).chatPrograms == nil)
+            #expect(
+                HostCapabilities(serverKind: .herdrTUI, platform: platform).chatPrograms
+                    == (platform == .nativeWindows ? AgentChatAvailability.nativeWindowsFilePrograms : nil))
             #expect(!HostCapabilities(serverKind: .unconfirmed, platform: platform, coreKernel: "Linux").chat)
         }
         #expect(!HostCapabilities(serverKind: .herdrCore).chat)
@@ -548,11 +550,11 @@ struct HerdrCoreChatTests {
         chat.show()
         try await rig.waitForChecks(1)
 
-        await rig.transport.deliver(Self.statusEvent(sequence: 2, state: "working"))
+        await rig.transport.deliver(
+            Self.event(sequence: 2, type: "turn", data: .object(["turn": .number(1), "reason": .string("status")])))
         try await rig.waitForChecks(2)
 
-        await rig.transport.deliver(
-            Self.event(sequence: 3, type: "turn", data: .object(["turn": .number(1), "reason": .string("status")])))
+        await rig.transport.deliver(Self.statusEvent(sequence: 3, state: "working"))
         try await rig.waitForChecks(3)
 
         await rig.transport.deliver(

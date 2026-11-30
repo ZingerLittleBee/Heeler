@@ -519,9 +519,12 @@ struct HerdrCoreChatTypingTests {
     @Test func aScreenThatNeverPaintsKeepsTheDraftAndSendsNothing() async throws {
         let fixture = try await Fixture()
         await fixture.scripted.setAttachPaint(nil)
+        await fixture.scripted.holdAttachReplies()
 
         let sending = fixture.startSend()
         await fixture.scripted.waitForMethod("terminal.attach")
+        fixture.clock.advance(.seconds(1))
+        await fixture.scripted.releaseAttachReplies()
         await fixture.clock.untilParked(for: HerdrCoreComposerSend.stepTimeout)
         fixture.clock.advance(HerdrCoreComposerSend.stepTimeout)
 
