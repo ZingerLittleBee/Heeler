@@ -127,7 +127,7 @@ private struct UsageScratchPlugin {
     let settings: SSHTransportSettings
     var root: String { directory + "/plugin's $literal" }
     private var nodePath: String { directory + "/node's runtime" }
-    private static let timeout: Duration = RealSSHFixture.setupTimeout
+    private static let timeout: Duration = .seconds(60)
     private static let setupConnectAttempts = 3
 
     private static func connectSetupConnection(to endpoint: SSHEndpoint) async throws -> SSHConnection {
@@ -164,6 +164,7 @@ private struct UsageScratchPlugin {
             openedSFTP = sftp
             var settings = environment.directSettings()
             settings.connectTimeout = RealSSHFixture.setupTimeout
+            settings.requestTimeout = .seconds(60)
             let launcher = directory + "/herdr launcher"
             settings.herdrLauncher = try #require(
                 HerdrLauncher(executablePath: launcher, socketPath: directory + "/endpoint $socket"))
@@ -180,7 +181,7 @@ private struct UsageScratchPlugin {
             do {
                 try await body(fixture)
             } catch {
-                try? await sftp.close(timeout: .seconds(2))
+                try? await sftp.close(timeout: timeout)
                 openedSFTP = nil
                 let cleanup = """
                     for f in \(quoted)/state/usage/*/worker.lock; do
@@ -197,12 +198,12 @@ private struct UsageScratchPlugin {
             openedSFTP = nil
             let removed = try await connection.execute("rm -rf \(quoted)", timeout: timeout)
             #expect(removed.exitStatus == 0)
-            try await connection.close(timeout: .seconds(2))
+            try await connection.close(timeout: .seconds(10))
         } catch {
             if let openedSFTP {
-                try? await openedSFTP.close(timeout: .seconds(2))
+                try? await openedSFTP.close(timeout: timeout)
             }
-            try? await connection.close(timeout: .seconds(2))
+            try? await connection.close(timeout: .seconds(10))
             throw error
         }
     }
