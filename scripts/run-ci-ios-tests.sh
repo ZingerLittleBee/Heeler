@@ -463,9 +463,18 @@ cp "$fixture_dir/authorized_keys" "$pairing_authorized_keys"
 chmod 700 "$pairing_home/.ssh"
 chmod 600 "$pairing_authorized_keys"
 
-force_posix_shell="exec /bin/sh -c 'PATH=$fixture_session_path; export PATH;"
-force_posix_shell+=" if [ -n \"\$SSH_ORIGINAL_COMMAND\" ]; then"
-force_posix_shell+=" exec /bin/sh -c \"\$SSH_ORIGINAL_COMMAND\"; else exec /bin/sh; fi'"
+force_command_script="$fixture_dir/force-command.sh"
+cat > "$force_command_script" <<EOF
+#!/bin/sh
+PATH=$fixture_session_path
+export PATH
+case "\$SSH_ORIGINAL_COMMAND" in
+    "$sftp_server") exec "$sftp_server" ;;
+    "") exec /bin/sh ;;
+    *) exec /bin/sh -c "\$SSH_ORIGINAL_COMMAND" ;;
+esac
+EOF
+chmod 755 "$force_command_script"
 
 write_common_config() {
     local port=$1 host_key=$2 pid_file=$3 auth_keys=${4:-$fixture_dir/authorized_keys}
@@ -482,6 +491,7 @@ write_common_config() {
         "UsePAM no" \
         "UseDNS no" \
         "MaxStartups 100:30:200" \
+        "PerSourceMaxStartups none" \
         "PermitRootLogin no" \
         "AllowUsers $fixture_username" \
         "StrictModes no" \
@@ -491,7 +501,7 @@ write_common_config() {
         "LogLevel DEBUG1" \
         "Subsystem sftp $sftp_server" \
         "SetEnv HOME=$fixture_home" \
-        "ForceCommand $force_posix_shell"
+        "ForceCommand exec $force_command_script"
 }
 
 write_pairing_config() {
@@ -507,6 +517,7 @@ write_pairing_config() {
         "UsePAM no" \
         "UseDNS no" \
         "MaxStartups 100:30:200" \
+        "PerSourceMaxStartups none" \
         "PermitRootLogin no" \
         "AllowUsers $fixture_username" \
         "StrictModes no" \
@@ -518,7 +529,11 @@ write_pairing_config() {
 }
 
 start_sshd() {
-    /usr/sbin/sshd -D -e -f "$1" > "$2" 2>&1 &
+    if command -v taskpolicy >/dev/null 2>&1; then
+        taskpolicy -t 0 -l 0 /usr/sbin/sshd -D -e -f "$1" > "$2" 2>&1 &
+    else
+        /usr/sbin/sshd -D -e -f "$1" > "$2" 2>&1 &
+    fi
     unprivileged_sshd_pids+=("$!")
 }
 
