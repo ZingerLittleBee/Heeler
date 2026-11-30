@@ -153,7 +153,7 @@ In **Chat**, you can read conversations, **Send** messages, **Stop** a turn, and
 
 When Chat cannot prove which conversation a Pane is showing, it displays **Can't Tell the Conversation** with **Check Again** and **Choose a Conversation**. Picking a conversation and tapping **Use This Conversation** remembers that choice for the Pane until the Agent or Tmux server ends.
 
-While Chat shows the Agent's turn, **Stop** first checks that the same turn is still running in that conversation, including one you chose. If the Pane has moved to another conversation or the turn has ended, Stop presses nothing and says it couldn't verify the active turn. Check the conversation, or stop the Agent in its terminal.
+While Chat shows the Agent's turn, **Stop** first checks that the same turn is still running in that conversation, including one you chose. A Codex conversation you chose is the exception, because Codex can run a side chat's turn in the same Pane, so stop it in the terminal. If the Pane has moved to another conversation or the turn has ended, Stop presses nothing and says it couldn't verify the active turn. Check the conversation, or stop the Agent in its terminal.
 
 After Heeler connects, it reads each Agent's conversation in the background, so Chat opens with the history already read and the Agent keeps a [saved Chat](chat.md#when-the-host-is-offline). It reads a conversation only when it can tell which one the Pane is in, or you chose one, and reads OpenCode, Amp, and Devin CLI only while their Chat is open.
 
