@@ -1699,19 +1699,15 @@ final class AgentChatStore {
     }
 
     private func restoreIfNeeded() async {
-        while engine == nil, resolution == .noSession {
+        while engine == nil, resolution == .noSession, evidenceReason == nil {
             let recordRevision = sessionRecordRevision
             let session = await source.cachedSession(agent)
             guard !Task.isCancelled else { return }
-            // Retry the local lookup if inventory replaced this Agent while
-            // the directory was loading. Its cache must precede remote work.
             guard recordRevision == sessionRecordRevision else { continue }
-            guard engine == nil, resolution == .noSession,
-                case .bound(let reference) = ConversationReference.resolve(session), reference.program == program,
-                !awaitsCodexHold(reference)
+            guard engine == nil, resolution == .noSession, evidenceReason == nil,
+                case .bound(let reference) = ConversationReference.resolve(session), reference.program == program
             else { break }
-            // Keep resolution unresolved: a saved binding permits local
-            // display, never remote reads of an unconfirmed session.
+            if case .foreign(let foreign, _)? = codexReportCheck, foreign == reference { break }
             followReference(cachedReference: reference)
         }
         while !restored, let engine {

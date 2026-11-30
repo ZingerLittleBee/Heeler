@@ -71,14 +71,22 @@ final class AmpChatConnection {
     }
 
     func install(_ place: AmpPluginLocation, updating: Bool = false) async throws {
-        guard try await projection().ampPluginLocation(in: pane) == place else { throw AmpChatProblem.changed }
+        do {
+            guard try await projection().ampPluginLocation(in: pane) == place else { throw AmpChatProblem.changed }
+        } catch AmpChatProblem.unidentified {
+            throw AmpChatProblem.changed
+        }
         let previous: Data?
         if updating {
             let state = try await place.installation(projection().chatHostFiles())
             guard state.problem == .update || state.problem == .reload else { throw state.problem }
             previous = state.previous
         } else { previous = nil }
-        try await projection().installAmp(at: place, replacing: previous, in: pane)
+        do {
+            try await projection().installAmp(at: place, replacing: previous, in: pane)
+        } catch AmpChatProblem.unidentified {
+            throw AmpChatProblem.changed
+        }
     }
 
     private func exchange(_ request: AmpChatRequest, record: AmpPluginRecord) async throws -> AmpChatReply {
