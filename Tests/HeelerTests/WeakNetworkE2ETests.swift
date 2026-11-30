@@ -23,10 +23,9 @@ import Testing
     .enabled(
         if: RealSSHFixture.gate(HeelerSSHTransportBehaviorEnvironment.current != nil),
         "requires the disposable impairment proxy fixture"),
-    .serialized,
-    .timeLimit(.minutes(2)))
+    .serialized)
 struct WeakNetworkE2ETests {
-    @Test("concurrent RPCs survive latency, a bandwidth cap, and fragmentation")
+    @Test("concurrent RPCs survive latency, a bandwidth cap, and fragmentation", .timeLimit(.minutes(2)))
     func concurrentRPCsSurviveADegradedLink() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
@@ -51,7 +50,7 @@ struct WeakNetworkE2ETests {
         try await transport.close()
     }
 
-    @Test("Events and Attach stay live while SFTP stages over a degraded link")
+    @Test("Events and Attach stay live while SFTP stages over a degraded link", .timeLimit(.minutes(2)))
     func eventsAndAttachStayLiveDuringDegradedStaging() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
@@ -99,7 +98,7 @@ struct WeakNetworkE2ETests {
         try await transport.close()
     }
 
-    @Test("cancelling a rate-starved upload frees only its own channel")
+    @Test("cancelling a rate-starved upload frees only its own channel", .timeLimit(.minutes(2)))
     func cancellationUnderBackpressureKeepsTheConnectionUsable() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
@@ -215,7 +214,7 @@ struct WeakNetworkE2ETests {
         try? await transport.close()
     }
 
-    @Test("bandwidth starvation times out instead of wedging the connection")
+    @Test("bandwidth starvation times out instead of wedging the connection", .timeLimit(.minutes(2)))
     func starvedLinkTimesOutAndRecovers() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
@@ -260,7 +259,7 @@ struct WeakNetworkE2ETests {
     /// timeout. Its exec keeps the channel and the query lane until the link
     /// thaws and the script ends, so nothing redials the Host and the next
     /// query answers as the first did.
-    @Test("a stalled OpenCode query times out without redialing the Host")
+    @Test("a stalled OpenCode query times out without redialing the Host", .timeLimit(.minutes(2)))
     func aStalledOpenCodeQueryTimesOutWithoutRedial() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
@@ -294,7 +293,7 @@ struct WeakNetworkE2ETests {
     /// connection, Events resubscribes forever onto nothing — the failure
     /// User Story 11 exists to prevent. Every other assertion of it in the repo
     /// is positive, so nothing pinned the transition until this test.
-    @Test("a severed link makes the transport report itself disconnected")
+    @Test("a severed link makes the transport report itself disconnected", .timeLimit(.minutes(2)))
     func severedLinkReportsTheTransportDisconnected() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
@@ -324,7 +323,7 @@ struct WeakNetworkE2ETests {
         try? await transport.close()
     }
 
-    @Test("an abruptly severed link surfaces and a fresh connection recovers")
+    @Test("an abruptly severed link surfaces and a fresh connection recovers", .timeLimit(.minutes(2)))
     func abruptLinkLossSurfacesAndRecovers() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
@@ -343,7 +342,7 @@ struct WeakNetworkE2ETests {
         try await recovered.close()
     }
 
-    @Test("the events session survives a cut and a background round trip")
+    @Test("the events session survives a cut and a background round trip", .timeLimit(.minutes(2)))
     func eventsSessionRecoversAcrossBackgroundingOnADegradedLink() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
@@ -399,7 +398,7 @@ struct WeakNetworkE2ETests {
     /// channel repertoire and gives it back; a session, channel, or socket that
     /// is not reclaimed shows up as descriptor growth proportional to the round
     /// count, which one-off warm-up allocation cannot imitate.
-    @Test("repeated degraded rounds reclaim every file descriptor")
+    @Test("repeated degraded rounds reclaim every file descriptor", .timeLimit(.minutes(2)))
     func degradedStressRoundsReclaimEveryDescriptor() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)

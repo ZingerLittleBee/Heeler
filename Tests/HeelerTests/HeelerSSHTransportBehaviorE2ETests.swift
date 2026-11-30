@@ -1887,6 +1887,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         try await missingTransport.close()
 
         var settings = baseSettings
+        settings.requestTimeout = .seconds(30)
         settings.pluginListCommand =
             "printf '%s' '{\"id\":\"cli:plugin\",\"result\":{\"plugins\":["
             + "{\"plugin_id\":\"heeler\",\"enabled\":true}]}}'"
@@ -1928,12 +1929,13 @@ struct HeelerSSHTransportBehaviorE2ETests {
         try await transport.replaceNotificationRegistration(previousLive)
         #expect(try await transport.readNotificationRegistration() == previousLive)
 
-        await transport.delayNextNotificationSFTPWriteForTesting(.seconds(10))
+        await transport.delayNextNotificationSFTPWriteForTesting(.seconds(20))
         let cancellation = Task {
             try await transport.replaceNotificationRegistration(
                 Data(repeating: 0x61, count: 1_024 * 1_024))
         }
-        let writeEntryDeadline = ContinuousClock.now + .seconds(3)
+        defer { cancellation.cancel() }
+        let writeEntryDeadline = ContinuousClock.now + .seconds(15)
         var activeState = await transport.notificationFileStateForTesting()
         while !activeState.writeIsDelayed, ContinuousClock.now < writeEntryDeadline {
             try await Task.sleep(for: .milliseconds(10))

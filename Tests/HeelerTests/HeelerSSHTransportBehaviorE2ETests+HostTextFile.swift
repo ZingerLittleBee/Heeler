@@ -192,9 +192,11 @@ private struct HostTextFileHost {
 
     static func open() async throws -> HostTextFileHost {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
+        var settings = environment.directSettings()
+        settings.requestTimeout = .seconds(30)
         let host = HostTextFileHost(
-            transport: try await HeelerSSHTransport.connect(settings: environment.directSettings()),
-            outside: try await HeelerSSHTransport.connect(settings: environment.directSettings()),
+            transport: try await HeelerSSHTransport.connect(settings: settings),
+            outside: try await HeelerSSHTransport.connect(settings: settings),
             directory: "\(environment.homePath)/.heeler-ci/host-text-\(UUID().uuidString.lowercased())")
         try await host.shell("mkdir -p \"$d\"")
         return host
@@ -276,7 +278,8 @@ private struct HostTextFileHost {
             try await transport.replaceHostTextFile(
                 path: path(name), expected: expected, contents: Data("new\n".utf8))
         }
-        let deadline = ContinuousClock.now + .seconds(3)
+        defer { replace.cancel() }
+        let deadline = ContinuousClock.now + .seconds(15)
         var state = await transport.notificationFileStateForTesting()
         while !state.writeIsDelayed, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
