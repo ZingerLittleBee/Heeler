@@ -339,7 +339,7 @@ struct AgentListFieldsEditorTests {
         #expect(editor.layout(for: hostID).rows[0][0].bold == false)
         #expect(editor.layout(for: hostID).rows[0][0].dim == true)
         #expect(editor.syncStates[hostID] == .filled(
-            "The Heeler plugin couldn't read this Host's herdr sidebar settings, so herdr's "
+            "The Heeler plugin couldn't read this Host's Herdr sidebar settings, so Herdr's "
                 + "default fields were used. Update the plugin, or run herdr config check."))
         #expect(layouts.hostLayouts.isEmpty)
 

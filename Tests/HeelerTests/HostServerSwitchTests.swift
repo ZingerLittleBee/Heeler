@@ -254,8 +254,8 @@ struct HostServerSwitchTests {
     /// words, before a record or its trust is left behind.
     @Test(arguments: [
         (ServerKind.tmux, "/tmp/tmux-1000/default", "A socket path is not supported"),
-        (ServerKind.herdrCore, "a/b", "herdr-core refuses the session name"),
-        (ServerKind.herdrTUI, "../x", "herdr refuses the session name"),
+        (ServerKind.herdrCore, "a/b", "Herdr Core refuses the session name"),
+        (ServerKind.herdrTUI, "../x", "Herdr refuses the session name"),
     ])
     func aRefusedNameLeavesNoRecordAndNoTrustBehind(kind: ServerKind, name: String, words: String) async throws {
         let tui = record()

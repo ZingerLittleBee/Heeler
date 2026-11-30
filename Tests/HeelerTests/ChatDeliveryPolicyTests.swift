@@ -201,7 +201,7 @@ struct ChatDeliveryPolicyTests {
                     == "The Agent's input box already has text, such as a draft or a steer that Stop returned. Send or clear it in the terminal first."
             )
         }
-        #expect(!InputBoxState.text("draft").holdReason(for: .claude).contains("Stop"))
+        #expect(!InputBoxState.text("draft").holdReason(for: .droid).contains("Stop"))
     }
 
     /// herdr reports Codex idle under its plan selector, so no card names
@@ -225,6 +225,9 @@ struct ChatDeliveryPolicyTests {
         )
         #expect(
             InputBoxState.text("draft").holdReason(for: .claude)
+                == "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first.")
+        #expect(
+            InputBoxState.text("draft").holdReason(for: .droid)
                 == "The Agent's input box already has text. Send or clear it in the terminal first.")
     }
 
