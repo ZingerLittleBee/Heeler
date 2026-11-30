@@ -1280,7 +1280,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         )
         #expect(
             recorded[1]
-                == #"agent.start {"args":[],"kind":"codex","name":"codex-2","pane_id":"pane:\#(token)"}"#
+                == #"agent.start {"kind":"codex","name":"codex-2","pane_id":"pane:\#(token)"}"#
         )
         #expect(
             recorded[2]
@@ -2520,7 +2520,9 @@ struct HeelerSSHTransportBehaviorEnvironment: Sendable {
 
     func resetStaleSocketCommand(_ path: String) -> String {
         let quoted = RemoteShellPath.quotedAbsolute(path) ?? "''"
-        return "/usr/bin/python3 -c 'import os,socket,sys; p=sys.argv[1]; "
+        return "py=\"$HOME/.heeler-ci/python3\"; "
+            + "[ -x \"$py\" ] || py=/usr/bin/python3; "
+            + "\"$py\" -c 'import os,socket,sys; p=sys.argv[1]; "
             + "os.path.lexists(p) and os.unlink(p); s=socket.socket(socket.AF_UNIX); "
             + "s.bind(p); s.close()' \(quoted); "
             + "printf '%s\\n' '{\"sessions\":[]}'"

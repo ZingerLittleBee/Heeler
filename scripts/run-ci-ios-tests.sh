@@ -421,6 +421,7 @@ printf '%s\n' \
     'done' \
     > "$fixture_home/.heeler-ci/fake-attach"
 chmod 755 "$fixture_home/.heeler-ci/fake-attach"
+ln -s "$fixture_python" "$fixture_home/.heeler-ci/python3"
 
 pairing_node_path=""
 if [[ "$ci_lane" == app ]]; then
@@ -479,6 +480,8 @@ write_common_config() {
         "PubkeyAcceptedAlgorithms ssh-ed25519,rsa-sha2-512" \
         "AuthorizedKeysFile $auth_keys" \
         "UsePAM no" \
+        "UseDNS no" \
+        "MaxStartups 100:30:200" \
         "PermitRootLogin no" \
         "AllowUsers $fixture_username" \
         "StrictModes no" \
@@ -502,6 +505,8 @@ write_pairing_config() {
         "PubkeyAuthentication yes" \
         "AuthorizedKeysFile $pairing_authorized_keys" \
         "UsePAM no" \
+        "UseDNS no" \
+        "MaxStartups 100:30:200" \
         "PermitRootLogin no" \
         "AllowUsers $fixture_username" \
         "StrictModes no" \
@@ -576,21 +581,40 @@ done
 import os, socket, sys, time
 
 pairing_port = int(sys.argv[1])
-sockets = sys.argv[2:5]
+pending_paths = set(sys.argv[2:5])
 ports = [int(p) for p in sys.argv[5:]]
+modern_port = ports[0]
+pending_v4 = set(ports[1:])
+pending_banners = {
+    (socket.AF_INET, "127.0.0.1", modern_port),
+    (socket.AF_INET, "127.0.0.1", pairing_port),
+    (socket.AF_INET6, "::1", pairing_port),
+}
 
-def ready() -> bool:
-    for port in ports + [pairing_port]:
+def probe_banner(family: int, host: str, port: int, timeout: float) -> bool:
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as s:
+            s.settimeout(timeout)
+            s.connect((host, port))
+            return s.recv(64).startswith(b"SSH-")
+    except OSError:
+        return False
+
+deadline = time.monotonic() + 20.0
+while time.monotonic() < deadline:
+    for port in list(pending_v4):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            if s.connect_ex(("127.0.0.1", port)) != 0:
-                return False
-    with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as s:
-        if s.connect_ex(("::1", pairing_port)) != 0:
-            return False
-    return all(os.path.exists(path) for path in sockets)
-
-for _ in range(60):
-    if ready():
+            s.settimeout(0.5)
+            if s.connect_ex(("127.0.0.1", port)) == 0:
+                pending_v4.discard(port)
+    for target in list(pending_banners):
+        remaining = max(0.1, min(2.0, deadline - time.monotonic()))
+        if probe_banner(target[0], target[1], target[2], remaining):
+            pending_banners.discard(target)
+    for path in list(pending_paths):
+        if os.path.exists(path):
+            pending_paths.discard(path)
+    if not pending_v4 and not pending_banners and not pending_paths:
         raise SystemExit(0)
     time.sleep(0.1)
 raise SystemExit("Timed out waiting for SSH fixture daemons to listen")

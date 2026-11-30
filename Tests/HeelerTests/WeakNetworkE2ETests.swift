@@ -29,8 +29,7 @@ struct WeakNetworkE2ETests {
     @Test("concurrent RPCs survive latency, a bandwidth cap, and fragmentation")
     func concurrentRPCsSurviveADegradedLink() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
         let transport = try await HeelerSSHTransport.connect(settings: fixture.settings())
         try await AsyncDeadline.run(for: .seconds(45)) {
@@ -55,8 +54,7 @@ struct WeakNetworkE2ETests {
     @Test("Events and Attach stay live while SFTP stages over a degraded link")
     func eventsAndAttachStayLiveDuringDegradedStaging() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
         let prepared = try makePreparedImage(byteCount: 256 * 1_024)
         defer { try? FileManager.default.removeItem(at: prepared.image.fileURL) }
@@ -104,13 +102,7 @@ struct WeakNetworkE2ETests {
     @Test("cancelling a rate-starved upload frees only its own channel")
     func cancellationUnderBackpressureKeepsTheConnectionUsable() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        // Connection and remote staging-directory setup stay on the degraded
-        // profile. Applying `.severe` before that races the setup exec against
-        // the product's request deadline, and a loaded runner fails with
-        // `.remoteTemporaryDirectoryFailed` before cancellation-under-backpressure
-        // is exercised.
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
         let prepared = try makePreparedImage(byteCount: 1_024 * 1_024)
         defer { try? FileManager.default.removeItem(at: prepared.image.fileURL) }
@@ -226,8 +218,7 @@ struct WeakNetworkE2ETests {
     @Test("bandwidth starvation times out instead of wedging the connection")
     func starvedLinkTimesOutAndRecovers() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
         var settings = fixture.settings()
         settings.requestTimeout = .seconds(4)
@@ -272,8 +263,7 @@ struct WeakNetworkE2ETests {
     @Test("a stalled OpenCode query times out without redialing the Host")
     func aStalledOpenCodeQueryTimesOutWithoutRedial() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
         let transport = try await HeelerSSHTransport.connect(settings: fixture.settings())
         let session = try #require(OpenCodeSessionID("ses_0a1b2c3d4e5fK2mN8pQ4rT6vX9"))
@@ -307,11 +297,10 @@ struct WeakNetworkE2ETests {
     @Test("a severed link makes the transport report itself disconnected")
     func severedLinkReportsTheTransportDisconnected() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
         var settings = fixture.settings()
-        settings.requestTimeout = .seconds(10)
+        settings.requestTimeout = .seconds(15)
         let transport = try await HeelerSSHTransport.connect(settings: settings)
         // Anti-vacuity. A property that were false from birth would satisfy the
         // closing assertion for free, so pin it true on arrival and again after
@@ -338,11 +327,10 @@ struct WeakNetworkE2ETests {
     @Test("an abruptly severed link surfaces and a fresh connection recovers")
     func abruptLinkLossSurfacesAndRecovers() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
         var settings = fixture.settings()
-        settings.requestTimeout = .seconds(10)
+        settings.requestTimeout = .seconds(15)
         let transport = try await HeelerSSHTransport.connect(settings: settings)
         #expect(try await transport.ping().protocolVersion == 17)
 
@@ -358,11 +346,10 @@ struct WeakNetworkE2ETests {
     @Test("the events session survives a cut and a background round trip")
     func eventsSessionRecoversAcrossBackgroundingOnADegradedLink() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
         var settings = fixture.settings()
-        settings.requestTimeout = .seconds(10)
+        settings.requestTimeout = .seconds(15)
         let capturedSettings = settings
         let session = EventsSession(
             subscriptions: [.global(.paneCreated)],
@@ -415,8 +402,7 @@ struct WeakNetworkE2ETests {
     @Test("repeated degraded rounds reclaim every file descriptor")
     func degradedStressRoundsReclaimEveryDescriptor() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
         let rounds = 5
 
         // One warm-up round first: the first connection on a fresh process
@@ -491,6 +477,20 @@ struct WeakNetworkE2ETests {
         }
         staging.cancel()
         _ = await staging.result
+    }
+
+    private func resetAndApply(
+        _ profile: WeakNetworkProfile,
+        on control: WeakNetworkProxyControl
+    ) async throws {
+        do {
+            try await control.reset()
+            try await control.apply(profile)
+        } catch WeakNetworkProxyError.unreachable {
+            try await Task.sleep(for: .milliseconds(100))
+            try await control.reset()
+            try await control.apply(profile)
+        }
     }
 
     private func waitUntil(

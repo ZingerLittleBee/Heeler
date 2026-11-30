@@ -431,6 +431,7 @@ class Proxy:
         listener.listen(16)
         while True:
             connection, _ = listener.accept()
+            connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             threading.Thread(
                 target=self._serve_control_request,
                 args=(connection,),

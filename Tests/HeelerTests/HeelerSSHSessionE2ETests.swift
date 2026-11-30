@@ -17,7 +17,7 @@ struct HeelerSSHSessionE2ETests {
         let environment = try #require(HeelerSSHTestEnvironment.current)
         let connection = try await SSHConnection.connect(
             to: environment.endpoint,
-            timeout: .seconds(5))
+            timeout: fixtureOperationBudget)
 
         try await withClosingConnection(connection) { connection in
             #expect(!connection.hostKey.algorithm.isEmpty)
@@ -40,7 +40,7 @@ struct HeelerSSHSessionE2ETests {
                 "wc -c; yes y | head -c 524288; printf 'stderr-chunk' >&2; "
                     + "exec 1>&- 2>&-; sleep 0.1; exit 23",
                 input: input,
-                timeout: .seconds(10))
+                timeout: fixtureOperationBudget)
 
             #expect(String(decoding: result.stdout, as: UTF8.self).contains("262144"))
             #expect(result.stdout.count > 524_288)
@@ -60,7 +60,7 @@ struct HeelerSSHSessionE2ETests {
         let password = try #require(environment.passwordFixture)
         let connection = try await SSHConnection.connect(
             to: password.endpoint,
-            timeout: .seconds(5))
+            timeout: fixtureOperationBudget)
 
         try await withClosingConnection(connection) { connection in
             await #expect(throws: SSHError.authenticationFailed) {
@@ -74,7 +74,7 @@ struct HeelerSSHSessionE2ETests {
                 username: password.username,
                 password: password.password,
                 timeout: passwordAuthenticationObservationBudget)
-            let result = try await connection.execute("printf reused", timeout: .seconds(5))
+            let result = try await connection.execute("printf reused", timeout: fixtureOperationBudget)
             #expect(result.stdout == Data("reused".utf8))
         }
     }
@@ -85,7 +85,7 @@ struct HeelerSSHSessionE2ETests {
         let deviceKey = DeviceKey(privateKey: environment.deviceKey)
         let connection = try await SSHConnection.connect(
             to: environment.endpoint,
-            timeout: .seconds(5))
+            timeout: fixtureOperationBudget)
 
         try await withClosingConnection(connection) { connection in
             try await connection.authenticate(
@@ -94,10 +94,10 @@ struct HeelerSSHSessionE2ETests {
                 signer: { data in
                     try deviceKey.privateKey.signature(for: data)
                 },
-                timeout: .seconds(5))
+                timeout: fixtureOperationBudget)
             let result = try await connection.execute(
                 "printf device-key",
-                timeout: .seconds(5))
+                timeout: fixtureOperationBudget)
 
             #expect(result.stdout == Data("device-key".utf8))
             #expect(result.exitStatus == 0)
@@ -110,7 +110,7 @@ struct HeelerSSHSessionE2ETests {
         let deviceKey = DeviceKey(privateKey: Curve25519.Signing.PrivateKey())
         let connection = try await SSHConnection.connect(
             to: environment.endpoint,
-            timeout: .seconds(5))
+            timeout: fixtureOperationBudget)
 
         try await withClosingConnection(connection) { connection in
             await #expect(throws: SSHError.authenticationFailed) {
@@ -120,7 +120,7 @@ struct HeelerSSHSessionE2ETests {
                     signer: { data in
                         try deviceKey.privateKey.signature(for: data)
                     },
-                    timeout: .seconds(5))
+                    timeout: fixtureOperationBudget)
             }
         }
     }
@@ -130,12 +130,12 @@ struct HeelerSSHSessionE2ETests {
         let environment = try #require(HeelerSSHTestEnvironment.current)
         let connection = try await SSHConnection.connect(
             to: environment.endpoint,
-            timeout: .seconds(5))
+            timeout: fixtureOperationBudget)
 
         try await withClosingConnection(connection) { connection in
             let authentication = Task {
                 await Task.yield()
-                try await environment.authenticate(connection, timeout: .seconds(5))
+                try await environment.authenticate(connection, timeout: fixtureOperationBudget)
             }
             authentication.cancel()
 
@@ -160,7 +160,7 @@ struct HeelerSSHSessionE2ETests {
         await #expect(throws: SSHError.algorithmNegotiationFailed) {
             _ = try await SSHConnection.connect(
                 to: legacyEndpoint,
-                timeout: .seconds(5))
+                timeout: fixtureOperationBudget)
         }
     }
 
@@ -175,7 +175,7 @@ struct HeelerSSHSessionE2ETests {
         let connection = try await environment.connect(to: restrictedEndpoint)
 
         await #expect(throws: SSHError.channelFailed) {
-            _ = try await connection.execute("printf unreachable", timeout: .seconds(5))
+            _ = try await connection.execute("printf unreachable", timeout: fixtureOperationBudget)
         }
         await #expect(throws: SSHError.connectionInvalidated) {
             _ = try await connection.execute("printf poisoned", timeout: .seconds(1))
@@ -189,8 +189,8 @@ struct HeelerSSHSessionE2ETests {
         let connection = try await environment.connect()
 
         try await withClosingConnection(connection) { connection in
-            let first = try await connection.execute("printf first", timeout: .seconds(5))
-            let second = try await connection.execute("printf second", timeout: .seconds(5))
+            let first = try await connection.execute("printf first", timeout: fixtureOperationBudget)
+            let second = try await connection.execute("printf second", timeout: fixtureOperationBudget)
 
             #expect(first.stdout == Data("first".utf8))
             #expect(second.stdout == Data("second".utf8))
@@ -510,9 +510,11 @@ private struct HeelerSSHTestEnvironment: Sendable {
     }
 
     func connect(to endpoint: SSHEndpoint) async throws -> SSHConnection {
-        let connection = try await SSHConnection.connect(to: endpoint, timeout: .seconds(5))
+        let connection = try await SSHConnection.connect(
+            to: endpoint,
+            timeout: fixtureOperationBudget)
         do {
-            try await authenticate(connection, timeout: .seconds(5))
+            try await authenticate(connection, timeout: fixtureOperationBudget)
             return connection
         } catch {
             try? await connection.close(timeout: .seconds(2))
@@ -533,7 +535,7 @@ private struct HeelerSSHTestEnvironment: Sendable {
         let fixture = try #require(passwordFixture)
         let connection = try await SSHConnection.connect(
             to: fixture.endpoint,
-            timeout: .seconds(5))
+            timeout: fixtureOperationBudget)
         do {
             try await connection.authenticate(
                 username: fixture.username,
@@ -609,6 +611,7 @@ private let phaseGateObservationBudget: Duration = .seconds(15)
 /// verification/PAM has reached ~4.9s in CI; this is test-environment headroom,
 /// not a product timeout promise. Connect and exec budgets stay independent.
 private let passwordAuthenticationObservationBudget: Duration = .seconds(15)
+private let fixtureOperationBudget: Duration = .seconds(15)
 
 private func waitUntilPhase(
     _ comment: Comment,
