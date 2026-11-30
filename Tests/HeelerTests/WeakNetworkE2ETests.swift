@@ -231,7 +231,7 @@ struct WeakNetworkE2ETests {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
 
-        let settings = degradedSettings(from: fixture, requestTimeout: .seconds(4))
+        let settings = degradedSettings(from: fixture)
         let transport = try await HeelerSSHTransport.connect(settings: settings)
         do {
             #expect(try await transport.ping().protocolVersion == 17)
@@ -244,7 +244,7 @@ struct WeakNetworkE2ETests {
                 try await fixture.control.apply(.degraded)
                 await recovery.record()
             }
-            await #expect(throws: TransportError.timedOut) { _ = try await transport.ping() }
+            await #expect(throws: TransportError.timedOut) { _ = try await transport.ping(timeout: .seconds(4)) }
             #expect(started.duration(to: .now) < .seconds(20))
 
             try await waitUntil("the timeout gate should restore bandwidth before cleanup") {
