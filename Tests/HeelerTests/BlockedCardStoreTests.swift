@@ -1,5 +1,7 @@
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 
 @testable import Heeler
 
@@ -1003,6 +1005,301 @@ struct BlockedCardStoreTests {
         #expect(await tui.answers == ["pear", "small"])
         #expect(await tui.state == .submitted)
         #expect(store.content == .none)
+    }
+
+    @Test func anOMPHTMLFormDismissSendsEscWaitsForFocusReleaseThenSendsSecondEsc() async throws {
+        let initial = try ScreenFixture.screen("omp-38-html-form-radio-a-dialog")
+        let afterEsc1 = try ScreenFixture.screen("omp-38-html-form-radio-c-after-esc")
+        let cancelled = try ScreenFixture.screen("omp-38-html-form-radio-h-cancelled")
+        let pane = FakePane(initial)
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { try await pane.read() },
+                sendKeys: { keys in
+                    let count = await pane.keys.count
+                    await pane.send(keys)
+                    if keys == ["esc"] {
+                        await pane.show(count == 0 ? afterEsc1 : cancelled)
+                    }
+                },
+                paste: { await pane.paste($0) }),
+            clock: ManualClock().clock)
+        let request = Self.ompAsk(
+            "call_ask_1",
+            [FakeQuestionTUI.Question(header: "", text: "Teste: qual opção você escolhe?", options: ["Opção A", "Opção B", "Opção C"])])
+        store.update(transcript: Self.transcript(pending: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected an answerable OMP HTML form card, got \(store.content)")
+            return
+        }
+        #expect(card.dialog.kind == .ompQuestion)
+        #expect(card.dialog.subject.escReleasesFocus)
+        #expect(card.request?.callID == "call_ask_1")
+
+        await store.perform(.dismiss)
+
+        #expect(await pane.keys == [["esc"], ["esc"]])
+        #expect(store.progress == .ready)
+        #expect(store.notice == nil)
+        #expect(store.content == .none)
+    }
+
+    @Test func anOMPHTMLFormSelectClosesOpenOverlayStepsRightAndSubmits() async throws {
+        let open = try ScreenFixture.screen("omp-43-html-form-select-c-open")
+        let closed = try ScreenFixture.screen("omp-43-html-form-select-a-closed")
+        let stepped = try ScreenFixture.screen("omp-43-html-form-select-d-after-right")
+        let done = try ScreenFixture.screen("omp-38-html-form-radio-h-cancelled")
+        let pane = FakePane(open)
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { try await pane.read() },
+                sendKeys: { keys in
+                    await pane.send(keys)
+                    if keys == ["esc"] {
+                        await pane.show(closed)
+                    } else if keys == ["right"] {
+                        await pane.show(stepped)
+                    } else if keys == ["enter"] {
+                        await pane.show(done)
+                    }
+                },
+                paste: { await pane.paste($0) }),
+            clock: ManualClock().clock)
+        let request = Self.ompAsk(
+            "call_sel_1",
+            [
+                FakeQuestionTUI.Question(
+                    header: "Region", text: "Deployment region",
+                    options: ["US East", "EU West", "Asia Pacific", "US West"])
+            ])
+        store.update(transcript: Self.transcript(pending: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected an OMP select card, got \(store.content)")
+            return
+        }
+        #expect(card.dialog.focus.dropdownOpen)
+        #expect(card.request?.callID == "call_sel_1")
+
+        await store.perform(.choose(ordinal: 2))
+
+        #expect(await pane.keys == [["esc"], ["right"], ["enter"]])
+        #expect(store.progress == .ready)
+        #expect(store.notice == nil)
+        #expect(store.content == .none)
+    }
+
+    @Test func anOMPHTMLFormTextareaPastesMultilineTextAndSubmits() async throws {
+        let empty = try ScreenFixture.screen("omp-46-html-form-textarea-a-empty")
+        let filled = try ScreenFixture.screen("omp-46-html-form-textarea-c-multiline")
+        let done = try ScreenFixture.screen("omp-38-html-form-radio-h-cancelled")
+        let pane = FakePane(empty)
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { try await pane.read() },
+                sendKeys: { keys in
+                    await pane.send(keys)
+                    if keys == ["enter"] {
+                        await pane.show(done)
+                    }
+                },
+                paste: { text in
+                    await pane.paste(text)
+                    await pane.show(filled)
+                }),
+            clock: ManualClock().clock)
+        let request = Self.ompAsk(
+            "call_ta_1",
+            [FakeQuestionTUI.Question(header: "Notes", text: "Release notes", options: [])])
+        store.update(transcript: Self.transcript(pending: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected an OMP textarea card, got \(store.content)")
+            return
+        }
+        #expect(
+            card.dialog.subject.ompFieldKind
+                == .text(isMultiline: true, isNumber: false, isRequired: true, rangeHint: nil, error: nil))
+
+        await store.perform(.respond(ordinal: 1, text: "First line\r\nSecond line\r\nThird line"))
+
+        #expect(await pane.pastes == ["First line\nSecond line\nThird line"])
+        #expect(await pane.keys == [["enter"]])
+        #expect(store.progress == .ready)
+        #expect(store.notice == nil)
+        #expect(store.content == .none)
+    }
+
+    private static let ompFeaturesAsk = ompAsk(
+        "call_note_cb",
+        [
+            FakeQuestionTUI.Question(
+                header: "features", text: "Which features do you want?",
+                options: ["Auth & SSO", "Audit logs", "Webhooks"], isMultiSelect: true)
+        ])
+
+    @Test func anOMPOptionNoteOpensAndSavesFromTheCardWithoutAnswering() async throws {
+        let noted = try ScreenFixture.screen("omp-49-html-form-note-d-checkbox-noted")
+        let pane = FakePane(noted)
+        await pane.react(to: ["n"], with: try ScreenFixture.screen("omp-49-html-form-note-e-checkbox-edit-open"))
+        await pane.react(to: ["ctrl+u"], with: try ScreenFixture.screen("omp-49-html-form-note-c-checkbox-open"))
+        let edited = try ScreenFixture.text("omp-49-html-form-note-e-checkbox-edit-open")
+            .replacingOccurrences(of: "audit draft", with: "audit only ")
+        await pane.react(toPaste: "audit only", with: ANSIScreenDecoder.decode(edited))
+        await pane.react(to: ["enter"], with: noted)
+        let recorded = RecordedAnswers()
+        let store = Self.store(.omp, pane: pane) { await recorded.append($0) }
+        store.update(transcript: Self.transcript(pending: [Self.ompFeaturesAsk]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected an OMP checkbox card, got \(store.content)")
+            return
+        }
+        #expect(card.dialog.focus.notedOrdinals == [2])
+
+        await store.perform(.openNote(ordinal: 2), shownCard: card)
+        guard case .card(let opened) = store.content else {
+            Issue.record("Expected the card to stay with the note open, got \(store.content)")
+            return
+        }
+        #expect(opened.dialog.focus.notesText == "audit draft")
+        #expect(opened.dialog.focus.checked == [2])
+
+        await store.perform(.amend(ordinal: 2, note: "audit only"), shownCard: opened)
+        guard case .card(let saved) = store.content else {
+            Issue.record("Expected the form to stay blocked after the note, got \(store.content)")
+            return
+        }
+        #expect(saved.dialog.focus.notesText == nil)
+        #expect(saved.dialog.focus.checked == [2])
+        #expect(store.notice == nil)
+        #expect(await pane.keys == [["n"], ["ctrl+u"], ["enter"]])
+        #expect(await pane.pastes == ["audit only"])
+        // Neither step answers the ask, so nothing marks the Agent working.
+        #expect(await recorded.kinds.allSatisfy { $0 == .unknown })
+    }
+
+    /// Cards drawn in a window, one at a time, since each takes the key
+    /// window. Their accessibility tree needs the Simulator's accessibility
+    /// on, as `scripts/run-app-simulator-tests.py` sets it.
+    @MainActor
+    @Suite(.serialized)
+    struct RenderedOMPCards {
+        /// `store`'s card in a key window of its own, read through its
+        /// accessibility elements.
+        @MainActor
+        private final class Rendered {
+            let window: UIWindow
+            let previous: UIWindow?
+
+            init(_ store: BlockedCardStore) throws {
+                let scene = try #require(
+                    UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+                previous = scene.keyWindow
+                window = UIWindow(windowScene: scene)
+                window.rootViewController = UIHostingController(
+                    rootView: BlockedCardView(store: store, maxHeight: 430, openTerminal: {}).padding())
+                window.makeKeyAndVisible()
+            }
+
+            func close() {
+                window.isHidden = true
+                previous?.makeKeyAndVisible()
+            }
+
+            /// Elements by label; a field holding text, by `value: <text>`.
+            func elements() async throws -> [String: CGRect] {
+                try await Task.sleep(for: .milliseconds(300))
+                window.layoutIfNeeded()
+                var found: [String: CGRect] = [:]
+                func visit(_ element: NSObject) {
+                    if element.isAccessibilityElement,
+                        let key = element.accessibilityLabel ?? element.accessibilityValue.map({ "value: \($0)" }),
+                        found[key] == nil
+                    {
+                        found[key] = element.accessibilityFrame
+                    }
+                    for child in element.accessibilityElements ?? [] {
+                        if let child = child as? NSObject { visit(child) }
+                    }
+                    (element as? UIView)?.subviews.forEach(visit)
+                }
+                visit(window)
+                return found
+            }
+        }
+
+        /// What Stop does sits above Stop, under the field and its button, as it
+        /// does under the options of a choice.
+        @Test func anOMPTextFieldCardExplainsStopBelowTheField() async throws {
+            let pane = FakePane(try ScreenFixture.screen("omp-46-html-form-textarea-a-empty"))
+            let store = BlockedCardStore(
+                program: .omp,
+                io: BlockedScreenIO(readScreen: { try await pane.read() }, sendKeys: { _ in }, paste: { _ in }),
+                clock: ManualClock().clock)
+            let request = BlockedCardStoreTests.ompAsk(
+                "call_ta_2",
+                [FakeQuestionTUI.Question(header: "Notes", text: "Release notes", options: [])])
+            store.update(transcript: BlockedCardStoreTests.transcript(pending: [request]))
+            store.update(activity: .blocked)
+            await store.refresh()
+            guard case .card = store.content else {
+                Issue.record("Expected an OMP textarea card, got \(store.content)")
+                return
+            }
+
+            let rendered = try Rendered(store)
+            defer { rendered.close() }
+            let frames = try await rendered.elements()
+            // The field's button, under the field.
+            let submit = try #require(frames["Submit"])
+            let hint = try #require(frames["Stop cancels the question and ends Oh My Pi's turn."])
+            let stop = try #require(frames["Stop"])
+            #expect(submit.maxY <= hint.minY)
+            #expect(hint.maxY <= stop.minY)
+        }
+
+        @Test func anOMPChoiceCardOffersANoteOnEachOptionAndEditsASavedOne() async throws {
+            let pane = FakePane(try ScreenFixture.screen("omp-49-html-form-note-d-checkbox-noted"))
+            let store = BlockedCardStoreTests.store(.omp, pane: pane)
+            store.update(transcript: BlockedCardStoreTests.transcript(pending: [BlockedCardStoreTests.ompFeaturesAsk]))
+            store.update(activity: .blocked)
+            await store.refresh()
+            guard case .card = store.content else {
+                Issue.record("Expected an OMP checkbox card, got \(store.content)")
+                return
+            }
+
+            let rendered = try Rendered(store)
+            defer { rendered.close() }
+            let closed = try await rendered.elements()
+            let audit = try #require(closed["Audit logs"])
+            let edit = try #require(closed["Edit Note for Audit logs"])
+            let add = try #require(closed["Add Note for Auth & SSO"])
+            #expect(closed["Add Note for Webhooks"] != nil)
+            #expect(closed["Add Note for Audit logs"] == nil)
+            // Beside its option, not over it.
+            #expect(audit.maxX <= edit.minX)
+            #expect(abs(audit.midY - edit.midY) < 2)
+            #expect(add.maxY <= edit.minY)
+
+            // The opened note brings its saved text into the card's field.
+            await pane.show(try ScreenFixture.screen("omp-49-html-form-note-e-checkbox-edit-open"))
+            await store.refresh()
+            let open = try await rendered.elements()
+            #expect(open["value: audit draft"] != nil)
+            #expect(open["Save Note"] != nil)
+            #expect(open["Keep"] != nil)
+            #expect(open["Edit Note for Audit logs"] == nil)
+        }
     }
 
     @Test func aGuardedQuestionSendsNoKeysAndSaysWhy() async throws {
@@ -2815,6 +3112,19 @@ struct BlockedCardStoreTests {
             BlockedDialogParser.parse(try ScreenFixture.screen("codex-04-x3-q1"), program: .codex).dialog)
         let pageOnePlan = try DialogActionPlanner.plan(.choose(ordinal: 1), for: codexPageOne)
         #expect(BlockedCardStore.answerKind(.choose(ordinal: 1), on: codexPageOne, plan: pageOnePlan) == .unknown)
+
+        // Saving an Oh My Pi option note leaves the form open, still blocked.
+        let ompNoteOpen = try #require(
+            BlockedDialogParser.parse(try ScreenFixture.screen("omp-47-html-form-note-a-open"), program: .omp).dialog)
+        let saveNote = DialogAction.amend(ordinal: 1, note: "Start with the parser")
+        let saveNotePlan = try DialogActionPlanner.plan(saveNote, for: ompNoteOpen)
+        #expect(BlockedCardStore.answerKind(saveNote, on: ompNoteOpen, plan: saveNotePlan) == .unknown)
+        let ompNoteTyped = try #require(
+            BlockedDialogParser.parse(try ScreenFixture.screen("omp-47-html-form-note-b-typed"), program: .omp).dialog)
+        let keepTypedPlan = try DialogActionPlanner.plan(.choose(ordinal: 1), for: ompNoteTyped)
+        #expect(BlockedCardStore.answerKind(.choose(ordinal: 1), on: ompNoteTyped, plan: keepTypedPlan) == .unknown)
+        let stopFromNotePlan = try DialogActionPlanner.plan(.dismiss, for: ompNoteOpen)
+        #expect(BlockedCardStore.answerKind(.dismiss, on: ompNoteOpen, plan: stopFromNotePlan) == .decline)
 
         // 2. Generic dialog options: permission role, request match, fallback labels, and unknown.
         let genericRows = Self.genericClaudeRows(

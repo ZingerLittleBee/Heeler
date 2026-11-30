@@ -8120,6 +8120,8 @@
         }
       }
     },
+    "Add Note" : {},
+    "Add Note for %@" : {},
     "Add Path to Message" : {
       "localizations" : {
         "ja" : {
@@ -8428,6 +8430,7 @@
         }
       }
     },
+    "Add a note" : {},
     "Add and Connect" : {
       "localizations" : {
         "ja" : {
@@ -23962,6 +23965,8 @@
         }
       }
     },
+    "Edit Note" : {},
+    "Edit Note for %@" : {},
     "Edit Routes" : {
       "localizations" : {
         "ja" : {
@@ -24006,6 +24011,7 @@
         }
       }
     },
+    "Edit or clear this value in the terminal." : {},
     "Edit the Host's session name." : {
       "localizations" : {
         "ja" : {
@@ -24721,6 +24727,7 @@
         }
       }
     },
+    "Enter a number" : {},
     "Enter a title." : {
       "localizations" : {
         "ja" : {
@@ -31689,6 +31696,7 @@
         }
       }
     },
+    "Heeler doesn't know this question's layout. Answer it in the terminal." : {},
     "Heeler doesn't know this question's layout. Answer it with these keys or in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -37952,6 +37960,7 @@
         }
       }
     },
+    "Keep" : {},
     "Keep the phrases you send an Agent over and over, one tap away." : {
       "localizations" : {
         "ja" : {
@@ -42260,6 +42269,7 @@
         }
       }
     },
+    "Next Option" : {},
     "Next post" : {
       "localizations" : {
         "ja" : {
@@ -45415,6 +45425,7 @@
         }
       }
     },
+    "Note for %@" : {},
     "Notes from the terminal: %@" : {
       "localizations" : {
         "ja" : {
@@ -46151,6 +46162,7 @@
         }
       }
     },
+    "Oh My Pi sends a note only with a chosen option." : {},
     "Oh My Pi takes no note with an approval." : {
       "localizations" : {
         "ja" : {
@@ -46173,6 +46185,7 @@
         }
       }
     },
+    "Oh My Pi takes notes only on the question's options." : {},
     "Oh My Pi won't ask again for %@ in this session." : {
       "localizations" : {
         "ja" : {
@@ -46263,6 +46276,8 @@
         }
       }
     },
+    "Oh My Pi's question doesn't have focus. Answer it in the terminal." : {},
+    "Oh My Pi's question doesn't have focus. Press ↑ in the terminal to return to it, or Stop to cancel." : {},
     "On" : {
       "localizations" : {
         "ja" : {
@@ -48734,6 +48749,7 @@
         }
       }
     },
+    "Option" : {},
     "Option %lld could not be read." : {
       "comment" : "Why a Claude question shows as raw rows; %lld is the option ordinal",
       "localizations" : {
@@ -51898,6 +51914,7 @@
         }
       }
     },
+    "Previous Option" : {},
     "Previous attempt" : {
       "localizations" : {
         "ja" : {
@@ -54537,6 +54554,7 @@
         }
       }
     },
+    "Remove Note" : {},
     "Remove Old Copy" : {
       "comment" : "Plugin notice action button",
       "localizations" : {
@@ -57578,6 +57596,7 @@
         }
       }
     },
+    "Save Note" : {},
     "Save Without Connecting" : {
       "localizations" : {
         "ja" : {
@@ -57623,6 +57642,7 @@
         }
       }
     },
+    "Save or close Oh My Pi's note editor before answering." : {},
     "Save to Files" : {
       "localizations" : {
         "ja" : {
@@ -79376,6 +79396,8 @@
         }
       }
     },
+    "Type your answer" : {},
+    "Type your notes" : {},
     "Type your own answer" : {
       "localizations" : {
         "ja" : {
