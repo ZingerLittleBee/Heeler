@@ -336,7 +336,9 @@ struct OMPDialogParserTests {
         #expect(!pending.isMultiSelect)
         #expect(pending.options.map(\.label) == ["Opção A", "Opção B", "Opção C", "Other (type your own)"])
         #expect(pending.options.map(\.role) == [.answer, .answer, .answer, .otherText])
-        #expect(pending.options.allSatisfy { $0.number == nil && $0.isChecked == nil && $0.input == nil })
+        #expect(pending.options.allSatisfy { $0.number == nil && $0.isChecked == nil })
+        #expect(pending.options.prefix(3).allSatisfy { $0.input == nil })
+        #expect(pending.options[3].input == .placeholder("type your own"))
         #expect(pending.focus == DialogFocusState(focusedOrdinal: 1))
         #expect(!pending.answersHeld)
 
@@ -458,16 +460,210 @@ struct OMPDialogParserTests {
             ])
     }
 
-    /// Dropdown and text HTML forms are still detected as OMP panels (never
-    /// `.none`), returning borderless `displayLines` so the user can read them
-    /// in the fallback card.
-    @Test func htmlFormSelectAndTextStayUnrecognizedWithDisplayLines() throws {
-        let excerpt = try #require(try parse("omp-41-html-form-select-text").excerpt)
+    /// `<select>` dropdowns parse natively (closed, unfocused, expanded overlay,
+    /// and stepped via Left/Right) while keeping a stable fingerprint across
+    /// options so step-by-step moves verify against the same dialog.
+    @Test func htmlFormSelectDropdownParsesClosedOpenUnfocusedAndStepped() throws {
+        let closed = try dialog("omp-43-html-form-select-a-closed")
+        #expect(closed.kind == .ompQuestion)
+        #expect(closed.title == "Deployment region")
+        #expect(closed.body == ["Region", "Deployment region"])
+        #expect(closed.subject.escReleasesFocus)
+        #expect(
+            closed.subject.ompFieldKind
+                == .select(currentLabel: "US East", total: 4, isRequired: true, error: nil))
+        #expect(closed.focus.focusedOrdinal == 1)
+        #expect(!closed.focus.keysMissOptions)
+        #expect(!closed.focus.dropdownOpen)
+        #expect(closed.options.count == 4)
+        #expect(closed.options[0].label == "US East")
+
+        let unfocused = try dialog("omp-43-html-form-select-b-unfocused")
+        #expect(unfocused.focus.focusedOrdinal == nil)
+        #expect(unfocused.focus.keysMissOptions)
+        #expect(unfocused.fingerprint == closed.fingerprint)
+
+        let open = try dialog("omp-43-html-form-select-c-open")
+        #expect(open.focus.dropdownOpen)
+        #expect(open.focus.focusedOrdinal == 1)
+        #expect(open.fingerprint == closed.fingerprint)
+        #expect(
+            DialogExpectation.dropdownClosed.isMet(
+                by: DialogObservation(screen: try ScreenFixture.screen("omp-43-html-form-select-a-closed"), program: .omp),
+                fingerprint: open.fingerprint))
+        #expect(
+            !DialogExpectation.dropdownClosed.isMet(
+                by: DialogObservation(screen: try ScreenFixture.screen("omp-43-html-form-select-c-open"), program: .omp),
+                fingerprint: open.fingerprint))
+
+        let stepped = try dialog("omp-43-html-form-select-d-after-right")
+        #expect(stepped.focus.focusedOrdinal == 2)
+        #expect(
+            stepped.subject.ompFieldKind
+                == .select(currentLabel: "EU West", total: 4, isRequired: true, error: nil))
+        #expect(stepped.fingerprint == closed.fingerprint)
+
+        // Multi-field form starting on a `<select>` followed by folded text.
+        let multi = try dialog("omp-41-html-form-select-text")
+        #expect(multi.title == "Region")
+        #expect(multi.progress == "Question 1/2")
+        #expect(multi.subject.questionHeaders == ["Region", "note"])
+        #expect(
+            multi.subject.ompFieldKind
+                == .select(currentLabel: "US East", total: 2, isRequired: false, error: nil))
+    }
+
+    @Test func htmlFormSelectMultipleParsesAsCheckboxMultiSelect() throws {
+        let initial = try dialog("omp-44-html-form-select-multi-a-dialog")
+        #expect(initial.kind == .ompQuestion)
+        #expect(initial.isMultiSelect)
+        #expect(initial.title == "Build targets")
+        #expect(initial.body == ["Targets", "Build targets"])
+        #expect(initial.options.map(\.label) == ["iOS", "macOS", "visionOS"])
+        #expect(initial.options.allSatisfy { $0.role == .answer })
+        #expect(initial.focus == DialogFocusState(focusedOrdinal: 1, checked: []))
+
+        let checked = try dialog("omp-44-html-form-select-multi-b-checked")
+        #expect(checked.focus == DialogFocusState(focusedOrdinal: 3, checked: [1, 3]))
+        #expect(checked.fingerprint == initial.fingerprint)
+    }
+
+    @Test func htmlFormTextAndNumberInputsParsePlaceholderTypedRangeAndErrors() throws {
+        let empty = try dialog("omp-45-html-form-text-a-empty")
+        #expect(empty.kind == .ompQuestion)
+        #expect(empty.title == "Release version")
+        #expect(empty.body == ["Release", "Release version"])
+        #expect(empty.progress == "Question 1/2")
+        #expect(empty.subject.questionHeaders == ["Release version", "Retry limit"])
+        #expect(
+            empty.subject.ompFieldKind
+                == .text(isMultiline: false, isNumber: false, isRequired: true, rangeHint: nil, error: nil))
+        #expect(empty.focus.focusedOrdinal == 1)
+        #expect(empty.focus.inputText == nil)
+        #expect(empty.options.first?.input == .placeholder("e.g. 2.1.0"))
+
+        let unfocused = try dialog("omp-45-html-form-text-b-unfocused")
+        #expect(unfocused.focus.focusedOrdinal == nil)
+        #expect(unfocused.focus.keysMissOptions)
+        #expect(unfocused.focus.inputText == nil)
+        #expect(unfocused.fingerprint == empty.fingerprint)
+
+        let filled = try dialog("omp-45-html-form-text-c-filled")
+        #expect(filled.focus.inputText == "2.1.0")
+        #expect(filled.options.first?.input == .text("2.1.0"))
+        #expect(filled.fingerprint == empty.fingerprint)
+
+        let numberEmpty = try dialog("omp-45-html-form-number-a-empty")
+        #expect(numberEmpty.title == "Retry limit")
+        #expect(numberEmpty.progress == "Question 2/2")
+        #expect(numberEmpty.subject.questionHeaders == ["Release version", "Retry limit"])
+        #expect(
+            numberEmpty.subject.ompFieldKind
+                == .text(isMultiline: false, isNumber: true, isRequired: true, rangeHint: "1–10", error: nil))
+        #expect(numberEmpty.focus.inputText == nil)
+        #expect(numberEmpty.options.first?.input == .placeholder("3"))
+
+        let numberFilled = try dialog("omp-45-html-form-number-b-filled")
+        #expect(numberFilled.focus.inputText == "5")
+        #expect(numberFilled.fingerprint == numberEmpty.fingerprint)
+
+        let numberError = try dialog("omp-45-html-form-number-c-error")
+        #expect(numberError.title == "Retry limit")
+        #expect(numberError.focus.inputText == "99")
+        #expect(
+            numberError.subject.ompFieldKind
+                == .text(
+                    isMultiline: false, isNumber: true, isRequired: true, rangeHint: "1–10",
+                    error: "Must be at most 10"))
+
+        let review = try dialog("omp-45-html-form-text-number-submit")
+        #expect(review.kind == .ompQuestionReview)
+        #expect(
+            review.subject.reviewAnswers == [
+                .init(question: "Release version", answer: "2.1.0"),
+                .init(question: "Retry limit", answer: "5"),
+            ])
+        #expect(review.focus.focusedOrdinal == 1)
+
+        // A skipped optional field (`○`) draws its placeholder where the
+        // answer goes; the review must not read it as one.
+        let skipped = try dialog("omp-48-html-form-review-unanswered")
+        #expect(skipped.kind == .ompQuestionReview)
+        #expect(
+            skipped.subject.reviewAnswers == [
+                .init(question: "Teste: qual opção você escolhe?", answer: "Opção B"),
+                .init(question: "Deployment region", answer: "EU West"),
+                .init(question: "Port", answer: "9090"),
+                .init(question: "Notes", answer: ""),
+            ])
+    }
+
+    @Test func htmlFormTextareaParsesEmptyUnfocusedAndMultilineContent() throws {
+        let empty = try dialog("omp-46-html-form-textarea-a-empty")
+        #expect(empty.kind == .ompQuestion)
+        #expect(empty.title == "Release notes")
+        #expect(empty.body == ["Notes", "Release notes"])
+        #expect(
+            empty.subject.ompFieldKind
+                == .text(isMultiline: true, isNumber: false, isRequired: true, rangeHint: nil, error: nil))
+        #expect(empty.focus.focusedOrdinal == 1)
+        #expect(empty.focus.inputText == nil)
+        #expect(empty.options.first?.input == .placeholder("Summarize changes"))
+
+        let unfocused = try dialog("omp-46-html-form-textarea-b-unfocused")
+        #expect(unfocused.focus.focusedOrdinal == nil)
+        #expect(unfocused.focus.keysMissOptions)
+        #expect(unfocused.focus.inputText == nil)
+        #expect(unfocused.fingerprint == empty.fingerprint)
+
+        let multiline = try dialog("omp-46-html-form-textarea-c-multiline")
+        #expect(multiline.focus.inputText == "First line\nSecond line\nThird line")
+        #expect(multiline.fingerprint == empty.fingerprint)
+        #expect(
+            DialogExpectation.inputText("First line\nSecond line\nThird line").isMet(
+                by: DialogObservation(
+                    screen: try ScreenFixture.screen("omp-46-html-form-textarea-c-multiline"), program: .omp),
+                fingerprint: empty.fingerprint))
+    }
+
+    @Test func htmlFormInlineOptionNoteAndOtherRowParseWithoutBreakingFingerprint() throws {
+        let noteOpen = try dialog("omp-47-html-form-note-a-open")
+        #expect(noteOpen.kind == .ompQuestion)
+        #expect(noteOpen.title == "Which package should we refactor first?")
+        #expect(noteOpen.focus.notesText == "")
+        #expect(noteOpen.subject.ompNoteTarget == "Core")
+        #expect(noteOpen.focus.focusedOrdinal == 1)
+
+        let noteTyped = try dialog("omp-47-html-form-note-b-typed")
+        #expect(noteTyped.focus.notesText == "Needs cleanup first")
+        #expect(noteTyped.subject.ompNoteTarget == "Core")
+        #expect(noteTyped.fingerprint == noteOpen.fingerprint)
+
+        let otherFocused = try dialog("omp-47-html-form-other-a-focused")
+        #expect(otherFocused.focus.notesText == nil)
+        #expect(otherFocused.focus.focusedOrdinal == 3)
+        #expect(otherFocused.focus.inputText == nil)
+        #expect(otherFocused.options[2].input == .placeholder("type your own"))
+        #expect(otherFocused.fingerprint == noteOpen.fingerprint)
+
+        let otherTyped = try dialog("omp-47-html-form-other-b-typed")
+        #expect(otherTyped.focus.focusedOrdinal == 3)
+        #expect(otherTyped.focus.inputText == "networking")
+        #expect(otherTyped.options[2].input == .text("networking"))
+        #expect(otherTyped.fingerprint == otherFocused.fingerprint)
+    }
+
+    /// An unknown single-section `Ask` panel with no recognized HTML form
+    /// control stays `.unrecognized` with borderless `displayLines`.
+    @Test func htmlFormUnknownLayoutStaysUnrecognizedWithDisplayLines() throws {
+        let screen = Self.panel(
+            border: "╭─ Ask " + String(repeating: "─", count: 24) + "╮",
+            details: ["Custom widget", "Unsupported control"])
+        let excerpt = try #require(OMPDialogParser.parse(screen).excerpt)
         #expect(excerpt.numbered.isEmpty)
-        #expect(excerpt.reason.contains("choice questions"))
         let lines = try #require(excerpt.displayLines)
-        #expect(lines.first == "Ask · 1 of 2 answered")
-        #expect(lines.contains { $0.contains("US East") })
+        #expect(lines.first == "Ask")
+        #expect(lines.contains("Custom widget"))
         #expect(!lines.joined(separator: "\n").contains("╭"))
     }
 

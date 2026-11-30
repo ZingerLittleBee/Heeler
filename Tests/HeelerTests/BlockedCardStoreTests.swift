@@ -1045,6 +1045,96 @@ struct BlockedCardStoreTests {
         #expect(store.content == .none)
     }
 
+    @Test func anOMPHTMLFormSelectClosesOpenOverlayStepsRightAndSubmits() async throws {
+        let open = try ScreenFixture.screen("omp-43-html-form-select-c-open")
+        let closed = try ScreenFixture.screen("omp-43-html-form-select-a-closed")
+        let stepped = try ScreenFixture.screen("omp-43-html-form-select-d-after-right")
+        let done = try ScreenFixture.screen("omp-38-html-form-radio-h-cancelled")
+        let pane = FakePane(open)
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { try await pane.read() },
+                sendKeys: { keys in
+                    await pane.send(keys)
+                    if keys == ["esc"] {
+                        await pane.show(closed)
+                    } else if keys == ["right"] {
+                        await pane.show(stepped)
+                    } else if keys == ["enter"] {
+                        await pane.show(done)
+                    }
+                },
+                paste: { await pane.paste($0) }),
+            clock: ManualClock().clock)
+        let request = Self.ompAsk(
+            "call_sel_1",
+            [
+                FakeQuestionTUI.Question(
+                    header: "Region", text: "Deployment region",
+                    options: ["US East", "EU West", "Asia Pacific", "US West"])
+            ])
+        store.update(transcript: Self.transcript(pending: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected an OMP select card, got \(store.content)")
+            return
+        }
+        #expect(card.dialog.focus.dropdownOpen)
+        #expect(card.request?.callID == "call_sel_1")
+
+        await store.perform(.choose(ordinal: 2))
+
+        #expect(await pane.keys == [["esc"], ["right"], ["enter"]])
+        #expect(store.progress == .ready)
+        #expect(store.notice == nil)
+        #expect(store.content == .none)
+    }
+
+    @Test func anOMPHTMLFormTextareaPastesMultilineTextAndSubmits() async throws {
+        let empty = try ScreenFixture.screen("omp-46-html-form-textarea-a-empty")
+        let filled = try ScreenFixture.screen("omp-46-html-form-textarea-c-multiline")
+        let done = try ScreenFixture.screen("omp-38-html-form-radio-h-cancelled")
+        let pane = FakePane(empty)
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { try await pane.read() },
+                sendKeys: { keys in
+                    await pane.send(keys)
+                    if keys == ["enter"] {
+                        await pane.show(done)
+                    }
+                },
+                paste: { text in
+                    await pane.paste(text)
+                    await pane.show(filled)
+                }),
+            clock: ManualClock().clock)
+        let request = Self.ompAsk(
+            "call_ta_1",
+            [FakeQuestionTUI.Question(header: "Notes", text: "Release notes", options: [])])
+        store.update(transcript: Self.transcript(pending: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected an OMP textarea card, got \(store.content)")
+            return
+        }
+        #expect(
+            card.dialog.subject.ompFieldKind
+                == .text(isMultiline: true, isNumber: false, isRequired: true, rangeHint: nil, error: nil))
+
+        await store.perform(.respond(ordinal: 1, text: "First line\r\nSecond line\r\nThird line"))
+
+        #expect(await pane.pastes == ["First line\nSecond line\nThird line"])
+        #expect(await pane.keys == [["enter"]])
+        #expect(store.progress == .ready)
+        #expect(store.notice == nil)
+        #expect(store.content == .none)
+    }
+
     @Test func aGuardedQuestionSendsNoKeysAndSaysWhy() async throws {
         let tui = FakeQuestionTUI(.omp, [Self.fruit])
         await tui.holdDraft("my draft text")

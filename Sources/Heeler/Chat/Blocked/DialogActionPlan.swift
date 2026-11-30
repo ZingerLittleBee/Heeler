@@ -66,6 +66,9 @@ enum DialogExpectation: Sendable, Hashable {
     /// Claude's question with previews: the same question, its notes field
     /// closed, so keys reach the options again.
     case notesClosed
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: a `<select>` dropdown overlay has
+    /// closed back to its inline value row.
+    case dropdownClosed
     /// The same dialog with exactly these options checked.
     case checked(Set<Int>)
     /// A dialog on this page: Claude's active question tab or `Review your
@@ -201,7 +204,7 @@ extension DialogExpectation {
                 == DialogRowScanner.comparable(page)
         case .queuedNotice(let title):
             return CodexQueuedNotice.shows(answerTo: title, in: observation.screen)
-        case .focus, .focusReleased, .feedbackMode, .inputText, .notes, .notesClosed, .checked:
+        case .focus, .focusReleased, .feedbackMode, .inputText, .notes, .notesClosed, .dropdownClosed, .checked:
             break
         }
         guard let dialog = observation.result.dialog, dialog.fingerprint.matches(fingerprint) else { return false }
@@ -222,11 +225,27 @@ extension DialogExpectation {
                 let start = DialogRowScanner.comparable(String(shown.dropLast()))
                 return !start.isEmpty && expected.hasPrefix(start)
             }
-            return DialogRowScanner.comparable(shown) == expected
+            if DialogRowScanner.comparable(shown) == expected { return true }
+            // A multi-line textarea clips individual long lines with `…`.
+            let shownLines = shown.split(separator: "\n", omittingEmptySubsequences: false)
+            let expectedLines = text.split(separator: "\n", omittingEmptySubsequences: false)
+            if shownLines.count == expectedLines.count, shownLines.count > 1 {
+                return zip(shownLines, expectedLines).allSatisfy { shownLine, expectedLine in
+                    let exp = DialogRowScanner.comparable(String(expectedLine))
+                    if shownLine.hasSuffix("…"), !exp.hasSuffix("…") {
+                        let start = DialogRowScanner.comparable(String(shownLine.dropLast()))
+                        return !start.isEmpty && exp.hasPrefix(start)
+                    }
+                    return DialogRowScanner.comparable(String(shownLine)) == exp
+                }
+            }
+            return false
         case .notes(let text):
             return focus.notesText.map(DialogRowScanner.comparable) == DialogRowScanner.comparable(text)
         case .notesClosed:
             return focus.notesText == nil
+        case .dropdownClosed:
+            return !focus.dropdownOpen
         case .checked(let ordinals):
             return focus.checked == ordinals
         case .page, .queuedNotice:

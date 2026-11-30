@@ -202,11 +202,14 @@ struct DialogFocusState: Sendable, Hashable {
     /// scrollback or one of the card's fields has the keyboard, and keys
     /// would miss the options.
     var keysMissOptions: Bool
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: a `<select>` dropdown overlay is
+    /// currently expanded below its value row.
+    var dropdownOpen: Bool
 
     init(
         focusedOrdinal: Int? = nil, checked: Set<Int> = [], inputText: String? = nil,
         notesText: String? = nil, savedNotes: String? = nil, feedbackOrdinal: Int? = nil,
-        composerDraftGuard: Bool = false, keysMissOptions: Bool = false
+        composerDraftGuard: Bool = false, keysMissOptions: Bool = false, dropdownOpen: Bool = false
     ) {
         self.focusedOrdinal = focusedOrdinal
         self.checked = checked
@@ -216,6 +219,7 @@ struct DialogFocusState: Sendable, Hashable {
         self.feedbackOrdinal = feedbackOrdinal
         self.composerDraftGuard = composerDraftGuard
         self.keysMissOptions = keysMissOptions
+        self.dropdownOpen = dropdownOpen
     }
 }
 
@@ -262,6 +266,19 @@ struct DialogSubject: Sendable, Hashable {
     /// the composer first, and a second Esc there cancels the ask and ends
     /// the turn.
     var escReleasesFocus = false
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: the active control kind and its
+    /// screen metadata (dropdown selection, single-line/numeric input, or
+    /// multiline textarea).
+    var ompFieldKind: OMPFieldKind?
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: the option label named by an open
+    /// inline `Note for <label>` editor.
+    var ompNoteTarget: String?
+
+    enum OMPFieldKind: Sendable, Hashable {
+        case choice(error: String? = nil)
+        case select(currentLabel: String, total: Int, isRequired: Bool, error: String? = nil)
+        case text(isMultiline: Bool, isNumber: Bool, isRequired: Bool, rangeHint: String? = nil, error: String? = nil)
+    }
     /// Claude's question headers in tab order (`Colors`, `Size`), without
     /// the Submit tab. A single question shows its one header chip. Oh My
     /// Pi's tabs likewise, shown only for several questions.

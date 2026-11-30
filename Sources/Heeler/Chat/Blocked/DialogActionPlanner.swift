@@ -70,6 +70,20 @@ enum DialogActionPlanner {
         guard !trimmed.isEmpty else { throw .emptyText }
         return trimmed
     }
+
+    /// `text` as a multi-line textarea takes it over bracketed paste: line
+    /// breaks normalized to LF, outer whitespace trimmed, and control
+    /// characters (including Tab and Esc) rejected.
+    static func multilineFieldText(_ text: String) throws(DialogPlanError) -> String {
+        let normalized = TerminalTextSafety.normalizingNewlines(text)
+            .replacingOccurrences(of: "\u{2028}", with: "\n")
+            .replacingOccurrences(of: "\u{2029}", with: "\n")
+        guard TerminalTextSafety.containsOnlySafeScalars(normalized), !normalized.unicodeScalars.contains("\t")
+        else { throw .unsafeText }
+        let trimmed = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw .emptyText }
+        return trimmed
+    }
 }
 
 extension BlockedDialog {

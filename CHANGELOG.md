@@ -52,6 +52,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Answer Oh My Pi 19.2.1's HTML `<form>` `ask` prompts directly from the **Chat** Blocked card, including radio and checkbox groups, `<select>` dropdowns and multi-select lists, single-line text and number inputs, multi-line textareas, custom `Other` answers, open inline option notes, multi-question review pages, and two-step **Stop** cancellation. (PR #930)
 - Preserve cached **Chat** messages, downloaded Host files, and the saved **Host** catalog when Heeler launches before protected data is available or when the Host catalog cannot be read, showing **Hosts Unavailable** with pairing and adding disabled until the catalog loads again instead of clearing caches or overwriting saved Hosts. (PR #924)
 - Give a Herdr TUI pane's size back to desktop clients as soon as you leave its Agent or Shell Terminal (going back to the list, switching to Chat, opening Changes, or switching to another terminal) instead of holding the phone's viewport size while the attach stayed retained off-screen. (refs #918)
 - Keep an Antigravity CLI Agent's **Chat** showing its conversation when Heeler returns to the foreground and reconnects to a macOS or Linux Rex Host, with **Reconnecting…** and **Updating session…** in the title. Chat switched to the terminal and then to **Looking for the conversation…** until the Agent's status was read again. (PR #927)
