@@ -658,9 +658,12 @@ struct AgentDetailView: View {
             let console = console
             let viewer = presenceToken
             let sceneID = sceneRouting?.sceneID
+            let agentID = agent.id
+            let ownerID = retentionOwnerID
             mount.scheduleExit(isVisible: isVisible) {
                 focus.leave()
                 console.setAgentShown(nil, viewer: viewer, scene: sceneID)
+                console.agentTerminals.release(agentID: agentID, ownerID: ownerID)
                 session.detailDidDisappear(key)
             }
         }

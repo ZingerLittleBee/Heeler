@@ -29,6 +29,11 @@ struct HostCapabilities: Equatable, Sendable {
     /// One client at a time holds a terminal, so another may take it over. A
     /// herdr-core Terminal has no such thing: every viewer may type (ADR 0031).
     var takeOver = true
+    /// An off-screen terminal attach can stay connected without holding the
+    /// remote pane's size away from other clients (ADR 0017). Herdr TUI direct
+    /// attach holds the server's resize lock until the client disconnects, so
+    /// leaving detaches at once instead of retaining an idle attach.
+    var retainsHiddenTerminals = true
     /// The Composer's Stop, which shows in Send's place.
     var composerStop = true
     var desktopAppNaming: HerdrAppNaming?
@@ -254,6 +259,7 @@ extension HostCapabilities {
             startsInWindowsDirectories: tuiOnWindows)
         offersWindowsFiles = coreOnWindows
         isNativeWindowsTUI = tuiOnWindows
+        retainsHiddenTerminals = !offered
         offersDroidChatHook = coreChatPrograms?.contains(.droid) == true
         renamesConversationTitles = offered || serverKind == .herdrCore
     }

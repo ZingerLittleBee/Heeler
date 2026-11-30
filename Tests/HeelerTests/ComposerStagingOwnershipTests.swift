@@ -16,7 +16,8 @@ struct ComposerStagingOwnershipTests {
         let fixture = try await ConnectedAgentFixture.make()
         let cache = AgentTerminalCache()
         let owner = UUID()
-        let entry = cache.acquire(agent: fixture.agent, console: fixture.console, ownerID: owner)
+        let entry = cache.acquire(
+            agent: fixture.agent, console: fixture.console, ownerID: owner, retainsWhenHidden: true)
         entry.attach.viewDidResize(cols: 80, rows: 24)
         try #require(await Self.eventually { await fixture.transport.hasLiveAttachSession })
 
