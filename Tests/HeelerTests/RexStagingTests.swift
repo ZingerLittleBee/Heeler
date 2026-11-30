@@ -174,8 +174,9 @@ struct RexStagingTests {
             capabilities: capabilities, workspaceID: "session:studio", removesSavedChat: false)
         #expect(offers.attachments == opens)
         let posix = kernel == HerdrCoreLocator.linuxKernel || kernel == HerdrCoreLocator.macOSKernel
-        #expect(offers.newAgent == posix && offers.renameWorkspace == posix)
-        #expect(offers.renameAgent == posix && !offers.close)
+        #expect(offers.newAgent == opens && offers.renameWorkspace == opens)
+        #expect(offers.renameAgent == opens && !offers.close)
+        #expect(capabilities.worktrees == posix && capabilities.rowsReadChanges == posix)
         // The catalog's Host knows no kernel, so nothing offers them ahead.
         #expect(!Self.rex.capabilities.uploads)
     }

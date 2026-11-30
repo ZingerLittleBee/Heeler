@@ -628,10 +628,16 @@ struct HerdrCoreWindowsComposerTests {
 
     @Test func aWindowsHerdrTUIHostAndAnUnconfirmedOneAreUnchanged() {
         let tui = HostCapabilities(serverKind: .herdrTUI, platform: .nativeWindows)
-        #expect(tui == HostCapabilities(serverKind: .herdrTUI))
+        #expect(tui.isNativeWindowsTUI)
+        #expect(!tui.isNativeWindowsCore)
         #expect(tui.composerSend)
         #expect(tui.composerStop)
+        #expect(!tui.hostScripts)
+        #expect(!tui.rowsReadChanges)
+        #expect(tui.startsInWindowsDirectories)
+        #expect(tui.chatPrograms == AgentChatAvailability.nativeWindowsFilePrograms)
         let unconfirmed = HostCapabilities(serverKind: .unconfirmed, platform: .nativeWindows)
+        #expect(unconfirmed == HostCapabilities(serverKind: .unconfirmed))
         #expect(!unconfirmed.composerSend)
         #expect(!unconfirmed.composerStop)
     }

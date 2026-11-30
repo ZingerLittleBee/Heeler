@@ -378,7 +378,7 @@ struct HerdrCoreDesktopAppNamingTests {
 
         #expect(!fixture.capabilities.renameWorkspace(id: derived))
         #expect(!fixture.capabilities.renameWorkspace(id: Self.labeledSpaceID))
-        #expect(!fixture.capabilities.renameAgent)
+        #expect(fixture.capabilities.renameAgent)
         await #expect(throws: TransportError.self) {
             try await fixture.store.renameWorkspace(derived, label: "no", on: fixture.host.id)
         }

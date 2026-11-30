@@ -246,7 +246,7 @@ struct TmuxChatTests {
             #expect(rig.store.chatStore(for: agent, program: unoffered) == nil)
         }
         #expect(await rig.checks == 0)
-        #expect(rig.store.hostPlatforms[host.id] == nil)
+        #expect(rig.store.hostPlatforms[host.id] == .posix)
     }
 
     // MARK: Binding across programs and macOS SIP shell
