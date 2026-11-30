@@ -1,25 +1,5 @@
 import SwiftUI
 
-/// A dialog drawn over the terminal, for the moments when the terminal itself
-/// cannot answer: the session ended, or it has not started yet.
-///
-/// It carries its own background on purpose. The first version was a bare
-/// `ContentUnavailableView`, which is transparent by design — over a live
-/// terminal that left the copy competing with whatever glyphs happened to be
-/// underneath it, and losing.
-///
-/// The background is the terminal's, not the system's: the theme owns the
-/// whole screen (see `surfaceBackground(for:)`), and a `.regularMaterial` card
-/// over a Solarized or Nord grid reads as a piece of some other app. The card
-/// lifts off the terminal background rather than matching it, or it would be
-/// invisible on the surface it sits on.
-enum TerminalStatusGlyph {
-    case symbol(String)
-    /// For states the app is actively working through, where a still icon
-    /// would read as "stuck".
-    case progress
-}
-
 /// The status overlay Agent detail presents for one terminal state.
 /// Keeping this mapping as a value lets hosted lifecycle tests observe the
 /// actual presentation choice without snapshotting Ghostty's live Metal tree.
@@ -85,6 +65,12 @@ struct TerminalStatusPresentation: Equatable {
             dimsBackground: true)
     }
 
+    var hostLink: HostLink {
+        if self == .reconnecting { return .broken }
+        if self == .restarting { return .open }
+        return .opening
+    }
+
     init?(status: AttachTerminalStore.Status) {
         switch status {
         case .waitingForSize, .connecting:
@@ -115,8 +101,21 @@ struct TerminalStatusPresentation: Equatable {
     }
 }
 
+/// A dialog drawn over the terminal, for the moments when the terminal itself
+/// cannot answer: the session ended, or it has not started yet.
+///
+/// It carries its own background on purpose. The first version was a bare
+/// `ContentUnavailableView`, which is transparent by design — over a live
+/// terminal that left the copy competing with whatever glyphs happened to be
+/// underneath it, and losing.
+///
+/// The background is the terminal's, not the system's: the theme owns the
+/// whole screen (see `surfaceBackground(for:)`), and a `.regularMaterial` card
+/// over a Solarized or Nord grid reads as a piece of some other app. The card
+/// lifts off the terminal background rather than matching it, or it would be
+/// invisible on the surface it sits on.
 struct TerminalStatusDialog<Actions: View>: View {
-    let glyph: TerminalStatusGlyph
+    let systemImage: String
     let title: String
     var message: String?
     /// The active terminal theme's colours. Defaults to the system palette so
@@ -138,16 +137,9 @@ struct TerminalStatusDialog<Actions: View>: View {
             }
 
             VStack(spacing: 12) {
-                switch glyph {
-                case .symbol(let name):
-                    Image(systemName: name)
-                        .font(.system(size: 34))
-                        .foregroundStyle(palette.foreground.opacity(0.7))
-                case .progress:
-                    ProgressView()
-                        .controlSize(.large)
-                        .tint(palette.foreground.opacity(0.7))
-                }
+                Image(systemName: systemImage)
+                    .font(.system(size: 34))
+                    .foregroundStyle(palette.foreground.opacity(0.7))
                 Text(title)
                     .font(.headline)
                     .foregroundStyle(palette.foreground)
@@ -239,14 +231,14 @@ extension EnvironmentValues {
 
 extension TerminalStatusDialog where Actions == EmptyView {
     init(
-        glyph: TerminalStatusGlyph,
+        systemImage: String,
         title: String,
         message: String? = nil,
         palette: TerminalThemePalette = .system,
         dimsBackground: Bool = true
     ) {
         self.init(
-            glyph: glyph, title: title, message: message, palette: palette,
+            systemImage: systemImage, title: title, message: message, palette: palette,
             dimsBackground: dimsBackground, actions: { EmptyView() })
     }
 }
@@ -256,7 +248,7 @@ extension TerminalStatusDialog where Actions == EmptyView {
     ZStack {
         palette.background
         TerminalStatusDialog(
-            glyph: .symbol("cable.connector.slash"),
+            systemImage: "cable.connector.slash",
             title: "Session Ended",
             message: "The session ended.",
             palette: palette
@@ -264,14 +256,5 @@ extension TerminalStatusDialog where Actions == EmptyView {
             Button("Reattach") {}
                 .buttonStyle(.terminalStatusPrimary)
         }
-    }
-}
-
-#Preview("Connecting") {
-    let palette = TerminalThemeOption.solarized.palette(for: .dark)
-    ZStack {
-        palette.background
-        TerminalStatusDialog(
-            glyph: .progress, title: "Connecting…", palette: palette, dimsBackground: false)
     }
 }

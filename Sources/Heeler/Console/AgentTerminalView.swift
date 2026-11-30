@@ -2045,7 +2045,7 @@ struct AgentTerminalView: View {
             // Ahead of the terminal status: this window released its Attach
             // on purpose, so its stopped terminal says nothing useful.
             TerminalStatusDialog(
-                glyph: .symbol(away.systemImage),
+                systemImage: away.systemImage,
                 title: away.title,
                 message: away.message,
                 palette: themePalette
@@ -2062,16 +2062,17 @@ struct AgentTerminalView: View {
         {
             switch presentation.kind {
             case .connecting:
-                // No dim: a reattach would otherwise flash the whole screen dark.
-                TerminalStatusDialog(
-                    glyph: .progress,
+                HostLinkStatus(
+                    link: presentation.hostLink,
+                    hostName: hosts.first { $0.id == agent.hostID }?.displayName,
                     title: presentation.title,
-                    message: presentation.message,
-                    palette: themePalette,
-                    dimsBackground: presentation.dimsBackground)
+                    detail: presentation.message,
+                    theme: terminal.themes.selection(for: themeAppearance),
+                    appearance: themeAppearance,
+                    backdrop: true)
             case .ended:
                 TerminalStatusDialog(
-                    glyph: .symbol("cable.connector.slash"),
+                    systemImage: "cable.connector.slash",
                     title: presentation.title,
                     message: presentation.message,
                     palette: themePalette,
@@ -2082,7 +2083,7 @@ struct AgentTerminalView: View {
                 }
             case .finished:
                 TerminalStatusDialog(
-                    glyph: .symbol("stop.circle"),
+                    systemImage: "stop.circle",
                     title: String(localized: "Agent Ended"),
                     message: console.agentEndedMessage(of: agent.id, keepingTo: session.corePin)
                         ?? presentation.message,

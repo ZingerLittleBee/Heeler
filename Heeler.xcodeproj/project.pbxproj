@@ -1111,6 +1111,7 @@
 		CD6468C4FE5F5F67671D33E6 /* HerdrCommandLineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90E77FA4275B5056D4C0808 /* HerdrCommandLineTests.swift */; };
 		CD7F12A6A8D1F064B44879C0 /* CodexRolloutFileName.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02B2098030E5048047D4B29 /* CodexRolloutFileName.swift */; };
 		CDB528A5A63CAAAF7694F6FC /* ClaudeTeammateTranscriptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADE8F4130935475EDD4076BF /* ClaudeTeammateTranscriptTests.swift */; };
+		CDECB5A889C0907A5B751066 /* MissingAgentProgressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B75295653AD211D61BE4EE6 /* MissingAgentProgressView.swift */; };
 		CECE02E9BEEA9589C7F6D7CE /* RexOrganization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D35DE1B1360AC47FD67500C /* RexOrganization.swift */; };
 		CF1C8E803B3A98CC36E199B6 /* UsageMiscLocalizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDCB84101E983154CA1087D1 /* UsageMiscLocalizationTests.swift */; };
 		CF2323019F65949DA4B9B7F2 /* AgyStep.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9454B2FE4D1BA88B3CCAECA7 /* AgyStep.swift */; };
@@ -1866,6 +1867,7 @@
 		4AD8BFCE96D2B7336EA8CB3B /* OverlayNetworkStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayNetworkStore.swift; sourceTree = "<group>"; };
 		4B263F98CDBBACD4EA5CB07F /* AgentUsageCharts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentUsageCharts.swift; sourceTree = "<group>"; };
 		4B3B1B79E0C4F33D37197FF1 /* DevinDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevinDialog.swift; sourceTree = "<group>"; };
+		4B75295653AD211D61BE4EE6 /* MissingAgentProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissingAgentProgressView.swift; sourceTree = "<group>"; };
 		4C07BE449E30F431C247AF01 /* TerminalFullKeyboardLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalFullKeyboardLayoutTests.swift; sourceTree = "<group>"; };
 		4C6B18C2C848652A89A8DEB0 /* LaunchPresetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchPresetViews.swift; sourceTree = "<group>"; };
 		4C6D00C5E1D095E6FD02BD1F /* HerdrCoreEventCursorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrCoreEventCursorTests.swift; sourceTree = "<group>"; };
@@ -3922,6 +3924,7 @@
 				D46DEE9ECECAF179DB591F32 /* InteractivePopGesture.swift */,
 				DE495B3E9477AF03F551A350 /* LiveInAnotherWindowPresentation.swift */,
 				17631B548FA0C56DD5318D7A /* MessageJumpControl.swift */,
+				4B75295653AD211D61BE4EE6 /* MissingAgentProgressView.swift */,
 				7BFDE250690943AAE1BCEE3F /* MovePaneSheet.swift */,
 				ADA42EBE95B7E6452127AD5C /* NewTerminalStore.swift */,
 				6CA18FC9DB67FF92D19A1C29 /* NewTerminalView.swift */,
@@ -5575,6 +5578,7 @@
 				14CC6A6376D440FC133DE2AA /* LocalizedPhrasing.swift in Sources */,
 				EC3D3382551005F654C11C40 /* MainActorContent.swift in Sources */,
 				DA5142568B326156F88E557D /* MessageJumpControl.swift in Sources */,
+				CDECB5A889C0907A5B751066 /* MissingAgentProgressView.swift in Sources */,
 				7BB273768E879E568B6D965C /* MovePaneSheet.swift in Sources */,
 				F6630E644A7C92B2AE50C021 /* NetworkPathChanges.swift in Sources */,
 				F798F4E66AE28EC63A41279A /* NewHostWizard.swift in Sources */,

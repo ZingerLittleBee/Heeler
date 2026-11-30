@@ -504,6 +504,7 @@ struct AgentDetailView: View {
                     isClosingTerminal: openTerminal.isClosingTerminal,
                     onCloseTerminal: { openTerminal.closeTerminal() },
                     finishedMessage: console.terminalEndedMessage(keepingTo: session.corePin, on: agent.hostID),
+                    hostName: hosts.first { $0.id == agent.hostID }?.displayName,
                     workspaceDrawer: workspaceDrawer,
                     keyboardHandoff: keyboardHandoff
                 ) {

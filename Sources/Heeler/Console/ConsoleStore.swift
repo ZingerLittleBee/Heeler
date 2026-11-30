@@ -1363,9 +1363,15 @@ final class ConsoleStore {
     func chatStore(for agent: ConsoleAgent, program: ChatProgram) -> AgentChatStore? {
         let capabilities = capabilities(for: agent.hostID)
         let savedChat = isSavedChat(agent.id)
+        let checksAntigravity = program == .agy && capabilities.requiresBoundAntigravity
+        if !savedChat, checksAntigravity, capabilities.offersChat(for: program),
+           antigravityChat(for: agent.id) == .checking, let existing = chatStores[agent.id], existing.program == program
+        {
+            touchChatStore(agent.id)
+            return existing
+        }
         guard savedChat
-            || (capabilities.offersChat(for: program)
-                && (!(program == .agy && capabilities.requiresBoundAntigravity) || hasBoundAntigravity(agent)))
+            || (capabilities.offersChat(for: program) && (!checksAntigravity || hasBoundAntigravity(agent)))
         else { return nil }
         if let existing = chatStores[agent.id], existing.program == program {
             touchChatStore(agent.id)
@@ -3834,7 +3840,19 @@ final class ConsoleStore {
                 return applyingClientTitles(to: previous)
             }
         }
-        return chatDisplayAgents.first { $0.id == id } ?? departedAgents.first { $0.id == id }
+        if let shown = chatDisplayAgents.first(where: { $0.id == id }) ?? departedAgents.first(where: { $0.id == id }) {
+            return shown
+        }
+        guard panesAwaitingForeground.contains(id), let projection = projections[id.hostID] else { return nil }
+        return cachedChats.agents(on: projection.host).first { $0.id == id }.map { pendingTitleRenames.applying(to: $0) }
+    }
+
+    func hostName(for hostID: Host.ID) -> String? {
+        catalogHost(hostID)?.displayName
+    }
+
+    func isRestoringSavedChats(on hostID: Host.ID) -> Bool {
+        cachedChats.restoringHosts.contains(hostID)
     }
 
     /// What became of an Agent a detail stays open on, for its Chat to say. Nil
@@ -4291,7 +4309,9 @@ final class ConsoleStore {
         }
         guard rex.isInventoryCurrent, rex.departedAgentsByPane[id.paneID] == nil else { return }
         guard let instance = rex.server?.instanceID, let pid = rex.antigravityForeground(in: id.paneID) else {
-            rexAntigravityChecks.removeValue(forKey: id)
+            if let check = rexAntigravityChecks[id], !antigravityCheckHolds(check, at: id) {
+                rexAntigravityChecks.removeValue(forKey: id)
+            }
             return
         }
         let evidence: ChatSessionEvidence
@@ -4331,14 +4351,15 @@ final class ConsoleStore {
             return check.conversation == nil ? .unavailable : .bound
         }
         guard rex.departedAgentsByPane[id.paneID] == nil else { return .unavailable }
-        guard rex.isInventoryCurrent else { return .checking }
+        guard rex.isInventoryCurrent, !rex.awaitsForeground(in: id.paneID) else { return .checking }
         return rex.antigravityForeground(in: id.paneID) == nil ? .unavailable : .checking
     }
 
     private func antigravityCheckHolds(_ check: RexAntigravityCheck, at id: ConsoleAgent.ID) -> Bool {
         guard let rex = projections[id.hostID] as? RexConsoleProjection else { return false }
         guard rex.isInventoryCurrent, rex.departedAgentsByPane[id.paneID] == nil else { return true }
-        return check.instance == rex.server?.instanceID && check.pid == rex.antigravityForeground(in: id.paneID)
+        guard check.instance == rex.server?.instanceID else { return false }
+        return check.pid == rex.antigravityForeground(in: id.paneID) || rex.mayStillHoldAntigravity(check.pid, in: id.paneID)
     }
 
     func chatProgram(for agent: ConsoleAgent, keepingTo corePin: TerminalCorePin? = nil) -> ChatProgram? {

@@ -253,6 +253,7 @@ final class AgentChatStore {
     private(set) var conversation: ChatConversationSnapshot
     /// Whether a Chat view is showing this conversation.
     private(set) var isVisible = false
+    private(set) var isReadingSavedCopy = true
     /// Changes whenever Chat starts following another conversation, which
     /// the timeline opens at its end instead of diffing into.
     private(set) var conversationGeneration = 0
@@ -1725,6 +1726,7 @@ final class AgentChatStore {
             matchSends()
             refreshBackgroundWork()
         }
+        if isReadingSavedCopy { isReadingSavedCopy = false }
     }
 
     /// Antigravity CLI and Claude Code report `Idle` or `Done` once a
