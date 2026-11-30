@@ -3847,6 +3847,10 @@ final class ConsoleStore {
         return cachedChats.agents(on: projection.host).first { $0.id == id }.map { pendingTitleRenames.applying(to: $0) }
     }
 
+    func hostName(for hostID: Host.ID) -> String? {
+        catalogHost(hostID)?.displayName
+    }
+
     func isRestoringSavedChats(on hostID: Host.ID) -> Bool {
         cachedChats.restoringHosts.contains(hostID)
     }

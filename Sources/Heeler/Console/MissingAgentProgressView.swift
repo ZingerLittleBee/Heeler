@@ -24,9 +24,10 @@ struct MissingAgentProgressView: View {
         let chromeScheme = theme.chromeColorScheme(for: appearance)
         ZStack {
             if showsStatus {
-                status(palette)
-                    .environment(\.colorScheme, chromeScheme)
-                    .transition(.opacity)
+                HostLinkStatus(
+                    link: link, hostName: presentation.hostName, title: presentation.title,
+                    detail: presentation.detail, theme: theme, appearance: appearance)
+                .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -74,27 +75,7 @@ struct MissingAgentProgressView: View {
             onBack: showsBackButton && usesVerticalToolbar ? { dismiss() } : nil)
     }
 
-    private func status(_ palette: TerminalThemePalette) -> some View {
-        VStack(spacing: 28) {
-            HostLinkDiagram(link: link, hostName: hostName, palette: palette)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: link)
-                .accessibilityHidden(true)
-            VStack(spacing: 4) {
-                Text(presentation.title)
-                    .font(.headline)
-                    .foregroundStyle(palette.foreground)
-                Text(presentation.detail)
-                    .font(.subheadline)
-                    .foregroundStyle(palette.foreground.opacity(0.7))
-                    .multilineTextAlignment(.center)
-            }
-            .accessibilityElement(children: .combine)
-        }
-        .frame(maxWidth: 320)
-        .padding(24)
-    }
-
-    private var link: HostLinkDiagram.Link {
+    private var link: HostLink {
         switch presentation.cause {
         case .hostReconnecting: .broken
         case .hostLoadingAgents: .open
@@ -119,20 +100,94 @@ struct MissingAgentProgressView: View {
     }
 }
 
-private struct HostLinkDiagram: View {
-    enum Link: Hashable {
-        case opening
-        case broken
-        case open
+enum HostLink: Hashable {
+    case opening
+    case broken
+    case open
+}
+
+struct HostLinkStatus: View {
+    let link: HostLink
+    let hostName: String?
+    let title: String
+    let detail: String?
+    let theme: TerminalThemeOption
+    let appearance: ColorScheme
+    var backdrop = false
+
+    @State private var mountedWindow = WindowReference()
+    @State private var area: CGRect = .zero
+    @State private var contentHeight: CGFloat = 0
+    @Environment(\.sceneWindow) private var sceneWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        status
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            .offset(y: anchoringOffset)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { area = $0 }
+            .background {
+                WindowReader(onWindow: { mountedWindow.attach($0) })
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
     }
 
-    let link: Link
+    private var anchoringOffset: CGFloat {
+        guard let window = sceneWindow?.window ?? mountedWindow.window, area.height > 0 else { return 0 }
+        let slack = max(0, (area.height - contentHeight) / 2)
+        let top = window.bounds.midY - Self.padding - HostLinkDiagram.height - Self.spacing / 2
+        return min(max(top - (area.midY - contentHeight / 2), -slack), slack)
+    }
+
+    private static let padding: CGFloat = 24
+    private static let spacing: CGFloat = 28
+
+    private var status: some View {
+        let palette = theme.palette(for: appearance)
+        return VStack(spacing: Self.spacing) {
+            HostLinkDiagram(
+                link: link, hostName: hostName ?? String(localized: "Host"), palette: palette)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: link)
+                .accessibilityHidden(true)
+            VStack(spacing: 4) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(palette.foreground)
+                if let detail {
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(palette.foreground.opacity(0.7))
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .frame(maxWidth: 320)
+        .padding(Self.padding)
+        .background {
+            if backdrop {
+                palette.background
+                    .opacity(0.92)
+                    .padding(-8)
+                    .blur(radius: 20)
+            }
+        }
+        .environment(\.colorScheme, theme.chromeColorScheme(for: appearance))
+    }
+}
+
+private struct HostLinkDiagram: View {
+    let link: HostLink
     let hostName: String
     let palette: TerminalThemePalette
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let nodeSize: CGFloat = 52
+    private static let labelRoom: CGFloat = 24
+    static let height = nodeSize + labelRoom
     private static let labelWidth: CGFloat = 112
     private static let dotSpacing: CGFloat = 12
 
@@ -159,7 +214,7 @@ private struct HostLinkDiagram: View {
                     }
             }
             .frame(width: 268)
-            .padding(.bottom, 24)
+            .padding(.bottom, Self.labelRoom)
         }
     }
 

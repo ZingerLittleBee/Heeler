@@ -32,6 +32,7 @@ struct ShellTerminalView: View {
     var offersTakeOver = true
     var surfaceRetention: TerminalSurfaceRetention?
     var title = String(localized: "Terminal")
+    var hostName: String?
     var backTitle = String(localized: "Back to Agent")
     /// The Pane's id for the More menu's Copy Pane ID. Nil hides the entry.
     var copyablePaneID: String? = nil
@@ -789,15 +790,17 @@ struct ShellTerminalView: View {
         if let presentation = TerminalStatusPresentation(status: store.terminalStatus) {
             switch presentation.kind {
             case .connecting:
-                TerminalStatusDialog(
-                    glyph: .progress,
+                HostLinkStatus(
+                    link: presentation.hostLink,
+                    hostName: hostName,
                     title: presentation.title,
-                    message: presentation.message,
-                    palette: themePalette,
-                    dimsBackground: presentation.dimsBackground)
+                    detail: presentation.message,
+                    theme: terminal.themes.selection(for: themeAppearance),
+                    appearance: themeAppearance,
+                    backdrop: true)
             case .ended:
                 TerminalStatusDialog(
-                    glyph: .symbol("cable.connector.slash"),
+                    systemImage: "cable.connector.slash",
                     title: presentation.title,
                     message: presentation.message,
                     palette: themePalette,
@@ -813,7 +816,7 @@ struct ShellTerminalView: View {
                 }
             case .finished:
                 TerminalStatusDialog(
-                    glyph: .symbol("stop.circle"),
+                    systemImage: "stop.circle",
                     title: presentation.title,
                     message: finishedMessage ?? presentation.message,
                     palette: themePalette,
