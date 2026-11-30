@@ -77,13 +77,15 @@ extension WeakNetworkE2ETests {
         }
 
         try await fixture.control.apply(.degraded)
-        let settings = fixture.settings()
+        var settings = fixture.settings()
+        settings.connectTimeout = .seconds(30)
+        let capturedSettings = settings
         let dials = DialCounter()
         let session = EventsSession(
             subscriptions: [.global(.paneCreated)],
             connect: {
                 await dials.record()
-                return try await HeelerSSHTransport.connect(settings: settings)
+                return try await HeelerSSHTransport.connect(settings: capturedSettings)
             })
         let statuses = SessionStatusLog()
         let consumer = Task {
@@ -92,58 +94,72 @@ extension WeakNetworkE2ETests {
             }
         }
         defer { consumer.cancel() }
+        var attachedTerminal: TerminalAttachSession?
         await session.resume()
-        try await Self.waitUntil("the degraded link should connect", timeout: .seconds(30)) {
-            await statuses.contains(.connected)
-        }
-        let acceptedBefore = try await fixture.control.stats().acceptedConnections
-        let generationBefore = await session.transportGeneration
-        let terminal = try await session.withTransport { transport in
-            try await transport.attachTerminal(
-                TerminalAttachRequest(target: "fixture:git-overrun", cols: 80, rows: 24))
-        }
-        var terminalOutput = terminal.output.makeAsyncIterator()
+        do {
+            guard try await Self.waitUntil("the degraded link should connect", timeout: .seconds(45)) {
+                await statuses.contains(.connected)
+            } else {
+                await Task.detached { await session.end() }.value
+                await Task.detached { try? await fixture.control.reset() }.value
+                _ = await Task.detached { try? await seeder.runGitScript(cleanup) }.value
+                return
+            }
+            let acceptedBefore = try await fixture.control.stats().acceptedConnections
+            let generationBefore = await session.transportGeneration
+            let terminal = try await session.withTransport { transport in
+                try await transport.attachTerminal(
+                    TerminalAttachRequest(target: "fixture:git-overrun", cols: 80, rows: 24))
+            }
+            attachedTerminal = terminal
+            var terminalOutput = terminal.output.makeAsyncIterator()
 
-        let store = ChangesStore(
-            directory: { topLevel },
-            read: { request in
-                try await session.withTransport { try await $0.readChanges(request) }
-            },
-            gate: GitExecGate())
-        let deadline = SSHTransportSettings.defaultGitExecTimeout
-        let started = ContinuousClock.now
-        await store.appear()
-        let elapsed = started.duration(to: .now)
-        #expect(store.phase == .timedOut)
-        #expect(elapsed >= deadline && elapsed < deadline + .seconds(5), "timed out after \(elapsed)")
-        print("[changes-field] overrun deadline=\(deadline) timed-out-after=\(ChangesFieldCheckout.milliseconds(elapsed))")
+            let store = ChangesStore(
+                directory: { topLevel },
+                read: { request in
+                    try await session.withTransport { try await $0.readChanges(request) }
+                },
+                gate: GitExecGate())
+            let deadline = SSHTransportSettings.defaultGitExecTimeout
+            let started = ContinuousClock.now
+            await store.appear()
+            let elapsed = started.duration(to: .now)
+            #expect(store.phase == .timedOut)
+            #expect(elapsed >= deadline && elapsed < deadline + .seconds(5), "timed out after \(elapsed)")
+            print("[changes-field] overrun deadline=\(deadline) timed-out-after=\(ChangesFieldCheckout.milliseconds(elapsed))")
 
-        // Stay idle past the remote watchdog and the package's cleanup window
-        // before looking: an early request can mask a late invalidation.
-        try await Task.sleep(for: .seconds(3))
-        let openExecs = try await session.withTransport { transport in
-            await (transport as? HeelerSSHTransport)?.ordinarySessionChannelCountForTesting()
+            try await Task.sleep(for: .seconds(3))
+            let openExecs = try await session.withTransport { transport in
+                await (transport as? HeelerSSHTransport)?.ordinarySessionChannelCountForTesting()
+            }
+            #expect(openExecs == 0, "the watchdog should have ended the git exec")
+            #expect(await dials.count == 1, "the Host was redialed")
+            #expect(await session.transportGeneration == generationBefore)
+            #expect(try await fixture.control.stats().acceptedConnections == acceptedBefore)
+            #expect(await !statuses.hasReconnected)
+
+            terminal.send(Data("after-git-overrun\n".utf8))
+            var echoed = ""
+            while !echoed.contains("GOT:after-git-overrun") {
+                let chunk = try #require(try await terminalOutput.next())
+                echoed += String(decoding: chunk, as: UTF8.self)
+            }
+            #expect(try await session.withTransport { try await $0.ping() }.protocolVersion == 17)
+            #expect(await dials.count == 1)
+
+            await terminal.end()
+            await session.end()
+            try await fixture.control.reset()
+            #expect(try await seeder.runGitScript(cleanup).exitStatus == 0)
+        } catch {
+            if let terminal = attachedTerminal {
+                await Task.detached { await terminal.end() }.value
+            }
+            await Task.detached { await session.end() }.value
+            await Task.detached { try? await fixture.control.reset() }.value
+            _ = await Task.detached { try? await seeder.runGitScript(cleanup) }.value
+            throw error
         }
-        #expect(openExecs == 0, "the watchdog should have ended the git exec")
-        #expect(await dials.count == 1, "the Host was redialed")
-        #expect(await session.transportGeneration == generationBefore)
-        #expect(try await fixture.control.stats().acceptedConnections == acceptedBefore)
-        #expect(await !statuses.hasReconnected)
-
-        // The terminal attached before the overrun still carries bytes both ways.
-        terminal.send(Data("after-git-overrun\n".utf8))
-        var echoed = ""
-        while !echoed.contains("GOT:after-git-overrun") {
-            let chunk = try #require(try await terminalOutput.next())
-            echoed += String(decoding: chunk, as: UTF8.self)
-        }
-        #expect(try await session.withTransport { try await $0.ping() }.protocolVersion == 17)
-        #expect(await dials.count == 1)
-
-        await terminal.end()
-        await session.end()
-        try await fixture.control.reset()
-        #expect(try await seeder.runGitScript(cleanup).exitStatus == 0)
     }
 
     // MARK: Large Checkout
@@ -167,6 +183,9 @@ extension WeakNetworkE2ETests {
         if let profile = route.profile { try await fixture.control.apply(profile) }
         var settings = route.settings
         settings.gitExecTimeout = .seconds(60)
+        if route.profile != nil {
+            settings.connectTimeout = .seconds(30)
+        }
         let transport = try await HeelerSSHTransport.connect(settings: settings)
         do {
             try await measureLargeChangesRead(
@@ -371,17 +390,20 @@ extension WeakNetworkE2ETests {
             .map { String($0.dropFirst(prefix.count)) }
     }
 
+    @discardableResult
     private static func waitUntil(
         _ comment: Comment,
         timeout: Duration = .seconds(15),
         condition: @Sendable () async -> Bool
-    ) async throws {
+    ) async throws -> Bool {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
-            if await condition() { return }
+            if await condition() { return true }
             try await Task.sleep(for: .milliseconds(20))
         }
-        #expect(await condition(), comment)
+        let satisfied = await condition()
+        #expect(satisfied, comment)
+        return satisfied
     }
 
     private actor DialCounter {
