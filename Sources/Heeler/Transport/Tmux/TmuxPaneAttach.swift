@@ -577,18 +577,25 @@ actor TmuxPaneAttach {
     /// on across writes (`TmuxInputStream`); `moreQueued` says whether another
     /// write already waits. Throws once the client has ended.
     func type(_ bytes: Data, moreQueued: @Sendable () -> Bool = { false }) async throws {
+        var posted = false
         for input in typed.read(bytes, moreQueued: moreQueued()) {
             switch input {
             case .text(let text):
                 try await client.post(TmuxControlCommand(["send-keys", "-l", "-t", pane, "--", text]))
+                posted = true
             case .key(let key):
                 guard try await tmuxEncodes(key) else { continue }
                 try await client.post(TmuxControlCommand(["send-keys", "-t", pane, key.name]))
+                posted = true
             case .paste(let text):
                 try await paste(text)
             case .reports(let reports):
                 try await sendReports(reports)
+                posted = true
             }
+        }
+        if posted {
+            try await client.flushWrites()
         }
     }
 
