@@ -2577,6 +2577,8 @@ actor SessionDriver {
         }
     }
 
+    private static let maxSFTPWriteChunkBytes = 128 * 1_024
+
     func writeSFTPFile(
         sftpID: UInt64,
         fileID: UInt64,
@@ -2621,12 +2623,13 @@ actor SessionDriver {
                         else {
                             throw SSHError.connectionInvalidated
                         }
+                        let chunkLength = min(data.count - offset, Self.maxSFTPWriteChunkBytes)
                         let written = data.withUnsafeBytes { bytes -> Int in
                             guard let baseAddress = bytes.baseAddress else { return 0 }
                             return libssh2_sftp_write(
                                 file,
                                 baseAddress.advanced(by: offset).assumingMemoryBound(to: CChar.self),
-                                data.count - offset)
+                                chunkLength)
                         }
                         let disposition = notePacketProducingWrite(
                             written,
@@ -4415,12 +4418,13 @@ actor SessionDriver {
         offset: Int
     ) -> Int32? {
         guard let file = sftpClients[sftpID]?.files[fileID] else { return nil }
+        let chunkLength = min(data.count - offset, Self.maxSFTPWriteChunkBytes)
         let written = data.withUnsafeBytes { bytes -> Int in
             guard let baseAddress = bytes.baseAddress else { return 0 }
             return libssh2_sftp_write(
                 file,
                 baseAddress.advanced(by: offset).assumingMemoryBound(to: CChar.self),
-                data.count - offset)
+                chunkLength)
         }
         if written == Int(LIBSSH2_ERROR_EAGAIN) { return LIBSSH2_ERROR_EAGAIN }
         if written >= 0 { return 0 }
