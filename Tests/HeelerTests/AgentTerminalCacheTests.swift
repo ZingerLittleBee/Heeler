@@ -6,11 +6,83 @@ import Testing
 @MainActor
 @Suite("Retained Agent terminals")
 struct AgentTerminalCacheTests {
+    @Test func herdrTUIReleaseDetachesImmediatelyWithoutClosingTheRemotePane() async throws {
+        let (_, transport, console, agent) = try await connectedAgent()
+        let cache = AgentTerminalCache()
+        let owner = UUID()
+        let first = cache.acquire(agent: agent, console: console, ownerID: owner)
+        #expect(await transport.attachRequests.isEmpty)
+        first.attach.viewDidResize(cols: 62, rows: 97)
+        try await waitUntil { await transport.hasLiveAttachSession }
+
+        cache.release(first, ownerID: owner)
+        #expect(cache.entries.isEmpty)
+        #expect(!first.isRetained)
+        try await waitUntil { await transport.hasLiveAttachSession == false }
+        #expect(await transport.closedPanes.isEmpty)
+
+        let returned = cache.acquire(agent: agent, console: console, ownerID: owner)
+        #expect(returned !== first)
+        returned.attach.viewDidResize(cols: 62, rows: 97)
+        try await waitUntil { await transport.attachRequests.count == 2 }
+        await cache.suspend()
+        console.setHosts([])
+    }
+
+    @Test func herdrTUIReacquireAwaitsPriorTeardownBeforeOpeningReplacement() async throws {
+        let (_, transport, console, agent) = try await connectedAgent()
+        let gate = ScriptedTransportCallGate()
+        await transport.gateNextAttachEnd(on: gate)
+        let cache = AgentTerminalCache()
+        let owner = UUID()
+        let first = cache.acquire(agent: agent, console: console, ownerID: owner)
+        first.attach.viewDidResize(cols: 62, rows: 97)
+        try await waitUntil { await transport.hasLiveAttachSession }
+
+        cache.release(first, ownerID: owner)
+        await gate.waitForEntry()
+        let second = cache.acquire(agent: agent, console: console, ownerID: owner)
+        second.attach.viewDidResize(cols: 62, rows: 97)
+        await Task.yield()
+        #expect(await transport.attachRequests.count == 1)
+
+        await gate.open()
+        try await waitUntil { await transport.attachRequests.count == 2 }
+        #expect(cache.entries[agent.id] === second)
+        await cache.suspend()
+        console.setHosts([])
+    }
+
+    @Test func releaseByAgentIDReleasesVisibleEntryAndLeavesAlreadyReleasedEntryAlone() async throws {
+        let (_, transport, console, agent) = try await connectedAgent()
+        let cache = AgentTerminalCache(idleTimeout: .seconds(300))
+        let owner = UUID()
+
+        let tuiEntry = cache.acquire(agent: agent, console: console, ownerID: owner)
+        tuiEntry.attach.viewDidResize(cols: 80, rows: 24)
+        try await waitUntil { await transport.hasLiveAttachSession }
+        cache.release(agentID: agent.id, ownerID: UUID())
+        #expect(cache.entries[agent.id] === tuiEntry)
+        cache.release(agentID: agent.id, ownerID: owner)
+        #expect(cache.entries.isEmpty)
+        try await waitUntil { await transport.hasLiveAttachSession == false }
+
+        let retained = cache.acquire(
+            agent: agent, console: console, ownerID: owner, retainsWhenHidden: true)
+        cache.release(retained, ownerID: owner)
+        #expect(cache.entries[agent.id] === retained)
+        cache.release(agentID: agent.id, ownerID: owner)
+        #expect(cache.entries[agent.id] === retained)
+        await cache.suspend()
+        console.setHosts([])
+    }
+
     @Test func selectionIsLazyAndReturningKeepsTheLiveAgentPipeline() async throws {
         let (host, transport, console, agent) = try await connectedAgent()
         let cache = AgentTerminalCache()
         let owner = UUID()
-        let first = cache.acquire(agent: agent, console: console, ownerID: owner)
+        let first = cache.acquire(
+            agent: agent, console: console, ownerID: owner, retainsWhenHidden: true)
         #expect(await transport.attachRequests.isEmpty)
         first.attach.viewDidResize(cols: 80, rows: 24)
         try await waitUntil { await transport.hasLiveAttachSession }
@@ -18,7 +90,8 @@ struct AgentTerminalCacheTests {
 
         cache.release(first, ownerID: owner)
         #expect(await transport.hasLiveAttachSession)
-        let returned = cache.acquire(agent: agent, console: console, ownerID: owner)
+        let returned = cache.acquire(
+            agent: agent, console: console, ownerID: owner, retainsWhenHidden: true)
         #expect(returned === first)
         #expect(returned.attach.terminalID == surfaceID)
         #expect(await transport.attachRequests.count == 1)
@@ -36,16 +109,19 @@ struct AgentTerminalCacheTests {
         let cache = AgentTerminalCache()
         let owner = UUID()
         let old = TerminalCorePin(joined: "c1")
-        let first = cache.acquire(agent: agent, console: console, ownerID: owner, corePin: old)
+        let first = cache.acquire(
+            agent: agent, console: console, ownerID: owner, corePin: old, retainsWhenHidden: true)
         cache.release(first, ownerID: owner)
 
         let same = cache.acquire(
-            agent: agent, console: console, ownerID: owner, corePin: TerminalCorePin(joined: "c1"))
+            agent: agent, console: console, ownerID: owner, corePin: TerminalCorePin(joined: "c1"),
+            retainsWhenHidden: true)
         #expect(same === first)
         cache.release(same, ownerID: owner)
 
         let other = cache.acquire(
-            agent: agent, console: console, ownerID: owner, corePin: TerminalCorePin(joined: "c2"))
+            agent: agent, console: console, ownerID: owner, corePin: TerminalCorePin(joined: "c2"),
+            retainsWhenHidden: true)
         #expect(other !== first)
 
         await cache.suspend()
@@ -56,7 +132,8 @@ struct AgentTerminalCacheTests {
         let (_, transport, console, agent) = try await connectedAgent()
         let cache = AgentTerminalCache(idleTimeout: .milliseconds(20))
         let owner = UUID()
-        let entry = cache.acquire(agent: agent, console: console, ownerID: owner)
+        let entry = cache.acquire(
+            agent: agent, console: console, ownerID: owner, retainsWhenHidden: true)
         entry.attach.viewDidResize(cols: 80, rows: 24)
         try await waitUntil { await transport.hasLiveAttachSession }
         cache.release(entry, ownerID: owner)
@@ -104,7 +181,8 @@ struct AgentTerminalCacheTests {
         let cache = AgentTerminalCache()
         let owner = UUID()
         let entry = cache.acquire(
-            agent: agent, console: console, ownerID: owner, corePin: TerminalCorePin(joined: "s1"))
+            agent: agent, console: console, ownerID: owner, corePin: TerminalCorePin(joined: "s1"),
+            retainsWhenHidden: true)
         cache.release(entry, ownerID: owner)
 
         // Non-tmux Hosts pass `tmuxServerInstance: nil`: an idle pinned entry stays.

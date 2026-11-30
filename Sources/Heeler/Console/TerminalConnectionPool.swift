@@ -31,6 +31,7 @@ final class TerminalConnectionPool {
         let surfaceRetention = TerminalSurfaceRetention()
         fileprivate let retentionID = UUID()
         fileprivate let corePin: TerminalCorePin?
+        fileprivate let retainsWhenHidden: Bool
         fileprivate let lifetime: Lifetime
         fileprivate var ownerID: UUID?
         /// The window the owner shows in; see `mayClaim`.
@@ -55,10 +56,12 @@ final class TerminalConnectionPool {
 
         fileprivate init(
             store: ShellTerminalStore, lifetime: Lifetime, ownerID: UUID, selectionID: UUID,
-            corePin: TerminalCorePin?, isPresented: @escaping @MainActor () -> Bool
+            corePin: TerminalCorePin?, retainsWhenHidden: Bool,
+            isPresented: @escaping @MainActor () -> Bool
         ) {
             self.store = store
             self.corePin = corePin
+            self.retainsWhenHidden = retainsWhenHidden
             self.lifetime = lifetime
             self.ownerID = ownerID
             self.selectionID = selectionID
@@ -104,6 +107,7 @@ final class TerminalConnectionPool {
         sceneID: UUID? = nil,
         generation: UInt64?,
         corePin: TerminalCorePin? = nil,
+        retainsWhenHidden: Bool = true,
         isPresented: @escaping @MainActor () -> Bool = { true },
         runTerminal: @escaping TerminalSessionRunner
     ) async throws -> Entry {
@@ -145,7 +149,7 @@ final class TerminalConnectionPool {
                 runTerminal: runTerminal)
             let entry = Entry(
                 store: store, lifetime: lifetime, ownerID: ownerID, selectionID: selectionID,
-                corePin: corePin, isPresented: isPresented)
+                corePin: corePin, retainsWhenHidden: retainsWhenHidden, isPresented: isPresented)
             entry.ownerSceneID = sceneID
             entries[key] = entry
             do {
@@ -248,11 +252,23 @@ final class TerminalConnectionPool {
         entry.idleSince = now()
         let idleID = UUID()
         entry.idleID = idleID
-        budget.markIdle(key: budgetKey(key), ownerID: entry.retentionID)
         entry.store.cancelPaste()
         entry.store.setTerminalViewed(false)
         entry.surfaceRetention.detachCallbacks(keepingKeyboard: keepingKeyboard)
         entry.expiry?.cancel()
+        guard entry.retainsWhenHidden else {
+            entry.expiry = nil
+            entry.lifetime.retained = false
+            entries.removeValue(forKey: key)
+            let leaving = entry.store.leave()
+            enqueueMutation {
+                await leaving.value
+                entry.surfaceRetention.clear(keepingKeyboard: keepingKeyboard)
+                self.budget.remove(key: self.budgetKey(key), ownerID: entry.retentionID)
+            }
+            return
+        }
+        budget.markIdle(key: budgetKey(key), ownerID: entry.retentionID)
         let timeout = idleTimeout
         entry.expiry = Task { @MainActor [weak self, weak entry] in
             do { try await Task.sleep(for: timeout) } catch { return }
@@ -363,14 +379,19 @@ final class TerminalConnectionPool {
         .init(hostID: key.hostID, terminalID: key.identity.terminalID)
     }
 
-    private func mutate(_ operation: @escaping @MainActor () async -> Void) async {
+    @discardableResult
+    private func enqueueMutation(_ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
         let previous = mutationTail
         let task = Task { @MainActor in
             await previous?.value
             await operation()
         }
         mutationTail = task
-        await task.value
+        return task
+    }
+
+    private func mutate(_ operation: @escaping @MainActor () async -> Void) async {
+        await enqueueMutation(operation).value
     }
 }
 

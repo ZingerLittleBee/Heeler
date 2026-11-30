@@ -329,6 +329,7 @@ struct WorkspaceTerminalDetailView: View {
                 sceneID: sceneRouting?.sceneID,
                 generation: console.hostConnectionGenerations[terminal.hostID],
                 corePin: corePin,
+                retainsWhenHidden: console.capabilities(for: terminal.hostID).retainsHiddenTerminals,
                 isPresented: { isSelected() },
                 runTerminal: console.terminalRunner(for: terminal.hostID, keepingTo: corePin))
             guard !Task.isCancelled else {
