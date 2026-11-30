@@ -636,6 +636,14 @@ final class RexConsoleProjection: ConsoleHostProjection {
         }
     }
 
+    func mayStillHoldAntigravity(_ pid: Int, in paneID: String) -> Bool {
+        guard status == .connected, !isAwaitingSnapshot,
+              let address = RexPaneAddress(paneID: paneID), let details = listedDetails(at: address) else { return false }
+        if details.awaitsForeground { return true }
+        return details.processID == pid && details.status == nil
+            && RexAgentRule.agentKind(in: details) == ChatProgram.agy.rawValue
+    }
+
     /// One exec from the foreground Rex names, then the program's own files.
     /// A program a Rex Host does not bind, or a terminal no longer listed,
     /// cannot tell.

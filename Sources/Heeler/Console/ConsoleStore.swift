@@ -4291,7 +4291,9 @@ final class ConsoleStore {
         }
         guard rex.isInventoryCurrent, rex.departedAgentsByPane[id.paneID] == nil else { return }
         guard let instance = rex.server?.instanceID, let pid = rex.antigravityForeground(in: id.paneID) else {
-            rexAntigravityChecks.removeValue(forKey: id)
+            if let check = rexAntigravityChecks[id], !antigravityCheckHolds(check, at: id) {
+                rexAntigravityChecks.removeValue(forKey: id)
+            }
             return
         }
         let evidence: ChatSessionEvidence
@@ -4338,7 +4340,8 @@ final class ConsoleStore {
     private func antigravityCheckHolds(_ check: RexAntigravityCheck, at id: ConsoleAgent.ID) -> Bool {
         guard let rex = projections[id.hostID] as? RexConsoleProjection else { return false }
         guard rex.isInventoryCurrent, rex.departedAgentsByPane[id.paneID] == nil else { return true }
-        return check.instance == rex.server?.instanceID && check.pid == rex.antigravityForeground(in: id.paneID)
+        guard check.instance == rex.server?.instanceID else { return false }
+        return check.pid == rex.antigravityForeground(in: id.paneID) || rex.mayStillHoldAntigravity(check.pid, in: id.paneID)
     }
 
     func chatProgram(for agent: ConsoleAgent, keepingTo corePin: TerminalCorePin? = nil) -> ChatProgram? {
