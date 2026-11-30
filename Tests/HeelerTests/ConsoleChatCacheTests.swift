@@ -877,6 +877,7 @@ struct ConsoleChatCacheTests {
         func save(_ document: ChatCacheDocument) async { await backing.save(document) }
         func remove(_ key: ChatCacheKey) async { await backing.remove(key) }
         func retainHosts(_ hostIDs: Set<UUID>) async { await backing.retainHosts(hostIDs) }
+        func removeHost(_ hostID: UUID) async { await backing.removeHost(hostID) }
         func removeAll() async { await backing.removeAll() }
         func diskUsage() async -> Int64 { await backing.diskUsage() }
         func prune() async { await backing.prune() }
@@ -899,9 +900,127 @@ struct ConsoleChatCacheTests {
         func save(_ document: ChatCacheDocument) async { await backing.save(document) }
         func remove(_ key: ChatCacheKey) async { await backing.remove(key) }
         func retainHosts(_ hostIDs: Set<UUID>) async { await backing.retainHosts(hostIDs) }
+        func removeHost(_ hostID: UUID) async { await backing.removeHost(hostID) }
         func removeAll() async { await backing.removeAll() }
         func diskUsage() async -> Int64 { await backing.diskUsage() }
         func prune() async { await backing.prune() }
+    }
+
+    @Test func unreadableOrColdEmptyCatalogLeavesChatFilesAndLaunchNoticesIntact() async throws {
+        let hostA = Host(address: "a.example", username: "dev")
+        let hostB = Host(address: "b.example", username: "dev")
+        let chatRoot = FileManager.default.temporaryDirectory
+            .appending(path: "ConsoleChatGuard-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let filesRoot = FileManager.default.temporaryDirectory
+            .appending(path: "ConsoleFilesGuard-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let suite = "console-notices-guard-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: chatRoot)
+            try? FileManager.default.removeItem(at: filesRoot)
+            defaults.removePersistentDomain(forName: suite)
+        }
+
+        let chatCache = FileChatTranscriptCache(root: chatRoot)
+        let fileCache = HostFileCache(root: filesRoot)
+        let notices = ChatLaunchNoticeDismissalStore(defaults: defaults)
+        let agentA = Self.agent(host: hostA, session: Self.sessionA)
+        let agentB = Self.agent(host: hostB, session: Self.sessionB)
+        _ = try await Self.saveTranscript(for: agentA, on: hostA, in: chatCache)
+        _ = try await Self.saveTranscript(for: agentB, on: hostB, in: chatCache)
+        let keyA = try Self.cacheKey(for: agentA, on: hostA)
+        let keyB = try Self.cacheKey(for: agentB, on: hostB)
+        let fileKeyA = try #require(HostFileCache.Key(hostID: hostA.id, path: "/a.txt", size: 4, modificationTime: 1))
+        let fileKeyB = try #require(HostFileCache.Key(hostID: hostB.id, path: "/b.txt", size: 4, modificationTime: 1))
+        _ = try #require(await fileCache.keep(Data("abcd".utf8), named: "a.txt", for: fileKeyA, openedBy: "t1"))
+        _ = try #require(await fileCache.keep(Data("abcd".utf8), named: "b.txt", for: fileKeyB, openedBy: "t1"))
+        notices.dismiss(.codexSharedServer, hostID: hostA.id, terminalID: "t1")
+        notices.dismiss(.codexSharedServer, hostID: hostB.id, terminalID: "t1")
+
+        let console = ConsoleStore(
+            dismissedLaunchNotices: notices, chatCache: chatCache, hostFileCache: fileCache)
+
+        // Catalog unreadable: nil hostsOutOfSight leaves all caches untouched.
+        console.setHosts([], hostsOutOfSight: nil)
+        await console.settleCacheRetention()
+        #expect(await chatCache.load(keyA) != .miss)
+        #expect(await chatCache.load(keyB) != .miss)
+        #expect(await fileCache.file(for: fileKeyA, openedBy: "t1") != nil)
+        #expect(await fileCache.file(for: fileKeyB, openedBy: "t1") != nil)
+        #expect(notices.dismissedNotice(hostID: hostA.id, terminalID: "t1") == .codexSharedServer)
+        #expect(notices.dismissedNotice(hostID: hostB.id, terminalID: "t1") == .codexSharedServer)
+
+        // Cold empty catalog at launch also never sweeps caches to empty.
+        console.setHosts([], hostsOutOfSight: [])
+        await console.settleCacheRetention()
+        #expect(await chatCache.load(keyA) != .miss)
+        #expect(await chatCache.load(keyB) != .miss)
+        #expect(await fileCache.file(for: fileKeyA, openedBy: "t1") != nil)
+        #expect(await fileCache.file(for: fileKeyB, openedBy: "t1") != nil)
+        #expect(notices.dismissedNotice(hostID: hostA.id, terminalID: "t1") == .codexSharedServer)
+        #expect(notices.dismissedNotice(hostID: hostB.id, terminalID: "t1") == .codexSharedServer)
+
+        // A Host out of sight keeps its caches while another unknown Host is swept.
+        console.setHosts([], hostsOutOfSight: [hostA.id])
+        await console.settleCacheRetention()
+        #expect(await chatCache.load(keyA) != .miss)
+        #expect(await chatCache.load(keyB) == .miss)
+        #expect(await fileCache.file(for: fileKeyA, openedBy: "t1") != nil)
+        #expect(await fileCache.file(for: fileKeyB, openedBy: "t1") == nil)
+        #expect(notices.dismissedNotice(hostID: hostA.id, terminalID: "t1") == .codexSharedServer)
+        #expect(notices.dismissedNotice(hostID: hostB.id, terminalID: "t1") == nil)
+    }
+
+    @Test func explicitHostRemovalClearsOnlyThatHostsCachesAndLastRemovalStillSweeps() async throws {
+        let hostA = Host(address: "a.example", username: "dev")
+        let hostB = Host(address: "b.example", username: "dev")
+        let chatRoot = FileManager.default.temporaryDirectory
+            .appending(path: "ConsoleChatRemove-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let filesRoot = FileManager.default.temporaryDirectory
+            .appending(path: "ConsoleFilesRemove-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let suite = "console-notices-remove-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: chatRoot)
+            try? FileManager.default.removeItem(at: filesRoot)
+            defaults.removePersistentDomain(forName: suite)
+        }
+
+        let chatCache = FileChatTranscriptCache(root: chatRoot)
+        let fileCache = HostFileCache(root: filesRoot)
+        let notices = ChatLaunchNoticeDismissalStore(defaults: defaults)
+        let agentA = Self.agent(host: hostA, session: Self.sessionA)
+        let agentB = Self.agent(host: hostB, session: Self.sessionB)
+        _ = try await Self.saveTranscript(for: agentA, on: hostA, in: chatCache)
+        _ = try await Self.saveTranscript(for: agentB, on: hostB, in: chatCache)
+        let keyA = try Self.cacheKey(for: agentA, on: hostA)
+        let keyB = try Self.cacheKey(for: agentB, on: hostB)
+        let fileKeyA = try #require(HostFileCache.Key(hostID: hostA.id, path: "/a.txt", size: 4, modificationTime: 1))
+        let fileKeyB = try #require(HostFileCache.Key(hostID: hostB.id, path: "/b.txt", size: 4, modificationTime: 1))
+        _ = try #require(await fileCache.keep(Data("abcd".utf8), named: "a.txt", for: fileKeyA, openedBy: "t1"))
+        _ = try #require(await fileCache.keep(Data("abcd".utf8), named: "b.txt", for: fileKeyB, openedBy: "t1"))
+        notices.dismiss(.codexSharedServer, hostID: hostA.id, terminalID: "t1")
+        notices.dismiss(.codexSharedServer, hostID: hostB.id, terminalID: "t1")
+
+        let console = ConsoleStore(
+            dismissedLaunchNotices: notices, chatCache: chatCache, hostFileCache: fileCache)
+
+        await console.forgetRemovedHost(hostA.id)
+        #expect(await chatCache.load(keyA) == .miss)
+        #expect(await chatCache.load(keyB) != .miss)
+        #expect(await fileCache.file(for: fileKeyA, openedBy: "t1") == nil)
+        #expect(await fileCache.file(for: fileKeyB, openedBy: "t1") != nil)
+        #expect(notices.dismissedNotice(hostID: hostA.id, terminalID: "t1") == nil)
+        #expect(notices.dismissedNotice(hostID: hostB.id, terminalID: "t1") == .codexSharedServer)
+
+        // Removing the last Host after the store has seen Hosts sweeps cleanly.
+        console.setHosts([hostB], hostsOutOfSight: [])
+        await console.settleCacheRetention()
+        console.setHosts([], hostsOutOfSight: [])
+        await console.settleCacheRetention()
+        #expect(await chatCache.load(keyB) == .miss)
+        #expect(await fileCache.file(for: fileKeyB, openedBy: "t1") == nil)
+        #expect(notices.dismissedNotice(hostID: hostB.id, terminalID: "t1") == nil)
     }
 
     private static func reference(_ agent: ConsoleAgent) -> ConversationReference? {

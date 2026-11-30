@@ -51,6 +51,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Preserve cached **Chat** messages, downloaded Host files, and the saved **Host** catalog when Heeler launches before protected data is available or when the Host catalog cannot be read, showing **Hosts Unavailable** with pairing and adding disabled until the catalog loads again instead of clearing caches or overwriting saved Hosts. (PR #924)
 - Give a Herdr TUI pane's size back to desktop clients as soon as you leave its Agent or Shell Terminal (going back to the list, switching to Chat, opening Changes, or switching to another terminal) instead of holding the phone's viewport size while the attach stayed retained off-screen. (refs #918)
 - Stop **Chat** showing another terminal's conversation for a Codex Agent on a Herdr TUI Host. Chat now shows a conversation Herdr reports only when the Agent's own Codex has it open. A Codex started without `--no-daemon` shows **Codex Started Without --no-daemon** instead, and a `--no-daemon` Codex that Herdr reports another terminal's conversation for shows **Another Terminal's Conversation**. (PR #914)
 - Show an Antigravity CLI Agent's **Background Work** (background commands, timers and subagents) above the **Chat** Composer on macOS and Linux Rex Hosts, as on other Hosts. Chat showed the Agent as **Working** while that work ran, without listing it. (PR #913)

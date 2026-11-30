@@ -1,5 +1,7 @@
 import Foundation
+import OSLog
 import Observation
+import UIKit
 
 enum HostStoreError: Error, Equatable {
     /// `update`/`remove` addressed a Host id the catalog does not contain.
@@ -31,6 +33,9 @@ enum HostStoreError: Error, Equatable {
 final class HostStore {
     private static let defaultsKey = "hosts"
     private static let catalogVersion = 1
+    private static let catalogInitializedKey = "hostsCatalogInitialized"
+    private static let sharedCatalogInitializedKey = "hostsSharedCatalogInitialized"
+    private static let log = Logger(subsystem: "dev.bybee.heeler", category: "HostStore")
 
     /// A Server Kind whose confirmed Hosts live outside the shared catalog. The
     /// order is the one a Host found in several is read in, and the reverse of
@@ -176,6 +181,13 @@ final class HostStore {
     private(set) var hosts: [Host]
     /// The shared catalog could not be read, so no Host is shown or written.
     private(set) var catalogLoadError: HostStoreError?
+    /// Protected data was unavailable when the process started (for example a
+    /// background launch before first unlock), so loading was deferred until
+    /// protected data becomes available.
+    private(set) var isAwaitingProtectedData = false
+    /// Whether the Host catalog is currently unavailable (unreadable or waiting
+    /// on protected data) and must neither show first-run state nor accept writes.
+    var isCatalogUnavailable: Bool { isAwaitingProtectedData || catalogLoadError != nil }
     /// The kinds whose own catalog could not be read. The other Hosts carry on
     /// from their own keys; nothing goes to such a catalog, whose bytes stay as
     /// they are.
@@ -186,16 +198,60 @@ final class HostStore {
     // UserDefaults is documented thread-safe; Sendable modulo that promise.
     @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults?
     @ObservationIgnored private let secrets: any SecretStore
+    @ObservationIgnored private let isProtectedDataAvailable: @MainActor () -> Bool
     @ObservationIgnored private var catalogEntries: [PersistedHosts.Entry]
     @ObservationIgnored private var kindCatalogEntries: [KindCatalog: [PersistedHosts.Entry]] = [:]
+    /// Catalog keys this instance observed on disk or wrote itself, so a store
+    /// that saw an absent key at launch refuses to overwrite data that appears
+    /// later.
+    @ObservationIgnored private var observedPersistedKeys: Set<String> = []
 
     init(
         defaults: UserDefaults = .standard,
-        secrets: any SecretStore = KeychainSecretStore(service: "dev.bybee.heeler.ssh")
+        secrets: any SecretStore = KeychainSecretStore(service: "dev.bybee.heeler.ssh"),
+        isProtectedDataAvailable: @escaping @MainActor () -> Bool = { UIApplication.shared.isProtectedDataAvailable }
     ) {
         self.defaults = defaults
         self.secrets = secrets
+        self.isProtectedDataAvailable = isProtectedDataAvailable
+        hosts = []
+        catalogEntries = []
+        if isProtectedDataAvailable() {
+            loadCatalog(from: defaults)
+        } else {
+            isAwaitingProtectedData = true
+            Self.log.info("Host catalog load deferred (hosts=0, reason=protectedDataUnavailable)")
+        }
+    }
+
+    /// Loads the persisted catalog once protected data becomes available after
+    /// a deferred launch. Returns `true` when loading ran.
+    @discardableResult
+    func reloadIfAwaitingProtectedData() -> Bool {
+        guard isAwaitingProtectedData, let defaults, isProtectedDataAvailable() else { return false }
+        isAwaitingProtectedData = false
+        loadCatalog(from: defaults)
+        return true
+    }
+
+    private func loadCatalog(from defaults: UserDefaults) {
+        let wasCatalogInitialized = defaults.bool(forKey: Self.catalogInitializedKey)
+        let wasSharedInitialized = defaults.bool(forKey: Self.sharedCatalogInitializedKey)
+        let hasSharedObject = defaults.object(forKey: Self.defaultsKey) != nil
+        var presentKeys: Set<String> = hasSharedObject ? [Self.defaultsKey] : []
+        for catalog in KindCatalog.allCases where defaults.object(forKey: catalog.defaultsKey) != nil {
+            presentKeys.insert(catalog.defaultsKey)
+        }
+        observedPersistedKeys = presentKeys
         do {
+            if !hasSharedObject && wasSharedInitialized {
+                Self.log.info("Host catalog missing shared key after prior save (hosts=0, reason=missingSharedKey)")
+                throw HostStoreError.catalogUnreadable
+            }
+            if presentKeys.isEmpty && wasCatalogInitialized {
+                Self.log.info("Host catalog missing all keys after prior save (hosts=0, reason=missingCatalogKeys)")
+                throw HostStoreError.catalogUnreadable
+            }
             var shared = try Self.loadSharedEntries(from: defaults)
             var kinds: [KindCatalog: PersistedCatalog] = [:]
             var errors: [KindCatalog: HostStoreError] = [:]
@@ -224,18 +280,39 @@ final class HostStore {
             kindCatalogEntries = entries
             kindCatalogLoadErrors = errors
             catalogLoadError = nil
+            if !presentKeys.isEmpty {
+                if !wasCatalogInitialized {
+                    defaults.set(true, forKey: Self.catalogInitializedKey)
+                }
+                if hasSharedObject && !wasSharedInitialized {
+                    defaults.set(true, forKey: Self.sharedCatalogInitializedKey)
+                }
+            }
             labelServers()
+            if hosts.isEmpty && errors.isEmpty {
+                let reason = presentKeys.isEmpty ? "freshInstall" : "decodedEmpty"
+                let outOfSightCount = hostsOutOfSight?.count ?? 0
+                Self.log.info(
+                    "Host catalog loaded empty (hosts=0, outOfSight=\(outOfSightCount, privacy: .public), reason=\(reason, privacy: .public))"
+                )
+            }
         } catch {
             hosts = []
             catalogEntries = []
+            kindCatalogEntries = [:]
+            kindCatalogLoadErrors = [:]
             catalogLoadError = .catalogUnreadable
+            Self.log.info("Host catalog unreadable (hosts=0, reason=unreadable)")
         }
     }
 
     private static func loadSharedEntries(
         from defaults: UserDefaults
     ) throws -> [PersistedHosts.Entry] {
-        guard let data = defaults.data(forKey: defaultsKey) else { return [] }
+        guard defaults.object(forKey: defaultsKey) != nil else { return [] }
+        guard let data = defaults.data(forKey: defaultsKey) else {
+            throw HostStoreError.catalogUnreadable
+        }
         let decoder = JSONDecoder()
         if let fast = try? decoder.decode(FastPersistedCatalog.self, from: data) {
             guard fast.version == catalogVersion else {
@@ -259,7 +336,10 @@ final class HostStore {
     private static func loadKindCatalog(
         _ catalog: KindCatalog, from defaults: UserDefaults
     ) throws -> PersistedCatalog? {
-        guard let data = defaults.data(forKey: catalog.defaultsKey) else { return nil }
+        guard defaults.object(forKey: catalog.defaultsKey) != nil else { return nil }
+        guard let data = defaults.data(forKey: catalog.defaultsKey) else {
+            throw HostStoreError.catalogUnreadable
+        }
         let decoder = JSONDecoder()
         if let fast = try? decoder.decode(FastPersistedCatalog.self, from: data) {
             guard fast.version == catalogVersion else {
@@ -298,6 +378,7 @@ final class HostStore {
     init(volatileHosts: [Host]) {
         defaults = nil
         secrets = VolatileSecretStore()
+        isProtectedDataAvailable = { true }
         hosts = volatileHosts
         catalogEntries = volatileHosts.filter { KindCatalog($0.serverKind) == nil }
             .map(PersistedHosts.Entry.known)
@@ -306,6 +387,7 @@ final class HostStore {
                 .map(PersistedHosts.Entry.known)
         }
         catalogLoadError = nil
+        isAwaitingProtectedData = false
         labelServers()
     }
 
@@ -313,7 +395,12 @@ final class HostStore {
     func add(_ host: Host, password: String? = nil) throws {
         try ensureCatalogIsWritable()
         let own = KindCatalog(host.serverKind)
-        if let own { try ensureIsWritable(own) }
+        if let own {
+            try ensureIsWritable(own)
+            try ensureNoUnexpectedPersistedData(for: own)
+        } else {
+            try ensureNoUnexpectedPersistedSharedData()
+        }
         try applyPassword(password, to: host)
         hosts.append(host)
         labelServers()
@@ -382,7 +469,10 @@ final class HostStore {
             throw HostStoreError.serverKindChanged
         }
         let own = KindCatalog(kind)
-        if let own { try ensureIsWritable(own) }
+        if let own {
+            try ensureIsWritable(own)
+            try ensureNoUnexpectedPersistedData(for: own)
+        }
         let name = sessionName ?? hosts[index].sessionName
         if let reason = kind.sessionNameRefusal(name) {
             throw HostStoreError.sessionNameRefused(reason: reason)
@@ -523,11 +613,13 @@ final class HostStore {
     }
 
     /// Hosts the catalog keeps that this build cannot read, as an older build
-    /// finds a newer one's. Nil when a catalog itself could not be read, which
-    /// says nothing of which Hosts exist: device memory of a Host goes only when
-    /// the Host is known to be gone.
+    /// finds a newer one's. Nil when a catalog itself could not be read or has
+    /// not loaded yet, which says nothing of which Hosts exist: device memory
+    /// of a Host goes only when the Host is known to be gone.
     var hostsOutOfSight: Set<Host.ID>? {
-        guard catalogLoadError == nil, kindCatalogLoadErrors.isEmpty else { return nil }
+        guard !isAwaitingProtectedData, catalogLoadError == nil, kindCatalogLoadErrors.isEmpty else {
+            return nil
+        }
         return Set((catalogEntries + kindCatalogEntries.values.joined()).compactMap(\.unknownHostID))
     }
 
@@ -618,7 +710,7 @@ final class HostStore {
     }
 
     private func ensureCatalogIsWritable() throws {
-        if catalogLoadError != nil {
+        if isAwaitingProtectedData || catalogLoadError != nil {
             throw HostStoreError.catalogUnreadable
         }
     }
@@ -629,20 +721,56 @@ final class HostStore {
         }
     }
 
+    /// Refuses to overwrite a shared catalog key that was absent when this
+    /// store loaded (for example after a transient empty read) but is now
+    /// present in defaults.
+    private func ensureNoUnexpectedPersistedSharedData() throws {
+        guard let defaults,
+            !observedPersistedKeys.contains(Self.defaultsKey),
+            defaults.object(forKey: Self.defaultsKey) != nil
+        else { return }
+        catalogLoadError = .catalogUnreadable
+        Self.log.error("Refusing to overwrite unexpected persisted shared host catalog")
+        throw HostStoreError.catalogUnreadable
+    }
+
+    private func ensureNoUnexpectedPersistedData(for catalog: KindCatalog) throws {
+        guard let defaults,
+            !observedPersistedKeys.contains(catalog.defaultsKey),
+            defaults.object(forKey: catalog.defaultsKey) != nil
+        else { return }
+        kindCatalogLoadErrors[catalog] = .catalogUnreadable
+        Self.log.error("Refusing to overwrite unexpected persisted kind host catalog")
+        throw HostStoreError.catalogUnreadable
+    }
+
     private func holds(_ id: Host.ID, in catalog: KindCatalog) -> Bool {
         kindCatalogEntries[catalog]?.contains { $0.knownHostID == id } == true
     }
 
     private func persistSharedCatalog() throws {
-        defaults?.set(
+        guard let defaults else { return }
+        defaults.set(
             try Self.encodedCatalog(entries: catalogEntries),
             forKey: Self.defaultsKey)
+        observedPersistedKeys.insert(Self.defaultsKey)
+        if !defaults.bool(forKey: Self.catalogInitializedKey) {
+            defaults.set(true, forKey: Self.catalogInitializedKey)
+        }
+        if !defaults.bool(forKey: Self.sharedCatalogInitializedKey) {
+            defaults.set(true, forKey: Self.sharedCatalogInitializedKey)
+        }
     }
 
     private func persist(_ catalog: KindCatalog) throws {
-        defaults?.set(
+        guard let defaults else { return }
+        defaults.set(
             try Self.encodedCatalog(entries: kindCatalogEntries[catalog] ?? [], order: hosts.map(\.id)),
             forKey: catalog.defaultsKey)
+        observedPersistedKeys.insert(catalog.defaultsKey)
+        if !defaults.bool(forKey: Self.catalogInitializedKey) {
+            defaults.set(true, forKey: Self.catalogInitializedKey)
+        }
     }
 
     private static func encodedCatalog(

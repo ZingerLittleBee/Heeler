@@ -649,4 +649,19 @@ struct ChatTranscriptCacheTests {
         #expect(await fixture.cache.diskUsage() == 0)
         #expect(await fixture.cache.loadAgentDirectory(for: host).agents.isEmpty)
     }
+
+    @Test(arguments: [false, true])
+    func removingOneHostDeletesOnlyItsDocumentsAndRefusesLateSaves(volatile: Bool) async {
+        let fixture = Fixture()
+        defer { fixture.cleanUp() }
+        let cache: any ChatTranscriptCache = volatile ? VolatileChatTranscriptCache() : fixture.cache
+        await cache.save(Self.document(Self.key(Self.hostA)))
+        await cache.save(Self.document(Self.key(Self.hostB)))
+
+        await cache.removeHost(Self.hostA)
+        await cache.save(Self.document(Self.key(Self.hostA)))
+
+        #expect(await cache.load(Self.key(Self.hostA)) == .miss)
+        #expect(await cache.load(Self.key(Self.hostB)) != .miss)
+    }
 }
