@@ -1594,9 +1594,6 @@ final class RexConsoleProjection: ConsoleHostProjection {
         agentKeys: ChatAgentKeysStore? = nil, followThrough: (@MainActor () -> ChatStopFollowThrough?)? = nil,
         confirmTarget: ChatStopVerification? = nil, live: @escaping @MainActor () -> (any ConsoleHostProjection)?
     ) -> AgentComposerInterrupt? {
-        if program == .agy {
-            return .escape { .failed(String(localized: "Use the Antigravity terminal to stop work.")) }
-        }
         let plan = ChatStopPlan.standard(for: program)
         let address = RexPaneAddress(paneID: paneID)
         let listed = address.flatMap { listedDetails(at: $0) }

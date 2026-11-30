@@ -1465,6 +1465,7 @@ final class ConsoleStore {
             source.picks = nil
             // Plain messages use RexComposerSend. A dialog or background
             // action must never acquire an unchecked screen writer.
+            source.stopScreen = source.screen
             let readScreen = source.screen.readScreen
             source.screen = .unavailable
             source.screen.readScreen = readScreen
