@@ -205,11 +205,16 @@ struct DialogFocusState: Sendable, Hashable {
     /// Oh My Pi 19.2.1's `HtmlFormDialog`: a `<select>` dropdown overlay is
     /// currently expanded below its value row.
     var dropdownOpen: Bool
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: ordinals of the options whose row
+    /// marks a saved note, `✎ note` on a chosen option or `✎ draft` on one
+    /// that is not. The screen never shows a closed note's text.
+    var notedOrdinals: Set<Int>
 
     init(
         focusedOrdinal: Int? = nil, checked: Set<Int> = [], inputText: String? = nil,
         notesText: String? = nil, savedNotes: String? = nil, feedbackOrdinal: Int? = nil,
-        composerDraftGuard: Bool = false, keysMissOptions: Bool = false, dropdownOpen: Bool = false
+        composerDraftGuard: Bool = false, keysMissOptions: Bool = false, dropdownOpen: Bool = false,
+        notedOrdinals: Set<Int> = []
     ) {
         self.focusedOrdinal = focusedOrdinal
         self.checked = checked
@@ -220,6 +225,7 @@ struct DialogFocusState: Sendable, Hashable {
         self.composerDraftGuard = composerDraftGuard
         self.keysMissOptions = keysMissOptions
         self.dropdownOpen = dropdownOpen
+        self.notedOrdinals = notedOrdinals
     }
 }
 

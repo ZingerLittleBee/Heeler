@@ -33,6 +33,10 @@ enum DialogAction: Sendable, Hashable {
     /// Claude's question with previews: moves the focus to an answer
     /// without giving it, so the box draws that answer's preview.
     case focus(ordinal: Int)
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: moves the highlight to a radio or
+    /// checkbox option without picking it and presses `n`, which opens that
+    /// option's note editor, holding its saved note if it has one.
+    case openNote(ordinal: Int)
 }
 
 /// One thing a card does to the pane, in order.
@@ -66,6 +70,9 @@ enum DialogExpectation: Sendable, Hashable {
     /// Claude's question with previews: the same question, its notes field
     /// closed, so keys reach the options again.
     case notesClosed
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: the same dialog with this
+    /// option highlighted and its note editor open, whatever it holds.
+    case noteOpen(ordinal: Int)
     /// Oh My Pi 19.2.1's `HtmlFormDialog`: a `<select>` dropdown overlay has
     /// closed back to its inline value row.
     case dropdownClosed
@@ -204,7 +211,8 @@ extension DialogExpectation {
                 == DialogRowScanner.comparable(page)
         case .queuedNotice(let title):
             return CodexQueuedNotice.shows(answerTo: title, in: observation.screen)
-        case .focus, .focusReleased, .feedbackMode, .inputText, .notes, .notesClosed, .dropdownClosed, .checked:
+        case .focus, .focusReleased, .feedbackMode, .inputText, .notes, .notesClosed, .noteOpen, .dropdownClosed,
+            .checked:
             break
         }
         guard let dialog = observation.result.dialog, dialog.fingerprint.matches(fingerprint) else { return false }
@@ -244,6 +252,8 @@ extension DialogExpectation {
             return focus.notesText.map(DialogRowScanner.comparable) == DialogRowScanner.comparable(text)
         case .notesClosed:
             return focus.notesText == nil
+        case .noteOpen(let ordinal):
+            return focus.focusedOrdinal == ordinal && focus.notesText != nil
         case .dropdownClosed:
             return !focus.dropdownOpen
         case .checked(let ordinals):

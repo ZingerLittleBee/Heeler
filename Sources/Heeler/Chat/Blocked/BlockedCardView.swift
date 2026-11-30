@@ -506,7 +506,8 @@ private struct BlockedDialogCard: View {
         } else if isMultiSelect {
             optionRows(dialog.options.filter { $0.role == .answer }) { option in
                 BlockedOptionRow(
-                    label: option.label, detail: option.detail, mark: .check(selection.contains(option.ordinal))
+                    label: option.label, detail: option.detail, mark: .check(selection.contains(option.ordinal)),
+                    accessory: noteAccessory(option)
                 ) {
                     selection.formSymmetricDifference([option.ordinal])
                 }
@@ -772,8 +773,32 @@ private struct BlockedDialogCard: View {
     }
 
     private func answerRow(_ option: DialogOption) -> BlockedOptionRow {
-        BlockedOptionRow(label: option.label, detail: option.detail, emphasis: emphasis(of: option)) {
+        BlockedOptionRow(
+            label: option.label, detail: option.detail, emphasis: emphasis(of: option),
+            accessory: noteAccessory(option)
+        ) {
             perform(.choose(ordinal: option.ordinal))
+        }
+    }
+
+    /// Oh My Pi 19.2.1's HTML form: a radio or checkbox option opens its
+    /// note editor in the terminal, which the card then shows
+    /// (`ompTextEntry`). The option's choice stays as it was.
+    private func noteAccessory(_ option: DialogOption) -> BlockedOptionRow.Accessory? {
+        guard dialog.kind == .ompQuestion, case .choice = dialog.subject.ompFieldKind, option.role == .answer
+        else { return nil }
+        let label = option.label
+        let ordinal = option.ordinal
+        return if dialog.focus.notedOrdinals.contains(ordinal) {
+            BlockedOptionRow.Accessory(
+                title: String(localized: "Edit Note"), systemImage: "square.and.pencil",
+                accessibilityLabel: String(localized: "Edit Note for \(label)")
+            ) { perform(.openNote(ordinal: ordinal)) }
+        } else {
+            BlockedOptionRow.Accessory(
+                title: String(localized: "Add Note"), systemImage: "plus.bubble",
+                accessibilityLabel: String(localized: "Add Note for \(label)")
+            ) { perform(.openNote(ordinal: ordinal)) }
         }
     }
 
@@ -842,9 +867,13 @@ private struct BlockedDialogCard: View {
                 }
             }
         case .ompQuestion:
+            // An opened note brings its saved text to edit, in focus.
             ompTextEntry
-                .onChange(of: dialog.focus.notesText == nil) { _, closed in
-                    if closed { text = "" }
+                .onChange(of: dialog.focus.notesText == nil, initial: true) { wasClosed, closed in
+                    text = closed ? "" : dialog.focus.notesText ?? ""
+                    // After the update that adds the field, which can't
+                    // take focus before it exists.
+                    if wasClosed, !closed { Task { isTextFocused = true } }
                 }
         case .codexQuestion:
             // `None of the above` answers as it is, or with notes.
@@ -876,23 +905,24 @@ private struct BlockedDialogCard: View {
                 Text(String(localized: "Note for \(target)"))
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.secondary)
-                if openNote.isEmpty {
-                    BlockedTextField(
-                        placeholder: String(localized: "Add a note"), text: $text, isFocused: $isTextFocused)
-                } else {
-                    BlockedCardText(String(localized: "Note from the terminal: \(openNote)"))
-                }
+                BlockedTextField(
+                    placeholder: String(localized: "Add a note"), text: $text, isFocused: $isTextFocused)
+                Text("Oh My Pi sends a note only with a chosen option.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                // Blank text removes a saved note, as Enter does in the
+                // terminal; the same text saves it unchanged.
+                let removes = !openNote.isEmpty && !hasText
+                let unchanged =
+                    !openNote.isEmpty
+                    && text.trimmingCharacters(in: .whitespaces) == openNote.trimmingCharacters(in: .whitespaces)
                 HStack(spacing: 8) {
                     Button("Keep") { perform(.focus(ordinal: ordinal)) }
                         .buttonStyle(BlockedButtonStyle())
                     Button {
-                        if openNote.isEmpty {
-                            perform(.amend(ordinal: ordinal, note: text))
-                        } else {
-                            perform(.choose(ordinal: ordinal))
-                        }
+                        perform(unchanged ? .choose(ordinal: ordinal) : .amend(ordinal: ordinal, note: text))
                     } label: {
-                        Text("Save Note")
+                        Text(removes ? "Remove Note" : "Save Note")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(BlockedButtonStyle(tone: .filled))
@@ -1547,13 +1577,44 @@ struct BlockedOptionRow: View {
         case check(Bool)
     }
 
+    /// A second button at the row's end, which acts on the option without
+    /// choosing it.
+    struct Accessory {
+        let title: String
+        let systemImage: String
+        let accessibilityLabel: String
+        let action: () -> Void
+    }
+
     let label: String
     var detail: String? = nil
     var emphasis: BlockedOptionEmphasis = .plain
     var mark: Mark = .none
+    var accessory: Accessory? = nil
     let action: () -> Void
 
     var body: some View {
+        if let accessory {
+            HStack(spacing: 0) {
+                choice
+                Button(action: accessory.action) {
+                    Label(accessory.title, systemImage: accessory.systemImage)
+                        .font(.footnote.weight(.medium))
+                        .padding(.trailing, BlockedCardStyle.rowInset)
+                        .padding(.leading, 8)
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.borderless)
+                .fixedSize()
+                .accessibilityLabel(accessory.accessibilityLabel)
+            }
+        } else {
+            choice
+        }
+    }
+
+    private var choice: some View {
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: Self.markSpacing) {
                 markSymbol

@@ -8120,6 +8120,8 @@
         }
       }
     },
+    "Add Note" : {},
+    "Add Note for %@" : {},
     "Add Path to Message" : {
       "localizations" : {
         "ja" : {
@@ -23963,6 +23965,8 @@
         }
       }
     },
+    "Edit Note" : {},
+    "Edit Note for %@" : {},
     "Edit Routes" : {
       "localizations" : {
         "ja" : {
@@ -45422,7 +45426,6 @@
       }
     },
     "Note for %@" : {},
-    "Note from the terminal: %@" : {},
     "Notes from the terminal: %@" : {
       "localizations" : {
         "ja" : {
@@ -46159,6 +46162,7 @@
         }
       }
     },
+    "Oh My Pi sends a note only with a chosen option." : {},
     "Oh My Pi takes no note with an approval." : {
       "localizations" : {
         "ja" : {
@@ -46181,6 +46185,7 @@
         }
       }
     },
+    "Oh My Pi takes notes only on the question's options." : {},
     "Oh My Pi won't ask again for %@ in this session." : {
       "localizations" : {
         "ja" : {
@@ -54549,6 +54554,7 @@
         }
       }
     },
+    "Remove Note" : {},
     "Remove Old Copy" : {
       "comment" : "Plugin notice action button",
       "localizations" : {

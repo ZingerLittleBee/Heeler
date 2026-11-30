@@ -78,7 +78,9 @@ enum ScreenFixture {
         "omp-46-html-form-textarea-b-unfocused", "omp-46-html-form-textarea-c-multiline",
         "omp-47-html-form-note-a-open", "omp-47-html-form-note-b-typed",
         "omp-47-html-form-other-a-focused", "omp-47-html-form-other-b-typed",
-        "omp-48-html-form-review-unanswered",
+        "omp-48-html-form-review-unanswered", "omp-49-html-form-note-a-radio-noted",
+        "omp-49-html-form-note-b-radio-edit-open", "omp-49-html-form-note-c-checkbox-open",
+        "omp-49-html-form-note-d-checkbox-noted", "omp-49-html-form-note-e-checkbox-edit-open",
     ]
 
     static let grok = [

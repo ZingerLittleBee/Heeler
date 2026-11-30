@@ -343,7 +343,8 @@ enum OMPDialogParser {
                     focus: DialogFocusState(
                         focusedOrdinal: parsed.focusedOrdinal, checked: parsed.checked, inputText: parsed.inputText,
                         notesText: parsed.notesText, composerDraftGuard: isGuarded,
-                        keysMissOptions: parsed.focusedOrdinal == nil, dropdownOpen: parsed.dropdownOpen),
+                        keysMissOptions: parsed.focusedOrdinal == nil, dropdownOpen: parsed.dropdownOpen,
+                        notedOrdinals: parsed.notedOrdinals),
                     subject: subject))
         }
 
@@ -462,6 +463,7 @@ enum OMPDialogParser {
         let noteTarget: String?
         let dropdownOpen: Bool
         let fieldKind: DialogSubject.OMPFieldKind
+        var notedOrdinals: Set<Int> = []
     }
 
     private static func parseHTMLOpenBlock(
@@ -774,6 +776,7 @@ enum OMPDialogParser {
         let isChecked: Bool
         let isOther: Bool
         let typedOther: String?
+        var hasNote = false
     }
 
     private static let htmlRadioGlyphs: Set<Character> = ["◉", "○"]
@@ -797,14 +800,14 @@ enum OMPDialogParser {
                 label: label, isFocused: isFocused, isCheckbox: isCheckbox, isChecked: isChecked, isOther: true,
                 typedOther: typed)
         }
-        var cleaned = stripHTMLOptionNoteMarker(rawLabel)
+        var (cleaned, hasNote) = stripHTMLOptionNoteMarker(rawLabel)
         if cleaned.hasSuffix(recommendedSuffix) {
             cleaned = String(cleaned.dropLast(recommendedSuffix.count))
         }
         guard !cleaned.isEmpty else { return nil }
         return HTMLChoiceRow(
             label: cleaned, isFocused: isFocused, isCheckbox: isCheckbox, isChecked: isChecked, isOther: false,
-            typedOther: nil)
+            typedOther: nil, hasNote: hasNote)
     }
 
     /// Reads any user-typed text from an `Other:` row, ignoring the reverse-video
@@ -848,11 +851,13 @@ enum OMPDialogParser {
         return (fallback.isEmpty || fallback == "type your own") ? nil : fallback
     }
 
-    private static func stripHTMLOptionNoteMarker(_ text: String) -> String {
+    /// The label without the `✎ note` (chosen) or `✎ draft` (not chosen)
+    /// mark of a saved note, and whether the row has it.
+    private static func stripHTMLOptionNoteMarker(_ text: String) -> (label: String, hasNote: Bool) {
         for suffix in ["  ✎ note", "  ✎ draft"] where text.hasSuffix(suffix) {
-            return String(text.dropLast(suffix.count)).trimmingCharacters(in: .whitespaces)
+            return (String(text.dropLast(suffix.count)).trimmingCharacters(in: .whitespaces), true)
         }
-        return text
+        return (text, false)
     }
 
     private static func parseHTMLChoiceBlock(_ block: [OMPPanel.Line]) -> ParsedHTMLOpenBlock? {
@@ -891,8 +896,9 @@ enum OMPDialogParser {
                     let last = rows[rows.count - 1]
                     let joined = stripHTMLOptionNoteMarker("\(last.label) \(line.text)")
                     rows[rows.count - 1] = HTMLChoiceRow(
-                        label: joined, isFocused: last.isFocused, isCheckbox: last.isCheckbox,
-                        isChecked: last.isChecked, isOther: false, typedOther: nil)
+                        label: joined.label, isFocused: last.isFocused, isCheckbox: last.isCheckbox,
+                        isChecked: last.isChecked, isOther: false, typedOther: nil,
+                        hasNote: last.hasNote || joined.hasNote)
                 }
                 i += 1
             } else if line.indent >= 4, !rows.isEmpty {
@@ -906,8 +912,10 @@ enum OMPDialogParser {
         let isCheckbox = expectedCheckbox ?? false
         var options: [DialogOption] = []
         var checked: Set<Int> = []
+        var noted: Set<Int> = []
         for row in rows {
             let ordinal = options.count + 1
+            if row.hasNote { noted.insert(ordinal) }
             if row.isOther {
                 let input: InputRowState = row.typedOther.map { .text($0) } ?? .placeholder("type your own")
                 options.append(
@@ -958,7 +966,7 @@ enum OMPDialogParser {
             question: question, body: body, options: options, fingerprintOptions: options,
             focusedOrdinal: focusedOrdinal, checked: checked, inputText: focusedInputText,
             notesText: notesText, noteTarget: noteTarget, dropdownOpen: false,
-            fieldKind: .choice(error: error))
+            fieldKind: .choice(error: error), notedOrdinals: noted)
     }
 
     private static func isBoldContentLine(_ line: OMPPanel.Line) -> Bool {

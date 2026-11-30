@@ -51,7 +51,7 @@ struct OMPDialogPlanner {
             return Self.deny
         case .amend, .respond, .approvePlan:
             throw .unsupported(String(localized: "Oh My Pi takes no note with an approval."))
-        case .submitSelection, .expandQuestions, .skipQuestion, .focus:
+        case .submitSelection, .expandQuestions, .skipQuestion, .focus, .openNote:
             throw .unsupported(String(localized: "The approval has no such action."))
         }
     }
@@ -74,6 +74,8 @@ struct OMPDialogPlanner {
     ///   Left/Right, and submit with Enter,
     /// - `<input>` / `<textarea>` fields paste text (preserving newlines in
     ///   `<textarea>`) and submit with Enter,
+    /// - `n` on a highlighted radio or checkbox option opens its note editor
+    ///   without picking it,
     /// - an open inline option note saves with Enter or closes with Esc, and
     /// - Esc while the form holds focus first releases focus to the composer
     ///   where a second Esc cancels the ask and ends the turn.
@@ -132,6 +134,17 @@ struct OMPDialogPlanner {
             return DialogActionPlan(steps: builder.steps, confirmation: confirmation)
         case .submitSelection(let ordinals, let text):
             return try submitSelection(ordinals, text: text)
+        case .openNote(let ordinal):
+            guard let option = dialog.option(ordinal) else { throw .noSuchOption(ordinal) }
+            guard case .choice = dialog.subject.ompFieldKind, option.role == .answer else {
+                throw .unsupported(String(localized: "Oh My Pi takes notes only on the question's options."))
+            }
+            // Up and Down only move the highlight; Space and Enter pick.
+            var builder = StepBuilder(dialog: dialog)
+            try builder.move(to: ordinal)
+            builder.keys("n")
+            builder.expect(.noteOpen(ordinal: ordinal))
+            return DialogActionPlan(steps: builder.steps, confirmation: .stepsChecked)
         case .amend:
             throw Self.typedAnswer
         case .dismiss, .approvePlan, .expandQuestions, .skipQuestion, .focus:
@@ -160,22 +173,33 @@ struct OMPDialogPlanner {
         return DialogActionPlan(steps: steps, confirmation: confirmation)
     }
 
+    /// The open note's Save and Keep. Save puts the card's text in place of
+    /// what the editor holds, so editing a saved note replaces it: ctrl+u
+    /// clears the editor first, its caret being at the end of the note
+    /// `n` opened. Blank text removes the note, as in the terminal.
     private func openNoteAction(_ action: DialogAction) throws(DialogPlanError) -> DialogActionPlan {
         switch action {
         case .amend(let ordinal, let note):
             guard dialog.option(ordinal) != nil else { throw .noSuchOption(ordinal) }
-            guard dialog.focus.notesText?.isEmpty == true else { throw .textFieldNotEmpty }
+            let open = dialog.focus.notesText ?? ""
+            var steps: [DialogStep] = []
+            if !open.isEmpty {
+                steps += [.keys(["ctrl+u"]), .expect(.notes(""))]
+            }
+            if note.trimmingCharacters(in: .whitespaces).isEmpty, !open.isEmpty {
+                steps += [.keys(["enter"]), .expect(.notesClosed)]
+                return DialogActionPlan(steps: steps, confirmation: .stepsChecked)
+            }
             let clean = try DialogActionPlanner.fieldText(note)
-            return DialogActionPlan(
-                steps: [.paste(clean), .expect(.notes(clean)), .keys(["enter"]), .expect(.notesClosed)],
-                confirmation: .stepsChecked)
+            steps += [.paste(clean), .expect(.notes(clean)), .keys(["enter"]), .expect(.notesClosed)]
+            return DialogActionPlan(steps: steps, confirmation: .stepsChecked)
         case .choose(let ordinal):
             guard dialog.option(ordinal) != nil else { throw .noSuchOption(ordinal) }
             return DialogActionPlan(steps: [.keys(["enter"]), .expect(.notesClosed)], confirmation: .stepsChecked)
         case .focus(let ordinal):
             guard dialog.option(ordinal) != nil else { throw .noSuchOption(ordinal) }
             return DialogActionPlan(steps: [.keys(["esc"]), .expect(.notesClosed)], confirmation: .stepsChecked)
-        case .dismiss, .respond, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion:
+        case .dismiss, .respond, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .openNote:
             throw .unsupported(String(localized: "Save or close Oh My Pi's note editor before answering."))
         }
     }
@@ -202,7 +226,7 @@ struct OMPDialogPlanner {
             }
             try builder.move(to: ordinal, axis: .horizontal)
             return DialogActionPlan(steps: builder.steps, confirmation: .stepsChecked)
-        case .dismiss, .amend, .respond, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion:
+        case .dismiss, .amend, .respond, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .openNote:
             throw .unsupported(String(localized: "The question has no such action."))
         }
     }
@@ -233,7 +257,7 @@ struct OMPDialogPlanner {
             builder.keys("enter")
             builder.append(pageTurn())
             return DialogActionPlan(steps: builder.steps, confirmation: confirmation)
-        case .dismiss, .amend, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .focus:
+        case .dismiss, .amend, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .focus, .openNote:
             throw .unsupported(String(localized: "The question has no such action."))
         }
     }

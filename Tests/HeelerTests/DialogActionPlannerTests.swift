@@ -740,6 +740,44 @@ struct DialogActionPlannerTests {
         #expect(
             try plan(.dismiss, "omp-47-html-form-note-a-open").steps
                 == [.keys(["esc"]), .expect(.notesClosed), .keys(["esc"]), .expect(.focusReleased), .keys(["esc"])])
+
+        // `n` opens a radio or checkbox option's note after arrows that only
+        // move the highlight, so no Space or Enter changes the choice.
+        #expect(
+            try plan(.openNote(ordinal: 2), "omp-40-html-form-checkbox-a-dialog")
+                == DialogActionPlan(
+                    steps: [.keys(["down"]), .expect(.focus(ordinal: 2)), .keys(["n"]), .expect(.noteOpen(ordinal: 2))],
+                    confirmation: .stepsChecked))
+        #expect(
+            try plan(.openNote(ordinal: 1), "omp-49-html-form-note-a-radio-noted").steps
+                == [.keys(["n"]), .expect(.noteOpen(ordinal: 1))])
+        // Not on Other, a `<select>` (where `n` types ahead), or over an open note.
+        #expect(throws: DialogPlanError.self) {
+            try plan(.openNote(ordinal: 4), "omp-49-html-form-note-a-radio-noted")
+        }
+        #expect(throws: DialogPlanError.self) {
+            try plan(.openNote(ordinal: 1), "omp-43-html-form-select-a-closed")
+        }
+        #expect(throws: DialogPlanError.self) {
+            try plan(.openNote(ordinal: 1), "omp-49-html-form-note-b-radio-edit-open")
+        }
+
+        // Saving over a saved note clears the editor first; blank text
+        // removes the note, as Enter on a blank editor does.
+        #expect(
+            try plan(.amend(ordinal: 2, note: "needs UI tests"), "omp-49-html-form-note-b-radio-edit-open")
+                == DialogActionPlan(
+                    steps: [
+                        .keys(["ctrl+u"]), .expect(.notes("")), .paste("needs UI tests"),
+                        .expect(.notes("needs UI tests")), .keys(["enter"]), .expect(.notesClosed),
+                    ],
+                    confirmation: .stepsChecked))
+        #expect(
+            try plan(.amend(ordinal: 2, note: "  "), "omp-49-html-form-note-e-checkbox-edit-open").steps
+                == [.keys(["ctrl+u"]), .expect(.notes("")), .keys(["enter"]), .expect(.notesClosed)])
+        #expect(throws: DialogPlanError.emptyText) {
+            try plan(.amend(ordinal: 1, note: " "), "omp-47-html-form-note-a-open")
+        }
     }
 
     // MARK: OpenCode

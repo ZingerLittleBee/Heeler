@@ -652,7 +652,7 @@ final class BlockedCardStore {
                 return
             }
             history.record(.stopped, forCall: id)
-        case .respond, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .focus:
+        case .respond, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .focus, .openNote:
             break
         }
     }
@@ -1028,7 +1028,7 @@ final class BlockedCardStore {
             return (ordinals.isEmpty && !hasText) ? .unknown : .answer
         case .skipQuestion:
             return .answer
-        case .expandQuestions, .focus:
+        case .expandQuestions, .focus, .openNote:
             return .unknown
         }
     }

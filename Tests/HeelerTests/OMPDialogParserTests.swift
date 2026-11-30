@@ -653,6 +653,50 @@ struct OMPDialogParserTests {
         #expect(otherTyped.fingerprint == otherFocused.fingerprint)
     }
 
+    /// OMP 19.2.1 marks a saved note `✎ note` on a chosen option and
+    /// `✎ draft` on one that is not, never with its text; `n` reopens the
+    /// editor holding it.
+    @Test func htmlFormSavedOptionNotesMarkTheirOptionsOnRadioAndCheckbox() throws {
+        let radio = try dialog("omp-49-html-form-note-a-radio-noted")
+        #expect(radio.options.prefix(3).map(\.label) == ["Core", "UI", "CLI"])
+        #expect(radio.focus.notedOrdinals == [1, 2])
+        #expect(radio.focus.notesText == nil)
+        #expect(radio.focus.focusedOrdinal == 1)
+
+        let radioEdit = try dialog("omp-49-html-form-note-b-radio-edit-open")
+        #expect(radioEdit.fingerprint == radio.fingerprint)
+        #expect(radioEdit.focus.notesText == "needs tests")
+        #expect(radioEdit.subject.ompNoteTarget == "UI")
+        #expect(radioEdit.focus.notedOrdinals == [2])
+        let editScreen = DialogObservation(
+            screen: try ScreenFixture.screen("omp-49-html-form-note-b-radio-edit-open"), program: .omp)
+        #expect(DialogExpectation.noteOpen(ordinal: 2).isMet(by: editScreen, fingerprint: radio.fingerprint))
+        #expect(!DialogExpectation.noteOpen(ordinal: 1).isMet(by: editScreen, fingerprint: radio.fingerprint))
+        let closedScreen = DialogObservation(
+            screen: try ScreenFixture.screen("omp-49-html-form-note-a-radio-noted"), program: .omp)
+        #expect(!DialogExpectation.noteOpen(ordinal: 1).isMet(by: closedScreen, fingerprint: radio.fingerprint))
+
+        let checkboxOpen = try dialog("omp-49-html-form-note-c-checkbox-open")
+        #expect(checkboxOpen.title == "Which features do you want?")
+        #expect(checkboxOpen.isMultiSelect)
+        #expect(checkboxOpen.focus.notesText == "")
+        #expect(checkboxOpen.subject.ompNoteTarget == "Audit logs")
+        #expect(checkboxOpen.focus.checked.isEmpty)
+        #expect(checkboxOpen.focus.notedOrdinals.isEmpty)
+
+        let checkboxNoted = try dialog("omp-49-html-form-note-d-checkbox-noted")
+        #expect(checkboxNoted.fingerprint == checkboxOpen.fingerprint)
+        #expect(checkboxNoted.options[1].label == "Audit logs")
+        #expect(checkboxNoted.focus.checked == [2])
+        #expect(checkboxNoted.focus.notedOrdinals == [2])
+        #expect(checkboxNoted.focus.notesText == nil)
+
+        let checkboxEdit = try dialog("omp-49-html-form-note-e-checkbox-edit-open")
+        #expect(checkboxEdit.fingerprint == checkboxOpen.fingerprint)
+        #expect(checkboxEdit.focus.notesText == "audit draft")
+        #expect(checkboxEdit.focus.checked == [2])
+    }
+
     /// An unknown single-section `Ask` panel with no recognized HTML form
     /// control stays `.unrecognized` with borderless `displayLines`.
     @Test func htmlFormUnknownLayoutStaysUnrecognizedWithDisplayLines() throws {
