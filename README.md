@@ -59,7 +59,7 @@ Heeler is an independent, open-source agent console and **Herdr mobile client** 
 ## Features
 
 - **Console**: every Agent on every machine in one live list, sorted with Blocked first and filterable by Host.
-- **Chat**: an Agent's conversation as native messages, with buttons to answer a Blocked Agent. For Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, and Antigravity CLI. Droid works on macOS and Linux with Herdr TUI, Herdr Core, Tmux and Rex. Amp works on macOS and Linux Herdr TUI Hosts. [Chat guide](https://docs.heeler.bybee.dev/chat)
+- **Chat**: an Agent's conversation as native messages, with buttons to answer a Blocked Agent. For Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Droid, Amp, and Devin CLI on macOS and Linux, and for fewer programs on native Windows. [Chat guide](https://docs.heeler.bybee.dev/chat)
 - **Live terminal**: the Agent's real terminal, rendered by libghostty with native scrollback and selection, and a plain shell in the Agent's directory.
 - **Notifications and Live Activities**: an end-to-end encrypted push when an Agent goes Blocked or Done, and your Agents on the Lock Screen and Dynamic Island. The relay cannot read the content. [Privacy](PRIVACY.md)
 - **Usage**: Claude Code, Codex, and Antigravity CLI Usage Limits with their reset times, up to 30 days of Token Usage with its estimated API cost, and Home Screen and Lock Screen widgets. [Usage guide](https://docs.heeler.bybee.dev/usage)
@@ -103,9 +103,9 @@ Heeler needs only SSH access and a running backend: no server changes, and no ex
 - **Herdr TUI**: Herdr's JSON API over stream-local forwarding to `herdr.sock`, with terminals on an SSH PTY. OpenSSH allows the forwarding by default, though [SELinux on Fedora or RHEL](https://docs.heeler.bybee.dev/selinux) can deny it.
 - **Herdr Core**: one framed link to the core's socket.
 - **Tmux**: control mode, attached per Pane alongside your desktop clients, with Agent status reported by Claude Code hooks, Pi/Oh My Pi extensions, and the optional Host Helper.
-- **Rex**: one WebSocket link to a running Rex server (over its Unix socket on macOS/Linux, or Rex's stdio bridge on native Windows), plus one channel per open terminal. Heeler never starts a Rex server, and Rex has no notifications, Live Activities, or Usage (on Windows, Chat supports Claude Code only).
+- **Rex**: one WebSocket link to a running Rex server (over its Unix socket on macOS/Linux, or Rex's stdio bridge on native Windows), plus one channel per open terminal. Heeler never starts a Rex server. On native Windows, Rex Chat supports Claude Code, Grok Build, Pi, and Oh My Pi.
 
-On macOS and Linux Hosts, notifications, Live Activities, and Usage come from the [Heeler plugin](plugin/README.md) on Herdr TUI and from the optional Host Helper on Herdr Core and Tmux. [Update the plugin and Host Helper](https://docs.heeler.bybee.dev/updates)
+On macOS and Linux Hosts, notifications, Live Activities, and Usage come from the [Heeler plugin](plugin/README.md) on Herdr TUI and from the optional Host Helper on Herdr Core, Tmux, and Rex. [Update the plugin and Host Helper](https://docs.heeler.bybee.dev/updates)
 
 Private keys are generated on the device and stay in the Keychain. A Host's key is pinned by its Pairing Code or confirmed by fingerprint on first connect. The decisions behind the transport are recorded in [`docs/adr/`](docs/adr).
 

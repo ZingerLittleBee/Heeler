@@ -59,7 +59,7 @@ Heeler は、iPhone と iPad で使える独立したオープンソースのエ
 ## 機能
 
 - **Console**：すべてのマシン上の Agent を 1 つのリストにまとめ、Blocked を先頭にリアルタイムで表示します。Host で絞り込めます。
-- **Chat**：Agent の会話をネイティブのメッセージとして読み、Blocked の Agent にはボタンで回答できます。Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI に対応しています。[Chat ガイド (English)](https://docs.heeler.bybee.dev/chat)
+- **Chat**：Agent の会話をネイティブのメッセージとして読み、Blocked の Agent にはボタンで回答できます。macOS と Linux では Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Droid、Amp、Devin CLI に対応し、ネイティブの Windows では対応するプログラムが少なくなります。[Chat ガイド (English)](https://docs.heeler.bybee.dev/chat)
 - **ライブターミナル**：libghostty で描画される Agent の実際のターミナルで、ネイティブのスクロールバックと選択に対応します。Agent のディレクトリで通常のシェルを開くこともできます。
 - **通知とライブアクティビティ**：Agent が Blocked または Done になるとエンドツーエンド暗号化されたプッシュ通知が届き、ロック画面と Dynamic Island に Agent が表示されます。リレーが内容を読むことはできません。[プライバシー](PRIVACY.md)
 - **Usage**：Claude Code、Codex、Antigravity CLI の Usage Limits とリセット時刻、最大 30 日分の Token Usage と推定 API コスト、ホーム画面とロック画面のウィジェットを利用できます。[Usage ガイド (English)](https://docs.heeler.bybee.dev/usage)
@@ -103,9 +103,9 @@ Heeler に必要なのは SSH でのアクセスと動作中のバックエン�
 - **Herdr TUI**：stream-local フォワーディングで `herdr.sock` に接続して Herdr の JSON API を使い、ターミナルは SSH PTY 上で動作します。このフォワーディングは OpenSSH のデフォルトで許可されていますが、[Fedora または RHEL の SELinux (English)](https://docs.heeler.bybee.dev/selinux) が拒否する場合があります。
 - **Herdr Core**：core のソケットとの間に 1 本のフレーム化されたリンクを使います。
 - **Tmux**：制御モードでペインごとに接続し、デスクトップクライアントと共存します。Agent のステータスは Claude Code のフック、Pi/Oh My Pi の拡張機能、およびオプションの Host Helper が報告します。
-- **Rex**：すでに動作している Rex サーバーとの間に 1 本の WebSocket リンクを使い（macOS/Linux では Unix ソケット経由、ネイティブの Windows では Rex の stdio ブリッジ経由）、開いているターミナルごとにチャネルを 1 本追加します。Heeler が Rex サーバーを起動することはなく、Rex には通知、ライブアクティビティ、Usage はありません（Windows の Chat は Claude Code のみ対応）。
+- **Rex**：すでに動作している Rex サーバーとの間に 1 本の WebSocket リンクを使い（macOS/Linux では Unix ソケット経由、ネイティブの Windows では Rex の stdio ブリッジ経由）、開いているターミナルごとにチャネルを 1 本追加します。Heeler が Rex サーバーを起動することはありません。ネイティブの Windows では、Rex の Chat は Claude Code、Grok Build、Pi、Oh My Pi に対応しています。
 
-macOS と Linux の Host では、通知、ライブアクティビティ、Usage を [Heeler プラグイン](plugin/README.md)（Herdr TUI）またはオプションの Host Helper（Herdr Core、Tmux）が提供します。[プラグインと Host Helper を更新する (English)](https://docs.heeler.bybee.dev/updates)
+macOS と Linux の Host では、通知、ライブアクティビティ、Usage を [Heeler プラグイン](plugin/README.md)（Herdr TUI）またはオプションの Host Helper（Herdr Core、Tmux、Rex）が提供します。[プラグインと Host Helper を更新する (English)](https://docs.heeler.bybee.dev/updates)
 
 秘密鍵はデバイス上で生成され、Keychain から出ることはありません。Host の鍵は Pairing Code で固定されるか、初回接続時にフィンガープリントを確認して信頼します。トランスポートの設計判断は [`docs/adr/`](docs/adr) に記録されています。
 

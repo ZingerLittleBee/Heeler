@@ -59,7 +59,7 @@ Heeler 是 iPhone 和 iPad 上獨立、開源的 Agent 主控台，也是一款 
 ## 功能特色
 
 - **主控台**：所有機器上的 Agent 集中在一份即時清單中，受阻者優先，可依主機篩選。
-- **對話**：以原生訊息閱讀 Agent 的對話，並用按鈕回應受阻的 Agent。支援 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode 與 Antigravity CLI。[對話指南 (English)](https://docs.heeler.bybee.dev/chat)
+- **對話**：以原生訊息閱讀 Agent 的對話，並用按鈕回應受阻的 Agent。macOS 與 Linux 上支援 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Droid、Amp 與 Devin CLI，原生 Windows 上支援的程式較少。[對話指南 (English)](https://docs.heeler.bybee.dev/chat)
 - **即時終端機**：以 libghostty 繪製 Agent 的真實終端機，支援原生捲動回溯與選取；也能在 Agent 所在的資料夾開啟一般 Shell。
 - **通知與即時動態**：Agent 受阻或完成時收到端對端加密的推播，鎖定畫面與動態島即時顯示 Agent。中繼伺服器無法讀取內容。[隱私權說明](PRIVACY.md)
 - **用量**：Claude Code、Codex 與 Antigravity CLI 的用量上限及重設時間、最多 30 天的 Token 用量與預估 API 費用，以及主畫面與鎖定畫面小工具。[用量指南 (English)](https://docs.heeler.bybee.dev/usage)
@@ -103,9 +103,9 @@ Heeler 只需要 SSH 連線和一個執行中的後端：不需變更伺服器�
 - **Herdr TUI**：透過 stream-local 轉送連到 `herdr.sock`，使用 Herdr 的 JSON API，終端機則在 SSH PTY 上執行。OpenSSH 預設允許這種轉送，但 [Fedora 或 RHEL 上的 SELinux (English)](https://docs.heeler.bybee.dev/selinux) 可能會拒絕。
 - **Herdr Core**：與 core 的 socket 之間使用一條分幀連線。
 - **Tmux**：以控制模式逐窗格接入，與桌面用戶端並存，Agent 狀態由 Claude Code hooks、Pi/Oh My Pi 擴充功能與選用的 Host Helper 回報。
-- **Rex**：與已在執行的 Rex 伺服器之間使用一條 WebSocket 連線（macOS/Linux 透過 Unix socket，原生 Windows 透過 Rex 內建的 stdio 橋接），每個開啟的終端機另用一條通道。Heeler 絕不會啟動 Rex 伺服器，Rex 上也沒有通知、即時動態與用量（Windows 上的對話僅支援 Claude Code）。
+- **Rex**：與已在執行的 Rex 伺服器之間使用一條 WebSocket 連線（macOS/Linux 透過 Unix socket，原生 Windows 透過 Rex 內建的 stdio 橋接），每個開啟的終端機另用一條通道。Heeler 絕不會啟動 Rex 伺服器。原生 Windows 上，Rex 的對話支援 Claude Code、Grok Build、Pi 與 Oh My Pi。
 
-在 macOS 與 Linux 主機上，通知、即時動態與用量由 [Heeler 外掛](plugin/README.md)（Herdr TUI）或選用的 Host Helper（Herdr Core、Tmux）提供。[更新外掛與 Host Helper (English)](https://docs.heeler.bybee.dev/updates)
+在 macOS 與 Linux 主機上，通知、即時動態與用量由 [Heeler 外掛](plugin/README.md)（Herdr TUI）或選用的 Host Helper（Herdr Core、Tmux、Rex）提供。[更新外掛與 Host Helper (English)](https://docs.heeler.bybee.dev/updates)
 
 私密金鑰在裝置上產生，只存放在鑰匙圈。主機金鑰由配對碼固定，或在首次連線時由你核對指紋後確認。傳輸層的設計決策記錄在 [`docs/adr/`](docs/adr)。
 
