@@ -47,6 +47,8 @@ attribution_email_lines() {
 # Always exits 0.
 attribution_generated_lines() {
   grep -iE \
+    -e '^[[:space:]]*Amp-Thread-ID[[:space:]]*:' \
+    -e 'https?://ampcode\.com/threads/T-[[:alnum:]-]+' \
     -e '🤖[[:space:]]*Generated' \
     -e 'Assisted-by:' \
     -e "Generated[[:space:]]+(with|by)[:[:space:]].*(${ATTRIBUTION_AGENT_RE})" \

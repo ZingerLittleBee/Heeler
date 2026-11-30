@@ -41,6 +41,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Test Amp attribution rules
+        run: bash .github/scripts/test-amp-attribution.sh
+
       - name: Check commit messages
         run: |
           bash .github/scripts/check-co-authors.sh \

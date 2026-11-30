@@ -106,8 +106,11 @@ Credit people only: agent names and bot signatures are not allowed. All other
 email addresses, including standalone noreply addresses, remain prohibited.
 
 - A Lefthook `commit-msg` hook checks co-author trailers and blocks agent
-  signatures such as `Generated with`, `🤖 Generated`, and `Assisted-by` on
-  `git commit`. Install it once with `brew install lefthook && lefthook
+  signatures such as `Generated with`, `🤖 Generated`, `Assisted-by`, and
+  `Amp-Thread-ID`. Amp thread links are also blocked without the trailer;
+  links to documentation and screenshot artifacts are allowed. Set
+  `AMP_DISABLE_AMP_THREAD_TRAILER=1` when committing from Amp.
+  Install the hook once with `brew install lefthook && lefthook
   install` (the repo root has no `package.json` on purpose).
 - CI (`.github/workflows/ci.yml`) scans every commit
   on the PR and the PR title/description with the same matchers.
