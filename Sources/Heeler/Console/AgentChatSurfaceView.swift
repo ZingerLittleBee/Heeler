@@ -293,6 +293,19 @@ struct AgentChatSurfaceView: View {
             .onDisappear { preview.discard() }
     }
 
+    /// Hides the Chat in place once the router says Chat left.
+    private func watchStageExit() {
+        stageExit?.cancel()
+        stageExit = ChatStageExit.watch(isOnStage: isOnStage) { [chat, viewerID, composer] in
+            isHoldingTopJump = false
+            chat?.hide(viewerID)
+            composer.voice.composerDidLeaveScreen()
+            answerSwitch(false)
+            cancelCheckAgain()
+            stageExit = nil
+        }
+    }
+
     private var lifecycleSurface: some View {
         chatSurface
         .wearsTheme(themeColors)
@@ -317,14 +330,7 @@ struct AgentChatSurfaceView: View {
                     on: agent.hostID, title: String(localized: "Couldn't Close Agent")))
             // SwiftUI also hands out disappears nobody caused; the router
             // says whether Chat really left.
-            stageExit?.cancel()
-            stageExit = ChatStageExit.watch(isOnStage: isOnStage) { [chat, viewerID, composer] in
-                isHoldingTopJump = false
-                chat?.hide(viewerID)
-                composer.voice.composerDidLeaveScreen()
-                answerSwitch(false)
-                cancelCheckAgain()
-            }
+            watchStageExit()
         }
         .onChange(of: timelineFeed, initial: true) { _, feed in
             let span = PerfTrace.begin("chat.surface.feed")
@@ -357,6 +363,9 @@ struct AgentChatSurfaceView: View {
         }
         .onChange(of: chat.map(ObjectIdentifier.init)) {
             ChatStageEntry.chatDidChange(to: chat, viewer: viewerID, isOnStage: isOnStage())
+            // A wait after a disappear holds the Chat it began with, so it
+            // would hide only the ended one and leave this one reading.
+            if stageExit != nil { watchStageExit() }
         }
         // The writer's lock can become readable after Chat has loaded the
         // session. Bind when its displayed draft owner becomes available.
