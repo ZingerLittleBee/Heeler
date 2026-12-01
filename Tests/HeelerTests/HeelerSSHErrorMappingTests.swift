@@ -95,6 +95,8 @@ struct HeelerSSHErrorMappingTests {
         #expect(failure(AsyncDeadlineError.timedOut)! == (.hostFileTimedOut, true))
         #expect(failure(SSHError.timedOut)! == (.hostFileTimedOut, true))
         #expect(failure(SSHError.sftpFailure(status: 3))! == (.hostFileUnreadable(status: 3), false))
+        // No status from the server: the handle failed locally and is retired.
+        #expect(failure(SSHError.sftpFailure(status: 0))! == (.hostFileUnreadable(status: 0), true))
         #expect(
             failure(SSHError.sftpUnavailable)!
                 == (.hostFeatureUnavailable(feature: "Chat needs SFTP on the Host"), true))

@@ -1382,9 +1382,15 @@ actor HeelerSSHTransport: Transport {
     /// concurrent request timed out or was cancelled mid-packet), whereas
     /// file-level statuses like `SSH_FX_NO_SUCH_FILE` (2) and
     /// `SSH_FX_PERMISSION_DENIED` (3) leave the channel healthy.
+    ///
+    /// `SSH_FX_OK` (0) is never a server refusal: it is what
+    /// `libssh2_sftp_last_error` still reports when the failing libssh2 call
+    /// ended with a non-protocol error, such as a closed channel, so no status
+    /// arrived from the server. The handle is just as suspect as after 4..9,
+    /// and keeping it would fail every later read the same way.
     static func retiresSFTPChannel(forStatus status: UInt64) -> Bool {
         switch status {
-        case 4, 5, 6, 7, 9:
+        case 0, 4, 5, 6, 7, 9:
             true
         default:
             false
