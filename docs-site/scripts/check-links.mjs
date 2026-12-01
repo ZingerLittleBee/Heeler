@@ -213,6 +213,22 @@ const indexable = [...expected].filter((route) => route !== '/404').map((route) 
 const redirects = new Set(readFileSync(join(dist, '_redirects'), 'utf8').trim().split('\n'));
 if (!existsSync(join(dist, 'social-card.jpg'))) failures.push('missing social sharing image');
 if (redirects.size !== indexable.length * 4 - 2) failures.push('redirects must cover only published indexable page aliases');
+for (const prefix of ['', 'zh/']) {
+  const index = join(dist, prefix, 'llms.txt');
+  const full = join(dist, prefix, 'llms-full.txt');
+  if (!existsSync(index)) failures.push(`missing /${prefix}llms.txt`);
+  if (!existsSync(full)) failures.push(`missing /${prefix}llms-full.txt`);
+  const listed = existsSync(index)
+    ? [...readFileSync(index, 'utf8').matchAll(/^- \[.*?\]\((\S+?\.md)\)/gm)].map((match) => match[1])
+    : [];
+  if (JSON.stringify(listed) !== JSON.stringify(guides.map((slug) => `${origin}/${prefix}${slug}.md`))) {
+    failures.push(`/${prefix}llms.txt must link every guide's Markdown in sidebar order`);
+  }
+  const sources = existsSync(full) ? [...readFileSync(full, 'utf8').matchAll(/^Source: (\S+)$/gm)].map((match) => match[1]) : [];
+  if (JSON.stringify(sources) !== JSON.stringify(guides.map((slug) => `${origin}/${prefix}${slug}`))) {
+    failures.push(`/${prefix}llms-full.txt must hold every guide in sidebar order`);
+  }
+}
 if (JSON.stringify([...sitemapURLs].sort()) !== JSON.stringify(indexable.sort())) {
   failures.push('sitemap must contain exactly the clean canonical URLs, without 404 or non-HTML endpoints');
 }

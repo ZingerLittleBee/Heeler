@@ -9,6 +9,22 @@
 /zh/api/search.json
   X-Robots-Tag: noindex
 
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
+  X-Robots-Tag: noindex
+
+/llms-full.txt
+  Content-Type: text/plain; charset=utf-8
+  X-Robots-Tag: noindex
+
+/zh/llms.txt
+  Content-Type: text/plain; charset=utf-8
+  X-Robots-Tag: noindex
+
+/zh/llms-full.txt
+  Content-Type: text/plain; charset=utf-8
+  X-Robots-Tag: noindex
+
 # Only fingerprinted assets can be cached across deployments.
 /_astro/*
   Cache-Control: public, max-age=31536000, immutable
