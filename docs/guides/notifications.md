@@ -37,7 +37,7 @@ On iPhone, a Live Activity keeps one Host's Agents on the Lock Screen and in the
 | Rex on macOS or Linux | The [Host Helper](rex.md#host-helper) 0.5.14 or newer | Blocked, Error, Done | Yes |
 | Native Windows | Nothing yet | None | No |
 
-- **Agents need a status.** An Agent that reads **Unknown** has reported no status, so it sends nothing. Tap **Unknown** to see what that program needs.
+- **Agents need a status.** On Herdr Core, Tmux, and Rex, an Agent that reads **Unknown** has reported no status, so it sends nothing. Tap **Unknown** to see what that program needs.
 - **Tmux.** Claude Code reports its status through [Heeler's hooks](tmux.md#claude-code-hooks), which Agents started from **New Agent** get automatically. The Host Helper reads Codex, Grok Build, OpenCode, Oh My Pi, and Antigravity CLI, and installs Heeler's extension for Pi and Oh My Pi.
 - **Rex without the Host Helper.** **Rex In-App Banners** still show Blocked and Error, and Done if you choose, while Heeler is open. See [Foreground alerts](rex.md#foreground-alerts).
 - **Native Windows.** Herdr TUI on Windows has no notification registration, and Herdr Core and Rex on Windows have no Host Helper, so Windows Hosts get no notifications, in-app banners, or Live Activity.
@@ -100,7 +100,7 @@ Each iPhone or iPad turns on its Hosts for itself.
 | No banner while Heeler is open | Heeler shows no banner for the Agent on screen. Other Agents get Heeler's own banner instead of an iOS notification. |
 | Notifications arrive silently or only in Notification Center | Check **Settings > Notifications > Heeler** in iOS, including sounds and Scheduled Summary. Heeler's notifications don't break through a Focus, so allow Heeler in any Focus you use. |
 | Only Blocked notifications arrive | Turn on **Done Notifications** on the Host's page. |
-| An Agent reads **Unknown** | It reports no status, so it sends nothing. Tap **Unknown** to see what it needs. |
+| An Agent reads **Unknown** | It reports no status, so it sends nothing. On Herdr Core, Tmux, and Rex, tap **Unknown** to see what it needs. |
 | No notification for an Agent that was already Blocked | Only a change notifies. The next time it becomes Blocked, it notifies. |
 | The Host's switch reads **Off** again | A Host that no longer holds an entry for this device reads **Off**, which can happen after you reinstall Heeler or restore it onto a new device. Turn it on again. With two Hosts in Heeler for the same machine and Server, only the one turned on last stays on: keep one Host and give it [another route](host-routes.md#add-a-route) instead. |
 | No Live Activity | Turn on **Live Activity** on the Host's page and allow Live Activities for Heeler in iOS Settings. A line starting **Live Activity:** under the switches says why none is showing. One starts only while Heeler is open, once the Host has a Working, Blocked, or Done Agent. |
