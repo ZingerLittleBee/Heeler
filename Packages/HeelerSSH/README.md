@@ -161,10 +161,16 @@ listing whose reply crossed behind a terminal's output kept that terminal from
 being read. Removing a file still holds it: failure compensation keeps the
 mutex from its unlink until it has reclaimed a client whose request failed,
 and plain removal shares that path. If a Swift task is
-cancelled while an SFTP reply is in flight, `SessionDriver` performs a bounded
-non-cancellable drain (up to 2 seconds) and retires the shared SFTP client if
-that budget expires so subsequent callers cannot read a shifted response
-(ADR 0063).
+cancelled while the reply to a metadata call, an open for reading or a
+directory listing's open or read is in flight, `SessionDriver` performs a
+bounded non-cancellable drain (up to 2 seconds) and retires the shared SFTP
+client if that budget expires so subsequent callers cannot read a shifted
+response (ADR 0063). Listings were outside this until #938: libssh2 keeps one
+open and one readdir in progress per client, so a listing left mid-reply handed
+its reply to the next listing of any folder. Reads and writes on an open file
+are not drained; the caller closes the handle, and libssh2 discards the
+replies to that handle's outstanding requests. An open for writing is not
+drained either.
 
 Waits are released session-wide rather than per channel. libssh2 buffers what
 it decrypts, so an operation reading its own channel consumes the packets the

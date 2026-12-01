@@ -1628,9 +1628,10 @@ actor SessionDriver {
             let deadline = ContinuousClock.now.advanced(by: timeout)
             return try await withSFTPUse(id: id, deadline: deadline) {
                 guard
-                    let fileID = try await openSFTPFileForReadingIfPresent(
+                    let fileID = try await openSFTPHandleIfPresent(
                         sftpID: id,
                         path: path,
+                        kind: .fileForReading,
                         deadline: deadline)
                 else { return nil }
 
@@ -1693,9 +1694,10 @@ actor SessionDriver {
         let deadline = ContinuousClock.now.advanced(by: timeout)
         let result: (data: Data, length: UInt64?)? = try await withSFTPUse(id: id, deadline: deadline) {
             guard
-                let fileID = try await openSFTPFileForReadingIfPresent(
+                let fileID = try await openSFTPHandleIfPresent(
                     sftpID: id,
                     path: path,
+                    kind: .fileForReading,
                     deadline: deadline)
             else { return nil }
 
@@ -1859,9 +1861,15 @@ actor SessionDriver {
         libssh2_sftp_seek64(file, offset)
     }
 
-    private func openSFTPFileForReadingIfPresent(
+    private enum SFTPOpenKind {
+        case fileForReading
+        case directory
+    }
+
+    private func openSFTPHandleIfPresent(
         sftpID: UInt64,
         path: String,
+        kind: SFTPOpenKind,
         deadline: ContinuousClock.Instant
     ) async throws -> UInt64? {
         await acquireOperation()
@@ -1869,6 +1877,11 @@ actor SessionDriver {
         guard valid, session != nil, sftpClients[sftpID]?.handle != nil else {
             throw SSHError.connectionInvalidated
         }
+        let (flags, openType): (UInt, Int32) =
+            switch kind {
+            case .fileForReading: (UInt(LIBSSH2_FXF_READ), Int32(LIBSSH2_SFTP_OPENFILE))
+            case .directory: (0, Int32(LIBSSH2_SFTP_OPENDIR))
+            }
         let owner = allocateTransportSendOwner()
         var isOnSFTP = false
         var abandonedUntil: ContinuousClock.Instant?
@@ -1914,9 +1927,9 @@ actor SessionDriver {
                     sftp,
                     pathPointer,
                     UInt32(path.utf8.count),
-                    UInt(LIBSSH2_FXF_READ),
+                    flags,
                     0,
-                    Int32(LIBSSH2_SFTP_OPENFILE))
+                    openType)
             }
             if let file {
                 let disposition = notePacketProducingResult(
@@ -2086,9 +2099,10 @@ actor SessionDriver {
             let deadline = ContinuousClock.now.advanced(by: timeout)
             return try await withSFTPUse(id: id, deadline: deadline) {
                 guard
-                    let dirID = try await openSFTPDirIfPresent(
+                    let dirID = try await openSFTPHandleIfPresent(
                         sftpID: id,
                         path: path,
+                        kind: .directory,
                         deadline: deadline)
                 else {
                     throw SSHError.sftpFailure(
@@ -2176,9 +2190,10 @@ actor SessionDriver {
             return try await withSFTPUse(id: id, deadline: deadline) {
                 let opened: UInt64?
                 do {
-                    opened = try await openSFTPDirIfPresent(
+                    opened = try await openSFTPHandleIfPresent(
                         sftpID: id,
                         path: path,
+                        kind: .directory,
                         deadline: deadline)
                 } catch SSHError.sftpFailure(let status) where Self.isMissingPathStatus(status) {
                     opened = nil
@@ -2246,26 +2261,14 @@ actor SessionDriver {
         fileID: UInt64,
         deadline: ContinuousClock.Instant
     ) async throws -> ReaddirStep {
-        let owner = allocateTransportSendOwner()
-        await acquireOperation()
-        defer { releaseOperation() }
-        do {
-        while true {
-            try checkProgress(deadline: deadline)
-            try await waitForTransportSendAdmission(
-                owner: owner,
-                deadline: deadline,
-                cancellable: true)
-            let session = try requireSession()
-            guard
-                let state = sftpClients[sftpID],
-                let dir = state.files[fileID]
-            else {
-                throw SSHError.connectionInvalidated
-            }
-            var nameBuffer = [CChar](repeating: 0, count: 1_024)
-            var attributes = LIBSSH2_SFTP_ATTRIBUTES()
-            let count: Int32 = nameBuffer.withUnsafeMutableBufferPointer { namePointer in
+        var nameBuffer = [CChar](repeating: 0, count: 1_024)
+        var attributes = LIBSSH2_SFTP_ATTRIBUTES()
+        let read = try await readSFTPDirectory(
+            sftpID: sftpID,
+            fileID: fileID,
+            deadline: deadline
+        ) { dir in
+            nameBuffer.withUnsafeMutableBufferPointer { namePointer in
                 withUnsafeMutablePointer(to: &attributes) { attributesPointer in
                     libssh2_sftp_readdir_ex(
                         dir,
@@ -2276,46 +2279,19 @@ actor SessionDriver {
                         attributesPointer)
                 }
             }
-            let disposition = notePacketProducingResult(
-                count,
-                owner: owner,
-                session: session)
-            if count == LIBSSH2_ERROR_EAGAIN {
-                applyTransportSendOwnerDisposition(disposition)
-                try await waitForSessionYielding(session, deadline: deadline)
-                continue
-            }
-            if count == LIBSSH2_ERROR_PROTO {
-                // libssh2 could not decode a name in the current batch and
-                // dropped the rest of it; the next call asks for a new one.
-                applyTransportSendOwnerDisposition(disposition)
-                if disposition == .invalidate { throw SSHError.connectionInvalidated }
-                return .lostBatch
-            }
-            if count < 0 {
-                let error = libssh2_session_last_errno(session)
-                if Self.isConnectionLoss(error) {
-                    invalidateResources()
-                    throw SSHError.connectionInvalidated
-                }
-                let status = UInt64(libssh2_sftp_last_error(state.handle))
-                applyTransportSendOwnerDisposition(disposition)
-                if disposition == .invalidate {
-                    throw SSHError.connectionInvalidated
-                }
-                throw SSHError.sftpFailure(status: status)
-            }
-            applyTransportSendOwnerDisposition(disposition)
-            if count == 0 { return .end }
-            let nameData = Data(nameBuffer.prefix(Int(count)).map { UInt8(bitPattern: $0) })
+        }
+        switch read {
+        case .undecodableBatch:
+            // libssh2 could not decode a name in the current batch and
+            // dropped the rest of it; the next call asks for a new one.
+            return .lostBatch
+        case .name(let length):
+            if length == 0 { return .end }
+            let nameData = Data(nameBuffer.prefix(Int(length)).map { UInt8(bitPattern: $0) })
             let name =
                 String(data: nameData, encoding: .utf8)
                 ?? String(decoding: nameData, as: UTF8.self)
             return .entry(SSHSFTPEntry(name: name, status: Self.fileStatus(of: attributes)))
-        }
-        } catch {
-            if transportSendOwner == owner { invalidateResources() }
-            throw error
         }
     }
 
@@ -2333,62 +2309,97 @@ actor SessionDriver {
         status == UInt64(LIBSSH2_FX_NO_SUCH_FILE) || status == UInt64(LIBSSH2_FX_NO_SUCH_PATH)
     }
 
-    private func openSFTPDirIfPresent(
+    private enum SFTPDirectoryRead {
+        case name(length: Int32)
+        case undecodableBatch(status: UInt64)
+    }
+
+    private func readSFTPDirectory(
         sftpID: UInt64,
-        path: String,
-        deadline: ContinuousClock.Instant
-    ) async throws -> UInt64? {
-        let owner = allocateTransportSendOwner()
+        fileID: UInt64,
+        deadline: ContinuousClock.Instant,
+        _ readdir: (OpaquePointer) -> Int32
+    ) async throws -> SFTPDirectoryRead {
         await acquireOperation()
         defer { releaseOperation() }
+        let owner = allocateTransportSendOwner()
+        var isOnSFTP = false
+        var abandonedUntil: ContinuousClock.Instant?
+        func abandon() {
+            abandonedUntil = min(
+                deadline,
+                ContinuousClock.now.advanced(by: Self.abandonedChannelOpenBudget))
+        }
+
         do {
         while true {
-            try checkProgress(deadline: deadline)
-            try await waitForTransportSendAdmission(
-                owner: owner,
-                deadline: deadline,
-                cancellable: true)
+            if isOnSFTP, abandonedUntil == nil, Task.isCancelled { abandon() }
+            if let abandonedUntil {
+                if ContinuousClock.now >= abandonedUntil {
+                    retireDesyncedSFTPClient(id: sftpID)
+                    throw SSHError.channelFailed
+                }
+            } else {
+                try checkProgress(deadline: deadline)
+            }
+            do {
+                try await waitForTransportSendAdmission(
+                    owner: owner,
+                    deadline: abandonedUntil ?? deadline,
+                    cancellable: abandonedUntil == nil)
+            } catch {
+                if isOnSFTP, abandonedUntil == nil, error as? SSHError == .cancelled {
+                    abandon()
+                    continue
+                }
+                if abandonedUntil != nil {
+                    retireDesyncedSFTPClient(id: sftpID)
+                    throw SSHError.channelFailed
+                }
+                throw error
+            }
             let session = try requireSession()
-            guard let sftp = sftpClients[sftpID]?.handle else {
+            guard
+                let state = sftpClients[sftpID],
+                let dir = state.files[fileID]
+            else {
                 throw SSHError.connectionInvalidated
             }
-            let dir = path.withCString { pathPointer in
-                libssh2_sftp_open_ex(
-                    sftp,
-                    pathPointer,
-                    UInt32(path.utf8.count),
-                    0,
-                    0,
-                    Int32(LIBSSH2_SFTP_OPENDIR))
-            }
-            if let dir {
-                let disposition = notePacketProducingResult(
-                    0,
-                    owner: owner,
-                    session: session)
-                applyTransportSendOwnerDisposition(disposition)
-                nextSFTPFileID &+= 1
-                let fileID = nextSFTPFileID
-                sftpClients[sftpID]?.files[fileID] = dir
-                return fileID
-            }
-            let error = libssh2_session_last_errno(session)
+            let count = readdir(dir)
             let disposition = notePacketProducingResult(
-                error,
+                count,
                 owner: owner,
                 session: session)
-            if error == LIBSSH2_ERROR_EAGAIN {
-                try await waitForSessionYielding(session, deadline: deadline)
+            if count == LIBSSH2_ERROR_EAGAIN {
+                isOnSFTP = true
+                do {
+                    try await waitForSessionYielding(
+                        session,
+                        deadline: abandonedUntil ?? deadline,
+                        cancellable: abandonedUntil == nil)
+                } catch {
+                    if abandonedUntil == nil, error as? SSHError == .cancelled {
+                        abandon()
+                        continue
+                    }
+                    if abandonedUntil != nil {
+                        retireDesyncedSFTPClient(id: sftpID)
+                        throw SSHError.channelFailed
+                    }
+                    throw error
+                }
                 continue
             }
-            if Self.isConnectionLoss(error) {
+            if count < 0, Self.isConnectionLoss(libssh2_session_last_errno(session)) {
                 invalidateResources()
                 throw SSHError.connectionInvalidated
             }
-            let status = UInt64(libssh2_sftp_last_error(sftp))
             applyTransportSendOwnerDisposition(disposition)
             if disposition == .invalidate { throw SSHError.connectionInvalidated }
-            if status == UInt64(LIBSSH2_FX_NO_SUCH_FILE) { return nil }
+            if abandonedUntil != nil { throw SSHError.cancelled }
+            if count >= 0 { return .name(length: count) }
+            let status = UInt64(libssh2_sftp_last_error(state.handle))
+            if count == LIBSSH2_ERROR_PROTO { return .undecodableBatch(status: status) }
             throw SSHError.sftpFailure(status: status)
         }
         } catch {
@@ -2404,31 +2415,17 @@ actor SessionDriver {
         fileID: UInt64,
         deadline: ContinuousClock.Instant
     ) async throws -> SSHSFTPDirectoryEntry? {
-        let owner = allocateTransportSendOwner()
-        await acquireOperation()
-        defer { releaseOperation() }
-        do {
-        while true {
-            try checkProgress(deadline: deadline)
-            try await waitForTransportSendAdmission(
-                owner: owner,
-                deadline: deadline,
-                cancellable: true)
-            let session = try requireSession()
-            guard
-                let state = sftpClients[sftpID],
-                let dir = state.files[fileID]
-            else {
-                throw SSHError.connectionInvalidated
-            }
-            var nameBuffer = [CChar](repeating: 0, count: 512)
-            var longBuffer = [CChar](repeating: 0, count: 512)
-            var attributes = LIBSSH2_SFTP_ATTRIBUTES()
-            let count: Int32 = nameBuffer.withUnsafeMutableBufferPointer {
-                namePointer in
+        var nameBuffer = [CChar](repeating: 0, count: 512)
+        var longBuffer = [CChar](repeating: 0, count: 512)
+        var attributes = LIBSSH2_SFTP_ATTRIBUTES()
+        let read = try await readSFTPDirectory(
+            sftpID: sftpID,
+            fileID: fileID,
+            deadline: deadline
+        ) { dir in
+            nameBuffer.withUnsafeMutableBufferPointer { namePointer in
                 longBuffer.withUnsafeMutableBufferPointer { longPointer in
-                    withUnsafeMutablePointer(to: &attributes) {
-                        attributesPointer in
+                    withUnsafeMutablePointer(to: &attributes) { attributesPointer in
                         libssh2_sftp_readdir_ex(
                             dir,
                             namePointer.baseAddress,
@@ -2439,42 +2436,13 @@ actor SessionDriver {
                     }
                 }
             }
-            if count == LIBSSH2_ERROR_EAGAIN {
-                let disposition = notePacketProducingResult(
-                    count,
-                    owner: owner,
-                    session: session)
-                applyTransportSendOwnerDisposition(disposition)
-                try await waitForSessionYielding(session, deadline: deadline)
-                continue
-            }
-            if count < 0 {
-                let error = libssh2_session_last_errno(session)
-                let disposition = notePacketProducingResult(
-                    count,
-                    owner: owner,
-                    session: session)
-                if Self.isConnectionLoss(error) {
-                    invalidateResources()
-                    throw SSHError.connectionInvalidated
-                }
-                let status = UInt64(libssh2_sftp_last_error(state.handle))
-                applyTransportSendOwnerDisposition(disposition)
-                if disposition == .invalidate {
-                    throw SSHError.connectionInvalidated
-                }
-                throw SSHError.sftpFailure(status: status)
-            }
-            let disposition = notePacketProducingResult(
-                0,
-                owner: owner,
-                session: session)
-            applyTransportSendOwnerDisposition(disposition)
-            if count == 0 { return nil }
-            let nameBytes = nameBuffer.prefix(Int(count)).map {
-                UInt8(bitPattern: $0)
-            }
-            let nameData = Data(nameBytes)
+        }
+        switch read {
+        case .undecodableBatch(let status):
+            throw SSHError.sftpFailure(status: status)
+        case .name(let length):
+            if length == 0 { return nil }
+            let nameData = Data(nameBuffer.prefix(Int(length)).map { UInt8(bitPattern: $0) })
             let name =
                 String(data: nameData, encoding: .utf8)
                 ?? String(decoding: nameData, as: UTF8.self)
@@ -2483,10 +2451,6 @@ actor SessionDriver {
                 isDirectory: isSFTPDirectory(
                     attributes: attributes,
                     longEntry: longBuffer))
-        }
-        } catch {
-            if transportSendOwner == owner { invalidateResources() }
-            throw error
         }
     }
 

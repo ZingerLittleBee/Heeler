@@ -56,7 +56,8 @@ of interactive lag and megabytes of redundant traffic:
   contention behind concurrent SFTP reads while preserving transport-send owner
   safety.
 - **Drain or retire cancelled in-flight SFTP requests.** When a Swift task is
-  cancelled while an SFTP metadata/open/read call is awaiting the server's reply,
+  cancelled while an SFTP metadata call, an open for reading, or a directory
+  listing's open or read is awaiting the server's reply,
   `SessionDriver` performs a bounded non-cancellable drain (up to 2 seconds) to
   consume the in-flight response before releasing the SFTP gate. If the drain
   budget expires, `retireDesyncedSFTPClient` closes and discards the shared SFTP
@@ -86,3 +87,15 @@ of interactive lag and megabytes of redundant traffic:
   cancellation desyncs trivially, but adds an `openSFTP` + `closeSFTP` round
   trip (~400–600 ms on WAN) to every Chat poll and file read. Bounded drain with
   retire-on-expiry keeps steady-state idle polls at a single RTT.
+
+Amendment (#938): directory listings were left out of the drain until #938.
+libssh2 keeps one open and one readdir in progress per SFTP client and resumes
+a call in progress by waiting for its old request id, so a listing cancelled
+after its opendir or readdir went out handed that reply to the next listing on
+the client. On a link with a 300 ms one-way delay, closing the Accounts folder
+browser while a 450-folder listing was on its fifth readdir left that batch
+behind, and the next listing, of an unrelated folder, showed its 100 names
+mixed in with its own. Listings now drain like opens for reading. Reads and
+writes on an open file are not drained: the caller closes the handle, and
+libssh2 discards the replies to that handle's outstanding requests. An open
+for writing is not drained either.
