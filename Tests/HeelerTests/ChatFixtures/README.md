@@ -241,6 +241,18 @@ capture.
   `2. No`, `Esc to cancel · Tab to amend`). The macOS temporary directory in
   the path is a same-length placeholder. Replace it with a capture when one
   is taken.
+- `claude-44` through `claude-47` come from Claude Code 2.1.333 on herdr
+  0.9.5 (2026-12-01, isolated backend, `--permission-mode default` in a
+  scratch directory), read at the phone's 62×41 grid for #921. `claude-44`
+  is the first page of three long single-select questions whose labels
+  hold commas and `(Recommended)`, and `claude-45` its review: each
+  question wraps behind a dim `│` quote bar, and each answer wraps at its
+  arrow's column. `claude-46` is the first page of a short single-select
+  question, a long multi-select one and a short one; `claude-47` its
+  review after `Large`, all three checked labels and a typed answer: the
+  checked labels that hold a comma or a quote are listed in quotes, their
+  quotes escaped (`"Apple Watch \"lite\" for notifications"`). The prompt in
+  `claude-46` starts with a stray `1` typed into the box.
 
 Scrubbing used the same same-length replacements as above, so every column
 is as captured. The shell prompt on the first row of `claude-00-trust.ansi`
@@ -295,7 +307,11 @@ same name in a core Terminal at that screen's size. So the screen drawn is the
 earlier capture's, and the bytes around it are the core's. `modes-*` are not
 replays: the program set the alternate screen, bracketed paste, kitty flags 9
 and application cursor keys, or nothing. These are provisional until a live
-Agent on a core is captured.
+Agent on a core is captured. `modes-alt-over-main` is herdr-core 0.1.22's
+paint (2026-12-01, same fixture, a 200×120 Terminal) of issue #932's
+`repro.sh`: `old shell output` and a 60-cell row on the main screen, then on
+the alternate screen a 195-cell first row and a Claude-style input box near
+the bottom. The core paints the main screen first, then `CSI ?1049h`.
 
 `agy-186` to `agy-199` are live: the first paint Heeler's own observing
 attach got from herdr-core 0.1.18 on Ubuntu 24.04.5 in a boxd VM
