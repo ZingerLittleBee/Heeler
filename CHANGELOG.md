@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- See Claude Code's notices, such as a plugin's messages, in **Chat** as small gray lines, and tap a command's output that ends in "…", such as `/context`, to see all of it. (PR #946)
 - Tap **Stop** in an Antigravity CLI Agent's **Chat** on macOS and Linux Rex Hosts once Heeler has identified its conversation, as on other Hosts. Stop interrupts the turn and then ends the background commands that turn started, through Antigravity CLI's `/tasks`. A command Heeler can't end is named under the Composer with how to stop it in the terminal. (PR #917)
 - See Changes totals in the Agents list, the branch and totals on the Agent detail's status line, and the branch on **By Workspace** repository cards for Rex Agents on macOS and Linux. (PR #909)
 - Use **Copy Pane ID** on Rex Hosts. It copies the terminal's block id (`block:<uuid>`), which `rex send -b`, `rex capture -b` and `rex focus` take; add `-s <session>` when running them from a Rex terminal in another session. (PR #909)
