@@ -28,14 +28,15 @@ npm run deploy       # wrangler deploy (needs Cloudflare credentials)
 | `src/pages/index.astro` | The homepage: the sections in order, its metadata and JSON-LD. |
 | `src/pages/404.astro` | Not-found page, served by Workers for unmatched paths. |
 | `src/pages/ipad.astro` | Full iPad screenshot gallery, linked from the FAQ. |
+| `src/pages/herdr.astro` | Heeler with Herdr TUI and Herdr desktop (Herdr Core): features, setup, requirements, the official Herdr app comparison, and a FAQ. Linked from the footer and the FAQ. |
 | `src/layouts/Layout.astro` | `<head>` metadata, header, footer, the shared stylesheet and the header script. |
 | `src/components/home/` | One component per homepage section (`Stage`, `Backends`, `Reach`, `Box`, `Setup`, `Faq`, `Closing`), the device frames, and the copy in `content.ts`. |
 | `src/components/*.astro` | Header, footer, logo, and the pieces the other pages use. |
 | `src/scripts/` | Client behaviour: `motion.ts` (frame loop, scrub, reveal, pointer helpers), `header.ts` (every page), and `home/` (the pinned stage and the sections below it). |
 | `src/styles/site.css` | Design tokens, the header and the footer, shared by every page. |
 | `src/styles/home/` | The homepage: `base.css` (page box, reveal, device frames), `stage.css`, `sections.css`. |
-| `src/styles/substrate/` | Vendored design system used by `/ipad` and `/404` (see below). |
-| `src/styles/landing.css` | Page skeleton for `/ipad` and `/404`: gutters, section rhythm, shared text roles. |
+| `src/styles/substrate/` | Vendored design system used by `/ipad`, `/herdr` and `/404` (see below). |
+| `src/styles/landing.css` | Page skeleton for `/ipad`, `/herdr` and `/404`: gutters, section rhythm, shared text roles. |
 | `src/data/` | Outbound links, and the iPad screenshot order and captions. |
 | `src/assets/` | Logo, store badges, five iPhone screenshots and seven iPad screenshots, optimised at build time. |
 
@@ -85,9 +86,9 @@ sync with `README.md` at the repo root.
 `src/styles/substrate/` is the Substrate design system from the earlier
 design project (`substrate-design-system-4f544429-9771-4068-8ef1-7d18a69e56c0`),
 vendored verbatim but trimmed to its token files plus the Button and Badge
-rules from `components/core/core.css`. Only `/ipad` and `/404` load it; the
-homepage takes just its font faces. Re-sync those files from the design
-project rather than editing them.
+rules from `components/core/core.css`. Only `/ipad`, `/herdr` and `/404` load
+it; the homepage takes just its font faces. Re-sync those files from the
+design project rather than editing them.
 
 The Geist and Geist Mono variable fonts in
 `src/styles/substrate/assets/fonts/` come from the `geist` npm package (SIL
@@ -99,17 +100,22 @@ them here when the app screenshots change. The stage draws each iPhone
 screenshot larger than the phone's screen and pads it in the screenshot's own
 edge colour, so a light screenshot never shows black around it mid-swap; a
 new stage screenshot needs its edge colour added in `stage.css`. The FAQ's
-iPad answer links to `/ipad` for the full gallery.
+iPad answer links to `/ipad` for the full gallery, and its independence
+answer links to `/herdr`.
 
 ## Search and sharing
 
 `@astrojs/sitemap` emits `sitemap-index.xml` and `sitemap-0.xml`, linked from
 `robots.txt` and the layout, and `/sitemap.xml`, the path crawlers guess,
-redirects to the index. Only `/` and `/ipad` are indexable; the 404 page
-is `noindex`. Canonical URLs match Workers' clean paths.
+redirects to the index. Only `/`, `/ipad` and `/herdr` are indexable; the
+404 page is `noindex`. Canonical URLs match Workers' clean paths.
 The homepage's JSON-LD uses the same FAQ answers as its visible content and
 the App Store's real name and free price, with no invented ratings, company
-identity, or macOS app support.
+identity, or macOS app support. `/herdr` carries a `WebPage` node that points
+at the homepage's `WebSite` and `MobileApplication` ids. Its comparison with
+the official Herdr app is dated: before changing it, recheck that app's App
+Store record (id6828898364) and <https://herdr.dev/mobile/>, and update the
+date and version.
 
 `public/llms.txt` summarizes the app for AI assistants in the llmstxt.org
 format and links the docs site's own `llms.txt`. Keep its facts in step with
