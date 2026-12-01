@@ -265,6 +265,12 @@ for (const [route, { html }] of pages) {
   for (const [lang, target] of [['en', en], ['zh-Hans', zh]]) {
     if (!sitemapEntry.includes(`hreflang="${lang}" href="${origin}${target}"`)) failures.push(`${route}: incorrect ${lang} sitemap alternate`);
   }
+  const markdownAlternates = [...html.matchAll(/<link\b([^>]*)>/gi)]
+    .map(([, attrs = '']) => attrs)
+    .filter((attrs) => getAttr(attrs, 'rel') === 'alternate' && getAttr(attrs, 'type') === 'text/markdown')
+    .map((attrs) => getAttr(attrs, 'href'));
+  const expectedAlternates = route === '/' || route === '/zh' ? [] : [`${origin}${route}.md`];
+  if (JSON.stringify(markdownAlternates) !== JSON.stringify(expectedAlternates)) failures.push(`${route}: incorrect text/markdown alternate`);
   const graph = JSON.parse(html.match(/<script[^>]*type="application\/ld\+json"[^>]*>(.*?)<\/script>/s)?.[1] ?? '{}')['@graph'] ?? [];
   if (route !== '/' && route !== '/zh') {
     const article = graph.find((item) => item['@type'] === 'TechArticle');

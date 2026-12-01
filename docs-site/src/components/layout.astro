@@ -36,6 +36,7 @@ const imageAlt = locale === 'zh'
 const homeUrl = new URL(localePath('/', locale), Astro.site).href;
 const siteUrl = new URL('/', Astro.site).href;
 const websiteId = `${siteUrl}#website`;
+const markdownUrl = isGuide ? `${canonical.href}.md` : undefined;
 const structuredData = {
   '@context': 'https://schema.org',
   '@graph': [
@@ -85,6 +86,7 @@ const structuredData = {
           <link rel="alternate" hreflang="en" href={enUrl} />
           <link rel="alternate" hreflang="zh-Hans" href={zhUrl} />
           <link rel="alternate" hreflang="x-default" href={enUrl} />
+          {markdownUrl && <link rel="alternate" type="text/markdown" href={markdownUrl} />}
         </>
       )
     }
