@@ -52,6 +52,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep the link from your iPhone or iPad to the Host moving while an Agent detail shows **Loading Agents…** right after launch, and let its change to a solid line with a ring on the Host draw. On a Rex Host its dots froze for about half a second while the Agent detail was being built, and the status could stay dim. (PR #947)
 - Show each folder's own contents in **Files** and **Choose a Folder…** after a listing was cut short over a slow connection, for example by closing **Choose a Folder…** under **Accounts** while it loaded. The next folder Heeler listed could show names from the unfinished one mixed in with its own. (PR #945)
 - Clear "Sent. It hasn't appeared in the conversation yet." under a new Agent's first message in **Chat** when the Agent wrote more than 8 MiB before Chat first read the conversation: Chat now reads back up to 32 MiB to find it. (PR #944)
 - Keep a message sent from **Chat** before the Agent reported its conversation: it now shows above the reply once the Agent records it, or says "Sent. It hasn't appeared in the conversation yet." if it never does, instead of disappearing. (PR #944)
