@@ -245,6 +245,7 @@ struct ChatRow: Identifiable, Sendable {
         case .tool, .toolGroup: true
         case .reasoning(let reasoning): !reasoning.text.isEmpty
         case .turnHeader(let header): header.isFoldable
+        case .notice(let notice): notice.detail?.isEmpty == false
         default: false
         }
     }
