@@ -319,6 +319,15 @@ struct ChatTimelineGeometryTests {
         #expect(inBubble.height(textWidth: 358, metrics: .standard) > height)
     }
 
+    @Test("A capped text estimate does not reserve hidden lines")
+    func cappedTextEstimate() {
+        let extent = ChatRowExtent(textBytes: 4_200, blocks: 11, chrome: 8, lineLimit: 1)
+        #expect(extent.height(textWidth: 358, metrics: .standard) == 8 + 22)
+
+        let group = ChatRowExtent(textBytes: 4_200, blocks: 1, chrome: 8, lineLimit: 2)
+        #expect(group.height(textWidth: 358, metrics: .standard) == 8 + 44)
+    }
+
     @Test("A row's text comes to whole points, whatever the line height")
     func textEstimateIsWholePoints() {
         let metrics = ChatTextMetrics(pointSize: 19, lineHeight: 24.3)
@@ -338,7 +347,7 @@ struct ChatTimelineGeometryTests {
         #expect(squeezed.isFinite && squeezed > 0)
     }
 
-    @Test("Answers, plans and typed prompts are sized by their text; other rows by their family")
+    @Test("Answers, plans, prompts and tool titles are sized by their text")
     func rowExtent() {
         let text = "One line.\n\nAnother, a little longer than the first."
         let answer = ChatRow(
@@ -355,7 +364,21 @@ struct ChatTimelineGeometryTests {
             id: .entry(ChatEntryID("t")),
             content: .tool(ChatToolActivity(kind: .command, name: "Bash", title: "ls", status: .succeeded)),
             revision: 1, topSpacing: 8)
-        #expect(tool.extent == nil)
+        #expect(tool.extent == ChatRowExtent(textBytes: 0, blocks: 1, chrome: 8))
+
+        let group = ChatRow(
+            id: .entry(ChatEntryID("g")),
+            content: .toolGroup(
+                ChatToolGroup(
+                    summary: String(repeating: "summary ", count: 30), kind: .command, added: nil, removed: nil,
+                    failed: 0, isRunning: false, calls: 2, isOpen: false)),
+            revision: 1, topSpacing: 8)
+        #expect(
+            group.extent
+                == ChatRowExtent(textBytes: group.copyText?.utf8.count ?? 0, blocks: 1, chrome: 8, lineLimit: 2))
+        #expect(
+            group.estimatedExtent(groupLineLimit: nil)
+                == ChatRowExtent(textBytes: group.copyText?.utf8.count ?? 0, blocks: 1, chrome: 8))
 
         // Code blocks count explicit lines rather than wrapping short lines together.
         let codeSource = (1...30).map { "let x\($0) = \($0)" }.joined(separator: "\n")

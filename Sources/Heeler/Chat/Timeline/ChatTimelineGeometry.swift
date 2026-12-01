@@ -313,6 +313,8 @@ struct ChatRowExtent: Sendable, Equatable {
     /// Hard line breaks in code blocks, tables or multi-line blocks that
     /// stand on their own lines even when each line is short in UTF-8 bytes.
     var minimumLines: Int = 0
+    /// The maximum number of visible lines, when the view caps its text.
+    var lineLimit: Int? = nil
 
     /// The height the text comes to in a column `textWidth` wide.
     ///
@@ -329,6 +331,9 @@ struct ChatRowExtent: Sendable, Equatable {
         let wrappedLines = (CGFloat(textBytes) / bytesPerLine).rounded(.up)
         let contentLines = max(wrappedLines, CGFloat(minimumLines))
         let lines = max(1, contentLines + breaks / 2)
+        if let lineLimit {
+            return (chrome + min(CGFloat(max(1, lineLimit)), lines) * metrics.lineHeight).rounded(.up)
+        }
         return (chrome + lines * metrics.lineHeight + breaks * metrics.lineHeight / 2).rounded(.up)
     }
 }
