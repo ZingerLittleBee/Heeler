@@ -618,7 +618,7 @@ actor HeelerSSHTransport: Transport {
         guard !candidates.isEmpty else { return nil }
         var probe = settings
         probe.requestTimeout = min(settings.requestTimeout, routeProbeTimeout)
-        probe.connectTimeout = nil
+        probe.connectTimeout = settings.connectTimeout.map { min($0, routeProbeTimeout) }
         let gate = HostKeyVerificationGate()
         let won = try? await RouteRace.first(
             count: candidates.count,

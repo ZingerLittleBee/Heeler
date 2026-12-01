@@ -466,7 +466,7 @@ chmod 600 "$pairing_authorized_keys"
 force_command_script="$fixture_dir/force-command.sh"
 cat > "$force_command_script" <<EOF
 #!/bin/sh
-PATH=$fixture_session_path
+PATH="$fixture_session_path"
 export PATH
 case "\$SSH_ORIGINAL_COMMAND" in
     "$sftp_server") exec "$sftp_server" ;;

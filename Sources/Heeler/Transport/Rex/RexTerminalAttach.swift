@@ -755,22 +755,6 @@ actor RexTerminalAttach {
     static let takeReason = "take"
     static let lostReason = "lost"
 
-    /// Takes the block's size for the view, at the user's tap: this client
-    /// owns the block, and the view's grid is asked for as its owner. Waits
-    /// for a take or give back before it, and is never sent again.
-    func take() async -> TerminalSizeTake {
-        guard !stopped else { return .notSent }
-        return await enqueueTake(automatic: false).value
-    }
-
-    /// Takes the block's size for a view that shows the terminal again, on
-    /// its own: as `take`, through the same queue, gate and deadlines, but
-    /// nothing goes out while this client owns the block already.
-    func fit() async -> TerminalSizeTake {
-        guard !stopped else { return .notSent }
-        return await enqueueTake(automatic: true).value
-    }
-
     func enqueueTakeOperation(automatic: Bool) -> Task<TerminalSizeTake, Never>? {
         guard !stopped else { return nil }
         return enqueueTake(automatic: automatic)
