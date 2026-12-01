@@ -448,7 +448,7 @@ enum ChatTimelineProjection {
     ) -> (answerStart: Int, answerID: ChatEntryID)? {
         if ending == .interrupted || ending == .failed { return nil }
         var end = body.count
-        while end > 0, isPinned(body[end - 1]) { end -= 1 }
+        while end > 0, isPinned(body[end - 1]) || isInformation(body[end - 1]) { end -= 1 }
         var start = end
         while start > 0, case .assistant = body[start - 1].content { start -= 1 }
         guard start < end, case .entry(let answerID) = body[start].id,
@@ -568,7 +568,7 @@ enum ChatTimelineProjection {
             true
         case .notice(let notice):
             switch notice.kind {
-            case .taskNotification, .interrupted, .stopped, .error: true
+            case .taskNotification, .interrupted, .stopped, .error, .warning: true
             default: false
             }
         case .tool(let tool):
@@ -589,6 +589,10 @@ enum ChatTimelineProjection {
         case .agent, .question: return false
         default: return true
         }
+    }
+
+    private static func isInformation(_ row: ChatRow) -> Bool {
+        if case .notice(let notice) = row.content { notice.kind == .information } else { false }
     }
 
     private static func isAwaiting(_ row: ChatRow) -> Bool {

@@ -1038,9 +1038,15 @@ private struct ChatToolRow: View {
 /// line's cap-height, since `.resizable()` strips SF Symbols' intrinsic
 /// baseline just as vector assets carry none.
 private struct ChatInlineRowIcon: View {
-    @ScaledMetric(relativeTo: .subheadline) private var scaledIconSize: CGFloat = 15
-    @ScaledMetric(relativeTo: .subheadline) private var titleCapHeight = UIFont.systemFont(ofSize: 15).capHeight
+    @ScaledMetric private var scaledIconSize: CGFloat
+    @ScaledMetric private var titleCapHeight: CGFloat
     let image: Image
+
+    init(image: Image, size: CGFloat = 15, relativeTo textStyle: Font.TextStyle = .subheadline) {
+        self.image = image
+        _scaledIconSize = ScaledMetric(wrappedValue: size, relativeTo: textStyle)
+        _titleCapHeight = ScaledMetric(wrappedValue: UIFont.systemFont(ofSize: size).capHeight, relativeTo: textStyle)
+    }
 
     private var iconSize: CGFloat {
         min(scaledIconSize, ChatTimelineMetrics.inlineIconColumnWidth)
@@ -1280,9 +1286,10 @@ private struct ChatNoticeRow: View {
     let notice: ChatNotice
 
     private var isUserCommand: Bool { notice.userCommandText != nil }
+    private var isInformation: Bool { notice.kind == .information }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: isUserCommand ? 4 : 6) {
+        VStack(alignment: .leading, spacing: isUserCommand ? 4 : (isInformation ? 2 : 6)) {
             if let command = notice.userCommandText {
                 ChatBubble {
                     Text(verbatim: command)
@@ -1290,6 +1297,13 @@ private struct ChatNoticeRow: View {
                         .foregroundStyle(.primary)
                         .accessibilityLabel("You: \(command)")
                 }
+            } else if isInformation {
+                HStack(alignment: .firstTextBaseline, spacing: ChatTimelineMetrics.inlineIconSpacing) {
+                    ChatInlineRowIcon(image: Image(systemName: symbol), size: 13, relativeTo: .footnote)
+                    Text(verbatim: notice.title)
+                    Spacer(minLength: 0)
+                }
+                .font(.footnote)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: ChatTimelineMetrics.inlineIconSpacing) {
                     ChatInlineRowIcon(image: Image(systemName: symbol))
@@ -1328,6 +1342,8 @@ private struct ChatNoticeRow: View {
         case .review: "eye"
         case .answered: "checkmark.bubble"
         case .scheduledTask: "clock.arrow.circlepath"
+        case .information: "info.circle"
+        case .warning: "exclamationmark.triangle"
         case .system: "info.circle"
         }
     }

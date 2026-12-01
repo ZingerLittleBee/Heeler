@@ -945,6 +945,8 @@ struct ChatNotice: Equatable, Codable, Sendable {
         case answered
         /// A scheduled task fired and started a turn of its own.
         case scheduledTask
+        case information
+        case warning
         /// Anything else worth a line.
         case system
     }

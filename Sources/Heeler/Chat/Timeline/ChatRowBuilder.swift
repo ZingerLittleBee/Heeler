@@ -199,6 +199,9 @@ actor ChatRowBuilder {
             return 24
         case .entry(.notice(let notice)) where notice.userCommandText != nil:
             return 24
+        case .entry(.notice(let notice)) where notice.kind == .information:
+            if case .notice(let earlier) = previous, earlier.kind == .information { return 4 }
+            return 12
         case .entry(.tool), .entry(.reasoning):
             switch previous {
             case .tool, .reasoning, .toolGroup: return 4
@@ -254,6 +257,9 @@ actor ChatRowBuilder {
             return 24
         case .notice(let notice) where notice.userCommandText != nil:
             return 24
+        case .notice(let notice) where notice.kind == .information:
+            if case .notice(let earlier) = previous, earlier.kind == .information { return 4 }
+            return 12
         case .tool, .reasoning, .toolGroup:
             switch previous {
             case .tool, .reasoning, .toolGroup: return 4

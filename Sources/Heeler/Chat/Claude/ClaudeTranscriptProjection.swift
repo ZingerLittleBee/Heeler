@@ -1485,11 +1485,25 @@ private struct Builder {
                         detail: record.system?.scheduledPrompt)))
         case "informational" where ClaudeTranscriptProjection.unknownCommand(record) != nil:
             addUnknownCommand(record, content: content)
+        case "informational":
+            addInformation(record, content: content)
         default:
-            // Turn timings, away summaries, other informational lines,
-            // memory saves and anything unknown stay hidden.
+            // Turn timings, away summaries, memory saves and anything
+            // unknown stay hidden.
             break
         }
+    }
+
+    private mutating func addInformation(_ record: ClaudeRecord, content: String) {
+        let level = record.system?.level
+        guard level != "info" else { return }
+        let parts = ClaudeText.noticeParts(content)
+        guard !parts.title.isEmpty else { return }
+        add(
+            "notice:\(record.uuid)", at: record,
+            .notice(
+                ChatNotice(
+                    kind: level == "warning" ? .warning : .information, title: parts.title, detail: parts.detail)))
     }
 
     /// A command Claude Code didn't know, which it ran nothing for, with the
