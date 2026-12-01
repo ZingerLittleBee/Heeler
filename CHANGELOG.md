@@ -52,6 +52,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Stop receiving Agent Notifications that read only "Agent update" and open nothing when tapped. When Heeler connects to a Host, it now removes this device's registrations there that carry a Notification Key the device no longer holds, such as one left behind when the Host was removed while unreachable. (PR #942)
 - See an Oh My Pi installed with `bun add -g` in **Chat** on a Mac, and its status on tmux Hosts. Chat said **Can't Tell the Conversation**, and the status read Unknown because Heeler's extension made Bun download Pi from npm inside Oh My Pi; the status fix comes with Host Helper 0.5.16. (PR #943)
 - Keep an Agent's terminal updating over a slow connection while **Files** lists a folder or Heeler uploads an attachment. Each step of the listing or upload held up the whole connection until its reply had arrived behind the terminal's output, so the terminal could stop for seconds and then show everything at once. (PR #941)
 - Submit a multi-question Claude Code ask from the **Chat** card when Claude's review page wraps long questions or answers on a phone, or quotes checked options that contain commas. Heeler stopped on **Waiting for Input** saying the review listed other answers. When the review really differs, the notice now names the question. (PR #940)

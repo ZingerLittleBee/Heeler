@@ -158,26 +158,32 @@ struct NotificationRegistrationCeremony: Sendable {
         }
     }
 
-    /// Writes the normalized registration file (see
-    /// `NotificationRegistrationFile.normalized(for:)`) when the Host's own
-    /// entry predates its current session, and returns the file the Host
-    /// holds afterwards. Re-reads under the gate, so a write that landed
-    /// since the caller's plain read is kept; idempotent.
+    /// Writes the tidied registration file (see
+    /// `NotificationRegistrationFile.tidied(for:deviceToken:heldKeys:)`) when
+    /// the Host's own entry predates its current session or an entry of this
+    /// device carries a key it no longer holds, and returns the file the Host
+    /// holds afterwards. Re-reads the file and the held keys under the gate,
+    /// so a write that landed since the caller's plain read is kept; idempotent.
     func migrate(
         host: Host,
         deviceToken: APNSDeviceToken,
         over files: any HostNotificationFiles
     ) async throws -> NotificationRegistrationFile {
         let owner = try registrationOwner(for: host, deviceToken: deviceToken)
+        let keys = keys
+        let tokenHex = deviceToken.hex
         return try await exclusively {
             let file = try NotificationRegistrationFile.decode(
                 try await files.readNotificationRegistration())
-            guard let owner else { return file }
-            let normalized = file.normalized(for: owner)
-            if normalized != file {
-                try await files.replaceNotificationRegistration(try normalized.encoded())
+            let tidied = file.tidied(
+                for: owner, deviceToken: tokenHex,
+                heldKeys: try? keys.allRecords().map(\.key))
+            guard tidied.file != file else { return file }
+            try await files.replaceNotificationRegistration(try tidied.file.encoded())
+            for keyID in tidied.orphanKeyIDs {
+                try? await files.removeSeenMarks(keyID: keyID)
             }
-            return normalized
+            return tidied.file
         }
     }
 

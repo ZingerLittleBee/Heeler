@@ -327,6 +327,13 @@ activity hook in each session pushes only to entries of its own session plus
 legacy entries without a string `session`, and keeps its claim and last
 state per session, so two sessions never drive the same activity.
 
+Whenever the app reads a reachable Host's file, it removes each entry with
+its current device token whose `key` is none of the Notification Keys the
+device holds, `live_activity` included, together with that key's seen marks
+on a Host Helper. Neither its alerts nor its activity content could be
+decrypted on this device. Entries of other device tokens are never touched,
+and nothing is removed when the Keychain read fails or the token is unknown.
+
 `pinned_pane_ids` is this Host's pin recency list: pane-id strings,
 most-recently-pinned first. The app writes it whenever it writes
 `live_activity` and pushes an update when the pin set changes while the
