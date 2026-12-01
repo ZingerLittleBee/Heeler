@@ -2,7 +2,7 @@
 export const links = {
   appStore: 'https://apps.apple.com/us/app/id6797263135',
   testFlight: 'https://testflight.apple.com/join/aXSxRn4r',
-  docs: 'https://docs.heeler.bybee.dev/',
+  docs: 'https://docs.heelerapp.com/',
   github: 'https://github.com/ZingerLittleBee/Heeler',
   privacy: 'https://github.com/ZingerLittleBee/Heeler/blob/main/PRIVACY.md',
 };

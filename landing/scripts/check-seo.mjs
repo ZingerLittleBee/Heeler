@@ -4,8 +4,8 @@ import { existsSync, readFileSync } from 'node:fs';
 
 const dist = new URL('../dist/', import.meta.url);
 const read = (path) => readFileSync(new URL(path, dist), 'utf8');
-const origin = 'https://heeler.bybee.dev';
-const docsOrigin = 'https://docs.heeler.bybee.dev';
+const origin = 'https://heelerapp.com';
+const docsOrigin = 'https://docs.heelerapp.com';
 const appStoreUrl = 'https://apps.apple.com/us/app/id6797263135';
 const stripTags = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 const decodeEntities = (text) =>
@@ -138,7 +138,7 @@ for (const slug of ['pairing', 'herdr-core', 'tmux', 'windows-setup', 'rex']) {
 const graph = JSON.parse(home.match(/<script[^>]*type="application\/ld\+json"[^>]*>(.*?)<\/script>/s)[1])['@graph'];
 const website = graph.find((entry) => entry['@type'] === 'WebSite');
 assert.equal(website.name, 'Heeler');
-assert.deepEqual(website.alternateName, ['Heeler Agent Console', 'heeler.bybee.dev']);
+assert.deepEqual(website.alternateName, ['Heeler Agent Console', 'heelerapp.com']);
 const application = graph.find((entry) => entry['@type'] === 'MobileApplication');
 assert.equal(application['@id'], `${origin}/#app`);
 assert.equal(application.name, 'Heeler: Agent Console');

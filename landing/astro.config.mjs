@@ -6,7 +6,7 @@ import sitemap from '@astrojs/sitemap';
 // Static output only: the pages ship as files that a Cloudflare Worker serves
 // straight from `dist/` (see wrangler.toml).
 export default defineConfig({
-  site: 'https://heeler.bybee.dev',
+  site: 'https://heelerapp.com',
   integrations: [
     sitemap({
       filter: (page) => !/\/404(?:\.html)?\/?$/.test(page),

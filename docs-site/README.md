@@ -1,6 +1,6 @@
 # Heeler docs site
 
-The user guides at <https://docs.heeler.bybee.dev>. [Fumadocs](https://fumadocs.dev)
+The user guides at <https://docs.heelerapp.com>. [Fumadocs](https://fumadocs.dev)
 on Astro (the Base UI flavour, `@fumadocs/base-ui`, with its Spacious layout, as
 a React island; Tailwind CSS 4), built to static files and deployed as an
 assets-only Cloudflare Worker, the same way as `landing/`.
@@ -264,7 +264,7 @@ commit that touched the page's source (`docs/guides/<slug>.md`,
 workflow checks out the full history so these dates are real. The layout also
 emits `x-default` links to English, localized Twitter metadata, and JSON-LD.
 Every page carries one `WebSite` entity for the whole domain
-(`https://docs.heeler.bybee.dev/#website`, named "Heeler Docs" with "Heeler
+(`https://docs.heelerapp.com/#website`, named "Heeler Docs" with "Heeler
 文档" as an alternate name); guides add a `TechArticle` that is part of it,
 with `dateModified` from the same git date, and a `BreadcrumbList` whose first
 item is the localized home. It omits canonical, alternates, and JSON-LD on the
@@ -319,9 +319,11 @@ Managed robots and HTTPS redirect policy still require Cloudflare review.
 ## Deployment
 
 `wrangler.toml` describes an assets-only Worker (`heeler-docs`) bound to the
-`docs.heeler.bybee.dev` custom domain. Pages are emitted as `dist/<slug>.html`
+`docs.heelerapp.com` custom domain. Pages are emitted as `dist/<slug>.html`
 (`build.format: 'file'`), which Workers serves at `/<slug>`, and
-`dist/404.html` answers unmatched paths.
+`dist/404.html` answers unmatched paths. The old `docs.heeler.bybee.dev` host
+answers with 301 redirects to the same path from
+[site-redirects](../site-redirects/README.md).
 
 A push to `main` that touches `docs-site/**`, `docs/guides/**`, or the docs site workflow deploys automatically, using the same `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets as the landing page.
 

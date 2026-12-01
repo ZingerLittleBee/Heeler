@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { absoluteGuideHref, toRawMarkdown } from './raw-markdown.ts';
 
 const repo = 'https://github.com/ZingerLittleBee/Heeler';
-const site = 'https://docs.heeler.bybee.dev';
+const site = 'https://docs.heelerapp.com';
 const options = {
   sourcePath: 'docs/guides/tailscale.md',
   site,

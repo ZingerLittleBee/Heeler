@@ -99,7 +99,7 @@ export function Docs({ trees, pathname, params, page, children }: DocsProps) {
             text: websiteLabel,
             label: websiteLabel,
             icon: <GlobeIcon />,
-            url: 'https://heeler.bybee.dev',
+            url: 'https://heelerapp.com',
             external: true,
           },
         ]}

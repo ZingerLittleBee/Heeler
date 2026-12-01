@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "User guides for Heeler (docs.heeler.bybee.dev), built with Fumadocs on Astro and deployed to Cloudflare Workers",
+  "description": "User guides for Heeler (docs.heelerapp.com), built with Fumadocs on Astro and deployed to Cloudflare Workers",
   "type": "module",
   "packageManager": "pnpm@11.11.0",
   "engines": {

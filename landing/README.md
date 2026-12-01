@@ -1,6 +1,6 @@
 # Heeler landing page
 
-The marketing site at <https://heeler.bybee.dev>. Astro, static output with
+The marketing site at <https://heelerapp.com>. Astro, static output with
 two small script bundles, deployed as a static asset bundle on Cloudflare
 Workers, the same Cloudflare account that serves `relay/`.
 
@@ -153,14 +153,19 @@ Worker runtime logic, not a static redirect rule.
 ## Deployment
 
 `wrangler.toml` describes an assets-only Worker (`heeler-landing`) bound to the
-`heeler.bybee.dev` custom domain, so the hostname is part of the deploy rather
+`heelerapp.com` custom domain, so the hostname is part of the deploy rather
 than dashboard state. The DNS record is created by Cloudflare when the custom
-domain route is first deployed; `bybee.dev` must be in the same account.
+domain route is first deployed; `heelerapp.com` must be in the same account.
+The old `heeler.bybee.dev` host and the `www.heelerapp.com`, `heeler.si` and
+`www.heeler.si` aliases answer with 301 redirects from
+[site-redirects](../site-redirects/README.md).
 
 A push to `main` that touches `landing/**` deploys automatically. That needs
 two repository secrets:
 
-- `CLOUDFLARE_API_TOKEN` — Workers Scripts:Edit on the account owning `bybee.dev`
+- `CLOUDFLARE_API_TOKEN` — Workers Scripts:Edit on the account that owns
+  `heelerapp.com`, `heeler.si` and `bybee.dev`, with all three zones in its
+  zone resources
 - `CLOUDFLARE_ACCOUNT_ID`
 
 For a manual deploy, `wrangler login` once, then `npm run build && npm run

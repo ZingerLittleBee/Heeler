@@ -14,5 +14,5 @@ directory = "./dist"
 not_found_handling = "404-page"
 
 [[routes]]
-pattern = "heeler.bybee.dev"
+pattern = "heelerapp.com"
 custom_domain = true

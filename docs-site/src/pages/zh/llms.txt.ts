@@ -10,7 +10,7 @@ export const GET: APIRoute = ({ site }) =>
       details:
         '下面每个链接都是一篇指南的 Markdown 原文，去掉 `.md` 即为对应网页。Heeler 需要 iOS 或 iPadOS 18 或更新版本。中国大陆 App Store 暂未上架 Heeler，可以通过 TestFlight 安装。',
       optional: [
-        { title: 'Heeler 官网', url: 'https://heeler.bybee.dev', description: '产品介绍。' },
+        { title: 'Heeler 官网', url: 'https://heelerapp.com', description: '产品介绍。' },
         {
           title: 'App Store 上的 Heeler',
           url: 'https://apps.apple.com/app/id6797263135',
@@ -28,12 +28,12 @@ export const GET: APIRoute = ({ site }) =>
         },
         {
           title: '完整文档',
-          url: 'https://docs.heeler.bybee.dev/zh/llms-full.txt',
+          url: 'https://docs.heelerapp.com/zh/llms-full.txt',
           description: '上面所有中文指南合并成的一份 Markdown 文件。',
         },
         {
           title: 'English documentation',
-          url: 'https://docs.heeler.bybee.dev/llms.txt',
+          url: 'https://docs.heelerapp.com/llms.txt',
           description: '英文指南的同一份索引。',
         },
       ],

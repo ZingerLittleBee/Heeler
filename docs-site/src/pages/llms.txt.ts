@@ -10,7 +10,7 @@ export const GET: APIRoute = ({ site }) =>
       details:
         'Each link below is a guide as Markdown; the same URL without `.md` is its web page. Heeler needs iOS or iPadOS 18 or later.',
       optional: [
-        { title: 'Heeler website', url: 'https://heeler.bybee.dev', description: 'The product site.' },
+        { title: 'Heeler website', url: 'https://heelerapp.com', description: 'The product site.' },
         {
           title: 'Heeler on the App Store',
           url: 'https://apps.apple.com/app/id6797263135',
@@ -23,12 +23,12 @@ export const GET: APIRoute = ({ site }) =>
         },
         {
           title: 'Full documentation',
-          url: 'https://docs.heeler.bybee.dev/llms-full.txt',
+          url: 'https://docs.heelerapp.com/llms-full.txt',
           description: 'Every guide above in one Markdown file.',
         },
         {
           title: '简体中文文档',
-          url: 'https://docs.heeler.bybee.dev/zh/llms.txt',
+          url: 'https://docs.heelerapp.com/zh/llms.txt',
           description: 'The same index for the Simplified Chinese guides.',
         },
       ],

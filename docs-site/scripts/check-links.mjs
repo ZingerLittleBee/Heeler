@@ -206,7 +206,7 @@ for (const file of markdownFiles) {
 }
 
 // 4. Canonical/indexing contracts and reciprocal language alternatives.
-const origin = 'https://docs.heeler.bybee.dev';
+const origin = 'https://docs.heelerapp.com';
 const sitemap = readFileSync(join(dist, 'sitemap-0.xml'), 'utf8');
 const sitemapURLs = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => match[1]);
 const indexable = [...expected].filter((route) => route !== '/404').map((route) => `${origin}${route}`);

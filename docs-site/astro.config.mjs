@@ -59,7 +59,7 @@ const remarkPlugins = [
 // Static output only: Fumadocs renders as a React island, and a Cloudflare
 // Worker serves `dist/` as plain files (see wrangler.toml).
 export default defineConfig({
-  site: 'https://docs.heeler.bybee.dev',
+  site: 'https://docs.heelerapp.com',
   build: {
     // Emit `/404.html` and `/tailscale.html` rather than `…/index.html`, so
     // Workers' asset router picks up the not-found page (same as landing/).
