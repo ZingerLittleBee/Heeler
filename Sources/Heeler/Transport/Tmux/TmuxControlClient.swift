@@ -119,16 +119,35 @@ actor TmuxControlClient {
 
     func flushWrites() async throws {
         if let end { throw Ended(end: end) }
+        try Task.checkCancellation()
         nextWriteWaiterID += 1
         let id = nextWriteWaiterID
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            if let end {
-                continuation.resume(throwing: Ended(end: end))
-            } else {
-                writeWaiters[id] = continuation
-                lineSink.yield(QueuedLine(data: Data(), writeWaiterID: id))
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else if let end {
+                    continuation.resume(throwing: Ended(end: end))
+                } else {
+                    writeWaiters[id] = continuation
+                    lineSink.yield(QueuedLine(data: Data(), writeWaiterID: id))
+                }
             }
+        } onCancel: {
+            Task { await self.cancelWriteWaiter(id) }
         }
+    }
+
+    func abortFlushWaiters() {
+        let waitingWrites = writeWaiters
+        writeWaiters = [:]
+        for continuation in waitingWrites.values {
+            continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    private func cancelWriteWaiter(_ id: UInt64) {
+        writeWaiters.removeValue(forKey: id)?.resume(throwing: CancellationError())
     }
 
     /// Sends `command` and waits for its reply. A run that times out or is

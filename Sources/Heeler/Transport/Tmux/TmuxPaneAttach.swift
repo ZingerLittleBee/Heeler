@@ -137,8 +137,7 @@ actor TmuxPaneAttach {
             input.finish()
             presence.finish()
             presencePump.cancel()
-            // Cancelling the pump would drop keystrokes still queued ahead of
-            // the detach. Let it write them, then close.
+            await attach.prepareToClose()
             await pump.value
             await attach.close()
         }
@@ -229,6 +228,11 @@ actor TmuxPaneAttach {
         startResult = result
         starting?.resume(with: result)
         starting = nil
+    }
+
+    func prepareToClose() async {
+        isClosing = true
+        await client.abortFlushWaiters()
     }
 
     /// Ends the Attach. The client's `%exit` or a channel that ends while this
@@ -594,8 +598,11 @@ actor TmuxPaneAttach {
                 posted = true
             }
         }
-        if posted {
-            try await client.flushWrites()
+        if posted, !isClosing {
+            do {
+                try await client.flushWrites()
+            } catch is CancellationError where isClosing {
+            }
         }
     }
 
