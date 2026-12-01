@@ -160,8 +160,16 @@ assert.deepEqual(new Set(read('_redirects').trim().split('\n')), new Set([
   '/index / 301', '/index.html / 301',
   '/ipad.html /ipad 301', '/ipad/ /ipad 301',
   '/ipad/index /ipad 301', '/ipad/index.html /ipad 301',
+  '/sitemap.xml /sitemap-index.xml 301',
 ]));
+assert.ok(read('_headers').includes('/llms.txt\n  Content-Type: text/plain; charset=utf-8'), '_headers must serve /llms.txt as UTF-8 text');
+const llms = read('llms.txt');
+assert.match(llms, /^# Heeler\n\n> /, 'llms.txt must open with the title and a summary');
+for (const url of ['https://apps.apple.com/app/id6797263135', 'https://github.com/ZingerLittleBee/Heeler', `${docsOrigin}/llms.txt`]) {
+  assert.ok(llms.includes(`(${url})`), `llms.txt missing link ${url}`);
+}
+assert.ok(existsSync(new URL('apple-touch-icon-precomposed.png', dist)), 'missing apple-touch-icon-precomposed.png');
 for (const icon of JSON.parse(read('site.webmanifest')).icons) {
   assert.ok(existsSync(new URL(icon.src.slice(1), dist)), icon.src);
 }
-console.log('check-seo: 3 pages, 2 canonical sitemap URLs, permanent redirects, social cards, app metadata, headings, a11y, guides, /ipad CTA, FAQ, and linked assets passed.');
+console.log('check-seo: 3 pages, 2 canonical sitemap URLs, permanent redirects, social cards, app metadata, headings, a11y, guides, /ipad CTA, FAQ, llms.txt, and linked assets passed.');

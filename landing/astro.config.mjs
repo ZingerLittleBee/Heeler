@@ -15,8 +15,9 @@ export default defineConfig({
       name: 'canonical-redirects',
       hooks: {
         'astro:build:done': ({ dir, pages }) => {
-          // Exact published-page aliases override Workers' default 307s.
-          // Do not redirect unknown URLs or the noindex error page.
+          // Exact published-page aliases override Workers' default 307s, and
+          // /sitemap.xml points crawlers at the sitemap index. Do not redirect
+          // other unknown URLs or the noindex error page.
           const redirects = pages.flatMap(({ pathname }) => {
             const path = `/${pathname.replace(/\/$/, '')}`;
             if (path === '/404') return [];
@@ -25,6 +26,7 @@ export default defineConfig({
               : [`${path}.html`, `${path}/`, `${path}/index`, `${path}/index.html`];
             return aliases.map((alias) => `${alias} ${path} 301`);
           });
+          redirects.push('/sitemap.xml /sitemap-index.xml 301');
           writeFileSync(new URL('_redirects', dir), `${redirects.join('\n')}\n`);
         },
       },

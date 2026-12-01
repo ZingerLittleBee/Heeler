@@ -104,10 +104,16 @@ iPad answer links to `/ipad` for the full gallery.
 ## Search and sharing
 
 `@astrojs/sitemap` emits `sitemap-index.xml` and `sitemap-0.xml`, linked from
-`robots.txt` and the layout. Only `/` and `/ipad` are indexable; the 404 page
+`robots.txt` and the layout, and `/sitemap.xml`, the path crawlers guess,
+redirects to the index. Only `/` and `/ipad` are indexable; the 404 page
 is `noindex`. Canonical URLs match Workers' clean paths.
-The homepage's JSON-LD uses the same FAQ answers as its visible content, with
-no invented ratings, price, company identity, or macOS app support.
+The homepage's JSON-LD uses the same FAQ answers as its visible content and
+the App Store's real name and free price, with no invented ratings, company
+identity, or macOS app support.
+
+`public/llms.txt` summarizes the app for AI assistants in the llmstxt.org
+format and links the docs site's own `llms.txt`. Keep its facts in step with
+the FAQ and the root `README.md`.
 
 Sharing uses `public/social-card.jpg`, a 1200×630 card with the Heeler mark,
 iPhone/iPad product description, and the real Agent List screenshot, and
@@ -121,13 +127,17 @@ Browser icons are resized from `public/logo.png`: PNG at 48 (`favicon`), 180
 (`apple-touch-icon`), 192 and 512 (`icon-192`, `icon-512`) pixels, plus an ICO
 with 16/32/48-pixel frames. Recreate them with ImageMagick `magick logo.png
 -resize NxN output.png` and `magick logo.png -define icon:auto-resize=48,32,16
-favicon.ico`, then copy them to `docs-site/public/`. The manifest uses browser
-display mode, not an offline/PWA promise.
+favicon.ico`, then copy them to `docs-site/public/`. This site also ships
+`apple-touch-icon-precomposed.png`, a byte copy of `apple-touch-icon.png` for
+clients that still request the older name; refresh it with the others. The
+manifest uses browser display mode, not an offline/PWA promise.
 
-`public/_headers` caches only fingerprinted `/_astro/*` assets immutably.
+`public/_headers` caches only fingerprinted `/_astro/*` assets immutably and
+serves `/llms.txt` as `text/plain; charset=utf-8`.
 The build writes `_redirects` from the published HTML pages, making their
 `.html`, trailing-slash, and `/index` aliases permanent 301 redirects to the
-clean canonical URLs. Unknown paths and the noindex 404 page are not redirected.
+clean canonical URLs, plus `/sitemap.xml` to `/sitemap-index.xml`. Other
+unknown paths and the noindex 404 page are not redirected.
 Use `npx wrangler dev --local` to verify headers and clean-URL routing without
 deploying. Managed robots rules and HTTP-to-HTTPS redirects still require
 Cloudflare review. Direct `/404` access remains a 200 asset with noindex;
