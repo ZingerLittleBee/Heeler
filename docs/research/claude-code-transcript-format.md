@@ -108,7 +108,8 @@ fields.
 | `local_command` | `content`, `level` (CLI `chunk-v1gtm86q.js` `uh`) |
 | `away_summary` | `content` |
 | `model_refusal_fallback` | `retractedMessageUuids` |
-| `informational`, `scheduled_task_fire`, `agents_killed`, `memory_saved` | Status records. On 2.1.301 (live 2026-10-17) a `/command` the running CLI doesn't know, such as a skill added after it started, records only an `informational` `Unknown command: /name` and, as its child, `Args from unknown skill: <args>` |
+| `informational` | `content`, `level`, optional `highlight`. 2.1.333 writes them through one factory (`isMeta: false`); a plugin's `ui.log` text arrives as `<plugin>: <text>` at `level: "notice"`, and Claude Code's own idle compaction note follows its compaction records at `notice`. The terminal draws `notice` dim and `warning` gold, its first line as the row and the rest under it, and hides `info` outside its verbose view. On 2.1.301 (live 2026-10-17) a `/command` the running CLI doesn't know, such as a skill added after it started, records only an `informational` `Unknown command: /name` (`warning`) and, as its child, `Args from unknown skill: <args>` |
+| `scheduled_task_fire`, `agents_killed`, `memory_saved` | Status records |
 | `api_error` | CLI `pW`. Never seen in a file; Not verified whether it is ever written. |
 
 ### Attachment records
@@ -560,7 +561,8 @@ only at position 0 of the trimmed text; a prompt that mentions
 | Reasoning | A `thinking` block and `thinkingDurationMs` (`probe2-transcript.jsonl:106`) | The text may be empty. 2.1.301 records some narration between calls as a signed thinking block of 2 ms (2.1.291 as unsigned ones of 1-23 ms), which the terminal draws as text; real thinking took 647 ms at the shortest in the probes and 2.1.301 records it without text. Chat shows thinking with text under 200 ms, or with no duration, as the model's text |
 | Images | `image` blocks in user records or tool results | Base64 data |
 | Model switch or retraction | A `fallback` block; `system` `model_refusal_fallback` | `retractedMessageUuids` name records that no longer count |
-| `turn_duration`, `away_summary`, `informational` | `system` records | Status, not conversation, except the `Unknown command:` pair (see [System records](#system-records)): an error notice |
+| `turn_duration`, `away_summary` | `system` records | Status, not conversation |
+| `informational` | `system` records | A small dim notice for `notice` and other levels, a warning notice for `warning`, nothing for `info`, as the terminal shows them. The `Unknown command:` pair (see [System records](#system-records)) is an error notice |
 | `isMeta` with `origin.kind` `channel`, `observer`, `observer-activity`, `slack-ping` or `peer` | | The SDK keeps these (`$C`) |
 | `<system-reminder>`, other `isMeta`, caveats, hook tags | | Model input only |
 

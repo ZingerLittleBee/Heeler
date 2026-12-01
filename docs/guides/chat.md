@@ -55,6 +55,8 @@ If there is no **Show Chat**, or Chat shows **Waiting for Conversation**, see [C
 
 - Your messages are on the right. The Agent's answers, reasoning, and tool steps are on the left.
 - When a turn finishes, its steps fold behind a **Worked for …** line. Tap it to see them, and tap a tool card to see its output or file changes.
+- A command you ran, such as `/context`, shows its output below it. Tap output that ends in "…" to see all of it, and tap it again to shorten it.
+- Claude Code's notices, such as a plugin's messages, show as small gray lines.
 - Touch and hold a message to copy it.
 - Tap an image under a tool step, or a path to an image in a message (shown after a photo symbol, or in color on a line of its own in a code block), to open it with zoom.
 - After scrolling up, tap the round button with a down chevron at the bottom right to jump back to the newest message.
