@@ -186,6 +186,7 @@ final class BlockedCardStore {
     private enum RexAnswerKey: Hashable {
         case call(String)
         case recordEnd(UInt64)
+        case beforeConversation
     }
     @ObservationIgnored private var rexRecordEnd: UInt64?
     @ObservationIgnored private var displayedRexKey: RexAnswerKey?
@@ -1258,6 +1259,8 @@ final class BlockedCardStore {
                     else { return false }
                 case .recordEnd(let end):
                     guard let readRexRecordEnd, await readRexRecordEnd() == end else { return false }
+                case .beforeConversation:
+                    break
                 }
                 guard let self, await self.stillAnswersRex(card) else { return false }
                 return true
@@ -1284,14 +1287,17 @@ final class BlockedCardStore {
         return true
     }
 
-    private static func rexKey(request: ChatPendingRequest?, recordEnd: UInt64?) -> RexAnswerKey? {
+    private static func rexKey(request: ChatPendingRequest?, recordEnd: UInt64?, kind: BlockedDialogKind?) -> RexAnswerKey? {
         if let id = request?.callID { return .call(id) }
-        return recordEnd.map(RexAnswerKey.recordEnd)
+        if let recordEnd { return .recordEnd(recordEnd) }
+        return kind.map(answeredBeforeConversation.contains) == true ? .beforeConversation : nil
     }
 
     private static func rexKey(of card: BlockedCard) -> RexAnswerKey? {
-        rexKey(request: card.request, recordEnd: card.rexRecordEnd)
+        rexKey(request: card.request, recordEnd: card.rexRecordEnd, kind: card.dialog.kind)
     }
+
+    private static let answeredBeforeConversation: Set<BlockedDialogKind> = [.agyWorkspaceTrust]
 
     private static let recordedOnceAnswered: Set<BlockedDialogKind> = [.claudeQuestion, .claudeQuestionReview]
 
@@ -1569,7 +1575,7 @@ final class BlockedCardStore {
         let fingerprint = observation.result.fingerprint
         let request = observation.result.dialog.flatMap(matchingRequest)
         let recordEnd = observation.result.dialog.flatMap(unrecordedRexEnd)
-        let rexKey = Self.rexKey(request: request, recordEnd: recordEnd)
+        let rexKey = Self.rexKey(request: request, recordEnd: recordEnd, kind: observation.result.dialog?.kind)
         let changedCall = readRexRequests != nil && displayedRexKey != rexKey
         if changedCall {
             displayedRexKey = rexKey

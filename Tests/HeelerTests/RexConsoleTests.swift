@@ -40,7 +40,7 @@ struct RexConsoleTests {
             let offers = HostCapabilities(
                 serverKind: .rex, platform: platform, coreKernel: kernel, isLocatingCore: isLocatingCore, rexAcceptsCommand: true)
 
-            #expect(offers.requiresBoundAntigravity == isPOSIX)
+            #expect(offers.checksAntigravityChat == isPOSIX)
             #expect(offers.startsAgents == hasKnownKernel)
             #expect(offers.startsTerminals)
             #expect(offers.startsIn("/home/dev/app"))

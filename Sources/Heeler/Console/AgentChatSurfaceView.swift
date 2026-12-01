@@ -421,12 +421,12 @@ struct AgentChatSurfaceView: View {
         themeColors.colorScheme ?? themeAppearance
     }
 
-    private var isBoundAntigravity: Bool {
-        program == .agy && console.capabilities(for: agent.hostID).requiresBoundAntigravity
+    private var isCheckedAntigravity: Bool {
+        program == .agy && console.capabilities(for: agent.hostID).checksAntigravityChat
     }
 
     private var isCheckingAntigravityConversation: Bool {
-        chat != nil && isBoundAntigravity && console.awaitsAntigravityCheck(agent.id)
+        chat != nil && isCheckedAntigravity && console.awaitsAntigravityCheck(agent.id)
     }
 
     private var headerStatusTitle: String? {
@@ -512,7 +512,7 @@ struct AgentChatSurfaceView: View {
                     },
                     snippets: terminal.snippets,
                     manageSnippets: { sharedModals.isManagingSnippets = true },
-                    agentKeys: isBoundAntigravity ? nil : session.agentKeys,
+                    agentKeys: isCheckedAntigravity ? nil : session.agentKeys,
                     height: composerKeyboardLayout.availableToolsHeight)
                 .opacity(isToolsShown ? 1 : 0)
                 .disabled(!isToolsShown)
@@ -933,7 +933,7 @@ struct AgentChatSurfaceView: View {
     }
 
     private var livePresentation: ChatSurfacePresentation {
-        if chat == nil, isHostConnected, isBoundAntigravity, console.awaitsAntigravityCheck(agent.id) {
+        if chat == nil, isHostConnected, isCheckedAntigravity, console.awaitsAntigravityCheck(agent.id) {
             return .locating
         }
         return ChatSurfacePresentation(
@@ -1100,12 +1100,12 @@ struct AgentChatSurfaceView: View {
 
     /// What every Skills entry here reads: nil hides them, the `/` menu's included.
     private var skills: SkillsPaneStore? {
-        !isBoundAntigravity && console.capabilities(for: agent.hostID).readsProjects ? skillsStore : nil
+        !isCheckedAntigravity && console.capabilities(for: agent.hostID).readsProjects ? skillsStore : nil
     }
 
     /// The `/` menu: the Host's skills once loaded, plus `/compact`.
     private var commands: [ChatCommand] {
-        guard !isBoundAntigravity else { return [] }
+        guard !isCheckedAntigravity else { return [] }
         return ChatCommandMenu.commands(
             skills: skills?.skills ?? [],
             agentIsIdle: ChatAgentActivity(agent.agent.status) == .idle,
@@ -1130,7 +1130,7 @@ struct AgentChatSurfaceView: View {
         if let chat, chat.tracksConversationDraft, !program.pinsComposerToSession {
             policy.shownDraftOwner = { chat.composerSessionID }
         }
-        if isBoundAntigravity {
+        if isCheckedAntigravity {
             policy.restrictAntigravityToMessages()
         }
         if program == .amp {
@@ -1455,7 +1455,7 @@ struct AgentChatSurfaceView: View {
                     }
                 })
         case .agy:
-            if isBoundAntigravity, chat == nil || console.isSavedChat(agent.id) { return nil }
+            if isCheckedAntigravity, chat == nil || console.isSavedChat(agent.id) { return nil }
             let choices = agyModels.isEmpty ? AgyModelCatalog.defaultChoices : agyModels
             guard !choices.isEmpty else { return nil }
             let current = sessionSettings
@@ -1819,9 +1819,9 @@ struct AgentChatSurfaceView: View {
             guard isOnStage(), chat.conversationGeneration == generation,
                 !session.agentKeys.isRunningQueuedWork, activity() == .idle
             else { throw CancellationError() }
-            if isBoundAntigravity {
+            if isCheckedAntigravity {
                 guard let writeCheck = chat.composerWriteCheck(for: composer) else { throw CancellationError() }
-                let outcome = await console.sendBoundAntigravitySettingCommand(
+                let outcome = await console.sendAntigravitySettingCommand(
                     command + " ", for: agent, keepingTo: session.corePin,
                     verifying: ComposerWriteVerification(session: writeCheck, droid: nil))
                 switch outcome {
@@ -1997,7 +1997,7 @@ struct AgentChatSurfaceView: View {
                     reading: AgyBackgroundTaskStop.Transcript(chat: chat) {
                         ChatComposerEchoes.awaitsRecord(composer.messages, statuses: chat.sendStatuses)
                     },
-                    io: chat.stopScreenIO, mayContinue: { !composer.messages.contains { $0.state == .sending } })
+                    io: chat.screenIO, mayContinue: { !composer.messages.contains { $0.state == .sending } })
             else { return nil }
             return {
                 let notice = await followThrough()
@@ -2023,7 +2023,7 @@ struct AgentChatSurfaceView: View {
     /// though the store can keep the card it showed, or read an Antigravity
     /// CLI for its trust prompt as the departure clears its status.
     private var showsBlockedCard: Bool {
-        !isBoundAntigravity && showsChatInput && chat?.blocked.replacesComposer == true && console.chatDeparture(of: agent.id) == nil
+        showsChatInput && chat?.blocked.replacesComposer == true && console.chatDeparture(of: agent.id) == nil
     }
 
     /// A Blocked Agent's dialog, answered in the Composer's place, or a sign

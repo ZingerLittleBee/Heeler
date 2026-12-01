@@ -881,7 +881,7 @@ struct RexAntigravityChatLiveTests {
         try #require(Bool(false), "\(description)")
     }
 
-    @Test func routesTheNativeApprovalToItsOwnTerminal() async throws {
+    @Test func offersTheNativeApprovalInChat() async throws {
         let path = try #require(ProcessInfo.processInfo.environment["HEELER_REX_ANTIGRAVITY_LAB"])
         let lab = try JSONDecoder().decode(Lab.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
         let peer = try #require(lab.peers["blocked"])
@@ -903,9 +903,10 @@ struct RexAntigravityChatLiveTests {
         }
         let row = try #require(console.agents.first { $0.id.hostID == host.id && $0.id.paneID == peer.address.paneID })
         await console.refreshAntigravityBinding(for: row)
-        #expect(console.chatProgram(for: row) == nil)
-        #expect(console.chatStore(for: row, program: .agy) == nil)
-        #expect(AgentDetailView.openingSurface(for: row, console: console, preferred: .chat, keepingTo: nil) == .terminal)
+        #expect(console.chatProgram(for: row) == .agy)
+        let chat = try #require(console.chatStore(for: row, program: .agy))
+        defer { chat.end() }
+        #expect(AgentDetailView.openingSurface(for: row, console: console, preferred: .chat, keepingTo: nil) == .chat)
         let block = try await session.blockRequests(at: peer.address, readDeadline: .sharedLinkRead)
         let process = try await RexInventoryWire.process(block.read(.process))
         #expect(process.processID == peer.pid && ["agy", "antigravity"].contains(process.program ?? ""))
@@ -974,9 +975,8 @@ struct RexAntigravityChatLiveTests {
         try await wait("all three official foregrounds in the Console") { [a, b, fresh].allSatisfy { agent($0) != nil } }
         let empty = try #require(agent(fresh))
         await console.refreshAntigravityBinding(for: empty)
-        #expect(console.chatProgram(for: empty) == nil)
-        #expect(console.chatStore(for: empty, program: .agy) == nil)
-        #expect(AgentDetailView.openingSurface(for: empty, console: console, preferred: .chat, keepingTo: nil) == .terminal)
+        #expect(console.chatProgram(for: empty) == .agy)
+        #expect(AgentDetailView.openingSurface(for: empty, console: console, preferred: .chat, keepingTo: nil) == .chat)
         try await wait("the two published foregrounds") {
             let one = await checkBinding(a)
             let two = await checkBinding(b)
