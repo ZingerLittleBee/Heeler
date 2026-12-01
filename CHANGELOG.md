@@ -52,6 +52,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Submit a multi-question Claude Code ask from the **Chat** card when Claude's review page wraps long questions or answers on a phone, or quotes checked options that contain commas. Heeler stopped on **Waiting for Input** saying the review listed other answers. When the review really differs, the notice now names the question. (PR #940)
 - See a Claude Code Code Mode script's result only in its tool rows in **Chat**. Chat showed each result as a Queued message from you until the turn ended. (PR #937)
 - Send from **Chat** to a fullscreen Claude Code on a herdr-core Host when the terminal had text on its screen before Claude started. Chat could hold every message with "Claude's input box is not on screen." while the input box was empty and showing. (PR #936)
 - Load a conversation left open in **Chat** when Heeler comes back after a long time away. Chat could keep loading until you switched to the terminal and back. (PR #935)
