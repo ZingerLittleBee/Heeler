@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/chat.md at 340a98be -->
+<!-- Translated from docs/guides/chat.md at 48e83beb -->
 # 在 Chat 中使用 Agent
 
 在 iPhone 或 iPad 上通过 Heeler 的原生 Chat 使用你的编程 Agent。你可以阅读对话并通过 SSH 回复，Agent 继续在 Host 上运行。
@@ -39,7 +39,7 @@ alias codex='codex --no-daemon'
 
 用了别名后，直接运行 `codex` 和 `codex resume` 即可：Codex 不接受重复两次的 `--no-daemon`。
 
-在 macOS 或 Linux 的 Rex Host 上使用 Antigravity CLI 时，请打开 **Terminal** 发送首条消息。当 Heeler 能把前台进程与其官方对话对应起来后，**Chat** 即可使用。Heeler 检查期间，你上次在 Chat 中查看的 Agent 会留在 Chat，并显示正在查找对话。如果没有匹配的对话，则显示终端。历史、消息、附件和 **Stop** 请用 Chat，Stop 也会结束这一轮启动的后台命令；审批对话框和命令请打开同一个 Agent 的终端。
+在 macOS 或 Linux 的 Rex Host 上使用 Antigravity CLI 时，当 Heeler 能把前台进程与其官方对话对应起来，或者不带参数启动的 `agy` 还没有对话时，**Chat** 就会打开。这时请在 Chat 中回答它的文件夹信任提示，再从 Chat 发送首条消息。Heeler 检查期间，你上次在 Chat 中查看的 Agent 会留在 Chat，并显示正在查找对话。如果没有匹配的对话，则显示终端。历史、消息、附件、审批和 **Stop** 请用 Chat，Stop 也会结束这一轮启动的后台命令；命令请打开同一个 Agent 的终端。
 
 在 macOS 和 Linux 上，Amp 的 Chat 通过 Heeler 的 Amp 插件，在 Herdr TUI、Herdr Core、Tmux 和 Rex Host 上阅读该终端中所选的线程，并向它发送消息。附件、命令和审批请使用终端。参见 [Rex 上的 Amp 设置](rex.md#chat)。
 
@@ -76,7 +76,7 @@ Heeler 会记住你的选择，之后打开的 Agent 都会先显示 Chat，直�
 
 ### Devin CLI
 
-在 macOS 或 Linux Host 上打开一个正在运行的本地 Devin。时间线上方的会话名称标明了占有 Composer 的对话。Chat 会检查前台客户端、它的 ACP 进程，以及该进程打开的会话锁。Host 上需要有带 SQLite 的 Python 3。Heeler 通过 SSH 读取 Devin 自己的存储，不会安装插件，也不会修改用户的 Devin 配置。
+在 macOS 或 Linux Host 上打开一个正在运行的本地 Devin。标题中的会话名称标明了占有 Composer 的对话。Chat 会检查前台客户端、它的 ACP 进程，以及该进程打开的会话锁。Host 上需要有带 SQLite 的 Python 3。Heeler 通过 SSH 读取 Devin 自己的存储，不会安装插件，也不会修改用户的 Devin 配置。
 
 在 POSIX Host 上，New Agent 会以它自己的写入者启动一个未经自定义的 Devin。预设和显式参数会保留各自的设置。如果终端使用的是共享 daemon，请用 `devin --process-model=in-process --resume SESSION` 打开一个本地客户端。被阻塞的登录请在终端中完成。在会话存在之前，识别出的信任卡片会显示 Host、完整路径和两个选项。状态为 Unknown 的 Rex block 会打开它的终端来处理信任和审批。
 
@@ -91,7 +91,7 @@ Heeler 会记住你的选择，之后打开的 Agent 都会先显示 Chat，直�
 
 在 macOS 和 Linux 上，Herdr Core、Tmux 和 Rex 上的 **New Agent** 会通过 Droid 只作用于该进程的 `--settings` 提供一个 hook。如果你自己传入了 `--settings`，Heeler 会保留它。对于在 Herdr Core、Tmux 或 Rex 上手动启动的 Droid，请在 Chat 中选择 **Install Droid Hook…**，然后在其终端中重启或恢复 Droid。安装需要 Host 上有 Python 3。Heeler 会把它的处理程序加到 `~/.factory/settings.json` 中，与已有的 hooks 并存。安装面板还提供 **Remove Hook from Droid Settings**。Herdr TUI 使用它内置的 Droid 集成。如果终端已就绪但缺少 UUID，请在该 Host 上运行 `herdr integration status` 并检查 Droid 一项。Heeler 还会检查 Host 上 Factory 的前台进程和会话生命周期。在 Herdr 0.9.5 下，上报的 ID 可能在桌面端切换会话后仍然保留。如果无法验证前台的 UUID，请打开该 Agent 的终端。在设置中启用的 hook 会在 Droid 启动或恢复时生效。
 
-Droid 的 Chat 会在时间线上方显示前台会话的 UUID。正在运行的会话请求切换目录时，拒绝该文件夹会让当前会话保持打开。在会话存在之前，经过验证的文件夹信任卡片会显示 Host、完整目录和 Droid 的两个选项。在状态为 Unknown 的 Rex block 上，请在该 block 的终端中完成信任。Factory 登录也在终端中进行。
+Droid 的 Chat 会在标题中显示前台会话的 UUID。正在运行的会话请求切换目录时，拒绝该文件夹会让当前会话保持打开。在会话存在之前，经过验证的文件夹信任卡片会显示 Host、完整目录和 Droid 的两个选项。在状态为 Unknown 的 Rex block 上，请在该 block 的终端中完成信任。Factory 登录也在终端中进行。
 
 选择回答之前，请在卡片中查看命令、文件改动、权限范围或提案。缩短显示的命令会先与 Droid 的审批详情核对，再把按键发送到终端。对于传给 `git apply` 的单个字面文件（包括带空格的带引号文件名），Chat 会显示完整的补丁。复合的补丁命令、多个操作数或无法读取的补丁，请打开该 Agent 的终端。Chat 会在作答前重新读取所显示的文件。含两个问题的 AskUser 表单有一个复核步骤；只有一个问题时，选中即提交。AskUser 的回答和 Spec 反馈各有独立的输入栏。如果桌面端已经作答，请等待下一张卡片。无法识别的请求或无法读取的补丁会提供进入终端的入口。
 
