@@ -3307,20 +3307,19 @@ final class AgentChatStore {
 
     // MARK: Sent prompts
 
-    /// Matches sends to the prompts the transcript recorded: first in,
-    /// first out, one to one, equal keys, and only prompts recorded after
-    /// the send. A send that went into an earlier conversation, such as the
-    /// first prompt that makes Codex report a session, may match anywhere in
-    /// the current one, as may one sent before the file was rewritten; an
-    /// entry already showing at the send never matches it. A discarded or
-    /// misdirected send takes only a prompt no other send matches, so
-    /// sending its text again settles the new send; a returned send the user
-    /// added to in the box takes a prompt that contains it. Conservative on
-    /// purpose: a wrong match would hide a prompt that never arrived. A
-    /// discarded, refused or misdirected send that any prompt recorded after
-    /// it overtakes, unmatched or matched by a later send, is abandoned: it
-    /// is no longer the conversation's latest message. A send from before it
-    /// recorded late does not overtake it.
+    /// Matches sends to the prompts the transcript recorded: first in, first
+    /// out, one to one, equal keys, and only prompts recorded after the
+    /// send. A send that went into an earlier conversation may match
+    /// anywhere in the current one, as may one sent before the file was
+    /// rewritten; an entry already showing at the send never matches it. A
+    /// discarded or misdirected send takes only a prompt no other send
+    /// matches, so sending its text again settles the new send; a returned
+    /// send the user added to in the box takes a prompt that contains it.
+    /// Conservative on purpose: a wrong match would hide a prompt that never
+    /// arrived. A discarded, refused or misdirected send that any prompt
+    /// recorded after it overtakes, unmatched or matched by a later send, is
+    /// abandoned: it is no longer the conversation's latest message. A send
+    /// from before it recorded late does not overtake it.
     private func matchSends() {
         let span = PerfTrace.begin("chat.store.match-sends")
         defer { PerfTrace.end(span) }
