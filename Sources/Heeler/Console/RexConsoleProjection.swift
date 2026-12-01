@@ -485,9 +485,8 @@ final class RexConsoleProjection: ConsoleHostProjection {
             RexAgentRule.status(of: details, heldBy: kind) == .unknown
         else { return nil }
         var record = HerdrCoreTerminalRecord(rexTerminal: details, paneID: paneID, chatPick: nil)
-        let arguments = [details.argv0 ?? name] + (details.script.map { [$0] } ?? [])
         record.foreground = HerdrCoreForeground(
-            pid: details.processID, name: name, argv: arguments, cwd: details.directory ?? "")
+            pid: details.processID, name: name, argv: RexAgentRule.arguments(of: details), cwd: details.directory ?? "")
         if let report = RexAgentRule.report(of: details, heldBy: kind) {
             record.reported = true
             record.status = HerdrCoreTerminalStatus(
@@ -821,7 +820,8 @@ final class RexConsoleProjection: ConsoleHostProjection {
             processScope: .rex(
                 sessionID: address.sessionID, blockID: address.blockID,
                 foregroundNames: Self.foregroundNames(
-                    details, onWindows: HerdrCoreHostSystem(kernel: kernel) == .windows)))
+                    details, onWindows: HerdrCoreHostSystem(kernel: kernel) == .windows),
+                foregroundArguments: RexAgentRule.arguments(of: details)))
     }
 
     /// What Rex named of a terminal's foreground: its name, and its first
