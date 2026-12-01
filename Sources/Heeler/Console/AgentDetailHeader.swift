@@ -160,6 +160,7 @@ struct AgentDetailHeader: View {
             mark.artwork == nil ? mark.label : nil,
             title.folder,
             sessionSettings?.modelLine,
+            title.sessionID.map { "#\($0)" },
         ].compactMap { $0 }
         let largeContentText = subtitleParts.isEmpty
             ? primary : "\(primary)\n\(subtitleParts.joined(separator: " · "))"
@@ -226,6 +227,7 @@ struct AgentDetailHeader: View {
         let mark = AgentKindMark(kind: title.kind)
         let markSize: CGFloat = mark.artwork == AgentKindMark.artwork(for: .claude) ? 18 : 12
         let hasModel = !(sessionSettings?.model ?? "").isEmpty
+        let hasSessionID = title.sessionID != nil
         let offersModelMenu = !(sessionControls?.modelChoices.isEmpty ?? true)
         return VStack(spacing: 1) {
             HStack(spacing: 6) {
@@ -247,7 +249,7 @@ struct AgentDetailHeader: View {
                             .accessibilityHidden(true)
                         Text(verbatim: connection)
                     }
-                } else if title.folder != nil && hasModel {
+                } else if title.folder != nil && (hasModel || hasSessionID) {
                     ViewThatFits(in: .horizontal) {
                         subtitleRow(
                             title, mark: mark, markSize: markSize, includeFolder: true,
@@ -323,6 +325,15 @@ struct AgentDetailHeader: View {
                 Text("Model")
                     .fixedSize()
                     .layoutPriority(2)
+            }
+            if let sessionID = title.sessionID {
+                Text(verbatim: "·")
+                    .fixedSize()
+                    .accessibilityHidden(true)
+                Text(verbatim: "#\(sessionID)")
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
+                    .accessibilityLabel(Text("session \(sessionID)"))
             }
         }
     }
@@ -534,6 +545,7 @@ struct AgentDetailHeaderTitle: Equatable {
     let kind: String
     let directory: String?
     var connection: String?
+    var sessionID: String?
 
     var folder: String? { directory.map(RemoteHostPath.lastComponent(of:)) }
 }
@@ -542,11 +554,12 @@ extension AgentDetailHeaderTitle {
     /// The task title as the Console list shows it, the harness's kind for
     /// its mark, and the directory its program runs in (`agent.cwd`). Keep
     /// the home folder's name rather than shortening it to `~`.
-    init(_ agent: ConsoleAgent) {
+    init(_ agent: ConsoleAgent, sessionID: String? = nil) {
         self.init(
             title: AgentTerminalView.displayTitle(for: agent),
             kind: agent.agent.kind,
-            directory: agent.agent.cwd.isEmpty ? nil : agent.agent.cwd)
+            directory: agent.agent.cwd.isEmpty ? nil : agent.agent.cwd,
+            sessionID: sessionID?.isEmpty == false ? sessionID : nil)
     }
 
     init(hostName: String, serverKind: ServerKind?) {

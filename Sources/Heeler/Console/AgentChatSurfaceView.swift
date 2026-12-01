@@ -530,7 +530,7 @@ struct AgentChatSurfaceView: View {
                     onBack: showsBackButton && !usesVerticalToolbar ? { dismiss() } : nil,
                     actions: backHeaderActions,
                     surfaceSwitch: terminalSurfaceSwitch,
-                    title: AgentDetailHeaderTitle(agent),
+                    title: AgentDetailHeaderTitle(agent, sessionID: chatSessionID),
                     statusTitle: headerStatusTitle,
                     sessionSettings: sessionSettings,
                     sessionControls: sessionControls,
@@ -796,18 +796,6 @@ struct AgentChatSurfaceView: View {
     private var banners: some View {
         let banners = bannerContent
         return VStack(spacing: 6) {
-            if let id = chat?.droidSessionID {
-                HStack(spacing: 6) {
-                    Image(systemName: "number")
-                    Text(verbatim: id)
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-                .accessibilityLabel(Text("\(program.chatName) session \(id)"))
-            }
             if let chat, let revision = chat.blocked.droidRevision, revision.session == chat.composerSessionID {
                 @Bindable var draft = revision
                 VStack(alignment: .leading) {
@@ -1255,6 +1243,7 @@ struct AgentChatSurfaceView: View {
             headerSharesBar: headerSharesBar,
             backHeaderTop: backHeaderTop,
             statusTitle: headerStatusTitle,
+            sessionID: chatSessionID,
             sessionSettings: sessionSettings,
             isSessionControlsEnabled: isSessionControlsEnabled,
             switchingSettingRaw: switchingSetting?.rawValue,
@@ -2325,7 +2314,19 @@ struct AgentChatSurfaceView: View {
                 PaneIDCopy.copy(paneID)
             })
         }
+        if let sessionID = chatSessionID {
+            actions.append(AgentDetailHeaderAction(
+                id: "copy-session-id", title: "Copy Session ID", systemImage: PaneIDCopy.symbol, subtitle: sessionID
+            ) {
+                UIPasteboard.general.string = sessionID
+            })
+        }
         return actions
+    }
+
+    private var chatSessionID: String? {
+        guard let id = chat?.droidSessionID, !id.isEmpty else { return nil }
+        return id
     }
 
     private var title: String {
@@ -2404,6 +2405,7 @@ private struct HeaderChromeKey: Equatable, Sendable {
     var headerSharesBar: Bool
     var backHeaderTop: CGFloat
     var statusTitle: String?
+    var sessionID: String?
     var sessionSettings: AgentSessionSettings?
     var isSessionControlsEnabled: Bool
     var switchingSettingRaw: Int?

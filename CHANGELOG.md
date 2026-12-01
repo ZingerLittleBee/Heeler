@@ -37,6 +37,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Show a Devin CLI or Droid conversation's session ID in the **Chat** header title beside the model, with **Copy Session ID** in the **More** menu, instead of in a separate strip below the header. (PR #957)
 - Show every status in the Dynamic Island with its count, and the computer's letter when you have two or more computers. Touch and hold shows up to three Agent cards and the rest counted by status. With several computers, the one with an Agent that needs you shows first; otherwise the one that changed most recently. (PR #848)
 - See up to two Agent tasks on a Host's Lock Screen Live Activity, with the remaining Agents counted by status in the footer. Tap a task to open its Agent. (PR #848)
 - Read a **Chat** turn's text before its image thumbnails: a thumbnail waits while the Chat reads its conversation, showing a spinner in its place. Tap a thumbnail that is still loading to open the image at once; its read goes before every other thumbnail. (PR #951)
