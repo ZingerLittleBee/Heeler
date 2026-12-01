@@ -1457,6 +1457,9 @@ final class ConsoleStore {
         }
         if program == .codex, hostProjection is HostConsoleProjection {
             let agentID = agent.id
+            source.isSavedChat = { [weak self] in
+                self?.isSavedChat(agentID) ?? false
+            }
             source.codexThreadHold = { [weak self] in
                 guard let self else { throw TransportError.cancelled }
                 guard !(await self.isSavedChat(agentID)),
