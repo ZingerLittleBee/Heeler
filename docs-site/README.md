@@ -275,8 +275,9 @@ switch link, and the sitemap), while `<html lang>` and `og:locale` stay
 `zh-CN` and `zh_CN`.
 
 Google shows one site name per domain, so every page title, Chinese ones
-included, ends in " | Heeler Docs", and `og:site_name` is "Heeler Docs" in
-both languages; the sidebar still reads "Heeler 文档" on Chinese pages. An
+included, carries "Heeler Docs" (guide titles end in " | Heeler Docs"; the
+home titles start with it), and `og:site_name` is "Heeler Docs" in both
+languages; the sidebar still reads "Heeler 文档" on Chinese pages. An
 `seoTitle` in `src/guides.json` gets that suffix unless it already contains
 "Heeler Docs". Keep the whole title within about 60 characters (about 32
 characters before the suffix in Chinese) and an `seoDescription` within 160
