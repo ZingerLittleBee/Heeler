@@ -243,6 +243,62 @@ enum ChatLinkPolicy {
     }
 }
 
+enum ChatBareLink {
+    struct Split {
+        let link: String
+        let url: URL
+        let rest: String
+    }
+
+    static func split(_ text: String, linkingTo url: URL) -> Split? {
+        guard let cut = text.unicodeScalars.firstIndex(where: endsLink),
+            let destination = url.absoluteString.removingPercentEncoding,
+            let scheme = ["", "http://"].first(where: { scheme in
+                let written = scheme + text
+                return destination == written || destination == written.removingPercentEncoding
+            })
+        else { return nil }
+        let link = trimmingTrailingPunctuation(text[..<cut])
+        guard let trimmed = URL(string: scheme + link), ChatLinkPolicy.allows(trimmed) else { return nil }
+        return Split(link: String(link), url: trimmed, rest: String(text[link.endIndex...]))
+    }
+
+    private static func endsLink(_ scalar: Unicode.Scalar) -> Bool {
+        guard !scalar.isASCII else { return false }
+        if scalar.properties.isWhitespace { return true }
+        switch scalar.value {
+        case 0x2014, 0x2015, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026:
+            return true
+        case 0x3000...0x303F, 0xFF00...0xFFEF:
+            switch scalar.properties.generalCategory {
+            case .connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation,
+                .initialPunctuation, .finalPunctuation, .otherPunctuation,
+                .mathSymbol, .currencySymbol, .modifierSymbol, .otherSymbol:
+                return true
+            default:
+                return false
+            }
+        default:
+            return false
+        }
+    }
+
+    private static func trimmingTrailingPunctuation(_ link: Substring) -> Substring {
+        var link = link
+        var unmatchedClosing = link.filter { $0 == ")" }.count - link.filter { $0 == "(" }.count
+        while let last = link.last {
+            if last == ")" {
+                guard unmatchedClosing > 0 else { break }
+                unmatchedClosing -= 1
+            } else if !"?!.,:*_~'\";".contains(last) {
+                break
+            }
+            link.removeLast()
+        }
+        return link
+    }
+}
+
 /// Turns one parsed message into blocks. A value made per call: the parse,
 /// the source lines, and the list items whose marker has been placed with
 /// the lists they belong to.
@@ -635,54 +691,72 @@ private struct BlockBuilder {
         var content = AttributedString()
         let slice = parsed[range]
         for run in slice.runs {
-            var attributes = run.attributes
-            var text = String(slice[run.range].characters)
-            let imageSource = attributes.imageURL.flatMap(ChatImageLink.path(linkedBy:))
-            if let imageSource, text.allSatisfy({ $0 == "\u{FFFC}" }) {
-                text = RemoteHostPath.lastComponent(of: imageSource)
-            }
-            var imagePath = imageSource
-            var filePath: String?
-            let unlinkedText = attributes.link == nil && attributes.imageURL == nil
-            attributes.presentationIntent = nil
-            attributes.markdownSourcePosition = nil
-            attributes.imageURL = nil
-            if let link = attributes.link, !ChatLinkPolicy.allows(link) {
-                imagePath = imagePath ?? ChatImageLink.path(linkedBy: link)
-                filePath = ChatFileLink.destination(link)
-                attributes.link = nil
-            }
-            if attributes.inlinePresentationIntent?.contains(.code) == true, attributes.link == nil {
-                imagePath = imagePath ?? ChatImageLink.path(written: text)
-                if unlinkedText { filePath = ChatFileLink.written(text) }
-            }
-            if var intent = attributes.inlinePresentationIntent {
-                // `Text` ignores both break intents and draws the characters,
-                // so the characters must be the break. A soft break breaks
-                // the line too, as in both programs' terminals; a space would
-                // also wrongly part two Chinese sentences.
-                if !intent.isDisjoint(with: [.softBreak, .lineBreak]) {
-                    text = "\n"
-                    intent.subtract([.softBreak, .lineBreak])
-                }
-                attributes.inlinePresentationIntent = intent.isEmpty ? nil : intent
-            }
-            // A web link around an image keeps its destination.
-            if let imagePath, attributes.link == nil {
-                var piece = AttributedString(text, attributes: attributes)
-                piece[ChatImageLink.PathAttribute.self] = imagePath
-                content.append(piece)
-            } else if let filePath, attributes.link == nil {
-                var piece = AttributedString(text, attributes: attributes)
-                piece[ChatFileLink.self] = filePath
-                content.append(piece)
-            } else if unlinkedText, attributes.inlinePresentationIntent?.contains(.code) != true {
-                ChatImageLink.append(text, attributes: attributes, to: &content)
+            let text = String(slice[run.range].characters)
+            if let link = run.link, let bare = ChatBareLink.split(text, linkingTo: link), !isBracketed(text) {
+                var linked = run.attributes
+                linked.link = bare.url
+                var rest = run.attributes
+                rest.link = nil
+                appendInline(bare.link, attributes: linked, to: &content)
+                appendInline(bare.rest, attributes: rest, to: &content)
             } else {
-                content.append(AttributedString(text, attributes: attributes))
+                appendInline(text, attributes: run.attributes, to: &content)
             }
         }
         return content
+    }
+
+    private func isBracketed(_ text: String) -> Bool {
+        lines.contains { $0.contains("<\(text)>") || $0.contains("[\(text)](") }
+    }
+
+    private func appendInline(_ text: String, attributes: AttributeContainer, to content: inout AttributedString) {
+        var attributes = attributes
+        var text = text
+        let imageSource = attributes.imageURL.flatMap(ChatImageLink.path(linkedBy:))
+        if let imageSource, text.allSatisfy({ $0 == "\u{FFFC}" }) {
+            text = RemoteHostPath.lastComponent(of: imageSource)
+        }
+        var imagePath = imageSource
+        var filePath: String?
+        let unlinkedText = attributes.link == nil && attributes.imageURL == nil
+        attributes.presentationIntent = nil
+        attributes.markdownSourcePosition = nil
+        attributes.imageURL = nil
+        if let link = attributes.link, !ChatLinkPolicy.allows(link) {
+            imagePath = imagePath ?? ChatImageLink.path(linkedBy: link)
+            filePath = ChatFileLink.destination(link)
+            attributes.link = nil
+        }
+        if attributes.inlinePresentationIntent?.contains(.code) == true, attributes.link == nil {
+            imagePath = imagePath ?? ChatImageLink.path(written: text)
+            if unlinkedText { filePath = ChatFileLink.written(text) }
+        }
+        if var intent = attributes.inlinePresentationIntent {
+            // `Text` ignores both break intents and draws the characters,
+            // so the characters must be the break. A soft break breaks
+            // the line too, as in both programs' terminals; a space would
+            // also wrongly part two Chinese sentences.
+            if !intent.isDisjoint(with: [.softBreak, .lineBreak]) {
+                text = "\n"
+                intent.subtract([.softBreak, .lineBreak])
+            }
+            attributes.inlinePresentationIntent = intent.isEmpty ? nil : intent
+        }
+        // A web link around an image keeps its destination.
+        if let imagePath, attributes.link == nil {
+            var piece = AttributedString(text, attributes: attributes)
+            piece[ChatImageLink.PathAttribute.self] = imagePath
+            content.append(piece)
+        } else if let filePath, attributes.link == nil {
+            var piece = AttributedString(text, attributes: attributes)
+            piece[ChatFileLink.self] = filePath
+            content.append(piece)
+        } else if unlinkedText, attributes.inlinePresentationIntent?.contains(.code) != true {
+            ChatImageLink.append(text, attributes: attributes, to: &content)
+        } else {
+            content.append(AttributedString(text, attributes: attributes))
+        }
     }
 
     /// A table's source lines, with quote markers and the common indent
