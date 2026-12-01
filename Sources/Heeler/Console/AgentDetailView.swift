@@ -349,7 +349,7 @@ struct AgentDetailView: View {
     }
 
     private var visibleAntigravityPane: ConsoleAgent.ID? {
-        guard agent.agent.kind == ChatProgram.agy.rawValue, console.capabilities(for: agent.hostID).requiresBoundAntigravity,
+        guard agent.agent.kind == ChatProgram.agy.rawValue, console.capabilities(for: agent.hostID).checksAntigravityChat,
               scenePhase == .active, showsAgentSurface, isOnStage() else { return nil }
         return agent.id
     }
