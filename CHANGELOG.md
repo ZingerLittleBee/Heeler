@@ -56,6 +56,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- End a web address an Agent writes in **Chat** without Markdown where the address ends, before punctuation such as `）`, `。` or `，` and the words after it. In Chinese text the link took in everything up to the next space, so tapping it opened a page that doesn't exist.
 - Show **No Messages Yet** in about 2 seconds when you open **Chat** for a Claude Code Agent you just started on a Rex, tmux or herdr-core Host, instead of **Looking for the conversation…** for about 14 seconds on a Host with many projects, and show the reply to a message sent meanwhile soon after Claude Code saves it. The banner saying Claude Code saves the conversation once it has a first message no longer shows above it. (PR #954)
 - Keep Heeler responsive while a **Chat** on screen spends several seconds reading, such as over a slow connection. Work waiting for it could pile up until the app froze for seconds at a time. (PR #954)
 - Keep the link from your iPhone or iPad to the Host moving while an Agent detail shows **Loading Agents…** right after launch, and let its change to a solid line with a ring on the Host draw. On a Rex Host its dots froze for about half a second while the Agent detail was being built, and the status could stay dim. (PR #947)
