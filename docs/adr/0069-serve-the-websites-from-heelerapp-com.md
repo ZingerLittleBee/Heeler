@@ -9,7 +9,8 @@ The landing page lived at `heeler.bybee.dev` and the user guides at
 "bybee.dev", an apex unrelated to the product. Search Console for 2026-11-09
 to 2026-11-29 shows clicks only on brand queries such as "heeler herdr" and
 "heeler for herdr". The plain name is taken: `heeler.com` belongs to another
-company, which has filed a HEELER trademark. On 2026-12-01 the maintainer
+company, Heeler Security, Inc., which holds a registered US HEELER trademark
+(Reg. No. 7627836, class 42). On 2026-12-01 the maintainer
 chose `heelerapp.com`, with `heeler.si` as an alias, so the product has a
 domain and a site name of its own.
 
