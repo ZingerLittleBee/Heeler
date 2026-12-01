@@ -94,7 +94,7 @@ Host 必须处于已连接状态，因为 Heeler 要通过 SSH 把设置写入 H
 | 没有 **Hosts** 部分 | Apple 完成这台设备的注册后才会出现。如果一直显示 **Registering with Apple**，请检查设备的网络连接。如果显示 **Could not register for push notifications.**，请轻点 **Try Again**。 |
 | **The Host is not connected.** 或 **The Host did not answer in time.** | 在 **Hosts** 中打开该 Host 并等待连接，然后回来在该 Host 的页面上轻点 **Check Again**。从未连接过的 Host 无法开启通知。 |
 | **The Heeler plugin is missing or turned off on this Host.** | 用上面的命令安装插件，或在 **Herdr TUI** Server 的页面上开启它，然后轻点 **Check Again**。 |
-| 出现 **Host Helper:** 提示 | 轻点该 Host，再轻点 **Host Helper**，并对照 [Host Helper 状态表](herdr-core.md#2-安装-helper)处理。 |
+| 出现 **Host Helper:** 提示 | 轻点该 Host，再轻点 **Host Helper**（Rex 上请在 **Hosts** 中打开该 Host，轻点它的 **Rex** Server，再轻点 **Host Helper**），并对照 [Host Helper 状态表](herdr-core.md#2-安装-helper)处理。 |
 | Mac 重启后不再收到通知（Herdr Core、Tmux 或 Rex） | 打开 Heeler 并等 Host 连接。重启后，Host Helper 要在 Heeler 读取它之后才会重新运行。 |
 | 注销 Linux 后不再收到通知 | Host Helper 显示 **Linger Off**。轻点 **Turn On Linger**。 |
 | Host 重启后收不到 Herdr TUI 的通知 | 插件在 Herdr 内部运行，请重新启动 Herdr。 |
