@@ -53,6 +53,8 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Show **No Messages Yet** in about 2 seconds when you open **Chat** for a Claude Code Agent you just started on a Rex, tmux or herdr-core Host, instead of **Looking for the conversation…** for about 14 seconds on a Host with many projects, and show the reply to a message sent meanwhile soon after Claude Code saves it. The banner saying Claude Code saves the conversation once it has a first message no longer shows above it. (PR #954)
+- Keep Heeler responsive while a **Chat** on screen spends several seconds reading, such as over a slow connection. Work waiting for it could pile up until the app froze for seconds at a time. (PR #954)
 - Show each folder's own contents in **Files** and **Choose a Folder…** after a listing was cut short over a slow connection, for example by closing **Choose a Folder…** under **Accounts** while it loaded. The next folder Heeler listed could show names from the unfinished one mixed in with its own. (PR #945)
 - Clear "Sent. It hasn't appeared in the conversation yet." under a new Agent's first message in **Chat** when the Agent wrote more than 8 MiB before Chat first read the conversation: Chat now reads back up to 32 MiB to find it. (PR #944)
 - Keep a message sent from **Chat** before the Agent reported its conversation: it now shows above the reply once the Agent records it, or says "Sent. It hasn't appeared in the conversation yet." if it never does, instead of disappearing. (PR #944)
