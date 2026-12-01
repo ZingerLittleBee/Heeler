@@ -197,21 +197,22 @@ final class SessionSocketMonitor: @unchecked Sendable {
             watch?.unregister(waiter)
         }
 
+        if let watch, !watch.register(waiter) {
+            return
+        }
+
         if !register(waiter, directions: directions, holdingOperation: holdingOperation) {
             waiter.finish(.success(()))
         } else {
             let timeoutTask = Task { [weak waiter] in
                 do {
-                    try await Task.sleep(for: remaining)
+                    try await Task.sleep(until: deadline, clock: .continuous)
                 } catch {
                     return
                 }
                 waiter?.finish(.failure(SSHError.timedOut))
             }
             waiter.setTimeout(timeoutTask)
-            if let watch, !watch.register(waiter) {
-                waiter.finish(.success(()))
-            }
         }
 
         do {
@@ -281,7 +282,7 @@ final class SessionSocketMonitor: @unchecked Sendable {
     ) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard !closed else { return false }
+        guard !closed, !waiter.isFinished else { return false }
         let entry = WaiterEntry(
             id: ObjectIdentifier(waiter),
             waiter: waiter,
@@ -393,6 +394,10 @@ final class DispatchWaiter: @unchecked Sendable {
     private var sources: [any DispatchSourceProtocol] = []
     private var pendingSourceCancellations = 0
     private var timeoutTask: Task<Void, Never>?
+
+    var isFinished: Bool {
+        lock.withLock { result != nil }
+    }
 
     func add(_ source: any DispatchSourceProtocol) {
         lock.lock()

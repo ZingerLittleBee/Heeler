@@ -402,33 +402,24 @@ struct HerdrCoreWindowsStagingTests {
         #expect(!HostCapabilities(serverKind: .unconfirmed, platform: .nativeWindows).uploads)
     }
 
-    /// The transport a Herdr TUI Host stages through, on the banner OpenSSH sends
-    /// from Windows. The connection never shook hands, so an upload that got past
-    /// the refusal would read `transferFailed`, as the next test shows.
-    @Test func aWindowsHerdrTUIConnectionRefusesImagesAndFilesBeforeLookingAtTheLink() async throws {
-        let refusal = TransportError.hostFeatureUnavailable(
-            feature: "File and image uploads is not yet supported on native Windows")
+    @Test func aWindowsHerdrTUIConnectionAttemptsSFTPStagingOverTheLink() async throws {
         let upload = try UploadThroughSSH(banner: "SSH-2.0-OpenSSH_for_Windows_9.5")
         defer { upload.cleanup() }
 
-        await #expect(throws: refusal) { try await upload.stageImage() }
-        await #expect(throws: refusal) { try await upload.stageFile() }
+        await #expect(throws: AttachmentStagingError.transferFailed) { try await upload.stageImage() }
+        await #expect(throws: AttachmentStagingError.transferFailed) { try await upload.stageFile() }
 
         #expect(await upload.progress.reports == 0)
     }
 
-    /// A banner that does not say Windows leaves it to the home probe, and what that
-    /// probe found stops an upload the same way.
-    @Test func thatConnectionRefusesOnceItsProbeFoundWindows() async throws {
-        let refusal = TransportError.hostFeatureUnavailable(
-            feature: "File and image uploads is not yet supported on native Windows")
+    @Test func thatConnectionAttemptsSFTPStagingOnceItsProbeFoundWindows() async throws {
         let upload = try UploadThroughSSH(banner: "SSH-2.0-OpenSSH_9.9")
         defer { upload.cleanup() }
 
         await upload.findWindows()
 
-        await #expect(throws: refusal) { try await upload.stageImage() }
-        await #expect(throws: refusal) { try await upload.stageFile() }
+        await #expect(throws: AttachmentStagingError.transferFailed) { try await upload.stageImage() }
+        await #expect(throws: AttachmentStagingError.transferFailed) { try await upload.stageFile() }
         #expect(await upload.progress.reports == 0)
     }
 

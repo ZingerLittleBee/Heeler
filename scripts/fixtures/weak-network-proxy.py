@@ -37,12 +37,16 @@ import random
 import select
 import socket
 import struct
+import sys
 import threading
 import time
 
 RECEIVE_BYTES = 65536
 PENDING_BYTES = 4 * RECEIVE_BYTES
 POLL_SECONDS = 0.1
+CONTROL_TIMEOUT_SECONDS = 15.0
+CONTROL_MAX_REQUEST_BYTES = 65536
+CONTROL_SLOW_SECONDS = 0.5
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -136,6 +140,15 @@ class PendingChunk:
     ready_at: float
     data: bytes
     offset: int = 0
+
+
+@dataclass
+class ControlClient:
+    accepted_at: float
+    request: bytearray
+    response: bytes | None = None
+    sent: int = 0
+    command: str = ""
 
 
 class Connection:
@@ -409,14 +422,21 @@ class Proxy:
         listener.listen(64)
         while True:
             client, _ = listener.accept()
-            client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             try:
-                upstream = socket.create_connection(self.target, timeout=5)
+                client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             except OSError:
                 client.close()
                 continue
-            upstream.settimeout(None)
-            upstream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            upstream = None
+            try:
+                upstream = socket.create_connection(self.target, timeout=5)
+                upstream.settimeout(None)
+                upstream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                if upstream is not None:
+                    upstream.close()
+                client.close()
+                continue
             with self.lock:
                 self.accepted += 1
                 index = self.accepted
@@ -428,37 +448,138 @@ class Proxy:
         listener = socket.socket()
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("127.0.0.1", self.control_port))
-        listener.listen(16)
+        listener.listen(64)
+        listener.setblocking(False)
+        clients: dict[socket.socket, ControlClient] = {}
         while True:
-            connection, _ = listener.accept()
-            threading.Thread(
-                target=self._serve_control_request,
-                args=(connection,),
-                daemon=True,
-            ).start()
+            readers = [listener] + [s for s, c in clients.items() if c.response is None]
+            writers = [s for s, c in clients.items() if c.response is not None]
+            wait = 1.0 if clients else None
+            try:
+                readable, writable, _ = select.select(readers, writers, [], wait)
+            except (OSError, ValueError):
+                for connection in list(clients):
+                    if connection.fileno() < 0:
+                        self._close_control_client(clients, connection, "invalidFd")
+                continue
 
-    def _serve_control_request(self, connection: socket.socket) -> None:
-        with connection:
-            request = bytearray()
-            while not request.endswith(b"\n"):
-                try:
-                    chunk = connection.recv(4096)
-                except OSError:
-                    return
-                if not chunk:
-                    return
-                request.extend(chunk)
+            if listener in readable:
+                while True:
+                    try:
+                        connection, _ = listener.accept()
+                    except BlockingIOError:
+                        break
+                    except OSError:
+                        break
+                    try:
+                        connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                        connection.setblocking(False)
+                    except OSError:
+                        connection.close()
+                        continue
+                    clients[connection] = ControlClient(
+                        accepted_at=time.monotonic(),
+                        request=bytearray(),
+                    )
+
+            for connection in readable:
+                if connection is listener or connection not in clients:
+                    continue
+                self._read_control_client(clients, connection)
+
+            for connection in writable:
+                if connection not in clients:
+                    continue
+                self._flush_control_client(clients, connection)
+
+            if clients:
+                now = time.monotonic()
+                for connection, client in list(clients.items()):
+                    if now - client.accepted_at >= CONTROL_TIMEOUT_SECONDS:
+                        self._close_control_client(clients, connection, "timeout")
+
+    def _read_control_client(
+        self, clients: dict[socket.socket, ControlClient], connection: socket.socket
+    ) -> None:
+        client = clients[connection]
+        try:
+            chunk = connection.recv(4096)
+        except BlockingIOError:
+            return
+        except OSError as error:
+            self._close_control_client(clients, connection, f"recvError:{error.errno}")
+            return
+        if not chunk:
+            reason = "eofBeforeNewline" if client.request else None
+            self._close_control_client(clients, connection, reason)
+            return
+        client.request.extend(chunk)
+        if b"\n" not in client.request:
+            if len(client.request) > CONTROL_MAX_REQUEST_BYTES:
+                client.response = json.dumps(
+                    {"error": "malformed request"}, separators=(",", ":")
+                ).encode() + b"\n"
+                self._flush_control_client(clients, connection)
+            return
+        raw_line, _ = client.request.split(b"\n", 1)
+        try:
+            envelope = json.loads(raw_line)
+        except ValueError:
+            response = {"error": "malformed request"}
+        else:
+            if isinstance(envelope, dict) and isinstance(envelope.get("command"), str):
+                client.command = envelope["command"]
+            response = self._handle(envelope)
+        client.response = json.dumps(response, separators=(",", ":")).encode() + b"\n"
+        self._flush_control_client(clients, connection)
+
+    def _flush_control_client(
+        self, clients: dict[socket.socket, ControlClient], connection: socket.socket
+    ) -> None:
+        client = clients[connection]
+        if client.response is None:
+            return
+        while client.sent < len(client.response):
             try:
-                envelope = json.loads(request)
-            except ValueError:
-                response = {"error": "malformed request"}
-            else:
-                response = self._handle(envelope)
-            payload = json.dumps(response, separators=(",", ":")).encode() + b"\n"
-            try:
-                connection.sendall(payload)
-            except OSError:
-                pass
+                count = connection.send(client.response[client.sent:])
+            except BlockingIOError:
+                return
+            except OSError as error:
+                self._close_control_client(clients, connection, f"sendError:{error.errno}")
+                return
+            if count == 0:
+                self._close_control_client(clients, connection, "sendZero")
+                return
+            client.sent += count
+        self._close_control_client(clients, connection)
+
+    def _close_control_client(
+        self,
+        clients: dict[socket.socket, ControlClient],
+        connection: socket.socket,
+        reason: str | None = None,
+    ) -> None:
+        client = clients.pop(connection, None)
+        try:
+            connection.close()
+        except OSError:
+            pass
+        if client is None:
+            return
+        elapsed = time.monotonic() - client.accepted_at
+        if reason is not None or elapsed >= CONTROL_SLOW_SECONDS:
+            report = {
+                "command": client.command or None,
+                "elapsedSeconds": elapsed,
+                "requestBytes": len(client.request),
+                "sentBytes": client.sent,
+                "reason": reason or "slow",
+            }
+            print(
+                "[weak-proxy-control] " + json.dumps(report, separators=(",", ":")),
+                file=sys.stderr,
+                flush=True,
+            )
 
     def _handle(self, envelope: object) -> dict:
         if not isinstance(envelope, dict):

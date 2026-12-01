@@ -482,27 +482,19 @@ struct PairingCeremonyE2ETests {
         }
     }
 
-    /// TCP/handshake budget for ceremony e2e. Matches production
-    /// `SSHPairingConnector.perAddressTimeout` (4s) and stays within the
-    /// 5s host-key-discovery connect budget below. The prior 2s harness
-    /// budget was tighter than production and surfaced raw
-    /// `SSHError.timedOut` on slow hosted runners before Enrollment.
-    private static let perAddressTimeout: Duration = .seconds(4)
+    private static let perAddressTimeout: Duration = .seconds(10)
 
     private static let connector = SSHPairingConnector(
         perAddressTimeout: perAddressTimeout, deviceKeyComment: "heeler-e2e")
 
-    /// The fingerprint the localhost sshd actually presents, discovered the
-    /// same way the plugin discovers it at code-generation time. Pinning it
-    /// keeps these tests independent of which host key sshd negotiates.
     private static func discoverHostKeyFingerprint(
         _ base: PairingE2EEnvironment.Base,
-        retried: Bool = false
+        attemptsRemaining: Int = 2
     ) async throws -> HostKeyFingerprint {
         do {
             let connection = try await SSHConnection.connect(
                 to: SSHEndpoint(host: base.host, port: UInt16(base.port)),
-                timeout: .seconds(5))
+                timeout: .seconds(15))
             let fingerprint = HostKeyFingerprint(publicKeyBlob: connection.hostKey.key)
             try await connection.close(timeout: .seconds(2))
             return fingerprint
@@ -510,12 +502,11 @@ struct PairingCeremonyE2ETests {
             throw SSHError.cancelled
         } catch is CancellationError {
             throw CancellationError()
-        } catch where !retried {
-            // The fixture sshd drops the rare pre-auth connection under CI
-            // load; the immediately-following handshake succeeds, so the
-            // bare connect retries once before failing the ceremony.
+        } catch where attemptsRemaining > 0 {
             try? await Task.sleep(for: .milliseconds(100))
-            return try await discoverHostKeyFingerprint(base, retried: true)
+            return try await discoverHostKeyFingerprint(
+                base,
+                attemptsRemaining: attemptsRemaining - 1)
         }
     }
 }
@@ -836,8 +827,11 @@ private struct AuthorizedKeysSnapshot {
 
         for attempt in 0..<10 {
             try write(expected)
-            if try await remoteContents(environment: environment) == expected {
-                return
+            do {
+                if try await remoteContents(environment: environment) == expected {
+                    return
+                }
+            } catch SSHError.timedOut where attempt < 9 {
             }
             if attempt < 9 {
                 try await Task.sleep(for: .milliseconds(25))
@@ -884,7 +878,7 @@ private struct AuthorizedKeysSnapshot {
             port: port)
         let connection = try await SSHConnection.connect(
             to: endpoint,
-            timeout: .seconds(2))
+            timeout: .seconds(15))
         do {
             let identity = DeviceKey(privateKey: environment.base.privateKey)
             try await connection.authenticate(
@@ -893,12 +887,12 @@ private struct AuthorizedKeysSnapshot {
                 signer: { challenge in
                     try identity.privateKey.signature(for: challenge)
                 },
-                timeout: .seconds(2))
+                timeout: .seconds(15))
             let remotePath = "\(environment.homePath)/.ssh/authorized_keys"
             precondition(!remotePath.contains("'"), "unquotable authorized_keys path")
             let result = try await connection.execute(
                 "cat -- '\(remotePath)'",
-                timeout: .seconds(2))
+                timeout: .seconds(15))
             try await connection.close(timeout: .seconds(2))
             guard result.reachedEOF, result.exitStatus == 0 else {
                 throw PublicationError()

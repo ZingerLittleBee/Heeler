@@ -25,6 +25,7 @@ struct AgentChatSource: Sendable {
     /// them.
     var processInfo: (@Sendable () async throws -> PaneProcessInfo)?
     var codexThreadHold: (@Sendable () async throws -> CodexThreadHold?)?
+    var isSavedChat: (@MainActor @Sendable () -> Bool)? = nil
     /// The Agent's pane, which a Blocked card reads and answers.
     var screen: BlockedScreenIO = .unavailable
     var stopScreen: BlockedScreenIO?
@@ -1481,6 +1482,10 @@ final class AgentChatStore {
                 adopt(reported, replacingAgent: identityChanged)
             }
             wake()
+        } else if let followed, awaitsCodexHold(followed) {
+            needsCodexHoldCheck = true
+            followReference()
+            wake()
         }
         guard statusChanged else { return }
         let activity = ChatAgentActivity(next.status)
@@ -1704,15 +1709,11 @@ final class AgentChatStore {
             let recordRevision = sessionRecordRevision
             let session = await source.cachedSession(agent)
             guard !Task.isCancelled else { return }
-            // Retry the local lookup if inventory replaced this Agent while
-            // the directory was loading. Its cache must precede remote work.
             guard recordRevision == sessionRecordRevision else { continue }
-            guard engine == nil, resolution == .noSession,
+            guard engine == nil, resolution == .noSession, evidenceReason == nil,
                 case .bound(let reference) = ConversationReference.resolve(session), reference.program == program,
                 !awaitsCodexHold(reference)
             else { break }
-            // Keep resolution unresolved: a saved binding permits local
-            // display, never remote reads of an unconfirmed session.
             followReference(cachedReference: reference)
         }
         while !restored, let engine {
@@ -2181,6 +2182,7 @@ final class AgentChatStore {
 
     private func awaitsCodexHold(_ reference: ConversationReference) -> Bool {
         guard source.codexThreadHold != nil, !codexHoldUnreadable else { return false }
+        if source.isSavedChat?() == true { return false }
         switch codexReportCheck {
         case .held(reference)?, .unverified(reference)?: return false
         default: return true
@@ -2188,7 +2190,8 @@ final class AgentChatStore {
     }
 
     private var codexHoldCheckIsDue: Bool {
-        guard source.codexThreadHold != nil, !codexHoldUnreadable, case .bound(let reference) = resolution,
+        guard source.codexThreadHold != nil, !codexHoldUnreadable, source.isSavedChat?() != true,
+            case .bound(let reference) = resolution,
             codexReportCheck != .held(reference)
         else { return false }
         if needsCodexHoldCheck { return true }

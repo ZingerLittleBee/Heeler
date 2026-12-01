@@ -571,7 +571,7 @@ actor HeelerSSHTransport: Transport {
                 connection,
                 username: settings.username,
                 credentials: settings.credentials,
-                timeout: settings.requestTimeout)
+                timeout: settings.connectTimeout ?? settings.requestTimeout)
         } catch {
             try? await connection.close(timeout: .seconds(2))
             throw mapConnect(error)
@@ -618,6 +618,7 @@ actor HeelerSSHTransport: Transport {
         guard !candidates.isEmpty else { return nil }
         var probe = settings
         probe.requestTimeout = min(settings.requestTimeout, routeProbeTimeout)
+        probe.connectTimeout = settings.connectTimeout.map { min($0, routeProbeTimeout) }
         let gate = HostKeyVerificationGate()
         let won = try? await RouteRace.first(
             count: candidates.count,
@@ -684,12 +685,13 @@ actor HeelerSSHTransport: Transport {
             port: route.port,
             trust: settings.hostKeyTrust,
             policy: settings.hostKeyPolicy)
+        let dialTimeout = settings.connectTimeout ?? settings.requestTimeout
         guard let jump = route.jump else {
             let connection: SSHConnection
             do {
                 connection = try await openConnection(
                     to: targetEndpoint,
-                    timeout: settings.requestTimeout,
+                    timeout: dialTimeout,
                     overlay: route.overlay)
             } catch {
                 // Every other hop maps before it throws; the direct hop must
@@ -715,7 +717,7 @@ actor HeelerSSHTransport: Transport {
                 credentials: jump.credentials,
                 policy: settings.hostKeyPolicy,
                 gate: gate,
-                timeout: settings.requestTimeout,
+                timeout: dialTimeout,
                 overlay: route.overlay)
         } catch {
             let mapped = mapConnect(error)
@@ -729,7 +731,7 @@ actor HeelerSSHTransport: Transport {
         do {
             targetConnection = try await jumpConnection.connectThrough(
                 to: targetEndpoint,
-                timeout: settings.requestTimeout)
+                timeout: dialTimeout)
         } catch {
             try? await jumpConnection.close(timeout: .seconds(2))
             switch error {
@@ -2119,6 +2121,10 @@ actor HeelerSSHTransport: Transport {
 
     func delayNextNotificationSFTPWriteForTesting(_ delay: Duration) async {
         await connection.delayNextSFTPWriteForTesting(delay)
+    }
+
+    func releaseNotificationSFTPWriteDelayForTesting() async {
+        await connection.releaseSFTPWriteDelayForTesting()
     }
 
     func holdNextOutboundWriteParkForTesting(

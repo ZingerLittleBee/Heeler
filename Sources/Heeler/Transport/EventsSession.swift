@@ -50,7 +50,8 @@ struct ReconnectPolicy: Sendable, Equatable {
         guard clampedJitter > 0, base > .zero else { return base }
         let unit = Double.random(in: -clampedJitter ... clampedJitter, using: &generator)
         let seconds = Double(base.components.seconds) + Double(base.components.attoseconds) * 1e-18
-        return .seconds(max(0, seconds * (1.0 + unit)))
+        let jittered = Duration.seconds(max(0, seconds * (1.0 + unit)))
+        return min(jittered, maxDelay)
     }
 }
 

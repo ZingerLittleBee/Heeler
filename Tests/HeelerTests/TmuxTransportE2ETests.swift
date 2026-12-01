@@ -270,7 +270,7 @@ struct TmuxTransportE2ETests {
         _ fixture: TmuxSSHFixture
     ) async throws -> (ssh: HeelerSSHTransport, transport: TmuxSSHTransport) {
         let paths = try fixture.paths()
-        let ssh = try await HeelerSSHTransport.connect(settings: try fixture.settings(storedPaths: paths))
+        let ssh = try await fixture.connectSSH(storedPaths: paths)
         return (ssh, TmuxSSHTransport(connection: ssh, socketName: fixture.socketName, storedPaths: paths))
     }
 

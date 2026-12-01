@@ -469,7 +469,7 @@ struct TmuxSSHTransportTests {
             _ = try await HerdrOnly().connectTmux(settings: settings)
         }
         // The Herdr TUI transport never dials a tmux Host.
-        await #expect(throws: TransportError.hostFeatureUnavailable(feature: "Herdr TUI on a tmux Host")) {
+        await #expect(throws: TransportError.hostFeatureUnavailable(feature: "Herdr TUI on a Tmux Host")) {
             _ = try await SSHTransportConnector().connect(settings: settings)
         }
     }

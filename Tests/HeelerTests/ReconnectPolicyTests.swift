@@ -17,11 +17,55 @@ struct ReconnectPolicyTests {
     }
 
     @Test func hugeAttemptCountsStayAtTheCapWithoutOverflow() {
-        // A Host can be gone for hours; attempt numbers keep climbing and the
-        // delay must sit at the cap, not overflow or grow.
+        let deterministic = ReconnectPolicy(
+            initialDelay: .seconds(1), multiplier: 2, maxDelay: .seconds(30), jitterFraction: 0)
+        #expect(deterministic.delay(beforeAttempt: 10_000) == deterministic.maxDelay)
+        #expect(
+            ReconnectPolicy.default.baseDelay(beforeAttempt: 10_000)
+                == ReconnectPolicy.default.maxDelay)
         #expect(
             ReconnectPolicy.default.delay(beforeAttempt: 10_000)
-                == ReconnectPolicy.default.maxDelay)
+                <= ReconnectPolicy.default.maxDelay)
+    }
+
+    @Test func jitteredDelaysStayWithinBoundsAndNeverExceedMaxDelay() {
+        struct SplitMix64: RandomNumberGenerator {
+            var state: UInt64
+
+            mutating func next() -> UInt64 {
+                state &+= 0x9E37_79B9_7F4A_7C15
+                var z = state
+                z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+                z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+                return z ^ (z >> 31)
+            }
+        }
+
+        let policy = ReconnectPolicy.default
+        var generator = SplitMix64(state: 0xC0FF_EE42_1337_BEEF)
+        var sawBelowInitial = false
+        var sawAboveInitial = false
+        var sawClampedAtMax = false
+        var sawBelowMax = false
+
+        for _ in 0..<200 {
+            let first = policy.delay(beforeAttempt: 1, using: &generator)
+            #expect(first >= .milliseconds(750))
+            #expect(first <= .milliseconds(1_250))
+            if first < .seconds(1) { sawBelowInitial = true }
+            if first > .seconds(1) { sawAboveInitial = true }
+
+            let capped = policy.delay(beforeAttempt: 10_000, using: &generator)
+            #expect(capped >= .milliseconds(22_500))
+            #expect(capped <= policy.maxDelay)
+            if capped == policy.maxDelay { sawClampedAtMax = true }
+            if capped < policy.maxDelay { sawBelowMax = true }
+        }
+
+        #expect(sawBelowInitial)
+        #expect(sawAboveInitial)
+        #expect(sawClampedAtMax)
+        #expect(sawBelowMax)
     }
 
     @Test func firstAttemptAlwaysWaitsTheInitialDelay() {

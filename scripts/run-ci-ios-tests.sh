@@ -421,6 +421,7 @@ printf '%s\n' \
     'done' \
     > "$fixture_home/.heeler-ci/fake-attach"
 chmod 755 "$fixture_home/.heeler-ci/fake-attach"
+ln -s "$fixture_python" "$fixture_home/.heeler-ci/python3"
 
 pairing_node_path=""
 if [[ "$ci_lane" == app ]]; then
@@ -462,9 +463,18 @@ cp "$fixture_dir/authorized_keys" "$pairing_authorized_keys"
 chmod 700 "$pairing_home/.ssh"
 chmod 600 "$pairing_authorized_keys"
 
-force_posix_shell="exec /bin/sh -c 'PATH=$fixture_session_path; export PATH;"
-force_posix_shell+=" if [ -n \"\$SSH_ORIGINAL_COMMAND\" ]; then"
-force_posix_shell+=" exec /bin/sh -c \"\$SSH_ORIGINAL_COMMAND\"; else exec /bin/sh; fi'"
+force_command_script="$fixture_dir/force-command.sh"
+cat > "$force_command_script" <<EOF
+#!/bin/sh
+PATH="$fixture_session_path"
+export PATH
+case "\$SSH_ORIGINAL_COMMAND" in
+    "$sftp_server") exec "$sftp_server" ;;
+    "") exec /bin/sh ;;
+    *) exec /bin/sh -c "\$SSH_ORIGINAL_COMMAND" ;;
+esac
+EOF
+chmod 755 "$force_command_script"
 
 write_common_config() {
     local port=$1 host_key=$2 pid_file=$3 auth_keys=${4:-$fixture_dir/authorized_keys}
@@ -479,6 +489,9 @@ write_common_config() {
         "PubkeyAcceptedAlgorithms ssh-ed25519,rsa-sha2-512" \
         "AuthorizedKeysFile $auth_keys" \
         "UsePAM no" \
+        "UseDNS no" \
+        "MaxStartups 100:30:200" \
+        "PerSourceMaxStartups none" \
         "PermitRootLogin no" \
         "AllowUsers $fixture_username" \
         "StrictModes no" \
@@ -488,7 +501,7 @@ write_common_config() {
         "LogLevel DEBUG1" \
         "Subsystem sftp $sftp_server" \
         "SetEnv HOME=$fixture_home" \
-        "ForceCommand $force_posix_shell"
+        "ForceCommand exec $force_command_script"
 }
 
 write_pairing_config() {
@@ -502,6 +515,9 @@ write_pairing_config() {
         "PubkeyAuthentication yes" \
         "AuthorizedKeysFile $pairing_authorized_keys" \
         "UsePAM no" \
+        "UseDNS no" \
+        "MaxStartups 100:30:200" \
+        "PerSourceMaxStartups none" \
         "PermitRootLogin no" \
         "AllowUsers $fixture_username" \
         "StrictModes no" \
@@ -513,7 +529,11 @@ write_pairing_config() {
 }
 
 start_sshd() {
-    /usr/sbin/sshd -D -e -f "$1" > "$2" 2>&1 &
+    if command -v taskpolicy >/dev/null 2>&1; then
+        taskpolicy -t 0 -l 0 /usr/sbin/sshd -D -e -f "$1" > "$2" 2>&1 &
+    else
+        /usr/sbin/sshd -D -e -f "$1" > "$2" 2>&1 &
+    fi
     unprivileged_sshd_pids+=("$!")
 }
 
@@ -543,7 +563,7 @@ ln -s "$streamlocal_socket" "$fixture_home/.config/herdr/sessions/fixture/herdr.
     > "$fixture_dir/fake-herdr.log" 2>&1 &
 fake_herdr_pid=$!
 
-"$fixture_python" "$repo_root/scripts/fixtures/weak-network-proxy.py" \
+"$fixture_python" -u "$repo_root/scripts/fixtures/weak-network-proxy.py" \
     --listen-port "$weak_network_port" \
     --control-port "$weak_network_control_port" \
     --target-host 127.0.0.1 \
@@ -573,24 +593,65 @@ done
     "$modern_port" "$post_quantum_port" "$legacy_port" "$restricted_port" "$stall_port" \
     "$streamlocal_global_policy_port" "$streamlocal_key_policy_port" "$jump_target_port" \
     "$jump_forwarding_denied_port" "$weak_network_port" "$weak_network_control_port" <<'PYWAIT'
-import os, socket, sys, time
+import json, os, socket, sys, time
 
 pairing_port = int(sys.argv[1])
-sockets = sys.argv[2:5]
+pending_paths = set(sys.argv[2:5])
 ports = [int(p) for p in sys.argv[5:]]
+modern_port = ports[0]
+weak_control_port = ports[-1]
+pending_v4 = set(ports[1:-1])
+pending_weak_control = True
+pending_banners = {
+    (socket.AF_INET, "127.0.0.1", modern_port),
+    (socket.AF_INET, "127.0.0.1", pairing_port),
+    (socket.AF_INET6, "::1", pairing_port),
+}
 
-def ready() -> bool:
-    for port in ports + [pairing_port]:
+def probe_banner(family: int, host: str, port: int, timeout: float) -> bool:
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as s:
+            s.settimeout(timeout)
+            s.connect((host, port))
+            return s.recv(64).startswith(b"SSH-")
+    except OSError:
+        return False
+
+def probe_weak_control(port: int, timeout: float) -> bool:
+    try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            if s.connect_ex(("127.0.0.1", port)) != 0:
-                return False
-    with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as s:
-        if s.connect_ex(("::1", pairing_port)) != 0:
-            return False
-    return all(os.path.exists(path) for path in sockets)
+            s.settimeout(timeout)
+            s.connect(("127.0.0.1", port))
+            s.sendall(b'{"command":"stats"}\n')
+            data = bytearray()
+            while b"\n" not in data:
+                chunk = s.recv(4096)
+                if not chunk:
+                    return False
+                data.extend(chunk)
+            return json.loads(data.split(b"\n", 1)[0]).get("ok") is True
+    except (OSError, ValueError):
+        return False
 
-for _ in range(60):
-    if ready():
+deadline = time.monotonic() + 20.0
+while time.monotonic() < deadline:
+    for port in list(pending_v4):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.5)
+            if s.connect_ex(("127.0.0.1", port)) == 0:
+                pending_v4.discard(port)
+    for target in list(pending_banners):
+        remaining = max(0.1, min(2.0, deadline - time.monotonic()))
+        if probe_banner(target[0], target[1], target[2], remaining):
+            pending_banners.discard(target)
+    if pending_weak_control:
+        remaining = max(0.1, min(2.0, deadline - time.monotonic()))
+        if probe_weak_control(weak_control_port, remaining):
+            pending_weak_control = False
+    for path in list(pending_paths):
+        if os.path.exists(path):
+            pending_paths.discard(path)
+    if not pending_v4 and not pending_banners and not pending_weak_control and not pending_paths:
         raise SystemExit(0)
     time.sleep(0.1)
 raise SystemExit("Timed out waiting for SSH fixture daemons to listen")

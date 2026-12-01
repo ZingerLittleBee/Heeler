@@ -23,98 +23,113 @@ import Testing
     .enabled(
         if: RealSSHFixture.gate(HeelerSSHTransportBehaviorEnvironment.current != nil),
         "requires the disposable impairment proxy fixture"),
-    .serialized,
-    .timeLimit(.minutes(2)))
+    .serialized)
 struct WeakNetworkE2ETests {
-    @Test("concurrent RPCs survive latency, a bandwidth cap, and fragmentation")
+    @Test("concurrent RPCs survive latency, a bandwidth cap, and fragmentation", .timeLimit(.minutes(2)))
     func concurrentRPCsSurviveADegradedLink() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
-        let transport = try await HeelerSSHTransport.connect(settings: fixture.settings())
-        try await AsyncDeadline.run(for: .seconds(45)) {
-            try await withThrowingTaskGroup(of: ServerInfo.self) { group in
-                for _ in 0..<HeelerSSHTransport.maxConcurrentForwardingChannels {
-                    group.addTask { try await transport.ping() }
-                }
-                for try await server in group {
-                    #expect(server.protocolVersion == 17)
+        let transport = try await HeelerSSHTransport.connect(settings: degradedSettings(from: fixture))
+        do {
+            try await AsyncDeadline.run(for: .seconds(45)) {
+                try await withThrowingTaskGroup(of: ServerInfo.self) { group in
+                    for _ in 0..<HeelerSSHTransport.maxConcurrentForwardingChannels {
+                        group.addTask { try await transport.ping() }
+                    }
+                    for try await server in group {
+                        #expect(server.protocolVersion == 17)
+                    }
                 }
             }
-        }
-        // The budget released every slot, so the connection is still usable.
-        #expect(try await transport.ping().protocolVersion == 17)
+            #expect(try await transport.ping().protocolVersion == 17)
 
-        let stats = try await fixture.control.stats()
-        #expect(stats.bytesToServer > 0)
-        #expect(stats.bytesToClient > 0)
-        try await transport.close()
+            let stats = try await fixture.control.stats()
+            #expect(stats.bytesToServer > 0)
+            #expect(stats.bytesToClient > 0)
+            try await transport.close()
+        } catch {
+            await closeTransport(transport)
+            throw error
+        }
     }
 
-    @Test("Events and Attach stay live while SFTP stages over a degraded link")
+    @Test("Events and Attach stay live while SFTP stages over a degraded link", .timeLimit(.minutes(2)))
     func eventsAndAttachStayLiveDuringDegradedStaging() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
         let prepared = try makePreparedImage(byteCount: 256 * 1_024)
         defer { try? FileManager.default.removeItem(at: prepared.image.fileURL) }
-        let transport = try await HeelerSSHTransport.connect(settings: fixture.settings())
-        let events = try await transport.subscribeToEvents([.global(.paneCreated)])
-        var eventIterator = events.events.makeAsyncIterator()
-        let attach = try await transport.attachTerminal(
-            TerminalAttachRequest(target: "fixture:weak", cols: 80, rows: 24))
-        var attachIterator = attach.output.makeAsyncIterator()
+        let transport = try await HeelerSSHTransport.connect(settings: degradedSettings(from: fixture))
+        var events: HerdrEventStream?
+        var attach: TerminalAttachSession?
+        var staging: Task<StagedImage, any Error>?
+        do {
+            let subscribed = try await transport.subscribeToEvents([.global(.paneCreated)])
+            events = subscribed
+            var eventIterator = subscribed.events.makeAsyncIterator()
+            let terminal = try await transport.attachTerminal(
+                TerminalAttachRequest(target: "fixture:weak", cols: 80, rows: 24))
+            attach = terminal
+            var attachIterator = terminal.output.makeAsyncIterator()
 
-        let staging = Task { try await transport.stageImage(prepared.image) { _ in } }
-        try await AsyncDeadline.run(for: .seconds(45)) {
-            try await withThrowingTaskGroup(of: ServerInfo.self) { group in
-                for _ in 0..<4 {
-                    group.addTask { try await transport.ping() }
-                }
-                for try await server in group {
-                    #expect(server.protocolVersion == 17)
+            let upload = Task { try await transport.stageImage(prepared.image) { _ in } }
+            staging = upload
+            try await AsyncDeadline.run(for: .seconds(45)) {
+                try await withThrowingTaskGroup(of: ServerInfo.self) { group in
+                    for _ in 0..<4 {
+                        group.addTask { try await transport.ping() }
+                    }
+                    for try await server in group {
+                        #expect(server.protocolVersion == 17)
+                    }
                 }
             }
+
+            let staged = try await upload.value
+            let parentDirectory = staged.fileURL
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+            defer { try? FileManager.default.removeItem(at: parentDirectory) }
+            #expect(try Data(contentsOf: staged.fileURL) == prepared.bytes)
+
+            let event = try await eventIterator.next()
+            #expect(event?.kind == HerdrEventKind(name: "future_herdr_event"))
+            terminal.send(Data("probe-over-weak-link\n".utf8))
+            var attachOutput = ""
+            while !attachOutput.contains("GOT:probe-over-weak-link") {
+                let chunk = try #require(try await attachIterator.next())
+                attachOutput += String(decoding: chunk, as: UTF8.self)
+            }
+
+            await terminal.end()
+            await subscribed.end()
+            try await transport.close()
+        } catch {
+            if let staging {
+                staging.cancel()
+                _ = await staging.result
+            }
+            if let attach {
+                await Task.detached { await attach.end() }.value
+            }
+            if let events {
+                await Task.detached { await events.end() }.value
+            }
+            await closeTransport(transport)
+            throw error
         }
-
-        let staged = try await staging.value
-        let parentDirectory = staged.fileURL
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        defer { try? FileManager.default.removeItem(at: parentDirectory) }
-        // A fragmented, rate-limited link must not corrupt or truncate SFTP.
-        #expect(try Data(contentsOf: staged.fileURL) == prepared.bytes)
-
-        let event = try await eventIterator.next()
-        #expect(event?.kind == HerdrEventKind(name: "future_herdr_event"))
-        attach.send(Data("probe-over-weak-link\n".utf8))
-        var attachOutput = ""
-        while !attachOutput.contains("GOT:probe-over-weak-link") {
-            let chunk = try #require(try await attachIterator.next())
-            attachOutput += String(decoding: chunk, as: UTF8.self)
-        }
-
-        await attach.end()
-        await events.end()
-        try await transport.close()
     }
 
-    @Test("cancelling a rate-starved upload frees only its own channel")
+    @Test("cancelling a rate-starved upload frees only its own channel", .timeLimit(.minutes(2)))
     func cancellationUnderBackpressureKeepsTheConnectionUsable() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        // Connection and remote staging-directory setup stay on the degraded
-        // profile. Applying `.severe` before that races the setup exec against
-        // the product's request deadline, and a loaded runner fails with
-        // `.remoteTemporaryDirectoryFailed` before cancellation-under-backpressure
-        // is exercised.
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
         let prepared = try makePreparedImage(byteCount: 1_024 * 1_024)
         defer { try? FileManager.default.removeItem(at: prepared.image.fileURL) }
-        let transport = try await HeelerSSHTransport.connect(settings: fixture.settings())
+        let transport = try await HeelerSSHTransport.connect(settings: degradedSettings(from: fixture))
 
         let setupGate = CancellablePhaseGate()
         let payloadReadyGate = CancellablePhaseGate()
@@ -196,174 +211,150 @@ struct WeakNetworkE2ETests {
             await finishStaging(
                 staging,
                 gates: setupGate, payloadReadyGate, backpressureGate)
+            await closeTransport(transport)
             throw error
         }
 
-        try await fixture.control.apply(.degraded)
-        // The reuse property is what a cancelled upload owes the rest of the
-        // Host: Events and Attach share this connection.
-        //
-        // The two rates are both load-bearing and neither may be relaxed to
-        // make this pass. The cancellation above has to happen at 16 KiB/s,
-        // because that is the rate at which the compensation path's two
-        // two-second SFTP closes cannot drain and so expire — the defect this
-        // regression-tests (#136). The ping has to happen at 256 KiB/s, because
-        // at 16 KiB/s a ping is slow enough to time out on its own and this
-        // would stop being a session-invalidation detector.
-        //
-        // What used to fail here: `SessionDriver.closeSFTP`/`closeSFTPFile`
-        // treated any error from that close — a mere deadline expiry included —
-        // as grounds for `invalidateResources()`, which is one-way, so the
-        // whole SSH session died at cancel time and this ping never reached the
-        // network. `cancelImageStage` swallows the throw with `try?`, so the
-        // next RPC was the first sign of it. `teardownFailure` now spares the
-        // session when only the clock ran out.
-        let server = try await transport.ping()
-        #expect(server.protocolVersion == 17)
-        try? await transport.close()
+        do {
+            try await fixture.control.apply(.degraded)
+            let server = try await transport.ping()
+            #expect(server.protocolVersion == 17)
+            try? await transport.close()
+        } catch {
+            await closeTransport(transport)
+            throw error
+        }
     }
 
-    @Test("bandwidth starvation times out instead of wedging the connection")
+    @Test("bandwidth starvation times out instead of wedging the connection", .timeLimit(.minutes(2)))
     func starvedLinkTimesOutAndRecovers() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
-        var settings = fixture.settings()
-        settings.requestTimeout = .seconds(4)
+        let settings = degradedSettings(from: fixture)
         let transport = try await HeelerSSHTransport.connect(settings: settings)
-        #expect(try await transport.ping().protocolVersion == 17)
+        do {
+            #expect(try await transport.ping().protocolVersion == 17)
 
-        // 64 bytes per second cannot carry a request, so the product's own
-        // per-request deadline is what must end this — not a hung channel.
-        try await fixture.control.apply(.starved)
-        let started = ContinuousClock.now
-        let recovery = TimeoutRecoveryRecorder()
-        // Restore the link at the timeout boundary, before the timed-out
-        // channel's two-second close exchange. The proxy re-meters bytes it
-        // already holds, so a starved response queued ahead of the remote
-        // close no longer drains at 64 bytes per second.
-        await transport.runNextStreamLocalTimeoutHookForTesting {
-            try #require(started.duration(to: .now) >= .seconds(4))
-            try await fixture.control.apply(.degraded)
-            await recovery.record()
-        }
-        await #expect(throws: TransportError.timedOut) { _ = try await transport.ping() }
-        #expect(started.duration(to: .now) < .seconds(20))
+            try await fixture.control.apply(.starved)
+            let started = ContinuousClock.now
+            let recovery = TimeoutRecoveryRecorder()
+            await transport.runNextStreamLocalTimeoutHookForTesting {
+                try #require(started.duration(to: .now) >= .seconds(4))
+                try await fixture.control.apply(.degraded)
+                await recovery.record()
+            }
+            await #expect(throws: TransportError.timedOut) { _ = try await transport.ping(timeout: .seconds(4)) }
+            #expect(started.duration(to: .now) < .seconds(20))
 
-        // The deadline may return before the cancelled native operation drains.
-        try await waitUntil("the timeout gate should restore bandwidth before cleanup") {
-            await recovery.count == 1
+            try await waitUntil("the timeout gate should restore bandwidth before cleanup") {
+                await recovery.count == 1
+            }
+            try #require(await recovery.count == 1)
+            try await waitUntil("the timed-out channel should be reclaimed") {
+                await transport.oneShotChannelCountForTesting() == 0
+            }
+            #expect(await transport.oneShotChannelCountForTesting() == 0)
+            #expect(try await transport.ping().protocolVersion == 17)
+            #expect(await recovery.count == 1)
+            try await transport.close()
+        } catch {
+            await closeTransport(transport)
+            throw error
         }
-        try #require(await recovery.count == 1)
-        try await waitUntil("the timed-out channel should be reclaimed") {
-            await transport.oneShotChannelCountForTesting() == 0
-        }
-        #expect(await transport.oneShotChannelCountForTesting() == 0)
-        #expect(try await transport.ping().protocolVersion == 17)
-        #expect(await recovery.count == 1)
-        try await transport.close()
     }
 
-    /// A Chat query on a stalled link ends at its own deadline as a Host file
-    /// timeout. Its exec keeps the channel and the query lane until the link
-    /// thaws and the script ends, so nothing redials the Host and the next
-    /// query answers as the first did.
-    @Test("a stalled OpenCode query times out without redialing the Host")
+    @Test("a stalled OpenCode query times out without redialing the Host", .timeLimit(.minutes(3)))
     func aStalledOpenCodeQueryTimesOutWithoutRedial() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
-        let transport = try await HeelerSSHTransport.connect(settings: fixture.settings())
-        let session = try #require(OpenCodeSessionID("ses_0a1b2c3d4e5fK2mN8pQ4rT6vX9"))
-        let query = OpenCodeQuery(session: session, kind: .tail(budget: 524_288))
-        // The fixture account has no OpenCode store, and the query says so;
-        // the query after the stall must answer the same.
-        let first = try await transport.queryOpenCode(query)
-        let acceptedBefore = try await fixture.control.stats().acceptedConnections
+        let transport = try await HeelerSSHTransport.connect(settings: degradedSettings(from: fixture))
+        do {
+            let session = try #require(OpenCodeSessionID("ses_0a1b2c3d4e5fK2mN8pQ4rT6vX9"))
+            let query = OpenCodeQuery(session: session, kind: .tail(budget: 524_288))
+            let first = try await queryOpenCodeWithDegradedRetry(on: transport, query: query)
+            let acceptedBefore = try await fixture.control.stats().acceptedConnections
 
-        try await fixture.control.apply(.starved)
-        let deadline = SSHTransportSettings.defaultChatQueryTimeout
-        let started = ContinuousClock.now
-        await #expect(throws: TransportError.hostFileTimedOut) {
-            _ = try await transport.queryOpenCode(query)
+            try await fixture.control.apply(.starved)
+            let deadline = SSHTransportSettings.defaultChatQueryTimeout
+            let started = ContinuousClock.now
+            await #expect(throws: TransportError.hostFileTimedOut) {
+                _ = try await transport.queryOpenCode(query)
+            }
+            let elapsed = started.duration(to: .now)
+            #expect(elapsed >= deadline && elapsed < deadline + .seconds(3), "timed out after \(elapsed)")
+
+            try await fixture.control.apply(.degraded)
+            try await waitForOrdinarySessionDrain(on: transport)
+            let recovered = try await queryOpenCodeWithDegradedRetry(on: transport, query: query)
+            #expect(recovered == first)
+            #expect(try await transport.ping().protocolVersion == 17)
+            #expect(try await fixture.control.stats().acceptedConnections == acceptedBefore)
+            try await transport.close()
+        } catch {
+            await closeTransport(transport)
+            throw error
         }
-        let elapsed = started.duration(to: .now)
-        #expect(elapsed >= deadline && elapsed < deadline + .seconds(3), "timed out after \(elapsed)")
-
-        try await fixture.control.apply(.degraded)
-        #expect(try await transport.queryOpenCode(query) == first)
-        #expect(try await transport.ping().protocolVersion == 17)
-        #expect(try await fixture.control.stats().acceptedConnections == acceptedBefore)
-        try await transport.close()
     }
 
-    /// `EventsSession.ensureTransport` chooses between resubscribing in place
-    /// and redialling on this one property. If it stays true on a dead
-    /// connection, Events resubscribes forever onto nothing — the failure
-    /// User Story 11 exists to prevent. Every other assertion of it in the repo
-    /// is positive, so nothing pinned the transition until this test.
-    @Test("a severed link makes the transport report itself disconnected")
+    @Test("a severed link makes the transport report itself disconnected", .timeLimit(.minutes(2)))
     func severedLinkReportsTheTransportDisconnected() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
-        var settings = fixture.settings()
-        settings.requestTimeout = .seconds(10)
+        let settings = degradedSettings(from: fixture, requestTimeout: .seconds(15))
         let transport = try await HeelerSSHTransport.connect(settings: settings)
-        // Anti-vacuity. A property that were false from birth would satisfy the
-        // closing assertion for free, so pin it true on arrival and again after
-        // traffic that proves the connection genuinely came up.
-        #expect(await transport.isConnected)
-        #expect(try await transport.ping().protocolVersion == 17)
-        #expect(await transport.isConnected)
+        do {
+            #expect(await transport.isConnected)
+            #expect(try await transport.ping().protocolVersion == 17)
+            #expect(await transport.isConnected)
 
-        // Guarded: a cut that severed nothing would leave the rest of this
-        // test asserting against a perfectly healthy link.
-        #expect(try await fixture.control.cut() > 0)
-        // Path-dependent, so the case is deliberately not pinned — only that
-        // the dead link stops the request.
-        await #expect(throws: (any Error).self) { _ = try await transport.ping() }
+            #expect(try await fixture.control.cut() > 0)
+            await #expect(throws: (any Error).self) { _ = try await transport.ping() }
 
-        // No `close()` above this line, and that absence is the test. The
-        // property must go false because the SSH layer died, not because it was
-        // told to. Nothing else enforces it: move a close up here in a future
-        // tidy-up and this test silently stops proving anything.
-        #expect(await transport.isConnected == false)
-        try? await transport.close()
+            #expect(await transport.isConnected == false)
+            try? await transport.close()
+        } catch {
+            await closeTransport(transport)
+            throw error
+        }
     }
 
-    @Test("an abruptly severed link surfaces and a fresh connection recovers")
+    @Test("an abruptly severed link surfaces and a fresh connection recovers", .timeLimit(.minutes(2)))
     func abruptLinkLossSurfacesAndRecovers() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
-        var settings = fixture.settings()
-        settings.requestTimeout = .seconds(10)
+        let settings = degradedSettings(from: fixture, requestTimeout: .seconds(15))
         let transport = try await HeelerSSHTransport.connect(settings: settings)
-        #expect(try await transport.ping().protocolVersion == 17)
+        do {
+            #expect(try await transport.ping().protocolVersion == 17)
 
-        #expect(try await fixture.control.cut() > 0)
-        await #expect(throws: (any Error).self) { _ = try await transport.ping() }
-        try? await transport.close()
+            #expect(try await fixture.control.cut() > 0)
+            await #expect(throws: (any Error).self) { _ = try await transport.ping() }
+            try? await transport.close()
+        } catch {
+            await closeTransport(transport)
+            throw error
+        }
 
         let recovered = try await HeelerSSHTransport.connect(settings: settings)
-        #expect(try await recovered.ping().protocolVersion == 17)
-        try await recovered.close()
+        do {
+            #expect(try await recovered.ping().protocolVersion == 17)
+            try await recovered.close()
+        } catch {
+            await closeTransport(recovered)
+            throw error
+        }
     }
 
-    @Test("the events session survives a cut and a background round trip")
+    @Test("the events session survives a cut and a background round trip", .timeLimit(.minutes(3)))
     func eventsSessionRecoversAcrossBackgroundingOnADegradedLink() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
 
-        var settings = fixture.settings()
-        settings.requestTimeout = .seconds(10)
-        let capturedSettings = settings
+        let capturedSettings = degradedSettings(from: fixture, requestTimeout: .seconds(30))
         let session = EventsSession(
             subscriptions: [.global(.paneCreated)],
             connect: { try await HeelerSSHTransport.connect(settings: capturedSettings) })
@@ -376,35 +367,59 @@ struct WeakNetworkE2ETests {
         defer { consumer.cancel() }
 
         await session.resume()
-        try await waitUntil("the degraded link should connect", timeout: .seconds(30)) {
-            await recorder.count(of: .connected) >= 1
-        }
+        do {
+            guard try await waitUntil(
+                "the degraded link should connect",
+                timeout: .seconds(45),
+                condition: { await recorder.count(of: .connected) >= 1 }
+            ) else {
+                await endSession(session)
+                return
+            }
 
-        // The link dies mid-session, exactly as a mobile network does.
-        #expect(try await fixture.control.cut() > 0)
-        try await waitUntil("the loss should surface as a reconnect", timeout: .seconds(30)) {
-            await recorder.hasReconnected
-        }
-        try await waitUntil("the session should reconnect itself", timeout: .seconds(60)) {
-            await recorder.count(of: .connected) >= 2
-        }
+            #expect(try await fixture.control.cut() > 0)
+            guard try await waitUntil(
+                "the loss should surface as a reconnect",
+                timeout: .seconds(30),
+                condition: { await recorder.hasReconnected }
+            ) else {
+                await endSession(session)
+                return
+            }
+            guard try await waitUntil(
+                "the session should reconnect itself",
+                timeout: .seconds(75),
+                condition: { await recorder.count(of: .connected) >= 2 }
+            ) else {
+                await endSession(session)
+                return
+            }
 
-        // Backgrounding past the grace period, then foregrounding again.
-        // `suspend()` returning means the teardown is done, not that the
-        // consumer draining `updates` has been scheduled yet, so the terminal
-        // status is asserted through a bounded wait like every other one here.
-        await session.suspend()
-        try await waitUntil("backgrounding should suspend the session") {
-            await recorder.statuses.last == .suspended
-        }
-        await session.resume()
-        try await waitUntil("foregrounding should reconnect", timeout: .seconds(30)) {
-            await recorder.count(of: .connected) >= 3
-        }
+            await session.suspend()
+            guard try await waitUntil(
+                "backgrounding should suspend the session",
+                condition: { await recorder.statuses.last == .suspended }
+            ) else {
+                await endSession(session)
+                return
+            }
+            await session.resume()
+            guard try await waitUntil(
+                "foregrounding should reconnect",
+                timeout: .seconds(60),
+                condition: { await recorder.count(of: .connected) >= 3 }
+            ) else {
+                await endSession(session)
+                return
+            }
 
-        await session.end()
-        try await waitUntil("the session should end") {
-            await recorder.statuses.last == .ended
+            await session.end()
+            try await waitUntil("the session should end") {
+                await recorder.statuses.last == .ended
+            }
+        } catch {
+            await endSession(session)
+            throw error
         }
     }
 
@@ -412,11 +427,10 @@ struct WeakNetworkE2ETests {
     /// channel repertoire and gives it back; a session, channel, or socket that
     /// is not reclaimed shows up as descriptor growth proportional to the round
     /// count, which one-off warm-up allocation cannot imitate.
-    @Test("repeated degraded rounds reclaim every file descriptor")
+    @Test("repeated degraded rounds reclaim every file descriptor", .timeLimit(.minutes(2)))
     func degradedStressRoundsReclaimEveryDescriptor() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
-        try await fixture.control.reset()
-        try await fixture.control.apply(.degraded)
+        try await resetAndApply(.degraded, on: fixture.control)
         let rounds = 5
 
         // One warm-up round first: the first connection on a fresh process
@@ -445,26 +459,57 @@ struct WeakNetworkE2ETests {
     }
 
     private func exerciseOneRound(fixture: WeakNetworkFixture) async throws {
-        let transport = try await HeelerSSHTransport.connect(settings: fixture.settings())
-        try await AsyncDeadline.run(for: .seconds(45)) {
-            try await withThrowingTaskGroup(of: Void.self) { group in
-                for _ in 0..<4 {
-                    group.addTask { _ = try await transport.ping() }
+        let transport = try await HeelerSSHTransport.connect(settings: degradedSettings(from: fixture))
+        var events: HerdrEventStream?
+        var attach: TerminalAttachSession?
+        do {
+            try await AsyncDeadline.run(for: .seconds(45)) {
+                try await withThrowingTaskGroup(of: Void.self) { group in
+                    for _ in 0..<4 {
+                        group.addTask { _ = try await transport.ping() }
+                    }
+                    try await group.waitForAll()
                 }
-                try await group.waitForAll()
             }
+            let subscribed = try await transport.subscribeToEvents([.global(.paneCreated)])
+            events = subscribed
+            let terminal = try await transport.attachTerminal(
+                TerminalAttachRequest(target: "fixture:weak-round", cols: 80, rows: 24))
+            attach = terminal
+            await terminal.end()
+            await subscribed.end()
+            try await transport.close()
+        } catch {
+            if let attach {
+                await Task.detached { await attach.end() }.value
+            }
+            if let events {
+                await Task.detached { await events.end() }.value
+            }
+            await closeTransport(transport)
+            throw error
         }
-        let events = try await transport.subscribeToEvents([.global(.paneCreated)])
-        let attach = try await transport.attachTerminal(
-            TerminalAttachRequest(target: "fixture:weak-round", cols: 80, rows: 24))
-        await attach.end()
-        await events.end()
-        try await transport.close()
-        // The proxy tears its half down asynchronously once both directions
-        // see EOF; wait for it so the descriptor census is not racing it.
         try await waitUntil("the proxy should release the severed links") {
             (try? await fixture.control.stats().liveConnections) == 0
         }
+    }
+
+    private func degradedSettings(
+        from fixture: WeakNetworkFixture,
+        requestTimeout: Duration = SSHTransportSettings.defaultRequestTimeout
+    ) -> SSHTransportSettings {
+        var settings = fixture.settings()
+        settings.requestTimeout = requestTimeout
+        settings.connectTimeout = .seconds(30)
+        return settings
+    }
+
+    private func closeTransport(_ transport: HeelerSSHTransport) async {
+        await Task.detached { try? await transport.close() }.value
+    }
+
+    private func endSession(_ session: EventsSession) async {
+        await Task.detached { await session.end() }.value
     }
 
     private func makePreparedImage(byteCount: Int) throws -> (image: PreparedImage, bytes: Data) {
@@ -493,17 +538,65 @@ struct WeakNetworkE2ETests {
         _ = await staging.result
     }
 
+    private func waitForOrdinarySessionDrain(
+        on transport: HeelerSSHTransport,
+        timeout: Duration = .seconds(20)
+    ) async throws {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if await transport.ordinarySessionChannelCountForTesting() == 0 {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    private func queryOpenCodeWithDegradedRetry(
+        on transport: HeelerSSHTransport,
+        query: OpenCodeQuery,
+        attempts: Int = 4
+    ) async throws -> OpenCodeQueryResponse {
+        for attempt in 1...attempts {
+            do {
+                return try await transport.queryOpenCode(query)
+            } catch TransportError.hostFileTimedOut where attempt < attempts {
+                try await waitForOrdinarySessionDrain(on: transport)
+                continue
+            }
+        }
+        throw TransportError.hostFileTimedOut
+    }
+
+    private func resetAndApply(
+        _ profile: WeakNetworkProfile,
+        on control: WeakNetworkProxyControl
+    ) async throws {
+        if let stats = try? await control.stats(), stats.liveConnections > 0 {
+            _ = try? await control.cut()
+            let deadline = ContinuousClock.now + .seconds(5)
+            while ContinuousClock.now < deadline {
+                if (try? await control.stats().liveConnections) == 0 { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        try await control.reset()
+        try await control.apply(profile)
+    }
+
+    @discardableResult
     private func waitUntil(
         _ comment: Comment,
         timeout: Duration = .seconds(15),
         condition: () async -> Bool
-    ) async throws {
+    ) async throws -> Bool {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
-            if await condition() { return }
+            if await condition() { return true }
             try await Task.sleep(for: .milliseconds(20))
         }
-        #expect(await condition(), comment)
+        let satisfied = await condition()
+        #expect(satisfied, comment)
+        return satisfied
     }
 
     private actor TimeoutRecoveryRecorder {

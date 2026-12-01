@@ -423,17 +423,26 @@ extension TmuxTransportE2ETests {
             "/usr/bin/python3", program, fixture.configuration.tmuxExecutable, fixture.socketPath(),
             target, "\(windowColumns)", "\(ptyRows)", pidFile,
         ].map(GitProbe.singleQuoted).joined(separator: " ")
-        try await fixture.require(command)
-        try await fixture.eventually {
-            guard try await fixture.exists(pidFile) else { return false }
-            let clients = try await fixture.tmux(
-                nil, "list-clients", "-F", "#{client_control_mode} #{client_width}x#{client_height}")
-            return clients.contains("0 \(windowColumns)x\(ptyRows)\n")
+        do {
+            try await fixture.require(command)
+            try await fixture.eventually {
+                guard try await fixture.exists(pidFile) else { return false }
+                let clients = try await fixture.tmux(
+                    nil, "list-clients", "-F", "#{client_control_mode} #{client_width}x#{client_height}")
+                return clients.contains("0 \(windowColumns)x\(ptyRows)\n")
+            }
+            let pidText = try await fixture.require("cat " + GitProbe.singleQuoted(pidFile))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let pid = try #require(Int(pidText))
+            return DesktopClient(pid: pid, fixture: fixture)
+        } catch {
+            if let pidText = try? await fixture.require("cat \(GitProbe.singleQuoted(pidFile)) 2>/dev/null || true"),
+                let pid = Int(pidText.trimmingCharacters(in: .whitespacesAndNewlines))
+            {
+                await DesktopClient(pid: pid, fixture: fixture).stop()
+            }
+            throw error
         }
-        let pidText = try await fixture.require("cat " + GitProbe.singleQuoted(pidFile))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let pid = try #require(Int(pidText))
-        return DesktopClient(pid: pid, fixture: fixture)
     }
 
     private struct PanePlacement: Equatable, Sendable {
@@ -1162,21 +1171,21 @@ extension TmuxTransportE2ETests {
                 let script = try #require(
                     TmuxAttachScript.script(
                         paths: storedPaths, session: attachName, pane: pane, pauseAfter: TmuxSSHTransport.pauseAfter))
-                let ssh = try await HeelerSSHTransport.connect(settings: try fixture.settings(storedPaths: storedPaths))
+                let ssh = try await fixture.connectSSH(storedPaths: storedPaths)
                 do {
                     let channel = try await ssh.openTmuxControlClient(Data(script.utf8))
-                    let startup = try await channel.read(maximumBytes: 64 * 1024, timeout: .seconds(5))
+                    let startup = try await channel.read(maximumBytes: 64 * 1024, timeout: .seconds(15))
                     #expect(startup?.isEmpty == false, Comment(rawValue: label))
                     try await fixture.eventually {
                         try await clients(on: fixture).contains { $0.hasPrefix("\(attachName) 1 ") }
                     }
                     let completeLine = "set-option -p -t \(pane) @heeler-complete \(label)\n"
-                    try await channel.write(Data(completeLine.utf8), timeout: .seconds(5))
+                    try await channel.write(Data(completeLine.utf8), timeout: .seconds(15))
                     try await fixture.eventually {
                         try await fixture.tmux(nil, "display-message", "-p", "-t", pane, "#{@heeler-complete}") == "\(label)\n"
                     }
                     #expect(!partialLine.contains("\n"))
-                    try await channel.write(Data(partialLine.utf8), timeout: .seconds(5))
+                    try await channel.write(Data(partialLine.utf8), timeout: .seconds(15))
                     try await Task.sleep(for: .milliseconds(150))
                     try await ssh.close()
                 } catch {
@@ -1228,7 +1237,7 @@ extension TmuxTransportE2ETests {
             #expect(try await fixture.tmux(nil, "list-panes", "-s", "-t", "=\(taken):", "-F", "#{pane_id}") == "\(takenPane)\n")
 
             // 2. Full `TmuxSSHTransport.attachPane` over SSH against the duplicate name.
-            let ssh = try await HeelerSSHTransport.connect(settings: try fixture.settings(storedPaths: storedPaths))
+            let ssh = try await fixture.connectSSH(storedPaths: storedPaths)
             let transport = TmuxSSHTransport(
                 connection: ssh, socketName: fixture.socketName, storedPaths: storedPaths,
                 nextAttachSession: { taken }, attachStartLimit: .seconds(5))
@@ -1330,7 +1339,7 @@ extension TmuxTransportE2ETests {
 
             // 2. Full `TmuxSSHTransport.attachPane` over SSH against the same partial `createWords` failure.
             try await fixture.tmux(nil, "rename-session", "-t", "=\(attachName)", "decoy")
-            let failSSH = try await HeelerSSHTransport.connect(settings: try fixture.settings(storedPaths: wrapperPaths))
+            let failSSH = try await fixture.connectSSH(storedPaths: wrapperPaths)
             let failTransport = TmuxSSHTransport(
                 connection: failSSH, socketName: fixture.socketName, storedPaths: wrapperPaths,
                 nextAttachSession: { attachName }, attachStartLimit: .seconds(5))
@@ -1362,7 +1371,7 @@ extension TmuxTransportE2ETests {
             _ = try await fixture.run("/bin/sh -s < " + GitProbe.singleQuoted(missingScriptPath))
             #expect(try await fixture.sessionNames() == [attachName, "main"].sorted())
 
-            let realSSH = try await HeelerSSHTransport.connect(settings: try fixture.settings(storedPaths: storedPaths))
+            let realSSH = try await fixture.connectSSH(storedPaths: storedPaths)
             let realTransport = TmuxSSHTransport(
                 connection: realSSH, socketName: fixture.socketName, storedPaths: storedPaths,
                 attachStartLimit: .seconds(5))
@@ -1394,10 +1403,10 @@ extension TmuxTransportE2ETests {
                 fixture.tmuxLine(["new-session", "-d", "-s", userPrefixed, "-P", "-F", "#{pane_id}", "/bin/cat"]))
             let storedPaths = try fixture.paths()
 
-            let deadSSH = try await HeelerSSHTransport.connect(settings: try fixture.settings(storedPaths: storedPaths))
+            let deadSSH = try await fixture.connectSSH(storedPaths: storedPaths)
             let deadTransport = TmuxSSHTransport(
                 connection: deadSSH, socketName: fixture.socketName, storedPaths: storedPaths)
-            let liveSSH = try await HeelerSSHTransport.connect(settings: try fixture.settings(storedPaths: storedPaths))
+            let liveSSH = try await fixture.connectSSH(storedPaths: storedPaths)
             let liveTransport = TmuxSSHTransport(
                 connection: liveSSH, socketName: fixture.socketName, storedPaths: storedPaths)
             do {

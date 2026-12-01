@@ -173,6 +173,7 @@ struct SSHTransportSettings: Sendable {
     /// It also bounds each individual PTY write and window-change on a live
     /// attach channel (`HeelerSSHTransport.runAttachChannel`).
     var requestTimeout: Duration = Self.defaultRequestTimeout
+    var connectTimeout: Duration? = nil
     /// Bounds the caller's wait for ordinary-session admission and script
     /// execution. A remote watchdog also derives its bound from this value;
     /// dispatched execs retain their lease until SSH observes their exit.
