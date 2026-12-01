@@ -251,15 +251,13 @@ enum ChatBareLink {
     }
 
     static func split(_ text: String, linkingTo url: URL) -> Split? {
-        guard let cut = text.unicodeScalars.firstIndex(where: endsLink) else { return nil }
-        let scheme: String
-        if URL(string: text)?.absoluteString == url.absoluteString {
-            scheme = ""
-        } else if URL(string: "http://" + text)?.absoluteString == url.absoluteString {
-            scheme = "http://"
-        } else {
-            return nil
-        }
+        guard let cut = text.unicodeScalars.firstIndex(where: endsLink),
+            let destination = url.absoluteString.removingPercentEncoding,
+            let scheme = ["", "http://"].first(where: { scheme in
+                let written = scheme + text
+                return destination == written || destination == written.removingPercentEncoding
+            })
+        else { return nil }
         let link = trimmingTrailingPunctuation(text[..<cut])
         guard let trimmed = URL(string: scheme + link), ChatLinkPolicy.allows(trimmed) else { return nil }
         return Split(link: String(link), url: trimmed, rest: String(text[link.endIndex...]))
@@ -267,12 +265,21 @@ enum ChatBareLink {
 
     private static func endsLink(_ scalar: Unicode.Scalar) -> Bool {
         guard !scalar.isASCII else { return false }
-        switch scalar.properties.generalCategory {
-        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
-            .nonspacingMark, .spacingMark, .enclosingMark, .decimalNumber, .letterNumber, .otherNumber:
-            return false
-        default:
+        if scalar.properties.isWhitespace { return true }
+        switch scalar.value {
+        case 0x2014, 0x2015, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026:
             return true
+        case 0x3000...0x303F, 0xFF00...0xFFEF:
+            switch scalar.properties.generalCategory {
+            case .connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation,
+                .initialPunctuation, .finalPunctuation, .otherPunctuation,
+                .mathSymbol, .currencySymbol, .modifierSymbol, .otherSymbol:
+                return true
+            default:
+                return false
+            }
+        default:
+            return false
         }
     }
 
