@@ -115,6 +115,7 @@ enum HerdrCoreAgentRule {
     private struct Reading {
         let program: Program
         var arguments: [String] = []
+        var interpreter: String?
     }
 
     /// The arguments of the program `kind` this foreground runs, once its wrappers,
@@ -123,6 +124,11 @@ enum HerdrCoreAgentRule {
     static func arguments(of foreground: HerdrCoreForeground, runningKind kind: String) -> [String]? {
         let reading = read(foreground.argv)
         return reading.program == .known(kind) ? reading.arguments : nil
+    }
+
+    static func interpreter(arguments: [String], runningKind kind: String) -> String? {
+        let reading = read(arguments)
+        return reading.program == .known(kind) ? reading.interpreter : nil
     }
 
     /// The shell a foreground names, as its program's own word. Read it only of
@@ -624,7 +630,9 @@ enum HerdrCoreAgentRule {
             }
         }
         guard index < arguments.count else { return Reading(program: .other(name)) }
-        return Reading(program: scriptProgram(arguments[index]), arguments: Array(arguments.dropFirst(index + 1)))
+        return Reading(
+            program: scriptProgram(arguments[index]), arguments: Array(arguments.dropFirst(index + 1)),
+            interpreter: name)
     }
 
     private static func scriptProgram(_ path: String) -> Program {

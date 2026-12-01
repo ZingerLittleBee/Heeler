@@ -113,7 +113,8 @@ struct HerdrCoreSessionBinder: Sendable {
         /// carries as `REX_SESSION` and `REX_BLOCK`, and the names Rex gave its
         /// foreground, its name and its first argument's last path part, one
         /// of which the process read must find on the pid Rex named.
-        case rex(sessionID: String, blockID: String, foregroundNames: Set<String>)
+        case rex(
+            sessionID: String, blockID: String, foregroundNames: Set<String>, foregroundArguments: [String] = [])
     }
 
     let program: ChatProgram
@@ -450,10 +451,12 @@ struct HerdrCoreSessionBinder: Sendable {
                 return scope
             }
             if let scope = scope(of: String(terminalPid)) {
-                return HerdrCoreTerminalProcesses(facts: facts, root: root, scope: scope)
+                return HerdrCoreTerminalProcesses(
+                    facts: facts, root: root, scope: scope, scriptInterpreter: scriptInterpreter(of: record))
             }
             guard isOnMacOS, facts[String(terminalPid)]?.variables[scopeVariable] == .unavailable else { return nil }
-            let tree = HerdrCoreTerminalProcesses(facts: facts, root: root, scope: scope(of: root))
+            let tree = HerdrCoreTerminalProcesses(
+                facts: facts, root: root, scope: scope(of: root), scriptInterpreter: scriptInterpreter(of: record))
             return tree.scope != nil || tree.walkAnswered ? tree : nil
         case .tmux(let paneID, let socketPath, let serverPID):
             let foregroundPID = record.foreground?.pid
@@ -477,18 +480,29 @@ struct HerdrCoreSessionBinder: Sendable {
             let expected = HerdrCoreTerminalProcesses.Scope.tmux(
                 paneID: paneID, socketPath: socketPath, serverPID: serverPID, macOS: isOnMacOS)
             let tree = HerdrCoreTerminalProcesses(
-                facts: facts, root: root, scope: expected, rootIsForeground: foregroundPID != nil)
+                facts: facts, root: root, scope: expected, rootIsForeground: foregroundPID != nil,
+                scriptInterpreter: scriptInterpreter(of: record))
             if tree.sharesScope(root) || terminal.map(tree.sharesScope) == true {
                 return tree
             }
             let withheld = terminal.map(tree.scopeIsUnavailable) ?? tree.scopeIsUnavailable(root)
             guard isOnMacOS, withheld, tree.walkAnswered else { return nil }
             return tree
-        case .rex(let sessionID, let blockID, let foregroundNames):
+        case .rex(let sessionID, let blockID, let foregroundNames, _):
             return try await readRexTerminalProcesses(
                 of: record, ask: ask, from: root,
                 sessionID: sessionID, blockID: blockID, foregroundNames: foregroundNames)
         }
+    }
+
+    private func scriptInterpreter(of record: HerdrCoreTerminalRecord) -> String? {
+        let arguments: [String]
+        if case .rex(_, _, _, let words) = processScope {
+            arguments = words
+        } else {
+            arguments = record.foreground?.argv ?? []
+        }
+        return HerdrCoreAgentRule.interpreter(arguments: arguments, runningKind: program.rawValue)
     }
 
     /// A Rex terminal's processes, from the foreground Rex names, the group
@@ -542,7 +556,8 @@ struct HerdrCoreSessionBinder: Sendable {
             }
         }
         let tree = HerdrCoreTerminalProcesses(
-            facts: facts, root: root, scope: .rex(sessionID: sessionID, blockID: blockID, outer: outer))
+            facts: facts, root: root, scope: .rex(sessionID: sessionID, blockID: blockID, outer: outer),
+            scriptInterpreter: scriptInterpreter(of: record))
         if tree.sharesScope(root) { return tree }
         guard isOnMacOS, tree.scopeIsUnavailable(root), tree.walkAnswered else { return nil }
         return tree
@@ -690,19 +705,25 @@ struct HerdrCoreTerminalProcesses: Sendable {
     /// True when `root` is `record.foreground.pid`; false when `root` is a tmux Pane's
     /// `pane_pid` (often an interactive shell rather than the foreground job).
     let rootIsForeground: Bool
+    let scriptInterpreter: String?
 
     init(
         facts: [String: HostProcessReader.Facts], root: String, scope: Scope?,
-        rootIsForeground: Bool = true
+        rootIsForeground: Bool = true, scriptInterpreter: String? = nil
     ) {
         self.facts = facts
         self.root = root
         self.scope = scope
         self.rootIsForeground = rootIsForeground
+        self.scriptInterpreter = scriptInterpreter
     }
 
-    init(facts: [String: HostProcessReader.Facts], root: String, scope: String?) {
-        self.init(facts: facts, root: root, scope: scope.map(Scope.herdrCore), rootIsForeground: true)
+    init(
+        facts: [String: HostProcessReader.Facts], root: String, scope: String?, scriptInterpreter: String? = nil
+    ) {
+        self.init(
+            facts: facts, root: root, scope: scope.map(Scope.herdrCore), rootIsForeground: true,
+            scriptInterpreter: scriptInterpreter)
     }
 
     /// Parses `<socket>,<server pid>,<session>` from `TMUX`, allowing commas inside
@@ -797,6 +818,11 @@ struct HerdrCoreTerminalProcesses: Sendable {
         agent(isAgent: isAgent, followsLauncher: followsLauncher, isTool: isTool).flatMap {
             isAgent(facts[$0]) ? $0 : nil
         }
+    }
+
+    func nearestScriptInterpreter() -> String? {
+        guard let scriptInterpreter else { return nil }
+        return nearestAgent(isAgent: { $0?.name?.lowercased() == scriptInterpreter })
     }
 
     /// The foreground's descendants, whatever scope they carry.

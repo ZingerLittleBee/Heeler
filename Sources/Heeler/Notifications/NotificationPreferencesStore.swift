@@ -390,7 +390,8 @@ final class NotificationPreferencesStore {
             // Only an entry carrying this Host's Notification Key is its own;
             // another Host of the same remote user shares this file (#412).
             let owner = try ceremony.registrationOwner(for: host, deviceToken: token)
-            if let owner, file.normalized(for: owner) != file {
+            let heldKeys = try? ceremony.keys.allRecords().map(\.key)
+            if file.tidied(for: owner, deviceToken: token.hex, heldKeys: heldKeys).file != file {
                 file = await migrate(host, token: token) ?? file
                 guard isCurrent(operation, for: host) else { return }
             }
@@ -428,7 +429,8 @@ final class NotificationPreferencesStore {
     }
 
     /// Moves this Host's entry to its current herdr session (an entry an
-    /// older app wrote, or one from before a session edit). Best-effort: a
+    /// older app wrote, or one from before a session edit) and drops this
+    /// device's entries that no key it holds can open. Best-effort: a
     /// failed write leaves the state derived from the plain read, and the
     /// next refresh retries.
     private func migrate(

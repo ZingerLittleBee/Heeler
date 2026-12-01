@@ -281,6 +281,46 @@ struct ClaudeDialogParserTests {
             ])
     }
 
+    @Test("A review at the phone's grid: long questions behind a quote bar, answers wrapped at the arrow")
+    func reviewWrappedAtPhoneWidth() throws {
+        let dialog = try dialog("claude-45-c13-phone-long-review-wrapped")
+        #expect(dialog.kind == .claudeQuestionReview)
+        #expect(dialog.options.map(\.role) == [.submit, .cancel])
+        #expect(
+            dialog.subject.reviewAnswers == [
+                .init(
+                    question:
+                        "Which storage approach should the sync service use for offline drafts, given that the app must keep working on flaky networks and older devices?",
+                    answer: "SQLite with a write-ahead log, synced in batches (Recommended)"),
+                .init(
+                    question:
+                        "How should conflicts be resolved when the same draft was edited on two devices before either of them reconnected to the server?",
+                    answer: "Last writer wins, keeping the older copy in history (Recommended)"),
+                .init(
+                    question:
+                        "When should the app retry uploads that failed, and how long should it keep trying before it gives up and tells the user about the failure?",
+                    answer: "Exponential backoff up to an hour, then notify (Recommended)"),
+            ])
+    }
+
+    @Test("A review listing checked labels that hold a comma or a quote in quotes")
+    func reviewQuotesCheckedLabels() throws {
+        let dialog = try dialog("claude-47-c13-phone-mixed-review-quoted")
+        #expect(
+            dialog.subject.reviewAnswers == [
+                .init(question: "Which size?", answer: "Large"),
+                .init(
+                    question:
+                        "Which platforms should the first release support, given that the team has only two engineers and a fixed launch date in the spring?",
+                    answer:
+                        #""iPhone and iPad, sharing one universal build (Recommended)", "Mac, through Catalyst, if it costs under a week", "Apple Watch \"lite\" for notifications""#
+                ),
+                .init(
+                    question: "What should the app be called on the store?",
+                    answer: "Paper Trail, for drafts (working title)"),
+            ])
+    }
+
     @Test("A plan, whose numbered steps are not options")
     func plan() throws {
         let dialog = try dialog("claude-16-c6-exitplan-1")
