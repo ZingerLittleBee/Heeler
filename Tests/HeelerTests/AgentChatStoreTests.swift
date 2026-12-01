@@ -522,6 +522,35 @@ struct AgentChatStoreTests {
         #expect(Self.ids(fixture.store) == NumberedChatReducer.ids(0..<3))
     }
 
+    /// The Console can end a Chat on screen and make another in its place.
+    /// Only an appear followed a Chat, so the new one never read and Chat
+    /// stayed loading.
+    @Test func aChatThatReplacedTheOneOnScreenReads() async throws {
+        let viewer = UUID()
+        let replaced = Fixture(session: Self.first)
+        replaced.store.show(viewer)
+        replaced.store.end()
+        let next = Fixture(session: Self.first)
+        defer { next.store.end() }
+        await next.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        #expect(!next.store.isVisible)
+
+        ChatStageEntry.chatDidChange(to: next.store, viewer: viewer, isOnStage: true)
+
+        #expect(next.store.isVisible)
+        try await Self.waitUntil { Self.ids(next.store) == NumberedChatReducer.ids(0..<2) }
+    }
+
+    @Test func aChatThatReplacedOneOffScreenWaitsForAnAppear() {
+        let next = Fixture(session: Self.first)
+        defer { next.store.end() }
+
+        ChatStageEntry.chatDidChange(to: next.store, viewer: UUID(), isOnStage: false)
+        ChatStageEntry.chatDidChange(to: nil, viewer: UUID(), isOnStage: true)
+
+        #expect(!next.store.isVisible)
+    }
+
     /// Antigravity CLI's Stop ends a turn's commands only once a read that
     /// reached the transcript's end began after herdr reported that turn
     /// starting. One begun before can show the turn before, which a prompt
