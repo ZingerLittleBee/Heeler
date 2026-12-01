@@ -17,7 +17,7 @@ import '../styles/home/stage.css';
 import '../styles/home/sections.css';
 
 const description =
-  'iPhone & iPad SSH console for Claude Code and Codex running on your own machines. Herdr TUI, Herdr desktop (Herdr Core), Tmux, and Rex.';
+  'Free iPhone & iPad app for Claude Code and Codex over SSH, with notifications and usage limits. Herdr TUI, Herdr desktop (Herdr Core), Tmux, and Rex.';
 
 const structuredData = {
   '@context': 'https://schema.org',
@@ -26,17 +26,24 @@ const structuredData = {
       '@type': 'WebSite',
       '@id': `${Astro.site}#website`,
       name: 'Heeler',
+      alternateName: ['Heeler Agent Console', 'heelerapp.com'],
       url: Astro.site?.href,
       inLanguage: 'en',
     },
     {
       '@type': 'MobileApplication',
-      name: 'Heeler',
+      '@id': `${Astro.site}#app`,
+      name: 'Heeler: Agent Console',
+      alternateName: 'Heeler',
       url: Astro.site?.href,
       description,
       applicationCategory: 'DeveloperApplication',
       operatingSystem: 'iOS, iPadOS',
+      softwareRequirements: 'iOS or iPadOS 18 or newer',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      isAccessibleForFree: true,
       downloadUrl: links.appStore,
+      sameAs: [links.appStore, links.github],
       image: new URL('/logo.png', Astro.site).href,
     },
     {
@@ -51,7 +58,7 @@ const structuredData = {
 };
 ---
 
-<Layout title="Heeler — Claude Code, Codex & Tmux over SSH on iPhone & iPad" description={description}>
+<Layout title="Heeler: Herdr & Tmux on iPhone for Claude Code and Codex" description={description}>
   <script is:inline slot="head" type="application/ld+json" set:html={JSON.stringify(structuredData).replace(/</g, '\\u003c')} />
   <Stage />
   <Backends />

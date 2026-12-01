@@ -1,10 +1,10 @@
-<!-- Translated from docs/guides/windows-setup.md at f5dee266 -->
+<!-- Translated from docs/guides/windows-setup.md at 9f19ebb6 -->
 # Windows 配置
 
-在 Windows 11 上配置 OpenSSH 与原生 Herdr TUI，以便在 Heeler 中使用实时 Agent 与终端（不含 Chat 或配对），并配置 SSH 与 Herdr 开机自启。
+在 Windows 11 上配置 OpenSSH 与原生 Herdr TUI，以便在 Heeler 中使用实时 Agent、终端与 Chat（不含配对），并配置 SSH 与 Herdr 开机自启。
 
 > [!NOTE]
-> 如果你想在 Windows 上使用原生 Chat（Claude Code、Grok Build、Pi 与 Oh My Pi），请完成[第 1 步](#1-启用-ssh)配置 OpenSSH 后，转到[连接 Herdr Core 的 Native Windows 一节](herdr-core.md#native-windows)。如需在 Windows 上使用 Rex（支持 Claude Code 的 Chat），请参阅[连接 Rex](rex.md)。
+> 如需在 Windows 上使用 Herdr Core（支持 Claude Code、Grok Build、Pi 与 Oh My Pi 的 Chat），请完成[第 1 步](#1-启用-ssh)配置 OpenSSH 后，转到[连接 Herdr Core 的 Native Windows 一节](herdr-core.md#native-windows)。如需在 Windows 上使用 Rex（同样支持这四个程序的 Chat），请参阅[连接 Rex](rex.md)。
 
 ## 开始之前
 
@@ -191,7 +191,7 @@ herdr --session heeler-win-test status server --json
 
 ## 支持的功能与进一步检查
 
-原生 Windows Herdr TUI Host 支持手动 SSH 连接、会话选择、实时 Agent（Agents）与终端（Terminals）以及目录浏览。配对（Pairing）、Chat、Usage、变更（Changes）、技能（Skills）、文件上传和通知注册目前暂不可用。请在连接前保持 Herdr 处于运行状态；Heeler 不会自动启动 Windows 服务端。
+原生 Windows Herdr TUI Host 支持手动 SSH 连接、会话选择、实时 Agent（Agents）与终端（Terminals）以及目录浏览。使用 Heeler 0.1.25 或更高版本时，还可以为 Claude Code、Codex、Grok Build、Pi、Oh My Pi、Antigravity CLI 与 Droid 打开 [Chat](chat.md)，通过 SFTP 读取各自的对话文件。配对（Pairing）、Usage、变更（Changes）、技能（Skills）和通知注册目前暂不可用。请在连接前保持 Herdr 处于运行状态；Heeler 不会自动启动 Windows 服务端。
 
 Windows 上的 Herdr Core Host 请参阅[连接 Herdr Core 的 Native Windows 一节](herdr-core.md#native-windows)。
 

@@ -1,6 +1,6 @@
 # heeler-pair
 
-Show a Pairing Code so [Heeler](https://heeler.bybee.dev), the iOS app for
+Show a Pairing Code so [Heeler](https://heelerapp.com), the iOS app for
 coding Agents over SSH, can add this machine by scanning it. No address,
 key or fingerprint to type.
 
@@ -18,7 +18,7 @@ npx -y heeler-pair@latest
    the code. Heeler then lists what the machine runs and adds the Servers you
    choose.
 
-The full guide is at <https://docs.heeler.bybee.dev/pairing>.
+The full guide is at <https://docs.heelerapp.com/pairing>.
 
 ## Requirements
 

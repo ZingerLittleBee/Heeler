@@ -1,6 +1,6 @@
 # Heeler docs site
 
-The user guides at <https://docs.heeler.bybee.dev>. [Fumadocs](https://fumadocs.dev)
+The user guides at <https://docs.heelerapp.com>. [Fumadocs](https://fumadocs.dev)
 on Astro (the Base UI flavour, `@fumadocs/base-ui`, with its Spacious layout, as
 a React island; Tailwind CSS 4), built to static files and deployed as an
 assets-only Cloudflare Worker, the same way as `landing/`.
@@ -73,21 +73,24 @@ navigation drawer (it takes focus when it opens and keeps it until it closes).
 
 | Path | What it holds |
 | --- | --- |
-| `src/guides.json` | Which guides are published, their localized sidebar groups and order, localized sidebar label overrides (`en` / `zh`), and each page's Lucide icon. |
+| `src/guides.json` | Which guides are published, their localized sidebar groups and order, localized sidebar label overrides (`en` / `zh`), per-locale search titles and descriptions (`seo`), and each page's Lucide icon. |
 | `src/content.config.ts` | Content collections: `guides` (read from `../docs/guides`, including `zh/*.md`) and `pages` (`content/index.mdx` and `content/zh/index.mdx`). |
 | `src/lib/markdown.ts` | Remark/rehype plugins that adapt the GitHub-flavoured English and Chinese guides and give their conventions Fumadocs UI component markup (see below). Tests in `markdown.test.ts`. |
 | `src/lib/source.ts` | Fumadocs `defineI18n` config (`en` default at `/`, `zh` at `/zh`), page source, and per-locale page trees built from both collections. |
 | `src/lib/toc.ts` | The table of contents, with numbered circles for English and Chinese step headings. |
 | `src/lib/raw-markdown.ts` | A guide's Markdown with absolute links, for the page actions. |
+| `src/lib/llms.ts` | A guide's Markdown with absolute links (shared by the `.md` route and the llms files) and the `llms.txt` and `llms-full.txt` builders. |
+| `src/lib/git-dates.ts` | The last commit date of a page's source file, for the sitemap's `lastmod` and the article's `dateModified`. |
 | `src/components/docs.tsx` | The Fumadocs shell: nav, sidebar, search, page header with "Copy Markdown" and "Open", "Edit on GitHub", and localized 404 panel. |
 | `src/components/layout-slots.tsx` | Spacious slot overrides: the language and theme switches at the bottom of the sidebar and the navigation drawer, and the website and GitHub links always in the page header. |
 | `src/components/language.ts` | Supported languages (`en` and `zh`), URL-driven locale helpers, Fumadocs UI translations and custom UI copy, and `localStorage` preference memory. |
 | `src/components/search.tsx` | Search dialog backed by a per-locale static Orama index (`/api/search.json` or `/zh/api/search.json`) with `Intl.Segmenter` word tokenization for Chinese. |
 | `src/components/panel-scroll.ts` | Saves and restores the article's scroll position (see above). |
 | `src/components/guide-card.tsx` | `<GuideCard>` for `content/index.mdx` and `content/zh/index.mdx`: a card with a guide's localized sidebar label, route, and icon. |
-| `src/components/layout.astro` | `<head>` metadata (`lang`, `canonical`, `hreflang`, OpenGraph locale) and the global stylesheet. |
+| `src/components/layout.astro` | `<head>` metadata (`lang`, `canonical`, `hreflang`, the guide's Markdown alternate, OpenGraph locale, JSON-LD) and the global stylesheet. |
 | `src/pages/[...slug].astro` | Every English (`/`, `/<slug>`) and Chinese (`/zh`, `/zh/<slug>`) page. `404.astro` is the bilingual not-found page. |
 | `src/pages/[...slug].md.ts` | Each guide's Markdown at `/<slug>.md` and `/zh/<slug>.md`. |
+| `src/pages/llms.txt.ts`, `src/pages/llms-full.txt.ts` | The English guide index and full text for language models, at `/llms.txt` and `/llms-full.txt`. `src/pages/zh/` has the Chinese ones. |
 | `src/pages/api/search.json.ts` | English static search index, emitted as `dist/api/search.json`. |
 | `src/pages/zh/api/search.json.ts` | Chinese static search index with `Intl.Segmenter` word tokenization, emitted as `dist/zh/api/search.json`. |
 | `src/pages/images/[...path].ts` | Copies `docs/guides/images/**` to `/images/**`. |
@@ -142,8 +145,9 @@ tests in `markdown.test.ts`):
   `不得显示：`) "Must not appear" (`不应出现`), and neither gets a copy button.
   A fence with its own meta keeps it.
 - **Markdown copy.** Each guide is also served at `/<slug>.md` and
-  `/zh/<slug>.md` for the "Copy Markdown" and "Open" page actions: the file as
-  written, with only its link and image destinations made absolute
+  `/zh/<slug>.md` for the "Copy Markdown" and "Open" page actions, the
+  `text/markdown` alternate link, and the llms files: the file as written,
+  with only its link and image destinations made absolute
   (`src/lib/raw-markdown.ts`).
 
 The guides' prose conventions also become Fumadocs UI components in both
@@ -188,8 +192,8 @@ repository root.
 
 `pairing`, `overlay-networks`, `tailscale`, `zerotier`, `easytier`,
 `tailcat`, `cloudflare-tunnel`, `vps-jump-host-setup`, `vps-jump-host`, `herdr-core`,
-`tmux`, `rex`, `host-routes`, `windows-setup`, `selinux`, `chat`,
-`chat-troubleshooting`, `voice-input`, and `usage`.
+`tmux`, `rex`, `updates`, `host-routes`, `windows-setup`, `selinux`, `chat`,
+`chat-troubleshooting`, `notifications`, `voice-input`, and `usage`.
 Maintainer documents in `docs/guides/` (`releasing.md`,
 `native-windows-testing.md`, `herdr-core-testing.md`), ADRs, and everything
 else under `docs/` stay GitHub-only; links to them point at GitHub.
@@ -253,35 +257,73 @@ The fonts come from the `geist` npm package (SIL Open Font License 1.1,
 ## Search and sharing
 
 `@astrojs/sitemap` includes only clean HTML page URLs, with reciprocal `en`
-and `zh-CN` alternatives. The layout also emits `x-default` links to English,
-localized Twitter metadata, and JSON-LD (`WebSite`, plus `TechArticle` and
-`BreadcrumbList` for guides). It omits canonical, alternates, and JSON-LD on
-the `noindex` 404 page. `pnpm run check:links` checks these build outputs.
+and `zh-Hans` alternatives. Each entry's `lastmod` is the date of the last
+commit that touched the page's source (`docs/guides/<slug>.md`,
+`docs/guides/zh/<slug>.md`, or the home page's MDX), read by
+`src/lib/git-dates.ts`; it is left out when git has no date. The Cloudflare
+workflow checks out the full history so these dates are real. The layout also
+emits `x-default` links to English, localized Twitter metadata, and JSON-LD.
+Every page carries one `WebSite` entity for the whole domain
+(`https://docs.heelerapp.com/#website`, named "Heeler Docs" with "Heeler
+文档" as an alternate name); guides add a `TechArticle` that is part of it,
+with `dateModified` from the same git date, and a `BreadcrumbList` whose first
+item is the localized home. It omits canonical, alternates, and JSON-LD on the
+`noindex` 404 page. `pnpm run check:links` checks these build outputs.
 
-`public/_headers` keeps guide Markdown and both static search indexes available
-but sends `X-Robots-Tag: noindex`; do not disallow crawling them in robots.txt,
-which would hide that directive. Its `/*.md` splat includes `/zh/` paths.
+hreflang uses `zh-Hans` for the Chinese pages (in the layout, the language
+switch link, and the sitemap), while `<html lang>` and `og:locale` stay
+`zh-CN` and `zh_CN`.
+
+Google shows one site name per domain, so every page title, Chinese ones
+included, carries "Heeler Docs" (guide titles end in " | Heeler Docs"; the
+home titles start with it), and `og:site_name` is "Heeler Docs" in both
+languages; the sidebar still reads "Heeler 文档" on Chinese pages. An
+`seoTitle` in `src/guides.json` gets that suffix unless it already contains
+"Heeler Docs". Keep the whole title within about 60 characters (about 32
+characters before the suffix in Chinese) and an `seoDescription` within 160
+characters (about 80 Chinese characters), and check every claim against the
+guide.
+
+Guide pages link their Markdown with
+`<link rel="alternate" type="text/markdown" href="…/<slug>.md">`.
+`/llms.txt` and `/zh/llms.txt` list the guides by sidebar section, each as an
+absolute `.md` link with its `seoDescription` (or lead), and end with an
+`Optional` section linking the website, the App Store, GitHub, and the other
+files. `/llms-full.txt` and `/zh/llms-full.txt` hold every guide's Markdown in
+sidebar order, each after a `Source:` line with its page URL.
+
+`public/_headers` keeps guide Markdown, the llms files, and both static search
+indexes available but sends `X-Robots-Tag: noindex`; do not disallow crawling
+them in robots.txt, which would hide that directive. Its `/*.md` splat
+includes `/zh/` paths. The llms files also get
+`Content-Type: text/plain; charset=utf-8`, which a static build cannot set.
 Only fingerprinted `/_astro/*` assets get immutable caching. Verify these
 rules with `pnpm exec wrangler dev --local`, not Astro preview.
 
 The build writes `_redirects` from published HTML pages in both languages.
 Their `.html`, trailing-slash, and `/index` aliases redirect directly to the
-clean canonical URL with status 301. Unknown paths keep their 404 status.
-Direct `/404` access remains a 200 asset with noindex; static redirect rules
-cannot change that response to 404 without introducing Worker runtime logic.
+clean canonical URL with status 301, and `/sitemap.xml`, which some crawlers
+request, redirects to `/sitemap-index.xml`. Other unknown paths keep their 404
+status. Direct `/404` access remains a 200 asset with noindex; static redirect
+rules cannot change that response to 404 without introducing Worker runtime
+logic.
 
 `rehypeGuideImages` uses real screenshot dimensions from `astro.config.mjs`
 to reserve their aspect ratios and add lazy loading without changing the
 GitHub guides or full-resolution lightbox links. Icons and the 1200×630 sharing
 image follow [the landing site's asset notes](../landing/README.md#search-and-sharing).
+`public/apple-touch-icon-precomposed.png` is a byte copy of
+`apple-touch-icon.png` for the WebKit clients that request the older name.
 Managed robots and HTTPS redirect policy still require Cloudflare review.
 
 ## Deployment
 
 `wrangler.toml` describes an assets-only Worker (`heeler-docs`) bound to the
-`docs.heeler.bybee.dev` custom domain. Pages are emitted as `dist/<slug>.html`
+`docs.heelerapp.com` custom domain. Pages are emitted as `dist/<slug>.html`
 (`build.format: 'file'`), which Workers serves at `/<slug>`, and
-`dist/404.html` answers unmatched paths.
+`dist/404.html` answers unmatched paths. The old `docs.heeler.bybee.dev` host
+answers with 301 redirects to the same path from
+[site-redirects](../site-redirects/README.md).
 
 A push to `main` that touches `docs-site/**`, `docs/guides/**`, or the docs site workflow deploys automatically, using the same `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets as the landing page.
 

@@ -10,6 +10,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { imageMetadata } from 'astro/assets/utils';
 import { defineConfig } from 'astro/config';
 import { rehypeCode, remarkHeading } from 'fumadocs-core/mdx-plugins';
+import { lastModified } from './src/lib/git-dates.ts';
 import {
   rehypeFumadocsElements,
   rehypeGithubAlerts,
@@ -58,7 +59,7 @@ const remarkPlugins = [
 // Static output only: Fumadocs renders as a React island, and a Cloudflare
 // Worker serves `dist/` as plain files (see wrangler.toml).
 export default defineConfig({
-  site: 'https://docs.heeler.bybee.dev',
+  site: 'https://docs.heelerapp.com',
   build: {
     // Emit `/404.html` and `/tailscale.html` rather than `…/index.html`, so
     // Workers' asset router picks up the not-found page (same as landing/).
@@ -91,15 +92,20 @@ export default defineConfig({
     mdx({ extendMarkdownConfig: true }),
     sitemap({
       filter: (page) => !/\/404(?:\.html)?\/?$/.test(page),
-      i18n: { defaultLocale: 'en', locales: { en: 'en', zh: 'zh-CN' } },
+      i18n: { defaultLocale: 'en', locales: { en: 'en', zh: 'zh-Hans' } },
+      serialize: (item) => {
+        const lastmod = lastModified(repoRoot, new URL(item.url).pathname);
+        return lastmod === undefined ? item : { ...item, lastmod };
+      },
     }),
     {
       name: 'canonical-redirects',
       hooks: {
         'astro:build:done': ({ dir, pages }) => {
-          // Exact published-page aliases override Workers' default 307s.
-          // Do not redirect unknown URLs or the noindex error page.
-          const redirects = pages.flatMap(({ pathname }) => {
+          // Exact published-page aliases override Workers' default 307s, and
+          // /sitemap.xml points to the sitemap index. Do not redirect other
+          // unknown URLs or the noindex error page.
+          const pageRedirects = pages.flatMap(({ pathname }) => {
             const path = `/${pathname.replace(/\/$/, '')}`;
             if (path === '/404') return [];
             const aliases = path === '/'
@@ -107,6 +113,7 @@ export default defineConfig({
               : [`${path}.html`, `${path}/`, `${path}/index`, `${path}/index.html`];
             return aliases.map((alias) => `${alias} ${path} 301`);
           });
+          const redirects = ['/sitemap.xml /sitemap-index.xml 301', ...pageRedirects];
           writeFileSync(new URL('_redirects', dir), `${redirects.join('\n')}\n`);
         },
       },

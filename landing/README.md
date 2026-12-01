@@ -1,6 +1,6 @@
 # Heeler landing page
 
-The marketing site at <https://heeler.bybee.dev>. Astro, static output with
+The marketing site at <https://heelerapp.com>. Astro, static output with
 two small script bundles, deployed as a static asset bundle on Cloudflare
 Workers, the same Cloudflare account that serves `relay/`.
 
@@ -28,14 +28,15 @@ npm run deploy       # wrangler deploy (needs Cloudflare credentials)
 | `src/pages/index.astro` | The homepage: the sections in order, its metadata and JSON-LD. |
 | `src/pages/404.astro` | Not-found page, served by Workers for unmatched paths. |
 | `src/pages/ipad.astro` | Full iPad screenshot gallery, linked from the FAQ. |
+| `src/pages/herdr.astro` | Heeler with Herdr TUI and Herdr desktop (Herdr Core): features, setup, requirements, the official Herdr app comparison, and a FAQ. Linked from the footer and the FAQ. |
 | `src/layouts/Layout.astro` | `<head>` metadata, header, footer, the shared stylesheet and the header script. |
 | `src/components/home/` | One component per homepage section (`Stage`, `Backends`, `Reach`, `Box`, `Setup`, `Faq`, `Closing`), the device frames, and the copy in `content.ts`. |
 | `src/components/*.astro` | Header, footer, logo, and the pieces the other pages use. |
 | `src/scripts/` | Client behaviour: `motion.ts` (frame loop, scrub, reveal, pointer helpers), `header.ts` (every page), and `home/` (the pinned stage and the sections below it). |
 | `src/styles/site.css` | Design tokens, the header and the footer, shared by every page. |
 | `src/styles/home/` | The homepage: `base.css` (page box, reveal, device frames), `stage.css`, `sections.css`. |
-| `src/styles/substrate/` | Vendored design system used by `/ipad` and `/404` (see below). |
-| `src/styles/landing.css` | Page skeleton for `/ipad` and `/404`: gutters, section rhythm, shared text roles. |
+| `src/styles/substrate/` | Vendored design system used by `/ipad`, `/herdr` and `/404` (see below). |
+| `src/styles/landing.css` | Page skeleton for `/ipad`, `/herdr` and `/404`: gutters, section rhythm, shared text roles. |
 | `src/data/` | Outbound links, and the iPad screenshot order and captions. |
 | `src/assets/` | Logo, store badges, five iPhone screenshots and seven iPad screenshots, optimised at build time. |
 
@@ -85,9 +86,9 @@ sync with `README.md` at the repo root.
 `src/styles/substrate/` is the Substrate design system from the earlier
 design project (`substrate-design-system-4f544429-9771-4068-8ef1-7d18a69e56c0`),
 vendored verbatim but trimmed to its token files plus the Button and Badge
-rules from `components/core/core.css`. Only `/ipad` and `/404` load it; the
-homepage takes just its font faces. Re-sync those files from the design
-project rather than editing them.
+rules from `components/core/core.css`. Only `/ipad`, `/herdr` and `/404` load
+it; the homepage takes just its font faces. Re-sync those files from the
+design project rather than editing them.
 
 The Geist and Geist Mono variable fonts in
 `src/styles/substrate/assets/fonts/` come from the `geist` npm package (SIL
@@ -99,15 +100,26 @@ them here when the app screenshots change. The stage draws each iPhone
 screenshot larger than the phone's screen and pads it in the screenshot's own
 edge colour, so a light screenshot never shows black around it mid-swap; a
 new stage screenshot needs its edge colour added in `stage.css`. The FAQ's
-iPad answer links to `/ipad` for the full gallery.
+iPad answer links to `/ipad` for the full gallery, and its independence
+answer links to `/herdr`.
 
 ## Search and sharing
 
 `@astrojs/sitemap` emits `sitemap-index.xml` and `sitemap-0.xml`, linked from
-`robots.txt` and the layout. Only `/` and `/ipad` are indexable; the 404 page
-is `noindex`. Canonical URLs match Workers' clean paths.
-The homepage's JSON-LD uses the same FAQ answers as its visible content, with
-no invented ratings, price, company identity, or macOS app support.
+`robots.txt` and the layout, and `/sitemap.xml`, the path crawlers guess,
+redirects to the index. Only `/`, `/ipad` and `/herdr` are indexable; the
+404 page is `noindex`. Canonical URLs match Workers' clean paths.
+The homepage's JSON-LD uses the same FAQ answers as its visible content and
+the App Store's real name and free price, with no invented ratings, company
+identity, or macOS app support. `/herdr` carries a `WebPage` node that points
+at the homepage's `WebSite` and `MobileApplication` ids. Its comparison with
+the official Herdr app is dated: before changing it, recheck that app's App
+Store record (id6828898364) and <https://herdr.dev/mobile/>, and update the
+date and version.
+
+`public/llms.txt` summarizes the app for AI assistants in the llmstxt.org
+format and links the docs site's own `llms.txt`. Keep its facts in step with
+the FAQ and the root `README.md`.
 
 Sharing uses `public/social-card.jpg`, a 1200×630 card with the Heeler mark,
 iPhone/iPad product description, and the real Agent List screenshot, and
@@ -121,13 +133,17 @@ Browser icons are resized from `public/logo.png`: PNG at 48 (`favicon`), 180
 (`apple-touch-icon`), 192 and 512 (`icon-192`, `icon-512`) pixels, plus an ICO
 with 16/32/48-pixel frames. Recreate them with ImageMagick `magick logo.png
 -resize NxN output.png` and `magick logo.png -define icon:auto-resize=48,32,16
-favicon.ico`, then copy them to `docs-site/public/`. The manifest uses browser
-display mode, not an offline/PWA promise.
+favicon.ico`, then copy them to `docs-site/public/`. This site also ships
+`apple-touch-icon-precomposed.png`, a byte copy of `apple-touch-icon.png` for
+clients that still request the older name; refresh it with the others. The
+manifest uses browser display mode, not an offline/PWA promise.
 
-`public/_headers` caches only fingerprinted `/_astro/*` assets immutably.
+`public/_headers` caches only fingerprinted `/_astro/*` assets immutably and
+serves `/llms.txt` as `text/plain; charset=utf-8`.
 The build writes `_redirects` from the published HTML pages, making their
 `.html`, trailing-slash, and `/index` aliases permanent 301 redirects to the
-clean canonical URLs. Unknown paths and the noindex 404 page are not redirected.
+clean canonical URLs, plus `/sitemap.xml` to `/sitemap-index.xml`. Other
+unknown paths and the noindex 404 page are not redirected.
 Use `npx wrangler dev --local` to verify headers and clean-URL routing without
 deploying. Managed robots rules and HTTP-to-HTTPS redirects still require
 Cloudflare review. Direct `/404` access remains a 200 asset with noindex;
@@ -137,14 +153,19 @@ Worker runtime logic, not a static redirect rule.
 ## Deployment
 
 `wrangler.toml` describes an assets-only Worker (`heeler-landing`) bound to the
-`heeler.bybee.dev` custom domain, so the hostname is part of the deploy rather
+`heelerapp.com` custom domain, so the hostname is part of the deploy rather
 than dashboard state. The DNS record is created by Cloudflare when the custom
-domain route is first deployed; `bybee.dev` must be in the same account.
+domain route is first deployed; `heelerapp.com` must be in the same account.
+The old `heeler.bybee.dev` host and the `www.heelerapp.com`, `heeler.si` and
+`www.heeler.si` aliases answer with 301 redirects from
+[site-redirects](../site-redirects/README.md).
 
 A push to `main` that touches `landing/**` deploys automatically. That needs
 two repository secrets:
 
-- `CLOUDFLARE_API_TOKEN` — Workers Scripts:Edit on the account owning `bybee.dev`
+- `CLOUDFLARE_API_TOKEN` — Workers Scripts:Edit on the account, plus the same
+  zone permissions on `heelerapp.com`, `heeler.si` and `bybee.dev` (at least
+  Workers Routes:Edit) so wrangler can attach the custom domains
 - `CLOUDFLARE_ACCOUNT_ID`
 
 For a manual deploy, `wrangler login` once, then `npm run build && npm run

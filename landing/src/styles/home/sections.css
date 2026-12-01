@@ -91,7 +91,7 @@
       -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
       mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
     }
-    ul { display: flex; width: max-content; animation: lp-mq 42s linear infinite paused; }
+    ul { display: flex; width: max-content; animation: lp-mq 56s linear infinite paused; }
     &.is-on ul { animation-play-state: running; }
     li { padding-right: 48px; white-space: nowrap; }
   }

@@ -1,4 +1,4 @@
-Heeler is the iPhone and iPad console for the coding agents running on your own machines. Your Agents keep working in Herdr TUI, the Herdr desktop app (herdr-core), tmux or Rex, and Heeler connects to them over SSH.
+Heeler is the iPhone and iPad console for Claude Code, Codex and the other coding agents running on your own machines. Your Agents keep working in Herdr TUI, the Herdr desktop app (Herdr Core), tmux or Rex, and Heeler connects to them over SSH.
 
 See every Agent on every Host in one console, sorted by who needs you first. Open an Agent to steer its live terminal, or read its conversation as Chat and reply from the Composer. When one goes Blocked or Done, an end-to-end encrypted notification tells you.
 

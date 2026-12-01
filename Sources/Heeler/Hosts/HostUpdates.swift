@@ -387,7 +387,7 @@ enum HostUpdateGuide {
         let isChinese = localization == "zh-Hans"
         var url = URLComponents()
         url.scheme = "https"
-        url.host = "docs.heeler.bybee.dev"
+        url.host = "docs.heelerapp.com"
         url.path = isChinese ? "/zh/updates" : "/updates"
         url.fragment =
             switch component {

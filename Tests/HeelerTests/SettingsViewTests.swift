@@ -36,7 +36,7 @@ struct SettingsViewTests {
 
     @Test func documentationLinkFollowsTheSetupGuideAndLeavesTheApp() throws {
         let url = try #require(SettingsView.documentationURL)
-        #expect(url.absoluteString == "https://docs.heeler.bybee.dev")
+        #expect(url.absoluteString == "https://docs.heelerapp.com")
 
         let rows = SettingsView.aboutRows
         let setupGuide = try #require(rows.firstIndex(of: .setupGuide))

@@ -283,7 +283,7 @@ describe('summarize', () => {
 describe('seoMeta', () => {
   it('returns per-locale SEO title and description overrides when configured', () => {
     assert.ok(seoMeta('index', 'en')?.seoTitle?.includes('Heeler Docs'));
-    assert.ok(seoMeta('index', 'zh')?.seoTitle?.includes('Heeler 文档'));
+    assert.ok(seoMeta('index', 'zh')?.seoTitle?.includes('Heeler Docs'));
     assert.ok(seoMeta('pairing', 'en')?.seoDescription);
     assert.equal(seoMeta('non-existent-slug', 'en'), undefined);
   });

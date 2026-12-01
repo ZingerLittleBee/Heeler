@@ -1,0 +1,36 @@
+# Heeler
+
+> Heeler is a free, open-source iPhone and iPad app for Claude Code, Codex, and other coding agents running on your own machines. It connects over SSH to Herdr TUI, Herdr desktop (Herdr Core), Tmux, or Rex, and your Agents keep running on your Host, not on the phone.
+
+Heeler shows every Agent on every machine in one live list with Blocked first, lets you answer in native Chat or the real terminal, and sends an end-to-end encrypted notification when an Agent goes Blocked or Done.
+
+- App Store name: "Heeler: Agent Console". Free for iPhone and iPad on iOS or iPadOS 18 or newer, with no in-app purchases and no Heeler account.
+- Open source under Apache-2.0. Independent: not affiliated with Anthropic, OpenAI, or the Herdr project.
+- Backends: the machine needs SSH turned on and one of Herdr TUI 0.7.5 or newer (macOS, Linux), Herdr TUI 0.9.3 or newer (native Windows), the Herdr desktop app or Herdr Core (macOS, Linux, native Windows), Tmux 3.3 or newer (macOS, Linux), or a running Rex server (macOS, Linux, native Windows).
+- Chat: Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Droid, Amp, and Devin CLI on macOS and Linux, and fewer programs on native Windows. The live terminal shows whatever your Agent runs.
+- Notifications: an end-to-end encrypted push when an Agent goes Blocked or Done, and Live Activities on the Lock Screen and Dynamic Island. On macOS and Linux Hosts they come from the Heeler plugin on Herdr TUI and from the optional Host Helper on Herdr Core, Tmux, and Rex.
+- Usage: Claude Code, Codex, and Antigravity CLI Usage Limits with reset times, up to 30 days of token usage with estimated API cost, and Home Screen and Lock Screen widgets, on macOS and Linux Hosts.
+- Setup: scan a Pairing Code on macOS or Linux, or enter the machine's address and SSH user for any backend. Tailscale, ZeroTier, EasyTier, and tailcat are built in, and a Jump Host covers machines you cannot route to.
+- Privacy: Heeler talks to your machine over SSH, so your code does not go through Heeler's servers. Notification bodies and per-Agent details stay end-to-end encrypted before reaching the push relay; the relay sees the APNs and request routing metadata needed for delivery, along with unencrypted Live Activity summary counts, events, and timestamps.
+
+## Docs
+
+- [Documentation for LLMs](https://docs.heelerapp.com/llms.txt): index of every setup guide
+- [Pairing](https://docs.heelerapp.com/pairing): add a macOS or Linux machine by scanning a Pairing Code
+- [Connect Herdr Core](https://docs.heelerapp.com/herdr-core): Herdr desktop and Herdr Core on macOS, Linux, and native Windows
+- [Connect Tmux](https://docs.heelerapp.com/tmux): a Tmux 3.3 or newer server on macOS or Linux
+- [Connect Rex](https://docs.heelerapp.com/rex): a running Rex server on macOS, Linux, or native Windows
+- [Windows setup](https://docs.heelerapp.com/windows-setup): OpenSSH and native Herdr TUI on Windows 11
+- [Chat](https://docs.heelerapp.com/chat): supported programs and Host setup for native Chat
+- [Notifications](https://docs.heelerapp.com/notifications): end-to-end encrypted Agent notifications and Live Activity from Herdr, Tmux, and Rex on macOS and Linux
+- [Usage](https://docs.heelerapp.com/usage): Usage Limits, token usage, and widgets
+- [Overlay networks](https://docs.heelerapp.com/overlay-networks): reach a Host away from home
+
+## Links
+
+- [App Store](https://apps.apple.com/app/id6797263135): Heeler: Agent Console
+- [TestFlight](https://testflight.apple.com/join/aXSxRn4r): for countries and regions where Heeler is not on the App Store
+- [GitHub](https://github.com/ZingerLittleBee/Heeler): source code, issues, and changelog
+- [iPad screenshots](https://heelerapp.com/ipad)
+- [Herdr on iPhone and iPad](https://heelerapp.com/herdr): Heeler with Herdr TUI and Herdr desktop (Herdr Core), setup, requirements, and how it compares with the official Herdr app
+- [Privacy policy](https://github.com/ZingerLittleBee/Heeler/blob/main/PRIVACY.md)

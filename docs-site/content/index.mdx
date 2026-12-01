@@ -1,16 +1,25 @@
 ---
 title: Heeler Docs
-description: Set up Heeler, a mobile console for Herdr and Tmux on iPhone and iPad. Use Claude Code and Codex over SSH, with native Chat, notifications, and Usage widgets.
+description: Set up Heeler, the free iPhone and iPad app for Claude Code, Codex, and other coding Agents on Herdr TUI, Herdr desktop (Herdr Core), Tmux, or Rex over SSH.
 ---
 
 import { Step, Steps } from '@fumadocs/base-ui/components/steps';
 import { GuideCard } from '@/components/guide-card';
 
-Heeler is a mobile console for [Herdr](https://herdr.dev), [Herdr Core](/herdr-core), and [Tmux](/tmux) on iPhone and iPad, connecting you to Claude Code, Codex, and other coding Agents over SSH.
-Agents run on your Host, the computer running Herdr or Tmux, rather than on your phone.
+Heeler is a free, open-source (Apache-2.0) iPhone and iPad app that connects over SSH to [Herdr TUI](https://herdr.dev), [Herdr desktop (Herdr Core)](/herdr-core), [Tmux](/tmux), or [Rex](/rex) on your own Mac, Linux, or Windows machine, so you can watch and drive Claude Code, Codex, and other coding Agents.
+Agents keep running on your Host, the computer running Herdr, Tmux, or Rex, rather than on your phone.
 Use these guides to connect a Host, send instructions in [native Chat](/chat), and set up [Usage widgets](/usage#add-a-widget).
 
-Explore [Heeler for iPhone and iPad](https://heeler.bybee.dev/) or [download Heeler on the App Store](https://apps.apple.com/app/id6797263135).
+Explore [Heeler for iPhone and iPad](https://heelerapp.com/) or [download Heeler on the App Store](https://apps.apple.com/app/id6797263135).
+
+## At a glance
+
+- **App Store:** Listed as "Heeler: Agent Console", for iPhone and iPad on iOS and iPadOS 18 or later. Free, with no account to create, and [open source](https://github.com/ZingerLittleBee/Heeler) under Apache-2.0.
+- **Backends:** Herdr TUI on macOS and Linux, and Herdr TUI 0.9.3 or newer on native Windows; Herdr desktop (Herdr Core) on macOS, Linux, and native Windows; Tmux 3.3 or newer on macOS and Linux; Rex on macOS, Linux, and native Windows.
+- **Connection:** Heeler talks to the Host over SSH, so your code never passes through Heeler's servers. Tailscale, ZeroTier, EasyTier, and tailcat are built in, so the phone needs no VPN app.
+- **Chat:** Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Droid, Amp, and Devin CLI on macOS and Linux. On native Windows, Claude Code, Grok Build, Pi, and Oh My Pi, plus Codex, Antigravity CLI, and Droid on Herdr TUI.
+- **[Notifications](/notifications):** An end-to-end encrypted push when an Agent goes Blocked or Done, and a Live Activity on the Lock Screen and Dynamic Island. On macOS and Linux Hosts they come from the Heeler plugin on Herdr TUI and from the optional Host Helper on Herdr Core, Tmux, and Rex.
+- **Independent:** Not affiliated with Anthropic, OpenAI, or the Herdr project.
 
 <Callout title="New here?">
   With a Mac or Linux Host on the same network as your iPhone or iPad, such as the same Wi-Fi, the quickest start is
@@ -96,7 +105,7 @@ to the internet.
 <Cards>
   <GuideCard slug="herdr-core">Connect to the Herdr desktop app or headless Herdr Core on macOS, Linux, and Windows.</GuideCard>
   <GuideCard slug="tmux">Connect to a Tmux server you already run on macOS or Linux, with Claude Code hooks and the Host Helper.</GuideCard>
-  <GuideCard slug="rex">Connect to a Rex server on macOS, Linux, or Windows, open terminals and start new shells, and use Chat (Claude Code, Codex, Pi, and Oh My Pi on macOS/Linux; Claude Code on Windows).</GuideCard>
+  <GuideCard slug="rex">Connect to a Rex server on macOS, Linux, or Windows, open terminals and start new shells, and use Chat (ten programs on macOS/Linux; Claude Code, Grok Build, Pi, and Oh My Pi on Windows).</GuideCard>
   <GuideCard slug="updates">Update every Host's Heeler plugin and Host Helper from the Hosts tab, and what to do by hand when an update fails.</GuideCard>
   <GuideCard slug="host-routes">Give a Host its LAN address and a route for away; Heeler keeps the first that connects.</GuideCard>
   <GuideCard slug="windows-setup">SSH login and automatic startup of SSH and Herdr on Windows 11.</GuideCard>
@@ -110,6 +119,14 @@ Use Claude Code and Codex on iPhone or iPad through native Chat. Read conversati
 <Cards>
   <GuideCard slug="chat">Open Chat, set up the Host for each program, send messages, and answer a Blocked Agent.</GuideCard>
   <GuideCard slug="chat-troubleshooting">What each Chat message means and what to do about it.</GuideCard>
+</Cards>
+
+## Notifications
+
+Get an end-to-end encrypted push when an Agent is Blocked or Done, even with Heeler closed, and follow a Host's Agents in a Live Activity on the Lock Screen.
+
+<Cards>
+  <GuideCard slug="notifications">Turn on notifications and Live Activity for each Host, see what sends them on each backend, and fix ones that don't arrive.</GuideCard>
 </Cards>
 
 ## Voice Input

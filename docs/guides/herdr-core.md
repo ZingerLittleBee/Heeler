@@ -191,6 +191,8 @@ macOS may notify that `node` can run in the background and list it under Login I
 
 When a **Host Helper:** note shows, tap the Host, then **Host Helper**, and fix that status using the table above.
 
+For what each notification means, the Live Activity, and what to check when none arrive, see [Get Agent Notifications and Live Activity](notifications.md).
+
 ### Remove the Helper
 
 Open **Host Helper** and tap **Remove** to stop the service and delete its files, extensions, and directory.

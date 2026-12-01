@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://heeler.bybee.dev/sitemap-index.xml
+Sitemap: https://heelerapp.com/sitemap-index.xml

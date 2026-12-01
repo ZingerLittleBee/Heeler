@@ -8,6 +8,7 @@ on:
       - docs-site/**
       - docs/guides/**
       - landing/**
+      - site-redirects/**
       - .github/workflows/cloudflare.yml
   push:
     branches: [main]
@@ -15,6 +16,7 @@ on:
       - docs-site/**
       - docs/guides/**
       - landing/**
+      - site-redirects/**
       - .github/workflows/cloudflare.yml
 
 concurrency:
@@ -124,6 +126,29 @@ jobs:
       - name: Deploy landing
         if: steps.scope.outputs.changed == 'true' && github.event_name == 'push'
         run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+
+  site-redirects:
+    name: Site redirects
+    needs: [docs-site, landing]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: site-redirects
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Deploy site redirects
+        run: npx --yes wrangler@4.122.0 deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -712,7 +712,7 @@ enum ChatTroubleshootingGuide {
         let isChinese = localization == "zh-Hans"
         var url = URLComponents()
         url.scheme = "https"
-        url.host = "docs.heeler.bybee.dev"
+        url.host = "docs.heelerapp.com"
         url.path = isChinese ? "/zh/chat-troubleshooting" : "/chat-troubleshooting"
         url.fragment =
             switch section {

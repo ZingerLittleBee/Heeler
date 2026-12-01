@@ -206,13 +206,31 @@ for (const file of markdownFiles) {
 }
 
 // 4. Canonical/indexing contracts and reciprocal language alternatives.
-const origin = 'https://docs.heeler.bybee.dev';
+const origin = 'https://docs.heelerapp.com';
 const sitemap = readFileSync(join(dist, 'sitemap-0.xml'), 'utf8');
 const sitemapURLs = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => match[1]);
 const indexable = [...expected].filter((route) => route !== '/404').map((route) => `${origin}${route}`);
 const redirects = new Set(readFileSync(join(dist, '_redirects'), 'utf8').trim().split('\n'));
 if (!existsSync(join(dist, 'social-card.jpg'))) failures.push('missing social sharing image');
-if (redirects.size !== indexable.length * 4 - 2) failures.push('redirects must cover only published indexable page aliases');
+if (redirects.size !== indexable.length * 4 - 1 || !redirects.has('/sitemap.xml /sitemap-index.xml 301')) {
+  failures.push('redirects must cover only published indexable page aliases and /sitemap.xml');
+}
+for (const prefix of ['', 'zh/']) {
+  const index = join(dist, prefix, 'llms.txt');
+  const full = join(dist, prefix, 'llms-full.txt');
+  if (!existsSync(index)) failures.push(`missing /${prefix}llms.txt`);
+  if (!existsSync(full)) failures.push(`missing /${prefix}llms-full.txt`);
+  const listed = existsSync(index)
+    ? [...readFileSync(index, 'utf8').matchAll(/^- \[.*?\]\((\S+?\.md)\)/gm)].map((match) => match[1])
+    : [];
+  if (JSON.stringify(listed) !== JSON.stringify(guides.map((slug) => `${origin}/${prefix}${slug}.md`))) {
+    failures.push(`/${prefix}llms.txt must link every guide's Markdown in sidebar order`);
+  }
+  const sources = existsSync(full) ? [...readFileSync(full, 'utf8').matchAll(/^Source: (\S+)$/gm)].map((match) => match[1]) : [];
+  if (JSON.stringify(sources) !== JSON.stringify(guides.map((slug) => `${origin}/${prefix}${slug}`))) {
+    failures.push(`/${prefix}llms-full.txt must hold every guide in sidebar order`);
+  }
+}
 if (JSON.stringify([...sitemapURLs].sort()) !== JSON.stringify(indexable.sort())) {
   failures.push('sitemap must contain exactly the clean canonical URLs, without 404 or non-HTML endpoints');
 }
@@ -242,13 +260,19 @@ for (const [route, { html }] of pages) {
   }
   const en = route === '/zh' ? '/' : route.replace(/^\/zh\//, '/');
   const zh = en === '/' ? '/zh' : `/zh${en}`;
-  for (const [lang, target] of [['en', en], ['zh-CN', zh], ['x-default', en]]) {
+  for (const [lang, target] of [['en', en], ['zh-Hans', zh], ['x-default', en]]) {
     if (!html.includes(`hreflang="${lang}" href="${origin}${target}"`)) failures.push(`${route}: incorrect ${lang} alternate`);
   }
   const sitemapEntry = [...sitemap.matchAll(/<url>(.*?)<\/url>/g)].find((match) => match[1].includes(`<loc>${origin}${route}</loc>`))?.[1] ?? '';
-  for (const [lang, target] of [['en', en], ['zh-CN', zh]]) {
+  for (const [lang, target] of [['en', en], ['zh-Hans', zh]]) {
     if (!sitemapEntry.includes(`hreflang="${lang}" href="${origin}${target}"`)) failures.push(`${route}: incorrect ${lang} sitemap alternate`);
   }
+  const markdownAlternates = [...html.matchAll(/<link\b([^>]*)>/gi)]
+    .map(([, attrs = '']) => attrs)
+    .filter((attrs) => getAttr(attrs, 'rel') === 'alternate' && getAttr(attrs, 'type') === 'text/markdown')
+    .map((attrs) => getAttr(attrs, 'href'));
+  const expectedAlternates = route === '/' || route === '/zh' ? [] : [`${origin}${route}.md`];
+  if (JSON.stringify(markdownAlternates) !== JSON.stringify(expectedAlternates)) failures.push(`${route}: incorrect text/markdown alternate`);
   const graph = JSON.parse(html.match(/<script[^>]*type="application\/ld\+json"[^>]*>(.*?)<\/script>/s)?.[1] ?? '{}')['@graph'] ?? [];
   if (route !== '/' && route !== '/zh') {
     const article = graph.find((item) => item['@type'] === 'TechArticle');
@@ -262,7 +286,7 @@ for (const [route, { html }] of pages) {
   // Server-rendered same-page cross-locale <a> link in raw HTML.
   const isZhRoute = route === '/zh' || route.startsWith('/zh/');
   const altTarget = isZhRoute ? en : zh;
-  const altLang = isZhRoute ? 'en' : 'zh-CN';
+  const altLang = isZhRoute ? 'en' : 'zh-Hans';
   const hasCrossLocaleLink = [...html.matchAll(/<a\b([^>]*)>/gi)].some(([, attrs = '']) =>
     getAttr(attrs, 'href') === altTarget && getAttr(attrs, 'hreflang')?.toLowerCase() === altLang.toLowerCase(),
   );

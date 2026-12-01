@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/rex.md at 340a98be -->
+<!-- Translated from docs/guides/rex.md at a8f57cae -->
 # 连接 Rex
 
 通过 SSH 将 Heeler 连接到 Mac、Linux 或 Windows Host 上已在运行的 Rex 服务端，在 Rex 继续运行这些终端的同时，在 iPhone 或 iPad 上打开它们。Host 上的 Rex 服务端在 Heeler 中是该 Host 的一个 Server，与 Herdr TUI、[Herdr Core](herdr-core.md) 和 [Tmux](tmux.md) 并列。
@@ -184,6 +184,8 @@ Pi 和 Oh My Pi 通过 Heeler 的扩展告诉 Chat 自己正处于哪个对话�
 ## 前台提醒
 
 在 **Settings → Notifications → Rex In-App Banners** 中，为当前设备开启一个已识别的 macOS 或 Linux Rex Server。Host 暂时断开时，Heeler 会保留这个选择。提醒包括 Blocked 和 Error；开启 **Include Done** 可在一轮对话完成时提醒。轻点横幅即可打开对应的 Agent。在这里关闭该 Server，即可停止这些提醒，不会修改它的配置。这些横幅只在 Heeler 打开时显示，不需要 Host Helper。
+
+关闭 Heeler 后的通知，以及收不到通知时该检查什么，参见[接收 Agent 通知与 Live Activity](notifications.md)。
 
 ## 尚未支持的功能
 

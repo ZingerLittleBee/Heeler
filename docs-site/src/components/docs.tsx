@@ -54,7 +54,7 @@ export function Docs({ trees, pathname, params, page, children }: DocsProps) {
       setClientPath(current);
       const loc = localeFromPath(current);
       document.documentElement.lang = htmlLang(loc);
-      document.title = loc === 'zh' ? '未找到页面 | Heeler 文档' : 'Page not found | Heeler Docs';
+      document.title = loc === 'zh' ? '未找到页面 | Heeler Docs' : 'Page not found | Heeler Docs';
     };
     sync();
     document.addEventListener('astro:page-load', sync);
@@ -99,7 +99,7 @@ export function Docs({ trees, pathname, params, page, children }: DocsProps) {
             text: websiteLabel,
             label: websiteLabel,
             icon: <GlobeIcon />,
-            url: 'https://heeler.bybee.dev',
+            url: 'https://heelerapp.com',
             external: true,
           },
         ]}
@@ -154,7 +154,7 @@ export function Docs({ trees, pathname, params, page, children }: DocsProps) {
               )}
               <a
                 href={localePath(activePathname, isZh ? 'en' : 'zh')}
-                hrefLang={isZh ? 'en' : 'zh-CN'}
+                hrefLang={isZh ? 'en' : 'zh-Hans'}
                 lang={isZh ? 'en' : 'zh-CN'}
                 className="inline-flex items-center gap-1.5 rounded-md text-sm text-fd-muted-foreground transition-colors hover:text-fd-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
               >

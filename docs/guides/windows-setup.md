@@ -1,11 +1,11 @@
 # Windows setup
 
-Set up OpenSSH and native Herdr TUI on Windows 11 for live Agents and
-terminals in Heeler (without Chat or Pairing), including automatic startup of
+Set up OpenSSH and native Herdr TUI on Windows 11 for live Agents,
+terminals, and Chat in Heeler (without Pairing), including automatic startup of
 SSH and Herdr.
 
 > [!NOTE]
-> For native Chat on Windows (Claude Code, Grok Build, Pi, and Oh My Pi), finish [step 1](#1-enable-ssh) for OpenSSH and then follow [Native Windows in Connect Herdr Core](herdr-core.md#native-windows). For Windows Rex support (with Claude Code Chat), see [Connect Rex](rex.md).
+> For Herdr Core on Windows, with Chat for Claude Code, Grok Build, Pi, and Oh My Pi, finish [step 1](#1-enable-ssh) for OpenSSH and then follow [Native Windows in Connect Herdr Core](herdr-core.md#native-windows). For Rex on Windows, with Chat for the same four programs, see [Connect Rex](rex.md).
 
 ## Before you start
 
@@ -239,8 +239,11 @@ after a reboot.
 ## Supported features and further checks
 
 A native Windows Herdr TUI Host supports manual SSH connections, session
-selection, live Agents and Terminals, and directory browsing. Pairing, Chat, Usage,
-Changes, Skills, uploads, and notification registration are currently unavailable.
+selection, live Agents and Terminals, and directory browsing. With Heeler 0.1.25 or
+newer, it also opens [Chat](chat.md) for Claude Code, Codex, Grok Build, Pi, Oh My Pi,
+Antigravity CLI, and Droid, reading each conversation's files over SFTP. Pairing,
+Usage, Changes, Skills, and notification registration are currently
+unavailable.
 Keep Herdr running before connecting; Heeler does not start the Windows server
 automatically.
 

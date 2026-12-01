@@ -25,9 +25,9 @@
 
 ---
 
-Heeler 是 iPhone 和 iPad 上獨立、開源的 Agent 主控台，也是一款 **Herdr 行動裝置用戶端**，用來管理 Claude Code、Codex 及其他寫程式 Agent。Agent 繼續在你自己的機器上執行，運行於 Herdr TUI、Herdr 桌面應用程式（Herdr Core）或 Tmux 中；Heeler 透過 SSH 直接連線，程式碼不會經過我們的伺服器。你可以一眼看出哪個 Agent 在等你，用原生對話或真實終端機回覆，並在 Agent 受阻或完成時收到加密通知。
+Heeler 是 iPhone 和 iPad 上免費、獨立、開源的 Agent 主控台，也是一款 **Herdr 行動裝置用戶端**，用來管理 Claude Code、Codex 及其他寫程式 Agent。Agent 繼續在你自己的機器上執行，運行於 Herdr TUI、Herdr 桌面應用程式（Herdr Core）、Tmux 或 Rex 中；Heeler 透過 SSH 直接連線，程式碼不會經過我們的伺服器。你可以一眼看出哪個 Agent 在等你，用原生對話或真實終端機回覆，並在 Agent 受阻或完成時收到加密通知。
 
-**[官方網站](https://heeler.bybee.dev)** · **[快速開始](#新增機器)** · **[文件 (English)](https://docs.heeler.bybee.dev)**（[掃碼配對](https://docs.heeler.bybee.dev/pairing) · [Tmux](https://docs.heeler.bybee.dev/tmux) · [Windows](https://docs.heeler.bybee.dev/windows-setup) · [簡體中文文件](https://docs.heeler.bybee.dev/zh)）· [隱私權](PRIVACY.md) · [更新日誌](CHANGELOG.md)
+**[官方網站](https://heelerapp.com)** · **[快速開始](#新增機器)** · **[文件 (English)](https://docs.heelerapp.com)**（[掃碼配對](https://docs.heelerapp.com/pairing) · [Tmux](https://docs.heelerapp.com/tmux) · [Windows](https://docs.heelerapp.com/windows-setup) · [簡體中文文件](https://docs.heelerapp.com/zh)）· [隱私權](PRIVACY.md) · [更新日誌](CHANGELOG.md)
 
 ## 螢幕截圖
 
@@ -54,17 +54,17 @@ Heeler 是 iPhone 和 iPad 上獨立、開源的 Agent 主控台，也是一款 
 
 <a href="docs/ipad-screenshots.md"><img src="docs/images/windowed-ipad.png" width="760" alt="iPad 浮動視窗中的 Heeler" /></a>
 
-[查看 iPad 螢幕截圖](https://heeler.bybee.dev/ipad)
+[查看 iPad 螢幕截圖](https://heelerapp.com/ipad)
 
 ## 功能特色
 
 - **主控台**：所有機器上的 Agent 集中在一份即時清單中，受阻者優先，可依主機篩選。
-- **對話**：以原生訊息閱讀 Agent 的對話，並用按鈕回應受阻的 Agent。macOS 與 Linux 上支援 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Droid、Amp 與 Devin CLI，原生 Windows 上支援的程式較少。[對話指南 (English)](https://docs.heeler.bybee.dev/chat)
+- **對話**：以原生訊息閱讀 Agent 的對話，並用按鈕回應受阻的 Agent。macOS 與 Linux 上支援 Claude Code、Codex、Pi、Oh My Pi、Grok Build、OpenCode、Antigravity CLI、Droid、Amp 與 Devin CLI，原生 Windows 上支援的程式較少。[對話指南 (English)](https://docs.heelerapp.com/chat)
 - **即時終端機**：以 libghostty 繪製 Agent 的真實終端機，支援原生捲動回溯與選取；也能在 Agent 所在的資料夾開啟一般 Shell。
 - **通知與即時動態**：Agent 受阻或完成時收到端對端加密的推播，鎖定畫面與動態島即時顯示 Agent。中繼伺服器無法讀取內容。[隱私權說明](PRIVACY.md)
-- **用量**：Claude Code、Codex 與 Antigravity CLI 的用量上限及重設時間、最多 30 天的 Token 用量與預估 API 費用，以及主畫面與鎖定畫面小工具。[用量指南 (English)](https://docs.heeler.bybee.dev/usage)
-- **輸入框**：用完整的 iOS 鍵盤或語音撰寫草稿，再一次傳送。工具鍵盤提供 Agent 控制鍵、技能與片語，還能附上照片或最大 64 MiB 的檔案。[語音輸入指南 (English)](https://docs.heeler.bybee.dev/voice-input)
-- **隨處連線**：內建 Tailscale、ZeroTier、EasyTier 與 tailcat，手機不必安裝 VPN App。無法直接連通的機器可透過跳板主機連線，一台主機可以有多條路由。[覆蓋網路](https://docs.heeler.bybee.dev/overlay-networks) · [跳板主機](https://docs.heeler.bybee.dev/vps-jump-host-setup) · [多條路由](https://docs.heeler.bybee.dev/host-routes) (English)
+- **用量**：Claude Code、Codex 與 Antigravity CLI 的用量上限及重設時間、最多 30 天的 Token 用量與預估 API 費用，以及主畫面與鎖定畫面小工具。[用量指南 (English)](https://docs.heelerapp.com/usage)
+- **輸入框**：用完整的 iOS 鍵盤或語音撰寫草稿，再一次傳送。工具鍵盤提供 Agent 控制鍵、技能與片語，還能附上照片或最大 64 MiB 的檔案。[語音輸入指南 (English)](https://docs.heelerapp.com/voice-input)
+- **隨處連線**：內建 Tailscale、ZeroTier、EasyTier 與 tailcat，手機不必安裝 VPN App。無法直接連通的機器可透過跳板主機連線，一台主機可以有多條路由。[覆蓋網路](https://docs.heelerapp.com/overlay-networks) · [跳板主機](https://docs.heelerapp.com/vps-jump-host-setup) · [多條路由](https://docs.heelerapp.com/host-routes) (English)
 - **其他**：QR 配對、工作樹、檢視已暫存與未暫存檔案的變更頁面、唯讀的 Files 檔案瀏覽與 localhost Port Preview（macOS/Linux）、Agent 之間的 Hand Off、30 種佈景主題，以及支援 Magic Keyboard 快速鍵、多視窗與拖放的 iPad 版。
 
 ## 安裝
@@ -73,11 +73,11 @@ Heeler 是 iPhone 和 iPad 上獨立、開源的 Agent 主控台，也是一款 
 
 | 後端 | 執行平台 | 指南 (English) |
 | --- | --- | --- |
-| [Herdr TUI](https://herdr.dev/docs/install/) | macOS、Linux | [掃碼配對](https://docs.heeler.bybee.dev/pairing) |
-| Herdr TUI 0.9.3 或更新版本 | 原生 Windows | [Windows 設定](https://docs.heeler.bybee.dev/windows-setup) |
-| Herdr 桌面應用程式或 Herdr Core | macOS、Linux、原生 Windows | [連線到 Herdr Core](https://docs.heeler.bybee.dev/herdr-core) |
-| Tmux 3.3 或更新版本 | macOS、Linux | [連線到 Tmux](https://docs.heeler.bybee.dev/tmux) |
-| Rex（macOS/Linux 需要 Heeler 0.1.21+，原生 Windows 與 New Terminal 需要 0.1.24+） | macOS、Linux、原生 Windows | [連線到 Rex](https://docs.heeler.bybee.dev/rex) |
+| [Herdr TUI](https://herdr.dev/docs/install/) | macOS、Linux | [掃碼配對](https://docs.heelerapp.com/pairing) |
+| Herdr TUI 0.9.3 或更新版本 | 原生 Windows | [Windows 設定](https://docs.heelerapp.com/windows-setup) |
+| Herdr 桌面應用程式或 Herdr Core | macOS、Linux、原生 Windows | [連線到 Herdr Core](https://docs.heelerapp.com/herdr-core) |
+| Tmux 3.3 或更新版本 | macOS、Linux | [連線到 Tmux](https://docs.heelerapp.com/tmux) |
+| Rex（macOS/Linux 需要 Heeler 0.1.21+，原生 Windows 與 New Terminal 需要 0.1.24+） | macOS、Linux、原生 Windows | [連線到 Rex](https://docs.heelerapp.com/rex) |
 
 ## 新增機器
 
@@ -90,22 +90,22 @@ herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes
 herdr plugin action invoke heeler.pair
 ```
 
-掃描它顯示的配對碼，這台機器就會新增為主機，位址、主機金鑰指紋與 SSH 金鑰一併就緒。機器上沒有 Herdr、只執行 Herdr Core 或 Tmux 時，執行 `npx -y heeler-pair@latest` 可以顯示同樣的配對碼（需要 Node 20 或更新版本，以及 Heeler 0.1.21+）。[配對指南 (English)](https://docs.heeler.bybee.dev/pairing)
+掃描它顯示的配對碼，這台機器就會新增為主機，位址、主機金鑰指紋與 SSH 金鑰一併就緒。機器上沒有 Herdr、只執行 Herdr Core 或 Tmux 時，執行 `npx -y heeler-pair@latest` 可以顯示同樣的配對碼（需要 Node 20 或更新版本，以及 Heeler 0.1.21+）。[配對指南 (English)](https://docs.heelerapp.com/pairing)
 
-**或者輸入位址。** 適用於所有後端。在**主機**分頁點一下 **+**，輸入位址和 SSH 使用者，Heeler 會列出這台機器上執行的 Herdr TUI、Herdr Core、每個 Tmux 伺服器和 Rex。一台主機可以同時使用其中多個。[連線到 Herdr Core](https://docs.heeler.bybee.dev/herdr-core) · [連線到 Tmux](https://docs.heeler.bybee.dev/tmux) · [連線到 Rex](https://docs.heeler.bybee.dev/rex) · [Windows 設定](https://docs.heeler.bybee.dev/windows-setup) (English)
+**或者輸入位址。** 適用於所有後端。在**主機**分頁點一下 **+**，輸入位址和 SSH 使用者，Heeler 會列出這台機器上執行的 Herdr TUI、Herdr Core、每個 Tmux 伺服器和 Rex。一台主機可以同時使用其中多個。[連線到 Herdr Core](https://docs.heelerapp.com/herdr-core) · [連線到 Tmux](https://docs.heelerapp.com/tmux) · [連線到 Rex](https://docs.heelerapp.com/rex) · [Windows 設定](https://docs.heelerapp.com/windows-setup) (English)
 
-**不在同一個網路時。** 透過內建的[覆蓋網路](https://docs.heeler.bybee.dev/overlay-networks)（[Tailscale](https://docs.heeler.bybee.dev/tailscale)、[ZeroTier](https://docs.heeler.bybee.dev/zerotier)、[EasyTier](https://docs.heeler.bybee.dev/easytier)、[tailcat](https://docs.heeler.bybee.dev/tailcat)）、[跳板主機](https://docs.heeler.bybee.dev/vps-jump-host-setup)或 [Cloudflare Tunnel](https://docs.heeler.bybee.dev/cloudflare-tunnel) 連線，並為主機設定[多條路由](https://docs.heeler.bybee.dev/host-routes)（以上指南皆為 English），在家或在外都能連上。
+**不在同一個網路時。** 透過內建的[覆蓋網路](https://docs.heelerapp.com/overlay-networks)（[Tailscale](https://docs.heelerapp.com/tailscale)、[ZeroTier](https://docs.heelerapp.com/zerotier)、[EasyTier](https://docs.heelerapp.com/easytier)、[tailcat](https://docs.heelerapp.com/tailcat)）、[跳板主機](https://docs.heelerapp.com/vps-jump-host-setup)或 [Cloudflare Tunnel](https://docs.heelerapp.com/cloudflare-tunnel) 連線，並為主機設定[多條路由](https://docs.heelerapp.com/host-routes)（以上指南皆為 English），在家或在外都能連上。
 
 ## 連線方式
 
 Heeler 只需要 SSH 連線和一個執行中的後端：不需變更伺服器，連線本身也不需額外安裝套件。
 
-- **Herdr TUI**：透過 stream-local 轉送連到 `herdr.sock`，使用 Herdr 的 JSON API，終端機則在 SSH PTY 上執行。OpenSSH 預設允許這種轉送，但 [Fedora 或 RHEL 上的 SELinux (English)](https://docs.heeler.bybee.dev/selinux) 可能會拒絕。
+- **Herdr TUI**：透過 stream-local 轉送連到 `herdr.sock`，使用 Herdr 的 JSON API，終端機則在 SSH PTY 上執行。OpenSSH 預設允許這種轉送，但 [Fedora 或 RHEL 上的 SELinux (English)](https://docs.heelerapp.com/selinux) 可能會拒絕。
 - **Herdr Core**：與 core 的 socket 之間使用一條分幀連線。
 - **Tmux**：以控制模式逐窗格接入，與桌面用戶端並存，Agent 狀態由 Claude Code hooks、Pi/Oh My Pi 擴充功能與選用的 Host Helper 回報。
 - **Rex**：與已在執行的 Rex 伺服器之間使用一條 WebSocket 連線（macOS/Linux 透過 Unix socket，原生 Windows 透過 Rex 內建的 stdio 橋接），每個開啟的終端機另用一條通道。Heeler 絕不會啟動 Rex 伺服器。原生 Windows 上，Rex 的對話支援 Claude Code、Grok Build、Pi 與 Oh My Pi。
 
-在 macOS 與 Linux 主機上，通知、即時動態與用量由 [Heeler 外掛](plugin/README.md)（Herdr TUI）或選用的 Host Helper（Herdr Core、Tmux、Rex）提供。[更新外掛與 Host Helper (English)](https://docs.heeler.bybee.dev/updates)
+在 macOS 與 Linux 主機上，通知、即時動態與用量由 [Heeler 外掛](plugin/README.md)（Herdr TUI）或選用的 Host Helper（Herdr Core、Tmux、Rex）提供。[更新外掛與 Host Helper (English)](https://docs.heelerapp.com/updates)
 
 私密金鑰在裝置上產生，只存放在鑰匙圈。主機金鑰由配對碼固定，或在首次連線時由你核對指紋後確認。傳輸層的設計決策記錄在 [`docs/adr/`](docs/adr)。
 

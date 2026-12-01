@@ -1,1 +1,1 @@
-herdr,tmux,rex,AI,SSH,terminal,remote,developer,worktree,chat,usage,voice,linux,desktop,core,monitor
+claude,code,codex,cli,ai,tmux,ssh,herdr,rex,core,remote,terminal,usage,monitor,notifier,tailscale

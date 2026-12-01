@@ -184,6 +184,8 @@ Open the Host in **Hosts**, tap its **Rex** Server, tap **Host Helper**, review 
 
 In **Settings → Notifications → Rex In-App Banners**, turn on a recognized macOS or Linux Rex Server on this device. Heeler keeps that choice if the Host temporarily disconnects. Blocked and Error are included. Turn on **Include Done** for completed turns. Tap a banner to open its Agent. Switching the Server off here stops these alerts without editing its configuration. These banners show only while Heeler is open and need no Host Helper.
 
+For notifications with Heeler closed and what to check when none arrive, see [Get Agent Notifications and Live Activity](notifications.md).
+
 ## What Heeler does not do yet
 
 - **Layout.** Use Rex on the Host to split or rearrange panes, to move a detached terminal or one Pane of a split, and to close or move anything on a Rex server older than API revision 20 (or 22 for **Move to Workspace**). Heeler follows the resulting inventory.

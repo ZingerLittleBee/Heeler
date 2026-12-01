@@ -15,7 +15,7 @@ export const steps = [
     label: 'Chat',
     lead: 'Answer',
     dim: 'in one tap.',
-    body: 'Read the conversation as native messages and answer a Blocked Agent with one tap. Works with Claude Code, Codex and five more.',
+    body: 'Read the conversation as native messages and answer a Blocked Agent with one tap. Works with Claude Code, Codex and eight more.',
   },
   {
     screen: 'live-terminal',
@@ -75,7 +75,18 @@ export const backends = [
 ];
 
 /** Agents whose conversations Chat can read. */
-export const agents = ['Claude Code', 'Codex', 'Pi', 'Oh My Pi', 'Grok Build', 'OpenCode', 'Antigravity CLI'];
+export const agents = [
+  'Claude Code',
+  'Codex',
+  'Pi',
+  'Oh My Pi',
+  'Grok Build',
+  'OpenCode',
+  'Antigravity CLI',
+  'Droid',
+  'Amp',
+  'Devin CLI',
+];
 
 export const overlays = ['Tailscale', 'ZeroTier', 'EasyTier', 'tailcat'];
 export const routes = ['Direct', 'Tailscale', 'Jump Host'];
@@ -105,14 +116,18 @@ export const faq = [
   },
   {
     q: 'Which agents work?',
-    a: 'Chat supports Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode and Antigravity CLI. The live terminal shows whatever your Agent runs.',
+    a: 'Chat supports Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Droid, Amp and Devin CLI on macOS and Linux, and fewer programs on native Windows. The live terminal shows whatever your Agent runs.',
   },
   {
     q: 'Does it work on iPad?',
     a: 'Yes, with Magic Keyboard shortcuts, multiple windows, and drag and drop. <a href="/ipad">See the iPad screenshots</a>.',
   },
   {
+    q: 'Is Heeler free?',
+    a: 'Yes. Heeler is free on the App Store for iPhone and iPad on iOS 18 or newer, with no in-app purchases and no Heeler account. It is open source under Apache-2.0.',
+  },
+  {
     q: 'Is Heeler an official Claude Code, Codex, or Herdr app?',
-    a: 'No. Heeler is independent and open source. It is not affiliated with Anthropic, OpenAI, or the Herdr project.',
+    a: 'No. Heeler is independent and open source. It is not affiliated with Anthropic, OpenAI, or the Herdr project. <a href="/herdr">See how Heeler works with Herdr</a>.',
   },
 ];

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "Marketing site for Heeler (heeler.bybee.dev), built with Astro and deployed to Cloudflare Workers",
+  "description": "Marketing site for Heeler (heelerapp.com), built with Astro and deployed to Cloudflare Workers",
   "type": "module",
   "engines": {
     "node": ">=20"

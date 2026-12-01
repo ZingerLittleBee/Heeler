@@ -25,9 +25,9 @@ English | [简体中文](./README-zh.md) | [繁體中文](./README-zh-TW.md) | [
 
 ---
 
-Heeler is an independent, open-source agent console and **Herdr mobile client** for Claude Code, Codex, and other coding Agents on iPhone and iPad. Agents keep running on your own machines in Herdr TUI, the Herdr desktop app (Herdr Core), or Tmux, and Heeler connects to them over SSH, so your code never passes through our servers. See which Agent needs you, answer in native Chat or the real terminal, and get an encrypted notification the moment one goes Blocked or Done.
+Heeler is a free, independent, open-source agent console and **Herdr mobile client** for Claude Code, Codex, and other coding Agents on iPhone and iPad. Agents keep running on your own machines in Herdr TUI, the Herdr desktop app (Herdr Core), Tmux, or Rex, and Heeler connects to them over SSH, so your code never passes through our servers. See which Agent needs you, answer in native Chat or the real terminal, and get an encrypted notification the moment one goes Blocked or Done.
 
-**[Website](https://heeler.bybee.dev)** · **[Quick Start](#adding-a-machine)** · **[Documentation](https://docs.heeler.bybee.dev)** ([Pairing](https://docs.heeler.bybee.dev/pairing) · [Tmux](https://docs.heeler.bybee.dev/tmux) · [Windows](https://docs.heeler.bybee.dev/windows-setup)) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md)
+**[Website](https://heelerapp.com)** · **[Quick Start](#adding-a-machine)** · **[Documentation](https://docs.heelerapp.com)** ([Pairing](https://docs.heelerapp.com/pairing) · [Tmux](https://docs.heelerapp.com/tmux) · [Windows](https://docs.heelerapp.com/windows-setup)) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md)
 
 ## Screenshots
 
@@ -54,17 +54,17 @@ Heeler is an independent, open-source agent console and **Herdr mobile client** 
 
 <a href="docs/ipad-screenshots.md"><img src="docs/images/windowed-ipad.png" width="760" alt="Heeler in a floating iPad window" /></a>
 
-[View iPad screenshots](https://heeler.bybee.dev/ipad)
+[View iPad screenshots](https://heelerapp.com/ipad)
 
 ## Features
 
 - **Console**: every Agent on every machine in one live list, sorted with Blocked first and filterable by Host.
-- **Chat**: an Agent's conversation as native messages, with buttons to answer a Blocked Agent. For Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Droid, Amp, and Devin CLI on macOS and Linux, and for fewer programs on native Windows. [Chat guide](https://docs.heeler.bybee.dev/chat)
+- **Chat**: an Agent's conversation as native messages, with buttons to answer a Blocked Agent. For Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Droid, Amp, and Devin CLI on macOS and Linux, and for fewer programs on native Windows. [Chat guide](https://docs.heelerapp.com/chat)
 - **Live terminal**: the Agent's real terminal, rendered by libghostty with native scrollback and selection, and a plain shell in the Agent's directory.
 - **Notifications and Live Activities**: an end-to-end encrypted push when an Agent goes Blocked or Done, and your Agents on the Lock Screen and Dynamic Island. The relay cannot read the content. [Privacy](PRIVACY.md)
-- **Usage**: Claude Code, Codex, and Antigravity CLI Usage Limits with their reset times, up to 30 days of Token Usage with its estimated API cost, and Home Screen and Lock Screen widgets. [Usage guide](https://docs.heeler.bybee.dev/usage)
-- **Composer**: draft with the full iOS keyboard or by voice, then Send once. The tools keyboard adds Agent control keys, Skills, and Snippets, and you can attach a photo or a file up to 64 MiB. [Voice Input guide](https://docs.heeler.bybee.dev/voice-input)
-- **Reach from anywhere**: Tailscale, ZeroTier, EasyTier, and tailcat are built into the app, so the phone needs no VPN app. A Jump Host covers machines you cannot route to, and a Host can have several routes. [Overlay networks](https://docs.heeler.bybee.dev/overlay-networks) · [Jump Host](https://docs.heeler.bybee.dev/vps-jump-host-setup) · [Routes](https://docs.heeler.bybee.dev/host-routes)
+- **Usage**: Claude Code, Codex, and Antigravity CLI Usage Limits with their reset times, up to 30 days of Token Usage with its estimated API cost, and Home Screen and Lock Screen widgets. [Usage guide](https://docs.heelerapp.com/usage)
+- **Composer**: draft with the full iOS keyboard or by voice, then Send once. The tools keyboard adds Agent control keys, Skills, and Snippets, and you can attach a photo or a file up to 64 MiB. [Voice Input guide](https://docs.heelerapp.com/voice-input)
+- **Reach from anywhere**: Tailscale, ZeroTier, EasyTier, and tailcat are built into the app, so the phone needs no VPN app. A Jump Host covers machines you cannot route to, and a Host can have several routes. [Overlay networks](https://docs.heelerapp.com/overlay-networks) · [Jump Host](https://docs.heelerapp.com/vps-jump-host-setup) · [Routes](https://docs.heelerapp.com/host-routes)
 - **Also**: QR pairing, Worktrees, a Changes view of staged and unstaged files, a read-only Files browser and localhost Port Preview (macOS/Linux), Hand Off between Agents, 30 themes, and iPad with Magic Keyboard shortcuts, multiwindow, and drag and drop.
 
 ## Installation
@@ -73,11 +73,11 @@ Install Heeler from the [App Store](https://apps.apple.com/us/app/id6797263135) 
 
 | Backend | Runs on | Guide |
 | --- | --- | --- |
-| [Herdr TUI](https://herdr.dev/docs/install/) | macOS, Linux | [Pair by scanning](https://docs.heeler.bybee.dev/pairing) |
-| Herdr TUI 0.9.3 or newer | Native Windows | [Windows setup](https://docs.heeler.bybee.dev/windows-setup) |
-| Herdr desktop app or Herdr Core | macOS, Linux, native Windows | [Connect Herdr Core](https://docs.heeler.bybee.dev/herdr-core) |
-| Tmux 3.3 or newer | macOS, Linux | [Connect Tmux](https://docs.heeler.bybee.dev/tmux) |
-| Rex (Heeler 0.1.21+ on macOS/Linux, 0.1.24+ for native Windows and New Terminal) | macOS, Linux, native Windows | [Connect Rex](https://docs.heeler.bybee.dev/rex) |
+| [Herdr TUI](https://herdr.dev/docs/install/) | macOS, Linux | [Pair by scanning](https://docs.heelerapp.com/pairing) |
+| Herdr TUI 0.9.3 or newer | Native Windows | [Windows setup](https://docs.heelerapp.com/windows-setup) |
+| Herdr desktop app or Herdr Core | macOS, Linux, native Windows | [Connect Herdr Core](https://docs.heelerapp.com/herdr-core) |
+| Tmux 3.3 or newer | macOS, Linux | [Connect Tmux](https://docs.heelerapp.com/tmux) |
+| Rex (Heeler 0.1.21+ on macOS/Linux, 0.1.24+ for native Windows and New Terminal) | macOS, Linux, native Windows | [Connect Rex](https://docs.heelerapp.com/rex) |
 
 ## Adding a machine
 
@@ -90,22 +90,22 @@ herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes
 herdr plugin action invoke heeler.pair
 ```
 
-Scan the code it shows and the machine is added as a Host, with its addresses, host key fingerprint, and SSH key in place. On a machine without Herdr, such as one that runs only Herdr Core or Tmux, `npx -y heeler-pair@latest` shows the same code (Node 20 or newer, Heeler 0.1.21+). [Pairing guide](https://docs.heeler.bybee.dev/pairing)
+Scan the code it shows and the machine is added as a Host, with its addresses, host key fingerprint, and SSH key in place. On a machine without Herdr, such as one that runs only Herdr Core or Tmux, `npx -y heeler-pair@latest` shows the same code (Node 20 or newer, Heeler 0.1.21+). [Pairing guide](https://docs.heelerapp.com/pairing)
 
-**Or enter the address.** This works for every backend. In **Hosts**, tap **+**, enter the address and your SSH user, and Heeler lists what the machine runs: Herdr TUI, Herdr Core, each Tmux server, and Rex. One Host can carry several of them. [Connect Herdr Core](https://docs.heeler.bybee.dev/herdr-core) · [Connect Tmux](https://docs.heeler.bybee.dev/tmux) · [Connect Rex](https://docs.heeler.bybee.dev/rex) · [Windows setup](https://docs.heeler.bybee.dev/windows-setup)
+**Or enter the address.** This works for every backend. In **Hosts**, tap **+**, enter the address and your SSH user, and Heeler lists what the machine runs: Herdr TUI, Herdr Core, each Tmux server, and Rex. One Host can carry several of them. [Connect Herdr Core](https://docs.heelerapp.com/herdr-core) · [Connect Tmux](https://docs.heelerapp.com/tmux) · [Connect Rex](https://docs.heelerapp.com/rex) · [Windows setup](https://docs.heelerapp.com/windows-setup)
 
-**Away from home.** Reach the machine over a built-in [overlay network](https://docs.heeler.bybee.dev/overlay-networks) ([Tailscale](https://docs.heeler.bybee.dev/tailscale), [ZeroTier](https://docs.heeler.bybee.dev/zerotier), [EasyTier](https://docs.heeler.bybee.dev/easytier), [tailcat](https://docs.heeler.bybee.dev/tailcat)), a [Jump Host](https://docs.heeler.bybee.dev/vps-jump-host-setup), or [Cloudflare Tunnel](https://docs.heeler.bybee.dev/cloudflare-tunnel), and give the Host [several routes](https://docs.heeler.bybee.dev/host-routes) so it works at home and away.
+**Away from home.** Reach the machine over a built-in [overlay network](https://docs.heelerapp.com/overlay-networks) ([Tailscale](https://docs.heelerapp.com/tailscale), [ZeroTier](https://docs.heelerapp.com/zerotier), [EasyTier](https://docs.heelerapp.com/easytier), [tailcat](https://docs.heelerapp.com/tailcat)), a [Jump Host](https://docs.heelerapp.com/vps-jump-host-setup), or [Cloudflare Tunnel](https://docs.heelerapp.com/cloudflare-tunnel), and give the Host [several routes](https://docs.heelerapp.com/host-routes) so it works at home and away.
 
 ## How it connects
 
 Heeler needs only SSH access and a running backend: no server changes, and no extra packages to connect.
 
-- **Herdr TUI**: Herdr's JSON API over stream-local forwarding to `herdr.sock`, with terminals on an SSH PTY. OpenSSH allows the forwarding by default, though [SELinux on Fedora or RHEL](https://docs.heeler.bybee.dev/selinux) can deny it.
+- **Herdr TUI**: Herdr's JSON API over stream-local forwarding to `herdr.sock`, with terminals on an SSH PTY. OpenSSH allows the forwarding by default, though [SELinux on Fedora or RHEL](https://docs.heelerapp.com/selinux) can deny it.
 - **Herdr Core**: one framed link to the core's socket.
 - **Tmux**: control mode, attached per Pane alongside your desktop clients, with Agent status reported by Claude Code hooks, Pi/Oh My Pi extensions, and the optional Host Helper.
 - **Rex**: one WebSocket link to a running Rex server (over its Unix socket on macOS/Linux, or Rex's stdio bridge on native Windows), plus one channel per open terminal. Heeler never starts a Rex server. On native Windows, Rex Chat supports Claude Code, Grok Build, Pi, and Oh My Pi.
 
-On macOS and Linux Hosts, notifications, Live Activities, and Usage come from the [Heeler plugin](plugin/README.md) on Herdr TUI and from the optional Host Helper on Herdr Core, Tmux, and Rex. [Update the plugin and Host Helper](https://docs.heeler.bybee.dev/updates)
+On macOS and Linux Hosts, notifications, Live Activities, and Usage come from the [Heeler plugin](plugin/README.md) on Herdr TUI and from the optional Host Helper on Herdr Core, Tmux, and Rex. [Update the plugin and Host Helper](https://docs.heelerapp.com/updates)
 
 Private keys are generated on the device and stay in the Keychain. A Host's key is pinned by its Pairing Code or confirmed by fingerprint on first connect. The decisions behind the transport are recorded in [`docs/adr/`](docs/adr).
 

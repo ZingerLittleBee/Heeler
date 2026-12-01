@@ -1,0 +1,613 @@
+---
+import { Picture } from 'astro:assets';
+import appStoreBadge from '../assets/badges/app-store-badge.svg';
+import chatShot from '../assets/screens/chat-iphone.png';
+import consoleShot from '../assets/screens/console-iphone.png';
+import terminalShot from '../assets/screens/live-terminal-iphone.png';
+import { pairCommands } from '../components/home/content';
+import { links } from '../data/links';
+import Layout from '../layouts/Layout.astro';
+import '../styles/substrate/index.css';
+import '../styles/landing.css';
+
+const title = 'Herdr on iPhone & iPad: Heeler for Herdr TUI and Herdr Core';
+const description =
+  'Use Herdr TUI and Herdr desktop (Herdr Core) on iPhone and iPad with Heeler, a free app: every Agent, live terminals, Chat, and notifications over SSH.';
+const canonical = new URL('/herdr', Astro.site).href;
+const guide = (slug: string) => `${links.docs}${slug}`;
+const herdrMobile = 'https://herdr.dev/mobile/';
+const herdrAppStore = 'https://apps.apple.com/app/id6828898364';
+
+const shots = [
+  {
+    image: consoleShot,
+    label: 'Console',
+    alt: 'Heeler on iPhone: the Agents list with a status ring on every Agent, across two Hosts',
+  },
+  {
+    image: chatShot,
+    label: 'Chat',
+    alt: "Heeler on iPhone: an Agent's conversation as native messages, with the Composer below",
+  },
+  {
+    image: terminalShot,
+    label: 'Live terminal',
+    alt: "Heeler on iPhone: Claude Code's live terminal with a key row for Esc, Tab, and the arrows",
+  },
+];
+
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'WebPage',
+      '@id': `${canonical}#webpage`,
+      url: canonical,
+      name: title,
+      description,
+      inLanguage: 'en',
+      isPartOf: { '@id': `${Astro.site}#website` },
+      about: { '@id': `${Astro.site}#app` },
+    },
+  ],
+};
+---
+
+<Layout title={title} description={description}>
+  <script is:inline slot="head" type="application/ld+json" set:html={JSON.stringify(structuredData).replace(/</g, '\\u003c')} />
+  <section class="section">
+    <div class="container page">
+      <a class="back-link text-link" href="/">
+        <span aria-hidden="true">&larr;</span> Back to Heeler
+      </a>
+      <h1 class="section-title">Herdr on iPhone and iPad</h1>
+      <p class="section-lede">
+        Heeler puts the Agents you run in Herdr TUI and the Herdr desktop app (Herdr Core) on your iPhone and iPad. It connects over SSH to Herdr on your own Mac, Linux, or Windows machine, so your Agents keep running there and your code never passes through Heeler's servers.
+      </p>
+      <p class="intro-copy">
+        Heeler is a free, independent, open-source app for Claude Code, Codex, and other coding Agents, with no in-app purchases and no Heeler account. It is not affiliated with the Herdr project.
+      </p>
+      <div class="store-actions">
+        <a class="store-link" href={links.appStore} target="_blank" rel="noopener">
+          <img src={appStoreBadge.src} alt="Download on the App Store" width="144" height="48" />
+        </a>
+        <p class="store-note">Free for iPhone and iPad, on iOS 18 or newer.</p>
+      </div>
+      <div class="shots">
+        {
+          shots.map((shot, index) => (
+            <figure>
+              <Picture
+                src={shot.image}
+                alt={shot.alt}
+                formats={['avif', 'webp']}
+                widths={[320, 640, 960]}
+                sizes="(max-width: 559px) 68vw, (max-width: 1024px) calc((100vw - 96px) / 3), 300px"
+                loading={index === 0 ? 'eager' : 'lazy'}
+              />
+              <figcaption>{shot.label}</figcaption>
+            </figure>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container page">
+      <h2>What Heeler does with Herdr</h2>
+      <p class="lede">Each of these works on Herdr TUI and Herdr Core Hosts. Where a feature needs macOS or Linux, it says so.</p>
+      <div class="cards">
+        <div class="card">
+          <h3>One Console for every Agent</h3>
+          <p>Agents from Herdr TUI and Herdr Core on all your machines, in one live list. Blocked comes first, so the Agent waiting on you is the first thing you see. With the Herdr desktop app, Heeler follows its spaces and tabs.</p>
+        </div>
+        <div class="card">
+          <h3>The live terminal</h3>
+          <p>Open an Agent's real terminal, rendered by libghostty with native scrollback and selection. Type straight in with Direct Input, with keys for Esc, Tab, Control, and the arrows.</p>
+        </div>
+        <div class="card">
+          <h3>Native Chat</h3>
+          <p>
+            Read the conversation as native messages and answer a Blocked Agent with one tap. On macOS and Linux, Chat works with Claude Code, Codex, Pi, Oh My Pi, Grok Build, OpenCode, Antigravity CLI, Droid, Amp, and Devin CLI, and with fewer programs on native Windows. On Herdr TUI, most programs need Herdr's integration installed, Amp uses Heeler's Amp plugin, and Devin CLI needs no plugin.
+          </p>
+          <a class="text-link card-link" href={guide('chat')} target="_blank" rel="noopener">Chat guide</a>
+        </div>
+        <div class="card">
+          <h3>Notifications and Live Activity</h3>
+          <p>An end-to-end encrypted push when an Agent goes Blocked or Done, and your Agents on the Lock Screen and in the Dynamic Island. On macOS and Linux, they come from the Heeler plugin on Herdr TUI and from the optional Host Helper on Herdr Core.</p>
+          <p class="fine">Notification bodies and Agent details stay end-to-end encrypted; Live Activity counts and delivery metadata pass through the relay.</p>
+        </div>
+        <div class="card">
+          <h3>Usage</h3>
+          <p>Claude Code, Codex, and Antigravity CLI Usage Limits with reset times, 30 days of Token Usage with its estimated API cost, and Home Screen and Lock Screen widgets, on macOS and Linux Hosts.</p>
+          <a class="text-link card-link" href={guide('usage')} target="_blank" rel="noopener">Usage guide</a>
+        </div>
+        <div class="card">
+          <h3>Voice Input</h3>
+          <p>Tap the mic in the Composer and speak. Heeler turns it into a draft, on device on iOS 26 or later, or with your own speech API key.</p>
+          <a class="text-link card-link" href={guide('voice-input')} target="_blank" rel="noopener">Voice Input guide</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container page">
+      <h2>Herdr TUI and Herdr desktop (Herdr Core)</h2>
+      <p class="lede">Herdr TUI and Herdr Core are separate servers with their own Agents. Heeler connects to both over SSH, and on a machine that runs both, each is a Server of the same Host.</p>
+      <div class="cards cards-two">
+        <div class="card">
+          <h3>Herdr TUI</h3>
+          <p>Herdr in your terminal, started with <code>herdr</code>.</p>
+          <dl>
+            <div>
+              <dt>macOS and Linux</dt>
+              <dd>Herdr 0.7.5 or newer. Heeler reaches Herdr's API socket through SSH stream-local forwarding and opens terminals on an SSH PTY. Pair by scanning a QR code from the Heeler plugin.</dd>
+            </div>
+            <div>
+              <dt>Native Windows</dt>
+              <dd>Herdr 0.9.3 or newer with OpenSSH Server. Heeler uses <code>herdr remote-api-bridge</code> and <code>herdr terminal session control</code> over SSH. Add the machine by its address; pairing, notifications, and Usage are currently unavailable there.</dd>
+            </div>
+          </dl>
+          <div class="card-links">
+            <a class="text-link card-link" href={guide('pairing')} target="_blank" rel="noopener">Pairing guide</a>
+            <a class="text-link card-link" href={guide('windows-setup')} target="_blank" rel="noopener">Windows setup</a>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Herdr desktop (Herdr Core)</h3>
+          <p>Agents in the Herdr desktop app belong to Herdr Core. Heeler follows the app's spaces and tabs, and also connects to Herdr Core running on its own. Start the desktop app or the core before you connect.</p>
+          <dl>
+            <div>
+              <dt>macOS and Linux</dt>
+              <dd>One framed link to the core's socket through SSH stream-local forwarding. Pair with <code>npx -y heeler-pair@latest</code> or enter the address. The optional Host Helper adds notifications, Live Activity, and Usage.</dd>
+            </div>
+            <div>
+              <dt>Native Windows</dt>
+              <dd>Heeler runs <code>herdr-core connect</code> over SSH to reach <code>herdr-core.exe</code> on its named pipe. Chat works for Claude Code, Grok Build, Pi, and Oh My Pi; the Host Helper is not available.</dd>
+            </div>
+          </dl>
+          <div class="card-links">
+            <a class="text-link card-link" href={guide('herdr-core')} target="_blank" rel="noopener">Herdr Core guide</a>
+            <a class="text-link card-link" href={`${guide('herdr-core')}#native-windows`} target="_blank" rel="noopener">Herdr Core on Windows</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container page">
+      <h2>Set up in three steps</h2>
+      <ol class="steps">
+        <li>
+          <h3>Install Heeler</h3>
+          <p>
+            Get Heeler from the <a class="text-link" href={links.appStore} target="_blank" rel="noopener">App Store</a>. It is free for iPhone and iPad on iOS 18 or newer.
+          </p>
+        </li>
+        <li>
+          <h3>Turn on SSH</h3>
+          <p>
+            On a Mac, turn on Remote Login in System Settings &rsaquo; General &rsaquo; Sharing. On Linux, run the OpenSSH server. On Windows, install and start OpenSSH Server as <a class="text-link" href={`${guide('windows-setup')}#1-enable-ssh`} target="_blank" rel="noopener">Windows setup</a> shows.
+          </p>
+        </li>
+        <li>
+          <h3>Add the machine</h3>
+          <p>With Herdr TUI on macOS or Linux, install the Heeler plugin and show a Pairing Code, then tap Scan to Pair in Heeler's Hosts tab:</p>
+          <pre class="code"><code>{pairCommands.join('\n')}</code></pre>
+          <p>
+            On a Mac or Linux machine with Herdr Core and no Herdr TUI, run <code>npx -y heeler-pair@latest</code> instead. Both need Node.js 20 or newer. On Windows, or whenever you prefer, tap + in Hosts and enter the address and SSH user, and Heeler lists what the machine runs.
+          </p>
+          <div class="card-links">
+            <a class="text-link card-link" href={guide('pairing')} target="_blank" rel="noopener">Pairing guide</a>
+            <a class="text-link card-link" href={guide('herdr-core')} target="_blank" rel="noopener">Herdr Core guide</a>
+            <a class="text-link card-link" href={guide('windows-setup')} target="_blank" rel="noopener">Windows setup</a>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container page">
+      <h2>Requirements</h2>
+      <ul class="facts">
+        <li>An iPhone or iPad on iOS or iPadOS 18 or newer.</li>
+        <li>SSH access to the machine. On Fedora or RHEL, SELinux can block SSH from opening Herdr's socket: see <a class="text-link" href={guide('selinux')} target="_blank" rel="noopener">SELinux</a>.</li>
+        <li>For Herdr TUI: Herdr 0.7.5 or newer on macOS or Linux, with Node.js 20 or newer for the Heeler plugin and pairing, or Herdr 0.9.3 or newer on native Windows.</li>
+        <li>For Herdr desktop: the Herdr desktop app or Herdr Core running on macOS, Linux, or native Windows. On macOS and Linux, the optional Host Helper needs Node.js 20 or newer.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container page">
+      <h2>Heeler and the official Herdr app</h2>
+      <p class="lede">
+        Herdr, Inc. makes its own free mobile app, <a class="text-link" href={herdrAppStore} target="_blank" rel="noopener">Herdr</a>, for iPhone, iPad, and Android. Both apps connect to your machines over SSH without an account. As of December 2026 (Herdr app 1.0.8), they differ in what they connect to and the iOS version they need.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <td></td>
+              <th scope="col">Heeler</th>
+              <th scope="col">Herdr app</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Works with</th>
+              <td>Herdr TUI, Herdr desktop (Herdr Core), Tmux, and Rex</td>
+              <td>herdr-core, the runtime under the Herdr desktop app</td>
+            </tr>
+            <tr>
+              <th scope="row">Herdr TUI</th>
+              <td>Supported on macOS, Linux, and native Windows</td>
+              <td>Not supported, per <a class="text-link" href={herdrMobile} target="_blank" rel="noopener">herdr.dev/mobile</a></td>
+            </tr>
+            <tr>
+              <th scope="row">Needs</th>
+              <td>iOS or iPadOS 18 or newer</td>
+              <td>iOS or iPadOS 26 or newer</td>
+            </tr>
+            <tr>
+              <th scope="row">Runs on</th>
+              <td>iPhone and iPad</td>
+              <td>iPhone, iPad, and Android</td>
+            </tr>
+            <tr>
+              <th scope="row">Price</th>
+              <td>Free</td>
+              <td>Free</td>
+            </tr>
+            <tr>
+              <th scope="row">Made by</th>
+              <td>Independent, open source under Apache-2.0</td>
+              <td>Herdr, Inc.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="after-table">
+        If you use only the Herdr desktop app and your devices run iOS 26, the official app is built for exactly that. Heeler fits when you run Herdr TUI, stay on iOS 18, or want Tmux and Rex Agents in the same list. The official app's Herdr TUI support may change, so check <a class="text-link" href={herdrMobile} target="_blank" rel="noopener">herdr.dev/mobile</a> for its current status.
+      </p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container page">
+      <h2>Questions</h2>
+      <div class="faq">
+        <div>
+          <h3>Is there a Herdr app for iPhone and iPad?</h3>
+          <p>Yes. Herdr, Inc. makes the official Herdr app, which needs iOS 26 and herdr-core. Heeler is a free, independent app for iOS 18 or newer that works with both Herdr TUI and the Herdr desktop app (Herdr Core).</p>
+        </div>
+        <div>
+          <h3>Does Heeler work with Herdr TUI?</h3>
+          <p>Yes. On macOS and Linux, install the Heeler plugin and pair by scanning a QR code. On native Windows, Herdr 0.9.3 or newer works over OpenSSH, and you add the machine by its address.</p>
+        </div>
+        <div>
+          <h3>Does Heeler work with the Herdr desktop app?</h3>
+          <p>Yes. Heeler connects to Herdr Core, the server under the desktop app, and follows its spaces and tabs, on macOS, Linux, and native Windows. On macOS and Linux, the optional Host Helper adds notifications, Live Activity, and Usage.</p>
+        </div>
+        <div>
+          <h3>How do I start Herdr at boot on Windows?</h3>
+          <p>
+            Create a Task Scheduler task that runs <code>herdr --session &lt;name&gt; server</code> at startup under the Windows account you use for SSH. Heeler connects to a running Herdr and does not start the Windows server itself. <a class="text-link" href={`${guide('windows-setup')}#4-start-herdr-automatically-at-boot`} target="_blank" rel="noopener">Windows setup</a> lists every setting.
+          </p>
+        </div>
+        <div>
+          <h3>Is this the app formerly called Heeler for herdr?</h3>
+          <p>Yes. It is now called Heeler: Agent Console on the App Store, and it is the same free app, with no in-app purchases and no Heeler account.</p>
+        </div>
+        <div>
+          <h3>Is Heeler made by the Herdr team?</h3>
+          <p>No. Heeler is independent and open source under Apache-2.0. It is not affiliated with Anthropic, OpenAI, or the Herdr project.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</Layout>
+
+<style>
+  .page {
+    max-width: 1024px;
+  }
+
+  .back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-2);
+    min-height: 44px;
+    font: var(--type-label);
+  }
+
+  .intro-copy {
+    font: var(--type-body);
+    color: var(--text-secondary);
+    max-width: 68ch;
+    margin-top: var(--sp-4);
+  }
+
+  .store-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-4) var(--sp-6);
+    margin-top: var(--sp-8);
+  }
+
+  .store-link {
+    display: inline-block;
+    border-radius: var(--r-lg);
+    transition: transform 0.25s ease, filter 0.25s ease;
+  }
+
+  .store-link:hover {
+    transform: translateY(-2px);
+    filter: brightness(1.15);
+  }
+
+  .store-link:active {
+    transform: scale(0.97);
+  }
+
+  .store-link img {
+    display: block;
+    width: auto;
+    height: 48px;
+  }
+
+  .store-note {
+    font: var(--type-mono-sm);
+    color: var(--text-secondary);
+    margin: 0;
+  }
+
+  .shots {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--sp-6);
+    max-width: 960px;
+    margin-top: var(--sp-12);
+  }
+
+  figure {
+    margin: 0;
+  }
+
+  figure :global(img) {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 24px;
+    outline: 1px solid oklch(1 0 0 / 0.1);
+  }
+
+  figcaption {
+    font: var(--type-label);
+    color: var(--text-secondary);
+    margin-top: var(--sp-3);
+    text-align: center;
+  }
+
+  h2 {
+    font: var(--type-h2);
+    font-size: clamp(24px, 4.4vw, var(--fs-h2));
+    letter-spacing: var(--tr-heading);
+  }
+
+  h3 {
+    font: var(--type-h4);
+    letter-spacing: var(--tr-heading);
+  }
+
+  .lede {
+    font: var(--type-body-lg);
+    color: var(--text-secondary);
+    max-width: 68ch;
+    margin-top: var(--sp-4);
+  }
+
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: var(--sp-4);
+    margin-top: var(--sp-8);
+  }
+
+  .cards-two {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+    padding: var(--sp-6);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--r-card);
+  }
+
+  .card p,
+  .steps p,
+  .after-table,
+  .faq p {
+    font: var(--type-body);
+    color: var(--text-secondary);
+  }
+
+  .card .fine {
+    font: var(--type-body-sm);
+    color: var(--text-muted);
+  }
+
+  .card-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--sp-6);
+  }
+
+  .card-link {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    min-height: 44px;
+    font: var(--type-body-sm);
+  }
+
+  dl {
+    display: grid;
+    gap: var(--sp-4);
+    margin: var(--sp-2) 0 0;
+  }
+
+  dt {
+    font: var(--type-label);
+    color: var(--text-primary);
+  }
+
+  dd {
+    font: var(--type-body);
+    color: var(--text-secondary);
+    margin: var(--sp-1) 0 0;
+  }
+
+  code {
+    font: var(--type-mono-sm);
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .steps {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-8);
+    max-width: 760px;
+    margin: var(--sp-8) 0 0;
+    padding-left: var(--sp-6);
+  }
+
+  .steps li::marker {
+    font: var(--type-h4);
+    color: var(--text-muted);
+  }
+
+  .steps li > * + * {
+    margin-top: var(--sp-3);
+  }
+
+  .code {
+    font: var(--type-mono-sm);
+    background: var(--surface-code);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--r-code);
+    padding: var(--sp-4);
+    overflow-x: auto;
+  }
+
+  .code code {
+    overflow-wrap: normal;
+    white-space: pre;
+  }
+
+  .facts {
+    display: grid;
+    gap: var(--sp-3);
+    max-width: 760px;
+    margin: var(--sp-6) 0 0;
+    padding-left: var(--sp-6);
+    font: var(--type-body);
+    color: var(--text-secondary);
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    margin-top: var(--sp-8);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--r-card);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font: var(--type-body-sm);
+  }
+
+  th,
+  td {
+    padding: var(--sp-3) var(--sp-4);
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  tbody tr:last-child > * {
+    border-bottom: none;
+  }
+
+  thead th {
+    font: var(--type-label);
+    color: var(--text-primary);
+  }
+
+  tbody th {
+    font: var(--type-label);
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+
+  tbody td {
+    color: var(--text-secondary);
+  }
+
+  .after-table {
+    max-width: 68ch;
+    margin-top: var(--sp-6);
+  }
+
+  .faq {
+    display: grid;
+    gap: var(--sp-8);
+    max-width: 760px;
+    margin-top: var(--sp-8);
+  }
+
+  .faq h3 + p {
+    margin-top: var(--sp-2);
+  }
+
+  @media (max-width: 559px) {
+    .shots {
+      grid-template-columns: none;
+      grid-auto-flow: column;
+      grid-auto-columns: 68%;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      padding-bottom: var(--sp-2);
+    }
+
+    figure {
+      scroll-snap-align: start;
+    }
+
+    th,
+    td {
+      padding: var(--sp-3);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .store-link {
+      transition: none;
+    }
+
+    .store-link:hover,
+    .store-link:active {
+      transform: none;
+    }
+  }
+</style>

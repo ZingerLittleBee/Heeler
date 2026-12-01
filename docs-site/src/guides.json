@@ -45,6 +45,13 @@
     },
     {
       "title": {
+        "en": "Notifications",
+        "zh": "通知"
+      },
+      "guides": ["notifications"]
+    },
+    {
+      "title": {
         "en": "Voice Input",
         "zh": "Voice Input"
       },
@@ -79,6 +86,7 @@
       "selinux": "Fedora/RHEL SELinux",
       "chat": "Chat with an Agent",
       "chat-troubleshooting": "Troubleshooting",
+      "notifications": "Agent Notifications",
       "voice-input": "Use Voice Input",
       "usage": "Usage and widgets"
     },
@@ -102,6 +110,7 @@
       "selinux": "SELinux（Fedora/RHEL）",
       "chat": "在 Chat 中使用 Agent",
       "chat-troubleshooting": "疑难排解",
+      "notifications": "Agent 通知",
       "voice-input": "使用 Voice Input",
       "usage": "Usage 与小组件"
     }
@@ -109,86 +118,122 @@
   "seo": {
     "en": {
       "index": {
-        "seoTitle": "Heeler Docs — iPhone & iPad Console for Claude Code, Codex, Herdr & Tmux",
-        "seoDescription": "Set up Heeler on iPhone and iPad to monitor and control Claude Code, Codex, and other coding agents over SSH with Herdr TUI, Herdr Core, Tmux, or Rex."
+        "seoTitle": "Heeler Docs: Claude Code & Codex on iPhone via Herdr or Tmux",
+        "seoDescription": "Set up Heeler to watch and answer Claude Code, Codex and other coding agents from iPhone and iPad over SSH, with Herdr TUI, Herdr Core, Tmux, or Rex."
       },
       "pairing": {
-        "seoTitle": "Pair a Mac or Linux Host via QR Code over SSH",
-        "seoDescription": "Connect iPhone or iPad to a Mac or Linux Host over SSH by scanning a one-time Pairing Code from the Heeler plugin or npx heeler-pair—no manual key setup."
+        "seoTitle": "Pair iPhone with Herdr, Tmux or Rex by QR Code",
+        "seoDescription": "Scan a one-time QR code to add a Mac or Linux Host to Heeler on iPhone or iPad, SSH key and fingerprint included. For Herdr TUI, Herdr Core, Tmux and Rex."
       },
-      "tmux": {
-        "seoTitle": "Connect Tmux on macOS or Linux over SSH",
-        "seoDescription": "Monitor and control Claude Code, Codex, Grok Build, Pi, and Oh My Pi with native Chat (and OpenCode in the terminal) on macOS or Linux Tmux 3.3+, plus hooks and Host Helper."
+      "overlay-networks": {
+        "seoTitle": "Reach a Mac from iPhone: Tailscale, ZeroTier",
+        "seoDescription": "Reach your Mac from iPhone or iPad away from home with Tailscale, ZeroTier, EasyTier or tailcat. Heeler joins the network itself, so the phone needs no VPN app."
+      },
+      "tailscale": {
+        "seoTitle": "SSH to Your Mac over Tailscale, No iOS VPN App",
+        "seoDescription": "Heeler runs a built-in Tailscale node and joins your tailnet itself, so iPhone and iPad need no Tailscale app or iOS VPN slot. The Mac can skip the VPN too."
+      },
+      "cloudflare-tunnel": {
+        "seoTitle": "SSH to a Mac from iPhone via Cloudflare Tunnel",
+        "seoDescription": "Reach your Mac over SSH through Cloudflare Tunnel with no open port. The Cloudflare One Agent app on iPhone carries the connection, or a VPS runs cloudflared."
       },
       "herdr-core": {
-        "seoTitle": "Connect Herdr Core and Herdr Desktop App over SSH",
-        "seoDescription": "Connect Heeler over SSH to the Herdr desktop app or headless Herdr Core on macOS, Linux, and native Windows, with native Chat and macOS/Linux Host Helper notifications and Usage."
+        "seoTitle": "Herdr Core & Herdr Desktop on iPhone and iPad",
+        "seoDescription": "Use the Herdr desktop app or Herdr Core on macOS, Linux or Windows from iPhone or iPad, with Chat. The Host Helper adds notifications and Usage on macOS/Linux."
+      },
+      "tmux": {
+        "seoTitle": "Tmux on iPhone & iPad: Claude Code and Codex",
+        "seoDescription": "Connect Heeler over SSH to the Tmux 3.3+ server you already run on macOS or Linux, and use Claude Code, Codex and other agents in its terminals or native Chat."
+      },
+      "rex": {
+        "seoTitle": "Use Rex from iPhone and iPad over SSH",
+        "seoDescription": "Connect Heeler over SSH to a running Rex server on macOS, Linux or Windows. Open its terminals, start new ones, and use native Chat from iPhone or iPad."
       },
       "windows-setup": {
         "seoTitle": "Windows 11 Setup: OpenSSH and Native Herdr TUI",
-        "seoDescription": "Enable Win32-OpenSSH, firewall rules, and native Herdr TUI auto-start on Windows 11 for live Agents and terminals in Heeler, plus paths to Windows Herdr Core and Rex."
-      },
-      "tailscale": {
-        "seoTitle": "Connect Heeler over Tailscale Without an iOS VPN App",
-        "seoDescription": "Join your tailnet with Heeler's built-in Tailscale node so iPhone and iPad need no Tailscale app or iOS VPN slot, including optional VPN-free userspace Tailscale on Mac."
-      },
-      "usage": {
-        "seoTitle": "Track Claude Code, Codex & Antigravity CLI Usage Widgets",
-        "seoDescription": "View Claude Code, Codex, and Antigravity CLI Usage Limits and 30-day Token Usage on iPhone and iPad Home Screen and Lock Screen widgets on macOS and Linux Hosts."
+        "seoDescription": "Set up OpenSSH, the firewall and native Herdr TUI auto-start on Windows 11 for live Agents, terminals and Chat in Heeler. Windows Hosts are added by hand."
       },
       "chat": {
-        "seoTitle": "Native Chat for Claude Code, Codex & Coding Agents",
-        "seoDescription": "Read conversations, send prompts, stop turns, and answer Blocked prompts with buttons in Heeler's native Chat over SSH across Herdr TUI, Herdr Core, Tmux, and Rex."
+        "seoTitle": "Claude Code & Codex Chat on iPhone and iPad",
+        "seoDescription": "Read and answer Claude Code, Codex and other coding agents in native Chat on iPhone and iPad: send prompts, stop turns, and tap to answer a Blocked Agent."
       },
       "chat-troubleshooting": {
-        "seoTitle": "Chat Troubleshooting: Codex --no-daemon & Session Binding",
-        "seoDescription": "Fix common Heeler Chat issues including missing Show Chat, Codex Started Without --no-daemon, Can't Tell the Conversation, custom Account folders, and SFTP uploads."
+        "seoTitle": "Fix Heeler Chat Issues (Claude Code, Codex)",
+        "seoDescription": "Fix common Heeler Chat problems: no Show Chat, Waiting for Conversation, Codex started without --no-daemon, Can't Tell the Conversation, and SFTP for uploads."
       },
-      "rex": {
-        "seoTitle": "Connect Rex Server over SSH",
-        "seoDescription": "Connect Heeler over SSH to a running Rex server (API revisions 12–19) on macOS, Linux, or Windows for terminals, new shells, and native Chat."
+      "notifications": {
+        "seoTitle": "Claude Code & Codex Notifications on iPhone",
+        "seoDescription": "Get end-to-end encrypted iPhone notifications when Claude Code or Codex is Blocked or Done, from Herdr, Tmux or Rex on Mac or Linux, and fix missing ones."
+      },
+      "voice-input": {
+        "seoTitle": "Voice Input for Claude Code & Codex on iPhone",
+        "seoDescription": "Dictate prompts to Claude Code, Codex and other agents on iPhone and iPad and edit before sending. On device from iOS 26, or with your own OpenAI or other key."
+      },
+      "usage": {
+        "seoTitle": "Claude Code & Codex Usage Widgets for iPhone",
+        "seoDescription": "See Claude Code, Codex and Antigravity CLI Usage Limits and 30-day token usage from macOS and Linux Hosts, with Home Screen and Lock Screen widgets."
       }
     },
     "zh": {
       "index": {
-        "seoTitle": "Heeler 文档 — iPhone 与 iPad 上的 Claude Code、Codex、Herdr 与 Tmux 控制台",
-        "seoDescription": "在 iPhone 和 iPad 上配置 Heeler，通过 SSH 连接 Herdr TUI、Herdr Core、Tmux 或 Rex，远程查看并控制 Claude Code、Codex 等编程 Agent。"
+        "seoTitle": "Heeler Docs：用 iPhone 远程控制 Claude Code、Codex、Herdr 与 Tmux",
+        "seoDescription": "用 iPhone 和 iPad 通过 SSH 远程控制 Claude Code、Codex 等编程 Agent，支持 Herdr TUI、Herdr Core、Tmux 与 Rex。中国大陆 App Store 暂未上架，可用 TestFlight。"
       },
       "pairing": {
-        "seoTitle": "扫码配对 Mac 或 Linux Host（SSH 免手动填表）",
-        "seoDescription": "扫描 Heeler 插件或 npx heeler-pair 生成的一次性配对码，免手动配置 SSH 密钥与指纹，将 iPhone 或 iPad 连接到 Mac 或 Linux Host。"
+        "seoTitle": "iPhone 扫码配对 Herdr、Tmux 与 Rex 主机",
+        "seoDescription": "扫描一次性二维码，把 Mac 或 Linux 主机添加到 iPhone 或 iPad 上的 Heeler，SSH 密钥与指纹自动配好，支持 Herdr TUI、Herdr Core、Tmux 与 Rex。"
       },
-      "tmux": {
-        "seoTitle": "通过 SSH 连接 macOS 或 Linux 上的 Tmux 服务端",
-        "seoDescription": "在 iPhone 或 iPad 上连接已有的 macOS 或 Linux Tmux 3.3+ 服务端，在原生 Chat 中使用 Claude Code、Codex、Grok Build、Pi 和 Oh My Pi（OpenCode 仅提供终端），并支持 hooks 与 Host Helper 通知。"
-      },
-      "herdr-core": {
-        "seoTitle": "通过 SSH 连接 Herdr Core 与 Herdr 桌面端",
-        "seoDescription": "通过 SSH 将 Heeler 连接到 macOS、Linux 或原生 Windows 上的 Herdr 桌面端与无界面 Herdr Core，支持原生 Chat，并在 macOS/Linux 上通过 Host Helper 启用通知与 Usage。"
-      },
-      "windows-setup": {
-        "seoTitle": "Windows 11 配置：OpenSSH 与原生 Herdr TUI",
-        "seoDescription": "在 Windows 11 上启用 OpenSSH、放行防火墙并配置原生 Herdr TUI 开机自启，用于 Heeler 实时 Agent 与终端，同时指引 Windows Herdr Core 与 Rex 入口。"
+      "overlay-networks": {
+        "seoTitle": "异地组网：在外用 iPhone 远程连接 Mac",
+        "seoDescription": "用 Heeler 内置的 Tailscale、ZeroTier、EasyTier 或 tailcat 异地组网，在外也能用 iPhone 或 iPad 通过 SSH 连接 Mac，手机无需安装 VPN 应用。"
       },
       "tailscale": {
-        "seoTitle": "通过 Tailscale 连接 Heeler（iPhone 无需安装 VPN 应用）",
-        "seoDescription": "使用 Heeler 内置 Tailscale 节点直接加入 tailnet，iPhone 与 iPad 无需安装 Tailscale 应用也不占用 iOS VPN 通道，并附 Mac 端免 VPN 运行方案。"
+        "seoTitle": "Tailscale 远程连接 Mac：iPhone 免装 VPN",
+        "seoDescription": "Heeler 内置 Tailscale 节点并直接加入 tailnet，iPhone 和 iPad 无需安装 Tailscale 应用，也不占用 iOS VPN；Mac 端也可免 VPN 运行。"
       },
-      "usage": {
-        "seoTitle": "查看 Claude Code、Codex 与 Antigravity CLI 用量及小组件",
-        "seoDescription": "在 iPhone 与 iPad 的主屏和锁屏小组件上查看 macOS 或 Linux Host 的 Claude Code、Codex 与 Antigravity CLI 额度限制与 30 天 Token 用量。"
+      "easytier": {
+        "seoTitle": "EasyTier 异地组网：iPhone 连接 Mac",
+        "seoDescription": "用 EasyTier 把 Heeler 和 Mac 组进同一私有网络，无需注册账号，手机也无需 VPN 应用；在外连接需要中继或可从公网访问的 Mac。"
       },
-      "chat": {
-        "seoTitle": "在原生 Chat 中使用 Claude Code、Codex 等编程 Agent",
-        "seoDescription": "通过 SSH 在 Heeler 原生 Chat 中阅读对话、发送提示、停止运行并用按钮回答 Blocked 提问，支持 Herdr TUI、Herdr Core、Tmux 及 Rex。"
+      "cloudflare-tunnel": {
+        "seoTitle": "Cloudflare Tunnel：iPhone 连接 Mac",
+        "seoDescription": "通过 Cloudflare Tunnel 用 SSH 连接 Mac，路由器无需开放端口：由手机上的 Cloudflare One Agent 承载连接，或用一台 VPS 运行 cloudflared。"
       },
-      "chat-troubleshooting": {
-        "seoTitle": "Chat 疑难排解：Codex --no-daemon 与会话识别问题",
-        "seoDescription": "解决 Heeler Chat 常见问题：没有 Show Chat、Codex 未使用 --no-daemon 启动、无法识别当前对话、自定义配置目录 Account 与 SFTP 上传失败。"
+      "herdr-core": {
+        "seoTitle": "手机远程控制 Herdr Core 与 Herdr 桌面端",
+        "seoDescription": "通过 SSH 在 iPhone 和 iPad 上使用 macOS、Linux 或 Windows 上的 Herdr 桌面端或 Herdr Core，支持原生 Chat；通知和用量需要 macOS/Linux 上的 Host Helper。"
+      },
+      "tmux": {
+        "seoTitle": "手机远程控制 Tmux 与 Claude Code、Codex",
+        "seoDescription": "通过 SSH 连接你在 macOS 或 Linux 上运行的 Tmux 3.3+ 服务端，在 iPhone 和 iPad 上用终端或原生 Chat 操作 Claude Code、Codex 等 Agent。"
       },
       "rex": {
-        "seoTitle": "通过 SSH 连接 Rex 服务端",
-        "seoDescription": "通过 SSH 将 Heeler 连接到 macOS、Linux 或 Windows 上运行中的 Rex 服务端（API revision 12–19），支持终端、新建 Shell 与原生 Chat。"
+        "seoTitle": "iPhone 与 iPad 通过 SSH 远程使用 Rex",
+        "seoDescription": "通过 SSH 连接 macOS、Linux 或 Windows 上运行中的 Rex 服务端，在 iPhone 和 iPad 上打开终端、新建终端，并使用原生 Chat。"
+      },
+      "windows-setup": {
+        "seoTitle": "Windows 11 配置 OpenSSH 与 Herdr TUI",
+        "seoDescription": "在 Windows 11 上配置 OpenSSH、防火墙和原生 Herdr TUI 开机自启，在 Heeler 中使用实时 Agent、终端与 Chat；Windows 主机需手动添加，不支持扫码配对。"
+      },
+      "chat": {
+        "seoTitle": "手机用原生 Chat 操作 Claude Code、Codex",
+        "seoDescription": "在 iPhone 和 iPad 的原生 Chat 中阅读并回复 Claude Code、Codex 等编程 Agent：发送提示、停止运行，Agent 处于 Blocked 时点按钮回答。"
+      },
+      "chat-troubleshooting": {
+        "seoTitle": "Chat 疑难排解：Codex --no-daemon 等问题",
+        "seoDescription": "解决 Heeler Chat 常见问题：没有 Show Chat、一直等待对话、Codex 未带 --no-daemon 启动、无法识别当前对话，以及 SFTP 不可用。"
+      },
+      "notifications": {
+        "seoTitle": "iPhone 接收 Claude Code、Codex 推送通知",
+        "seoDescription": "Claude Code、Codex 等 Agent 进入 Blocked 或 Done 时，在 iPhone 上收到端到端加密推送，支持 macOS/Linux 上的 Herdr、Tmux 和 Rex，并排查收不到通知的问题。"
+      },
+      "voice-input": {
+        "seoTitle": "语音输入：对 Claude Code、Codex 说话",
+        "seoDescription": "在 Agent 终端或 Chat 的输入框中语音输入，发送前可修改转写文字；iOS 26 起可本机识别，也可使用你自己的 OpenAI、火山引擎等服务的 API key。"
+      },
+      "usage": {
+        "seoTitle": "Claude Code、Codex 用量与 iPhone 小组件",
+        "seoDescription": "在 iPhone 和 iPad 上查看 Claude Code、Codex 与 Antigravity CLI 的用量限额和 30 天 Token 用量，并用主屏与锁屏小组件随时查看。"
       }
     }
   },
@@ -212,6 +257,7 @@
     "selinux": "ShieldAlert",
     "chat": "MessagesSquare",
     "chat-troubleshooting": "MessageSquareWarning",
+    "notifications": "Bell",
     "voice-input": "Mic",
     "usage": "Gauge"
   }

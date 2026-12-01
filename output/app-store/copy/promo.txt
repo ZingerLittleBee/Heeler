@@ -1,1 +1,1 @@
-Leave the desk. Keep your agents. Follow, steer and review the coding agents on your own machines, in Herdr TUI, the Herdr desktop app, tmux, and now Rex.
+Claude Code, Codex and more on iPhone and iPad: live terminal, native Chat, encrypted alerts and usage limits. Over SSH to Herdr TUI, Herdr desktop, tmux or Rex.

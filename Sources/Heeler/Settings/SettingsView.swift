@@ -97,7 +97,7 @@ struct SettingsView: View {
     static let overlayNetworksDestination = SettingsOverlayNetworksDestination.networks
 
     static let repositoryURL = URL(string: "https://github.com/ZingerLittleBee/Heeler")
-    static let documentationURL = URL(string: "https://docs.heeler.bybee.dev")
+    static let documentationURL = URL(string: "https://docs.heelerapp.com")
 
     /// Semantic identity of the About → Acknowledgements route.
     ///

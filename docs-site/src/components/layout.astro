@@ -1,5 +1,6 @@
 ---
 import { ClientRouter } from 'astro:transitions';
+import { lastModified } from '@/lib/git-dates.ts';
 import { htmlLang, localeFromPath, localePath } from '@/lib/guides.ts';
 import '@/styles/global.css';
 
@@ -17,7 +18,8 @@ interface Props {
 const path = Astro.url.pathname.replace(/(\/index)?\.html$/, '') || '/';
 const locale = localeFromPath(path);
 const lang = htmlLang(locale);
-const siteName = locale === 'zh' ? 'Heeler 文档' : 'Heeler Docs';
+const siteName = 'Heeler Docs';
+const homeName = locale === 'zh' ? 'Heeler 文档' : siteName;
 const { title, description, seoTitle, seoDescription, isGuide = false, noindex = false } = Astro.props;
 const fullTitle = seoTitle
   ? (seoTitle.includes(siteName) ? seoTitle : `${seoTitle} | ${siteName}`)
@@ -33,15 +35,20 @@ const imageAlt = locale === 'zh'
   ? 'Heeler 的 iPhone Agent List 截图。通过 SSH 在 iPhone 和 iPad 上使用 Claude Code 和 Codex。'
   : 'Heeler Agent List on iPhone. Your agents. On iPhone and iPad. Claude Code, Codex, SSH.';
 const homeUrl = new URL(localePath('/', locale), Astro.site).href;
+const siteUrl = new URL('/', Astro.site).href;
+const websiteId = `${siteUrl}#website`;
+const markdownUrl = isGuide ? `${canonical.href}.md` : undefined;
+const dateModified = isGuide ? lastModified(import.meta.env.HEELER_REPO_ROOT, path) : undefined;
 const structuredData = {
   '@context': 'https://schema.org',
   '@graph': [
     {
       '@type': 'WebSite',
-      '@id': `${homeUrl}#website`,
+      '@id': websiteId,
       name: siteName,
-      url: homeUrl,
-      inLanguage: lang,
+      alternateName: ['Heeler 文档', 'docs.heelerapp.com'],
+      url: siteUrl,
+      inLanguage: [htmlLang('en'), htmlLang('zh')],
     },
     ...(isGuide ? [
       {
@@ -51,12 +58,13 @@ const structuredData = {
         url: canonical.href,
         mainEntityOfPage: canonical.href,
         inLanguage: lang,
-        isPartOf: { '@id': `${homeUrl}#website` },
+        ...(dateModified === undefined ? {} : { dateModified }),
+        isPartOf: { '@id': websiteId },
       },
       {
         '@type': 'BreadcrumbList',
         itemListElement: [
-          { '@type': 'ListItem', position: 1, name: siteName, item: homeUrl },
+          { '@type': 'ListItem', position: 1, name: homeName, item: homeUrl },
           { '@type': 'ListItem', position: 2, name: title, item: canonical.href },
         ],
       },
@@ -79,8 +87,9 @@ const structuredData = {
         <>
           <link rel="canonical" href={canonical} />
           <link rel="alternate" hreflang="en" href={enUrl} />
-          <link rel="alternate" hreflang="zh-CN" href={zhUrl} />
+          <link rel="alternate" hreflang="zh-Hans" href={zhUrl} />
           <link rel="alternate" hreflang="x-default" href={enUrl} />
+          {markdownUrl && <link rel="alternate" type="text/markdown" href={markdownUrl} />}
         </>
       )
     }
