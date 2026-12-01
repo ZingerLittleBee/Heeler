@@ -241,6 +241,18 @@ capture.
   `2. No`, `Esc to cancel · Tab to amend`). The macOS temporary directory in
   the path is a same-length placeholder. Replace it with a capture when one
   is taken.
+- `claude-44` through `claude-47` come from Claude Code 2.1.333 on herdr
+  0.9.5 (2026-12-01, isolated backend, `--permission-mode default` in a
+  scratch directory), read at the phone's 62×41 grid for #921. `claude-44`
+  is the first page of three long single-select questions whose labels
+  hold commas and `(Recommended)`, and `claude-45` its review: each
+  question wraps behind a dim `│` quote bar, and each answer wraps at its
+  arrow's column. `claude-46` is the first page of a short single-select
+  question, a long multi-select one and a short one; `claude-47` its
+  review after `Large`, all three checked labels and a typed answer: the
+  checked labels that hold a comma or a quote are listed in quotes, their
+  quotes escaped (`"Apple Watch \"lite\" for notifications"`). The prompt in
+  `claude-46` starts with a stray `1` typed into the box.
 
 Scrubbing used the same same-length replacements as above, so every column
 is as captured. The shell prompt on the first row of `claude-00-trust.ansi`

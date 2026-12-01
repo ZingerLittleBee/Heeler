@@ -742,13 +742,12 @@ final class BlockedCardStore {
             // The page just drew: a key now could land before it.
             try? await clock.sleep(timing.grace)
         }
-        let reviewProblem =
-            String(localized: "Claude's review lists other answers than the card's, so Heeler didn't submit them. Check them here or in the terminal.")
-        guard form.review(page, shows: answers), let submitOption = page.options.first(where: { $0.role == .submit }),
+        let difference = form.reviewDifference(page, from: answers)
+        guard difference == nil, let submitOption = page.options.first(where: { $0.role == .submit }),
             let plan = try? DialogActionPlanner.plan(
                 .choose(ordinal: submitOption.ordinal), for: page, toolUseID: toolUseID)
         else {
-            stopPartWay(on: page.fingerprint, last: current, reason: reviewProblem)
+            stopPartWay(on: page.fingerprint, last: current, reason: Self.reviewProblem(difference))
             return
         }
         guard case .sent = await send(plan.steps, to: page.fingerprint) else { return }
@@ -1729,6 +1728,16 @@ final class BlockedCardStore {
     /// Why the answers stopped part way, then where to finish them.
     private static func finishThere(after reason: String) -> String {
         String(localized: "\(reason) Finish here or in the terminal.")
+    }
+
+    private static func reviewProblem(_ difference: QuestionForm.ReviewDifference?) -> String {
+        guard case .question(let index) = difference else {
+            return String(
+                localized: "Claude's review lists other answers than the card's, so Heeler didn't submit them. Check them here or in the terminal.")
+        }
+        return String(
+            localized: "Claude's review doesn't match the card at question \(index + 1), so Heeler didn't submit the answers. Check them here or in the terminal.",
+            comment: "Blocked card notice when Claude's review page lists another question or answer; %lld is the question number")
     }
 
     private static func sendFailure(_ error: any Error) -> String {
