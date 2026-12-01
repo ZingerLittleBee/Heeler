@@ -115,19 +115,33 @@ struct QuestionForm: Equatable, Sendable {
         throw .unsupported(String(localized: "Question \(index + 1) doesn't take that answer."))
     }
 
-    /// Whether Claude's review page lists exactly `answers`.
-    func review(_ dialog: BlockedDialog, shows answers: [QuestionFormAnswer]) -> Bool {
+    enum ReviewDifference: Equatable, Sendable {
+        case page
+        case question(Int)
+    }
+
+    func reviewDifference(_ dialog: BlockedDialog, from answers: [QuestionFormAnswer]) -> ReviewDifference? {
         let shown = dialog.subject.reviewAnswers
         guard dialog.kind == .claudeQuestionReview, shown.count == questions.count, answers.count == questions.count
-        else { return false }
-        return questions.indices.allSatisfy { index in
-            DialogRowScanner.comparable(shown[index].question) == DialogRowScanner.comparable(questions[index].text)
-                && Self.parts(shown[index].answer) == Self.parts(text(of: answers[index], for: questions[index]))
+        else { return .page }
+        return questions.indices.first { index in
+            DialogRowScanner.comparable(shown[index].question) != DialogRowScanner.comparable(questions[index].text)
+                || !review(shown[index].answer, reads: answers[index], for: questions[index])
+        }.map(ReviewDifference.question)
+    }
+
+    private func review(_ shown: String, reads answer: QuestionFormAnswer, for question: ChatQuestion) -> Bool {
+        let expected = text(of: answer, for: question)
+        guard case .options = answer else {
+            return DialogRowScanner.comparable(shown) == DialogRowScanner.comparable(expected)
         }
+        guard let shownItems = Self.items(shown), let expectedItems = Self.items(expected) else { return false }
+        return shownItems.map(DialogRowScanner.comparable).sorted() == expectedItems.map(DialogRowScanner.comparable).sorted()
     }
 
     /// The answer as the review page words it: option labels joined by
-    /// commas, any written answer last, or the typed text.
+    /// commas, each quoted where it holds a comma or a quote, any written
+    /// answer last, or the typed text.
     func text(of answer: QuestionFormAnswer, for question: ChatQuestion) -> String {
         let labels = question.options.map(\.label)
         switch answer {
@@ -136,7 +150,7 @@ struct QuestionForm: Equatable, Sendable {
         case .options(let indices, let text):
             let written = text.map { [$0.trimmingCharacters(in: .whitespaces)] } ?? []
             return (indices.sorted().filter(labels.indices.contains).map { labels[$0] } + written)
-                .joined(separator: ", ")
+                .map(Self.listed).joined(separator: ", ")
         case .text(let text):
             return text.trimmingCharacters(in: .whitespaces)
         case .skipped:
@@ -144,10 +158,37 @@ struct QuestionForm: Equatable, Sendable {
         }
     }
 
-    /// The comma-separated parts in any order, since Heeler doesn't rely on
-    /// the order the review lists checked options in.
-    private static func parts(_ text: String) -> [String] {
-        text.split(separator: ",").map { DialogRowScanner.comparable(String($0)) }.sorted()
+    private static func listed(_ label: String) -> String {
+        guard label.contains(",") || label.contains("\"") else { return label }
+        let escaped = label.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        return "\"" + escaped + "\""
+    }
+
+    private static func items(_ list: String) -> [String]? {
+        var items: [String] = []
+        var rest = Substring(list)
+        while true {
+            rest = rest.drop(while: \.isWhitespace)
+            var item = ""
+            if rest.first == "\"" {
+                rest = rest.dropFirst()
+                var closed = false
+                while let character = rest.popFirst() {
+                    if character == "\"" {
+                        closed = true
+                        break
+                    }
+                    item.append(character == "\\" ? rest.popFirst() ?? character : character)
+                }
+                rest = rest.drop(while: \.isWhitespace)
+                guard closed, rest.isEmpty || rest.first == "," else { return nil }
+            } else {
+                item = String(rest.prefix { $0 != "," })
+                rest = rest.drop(while: { $0 != "," })
+            }
+            items.append(item)
+            guard rest.popFirst() == "," else { return items }
+        }
     }
 }
 

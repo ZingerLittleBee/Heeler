@@ -63,7 +63,7 @@ case "parse":
                         "width": pane.width, "height": pane.height, "isDead": pane.isDead,
                         "hasPipe": pane.hasPipe, "status": pane.status, "agentSession": pane.agentSession,
                         "pipeMark": pane.pipeMark, "attachMark": pane.attachMark, "worktree": pane.worktree,
-                        "chatPick": pane.chatPick,
+                        "chatPick": pane.chatPick, "title": pane.title,
                         "arguments": pane.foregroundArguments as Any? ?? NSNull(),
                     ]
                 },
@@ -352,14 +352,18 @@ class ChangeOnlyTests(LoopTestCase):
         self.assertIn("alive", kinds)
         self.assertEqual(kinds.count("inventory"), 1)
 
-    def test_the_format_holds_nothing_that_changes_on_its_own(self) -> None:
+    def test_a_title_that_changes_on_its_own_prints_at_most_once_every_few_asks(self) -> None:
         # A pane that writes and moves its cursor and title every 200 ms.
         self.start_server(
             "exec /bin/sh -c 'while :; do printf \"\\033]2;title %s\\033\\\\\\\\x\\n\" \"$(date +%s)\"; sleep 0.2; done'")
         loop = self.loop()
         loop.wait_for(1)
-        time.sleep(4)
+        time.sleep(3)
         self.assertEqual(len(loop.inventories()), 1)
+        second = loop.wait_for(2, timeout=5)[1]
+        self.assertRegex(second["panes"][0]["title"], r"^title [0-9]+$")
+        time.sleep(3)
+        self.assertEqual(len(loop.inventories()), 2)
 
 
 class RowTests(LoopTestCase):
@@ -405,7 +409,7 @@ class RowTests(LoopTestCase):
         self.wait_until_pane_settles("%1", "sleep")
         # What a row, a marker and the end of a snapshot look like, inside one option.
         forged = (f"state=idle\n{NONCE} argv\n{NONCE} end\n{NONCE} begin\n"
-                  "1\t2\t$9\t@9\t0\t%9\t0\t1\t80\t24\t0\t0\n"
+                  "1\t2\t$9\t@9\t0\t%9\t0\t1\t80\t24\t0\t0\t1\n"
                   "main odd sleep /tmp  /home/\\$USER     .\n\n")
         self.tmux("set-option", "-p", "-t", "main:1.0", "@heeler-status", forged)
         loop = self.loop()
@@ -536,8 +540,9 @@ class LifetimeTests(LoopTestCase):
         self.assertFalse(self.socket.exists())
         script = self.script().decode()
         commands = [line for line in script.splitlines() if "list-panes" in line]
-        self.assertEqual(len(commands), 1)
-        self.assertIn('"$t" -N -u -S "$s" list-panes -a -F "$F"', commands[0])
+        self.assertEqual(len(commands), 2)
+        self.assertIn('"$t" -N -u -S "$s" list-panes -a -F "$K"', commands[0])
+        self.assertIn('"$t" -N -u -S "$s" list-panes -a -F "$F"', commands[1])
 
     def test_it_stops_when_the_server_stops(self) -> None:
         self.start_server()

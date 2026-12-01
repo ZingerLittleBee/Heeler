@@ -58,6 +58,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
     private let pins: PinnedAgentsStore
     private let onPathsResolved: @MainActor (TmuxPaths) -> Void
     private let onSeenMarksChanged: @MainActor (String, [String: HerdrCoreTurnState.Mark]) -> Void
+    private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
     private var consumeTask: Task<Void, Never>?
     private var latencyTask: Task<Void, Never>?
@@ -84,13 +85,20 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
     private var sessionEventCounts: [String: UInt64] = [:]
     private var droppedPicks: [String: Set<String>] = [:]
     private var pickLabelsBetweenSnapshots: [String: String] = [:]
+    private var launchSessions: [String: String] = [:]
     private(set) var pickRemoval: Task<Void, Never>?
     private var chatTypings: [String: TmuxChatTyping] = [:]
+    private var titleRenameTokens: [String: String] = [:]
     /// The Panes New Agent just opened, each watched until its program shows
     /// running, tmux closes the Pane, or New Agent stops waiting.
     private var launchWatches: [String: Task<Void, Never>] = [:]
-    /// Watched Panes tmux closed before their program showed running.
     private var panesEndedAtLaunch: Set<String> = []
+    private struct TerminalReconcileSignature: Equatable {
+        let core: String?
+        let shells: Set<ShellTerminalIdentity>
+        let agents: [String: String]
+    }
+    private var lastReconcileSignature: TerminalReconcileSignature?
 
     /// `onPathsResolved` hears the paths a connection resolved again, after
     /// `host` already carries them.
@@ -103,6 +111,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         sendClock: BlockedCardClock = .live,
         onPathsResolved: @escaping @MainActor (TmuxPaths) -> Void,
         onSeenMarksChanged: @escaping @MainActor (String, [String: HerdrCoreTurnState.Mark]) -> Void = { _, _ in },
+        onLatencyChange: (@MainActor @Sendable () -> Void)? = nil,
         onChange: @escaping @MainActor @Sendable () -> Void
     ) {
         self.host = host
@@ -113,6 +122,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         self.sendClock = sendClock
         self.onPathsResolved = onPathsResolved
         self.onSeenMarksChanged = onSeenMarksChanged
+        self.onLatencyChange = onLatencyChange
         self.onChange = onChange
         kernel = memory.kernel(for: host.id)
     }
@@ -130,9 +140,13 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         // against the statuses, as `HostConsoleProjection` reads it.
         latencyTask = Task { [weak self, session] in
             for await _ in session.latencyUpdates {
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, let self, !self.hasEnded else { return }
                 self.latency = session.currentLatency
-                self.onChange()
+                if let onLatencyChange = self.onLatencyChange {
+                    onLatencyChange()
+                } else {
+                    self.onChange()
+                }
             }
         }
         if isActive {
@@ -144,14 +158,14 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         await session.resume()
     }
 
-    /// One attempt on a stopped session, else a question to the server that
-    /// was answering, as a Herdr TUI Host is re-proved on a foreground return.
+    private static let foregroundRevalidationTimeout: Duration = .seconds(5)
+
     func revalidate() async {
         if case .failed = status {
             beginNewActivation()
             await session.retry()
         } else {
-            await session.revalidate()
+            await session.revalidate(timeout: Self.foregroundRevalidationTimeout)
         }
     }
 
@@ -159,7 +173,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         switch status {
         case .connected:
             await session.revalidate(timeout: TmuxHostSession.networkChangeProbeTimeout)
-        case .reconnecting:
+        case .reconnecting, .connecting:
             beginNewActivation()
             await session.retry()
         default:
@@ -361,7 +375,9 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
             sessionEventCounts = [:]
             droppedPicks = [:]
             pickLabelsBetweenSnapshots = [:]
+            launchSessions = [:]
             chatTypings = [:]
+            titleRenameTokens = [:]
             inventory = nil
             endLaunchWatches()
         }
@@ -383,6 +399,8 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         agentsByPane = [:]
         statusExplanations = [:]
         leakedEnvironmentNames = []
+        titleRenameTokens = [:]
+        lastReconcileSignature = nil
     }
 
     /// Each snapshot is the whole inventory, so nothing is carried over. Its
@@ -396,6 +414,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         pins.retainPins(hostID: host.id, paneIDs: listed)
         memory.retainTmuxPanes(listed, for: host.id)
         chatTypings = chatTypings.filter { listed.contains($0.key) }
+        launchSessions = launchSessions.filter { listed.contains($0.key) || launchWatches[$0.key] != nil }
         noteSessionEvidence(in: inventory, previous: previousInventory)
         noteTurns(in: inventory)
         let coreAfter = memory.coreID(for: host.id)
@@ -464,20 +483,21 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         }
     }
 
-    /// One look at each Pane's `@heeler-status`. A Pane with no Agent is
-    /// remembered only once it has a turn to forget, so a shell costs nothing.
     private func noteTurns(in inventory: TmuxInventory) {
-        var noted: Set<String> = []
-        let known = memory.tmuxTurnStates(for: host.id)
-        for pane in inventory.panes where noted.insert(pane.paneID).inserted {
-            let status = TmuxProgramStatus(option: pane.status)
-            if let kind = TmuxAgentRule.agentKind(in: pane) {
-                let isShown = shownAgents.contains(pane.paneID)
-                memory.updateTmuxTurnState(of: pane.paneID, for: host.id) {
-                    $0.noteSample(status, kind: kind, isShown: isShown)
+        memory.updateTmuxTurnStates(for: host.id) { states in
+            var noted: Set<String> = []
+            for pane in inventory.panes where noted.insert(pane.paneID).inserted {
+                let status = TmuxProgramStatus(option: pane.status)
+                if let kind = TmuxAgentRule.agentKind(in: pane) {
+                    let isShown = shownAgents.contains(pane.paneID)
+                    var state = states[pane.paneID] ?? TmuxTurnState()
+                    state.noteSample(status, kind: kind, isShown: isShown)
+                    states[pane.paneID] = state
+                } else if states[pane.paneID] != nil || status.turn > 0 {
+                    var state = states[pane.paneID] ?? TmuxTurnState()
+                    state.noteNoAgent(status)
+                    states[pane.paneID] = state
                 }
-            } else if known[pane.paneID] != nil || status.turn > 0 {
-                memory.updateTmuxTurnState(of: pane.paneID, for: host.id) { $0.noteNoAgent(status) }
             }
         }
     }
@@ -492,6 +512,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         for pane in organization.panes {
             rows[pane.paneID]?.gridColumns = pane.width
             rows[pane.paneID]?.gridRows = pane.height
+            rows[pane.paneID]?.tabLabelIsAutomatic = pane.windowRenamesAutomatically
         }
         terminalsByPane = rows
         agentsByPane = agents
@@ -503,17 +524,22 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
                 return HerdrCoreStatusExplanation(pane: pane, agentStatus: status).map { (pane.paneID, $0) }
             })
         workspaces = builder.workspaceRows()
+        let signature = TerminalReconcileSignature(
+            core: inventoryCore,
+            shells: Set(rows.values.lazy.filter { !$0.isAgent }.map {
+                ShellTerminalIdentity(paneID: $0.paneID, tabID: $0.tabID, terminalID: $0.terminalID)
+            }),
+            agents: agents.mapValues(\.agent.terminalID))
         isAwaitingSnapshot = false
-        sidebarRevision &+= 1
+        if lastReconcileSignature != signature {
+            lastReconcileSignature = signature
+            sidebarRevision &+= 1
+        }
     }
 
     func refreshTerminalInventory() async {}
     func refreshSidebarMetadata() async {}
 
-    // MARK: Done per device
-
-    /// Marks each newly shown Agent seen. A turn that ends while one stays
-    /// shown is marked at the look that finds it, so it never reads Done.
     func setShownAgents(_ paneIDs: Set<String>) {
         let opened = paneIDs.subtracting(shownAgents)
         shownAgents = paneIDs
@@ -522,8 +548,10 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         guard !opening.isEmpty else { return }
         let wasDone = doneAgents
         let marksBefore = seenMarks
-        for paneID in opening {
-            memory.updateTmuxTurnState(of: paneID, for: host.id) { $0.markSeen() }
+        memory.updateTmuxTurnStates(for: host.id) { states in
+            for paneID in opening {
+                states[paneID]?.markSeen()
+            }
         }
         reportSeenMarks(ifChangedFrom: marksBefore)
         guard doneAgents != wasDone else { return }
@@ -557,7 +585,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
     // MARK: Launches, rename and close
 
     private var unavailable: TransportError {
-        .hostFeatureUnavailable(feature: String(localized: "This action on a tmux Host"))
+        .hostFeatureUnavailable(feature: String(localized: "This action on a Tmux Host"))
     }
 
     /// Through the user's interactive shell, as a herdr-core Host does, so the
@@ -595,8 +623,9 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
             tabLabel: request.tabLabel,
             environment: request.environment)
         let hooks = await hookSettings(for: resolved)
-        let made = try await created(
-            try command { try TmuxLaunch.agentWindow(resolved, on: server, hookSettings: hooks) })
+        let launch = try command { try TmuxLaunch.agentWindow(resolved, on: server, hookSettings: hooks) }
+        let made = try await created(launch)
+        if let sessionID = launch.launchSessionID { launchSessions[made.paneID] = sessionID }
         watchLaunch(made.paneID, paths: server.paths)
         return Agent(
             terminalID: made.paneID, kind: resolved.kind, title: "", status: .unknown,
@@ -607,7 +636,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
     func startAgentInNewWorktree(
         _ request: AgentLaunchRequest, worktree: WorktreeSpec
     ) async throws -> Agent {
-        let directory = try sourceDirectory(for: request)
+        let directory = try worktree.sourceDirectory ?? sourceDirectory(for: request)
         let server = try await launchServer()
         let hooks = await hookSettings(for: request)
         let created = try await worktreeGit().create(
@@ -629,7 +658,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
             throw WorktreeAgentStartFailure(
                 checkoutPath: created.path,
                 underlying: TransportError.malformedResponse(
-                    String(localized: "tmux: The command printed no session.")))
+                    String(localized: "Tmux: The command printed no session.")))
         }
         do {
             _ = try await perform(
@@ -658,8 +687,9 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
     ) async throws -> Agent {
         let server = try await launchServer()
         let hooks = await hookSettings(for: request)
-        let made = try await created(
-            try command { try TmuxLaunch.agentSession(request, workspace: workspace, on: server, hookSettings: hooks) })
+        let launch = try command { try TmuxLaunch.agentSession(request, workspace: workspace, on: server, hookSettings: hooks) }
+        let made = try await created(launch)
+        if let sessionID = launch.launchSessionID { launchSessions[made.paneID] = sessionID }
         watchLaunch(made.paneID, paths: server.paths)
         if self.server == nil { await session.askNow() }
         return Agent(
@@ -699,7 +729,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         _ workspace: NewWorkspaceSpec, tabLabel: String?
     ) async throws -> ShellTerminalIdentity {
         let server = try await launchServer()
-        let made = try await created(try command { try TmuxLaunch.shellSession(workspace, on: server) })
+        let made = try await created(try command { try TmuxLaunch.shellSession(workspace, tab: tabLabel, on: server) })
         if self.server == nil { await session.askNow() }
         return ShellTerminalIdentity(paneID: made.paneID, tabID: made.windowID, terminalID: made.paneID)
     }
@@ -710,6 +740,53 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
 
     func closeTab(_ tabID: String) async throws {
         _ = try await perform(TmuxLaunch.killWindow(tabID, paths: try runningPaths()))
+    }
+
+    func movePane(_ paneID: String, to destination: PaneMoveDestination) async throws -> String {
+        guard let server, let inventory, inventory.instance == server.instance,
+            let pane = TmuxOrganization.build(inventory).panes.first(where: { $0.paneID == paneID })
+        else { throw TransportError.tmuxPaneGone }
+        let target: String
+        var temporary: TmuxLaunch.Created?
+        switch destination {
+        case .workspace(let id):
+            guard id != pane.sessionID, inventory.panes.contains(where: { $0.sessionID == id && !$0.isInHeelerSession })
+            else { throw TransportError.malformedResponse(String(localized: "The destination Workspace has changed.")) }
+            target = id
+        case .newWorkspace:
+            // A session must start with one Pane. Its bounded process also
+            // exits if SSH disappears before the creation receipt arrives.
+            let initial = try await created(TmuxLaunch.checked(
+                target: paneID, instance: server.instance, commands: [
+                    ["new-session", "-d", "-E", "-P", "-F", TmuxLaunch.sessionFormat, "-c", pane.path, "/bin/sleep", "30"],
+                    ["set-option", "-w", "remain-on-exit", "off"],
+                ], paths: server.paths))
+            guard let id = initial.sessionID else { throw TransportError.tmuxPaneGone }
+            temporary = initial
+            target = id
+        }
+
+        let result: GitExecResult
+        do {
+            result = try await perform(TmuxLaunch.movePane(pane, to: target, on: server))
+        } catch {
+            if let temporary { await closeMovePlaceholder(temporary, on: server) }
+            throw error
+        }
+        if let temporary { await closeMovePlaceholder(temporary, on: server) }
+        switch String(decoding: result.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "heeler-moved": return paneID
+        case "heeler-shared-window":
+            throw TransportError.malformedResponse(String(localized: "This Tab has one Pane and is linked to multiple Workspaces. Move its window link in Tmux."))
+        default: throw TransportError.tmuxPaneGone
+        }
+    }
+
+    private func closeMovePlaceholder(_ placeholder: TmuxLaunch.Created, on server: TmuxServerStatus) async {
+        _ = try? await perform(TmuxLaunch.checked(
+            target: placeholder.paneID, instance: server.instance,
+            condition: "#{==:#{pane_id}:#{window_id},\(placeholder.paneID):\(placeholder.windowID)}",
+            commands: [["kill-pane", "-t", placeholder.paneID]], paths: server.paths))
     }
 
     func listWorktrees(forWorkspaceID workspaceID: String) async throws -> WorktreeListResponse {
@@ -838,12 +915,14 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         var lastDuplicate: TransportError?
         for _ in 0..<8 {
             do {
-                return try await created(
-                    try command {
-                        try TmuxLaunch.agentSession(
-                            request, workspace: NewWorkspaceSpec(directory: directory, label: name),
-                            on: server, hookSettings: hookSettings)
-                    })
+                let launch = try command {
+                    try TmuxLaunch.agentSession(
+                        request, workspace: NewWorkspaceSpec(directory: directory, label: name),
+                        on: server, hookSettings: hookSettings)
+                }
+                let made = try await created(launch)
+                if let sessionID = launch.launchSessionID { launchSessions[made.paneID] = sessionID }
+                return made
             } catch let error as TransportError {
                 guard case .malformedResponse(let message) = error, message.contains("duplicate session") else {
                     throw error
@@ -854,7 +933,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
             }
         }
         throw lastDuplicate
-            ?? TransportError.malformedResponse(String(localized: "tmux: The session name is already taken."))
+            ?? TransportError.malformedResponse(String(localized: "Tmux: The session name is already taken."))
     }
 
     /// Whether tmux has closed `pane`. Only tmux refusing to find it says so;
@@ -1011,7 +1090,29 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
     }
 
     func focusAgent(_ paneID: String) async throws {}
-    func renameAgent(_ paneID: String, name: String?) async throws { throw unavailable }
+    func renameAgent(_ paneID: String, name: String?) async throws {
+        if let name, let error = AgentName.validationError(name) { throw TransportError.malformedResponse(error) }
+        guard let server, let expected = agentsByPane[paneID]?.agent.kind,
+            case .live(let sample) = try await readPaneForeground(paneID),
+            sample.instance == server.instance, let owner = sample.foregroundPID,
+            TmuxAgentRule.agentKind(in: sample.pane) == expected
+        else { throw TransportError.tmuxPaneGone }
+        let result = try await perform(TmuxLaunch.renameAgent(sample, owner: owner, kind: expected, name: name, paths: server.paths))
+        guard String(decoding: result.stdout, as: UTF8.self).split(whereSeparator: \.isNewline).last == "heeler-named"
+        else { throw TransportError.tmuxPaneGone }
+    }
+
+    func renameTab(_ tabID: String, label: String) async throws {
+        guard let server, inventory?.instance == server.instance,
+            inventory?.panes.contains(where: { $0.windowID == tabID && !$0.isInHeelerSession }) == true
+        else { throw TransportError.tmuxPaneGone }
+        let result = try await perform(TmuxLaunch.checked(
+            target: tabID, instance: server.instance, condition: "#{==:#{window_id},\(tabID)}",
+            commands: [["rename-window", "-t", tabID, "--", label.replacingOccurrences(of: "#", with: "##")],
+                       ["display-message", "-p", "heeler-named"]], paths: server.paths))
+        guard String(decoding: result.stdout, as: UTF8.self).split(whereSeparator: \.isNewline).last == "heeler-named"
+        else { throw TransportError.tmuxPaneGone }
+    }
 
     func renameWorkspace(_ workspaceID: String, label: String) async throws {
         _ = try await perform(TmuxLaunch.renameSession(id: workspaceID, label: label, paths: try runningPaths()))
@@ -1079,6 +1180,11 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         let locations = try await claudeCodeHookLocations()
         let files = TmuxClaudeCodeHooks.files(
             script: try TmuxClaudeCodeHooks.bundledScript(), paths: paths, dataHome: locations.dataHome)
+        try await placeHookFiles(files)
+        return locations
+    }
+
+    private func placeHookFiles(_ files: [TmuxClaudeCodeHooks.File]) async throws {
         let nonce = HostProcessReader.makeNonce()
         let script = TmuxClaudeCodeHooks.placeScript(files, nonce: nonce)
         let result = try await session.withTransport { transport in
@@ -1087,7 +1193,18 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         guard TmuxClaudeCodeHooks.isPlaced(result, nonce: nonce) else {
             throw TransportError.malformedResponse(String(localized: "The Host refused Heeler's hook script."))
         }
-        return locations
+    }
+
+    func configureDroidChatHook(_ action: DroidChatHook.Action, keepingTo pin: TerminalCorePin? = nil) async throws -> String {
+        if let pin, !admits(pin) { throw TransportError.tmuxServerGone }
+        if action != .removeRegistration {
+            let paths = try await launchServer().paths
+            let locations = try await claudeCodeHookLocations()
+            if let pin, !admits(pin) { throw TransportError.tmuxServerGone }
+            try await placeHookFiles([TmuxClaudeCodeHooks.droidPathsFile(dataHome: locations.dataHome, paths: paths)])
+        }
+        if let pin, !admits(pin) { throw TransportError.tmuxServerGone }
+        return try await session.withTransport { try await $0.hostServices.prepareDroidChatHook(action) }
     }
 
     /// The Host's home and data home, as the Helper's own script finds them.
@@ -1113,6 +1230,9 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
     /// way. A root Heeler can't read with certainty gets them too, since one
     /// handler in two settings files runs once.
     private func hookSettings(for request: AgentLaunchRequest) async -> String? {
+        if DroidChatHook.offersLaunchSettings(kind: request.kind, arguments: request.arguments, kernel: kernel) {
+            return try? await configureDroidChatHook(.launch)
+        }
         guard request.kind == SupportedAgentKind.claude.rawValue,
             let locations = try? await placeClaudeCodeHooks()
         else { return nil }
@@ -1156,7 +1276,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         case .startTmuxOnMac: .tmuxStartOnMac
         case .serverNotRunning: .tmuxServerNotRunning(socketName: host.tmuxSocketName)
         case .missingTarget:
-            .malformedResponse(String(localized: "tmux: A launch needs a directory."))
+            .malformedResponse(String(localized: "Tmux: A launch needs a directory."))
         }
     }
 
@@ -1170,9 +1290,9 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .last { !$0.isEmpty }
             if let detail {
-                throw TransportError.malformedResponse(String(localized: "tmux: \(detail)"))
+                throw TransportError.malformedResponse(String(localized: "Tmux: \(detail)"))
             }
-            throw TransportError.malformedResponse(String(localized: "tmux: The command failed."))
+            throw TransportError.malformedResponse(String(localized: "Tmux: The command failed."))
         }
         return result
     }
@@ -1180,7 +1300,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
     private func created(_ command: TmuxLaunch.Command) async throws -> TmuxLaunch.Created {
         let result = try await perform(command)
         guard let created = TmuxLaunch.created(from: result.stdout) else {
-            throw TransportError.malformedResponse(String(localized: "tmux: The command printed no pane."))
+            throw TransportError.malformedResponse(String(localized: "Tmux: The command printed no pane."))
         }
         return created
     }
@@ -1188,6 +1308,75 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
     func agentInfo(paneID: String) async throws -> Agent { throw unavailable }
     func processInfo(paneID: String) async throws -> PaneProcessInfo { throw unavailable }
     func promptAgent(_ params: AgentPromptParams) async throws -> Agent { throw unavailable }
+
+    func titleRenameSessionToken(paneID: String) -> String? {
+        titleRenameTokens[paneID]
+    }
+
+    func titleRenameAgentInfo(paneID: String) async throws -> Agent {
+        guard !isAwaitingSnapshot, let activeServer = server else {
+            throw TransportError.tmuxServerGone
+        }
+        let foreground = try await readPaneForeground(paneID)
+        guard server?.instance == activeServer.instance else {
+            throw TransportError.tmuxServerGone
+        }
+        let sample: TmuxPaneForeground.Sample
+        switch foreground {
+        case .live(let live):
+            sample = live
+        case .serverNotRunning:
+            throw TransportError.tmuxServerGone
+        case .paneGone, .dead:
+            throw TransportError.tmuxPaneGone
+        }
+        guard sample.instance == activeServer.instance,
+            let kind = TmuxAgentRule.agentKind(in: sample.pane),
+            let foregroundPID = sample.foregroundPID
+        else {
+            throw AgentTitleRenameError(
+                message: String(localized: "The Agent is no longer running in this Pane."),
+                confirmedFailure: true)
+        }
+        let programStatus = TmuxProgramStatus(option: sample.pane.status)
+        var turnState = memory.tmuxTurnStates(for: host.id)[paneID] ?? TmuxTurnState()
+        turnState.noteSample(programStatus, kind: kind, isShown: shownAgents.contains(paneID))
+        let liveStatus = turnState.agentStatus
+        let listed = agentsByPane[paneID]?.agent
+        let workspaceID = listed?.workspaceID ?? sample.pane.sessionID
+        let tabID = listed?.tabID ?? sample.pane.windowID
+        let terminalTitle = sample.pane.title.isEmpty ? nil : sample.pane.title
+        let stripped = terminalTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
+        titleRenameTokens[paneID] =
+            "tmux:\(sample.instance.id):\(foregroundPID):\(kind):\(sample.pane.agentSession):\(sample.pane.chatPick)"
+        return Agent(
+            terminalID: sample.pane.paneID,
+            kind: kind,
+            title: stripped ?? "",
+            status: liveStatus,
+            workspaceID: workspaceID,
+            tabID: tabID,
+            paneID: sample.pane.paneID,
+            cwd: sample.pane.path,
+            revision: 0,
+            name: sample.pane.namedProgram == kind ? sample.pane.managementName : nil,
+            terminalTitle: terminalTitle,
+            terminalTitleStripped: stripped,
+            foregroundCwd: sample.pane.path.isEmpty ? nil : sample.pane.path)
+    }
+
+    func titleRenamePrompt(_ text: String, paneID: String) async throws {
+        let corePin = TerminalCorePin(joined: inventoryCore)
+        let sender = TmuxComposerSend(
+            paneID: paneID,
+            projection: { [weak self] in self },
+            corePin: corePin,
+            clock: sendClock)
+        let outcome = await sender.send(text, route: .chat, attach: nil)
+        if let error = AgentTitleRenameError.fromCheckedSend(outcome) {
+            throw error
+        }
+    }
 
     func readAgentScreen(_ paneID: String) async throws -> ANSIScreen {
         try await chatTyping(at: paneID).readScreen()
@@ -1236,12 +1425,12 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .last { !$0.isEmpty }
             if let detail {
-                throw TransportError.malformedResponse(String(localized: "tmux: \(detail)"))
+                throw TransportError.malformedResponse(String(localized: "Tmux: \(detail)"))
             }
-            throw TransportError.malformedResponse(String(localized: "tmux: The command failed."))
+            throw TransportError.malformedResponse(String(localized: "Tmux: The command failed."))
         }
         guard let captured = TmuxLaunch.capturedPaneScreen(from: result.stdout) else {
-            throw TransportError.malformedResponse(String(localized: "tmux: The Pane's screen could not be read."))
+            throw TransportError.malformedResponse(String(localized: "Tmux: The Pane's screen could not be read."))
         }
         if let pin, !pin.admits(captured.instance.id) {
             throw TransportError.tmuxServerGone
@@ -1281,13 +1470,14 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         keepingTo corePin: TerminalCorePin,
         agentKeys: ChatAgentKeysStore? = nil,
         followThrough: (@MainActor () -> ChatStopFollowThrough?)? = nil,
+        confirmTarget: ChatStopVerification? = nil,
         live: @escaping @MainActor () -> (any ConsoleHostProjection)?
     ) -> AgentComposerInterrupt? {
         let plan = ChatStopPlan.standard(for: program)
         let stop = TmuxComposerStop(
             paneID: paneID, program: program, plan: plan,
             projection: { live() as? TmuxConsoleProjection },
-            corePin: corePin, clock: sendClock, seat: .chat)
+            corePin: corePin, clock: sendClock, seat: .chat, confirmTarget: confirmTarget)
         return AgentComposerInterrupt(
             wait: plan.wait, accessibilityHint: plan.accessibilityHint
         ) {
@@ -1391,7 +1581,16 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
     }
 
     func modelContextWindowResolver() -> ModelContextWindowResolver {
-        { _ in nil }
+        let session = session
+        return { selector in
+            guard let command = AgentModelProbe.command(selector: selector) else { return nil }
+            let script = Data("LC_ALL=C \(command)\n".utf8)
+            let result = try await session.withTransport { transport in
+                try await transport.runTmuxScript(script, throughLoginShell: false)
+            }
+            guard result.exitStatus == 0 else { return nil }
+            return AgentModelProbe.contextWindow(in: result.stdout, selector: selector)
+        }
     }
 
     // MARK: Process-bound Chat (ADRs 0034, 0044 and 0046)
@@ -1416,7 +1615,19 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
             return .unavailable(chatCannotTell(program))
         }
         return try await chatBinder(paneID: paneID, program: program, server: activeServer)
-            .check(HerdrCoreTerminalRecord(tmuxPane: pane), coreCarries: leakedEnvironmentNames)
+            .check(HerdrCoreTerminalRecord(tmuxPane: pane, launchSession: launchSessions[paneID]), coreCarries: leakedEnvironmentNames)
+    }
+
+    func droidDialogTarget(paneID: String) async throws -> DroidDialogTarget? {
+        try await chatInputTarget(paneID: paneID, program: .droid)
+    }
+
+    func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget? {
+        guard program.pinsComposerToSession, !isAwaitingSnapshot, let pane = inventoryPane(paneID), !pane.isDead, let active = server,
+              let scope = chatCacheScope else { return nil }
+        let target = try await chatBinder(paneID: paneID, program: program, server: active)
+            .droidDialogTarget(.init(tmuxPane: pane), scope: scope + "/" + paneID)
+        return chatCacheScope == scope ? target : nil
     }
 
     func claudePermissionLaunch(paneID: String) async throws -> ClaudePermissionMode.Launch? {
@@ -1441,7 +1652,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
             return .noProcess
         }
         let answer = try await chatBinder(paneID: paneID, program: program, server: activeServer)
-            .candidates(of: HerdrCoreTerminalRecord(tmuxPane: pane))
+            .candidates(of: HerdrCoreTerminalRecord(tmuxPane: pane, launchSession: launchSessions[paneID]))
         guard case .listed(var list) = answer else { return answer }
         list.core = activeServer.instance.id
         return .listed(list)
@@ -1496,6 +1707,9 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
             program: program,
             processes: { request in
                 try await session.withTransport { try await $0.hostServices.readProcesses(request) }
+            },
+            foregroundDroid: { pid, start, home, cwd in
+                try await session.withTransport { try await $0.hostServices.foregroundDroid(pid: pid, start: start, home: home, cwd: cwd) }
             },
             files: chatHostFiles(),
             clearLabels: { stale in
@@ -1585,7 +1799,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
             if detail.contains("can't find pane") { throw TransportError.tmuxPaneGone }
             if detail.contains("no server running") { throw TransportError.tmuxServerGone }
             throw TransportError.malformedResponse(
-                detail.isEmpty ? String(localized: "tmux: The command failed.") : detail)
+                detail.isEmpty ? String(localized: "Tmux: The command failed.") : detail)
         }
         guard TmuxLaunch.serverInstanceMatches(activeServer.instance, stdout: result.stdout) else {
             throw TransportError.tmuxServerGone
@@ -1618,6 +1832,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
             home: {
                 try await session.withTransport { $0.hostServices }.hostHomeDirectory()
             },
+            queryDevin: { query in try await session.withTransport { $0.hostServices }.queryDevin(query) },
             queryOpenCode: { query in
                 try await session.withTransport { $0.hostServices }.queryOpenCode(query)
             },
@@ -1642,6 +1857,49 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         _ operation: @escaping @Sendable (any HostServices) async throws -> Value
     ) async throws -> Value {
         try await operation(try await session.withTransport { $0.hostServices })
+    }
+
+    func openCodeEditContext(paneID: String) async throws -> (version: String?, home: String, xdgConfigHome: String?) {
+        guard !isAwaitingSnapshot, let pane = inventoryPane(paneID), !pane.isDead,
+            let activeServer = server
+        else { throw HarnessConfigEditError.agentEnvironmentUnavailable }
+        let record = HerdrCoreTerminalRecord(tmuxPane: pane, launchSession: launchSessions[paneID])
+        let binder = chatBinder(paneID: paneID, program: .opencode, server: activeServer)
+        let ask = HerdrCoreSessionBinder.ProcessAsk(values: ["PATH", "HOME", "XDG_CONFIG_HOME"])
+        guard let tree = try await binder.readTerminalProcesses(of: record, ask: ask),
+            let pid = binder.agentProcess(in: tree), let facts = tree.facts[pid],
+            server?.instance == activeServer.instance
+        else { throw HarnessConfigEditError.agentEnvironmentUnavailable }
+        let path: String?
+        switch facts.variables["PATH"] {
+        case .value(let value): path = value
+        case .unset: path = nil
+        case .unavailable, nil: throw HarnessConfigEditError.agentEnvironmentUnavailable
+        }
+        let home: String
+        switch facts.variables["HOME"] {
+        case .value(let value): home = value
+        case .unset: home = try await session.withTransport { $0.hostServices }.hostHomeDirectory()
+        case .unavailable, nil: throw HarnessConfigEditError.agentEnvironmentUnavailable
+        }
+        let xdgConfigHome: String?
+        switch facts.variables["XDG_CONFIG_HOME"] {
+        case .value(let value): xdgConfigHome = value
+        case .unset: xdgConfigHome = nil
+        case .unavailable, nil: throw HarnessConfigEditError.agentEnvironmentUnavailable
+        }
+        let program = OpenCodePluginEdit.program(running: pane.foregroundArguments ?? [pane.command])
+        let nonce = HostProcessReader.makeNonce()
+        let script = HerdrCoreShellLaunch.versionScript(
+            program: program, path: path, directory: pane.path, nonce: nonce)
+        let result = try await session.withTransport { transport in
+            try await transport.runTmuxScript(script, throughLoginShell: false)
+        }
+        guard let found = try? HerdrCoreShellLaunch.parseDiscovery(stdout: result.stdout, nonce: nonce) else {
+            throw TransportError.malformedResponse(
+                String(localized: "The Host's shell did not finish reading OpenCode's version."))
+        }
+        return (version: found.version, home: home, xdgConfigHome: xdgConfigHome)
     }
 
     /// One variable of the Grok Build process running in a Pane started at
@@ -1688,5 +1946,64 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         _ operation: @escaping @Sendable (any Transport) async throws -> Value
     ) async throws -> Value {
         throw HeelerPluginUnavailableError.tmux
+    }
+}
+
+extension TmuxConsoleProjection: AmpChatProjection {
+    func ampPluginLocation(in pane: String) async throws -> AmpPluginLocation {
+        guard kernel == HerdrCoreLocator.linuxKernel || kernel == HerdrCoreLocator.macOSKernel,
+            !isAwaitingSnapshot, inventory != nil, let activeServer = server
+        else { throw AmpChatProblem.unidentified }
+        guard case .live(let before) = try await readPaneForeground(pane),
+            before.instance == activeServer.instance,
+            TmuxAgentRule.agentKind(in: before.pane) == ChatProgram.amp.rawValue
+        else { throw AmpChatProblem.unidentified }
+        var record = HerdrCoreTerminalRecord(tmuxPane: before.pane)
+        if let foregroundPID = before.foregroundPID, foregroundPID > 0 {
+            record.foreground = HerdrCoreForeground(
+                pid: foregroundPID, name: before.pane.command,
+                argv: before.pane.foregroundArguments ?? [], cwd: before.pane.path)
+        }
+        let binder = chatBinder(paneID: pane, program: .amp, server: activeServer)
+        let ask = HerdrCoreSessionBinder.ProcessAsk(values: ["HOME", "XDG_CONFIG_HOME"])
+        guard let tree = try await binder.readTerminalProcesses(of: record, ask: ask),
+            let pidString = binder.ampProcess(in: tree, foreground: record.foreground),
+            let pid = Int(pidString), pid > 0,
+            let fact = tree.facts[pidString],
+            let place = AmpPluginLocation(pid: pid, facts: fact, serverInstance: activeServer.instance.id)
+        else { throw AmpChatProblem.unidentified }
+        guard case .live(let after) = try await readPaneForeground(pane),
+            after.instance == activeServer.instance,
+            server?.instance == activeServer.instance,
+            TmuxAgentRule.agentKind(in: after.pane) == ChatProgram.amp.rawValue,
+            after.foregroundPID == before.foregroundPID,
+            after.pane.processID == before.pane.processID
+        else { throw AmpChatProblem.changed }
+        return place
+    }
+
+    func exchangeAmp(_ request: AmpChatRequest, record: AmpPluginRecord, at place: AmpPluginLocation, in pane: String) async throws -> AmpChatReply {
+        try await withAmp(at: place, in: pane) { endpoint in
+            try await endpoint.exchangeAmpChat(request, record: record)
+        }
+    }
+
+    func installAmp(at place: AmpPluginLocation, replacing previous: Data?, in pane: String) async throws {
+        try await withAmp(at: place, in: pane) { endpoint in
+            try await endpoint.installAmpChatPlugin(in: place.directory, replacing: previous)
+        }
+    }
+
+    private func withAmp<Value: Sendable>(
+        at place: AmpPluginLocation, in pane: String,
+        operation: @escaping @Sendable (any AmpChatHost) async throws -> Value
+    ) async throws -> Value {
+        guard try await ampPluginLocation(in: pane) == place else { throw AmpChatProblem.changed }
+        guard server?.instance.id == place.serverInstance else { throw AmpChatProblem.changed }
+        let result = try await session.withTransport { transport in
+            try await operation(transport.hostServices)
+        }
+        guard try await ampPluginLocation(in: pane) == place else { throw AmpChatProblem.changed }
+        return result
     }
 }

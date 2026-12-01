@@ -89,11 +89,45 @@ enum ComposerRefusal: Equatable, Sendable {
     }
 }
 
+/// Checks that a Chat action still addresses the conversation it was offered for.
+typealias ChatSessionInputCheck = @MainActor @Sendable () async -> Bool
+
+/// The argument is a full foreground target read and compared in this write's
+/// queue, or nil when the Composer still has to read the conversation.
+typealias ComposerSessionCheck = @MainActor @Sendable (DroidDialogTarget?) async -> Bool
+
+/// The final checks a backend makes in its input queue before paste and Enter.
+struct ComposerWriteVerification: Sendable {
+    var session: ComposerSessionCheck?
+    var droid: DroidSendVerification?
+
+    @MainActor func refusal(staged text: String? = nil) async -> ComposerRefusal? {
+        if let refusal = await droid?.refusal(staged: text) { return refusal }
+        if let session, !(await session(droid?.target)) {
+            return text == nil ? .inputNotReady(AgentChatStore.rexUnconfirmedConversation)
+                : .notSubmitted(AgentChatStore.rexUnconfirmedAfterPaste)
+        }
+        return nil
+    }
+}
+
 /// How a Composer delivers a draft. The terminal's policy is the Composer's
 /// original behavior; Chat's validates the text, rewrites commands for the
 /// program, checks the Agent's input box first, and never touches the PTY.
 struct ComposerDeliveryPolicy: Sendable {
     var route: ComposerRoute
+    var requiresSinglePrompt = false
+    var droidTarget: (@Sendable () async throws -> DroidDialogTarget?)?
+    var checkedProgram: ChatProgram = .droid
+    var displayedDroidTarget: (@MainActor () -> DroidDialogTarget?)?
+    var droidScreen: (@MainActor @Sendable () async throws -> ANSIScreen)?
+    var requiresSpec = false
+    private var droidWrite: DroidSendVerification?
+    var sessionWrite: ComposerSessionCheck?
+    var writeVerification: ComposerWriteVerification? {
+        guard sessionWrite != nil || droidWrite != nil else { return nil }
+        return ComposerWriteVerification(session: sessionWrite, droid: droidWrite)
+    }
     /// Terminal types a Blocked draft into the Attach PTY without Enter.
     var insertsIntoAttachWhenBlocked: Bool
     /// What `agent.prompt` sends for the typed text.
@@ -117,13 +151,36 @@ struct ComposerDeliveryPolicy: Sendable {
     /// a viewer of its own. Nothing on a Herdr TUI Host.
     var coreAttach: AgentAttachStore?
     /// Which conversation Chat follows, a number that changes whenever it
-    /// follows another (`AgentChatStore.conversationGeneration`). A refusal
-    /// about the input box notes it, and ends once Chat follows another.
+    /// follows another. A refusal about the input box notes it, and ends
+    /// once Chat follows another.
     var conversation: (@MainActor () -> Int)?
+    var shownDraftOwner: (@MainActor () -> String?)?
 
     static let terminal = ComposerDeliveryPolicy(
         route: .terminal, insertsIntoAttachWhenBlocked: true, outgoingText: { $0 },
         validate: { _ in nil }, preflight: nil, verify: nil)
+
+    @MainActor mutating func prepare(_ text: String, for session: String?) async -> ComposerRefusal? {
+        if requiresSinglePrompt {
+            let shown = displayedDroidTarget?()
+            guard let session, let droidTarget, let droidScreen,
+                  let target = try? await droidTarget(), target.draftID(for: checkedProgram) == session,
+                  displayedDroidTarget == nil || shown == target else {
+                return .inputNotReady(checkedProgram.draftOwnerGuidance)
+            }
+            droidWrite = DroidSendVerification(target: target, readTarget: droidTarget, readScreen: droidScreen, requiresSpec: requiresSpec, program: checkedProgram)
+        }
+        return await preflight?(text)
+    }
+
+    mutating func restrictAntigravityToMessages() {
+        prependingPreflight { text in
+            if ChatSendRules.isLeadingSlashCommand(text) {
+                return .inputNotReady(String(localized: "Use the Antigravity terminal for commands."))
+            }
+            return nil
+        }
+    }
 
     /// Prepends a guard that runs before both the regular preflight and the
     /// Send Anyway unconfirmed-input-box preflight.

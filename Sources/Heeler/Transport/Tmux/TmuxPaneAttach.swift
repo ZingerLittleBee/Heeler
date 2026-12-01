@@ -137,8 +137,7 @@ actor TmuxPaneAttach {
             input.finish()
             presence.finish()
             presencePump.cancel()
-            // Cancelling the pump would drop keystrokes still queued ahead of
-            // the detach. Let it write them, then close.
+            await attach.prepareToClose()
             await pump.value
             await attach.close()
         }
@@ -229,6 +228,11 @@ actor TmuxPaneAttach {
         startResult = result
         starting?.resume(with: result)
         starting = nil
+    }
+
+    func prepareToClose() async {
+        isClosing = true
+        await client.abortFlushWaiters()
     }
 
     /// Ends the Attach. The client's `%exit` or a channel that ends while this
@@ -332,7 +336,7 @@ actor TmuxPaneAttach {
         case .failed(let failure): failure
         case .closed: CancellationError()
         case .exited, .channelEnded:
-            TransportError.malformedResponse(String(localized: "tmux: The control client ended before it attached."))
+            TransportError.malformedResponse(String(localized: "Tmux: The control client ended before it attached."))
         }
     }
 
@@ -352,6 +356,9 @@ actor TmuxPaneAttach {
                 try? await client.send(command, tag: tag)
             case .write(let bytes):
                 deliver(bytes)
+            case .end(.moved):
+                finishOutput(isClosing ? .success(()) : .failure(TmuxPaneFeed.End.moved))
+                await client.close()
             case .end(.paneGone), .end(.sessionLeft):
                 // Detach ends the session, and tmux may say so before `%exit`.
                 // That is the close the user asked for, not the Pane going away.
@@ -363,7 +370,7 @@ actor TmuxPaneAttach {
                         ? .success(())
                         : .failure(
                             TransportError.malformedResponse(
-                                String(localized: "tmux: The Pane's screen could not be read."))))
+                                String(localized: "Tmux: The Pane's screen could not be read."))))
                 await client.close()
             }
         }
@@ -574,17 +581,42 @@ actor TmuxPaneAttach {
     /// on across writes (`TmuxInputStream`); `moreQueued` says whether another
     /// write already waits. Throws once the client has ended.
     func type(_ bytes: Data, moreQueued: @Sendable () -> Bool = { false }) async throws {
+        var posted = false
         for input in typed.read(bytes, moreQueued: moreQueued()) {
             switch input {
             case .text(let text):
                 try await client.post(TmuxControlCommand(["send-keys", "-l", "-t", pane, "--", text]))
+                posted = true
             case .key(let key):
                 guard try await tmuxEncodes(key) else { continue }
                 try await client.post(TmuxControlCommand(["send-keys", "-t", pane, key.name]))
+                posted = true
             case .paste(let text):
                 try await paste(text)
+            case .reports(let reports):
+                try await sendReports(reports)
+                posted = true
             }
         }
+        if posted, !isClosing {
+            do {
+                try await client.flushWrites()
+            } catch is CancellationError where isClosing {
+            }
+        }
+    }
+
+    private static let doesNothing = TmuxControlCommand(["display-message", "-p", ""])
+
+    private func sendReports(_ reports: [TmuxReport]) async throws {
+        let size = feed?.paneSize
+        let bytes = reports.flatMap { report in
+            size.map { report.aimed(columns: $0.columns, rows: $0.rows) } ?? report.bytes
+        }
+        let sendKeys = TmuxControlCommand(["send-keys", "-H", "-t", pane] + bytes.map { String(format: "%02x", $0) })
+        try await client.post(
+            TmuxControlCommand(["if-shell", "-F", "-t", pane, "#{pane_in_mode}", Self.doesNothing.line, sendKeys.line]),
+            replies: 2)
     }
 
     private enum PasteReply {

@@ -10,9 +10,8 @@ enum AgentUsageHostHelperNeed: Error, Equatable, Sendable {
     case outdated
     /// The Helper holds no record of this session's core yet.
     case waitingForCore
-    /// The Helper holds no record of this tmux server yet.
     case waitingForTmux
-    /// The record and the service both name a Node.js that has gone.
+    case waitingForRex
     case nodeGone
     case notOnWindows
 
@@ -23,20 +22,22 @@ enum AgentUsageHostHelperNeed: Error, Equatable, Sendable {
         case .waitingForCore:
             String(localized: "The Host Helper has not reached this session's core yet. Start the core if it is not running.")
         case .waitingForTmux:
-            String(localized: "The Host Helper has not reached this tmux server yet. Start tmux if it is not running.")
+            String(localized: "The Host Helper has not reached this Tmux server yet. Start Tmux if it is not running.")
+        case .waitingForRex:
+            String(localized: "The Host Helper has not reached Rex yet. Start Rex if it is not running.")
         case .nodeGone:
             String(localized: "The Node.js the Host Helper was set up with has gone from this Host. Repair it from this Host's details.")
         case .notOnWindows: String(localized: "Usage comes with the Host Helper, which is not available on native Windows yet.")
         }
     }
 
-    /// Why the Host is left out of the totals, which its short line names.
     var exclusion: AgentUsageExclusion {
         switch self {
         case .notInstalled: .needsHostHelper
         case .outdated: .updateHostHelper
         case .waitingForCore: .waitingForCore
         case .waitingForTmux: .waitingForTmux
+        case .waitingForRex: .waitingForRex
         case .nodeGone: .repairHostHelper
         case .notOnWindows: .hostHelperNotOnWindows
         }
@@ -76,9 +77,7 @@ final class AgentUsageStore {
     /// What a visible surface keys its refresh task on: the request it
     /// carries, and a generation the store advances to restart polling.
     struct RefreshKey: Hashable {
-        let claudeLimits: Bool
-        let codexLimits: Bool
-        let agyLimits: Bool
+        let limits: AgentUsageLimitsChoice
         let generation: Int
     }
 
@@ -97,7 +96,7 @@ final class AgentUsageStore {
     private var snapshotIncludesAgyLimits = true
     var state: State {
         guard case .available(var report) = snapshotState else { return snapshotState }
-        if !claudeLimitsEnabled {
+        if !limits.claude {
             report = report.hidingClaudeLimits()
         } else if !snapshotIncludesClaudeLimits {
             // The toggle turned on after this report: its "off" reading is no
@@ -105,12 +104,12 @@ final class AgentUsageStore {
             // a failed re-query must not leave it reading.
             report = refreshFailure == nil ? report.readingClaudeLimits() : report.failedClaudeLimits()
         }
-        if !codexLimitsEnabled {
+        if !limits.codex {
             report = report.hidingCodexLimits()
         } else if !snapshotIncludesCodexLimits {
             report = refreshFailure == nil ? report.readingCodexLimits() : report.failedCodexLimits()
         }
-        if !agyLimitsEnabled {
+        if !limits.agy {
             report = report.hidingAgyLimits()
         } else if !snapshotIncludesAgyLimits {
             report = refreshFailure == nil ? report.readingAgyLimits() : report.failedAgyLimits()
@@ -136,44 +135,21 @@ final class AgentUsageStore {
     @ObservationIgnored var didChange: (@MainActor () -> Void)?
     /// Advanced when visible surfaces should start polling again.
     private(set) var refreshGeneration = 0
-    var claudeLimitsEnabled: Bool {
+    var limits: AgentUsageLimitsChoice {
         didSet {
-            guard oldValue != claudeLimitsEnabled else { return }
-            defaults.set(claudeLimitsEnabled, forKey: preferenceKey)
-            endRefresh()
-            didChange?()
-        }
-    }
-    var codexLimitsEnabled: Bool {
-        didSet {
-            guard oldValue != codexLimitsEnabled else { return }
-            defaults.set(codexLimitsEnabled, forKey: codexPreferenceKey)
-            endRefresh()
-            didChange?()
-        }
-    }
-    var agyLimitsEnabled: Bool {
-        didSet {
-            guard oldValue != agyLimitsEnabled else { return }
-            defaults.set(agyLimitsEnabled, forKey: agyPreferenceKey)
+            guard oldValue != limits else { return }
             endRefresh()
             didChange?()
         }
     }
 
     var refreshKey: RefreshKey {
-        RefreshKey(
-            claudeLimits: claudeLimitsEnabled, codexLimits: codexLimitsEnabled,
-            agyLimits: agyLimitsEnabled, generation: refreshGeneration)
+        RefreshKey(limits: limits, generation: refreshGeneration)
     }
 
     /// Whether a failed refresh is retried without another pull.
     var isRetryingRefresh: Bool { refreshFailure != nil && pollingInterval != nil }
 
-    @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let preferenceKey: String
-    @ObservationIgnored private let codexPreferenceKey: String
-    @ObservationIgnored private let agyPreferenceKey: String
     @ObservationIgnored private let read: @MainActor (String, Bool, Bool, Bool) async throws -> Reading
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
     @ObservationIgnored private var request: UUID?
@@ -189,7 +165,7 @@ final class AgentUsageStore {
     @ObservationIgnored private var accountChangeWrites: [UUID: Int] = [:]
 
     convenience init(hostID: Host.ID, transports: any NotificationTransportProvider,
-        defaults: UserDefaults = .standard,
+        limits: AgentUsageLimitsChoice = AgentUsageLimitsChoice(),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.init(hostID: hostID, reader: Reader { timeZone, claudeLimits, codexLimits, agyLimits in
             try await transports.withNotificationTransport(for: hostID) { transport in
@@ -197,25 +173,25 @@ final class AgentUsageStore {
                     over: transport, timeZone: timeZone, claudeLimits: claudeLimits,
                     codexLimits: codexLimits, agyLimits: agyLimits)
             }
-        }, defaults: defaults, sleep: sleep)
+        }, limits: limits, sleep: sleep)
     }
 
     /// A store whose reads learn no plugin version: whether the plugin has
     /// Accounts follows the shown report.
-    convenience init(hostID: Host.ID, defaults: UserDefaults = .standard,
+    convenience init(hostID: Host.ID, limits: AgentUsageLimitsChoice = AgentUsageLimitsChoice(),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         read: @escaping @MainActor (String, Bool) async throws -> State) {
         self.init(hostID: hostID, reader: Reader { timeZone, claudeLimits, _, _ in
             Reading(state: try await read(timeZone, claudeLimits), pluginVersion: nil)
-        }, defaults: defaults, sleep: sleep)
+        }, limits: limits, sleep: sleep)
     }
 
-    convenience init(hostID: Host.ID, defaults: UserDefaults = .standard,
+    convenience init(hostID: Host.ID, limits: AgentUsageLimitsChoice = AgentUsageLimitsChoice(),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         readWithAgy: @escaping @MainActor (String, Bool, Bool) async throws -> State) {
         self.init(hostID: hostID, reader: Reader { timeZone, claudeLimits, _, agyLimits in
             Reading(state: try await readWithAgy(timeZone, claudeLimits, agyLimits), pluginVersion: nil)
-        }, defaults: defaults, sleep: sleep)
+        }, limits: limits, sleep: sleep)
     }
 
     /// How a store reads its Host: the time zone and whether to ask for
@@ -242,51 +218,20 @@ final class AgentUsageStore {
     }
 
     /// Console uses weak captures here so its retained stores cannot keep it alive.
-    init(hostID: Host.ID, reader: Reader, defaults: UserDefaults = .standard,
+    init(hostID: Host.ID, reader: Reader, limits: AgentUsageLimitsChoice = AgentUsageLimitsChoice(),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         read = reader.read
         self.sleep = sleep
-        self.defaults = defaults
-        preferenceKey = Self.claudeLimitsPreferenceKey(for: hostID)
-        codexPreferenceKey = Self.codexLimitsPreferenceKey(for: hostID)
-        agyPreferenceKey = Self.agyLimitsPreferenceKey(for: hostID)
-        claudeLimitsEnabled = defaults.bool(forKey: preferenceKey)
-        codexLimitsEnabled = Self.isCodexLimitsEnabled(in: defaults, for: hostID)
-        agyLimitsEnabled = Self.isAgyLimitsEnabled(in: defaults, for: hostID)
-    }
-
-    /// The device-local Claude Code limits consent for one Host.
-    nonisolated static func claudeLimitsPreferenceKey(for hostID: Host.ID) -> String {
-        "usage.claude-limits.\(hostID.uuidString)"
-    }
-
-    /// The device-local Codex limits preference for one Host. Enabled by
-    /// default unless the user turns it off on this device.
-    nonisolated static func codexLimitsPreferenceKey(for hostID: Host.ID) -> String {
-        "usage.codex-limits.\(hostID.uuidString)"
-    }
-
-    nonisolated static func isCodexLimitsEnabled(in defaults: UserDefaults, for hostID: Host.ID) -> Bool {
-        defaults.object(forKey: codexLimitsPreferenceKey(for: hostID)) as? Bool ?? true
-    }
-
-    /// The device-local Antigravity limits preference for one Host. Enabled by
-    /// default unless the user turns it off on this device.
-    nonisolated static func agyLimitsPreferenceKey(for hostID: Host.ID) -> String {
-        "usage.agy-limits.\(hostID.uuidString)"
-    }
-
-    nonisolated static func isAgyLimitsEnabled(in defaults: UserDefaults, for hostID: Host.ID) -> Bool {
-        defaults.object(forKey: agyLimitsPreferenceKey(for: hostID)) as? Bool ?? true
+        self.limits = limits
     }
 
     /// Reads, then keeps reading while the plugin's worker is refreshing or
     /// a failed refresh of a shown report is retried. A newer refresh
     /// supersedes this one; cancelling the caller stops it.
     func refresh(timeZone: String = TimeZone.current.identifier) async {
-        let claudeLimits = claudeLimitsEnabled
-        let codexLimits = codexLimitsEnabled
-        let agyLimits = agyLimitsEnabled
+        let claudeLimits = limits.claude
+        let codexLimits = limits.codex
+        let agyLimits = limits.agy
         guard !Task.isCancelled else { return }
         let id = beginRefresh()
         defer { finishRefresh(id) }
@@ -316,9 +261,9 @@ final class AgentUsageStore {
             await waitForNextRead()
             return
         }
-        let claudeLimits = claudeLimitsEnabled
-        let codexLimits = codexLimitsEnabled
-        let agyLimits = agyLimitsEnabled
+        let claudeLimits = limits.claude
+        let codexLimits = limits.codex
+        let agyLimits = limits.agy
         guard !Task.isCancelled else { return }
         let id = beginRefresh()
         defer { finishRefresh(id) }
@@ -398,7 +343,7 @@ final class AgentUsageStore {
             state = report.runtime == "missing" ? .runtimeMissing : .available(report)
         } else {
             state = .requirement(String(localized:
-                "herdr did not report where the Heeler plugin is installed. Update herdr on this Host to read Usage."))
+                "Herdr did not report where the Heeler plugin is installed. Update Herdr on this Host to read Usage."))
         }
         return Reading(state: state, pluginVersion: version)
     }
@@ -424,6 +369,16 @@ final class AgentUsageStore {
         try await reading(
             overHelper: host, files: HostHelperFiles(host: host, tmuxSocket: tmuxSocket, tmuxPaths: tmuxPaths),
             waiting: .waitingForTmux, timeZone: timeZone, claudeLimits: claudeLimits,
+            codexLimits: codexLimits, agyLimits: agyLimits)
+    }
+
+    nonisolated static func reading(
+        overHelper host: any HostHelperHost, rexSocket: RexSocket? = nil,
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool = true, agyLimits: Bool = true
+    ) async throws -> Reading {
+        try await reading(
+            overHelper: host, files: HostHelperFiles(host: host, rexSocket: rexSocket),
+            waiting: .waitingForRex, timeZone: timeZone, claudeLimits: claudeLimits,
             codexLimits: codexLimits, agyLimits: agyLimits)
     }
 
@@ -478,7 +433,10 @@ final class AgentUsageStore {
     /// refresh backs off. A Helper that has yet to reach a core is read again
     /// too, backing off, since no core may be running. nil stops polling.
     private var pollingInterval: Duration? {
-        if snapshotState == .hostHelper(.waitingForCore) || snapshotState == .hostHelper(.waitingForTmux) {
+        if snapshotState == .hostHelper(.waitingForCore)
+            || snapshotState == .hostHelper(.waitingForTmux)
+            || snapshotState == .hostHelper(.waitingForRex)
+        {
             let doublings = min(max(consecutiveWaits - 1, 0), 4)
             return min(Self.pollInterval * (1 << doublings), Self.maximumRetryInterval)
         }
@@ -545,7 +503,9 @@ final class AgentUsageStore {
             readAt = .now
             consecutiveFailures = 0
             consecutiveWaits =
-                (next == .hostHelper(.waitingForCore) || next == .hostHelper(.waitingForTmux))
+                (next == .hostHelper(.waitingForCore)
+                    || next == .hostHelper(.waitingForTmux)
+                    || next == .hostHelper(.waitingForRex))
                 ? consecutiveWaits + 1 : 0
         }
         // This read shows the Account changes written before it started; a
@@ -637,9 +597,9 @@ extension AgentUsageStore {
     /// flight may predate the change, so this one supersedes it, and a
     /// refreshing answer restarts the visible surfaces' polling.
     private func readAfterAccountChange(timeZone: String = TimeZone.current.identifier) async {
-        let claudeLimits = claudeLimitsEnabled
-        let codexLimits = codexLimitsEnabled
-        let agyLimits = agyLimitsEnabled
+        let claudeLimits = limits.claude
+        let codexLimits = limits.codex
+        let agyLimits = limits.agy
         pendingPause?.cancel()
         let id = beginRefresh()
         defer { finishRefresh(id) }

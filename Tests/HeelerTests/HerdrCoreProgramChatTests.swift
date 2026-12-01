@@ -141,6 +141,7 @@ struct HerdrCoreProgramChatTests {
                 services: ProgramChatServices(files: files, store: openCodeStore))
             let transport = transport
             store = ConsoleStore(
+                prefetchesProcessBoundChats: false,
                 chatCache: VolatileChatTranscriptCache(),
                 makeSession: { _, subscriptions in
                     EventsSession(
@@ -240,9 +241,7 @@ struct HerdrCoreProgramChatTests {
         rig.store.setHosts([])
     }
 
-    /// Codex and Grok Build passed their owner check on Linux, and OpenCode stays off
-    /// there. The list is the whole switch.
-    @Test(arguments: [(ChatProgram.codex, true), (.grok, true), (.opencode, false)])
+    @Test(arguments: [(ChatProgram.codex, true), (.grok, true), (.opencode, true)])
     func theShippedLinuxListOffersWhatPassedItsOwnerCheck(_ program: ChatProgram, _ passed: Bool) async throws {
         #expect(HostCapabilities.confirmedLinuxCoreChatPrograms.contains(program) == passed)
         let (rig, rows) = try offerRig(program, offering: HostCapabilities.confirmedLinuxCoreChatPrograms)
@@ -599,7 +598,7 @@ struct HerdrCoreProgramChatTests {
         #expect(reason.isWaiting && !reason.offersRetry)
         #expect(!reason.leavesItToAPick && !reason.hidesConversation)
         #expect(reason.explanation.contains("first message"))
-        #expect(!reason.explanation.contains("herdr"))
+        #expect(!reason.explanation.contains("Herdr"))
         #expect(reason.bannerText(showingSavedMessages: false) == "Waiting for Antigravity CLI to start the conversation.")
         #expect(reason.bannerText(showingSavedMessages: true).hasSuffix("Showing saved messages."))
     }

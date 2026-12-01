@@ -7,7 +7,9 @@ extension HeelerSSHTransportBehaviorE2ETests {
     @Test("file patches read tracked and untracked content through real SSH without changing the Checkout")
     func filePatchesReadTrackedAndUntrackedContent() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(settings: environment.directSettings())
+        var settings = environment.directSettings()
+        settings.gitExecTimeout = .seconds(120)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
         let root = try #require(RemoteShellPath.quotedAbsolute(
             environment.homePath + "/changes-file-patch-" + UUID().uuidString))

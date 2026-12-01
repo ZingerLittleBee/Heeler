@@ -7,13 +7,11 @@ struct AgentUsageTabView: View {
     @Binding var scopeHostID: Host.ID?
     @Binding var metric: AgentUsageMetric
     @Binding var limitsRequested: Bool
-    var hasOnlyRexServersOn = false
 
     var body: some View {
         NavigationStack {
             AgentUsageDashboard(
-                entries: entries, scopeHostID: $scopeHostID, metric: $metric, limitsRequested: $limitsRequested,
-                hasOnlyRexServersOn: hasOnlyRexServersOn)
+                entries: entries, scopeHostID: $scopeHostID, metric: $metric, limitsRequested: $limitsRequested)
                 .navigationTitle("Usage")
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -149,7 +147,7 @@ struct AgentUsageSidebar: View {
     }
 
     private func status(_ host: AgentUsageScope.IncludedHost) -> Status? {
-        if host.report.refreshing == true { return .refreshing }
+        if host.isConnected, host.report.refreshing == true, host.refreshFailure == nil { return .refreshing }
         return host.refreshFailure == nil ? nil : .failed
     }
 

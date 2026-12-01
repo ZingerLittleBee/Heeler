@@ -14,19 +14,21 @@ struct StartAgentView: View {
     @State private var directoryBrowser: RemoteDirectoryBrowser?
     private let onStarted: (ConsoleAgent.ID) -> Void
     private let console: ConsoleStore
+    private let hosts: [Host]
     @Environment(\.dismiss) private var dismiss
 
     init(
         store: StartAgentStore, console: ConsoleStore,
         onStarted: @escaping (ConsoleAgent.ID) -> Void = { _ in }
     ) {
-        self.init(console: console, onStarted: onStarted) { store }
+        self.init(hosts: store.hosts, console: console, onStarted: onStarted) { store }
     }
 
     private init(
-        console: ConsoleStore, onStarted: @escaping (ConsoleAgent.ID) -> Void,
+        hosts: [Host], console: ConsoleStore, onStarted: @escaping (ConsoleAgent.ID) -> Void,
         makeStore: @escaping () -> StartAgentStore
     ) {
+        self.hosts = hosts
         self.onStarted = onStarted
         self.console = console
         _storage = State(initialValue: LazyStore(make: makeStore))
@@ -38,7 +40,7 @@ struct StartAgentView: View {
         gitHubLaunch: StartAgentStore.GitHubLaunch? = nil,
         onStarted: @escaping (ConsoleAgent.ID) -> Void
     ) {
-        self.init(console: console, onStarted: onStarted) {
+        self.init(hosts: hosts, console: console, onStarted: onStarted) {
             StartAgentStore(
                 hosts: hosts,
                 workspaces: { console.workspaces(for: $0) },
@@ -65,7 +67,8 @@ struct StartAgentView: View {
                 origin: origin,
                 gitHubLaunch: gitHubLaunch,
                 offersDesktopAppNames: { console.capabilities(for: $0).namesNewWorkspaces },
-                offersConnectedWorktrees: { console.capabilities(for: $0).worktrees },
+                offersConnectedWorktrees: { console.capabilities(for: $0).createsWorktrees },
+                capabilities: { console.capabilities(for: $0) },
                 presets: { console.launchPresets.presets },
                 accountVariable: { hostID, kind in try await console.accountVariable(for: kind, on: hostID) })
         }
@@ -80,8 +83,8 @@ struct StartAgentView: View {
                 if let origin = store.origin {
                     Section {
                         Text(origin.cwd)
-                            .font(.callout.monospaced())
-                            .lineLimit(2)
+                            .font(.footnote.monospaced())
+                            .lineLimit(1)
                             .truncationMode(.middle)
                     } header: {
                         Text("Directory")
@@ -98,6 +101,10 @@ struct StartAgentView: View {
                             servers: store.serversForSelectedHost,
                             offersServerChoice: store.offersServerChoice,
                             selectedServerID: $store.selectedHostID)
+                        if store.serversForSelectedHost.count == 1, let server = store.serversForSelectedHost.first,
+                           server.serverKind == .rex {
+                            LabeledContent("Server", value: LaunchHostChoice.serverLabel(for: server))
+                        }
                     }
 
                     Section {
@@ -111,9 +118,10 @@ struct StartAgentView: View {
                             canBrowse: store.selectedHostID != nil,
                             onSelect: store.selectExistingWorkspace,
                             onSelectNewWorkspace: store.selectNewWorkspace,
-                            onNewWorkspace: openDirectoryBrowser)
+                            onNewWorkspace: openDirectoryBrowser,
+                            home: store.selectedHostID.flatMap { console.knownHomeDirectory(on: $0) })
                         if store.launchTarget == .newWorkspace {
-                            if store.offersWorkspaceName {
+                            if store.offersWorkspaceName && !store.startsInNewWorktree {
                                 TextField(
                                     String(localized: "Workspace name (optional)"),
                                     text: $store.newWorkspaceLabel)
@@ -125,20 +133,14 @@ struct StartAgentView: View {
                                     systemImage: "house")
                                     .font(.callout)
                                     .foregroundStyle(.secondary)
-                            } else {
-                                Label(store.newWorkspaceDirectory, systemImage: "folder")
-                                    .font(.callout.monospaced())
-                                    .lineLimit(2)
-                                    .truncationMode(.middle)
-                            }
-                            Button("Browse Directory…", systemImage: "folder.badge.plus") {
-                                openDirectoryBrowser()
                             }
                         }
                     } header: {
                         Text("Workspace")
                     } footer: {
-                        if store.launchTarget == .newWorkspace {
+                        if store.launchTarget == .newWorkspace && store.startsInNewWorktree {
+                            Text("Creates a fresh Workspace in the new worktree, named after its branch.")
+                        } else if store.launchTarget == .newWorkspace {
                             Text(store.offersWorkspaceName
                                 ? String(localized: "Creates a fresh Workspace on the Host. An empty name uses the directory's name.")
                                 : String(localized: "Creates a Workspace in this directory, named after its folder."))
@@ -151,11 +153,11 @@ struct StartAgentView: View {
                 if store.offersWorktree {
                     Section {
                         Toggle("Start in a new worktree", isOn: $store.startsInNewWorktree)
-                            .disabled(store.selectedWorkspaceID == nil)
+                            .disabled(!store.canStartInNewWorktree)
                         if store.startsInNewWorktree {
                             let branchTitle: LocalizedStringKey =
-                                store.worktreeNeedsBranch || store.followsGitHubItem ? "Branch" : "Branch (optional)"
-                            HStack(spacing: 10) {
+                                store.followsGitHubItem ? "Branch" : "Branch (optional)"
+                            HStack(spacing: 0) {
                                 WorktreeRefField(title: branchTitle, text: $store.worktreeBranch)
                                     .accessibilityIdentifier("startAgent.worktreeBranch")
                                 if !store.worktreeBranch.isEmpty {
@@ -165,11 +167,11 @@ struct StartAgentView: View {
                                         Image(systemName: "xmark.circle.fill")
                                             .symbolRenderingMode(.monochrome)
                                             .foregroundStyle(Color(uiColor: .systemGray))
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
                                     }
-                                    // Borderless, or the whole row would be the button.
                                     .buttonStyle(.borderless)
                                     .tint(Color(uiColor: .systemGray))
-                                    .contentShape(Rectangle().inset(by: -4))
                                     .accessibilityLabel(
                                         Text(
                                             "Clear text",
@@ -181,10 +183,11 @@ struct StartAgentView: View {
                                 } label: {
                                     Image(systemName: "arrow.clockwise")
                                         .foregroundStyle(.secondary)
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless)
                                 .tint(.secondary)
-                                .contentShape(Rectangle().inset(by: -4))
                                 .accessibilityLabel(
                                     Text(
                                         "Generate random branch",
@@ -193,7 +196,7 @@ struct StartAgentView: View {
                                 .accessibilityIdentifier("startAgent.regenerateBranch")
                             }
                             // Following an item, the item decides the base.
-                            if !store.worktreeNeedsBranch && !store.followsGitHubItem {
+                            if !store.followsGitHubItem {
                                 WorktreeRefField(title: "Base (optional)", text: $store.worktreeBase)
                             }
                             if let message = store.worktreeBranchErrorMessage {
@@ -205,10 +208,16 @@ struct StartAgentView: View {
                     } footer: {
                         if let note = store.gitHubWorktreeNote {
                             Text(note)
-                        } else if store.startsInNewWorktree, store.worktreeNeedsBranch {
-                            Text(
-                                "A fresh checkout of the workspace's repository. A branch that exists is checked out; a new one starts from HEAD."
-                            )
+                        } else if store.launchTarget == .newWorkspace {
+                            if !store.canStartInNewWorktree {
+                                Text("Browse to a directory in a git repository to start in a new worktree of it.")
+                            } else if store.startsInNewWorktree {
+                                Text(
+                                    "A fresh checkout of the directory's repository. Empty fields use a generated worktree/ branch off HEAD."
+                                )
+                            } else {
+                                Text("Run the agent in a clean checkout of the directory's repository instead of the directory itself.")
+                            }
                         } else if store.startsInNewWorktree {
                             Text(
                                 "A fresh checkout of the workspace's repository. Empty fields use a generated worktree/ branch off HEAD."
@@ -222,59 +231,63 @@ struct StartAgentView: View {
                 }
 
                 Section {
-                    switch store.agentDiscoveryState {
-                    case _ where store.isStartingTemplate:
-                        HStack {
-                            ProgressView()
-                            if let name = store.selectedTemplate?.name {
-                                Text("Starting \(name)…")
-                            } else {
-                                Text("Starting the Template…")
-                            }
-                        }
-                    case .idle:
-                        Text("Select a Host to detect installed Agents.")
-                            .foregroundStyle(.secondary)
-                    case .loading:
-                        HStack {
-                            ProgressView()
-                            Text("Detecting installed Agents…")
-                        }
-                    case .loaded where store.availableAgentKinds.isEmpty && store.availableTemplates.isEmpty:
-                        ContentUnavailableView(
-                            "No Agents Found",
-                            systemImage: "magnifyingglass",
-                            description: Text(
-                                "Install a supported Agent CLI on this Host, then try again."))
-                        Button("Detect Again", systemImage: "arrow.clockwise") {
-                            Task { await store.discoverAgents() }
-                        }
-                    case .loaded:
-                        agentPicker
-                        if !store.selectedAgentPresets.isEmpty {
-                            Picker("Preset", selection: $store.selectedPresetID) {
-                                Text("None").tag(LaunchPreset.ID?.none)
-                                ForEach(store.selectedAgentPresets) { @Sendable preset in
-                                    AgentKindMenuLabel(preset.name, kind: preset.kind)
-                                        .tag(LaunchPreset.ID?.some(preset.id))
+                    if let message = store.launchUnavailableMessage {
+                        Text(message).foregroundStyle(.secondary)
+                    } else {
+                        switch store.agentDiscoveryState {
+                        case _ where store.isStartingTemplate:
+                            HStack {
+                                ProgressView()
+                                if let name = store.selectedTemplate?.name {
+                                    Text("Starting \(name)…")
+                                } else {
+                                    Text("Starting the Template…")
                                 }
                             }
-                            .accessibilityIdentifier("startAgent.preset")
-                            if let preset = store.selectedPreset {
-                                LaunchPresetSummary(preset: preset)
+                        case .idle:
+                            Text("Select a Host to detect installed Agents.")
+                                .foregroundStyle(.secondary)
+                        case .loading:
+                            HStack {
+                                ProgressView()
+                                Text("Detecting installed Agents…")
                             }
-                        }
-                        Button("Detect Again", systemImage: "arrow.clockwise") {
-                            Task { await store.discoverAgents() }
-                        }
-                    case .failed(let message):
-                        Label(message, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.errorInk)
-                        if !store.availableTemplates.isEmpty {
+                        case .loaded where store.availableAgentKinds.isEmpty && store.availableTemplates.isEmpty:
+                            ContentUnavailableView(
+                                "No Agents Found",
+                                systemImage: "magnifyingglass",
+                                description: Text(
+                                    "Install a supported Agent CLI on this Host, then try again."))
+                            Button("Detect Again", systemImage: "arrow.clockwise") {
+                                Task { await store.discoverAgents() }
+                            }
+                        case .loaded:
                             agentPicker
-                        }
-                        Button("Retry", systemImage: "arrow.clockwise") {
-                            Task { await store.discoverAgents() }
+                            if !store.selectedAgentPresets.isEmpty {
+                                Picker("Preset", selection: $store.selectedPresetID) {
+                                    Text("None").tag(LaunchPreset.ID?.none)
+                                    ForEach(store.selectedAgentPresets) { @Sendable preset in
+                                        AgentKindMenuLabel(preset.name, kind: preset.kind)
+                                            .tag(LaunchPreset.ID?.some(preset.id))
+                                    }
+                                }
+                                .accessibilityIdentifier("startAgent.preset")
+                                if let preset = store.selectedPreset {
+                                    LaunchPresetSummary(preset: preset)
+                                }
+                            }
+                            Button("Detect Again", systemImage: "arrow.clockwise") {
+                                Task { await store.discoverAgents() }
+                            }
+                        case .failed(let message):
+                            Label(message, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.errorInk)
+                            if !store.availableTemplates.isEmpty {
+                                agentPicker
+                            }
+                            Button("Retry", systemImage: "arrow.clockwise") {
+                                Task { await store.discoverAgents() }
+                            }
                         }
                     }
                 } header: {
@@ -323,7 +336,7 @@ struct StartAgentView: View {
                     } header: {
                         Text("Tab Name")
                     } footer: {
-                        Text("Empty lets herdr or a title plugin name the tab.")
+                        Text("Empty lets Herdr or a title plugin name the tab.")
                     }
                 }
 
@@ -391,7 +404,8 @@ struct StartAgentView: View {
                     dismiss()
                 }
             }
-            .task(id: store.selectedHostID) {
+            .onChange(of: hosts) { store.updateHosts(hosts) }
+            .task(id: store.discoveryHostID) {
                 await store.discoverAgents()
             }
             // The presented item also supplies the content, so the first
@@ -451,6 +465,7 @@ struct StartAgentView: View {
     private func openDirectoryBrowser() {
         guard let hostID = store.selectedHostID else { return }
         directoryBrowser = RemoteDirectoryBrowser(
+            initialPath: store.initialBrowseDirectory,
             resolveHome: { try await console.remoteHomeDirectory(on: hostID) },
             list: { try await console.listRemoteDirectories(at: $0, on: hostID) })
     }
@@ -475,6 +490,7 @@ private enum FormError: CaseIterable {
 /// needs, so one already in view stays where it is.
 private struct RevealsFormErrors: ViewModifier {
     let errors: [FormError: String?]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
@@ -484,7 +500,11 @@ private struct RevealsFormErrors: ViewModifier {
                     return message != old[error] ?? nil
                 }
                 guard let shown else { return }
-                withAnimation { proxy.scrollTo(shown) }
+                if reduceMotion {
+                    proxy.scrollTo(shown)
+                } else {
+                    withAnimation { proxy.scrollTo(shown) }
+                }
             }
         }
     }
@@ -571,6 +591,7 @@ struct StartWorkspacePicker: View {
     let onSelect: (String) -> Void
     let onSelectNewWorkspace: () -> Void
     let onNewWorkspace: () -> Void
+    var home: String? = nil
 
     private var directoryName: String {
         newDirectory.map { RemoteHostPath.lastComponent(of: $0) } ?? "/"
@@ -591,39 +612,82 @@ struct StartWorkspacePicker: View {
             })
     }
 
-    /// A menu picker, as the Host row above it is: the whole row opens it,
-    /// from the value at its trailing edge. New Workspace is its last
-    /// option, which browses instead of becoming the selection. It must be
-    /// the row itself: wrapped, the form draws it as a bare button.
-    var body: some View {
-        Picker(selection: selection) {
-            if selectedWorkspaceID == nil && !isNewWorkspaceSelected {
-                Text("None reported").tag(Selection?.none)
-            }
-            ForEach(workspaces) { @Sendable workspace in
+    @ViewBuilder
+    private var pickerOptions: some View {
+        if selectedWorkspaceID == nil && !isNewWorkspaceSelected {
+            Text("None reported").tag(Selection?.none)
+        }
+        ForEach(workspaces) { @Sendable workspace in
+            if let directory = workspace.launchDirectory {
+                Button {} label: {
+                    Text(workspace.label)
+                    Text(verbatim: RemoteHostPath.middleTruncated(directory))
+                }
+                .tag(Selection?.some(.existing(workspace.id)))
+            } else {
                 Text(workspace.label).tag(Selection?.some(.existing(workspace.id)))
             }
-            if newDirectory != nil {
-                Text(directoryName).tag(Selection?.some(.newWorkspace))
-            } else if isNewWorkspaceSelected {
-                Text("Home").tag(Selection?.some(.newWorkspace))
-            }
-            Divider()
-            Label("New Workspace", systemImage: "folder.badge.plus")
-                .tag(Selection?.some(.browse))
-                .accessibilityIdentifier("new-workspace")
-        } label: {
-            Text("Workspace")
-            // The browsed directory in full, under the row's title.
-            if isNewWorkspaceSelected, let newDirectory {
-                Text(newDirectory)
-            }
         }
-        // The form's own picker style, not `.menu`, which draws a bare
-        // accent-colored value that only it opens.
-        .menuOrder(.fixed)
-        .disabled(!canBrowse)
-        .accessibilityIdentifier("start-workspace-picker")
+        if let newDirectory {
+            Button {} label: {
+                Text(directoryName)
+                Text(verbatim: RemoteHostPath.middleTruncated(RemoteHostPath.abbreviatingHome(newDirectory, home: home)))
+            }
+            .tag(Selection?.some(.newWorkspace))
+        } else if isNewWorkspaceSelected {
+            Text("Home").tag(Selection?.some(.newWorkspace))
+        }
+        Divider()
+        Label("New Workspace", systemImage: "folder.badge.plus")
+            .tag(Selection?.some(.browse))
+            .accessibilityIdentifier("new-workspace")
+    }
+
+    /// A menu picker, as the Host row above it is: the whole row opens it,
+    /// from the value at its trailing edge. New Workspace is its last
+    /// option, which browses instead of becoming the selection. When a browsed
+    /// directory is shown, laying it out below the title row keeps the picker
+    /// anchored on the first line's trailing edge and gives the path the full
+    /// row width on the second line.
+    private var selectedDirectory: String? {
+        if isNewWorkspaceSelected { return newDirectory.map { RemoteHostPath.abbreviatingHome($0, home: home) } }
+        return workspaces.first { $0.id == selectedWorkspaceID }?.launchDirectory
+    }
+
+    var body: some View {
+        if let selectedDirectory {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text("Workspace")
+                        .foregroundStyle(.primary)
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    Picker("Workspace", selection: selection) {
+                        pickerOptions
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .tint(.secondary)
+                    .menuOrder(.fixed)
+                    .disabled(!canBrowse)
+                    .accessibilityIdentifier("start-workspace-picker")
+                }
+                Text(selectedDirectory)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        } else {
+            Picker("Workspace", selection: selection) {
+                pickerOptions
+            }
+            // The form's own picker style, not `.menu`, which draws a bare
+            // accent-colored value that only it opens.
+            .menuOrder(.fixed)
+            .disabled(!canBrowse)
+            .accessibilityIdentifier("start-workspace-picker")
+        }
     }
 }
 

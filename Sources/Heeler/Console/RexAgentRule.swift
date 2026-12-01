@@ -17,12 +17,15 @@ import Foundation
 enum RexAgentRule {
     /// The kind of the Agent this terminal hosts, if it hosts one.
     static func agentKind(in details: RexTerminalDetails) -> String? {
-        guard let name = details.program else { return nil }
-        let arguments = [details.argv0 ?? name] + (details.script.map { [$0] } ?? [])
-        guard case .known(let kind) = HerdrCoreAgentRule.program(arguments: arguments, name: name) else {
-            return nil
-        }
+        guard let name = details.program,
+            case .known(let kind) = HerdrCoreAgentRule.program(arguments: arguments(of: details), name: name)
+        else { return nil }
         return kind
+    }
+
+    static func arguments(of details: RexTerminalDetails) -> [String] {
+        guard let name = details.program else { return [] }
+        return [details.argv0 ?? name] + (details.script.map { [$0] } ?? [])
     }
 
     /// The status of the Agent of `kind` this terminal hosts.

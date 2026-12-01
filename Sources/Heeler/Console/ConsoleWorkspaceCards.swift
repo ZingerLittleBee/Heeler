@@ -128,26 +128,28 @@ struct ConsoleWorkspaceCardRow: ViewModifier {
     }
 }
 
-/// A row a fold moves. One it is about to take fades first; one it brings
-/// in slides down from the row above into place after `delay`, as the list
-/// fades it in, so the rows a fold opens follow one another in.
 struct ConsoleFoldReveal: ViewModifier {
     let isLeaving: Bool
     let isRevealing: Bool
     let delay: Double
     @State private var isPlaced = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         let isHidden = isRevealing && !isPlaced
         content
             .opacity(isHidden || isLeaving ? 0 : 1)
-            .offset(y: isHidden ? -10 : 0)
+            .offset(y: isHidden && !reduceMotion ? -10 : 0)
             .onAppear {
                 guard isRevealing else {
                     isPlaced = true
                     return
                 }
-                withAnimation(.snappy(duration: 0.35).delay(delay)) { isPlaced = true }
+                if reduceMotion {
+                    isPlaced = true
+                } else {
+                    withAnimation(.snappy(duration: 0.35).delay(delay)) { isPlaced = true }
+                }
             }
     }
 }
@@ -242,6 +244,7 @@ struct ConsoleWorkspaceCardHeader: View {
     var iconColumn = CardIconWidth()
 
     var body: some View {
+        let compactSubtitle = Self.abbreviatedSubtitle(subtitle)
         Button(action: onToggle) {
             HStack(alignment: .firstTextBaseline, spacing: iconColumn.spacing) {
                 ConsoleWorkspaceCardIcon(systemName: ConsoleWorkspaceCardIcon.folder)
@@ -249,9 +252,21 @@ struct ConsoleWorkspaceCardHeader: View {
                     Text(verbatim: title)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.primary)
-                    Text(verbatim: subtitle)
+                    if compactSubtitle != subtitle {
+                        ViewThatFits(in: .horizontal) {
+                            Text(verbatim: subtitle)
+                                .fixedSize()
+                            Text(verbatim: compactSubtitle)
+                                .truncationMode(.middle)
+                        }
                         .font(.caption)
                         .foregroundStyle(Color.secondary)
+                    } else {
+                        Text(verbatim: subtitle)
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+                            .truncationMode(.middle)
+                    }
                 }
                 Spacer(minLength: 0)
                 ConsoleCardFoldButton(count: card.agents.count, isCollapsed: card.isCollapsed)
@@ -268,6 +283,35 @@ struct ConsoleWorkspaceCardHeader: View {
         .accessibilityHint(card.isCollapsed ? String(localized: "Expands this Workspace.") : String(localized: "Collapses this Workspace."))
         .accessibilityAddTraits(.isHeader)
         .textCase(nil)
+    }
+
+    private static func abbreviatedSubtitle(_ subtitle: String) -> String {
+        let separator = " · "
+        if let range = subtitle.range(of: separator) {
+            let prefix = String(subtitle[..<range.upperBound])
+            let path = String(subtitle[range.upperBound...])
+            return prefix + abbreviatedPath(path)
+        }
+        return abbreviatedPath(subtitle)
+    }
+
+    private static func abbreviatedPath(_ path: String) -> String {
+        let sep: Character = path.contains("\\") && !path.contains("/") ? "\\" : "/"
+        guard path.contains(sep) else { return path }
+        let parts = path.split(separator: sep, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count > 2 else { return path }
+        var result: [String] = []
+        result.reserveCapacity(parts.count)
+        for (index, part) in parts.enumerated() {
+            if index == 0 || index == parts.count - 1 || part.isEmpty || part == "~" || part.hasSuffix(":") {
+                result.append(part)
+            } else if let first = part.first {
+                result.append(String(first))
+            } else {
+                result.append(part)
+            }
+        }
+        return result.joined(separator: String(sep))
     }
 
     /// Collapsed, the summary's lines as well, which the eye reads off the
@@ -322,17 +366,24 @@ private struct ConsoleCheckoutSummaryLine: View {
     }
 }
 
-/// One dot per Agent in its status's ink, for a checkout whose rows are
-/// folded away.
 private struct ConsoleAgentStatusDots: View {
     let statuses: [AgentStatus]
+    private static let maximumDots = 5
 
     var body: some View {
+        let visible = Array(statuses.prefix(Self.maximumDots))
+        let overflow = max(0, statuses.count - Self.maximumDots)
         HStack(spacing: 3) {
-            ForEach(Array(statuses.enumerated()), id: \.offset) { @Sendable _, status in
+            ForEach(Array(visible.enumerated()), id: \.offset) { @Sendable _, status in
                 Circle()
                     .fill(Color(status.inkUIColor))
                     .frame(width: 7, height: 7)
+            }
+            if overflow > 0 {
+                Text(verbatim: "+\(overflow)")
+                    .font(.caption2.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
             }
         }
         .fixedSize()

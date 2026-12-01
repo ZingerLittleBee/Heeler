@@ -35,6 +35,7 @@ enum HerdrCoreAgentRule {
     static let reportedApps = [
         "claude-code": "claude",
         "codex": "codex",
+        "droid": "droid",
         "opencode": "opencode",
         "pi": "pi",
         "omp": "omp",
@@ -56,11 +57,11 @@ enum HerdrCoreAgentRule {
             if let kind = reportedApps[app.lowercased()] {
                 guard acceptsKnownReport else { return nil }
                 return HerdrCoreAgent(
-                    kind: kind, isKnownProgram: true, status: agentStatus(report.state))
+                    kind: kind, isKnownProgram: true, status: agentStatus(report.normalizedState))
             }
             return HerdrCoreAgent(
                 kind: genericKind(app: app, program: name), isKnownProgram: false,
-                status: agentStatus(report.state))
+                status: agentStatus(report.normalizedState))
         }
     }
 
@@ -73,7 +74,18 @@ enum HerdrCoreAgentRule {
         guard let report = record.status else { return .unknown }
         let app = report.app.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let reported = reportedApps[app], reported != kind { return .unknown }
-        return agentStatus(report.state)
+        return agentStatus(report.normalizedState)
+    }
+
+    static func normalizedProgramState(
+        _ reported: String, app: String?, kind: String?, message: String?
+    ) -> String {
+        guard reported == "blocked",
+            app?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "antigravity",
+            kind.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "permission" }) ?? true,
+            message?.trimmingCharacters(in: .whitespacesAndNewlines) == "Approve plan"
+        else { return reported }
+        return "done"
     }
 
     /// Done on herdr-core is per device (`HerdrCoreTurnState`), so a report of
@@ -103,6 +115,7 @@ enum HerdrCoreAgentRule {
     private struct Reading {
         let program: Program
         var arguments: [String] = []
+        var interpreter: String?
     }
 
     /// The arguments of the program `kind` this foreground runs, once its wrappers,
@@ -111,6 +124,11 @@ enum HerdrCoreAgentRule {
     static func arguments(of foreground: HerdrCoreForeground, runningKind kind: String) -> [String]? {
         let reading = read(foreground.argv)
         return reading.program == .known(kind) ? reading.arguments : nil
+    }
+
+    static func interpreter(arguments: [String], runningKind kind: String) -> String? {
+        let reading = read(arguments)
+        return reading.program == .known(kind) ? reading.interpreter : nil
     }
 
     /// The shell a foreground names, as its program's own word. Read it only of
@@ -612,7 +630,9 @@ enum HerdrCoreAgentRule {
             }
         }
         guard index < arguments.count else { return Reading(program: .other(name)) }
-        return Reading(program: scriptProgram(arguments[index]), arguments: Array(arguments.dropFirst(index + 1)))
+        return Reading(
+            program: scriptProgram(arguments[index]), arguments: Array(arguments.dropFirst(index + 1)),
+            interpreter: name)
     }
 
     private static func scriptProgram(_ path: String) -> Program {

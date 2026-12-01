@@ -55,7 +55,7 @@ struct TmuxHostOnboardingTests {
 
         #expect(store.report == .allPassed)
         #expect(store.phase == .finished)
-        #expect(store.serverKindSummary == "tmux 3.7b")
+        #expect(store.serverKindSummary == "Tmux 3.7b")
         #expect(store.pluginStatus == .unsupportedServerKind)
         #expect(store.hostHelper?.status == .notInstalled)
         #expect(await connector.transports.isEmpty)
@@ -72,7 +72,7 @@ struct TmuxHostOnboardingTests {
 
         let (check, hint) = try #require(failedCheck(store))
         #expect(check == .serverRunning)
-        #expect(hint.contains("No tmux server running"))
+        #expect(hint.contains("No Tmux server running"))
         #expect(hint.contains("\"later\""))
         #expect(store.report?[.herdrInstalled] == .passed)
         // Checking started no server.
@@ -90,9 +90,9 @@ struct TmuxHostOnboardingTests {
         #expect(store.host.tmuxPaths == nil)
         let (check, hint) = try #require(failedCheck(store))
         #expect(check == .herdrInstalled)
-        #expect(hint.contains("tmux is not installed"))
+        #expect(hint.contains("Tmux is not installed"))
         #expect(store.report?[.serverRunning] == .blocked)
-        #expect(store.serverKindSummary == "tmux")
+        #expect(store.serverKindSummary == "Tmux")
     }
 
     @Test func anOldTmuxReadsUpdateRequiredWithTheVersionFound() async throws {
@@ -163,7 +163,7 @@ struct TmuxHostOnboardingTests {
 
         let (check, hint) = try #require(failedCheck(store))
         #expect(check == .serverRunning)
-        #expect(hint.contains("No tmux server running"))
+        #expect(hint.contains("No Tmux server running"))
         #expect(await tmux.log.last == "close")
     }
 
@@ -183,12 +183,12 @@ struct TmuxHostOnboardingTests {
         let tmux = ScriptedTmuxHost()
         let (store, _) = makeStore(confirmedHost(), tmux: tmux)
         await store.runChecks()
-        #expect(store.serverKindSummary == "tmux 3.7b")
+        #expect(store.serverKindSummary == "Tmux 3.7b")
 
         await tmux.uninstall()
         await store.runChecks()
 
-        #expect(store.serverKindSummary == "tmux")
+        #expect(store.serverKindSummary == "Tmux")
         #expect(failedCheck(store)?.0 == .herdrInstalled)
     }
 

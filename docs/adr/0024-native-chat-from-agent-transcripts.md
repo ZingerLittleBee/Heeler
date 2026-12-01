@@ -359,7 +359,7 @@ retained surface and nothing resizes it; switching back shows that terminal,
 or attaches again if it was evicted. Direct Input stays on the terminal, and
 ⌘E is disabled while Chat shows.
 
-When Chat cannot show a conversation it says why and keeps the terminal one tap away: herdr reports no session ID, the transcript is not found or holds another session, or it is in a form Chat does not read. A missing session ID does not establish whether the integration is installed, so Chat waits for the identity and offers Check Again without an installation command. A failed Agent query appears as a read failure, preserves any messages already shown, and retries; a successful query clears only its own failure, leaving transcript read failures visible.
+When Chat cannot show a conversation it says why and keeps the terminal one tap away: herdr reports no session ID, the transcript is not found or holds another session, or it is in a form Chat does not read. A missing session ID does not establish whether the integration is installed, so Chat waits for the identity and offers Check Again without an installation command. A failed Agent query appears as a read failure, preserves any messages already shown, and retries; a successful query clears only its own failure, leaving transcript read failures visible. A read that times out never redials: Chat says the Host is slow to answer and when it reads next, waits 5, 10, 20, then every 30 seconds between tries until one works, and reads at once on Retry Now, when Chat shows again or when the Host reconnects, still counting the timeouts in a row. Without messages to show, the timeout takes the conversation's place; after three in a row it says the Host may be under heavy load and leads with the Agent's terminal.
 
 ## Reading and caching
 
@@ -500,7 +500,12 @@ text, where it opens as a link.
 Reads use the existing read-only SFTP connection on demand and stop at
 20 MiB. A thumbnail is read only while its row is on screen, one file at a
 time per Agent, and a row that leaves the screen cancels its read; files over
-8 MiB wait for a tap. It decodes off the main actor to at most 1,024 pixels on
+8 MiB wait for a tap. Amended 2026-12-01: before each piece it reads, a
+thumbnail waits while a Chat on screen reads its Host's transcripts, so a turn
+of many images shows its text first. A tap on a thumbnail still loading opens
+the sheet, whose read goes before every thumbnail of its Chat; the tapped
+thumbnail, like one tapped to load or try again, then goes first without
+waiting for the text. It decodes off the main actor to at most 1,024 pixels on
 the long edge, the sheet to 4,096. Its height is fixed and only its width
 follows the image, so an image arriving never changes a row's measured height.
 Decoded thumbnails stay in memory only, in one cache bounded by pixel memory,
@@ -570,7 +575,9 @@ request, under rules that stand in for the screen the user cannot see:
 - Before sending, `agent.read` of the visible screen must show the program's
   input box empty, with nothing over the box that would take the keys.
   Anything else, an unreadable screen included, sends nothing and says why.
-  Chat never clears the box.
+  Chat never clears the box. Amended 2026-11-29: except for the message
+  Claude Code's Stop has just put back, and only while the box shows exactly
+  that message (below).
 - herdr does not report OpenCode's `/new` or `/clear`, so before an OpenCode
   send Chat also reads the Agent's record again and compares the terminal
   title with the conversation's title (ADR 0025). It sends nothing, and says
@@ -598,7 +605,10 @@ acknowledgement means only that the keys reached the PTY, and an Esc that
 lands after the turn ended can open the program's own history menus, so Stop
 shows a spinner until Agent Status leaves Working. After three seconds it
 works again and says the Agent still shows Working; background agents and
-shells, which Esc does not end, can keep it there. Antigravity CLI's
+shells, which Esc does not end, can keep it there. Amended 2026-11-29: where
+the Working comes only from Background Work Chat adds to an idle or done
+report (Claude Code and Antigravity CLI), the button stays Send and Stop's
+wait ends, because Esc has no turn to stop. Antigravity CLI's
 background commands are the exception: Chat's Stop ends the stopped turn's
 own after its Esc (Antigravity CLI above), and says which still run when it
 could not, a notice that stays after the status leaves Working, until the
@@ -628,7 +638,21 @@ wait for an exec and an attach's first paint, and the message otherwise
 showed as Sending before the screen's hold took it back. Esc in
 Pi, Oh My Pi or Antigravity CLI puts a steer or queued message the turn has not taken back into the input box,
 and Esc in Codex 0.162.1 does the same with a follow-up queued with Tab, so
-a draft found there says Stop may have left it. A send that empties the draft keeps Stop
+a draft found there says Stop may have left it. Amended 2026-11-29: Claude
+Code 2.1.332's Esc before the turn's first output withdraws the prompt
+instead: it goes back into the input box, and the transcript keeps its
+record, unanswered and later off the chain. After Chat's Stop on Claude
+Code, while the latest Chat message is still in flight, Chat reads the
+screen for up to two seconds. Only if the box shows that message, compared
+without whitespace or as the paste placeholder with its line count, does
+Chat press Esc, and only if the screen then shows the box still holding it
+with `esc again to clear` does it press Esc again, which empties the box in
+one go. Each Esc is pressed only over that screen, so none lands on an empty
+box, where two would open Rewind; Ctrl+U clears one line and Ctrl+C arms
+quit. Once the box reads empty, the message returns to the draft with its
+images, and its record and turn leave Chat's transcript. Anything else,
+including a box that does not empty, leaves the box and the message alone,
+and the hold that box causes says Stop may have put a message back. A send that empties the draft keeps Stop
 back for a second, so the second tap of a double tap cannot interrupt the turn
 the prompt was meant to queue behind. Stop is not offered while Blocked, where
 Esc answers the dialog and, on Claude Code's folder trust dialog, exits the

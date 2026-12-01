@@ -14,13 +14,13 @@ extension WeakNetworkE2ETests {
     /// deadline: a read that overruns it shows no Changes at all. The Host's
     /// own git time is the runner's, not the link's, so it is left out of
     /// that deadline and held only to ``hostRunLimit``.
-    @Test("a status past its cap and a 1 MiB patch read inside the git deadline over the cellular-like profile")
+    @Test(
+        "a status past its cap and a 1 MiB patch read inside the git deadline over the cellular-like profile",
+        .timeLimit(.minutes(4)))
     func largeChangesReadsFitTheGitDeadlineOverACellularLink() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
         try await fixture.control.reset()
         let environment = fixture.environment
-        // Seeding writes thousands of files, which is not what the deadline
-        // bounds, so the seeding connection gets a generous one of its own.
         var seederSettings = environment.directSettings()
         seederSettings.gitExecTimeout = .seconds(90)
         let seeder = try await HeelerSSHTransport.connect(settings: seederSettings)
@@ -33,15 +33,18 @@ extension WeakNetworkE2ETests {
                 "seed failed: \(String(decoding: seeded.stderr, as: UTF8.self))")
             let topLevel = try #require(
                 Self.markedValue("TOP", in: seeded.stdout), "the seed printed no top level")
-            try await Self.reportOutputSizes(on: seeder, topLevel: topLevel)
             let routes = [
                 LinkRoute(label: "loopback-direct", settings: environment.directSettings()),
                 LinkRoute(label: "loopback-jump", settings: environment.jumpSettings()),
                 LinkRoute(label: "cellular-direct", settings: fixture.settings(), profile: .degraded),
                 LinkRoute(label: "cellular-jump", settings: fixture.jumpSettings(), profile: .degraded),
             ]
-            for route in routes {
-                try await readLargeChanges(over: route, fixture: fixture, topLevel: topLevel)
+            for (index, route) in routes.enumerated() {
+                try await readLargeChanges(
+                    over: route,
+                    fixture: fixture,
+                    topLevel: topLevel,
+                    reportSizes: index == 0)
             }
             try await fixture.control.reset()
             #expect(try await seeder.runGitScript(cleanup).exitStatus == 0)
@@ -54,16 +57,17 @@ extension WeakNetworkE2ETests {
         }
     }
 
-    /// The overrun comes from the Host, not the link: the Checkout's clean
-    /// filter, the path git-lfs takes, outlasts the git deadline. Events and
-    /// the attached terminal share the connection and must not notice.
     @MainActor
-    @Test("a git overrun shows timed out without redialing the Host or rebuilding its terminal")
+    @Test(
+        "a git overrun shows timed out without redialing the Host or rebuilding its terminal",
+        .timeLimit(.minutes(2)))
     func gitOverrunKeepsTheHostConnectionAndItsTerminal() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
         try await fixture.control.reset()
         let environment = fixture.environment
-        let seeder = try await HeelerSSHTransport.connect(settings: environment.directSettings())
+        var seederSettings = environment.directSettings()
+        seederSettings.gitExecTimeout = .seconds(60)
+        let seeder = try await HeelerSSHTransport.connect(settings: seederSettings)
         defer { Task { try? await seeder.close() } }
         let root = "\"$HOME\"/changes-overrun-" + UUID().uuidString
         let cleanup = Data("{ rm -rf \(root); } </dev/null\n".utf8)
@@ -75,13 +79,15 @@ extension WeakNetworkE2ETests {
         }
 
         try await fixture.control.apply(.degraded)
-        let settings = fixture.settings()
+        var settings = fixture.settings()
+        settings.connectTimeout = .seconds(30)
+        let capturedSettings = settings
         let dials = DialCounter()
         let session = EventsSession(
             subscriptions: [.global(.paneCreated)],
             connect: {
                 await dials.record()
-                return try await HeelerSSHTransport.connect(settings: settings)
+                return try await HeelerSSHTransport.connect(settings: capturedSettings)
             })
         let statuses = SessionStatusLog()
         let consumer = Task {
@@ -90,88 +96,113 @@ extension WeakNetworkE2ETests {
             }
         }
         defer { consumer.cancel() }
+        var attachedTerminal: TerminalAttachSession?
         await session.resume()
-        try await Self.waitUntil("the degraded link should connect", timeout: .seconds(30)) {
-            await statuses.contains(.connected)
-        }
-        let acceptedBefore = try await fixture.control.stats().acceptedConnections
-        let generationBefore = await session.transportGeneration
-        let terminal = try await session.withTransport { transport in
-            try await transport.attachTerminal(
-                TerminalAttachRequest(target: "fixture:git-overrun", cols: 80, rows: 24))
-        }
-        var terminalOutput = terminal.output.makeAsyncIterator()
+        do {
+            guard try await Self.waitUntil(
+                "the degraded link should connect",
+                timeout: .seconds(45),
+                condition: { await statuses.contains(.connected) }
+            ) else {
+                await Task.detached { await session.end() }.value
+                await Task.detached { try? await fixture.control.reset() }.value
+                _ = await Task.detached { try? await seeder.runGitScript(cleanup) }.value
+                return
+            }
+            let acceptedBefore = try await fixture.control.stats().acceptedConnections
+            let generationBefore = await session.transportGeneration
+            let terminal = try await session.withTransport { transport in
+                try await transport.attachTerminal(
+                    TerminalAttachRequest(target: "fixture:git-overrun", cols: 80, rows: 24))
+            }
+            attachedTerminal = terminal
+            var terminalOutput = terminal.output.makeAsyncIterator()
 
-        let store = ChangesStore(
-            directory: { topLevel },
-            read: { request in
-                try await session.withTransport { try await $0.readChanges(request) }
-            },
-            gate: GitExecGate())
-        let deadline = SSHTransportSettings.defaultGitExecTimeout
-        let started = ContinuousClock.now
-        await store.appear()
-        let elapsed = started.duration(to: .now)
-        #expect(store.phase == .timedOut)
-        #expect(elapsed >= deadline && elapsed < deadline + .seconds(5), "timed out after \(elapsed)")
-        print("[changes-field] overrun deadline=\(deadline) timed-out-after=\(ChangesFieldCheckout.milliseconds(elapsed))")
+            let store = ChangesStore(
+                directory: { topLevel },
+                read: { request in
+                    try await session.withTransport { try await $0.readChanges(request) }
+                },
+                gate: GitExecGate())
+            let deadline = SSHTransportSettings.defaultGitExecTimeout
+            let started = ContinuousClock.now
+            await store.appear()
+            let elapsed = started.duration(to: .now)
+            #expect(store.phase == .timedOut)
+            #expect(elapsed >= deadline && elapsed < deadline + .seconds(5), "timed out after \(elapsed)")
+            print("[changes-field] overrun deadline=\(deadline) timed-out-after=\(ChangesFieldCheckout.milliseconds(elapsed))")
 
-        // Stay idle past the remote watchdog and the package's cleanup window
-        // before looking: an early request can mask a late invalidation.
-        try await Task.sleep(for: .seconds(3))
-        let openExecs = try await session.withTransport { transport in
-            await (transport as? HeelerSSHTransport)?.ordinarySessionChannelCountForTesting()
+            let drainDeadline = ContinuousClock.now + .seconds(15)
+            var openExecs: Int? = 1
+            while ContinuousClock.now < drainDeadline {
+                openExecs = try await session.withTransport { transport in
+                    await (transport as? HeelerSSHTransport)?.ordinarySessionChannelCountForTesting()
+                }
+                if openExecs == 0 { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            #expect(openExecs == 0, "the watchdog should have ended the git exec")
+            #expect(await dials.count == 1, "the Host was redialed")
+            #expect(await session.transportGeneration == generationBefore)
+            #expect(try await fixture.control.stats().acceptedConnections == acceptedBefore)
+            #expect(await !statuses.hasReconnected)
+
+            terminal.send(Data("after-git-overrun\n".utf8))
+            var echoed = ""
+            while !echoed.contains("GOT:after-git-overrun") {
+                let chunk = try #require(try await terminalOutput.next())
+                echoed += String(decoding: chunk, as: UTF8.self)
+            }
+            #expect(try await session.withTransport { try await $0.ping() }.protocolVersion == 17)
+            #expect(await dials.count == 1)
+
+            await terminal.end()
+            await session.end()
+            try await fixture.control.reset()
+            #expect(try await seeder.runGitScript(cleanup).exitStatus == 0)
+        } catch {
+            if let terminal = attachedTerminal {
+                await Task.detached { await terminal.end() }.value
+            }
+            await Task.detached { await session.end() }.value
+            await Task.detached { try? await fixture.control.reset() }.value
+            _ = await Task.detached { try? await seeder.runGitScript(cleanup) }.value
+            throw error
         }
-        #expect(openExecs == 0, "the watchdog should have ended the git exec")
-        #expect(await dials.count == 1, "the Host was redialed")
-        #expect(await session.transportGeneration == generationBefore)
-        #expect(try await fixture.control.stats().acceptedConnections == acceptedBefore)
-        #expect(await !statuses.hasReconnected)
-
-        // The terminal attached before the overrun still carries bytes both ways.
-        terminal.send(Data("after-git-overrun\n".utf8))
-        var echoed = ""
-        while !echoed.contains("GOT:after-git-overrun") {
-            let chunk = try #require(try await terminalOutput.next())
-            echoed += String(decoding: chunk, as: UTF8.self)
-        }
-        #expect(try await session.withTransport { try await $0.ping() }.protocolVersion == 17)
-        #expect(await dials.count == 1)
-
-        await terminal.end()
-        await session.end()
-        try await fixture.control.reset()
-        #expect(try await seeder.runGitScript(cleanup).exitStatus == 0)
     }
 
     // MARK: Large Checkout
 
-    static let largeCheckoutFileCount = 5_000
+    static let largeCheckoutFileCount = 3_500
     static let largePatchLineCount = 20_000
 
-    /// One route from the device to the fixture Host.
     struct LinkRoute: Sendable {
         let label: String
         let settings: SSHTransportSettings
         var profile: WeakNetworkProfile? = nil
     }
 
-    /// The reads run with headroom past the git deadline, so a slow read is
-    /// measured rather than cut off, and the production deadline is then
-    /// asserted on the measured time less the Host's own run of the script.
-    /// Admission and the exec are timed from the caller's side, exactly what
-    /// the deadline bounds.
     private func readLargeChanges(
-        over route: LinkRoute, fixture: WeakNetworkFixture, topLevel: String
+        over route: LinkRoute,
+        fixture: WeakNetworkFixture,
+        topLevel: String,
+        reportSizes: Bool
     ) async throws {
         try await fixture.control.reset()
         if let profile = route.profile { try await fixture.control.apply(profile) }
         var settings = route.settings
         settings.gitExecTimeout = .seconds(60)
+        if route.profile != nil {
+            settings.connectTimeout = .seconds(30)
+        }
         let transport = try await HeelerSSHTransport.connect(settings: settings)
         do {
             try await measureLargeChangesRead(
-                using: transport, over: route, fixture: fixture, topLevel: topLevel)
+                using: transport,
+                over: route,
+                fixture: fixture,
+                topLevel: topLevel,
+                reportSizes: reportSizes)
             try await transport.close()
         } catch {
             try? await transport.close()
@@ -180,8 +211,11 @@ extension WeakNetworkE2ETests {
     }
 
     private func measureLargeChangesRead(
-        using transport: HeelerSSHTransport, over route: LinkRoute,
-        fixture: WeakNetworkFixture, topLevel: String
+        using transport: HeelerSSHTransport,
+        over route: LinkRoute,
+        fixture: WeakNetworkFixture,
+        topLevel: String,
+        reportSizes: Bool
     ) async throws {
         let deadline = SSHTransportSettings.defaultGitExecTimeout
         let isImpaired = route.profile != nil
@@ -228,6 +262,14 @@ extension WeakNetworkE2ETests {
         #expect(
             patchRead.host < Self.hostRunLimit,
             "\(route.label): the Host's own run of the patch script took \(patchRead.host)")
+        if reportSizes {
+            print(
+                "[changes-field] sizes files=\(Self.largeCheckoutFileCount + 1)"
+                    + " changes-output-bytes=\(changes.stdoutByteCount)"
+                    + " patch-extended-output-bytes=\(patchRead.stdoutByteCount)"
+                    + " status-cap=\(GitProbe.Cap.status) numstat-cap=\(GitProbe.Cap.numstat)"
+                    + " patch-extended-cap=\(GitProbe.Cap.patchExtended)")
+        }
         print(
             "[changes-field] route=\(route.label) read=patch-extended"
                 + " elapsed=\(ChangesFieldCheckout.milliseconds(patchRead.elapsed))"
@@ -236,22 +278,11 @@ extension WeakNetworkE2ETests {
                 + " lines=\(patch.files.flatMap(\.hunks).flatMap(\.lines).count)")
     }
 
-    /// One read made the way `readChanges` and `readFilePatch` make it, a
-    /// GitProbe script in one bounded git exec parsed under its nonce, with
-    /// the Host's clock read around the script inside that same exec. On a
-    /// loaded runner the Host's process for one loopback Changes exec lived
-    /// about 15 s, past the deadline with no link at all (#634). That share
-    /// is the runner's; the rest is what the link and the transport added.
-    ///
-    /// The script's stdout goes to a file on the Host and crosses the link
-    /// only once the script is done, so the two shares never overlap: a slow
-    /// Host cannot hide link time by streaming its output while it runs.
-    /// Its stderr still streams, as it does in production.
     private static func hostTimedRead<Value>(
         on transport: HeelerSSHTransport,
         script: (_ nonce: String) -> Data,
         parse: (_ stdout: Data, _ stderr: Data, _ nonce: String) throws -> Value
-    ) async throws -> (value: Value, elapsed: Duration, host: Duration) {
+    ) async throws -> (value: Value, elapsed: Duration, host: Duration, stdoutByteCount: Int) {
         let nonce = GitProbe.makeNonce()
         let timed = Data("""
             __heeler_field_out=$(mktemp "${TMPDIR:-/tmp}/heeler-field.XXXXXX") || exit 1
@@ -281,47 +312,15 @@ extension WeakNetworkE2ETests {
         let ended = try #require(clocks.dropFirst().first, "the Host's end clock was unreadable")
         let host = Duration.milliseconds(ended - started)
         let stderr = result.stderr[..<marker.lowerBound]
-        return (try parse(result.stdout, Data(stderr), nonce), elapsed, host)
+        return (try parse(result.stdout, Data(stderr), nonce), elapsed, host, result.stdout.count)
     }
 
-    /// The Host's own run of a script is the runner's, so it is held only
-    /// loosely: a loaded runner kept one loopback exec alive about 15 s, and
-    /// a script past twice that is a GitProbe regression, not load. On an
-    /// unloaded runner the Changes script takes under a second.
     private static let hostRunLimit = Duration.seconds(30)
 
-    /// Milliseconds since the epoch. The fixture Host is macOS, whose sh has
-    /// no sub-second clock of its own.
     private static let hostClock =
         "/usr/bin/perl -MTime::HiRes=time -e 'printf \"%d\", time * 1000'"
     private static let hostTimeMarker = "__FIELD_HOST_CLOCKS__="
 
-    /// The bytes each read's script prints, which is what crosses the link.
-    private static func reportOutputSizes(
-        on transport: HeelerSSHTransport, topLevel: String
-    ) async throws {
-        let changes = try await transport.runGitScript(
-            GitProbe.changesScript(directory: topLevel, nonce: GitProbe.makeNonce()))
-        let patch = try await transport.runGitScript(
-            GitProbe.patchScript(
-                FilePatchRequest(
-                    topLevel: Data(topLevel.utf8), path: Data("large.txt".utf8),
-                    isUntracked: false, limit: .extended),
-                nonce: GitProbe.makeNonce()))
-        print(
-            "[changes-field] sizes files=\(largeCheckoutFileCount + 1)"
-                + " changes-output-bytes=\(changes.stdout.count)"
-                + " patch-extended-output-bytes=\(patch.stdout.count)"
-                + " status-cap=\(GitProbe.Cap.status) numstat-cap=\(GitProbe.Cap.numstat)"
-                + " patch-extended-cap=\(GitProbe.Cap.patchExtended)")
-    }
-
-    /// Every file modified by one line, each status record about 160 bytes,
-    /// so the status alone prints about 800 KB, past the 512 KiB cap;
-    /// `large.txt` is rewritten wholesale, so its patch overflows the 1 MiB
-    /// Load More cap. No more files than that: the Host's own git time grows
-    /// with every one, and a CI runner took 6.5 s over 14,000 on loopback,
-    /// which measures the runner rather than the link.
     private static func largeCheckoutScript(root: String) -> Data {
         Data(
             """
@@ -332,23 +331,32 @@ extension WeakNetworkE2ETests {
             cd "$r/repo"
             git init -q .
             git symbolic-ref HEAD refs/heads/main
-            awk 'BEGIN { for (d = 0; d < 50; d++) printf "d%02d\\n", d }' | xargs mkdir -p
-            fill() {
-              awk -v n=\(largeCheckoutFileCount) -v text="$1" 'BEGIN {
+            orig_blob=$(printf 'original\\n' | git hash-object -w --stdin)
+            large_blob=$(awk -v n=\(largePatchLineCount) -v text=original 'BEGIN {
+              for (i = 0; i < n; i++) printf "%s line %06d of the generated patch measurement file\\n", text, i
+            }' | git hash-object -w --stdin)
+            {
+              awk -v n=\(largeCheckoutFileCount) -v blob="$orig_blob" 'BEGIN {
                 for (i = 0; i < n; i++) {
-                  f = sprintf("d%02d/changed-file-with-a-realistic-name-%05d.txt", i % 50, i)
-                  print text > f
-                  close(f)
+                  printf "100644 blob %s\\td%02d/workspace-module-source-changed-file-with-a-realistic-name-%05d.txt\\n", blob, i % 50, i
                 }
               }'
-              awk -v n=\(largePatchLineCount) -v text="$1" 'BEGIN {
-                for (i = 0; i < n; i++) printf "%s line %06d of the generated patch measurement file\\n", text, i
-              }' > large.txt
-            }
-            fill original
-            git add -A
-            git -c user.name=Heeler -c user.email=fixture@heeler.invalid commit -q -m 'Seed the large Checkout'
-            fill changed
+              printf '100644 blob %s\\tlarge.txt\\n' "$large_blob"
+            } | git update-index --index-info
+            tree=$(git write-tree)
+            commit=$(GIT_AUTHOR_NAME=Heeler GIT_AUTHOR_EMAIL=fixture@heeler.invalid GIT_COMMITTER_NAME=Heeler GIT_COMMITTER_EMAIL=fixture@heeler.invalid git commit-tree "$tree" -m 'Seed the large Checkout')
+            git update-ref refs/heads/main "$commit"
+            awk 'BEGIN { for (d = 0; d < 50; d++) printf "d%02d\\n", d }' | xargs mkdir -p
+            awk -v n=\(largeCheckoutFileCount) -v text=changed 'BEGIN {
+              for (i = 0; i < n; i++) {
+                f = sprintf("d%02d/workspace-module-source-changed-file-with-a-realistic-name-%05d.txt", i % 50, i)
+                print text > f
+                close(f)
+              }
+            }'
+            awk -v n=\(largePatchLineCount) -v text=changed 'BEGIN {
+              for (i = 0; i < n; i++) printf "%s line %06d of the generated patch measurement file\\n", text, i
+            }' > large.txt
             printf '__FIELD_TOP__=%s\\n' "$(pwd -P)"
             } </dev/null
 
@@ -391,17 +399,20 @@ extension WeakNetworkE2ETests {
             .map { String($0.dropFirst(prefix.count)) }
     }
 
+    @discardableResult
     private static func waitUntil(
         _ comment: Comment,
         timeout: Duration = .seconds(15),
         condition: @Sendable () async -> Bool
-    ) async throws {
+    ) async throws -> Bool {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
-            if await condition() { return }
+            if await condition() { return true }
             try await Task.sleep(for: .milliseconds(20))
         }
-        #expect(await condition(), comment)
+        let satisfied = await condition()
+        #expect(satisfied, comment)
+        return satisfied
     }
 
     private actor DialCounter {

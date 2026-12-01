@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-enum AgentComposerKeyboardPresentation: Equatable {
+enum AgentComposerKeyboardPresentation: Equatable, Sendable {
     case hidden
     case system
     case tools
@@ -146,7 +146,7 @@ enum SavedChatRemovalCopy {
 /// What Close Agent's dialog asks for, fixed when it opens. A Host that
 /// connects behind the dialog must not turn the removal it promised into a
 /// remote close, so the dialog never rereads whether the Chat is still saved.
-enum AgentCloseRequest: Equatable {
+enum AgentCloseRequest: Equatable, Sendable {
     case closeAgent
     case removeSavedChat
 }
@@ -237,6 +237,9 @@ struct AgentComposerView: View {
     /// Read-only projection of the Host's own connection telemetry; nil
     /// whenever there is nothing proven to show.
     let hostTelemetry: HostTelemetryPresentation?
+    /// Optional lazy telemetry reader so Host latency updates redraw only the
+    /// status row without invalidating `AgentComposerView.body` or the text editor.
+    var hostTelemetryProvider: (@MainActor () -> HostTelemetryPresentation?)? = nil
     /// The Agent's Checkout totals for the status row.
     var changes: AgentDetailChanges? = nil
     /// The conversation's model and permission mode for the status row.
@@ -249,6 +252,9 @@ struct AgentComposerView: View {
     /// into near-black and the row disappears.
     let chromeColorScheme: ColorScheme
     let switcher: TerminalAgentSwitcher
+    /// Optional lazy switcher reader so `chatDisplayAgents` churn across other
+    /// Agents redraws only `TerminalAgentSwitcherRow` instead of `AgentComposerView`.
+    var switcherProvider: (@MainActor () -> TerminalAgentSwitcher)? = nil
     let keyboardHandoff: TerminalKeyboardHandoff
     /// False for the placeholder Agent detail builds before its retained
     /// terminal is prepared: that instance is torn down a moment later, and
@@ -320,9 +326,8 @@ struct AgentComposerView: View {
     @State private var isSuggestionsDismissed = false
     @State private var isDropTargeted = false
     @Environment(\.themeColors) private var themeColors
-    /// The finger's travel from where it took the grabber.
-    @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.35, bounce: 0.4)))
-    private var keyboardPull: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var keyboardPull: CGFloat = 0
 
     private var isToolsKeyboardPresented: Bool {
         keyboardPresentation == .tools
@@ -348,8 +353,11 @@ struct AgentComposerView: View {
                         .modifier(ComposerInputReplacement(replacement: inputReplacement ?? liveVoiceRecorder))
                         .padding(inputAreaInsets)
 
-                    TerminalAgentSwitcherRow(
-                        switcher: focusPreservingSwitcher,
+                    ComposerSwitcherSlot(
+                        fallback: switcher,
+                        provider: switcherProvider,
+                        isInputFocused: isInputFocused,
+                        keyboardHandoff: keyboardHandoff,
                         isKeyboardUp: isKeyboardPresented,
                         toggleKeyboard: dismissOrPresentKeyboard,
                         isToolsKeyboardPresented: isToolsKeyboardPresented,
@@ -458,14 +466,25 @@ struct AgentComposerView: View {
         }
     }
 
+    @ViewBuilder
     private var statusChrome: some View {
-        AgentDetailStatusChrome(
-            status: status,
-            hostTelemetry: hostTelemetry,
-            changes: changes,
-            session: session,
-            sessionControls: sessionControls,
-            chromeColorScheme: chromeColorScheme)
+        if let hostTelemetryProvider {
+            ComposerStatusChromeSlot(
+                status: status,
+                hostTelemetryProvider: hostTelemetryProvider,
+                changes: changes,
+                session: session,
+                sessionControls: sessionControls,
+                chromeColorScheme: chromeColorScheme)
+        } else {
+            AgentDetailStatusChrome(
+                status: status,
+                hostTelemetry: hostTelemetry,
+                changes: changes,
+                session: session,
+                sessionControls: sessionControls,
+                chromeColorScheme: chromeColorScheme)
+        }
     }
 
     /// Pull down to hide the keyboard. It sits in the card's top inset, so
@@ -485,19 +504,23 @@ struct AgentComposerView: View {
             .contentShape(Rectangle())
             .offset(y: -AgentComposerKeyboardPull.touchOverhang)
             .opacity(isKeyboardPresented ? 1 : 0)
-            .animation(.easeOut(duration: 0.2), value: isKeyboardPresented)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isKeyboardPresented)
             .allowsHitTesting(isKeyboardPresented)
+            .onChange(of: isKeyboardPresented) { _, presented in
+                if !presented { keyboardPull = 0 }
+            }
             .gesture(
                 DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                    .updating($keyboardPull) { value, pull, _ in
-                        pull = value.translation.height
-                    }
                     .onChanged { value in
+                        keyboardPull = value.translation.height
                         guard AgentComposerKeyboardPull.reachesHidingDistance(translation: value.translation.height)
                         else { return }
                         hideKeyboardFromPull()
                     }
                     .onEnded { value in
+                        withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.4)) {
+                            keyboardPull = 0
+                        }
                         guard
                             AgentComposerKeyboardPull.isFlickDown(
                                 translation: value.translation.height,
@@ -620,8 +643,7 @@ struct AgentComposerView: View {
             if coversEditorRow {
                 HStack(spacing: 8) {
                     voiceBar
-                    // The mic and Send keep their 44-point places after it.
-                    Color.clear.frame(width: 44 + 8 + 44, height: 1)
+                    Color.clear.frame(width: offersSend ? 44 + 8 + 44 : 44, height: 1)
                 }
             }
         }
@@ -770,13 +792,14 @@ struct AgentComposerView: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 18, height: 18)
+                    .foregroundStyle(secondaryActionTint)
+                    .frame(width: 32, height: 32)
+                    .background(secondaryActionTint.opacity(0.14), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
                     .accessibilityLabel("More")
             }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.circle)
-            .tint(secondaryActionTint)
-            .frame(minWidth: 44, minHeight: 44)
+            .buttonStyle(.plain)
             .accessibilityHint("Opens Agent actions")
             .agentCloseConfirmation(actions.closeConfirmation)
 
@@ -804,16 +827,12 @@ struct AgentComposerView: View {
         }
     }
 
-    /// Voice Input's mic; it opens setup until a service is saved. Starting
-    /// taps medium and stopping taps light.
     @ViewBuilder
     private var voiceButton: some View {
         if let voiceInput, inputMode == .composer {
-            ComposerVoiceButton(voice: store.voice, tint: secondaryActionTint) {
+            AgentComposerVoiceButton(voice: store.voice, tint: secondaryActionTint) {
                 let wasRecording = store.voice.isRecording
                 let wasResting = !store.voice.isBusy
-                // Before the recorder ends, so the tap lands under the
-                // finger; the recording session allows haptics.
                 if wasRecording {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 }
@@ -849,13 +868,14 @@ struct AgentComposerView: View {
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 15, weight: .semibold))
-                .frame(width: 18, height: 18)
+                .foregroundStyle(secondaryActionTint)
+                .frame(width: 32, height: 32)
+                .background(secondaryActionTint.opacity(0.14), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
                 .accessibilityLabel("Add")
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.circle)
-        .tint(secondaryActionTint)
-        .frame(minWidth: 44, minHeight: 44)
+        .buttonStyle(.plain)
         .accessibilityHint("Adds an image or file to the draft")
     }
 
@@ -896,7 +916,8 @@ struct AgentComposerView: View {
         AgentComposerPrimaryControl(
             status: status, draft: store.draft,
             hasAttachments: !store.imageAttachments.isEmpty,
-            canStop: store.isConnectionAvailable && interrupt != nil && !store.stop.isHeldAfterSend,
+            canStop: store.isConnectionAvailable && interrupt != nil && !store.stop.isHeldAfterSend
+                && !store.isWorkingInBackgroundOnly,
             alsoWhileBlocked: store.offersStopWhileBlocked)
     }
 
@@ -1124,6 +1145,64 @@ struct AgentComposerView: View {
 
 }
 
+/// Isolates `HostTelemetryPresentation` observation to the status line so
+/// periodic SSH latency samples never re-evaluate `AgentComposerView.body`
+/// or `AgentComposerTextEditor.sizeThatFits`.
+private struct ComposerStatusChromeSlot: View {
+    let status: AgentStatus
+    let hostTelemetryProvider: @MainActor () -> HostTelemetryPresentation?
+    let changes: AgentDetailChanges?
+    let session: AgentSessionSettings?
+    let sessionControls: AgentSessionControls?
+    let chromeColorScheme: ColorScheme
+
+    var body: some View {
+        AgentDetailStatusChrome(
+            status: status,
+            hostTelemetry: hostTelemetryProvider(),
+            changes: changes,
+            session: session,
+            sessionControls: sessionControls,
+            chromeColorScheme: chromeColorScheme)
+    }
+}
+
+/// Isolates `TerminalAgentSwitcher` item building & `chatDisplayAgents`
+/// observation to the switcher strip so status updates on other Agents never
+/// rebuild `AgentComposerView.body` or `AgentComposerTextEditor`.
+private struct ComposerSwitcherSlot: View {
+    let fallback: TerminalAgentSwitcher
+    let provider: (@MainActor () -> TerminalAgentSwitcher)?
+    let isInputFocused: Bool
+    let keyboardHandoff: TerminalKeyboardHandoff
+    let isKeyboardUp: Bool
+    let toggleKeyboard: () -> Void
+    let isToolsKeyboardPresented: Bool
+    let switchKeyboard: (() -> Void)?
+    let modeControl: TerminalAgentSwitcherModeControl?
+
+    var body: some View {
+        let base = provider?() ?? fallback
+        let wrapped = TerminalAgentSwitcher(
+            items: base.items,
+            selectedID: base.selectedID,
+            onSelect: { id in
+                if isInputFocused {
+                    keyboardHandoff.arm(for: id)
+                }
+                base.onSelect(id)
+            },
+            onTogglePin: base.onTogglePin)
+        TerminalAgentSwitcherRow(
+            switcher: wrapped,
+            isKeyboardUp: isKeyboardUp,
+            toggleKeyboard: toggleKeyboard,
+            isToolsKeyboardPresented: isToolsKeyboardPresented,
+            switchKeyboard: switchKeyboard,
+            modeControl: modeControl)
+    }
+}
+
 /// The Composer card's surface: the theme's background a step deeper where
 /// the card sits on it, glass in that background where the conversation
 /// scrolls beneath (`AgentComposerView.floatsOverConversation`).
@@ -1293,8 +1372,68 @@ struct AgentComposerSendButtonStyle: ButtonStyle {
     }
 }
 
-/// Hides controls under the recording bar without giving up their layout,
-/// so nothing beside them moves.
+private struct AgentComposerVoiceButton: View {
+    let voice: ComposerVoiceInput
+    let tint: Color
+    let action: () -> Void
+
+    var body: some View {
+        let activeTint = voice.isRecording ? Color(uiColor: .systemRed) : tint
+        Button(action: action) {
+            ZStack {
+                switch voice.phase {
+                case .starting, .transcribing, .downloadingModel:
+                    ProgressView()
+                        .controlSize(.small)
+                case .recording:
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                case .idle, .failed:
+                    Image(systemName: "mic")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+            }
+            .foregroundStyle(activeTint)
+            .frame(width: 32, height: 32)
+            .background(activeTint.opacity(0.14), in: Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(!isWaiting)
+        .accessibilityRespondsToUserInteraction(!isWaiting)
+        .accessibilityLabel("Voice Input")
+        .accessibilityValue(accessibilityValue)
+        .accessibilityHint(accessibilityHint)
+        .accessibilityIdentifier("composer.voice")
+    }
+
+    private var isWaiting: Bool {
+        switch voice.phase {
+        case .starting, .transcribing, .downloadingModel: true
+        case .idle, .recording, .failed: false
+        }
+    }
+
+    private var accessibilityValue: String {
+        switch voice.phase {
+        case .starting: String(localized: "Starting")
+        case .recording: String(localized: "Recording")
+        case .transcribing: String(localized: "Transcribing")
+        case .downloadingModel: String(localized: "Downloading Speech Model…")
+        case .idle, .failed: ""
+        }
+    }
+
+    private var accessibilityHint: String {
+        switch voice.phase {
+        case .idle, .failed: String(localized: "Records speech and adds its text to the draft")
+        case .recording: String(localized: "Stops recording and adds its text to the draft")
+        case .starting, .transcribing, .downloadingModel: ""
+        }
+    }
+}
+
 private struct ComposerVoiceCover: ViewModifier {
     let isCovered: Bool
 
@@ -1625,7 +1764,7 @@ final class AgentComposerUITextView: UITextView {
         super.didMoveToWindow()
         guard window != nil, claimsKeyboardWhenReady else { return }
         claimsKeyboardWhenReady = false
-        _ = becomeFirstResponder()
+        holdingViewChainUntilNextTurn { _ = becomeFirstResponder() }
     }
 
     /// A hardware Return sends and Shift-Return starts a new line. The

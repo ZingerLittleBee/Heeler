@@ -13,18 +13,21 @@ enum MovePaneCopy {
 struct MovePaneRequest: Identifiable, Equatable, Sendable {
     let hostID: Host.ID
     let paneID: String
+    let instance: String?
     /// The Pane's own Workspace, which the sheet leaves out.
     let workspaceID: String
 
     var id: ConsoleAgent.ID { ConsoleAgent.ID(hostID: hostID, paneID: paneID) }
 
-    init(agent: ConsoleAgent) {
+    init(agent: ConsoleAgent, instance: String? = nil) {
+        self.instance = instance
         hostID = agent.hostID
         paneID = agent.agent.paneID
         workspaceID = agent.agent.workspaceID
     }
 
-    init(terminal: ConsoleTerminal) {
+    init(terminal: ConsoleTerminal, instance: String? = nil) {
+        self.instance = instance
         hostID = terminal.hostID
         paneID = terminal.paneID
         workspaceID = terminal.workspaceID
@@ -93,9 +96,10 @@ final class MovePaneStore {
                     "The Host did not answer in time. The move may still have happened, so check the list before trying again."
             )
         case let apiError as HerdrAPIError:
-            String(localized: "herdr rejected the move: \(apiError.message)")
+            String(localized: "Herdr rejected the move: \(apiError.message)")
         default:
-            String(localized: "The move failed: \(String(describing: error))")
+            TransportError.herdrCoreLinkMessage(for: error)
+                ?? String(localized: "The move failed: \(String(describing: error))")
         }
     }
 }
@@ -212,9 +216,10 @@ struct MovePaneSheetPresenter: ViewModifier {
         content.sheet(item: $request) { request in
             MovePaneSheet(
                 store: MovePaneStore(request: request) { [console] destination in
-                    try await console.movePane(request.paneID, on: request.hostID, to: destination)
+                    try await console.movePane(request.paneID, on: request.hostID, to: destination,
+                                               keepingTo: request.instance, from: request.workspaceID)
                 },
-                workspaces: console.workspaces(for: request.hostID),
+                workspaces: console.movableWorkspaces(for: request.hostID),
                 onMoved: { onMoved(request, $0) }
             )
             .modifier(ConsoleSheetPresentationModifier(

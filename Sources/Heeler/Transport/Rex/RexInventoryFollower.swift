@@ -51,6 +51,7 @@ actor RexInventoryFollower {
     private var published: RexInventory?
     private var ending: Ending?
     private var waiter: CheckedContinuation<Ending, Never>?
+    private var refreshCompletions: [@Sendable () -> Void] = []
 
     /// Whether an inventory was published on this link.
     var hasPublished: Bool { published != nil }
@@ -129,6 +130,7 @@ actor RexInventoryFollower {
         reads = [:]
         for retry in retries.values { retry.cancel() }
         retries = [:]
+        completeRefreshes()
         waiter?.resume(returning: reason)
         waiter = nil
     }
@@ -142,7 +144,7 @@ actor RexInventoryFollower {
         case .event(let event):
             book.apply(event)
         case .sequenceBroken:
-            book.sequenceBroke()
+            book.requestListing()
         }
         advance()
     }
@@ -154,6 +156,27 @@ actor RexInventoryFollower {
     }
 
     // MARK: Reads
+
+    /// Overlapping requests share one full read. A list already in flight
+    /// before the first request may predate it, so a fresh list follows that one.
+    func refresh(then completion: @escaping @Sendable () -> Void) {
+        guard ending == nil else {
+            completion()
+            return
+        }
+        let startsRefresh = refreshCompletions.isEmpty
+        refreshCompletions.append(completion)
+        if startsRefresh {
+            book.requestListing()
+            advance()
+        }
+    }
+
+    private func completeRefreshes() {
+        let completions = refreshCompletions
+        refreshCompletions.removeAll()
+        for completion in completions { completion() }
+    }
 
     private func startListing() {
         guard ending == nil, listing == nil else { return }
@@ -199,6 +222,9 @@ actor RexInventoryFollower {
             reads[id] = Task { await self.perform(read, id: id) }
         }
         publishIfSettled()
+        if !refreshCompletions.isEmpty, book.isStructureSettled, book.isDetailSettled {
+            completeRefreshes()
+        }
     }
 
     private func perform(_ read: RexInventoryBook.Read, id: UInt64) async {
@@ -220,9 +246,13 @@ actor RexInventoryFollower {
     /// A half the server refuses or Heeler cannot read comes back with no
     /// value; one that says the session is gone ends the read there.
     private func readStructure(of sessionID: String) async throws {
-        let view = try await readHalf("session.view", of: sessionID, reading: RexInventoryWire.view)
-        let listing =
-            view == nil ? nil : try await readHalf("session.list_blocks", of: sessionID, reading: RexInventoryWire.blocks)
+        let link = self.link
+        let readDeadline = self.readDeadline
+        async let viewCall = Self.readHalf(
+            "session.view", of: sessionID, on: link, waiting: readDeadline, reading: RexInventoryWire.view)
+        async let listingCall = Self.readHalf(
+            "session.list_blocks", of: sessionID, on: link, waiting: readDeadline, reading: RexInventoryWire.blocks)
+        let (view, listing) = try await (viewCall, listingCall)
         guard ending == nil else { return }
         guard let view, let listing else {
             book.sessionGone(sessionID)
@@ -231,9 +261,9 @@ actor RexInventoryFollower {
         if book.structureRead(sessionID, view: view, listing: listing) { retryLater(sessionID) }
     }
 
-    /// Nil when the server says the session is gone.
-    private func readHalf<Value>(
-        _ method: String, of sessionID: String, reading: (JSONValue) -> Value?
+    private nonisolated static func readHalf<Value: Sendable>(
+        _ method: String, of sessionID: String, on link: RexControlLink, waiting readDeadline: RexDeliveryDeadline,
+        reading: @Sendable (JSONValue) -> Value?
     ) async throws -> RexInventoryBook.Answer<Value?>? {
         do {
             let response = try await link.call(method, payload: SessionTarget(sessionID: sessionID), waiting: readDeadline)
@@ -262,32 +292,33 @@ actor RexInventoryFollower {
     /// was: a later event says it again.
     private func readDetails(of address: RexPaneAddress) async throws {
         let target = BlockTarget(sessionID: address.sessionID, blockID: address.blockID)
-        var title: RexInventoryBook.Answer<String?>?
-        var process: RexInventoryBook.Answer<RexInventoryWire.Process>?
-        var status: RexInventoryBook.Answer<RexProgramStatus?>?
-        do {
-            let response = try await link.call(
-                RexInventoryWire.terminalMethod("title"), payload: target, waiting: readDeadline)
-            if let value = try? response.result(JSONValue.self) {
-                title = .init(value: RexInventoryWire.title(value), seq: response.seq)
-            }
-        } catch RexControlError.server {}
-        do {
-            let response = try await link.call(
-                RexInventoryWire.terminalMethod("process"), payload: target, waiting: readDeadline)
-            if let value = try? response.result(JSONValue.self) {
-                process = .init(value: RexInventoryWire.process(value), seq: response.seq)
-            }
-        } catch RexControlError.server {}
-        do {
-            let response = try await link.call(
-                RexInventoryWire.terminalMethod("program_status"), payload: target, waiting: readDeadline)
-            if let value = try? response.result(JSONValue.self) {
-                status = .init(value: RexInventoryWire.rootStatus(value), seq: response.seq)
-            }
-        } catch RexControlError.server {}
+        let link = self.link
+        let readDeadline = self.readDeadline
+        async let titleCall = Self.readDetail(
+            RexInventoryWire.terminalMethod("title"), target: target, on: link, waiting: readDeadline,
+            reading: RexInventoryWire.title)
+        async let processCall = Self.readDetail(
+            RexInventoryWire.terminalMethod("process"), target: target, on: link, waiting: readDeadline,
+            reading: RexInventoryWire.process)
+        async let statusCall = Self.readDetail(
+            RexInventoryWire.terminalMethod("program_status"), target: target, on: link, waiting: readDeadline,
+            reading: RexInventoryWire.rootStatus)
+        let (title, process, status) = try await (titleCall, processCall, statusCall)
         guard ending == nil else { return }
         book.detailsRead(address, title: title, process: process, status: status)
+    }
+
+    private nonisolated static func readDetail<Value: Sendable>(
+        _ method: String, target: BlockTarget, on link: RexControlLink, waiting readDeadline: RexDeliveryDeadline,
+        reading: @Sendable (JSONValue?) -> Value
+    ) async throws -> RexInventoryBook.Answer<Value>? {
+        do {
+            let response = try await link.call(method, payload: target, waiting: readDeadline)
+            guard let value = try? response.result(JSONValue.self) else { return nil }
+            return .init(value: reading(value), seq: response.seq)
+        } catch RexControlError.server {
+            return nil
+        }
     }
 
     /// A read that failed for the link's sake ends the follow.

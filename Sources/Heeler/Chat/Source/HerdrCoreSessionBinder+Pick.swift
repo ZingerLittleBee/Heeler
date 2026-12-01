@@ -27,7 +27,7 @@ extension HerdrCoreSessionBinder {
         let labels = await currentLabels() ?? record.labels
         guard let value = labels[HerdrCoreSessionHint.pickLabel] else { return evidence }
         func dropped() async -> ChatSessionEvidence {
-            try? await clearLabels([HerdrCoreSessionHint.pickLabel: value])
+            if !Self.leavesLabels { try? await clearLabels([HerdrCoreSessionHint.pickLabel: value]) }
             return evidence
         }
         guard let hint = HerdrCoreSessionHint(label: value), await !isDroppedPick(value) else {
@@ -95,7 +95,7 @@ extension HerdrCoreSessionBinder {
         switch program {
         case .claude, .codex, .agy: ConversationReference.canonicalUUID(hint.session)
         case .grok: ConversationReference.lowercaseUUID(hint.session)
-        case .amp: nil
+        case .droid, .devin, .amp: nil
         case .opencode: OpenCodeSessionID(hint.session)?.rawValue
         case .pi, .omp: hint.piSession(onWindows: isOnWindows)
         }

@@ -33,6 +33,7 @@ final class TmuxComposerStop {
     private let corePin: TerminalCorePin
     private let clock: BlockedCardClock
     private let seat: Seat
+    private let confirmTarget: ChatStopVerification?
 
     init(
         paneID: String,
@@ -41,7 +42,8 @@ final class TmuxComposerStop {
         projection: @escaping @MainActor () -> TmuxConsoleProjection?,
         corePin: TerminalCorePin,
         clock: BlockedCardClock,
-        seat: Seat
+        seat: Seat,
+        confirmTarget: ChatStopVerification? = nil
     ) {
         self.paneID = paneID
         self.program = program
@@ -50,6 +52,7 @@ final class TmuxComposerStop {
         self.corePin = corePin
         self.clock = clock
         self.seat = seat
+        self.confirmTarget = confirmTarget
     }
 
     convenience init(
@@ -87,9 +90,11 @@ final class TmuxComposerStop {
                 else {
                     return .failed(ChatStopPlan.unreadableScreenMessage)
                 }
-                let context = ChatStopContext(
-                    screen: screen,
-                    activity: Self.activity(of: projection.agentsByPane[paneID]?.agent.status ?? .unknown))
+                let activity = Self.activity(of: projection.agentsByPane[paneID]?.agent.status ?? .unknown)
+                let needsTurnProof = program == .devin && (activity == .unknown || activity == .idle)
+                let verified = if needsTurnProof { await confirmTarget?() == true } else { false }
+                if needsTurnProof, !verified { return .failed(ChatStopPlan.changedDroidTurn) }
+                let context = ChatStopContext(screen: screen, activity: activity, hasVerifiedTurn: verified)
                 if case .refuse(let reason) = screenGuard(context) {
                     return .failed(reason)
                 }
@@ -117,12 +122,20 @@ final class TmuxComposerStop {
     private func runStopPlan(
         on send: TmuxAttachSend, in projection: TmuxConsoleProjection
     ) async -> AgentInterruptOutcome {
+        var verifiedTurn = false
+        if case .chat = seat, program.pinsComposerToSession {
+            guard let confirmTarget, await confirmTarget() else { return .failed(ChatStopPlan.changedDroidTurn) }
+            verifiedTurn = true
+        } else if case .chat = seat, let confirmTarget, !(await confirmTarget()) {
+            return .failed(ChatStopPlan.changedDroidTurn)
+        }
         if let screenGuard = plan.screenGuard {
             switch await send.capturePane(clock.sleep) {
             case .text(let text):
                 let context = ChatStopContext(
                     screen: ANSIScreenDecoder.decode(text),
-                    activity: Self.activity(of: projection.agentsByPane[paneID]?.agent.status ?? .unknown))
+                    activity: Self.activity(of: projection.agentsByPane[paneID]?.agent.status ?? .unknown),
+                    hasVerifiedTurn: verifiedTurn)
                 switch screenGuard(context) {
                 case .press: break
                 case .refuse(let reason): return .failed(reason)

@@ -135,12 +135,9 @@ struct HostAccountsViewTests {
 
     // MARK: Usage Limits cards
 
-    @Test func eachAccountGetsACardBeforeTheToggleCard() throws {
-        let cards = AgentUsageLimitsCard.cards(for: try report())
-        #expect(cards.map(\.id)
-            == ["claude.default", "claude.7f3c9a2e", "claude.c41d07b9", "claude.toggle", "codex"])
-        // The toggle covers every Account, so it has a card of its own.
-        #expect(cards.map(\.carriesToggle) == [false, false, false, true, false])
+    @Test func eachAccountGetsACard() throws {
+        let cards = AgentUsageLimitsCard.readings(for: try report())
+        #expect(cards.map(\.id) == ["claude.default", "claude.7f3c9a2e", "claude.c41d07b9", "codex"])
         guard case .limits(_, "claude", let name, let limits) = cards[1] else {
             Issue.record("Expected claude-2's windows, not \(cards[1])")
             return
@@ -153,41 +150,35 @@ struct HostAccountsViewTests {
         #expect(AgentUsageProgramTitle.title(program: "codex", account: nil) == "Codex")
     }
 
-    /// Codex Accounts (plugin 0.9.0) get a card each before Codex's toggle
-    /// card, like Claude Code's, and the Accounts screen lists them with
-    /// Codex's suggestions.
+    /// Codex Accounts (plugin 0.9.0) get a card each, like Claude Code's,
+    /// and the Accounts screen lists them with Codex's suggestions.
     @Test func eachCodexAccountGetsACard() async throws {
         let report = try AgentUsageFixture.codexAccountsReport()
-        let cards = AgentUsageLimitsCard.cards(for: report)
-        let codexCards = cards.filter { $0.program == "codex" }
-        #expect(codexCards.map(\.id) == ["codex.default", "codex.a1b2c3d4", "codex.toggle"])
-        #expect(codexCards.map(\.carriesCodexToggle) == [false, false, true])
-        #expect(codexCards.map(\.sectionID) == codexCards.map(\.id))
+        let codexCards = AgentUsageLimitsCard.readings(for: report).filter { $0.program == "codex" }
+        #expect(codexCards.map(\.id) == ["codex.default", "codex.a1b2c3d4"])
         guard case .limits("a1b2c3d4", "codex", "codex-work", let codexWork) = codexCards[1] else {
             Issue.record("Expected codex-work's card, not \(codexCards[1])")
             return
         }
         #expect(codexWork.state == "unavailable")
         #expect(AgentUsageProgramTitle.title(program: "codex", account: "codex-work") == "Codex · codex-work")
-        #expect(AgentUsageLimitsCard.readings(for: report).filter { $0.program == "codex" }.count == 2)
         let (store, _) = await accounts(report)
         #expect(store.rows(for: .codex).map(\.displayName) == ["Default", "codex-work"])
         #expect(store.suggestions(for: .codex).map(\.name) == ["codex-personal"])
         #expect(AccountsListing.noticeTitle(state: .available(report), supportsAccounts: true) == "Found 3 Account folders")
     }
 
-    @Test func limitsOffLeaveOnlyTheToggleCard() throws {
-        let cards = AgentUsageLimitsCard.cards(for: try report(limits: false))
-        #expect(cards.map(\.id) == ["claude.toggle", "codex"])
-        #expect(cards[0].carriesToggle)
-        #expect(cards[1].carriesCodexToggle)
-        let bothOff = AgentUsageLimitsCard.cards(for: try report(limits: false).hidingCodexLimits())
-        #expect(bothOff.map(\.id) == ["claude.toggle", "codex.toggle"])
-        #expect(bothOff[1].carriesCodexToggle)
+    @Test func limitsOffLeaveOneOffCardPerProgram() throws {
+        let cards = AgentUsageLimitsCard.readings(for: try report(limits: false))
+        #expect(cards.map(\.id) == ["claude", "codex"])
+        #expect(cards.map(\.isOff) == [true, false])
+        let bothOff = AgentUsageLimitsCard.readings(for: try report(limits: false).hidingCodexLimits())
+        #expect(bothOff.map(\.id) == ["claude", "codex"])
+        #expect(bothOff.map(\.isOff) == [true, true])
     }
 
     /// With one Account the limits sheet looks as it did before Accounts:
-    /// each program's card ends with its toggle.
+    /// one card per program.
     @Test func aLoneDefaultAccountOrAnOlderPluginKeepsTheProgramsCard() throws {
         let lone = try report { claude in
             claude["accounts"] = (claude["accounts"] as? [Any]).map { Array($0.prefix(1)) }
@@ -196,17 +187,9 @@ struct HostAccountsViewTests {
             claude.removeValue(forKey: "accounts")
             claude.removeValue(forKey: "accountSuggestions")
         }
-        // The toggle's section is the same one the toggle card has with
-        // several Accounts, so the Accounts screen its link pushed stays
-        // when a second Account is added or removed.
-        let several = AgentUsageLimitsCard.cards(for: try report()).filter { $0.program == "claude" }
-        #expect(several.map(\.sectionID) == several.map(\.id))
         for report in [lone, older] {
-            let cards = AgentUsageLimitsCard.cards(for: report)
+            let cards = AgentUsageLimitsCard.readings(for: report)
             #expect(cards.map(\.id) == ["claude", "codex"])
-            #expect(cards.map(\.carriesToggle) == [true, false])
-            #expect(cards.map(\.carriesCodexToggle) == [false, true])
-            #expect(cards.map(\.sectionID) == ["claude.toggle", "codex.toggle"])
             guard case .limits(_, _, let name, let limits) = cards[0] else {
                 Issue.record("Expected Claude Code's windows, not \(cards[0])")
                 continue

@@ -8,6 +8,9 @@ Amended by [ADR 0057](0057-heeler-pair-pairs-a-machine-without-herdr.md):
 Pairing no longer requires Herdr TUI. A herdr-core machine shows a Pairing Code
 with `heeler-pair`.
 
+Amended 2026-11-28 (see [Update 2026-11-28: Rex Hosts](#update-2026-11-28-rex-hosts)):
+a macOS or Linux Rex Host runs the same Helper, which follows its Rex server.
+
 On Herdr TUI the Heeler plugin runs inside herdr: its hooks send Agent
 Notifications and Live Activity updates through the Push Relay while the app is
 away, and it collects Usage on the Host (ADRs 0027 and 0028). herdr-core runs
@@ -196,7 +199,10 @@ that Heeler can read from outside the process.
   extension. (Amended by ADR 0056's update of 2026-11-18: inside a Rex
   terminal, which has no labels, the same file keeps the session in
   `heeler-session/<pid>.json` beside its folder. A Rex Host has no Helper, so
-  there Chat writes the file into one Agent's folder when the user asks.)
+  there Chat writes the file into one Agent's folder when the user asks.
+  Amended 2026-11-28: a macOS or Linux Rex Host can run the Helper, which
+  installs the file in every folder; Chat's offer remains for a Rex Host
+  without it and for native Windows.)
 - A harness configuration file changes only when the user accepts that one
   change, shown exactly, and every such change can be undone. There are two:
   - OpenCode, offered from Chat when an OpenCode Agent's session cannot be
@@ -410,3 +416,38 @@ Hosts are unchanged.
   them, so the app treats them as hints to verify (ADR 0034).
 - Heeler's OpenCode plugin needs a user configuration file edited, and only
   on the user's word.
+
+## Update 2026-11-28: Rex Hosts
+
+A macOS or Linux Rex Host runs the same Helper, from 0.5.14
+(`HostHelperCompatibility.firstWithRex`); an older Helper that another Server
+of the Host installed is updated first. Beside its core and tmux followers the
+Helper follows the account's Rex server. It reads the socket the app stored,
+else Rex's default socket, and connects to its control endpoint offering
+revisions 12 to 24 (ADR 0049's update of 2026-11-28). It reads the root
+Program Status of each terminal, never runs `rex` and never starts a server.
+While none answers, it waits.
+
+Devices register for the session name `rex`, one entry per device for the
+Host's Rex server. The same trigger rules, envelope encryption and Push Relay
+send Blocked, Error and Done, and Live Activity updates follow that server's
+Agents. The Usage recorder takes its environment from a running Agent's
+process in that server, else the server's own, so Usage reads the account
+folders its Agents use. The Pi and Oh My
+Pi extension goes into every folder, as on a core Host. Native Windows Rex has
+no Helper.
+
+## Update 2026-12-01: telling Oh My Pi from Pi
+
+"Pi's version resolves only under Pi" held for Node and for compiled
+binaries, but not for an Oh My Pi run by Bun, as `bun add -g` installs it.
+There an import Bun cannot resolve installs the package from npm when no
+`node_modules` folder sits above the importing file, so the extension's import
+of Pi's package downloaded the newest Pi into Bun's cache and returned its
+version. Inside a tmux Pane the extension then wrote Oh My Pi's status as
+`app=pi` (#929). Every Oh My Pi tested, 18.11.1 and 19.2.1 from Bun and the
+19.2.1 binary, gives its extensions an API object with a `pi` member, its own
+package, and no Pi from 0.73.1 to 1.7.0 does. The extension now reads that
+member first and imports nothing under Oh My Pi, for the tmux report and the
+status shim alike. Pi still finds its release by importing its own package,
+which Pi's loader resolves to itself.

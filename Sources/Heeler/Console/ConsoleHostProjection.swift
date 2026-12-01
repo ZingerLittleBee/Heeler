@@ -45,6 +45,7 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     /// Nil on a Herdr TUI Host, and before the first one is known.
     var inventoryCore: String? { get }
     var sidebarRevision: UInt64 { get }
+    var sidebarLayoutRevision: UInt64 { get }
     var terminalLabelKeys: [String] { get }
 
     // MARK: What a detail keeps to
@@ -114,6 +115,7 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     /// Moves a Pane to another Workspace and answers the id it has there,
     /// which differs from `paneID` on a Host whose ids name the Workspace.
     func movePane(_ paneID: String, to destination: PaneMoveDestination) async throws -> String
+    var movableWorkspaceIDs: Set<String>? { get }
     func listWorktrees(forWorkspaceID workspaceID: String) async throws -> WorktreeListResponse
     func removeWorktree(_ request: WorktreeRemovalRequest) async throws -> WorktreeRemovalReceipt
     /// What removing this Worktree would lose, to warn of. Nil where the Host
@@ -125,11 +127,15 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     /// The Agents some Agent detail on this device shows now.
     func setShownAgents(_ paneIDs: Set<String>)
     func renameAgent(_ paneID: String, name: String?) async throws
+    func renameTab(_ tabID: String, label: String) async throws
     func renameWorkspace(_ workspaceID: String, label: String) async throws
 
     // MARK: One Agent
 
     func agentInfo(paneID: String) async throws -> Agent
+    func titleRenameAgentInfo(paneID: String) async throws -> Agent
+    func titleRenamePrompt(_ text: String, paneID: String) async throws
+    func titleRenameSessionToken(paneID: String) -> String?
     func processInfo(paneID: String) async throws -> PaneProcessInfo
     func promptAgent(_ params: AgentPromptParams) async throws -> Agent
     func readAgentScreen(_ paneID: String) async throws -> ANSIScreen
@@ -151,6 +157,10 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     func chatHostFiles() -> ChatHostFiles
     func remoteHomeDirectory() async throws -> String
     func listRemoteDirectories(at path: String) async throws -> RemoteDirectoryListing
+
+    func withProjectReads<Value: Sendable>(
+        _ operation: @escaping @Sendable (any HostProjectReading) async throws -> Value
+    ) async throws -> Value
 
     /// Borrows the Host's exec and SFTP services, whichever Server Kind runs.
     func withHostServices<Value: Sendable>(
@@ -201,6 +211,7 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
         keepingTo corePin: TerminalCorePin,
         agentKeys: ChatAgentKeysStore?,
         followThrough: (@MainActor () -> ChatStopFollowThrough?)?,
+        confirmTarget: ChatStopVerification?,
         live: @escaping @MainActor () -> (any ConsoleHostProjection)?
     ) -> AgentComposerInterrupt?
 
@@ -216,6 +227,8 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     func writeChatPick(_ candidate: ChatSessionCandidate, of list: ChatSessionCandidates, paneID: String) async throws
     func dropChatPick(paneID: String, scope: String?, program: ChatProgram)
     func settleChatPick(paneID: String, program: ChatProgram)
+    func droidDialogTarget(paneID: String) async throws -> DroidDialogTarget?
+    func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget?
     func claudePermissionLaunch(paneID: String) async throws -> ClaudePermissionMode.Launch?
 }
 
@@ -235,8 +248,14 @@ enum CheckedSendOutcome: Equatable, Sendable {
 @MainActor
 protocol CheckedComposerSend: AnyObject {
     func send(
-        _ text: String, route: ComposerRoute, attach: AgentAttachStore?
+        _ text: String, route: ComposerRoute, attach: AgentAttachStore?, verifying: ComposerWriteVerification?
     ) async -> CheckedSendOutcome
+}
+
+extension CheckedComposerSend {
+    func send(_ text: String, route: ComposerRoute, attach: AgentAttachStore?) async -> CheckedSendOutcome {
+        await send(text, route: route, attach: attach, verifying: nil)
+    }
 }
 
 /// A projection's terminal Stop for one Pane. `.keepSend` is a Pane that gets
@@ -253,6 +272,12 @@ protocol CheckedChatTyping: AnyObject {
 }
 
 extension ConsoleHostProjection {
+    func withProjectReads<Value: Sendable>(
+        _ operation: @escaping @Sendable (any HostProjectReading) async throws -> Value
+    ) async throws -> Value {
+        try await withHostServices { services in try await operation(services) }
+    }
+
     var departedAgentsByPane: [String: ConsoleAgent] { [:] }
 
     /// For a Server Kind whose `withHostServices` never runs an operation
@@ -264,6 +289,8 @@ extension ConsoleHostProjection {
     var statusExplanations: [String: HerdrCoreStatusExplanation] { [:] }
 
     var inventoryCore: String? { nil }
+
+    var sidebarLayoutRevision: UInt64 { 0 }
 
     var panesAwaitingForeground: Set<String> { [] }
 
@@ -286,7 +313,23 @@ extension ConsoleHostProjection {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Move to Workspace"))
     }
 
+    var movableWorkspaceIDs: Set<String>? { nil }
+
+    func titleRenameAgentInfo(paneID: String) async throws -> Agent {
+        try await agentInfo(paneID: paneID)
+    }
+
+    func titleRenamePrompt(_ text: String, paneID: String) async throws {
+        _ = try await promptAgent(AgentPromptParams(target: paneID, text: text))
+    }
+
+    func titleRenameSessionToken(paneID _: String) -> String? { nil }
+
     func launchDirectory(ofWorkspace workspaceID: String, asked: String) -> String { asked }
+
+    func renameTab(_ tabID: String, label: String) async throws {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Rename Tab"))
+    }
 
     func startTemplate(_ request: TemplateLaunchRequest) async throws -> Agent {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Templates"))
@@ -320,6 +363,7 @@ extension ConsoleHostProjection {
         keepingTo _: TerminalCorePin,
         agentKeys _: ChatAgentKeysStore? = nil,
         followThrough _: (@MainActor () -> ChatStopFollowThrough?)? = nil,
+        confirmTarget _: ChatStopVerification? = nil,
         live _: @escaping @MainActor () -> (any ConsoleHostProjection)?
     ) -> AgentComposerInterrupt? { nil }
 
@@ -357,5 +401,11 @@ extension ConsoleHostProjection {
         await revalidate()
     }
 
+    func droidDialogTarget(paneID _: String) async throws -> DroidDialogTarget? { nil }
+
+    func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget? {
+        guard program == .droid else { return nil }
+        return try await droidDialogTarget(paneID: paneID)
+    }
     func claudePermissionLaunch(paneID _: String) async throws -> ClaudePermissionMode.Launch? { nil }
 }

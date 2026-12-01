@@ -37,6 +37,7 @@ struct NewTerminalView: View {
                     }
                 },
                 awaitTerminal: { await console.waitForTerminal($0, on: $1) },
+                offersTabNames: { console.capabilities(for: $0).tabNames },
                 offersDesktopAppNames: { console.capabilities(for: $0).namesNewWorkspaces }))
     }
 
@@ -67,7 +68,8 @@ struct NewTerminalView: View {
                         canBrowse: store.selectedHostID != nil,
                         onSelect: store.selectExistingWorkspace,
                         onSelectNewWorkspace: store.selectNewWorkspace,
-                        onNewWorkspace: openDirectoryBrowser)
+                        onNewWorkspace: openDirectoryBrowser,
+                        home: store.selectedHostID.flatMap { console.knownHomeDirectory(on: $0) })
                     if store.target == .newWorkspace {
                         if store.offersWorkspaceName {
                             TextField("Workspace name (optional)", text: $store.newWorkspaceLabel)
@@ -77,9 +79,6 @@ struct NewTerminalView: View {
                             Label("Directory: the Host's home directory", systemImage: "house")
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
-                        }
-                        Button("Browse Directory…", systemImage: "folder.badge.plus") {
-                            openDirectoryBrowser()
                         }
                     }
                 } header: {
@@ -104,7 +103,7 @@ struct NewTerminalView: View {
                     } header: {
                         Text("Tab")
                     } footer: {
-                        Text("Empty keeps herdr's numbered tab name.")
+                        Text("Leave empty to use the Server’s default tab name.")
                     }
                 }
 
@@ -163,6 +162,7 @@ struct NewTerminalView: View {
     private func openDirectoryBrowser() {
         guard let hostID = store.selectedHostID else { return }
         directoryBrowser = RemoteDirectoryBrowser(
+            initialPath: store.initialBrowseDirectory,
             resolveHome: { try await console.remoteHomeDirectory(on: hostID) },
             list: { try await console.listRemoteDirectories(at: $0, on: hostID) })
     }

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Turns the current branch into Chat entries
 /// (docs/research/claude-code-transcript-format.md, "One API message across
@@ -255,24 +256,30 @@ enum ClaudeTranscriptProjection {
     /// operation that takes that text back out. Claude Code writes the
     /// delivery only when the turn can take it, which can be minutes later.
     static func waitingEnqueues(_ index: ClaudeTranscriptIndex) -> [(offset: UInt64, text: String)] {
-        let typedKeys = index.recordsByPosition.compactMap { record -> (offset: UInt64, key: String)? in
+        guard index.queueOperations.values.contains(where: { $0.operation == "enqueue" }) else {
+            return []
+        }
+        var latestTypedOffset: [String: UInt64] = [:]
+        for record in index.recordsByPosition {
             guard !record.isSidechain, record.teamName == nil,
                 let text = typedText(of: record, indexed: index.records)
-            else { return nil }
-            return (record.byteOffset, ClaudeTranscriptReducer.echoKey(text))
+            else { continue }
+            let key = ClaudeTranscriptReducer.echoKey(text)
+            latestTypedOffset[key] = max(latestTypedOffset[key] ?? 0, record.byteOffset)
         }
         let operations = index.queueOperations.values.sorted { $0.offset < $1.offset }
-        func key(_ operation: ClaudeTranscriptIndex.QueueOperation) -> String? {
-            operation.content.flatMap(promptText).map(ClaudeTranscriptReducer.echoKey)
+        var latestTakenBackOffset: [String: UInt64] = [:]
+        for operation in operations where operation.operation != "enqueue" {
+            guard let content = operation.content, let text = promptText(content) else { continue }
+            let key = ClaudeTranscriptReducer.echoKey(text)
+            latestTakenBackOffset[key] = max(latestTakenBackOffset[key] ?? 0, operation.offset)
         }
         return operations.compactMap { operation in
             guard operation.operation == "enqueue", let content = operation.content, let text = promptText(content)
             else { return nil }
             let enqueued = ClaudeTranscriptReducer.echoKey(text)
-            let isDelivered = typedKeys.contains { $0.offset > operation.offset && $0.key == enqueued }
-            let isTakenBack = operations.contains {
-                $0.offset > operation.offset && $0.operation != "enqueue" && key($0) == enqueued
-            }
+            let isDelivered = (latestTypedOffset[enqueued] ?? 0) > operation.offset
+            let isTakenBack = (latestTakenBackOffset[enqueued] ?? 0) > operation.offset
             return isDelivered || isTakenBack ? nil : (operation.offset, text)
         }
     }
@@ -319,12 +326,37 @@ enum ClaudeTranscriptProjection {
         originKind == nil || originKind == "human"
     }
 
+    private enum CachedDate: Sendable {
+        case valid(Date)
+        case invalid
+    }
+
+    private static let isoFractionalStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let isoPlainStyle = Date.ISO8601FormatStyle()
+    private static let dateCache = OSAllocatedUnfairLock<[String: CachedDate]>(initialState: [:])
+
     /// A record's `timestamp`: ISO 8601 with milliseconds, on the Host's
-    /// clock.
+    /// clock. Cached by timestamp string so repeated projections stay O(1)
+    /// while matching Foundation's `Date.ISO8601FormatStyle` bit-for-bit.
     static func date(_ timestamp: String?) -> Date? {
         guard let timestamp else { return nil }
-        return (try? Date(timestamp, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
-            ?? (try? Date(timestamp, strategy: Date.ISO8601FormatStyle()))
+        if let cached = dateCache.withLock({ $0[timestamp] }) {
+            switch cached {
+            case .valid(let date): return date
+            case .invalid: return nil
+            }
+        }
+        let parsed =
+            (try? Date(timestamp, strategy: isoFractionalStyle))
+            ?? (try? Date(timestamp, strategy: isoPlainStyle))
+        let entry: CachedDate = parsed.map(CachedDate.valid) ?? .invalid
+        dateCache.withLock { cache in
+            if cache.count >= 4_096 {
+                cache.removeAll(keepingCapacity: true)
+            }
+            cache[timestamp] = entry
+        }
+        return parsed
     }
 
     /// Claude Code's fixed opening of a compaction summary (2.1.301), which
@@ -1358,7 +1390,7 @@ private struct Builder {
         case .command(let invocation):
             // A local command records its output below it; a skill or prompt
             // command records the expanded prompt, which stays hidden.
-            if let output = takeOutput(below: record, as: Self.localCommandOutput) {
+            if let output = takeOutput(below: record, as: Self.localCommandOutput, limits: Self.commandOutputLimits) {
                 add(
                     "notice:\(record.uuid)", at: record,
                     .notice(ChatNotice(kind: .command, title: invocation.displayText, detail: output.nonEmpty)))
@@ -1371,7 +1403,7 @@ private struct Builder {
                             imagePaths: imageSources[record.uuid] ?? [], command: invocation)))
             }
         case .localCommandOutput(let output):
-            addOutputNotice(output: output, at: record)
+            addOutputNotice(output: output, at: record, limits: Self.commandOutputLimits)
         case .bashInput(let command):
             let output = takeOutput(below: record, as: Self.bashOutput)
             add(
@@ -1453,11 +1485,25 @@ private struct Builder {
                         detail: record.system?.scheduledPrompt)))
         case "informational" where ClaudeTranscriptProjection.unknownCommand(record) != nil:
             addUnknownCommand(record, content: content)
+        case "informational":
+            addInformation(record, content: content)
         default:
-            // Turn timings, away summaries, other informational lines,
-            // memory saves and anything unknown stay hidden.
+            // Turn timings, away summaries, memory saves and anything
+            // unknown stay hidden.
             break
         }
+    }
+
+    private mutating func addInformation(_ record: ClaudeRecord, content: String) {
+        let level = record.system?.level
+        guard level != "info" else { return }
+        let parts = ClaudeText.noticeParts(content)
+        guard !parts.title.isEmpty else { return }
+        add(
+            "notice:\(record.uuid)", at: record,
+            .notice(
+                ChatNotice(
+                    kind: level == "warning" ? .warning : .information, title: parts.title, detail: parts.detail)))
     }
 
     /// A command Claude Code didn't know, which it ran nothing for, with the
@@ -1479,7 +1525,7 @@ private struct Builder {
         switch ClaudeUserText.classify(content) {
         case .command(let typed):
             let invocation = record.system?.commandRun ?? typed
-            let output = takeOutput(below: record, as: Self.localCommandOutput)
+            let output = takeOutput(below: record, as: Self.localCommandOutput, limits: Self.commandOutputLimits)
             add(
                 "notice:\(record.uuid)", at: record,
                 .notice(ChatNotice(kind: .command, title: invocation.displayText, detail: output?.nonEmpty)))
@@ -1490,12 +1536,12 @@ private struct Builder {
                     .notice(
                         ChatNotice(
                             kind: .command, title: invocation.displayText,
-                            detail: ChatToolPreview(capping: output).text.nonEmpty)))
+                            detail: ChatToolPreview(capping: output, limits: Self.commandOutputLimits).text.nonEmpty)))
             } else {
-                addOutputNotice(output: output, at: record)
+                addOutputNotice(output: output, at: record, limits: Self.commandOutputLimits)
             }
         case .prompt(let text):
-            addOutputNotice(output: text, at: record)
+            addOutputNotice(output: text, at: record, limits: Self.commandOutputLimits)
         default:
             break
         }
@@ -1602,8 +1648,10 @@ private struct Builder {
     }
 
     /// Output whose command is not on the branch.
-    private mutating func addOutputNotice(output: String, at record: ClaudeRecord) {
-        let parts = ClaudeText.noticeParts(output)
+    private mutating func addOutputNotice(
+        output: String, at record: ClaudeRecord, limits: ChatToolPreview.Limits = ChatToolPreview.limits
+    ) {
+        let parts = ClaudeText.noticeParts(output, limits: limits)
         guard !parts.title.isEmpty else { return }
         add("notice:\(record.uuid)", at: record, .notice(ChatNotice(kind: .system, title: parts.title, detail: parts.detail)))
     }
@@ -1611,7 +1659,8 @@ private struct Builder {
     /// The capped output a child of `record` holds, marking that child as
     /// shown. Nil when no child holds output; empty when the output is.
     private mutating func takeOutput(
-        below record: ClaudeRecord, as extract: (ClaudeUserText) -> String?
+        below record: ClaudeRecord, as extract: (ClaudeUserText) -> String?,
+        limits: ChatToolPreview.Limits = ChatToolPreview.limits
     ) -> String? {
         for child in children[record.uuid] ?? [] where !consumed.contains(child.uuid) {
             let text: String
@@ -1622,7 +1671,7 @@ private struct Builder {
             }
             guard let output = extract(ClaudeUserText.classify(text)) else { continue }
             consumed.insert(child.uuid)
-            return ChatToolPreview(capping: output).text
+            return ChatToolPreview(capping: output, limits: limits).text
         }
         return nil
     }
@@ -1679,6 +1728,8 @@ private struct Builder {
         guard !answer.result.toolUseID.isEmpty else { return }
         answers[answer.result.toolUseID] = answer
     }
+
+    private static let commandOutputLimits = ChatToolPreview.expandedLimits
 
     private static func localCommandOutput(_ text: ClaudeUserText) -> String? {
         if case .localCommandOutput(let output) = text { return output }

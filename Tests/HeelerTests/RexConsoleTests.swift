@@ -22,28 +22,26 @@ struct RexConsoleTests {
             rexSocket: RexSocket(path: "/run/user/1000/rex/server.sock"))
     }
 
-    /// A Rex Host starts a shell for New Terminal, in a Workspace or a new
-    /// one it names (ADR 0049's update of 2026-11-25), in a POSIX or a
-    /// Windows directory, and starts no Agent, closes and renames nothing
-    /// and runs nothing on the machine for Changes or Skills (ADRs 0049 and
-    /// 0056). Its Agents offer Composer Send and Stop, Chat for Claude Code,
-    /// Codex, Pi and Oh My Pi and uploads once the server has named a Linux
-    /// or macOS kernel, and Chat for Claude Code alone and uploads once it
-    /// has named Windows, whatever a
-    /// platform probe would say, since none runs. A terminal shows in one
-    /// window at a time, so a row offers no window of its own and the windows
-    /// take turns, as with a Herdr TUI Host's channel.
+    /// The negotiated Rex kernel and its shell schema determine what this Host
+    /// offers. Native Windows has its own program set. New Terminal works before
+    /// Rex reports a kernel and opens on one client window at a time.
     @Test(arguments: [HostPlatform?.none, .posix, .nativeWindows], Self.kernels)
     func aRexHostOffersWhatItsAgentsNeedAndNothingElse(platform: HostPlatform?, kernel: String?) {
         let isPOSIX = kernel == HerdrCoreLocator.linuxKernel || kernel == HerdrCoreLocator.macOSKernel
+        let hasKnownKernel = isPOSIX || kernel == HerdrCoreLocator.windowsKernel
         let programs: Set<ChatProgram> =
-            isPOSIX ? [.claude, .codex, .pi, .omp] : kernel == HerdrCoreLocator.windowsKernel ? [.claude] : []
+            switch kernel {
+            case HerdrCoreLocator.linuxKernel, HerdrCoreLocator.macOSKernel: [.agy, .claude, .codex, .grok, .pi, .omp, .droid, .devin, .opencode, .amp]
+            case HerdrCoreLocator.windowsKernel: [.claude, .grok, .pi, .omp]
+            default: []
+            }
         let opensChat = !programs.isEmpty
         for isLocatingCore in [false, true] {
             let offers = HostCapabilities(
-                serverKind: .rex, platform: platform, coreKernel: kernel, isLocatingCore: isLocatingCore)
+                serverKind: .rex, platform: platform, coreKernel: kernel, isLocatingCore: isLocatingCore, rexAcceptsCommand: true)
 
-            #expect(!offers.startsAgents)
+            #expect(offers.requiresBoundAntigravity == isPOSIX)
+            #expect(offers.startsAgents == hasKnownKernel)
             #expect(offers.startsTerminals)
             #expect(offers.startsIn("/home/dev/app"))
             #expect(offers.startsIn(#"C:\Users\dev\app"#))
@@ -51,30 +49,34 @@ struct RexConsoleTests {
             #expect(
                 offers.newTerminalRequest(workspaceID: "session:studio", cwd: "/home/dev")
                     == ShellTerminalCreationRequest(workspaceID: "session:studio", cwd: "/home/dev"))
-            #expect(!offers.renameAgent)
-            #expect(!offers.renamesWorkspaces)
+            #expect(offers.renameAgent == hasKnownKernel)
+            #expect(offers.renamesConversationTitles == isPOSIX)
+            #expect(offers.renamesWorkspaces == hasKnownKernel)
             #expect(offers.namesNewWorkspaces)
-            #expect(!offers.worktrees)
+            #expect(offers.worktrees == isPOSIX)
+            #expect(offers.createsWorktrees == isPOSIX)
             #expect(offers.uploads == opensChat)
-            #expect(!offers.tabNames)
+            #expect(offers.tabNames == hasKnownKernel)
             #expect(!offers.closeTab)
             #expect(!offers.syncLayoutFromPlugin)
             #expect(!offers.takeOver)
             #expect(!offers.hostScripts)
-            #expect(!offers.offersChanges(directory: "/home/dev/app"))
+            #expect(offers.offersChanges(directory: "/home/dev/app") == isPOSIX)
             #expect(!offers.isNativeWindowsCore)
-            #expect(!offers.rowsReadChanges)
+            #expect(offers.rowsReadChanges == isPOSIX)
             #expect(offers.composerSend)
             #expect(offers.composerStop)
             #expect(offers.chat == opensChat)
             #expect(offers.chatPrograms == programs)
+            let histories: Set<ChatProgram> = []
+            #expect(offers.readOnlyChatPrograms == histories)
             for program in ChatProgram.allCases {
-                #expect(offers.offersChat(for: program) == programs.contains(program))
+                #expect(offers.offersChat(for: program) == (programs.contains(program) || histories.contains(program)))
             }
             #expect(offers.terminalsShowInOneWindow)
             #expect(
                 ConsoleAgentRowOffers(capabilities: offers, supportsMultipleWindows: true)
-                    == ConsoleAgentRowOffers(opensInNewWindow: false, closes: false))
+                    == ConsoleAgentRowOffers(opensInNewWindow: false, closes: false, copiesPaneID: true))
             #expect(offers.terminalAccess(nil) == .holds)
             #expect(
                 offers.terminalAccess(.liveInAnotherWindow(canTakeOver: true))
@@ -84,6 +86,10 @@ struct RexConsoleTests {
         // Chat ahead for it.
         #expect(rex.capabilities == HostCapabilities(serverKind: .rex))
         #expect(!rex.capabilities.chat)
+        #expect(!HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.macOSKernel).startsAgents)
+        #expect(!RexNewTerminal.acceptsAgentCommand(["creators": [["flavors": [
+            ["flavor": .string(RexNewTerminal.shellFlavor), "options_schema": ["properties": ["command": ["type": "string"]]]]
+        ]]]]))
         // The other kinds keep their rows, viewers and windows.
         for kind in [ServerKind.herdrTUI, .herdrCore, .tmux] {
             let other = HostCapabilities(serverKind: kind)
@@ -94,18 +100,14 @@ struct RexConsoleTests {
             HostCapabilities(serverKind: .tmux).terminalAccess(.liveInAnotherWindow(canTakeOver: true)) == .holds)
     }
 
-    /// The Agent detail's menus offer only what the Host serves, alike on
-    /// Chat and the terminal: on a Rex Host no New Agent, rename or Close,
-    /// and attachments once the server has named Linux or macOS; a saved
-    /// Chat is still removed on any Host. The other kinds offer what they did.
     @Test func aRexAgentsDetailMenusOfferNothingTheHostCannotServe() {
         let rex = AgentDetailMenuOffers(
-            capabilities: HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.linuxKernel),
+            capabilities: HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.linuxKernel, rexAcceptsCommand: true),
             workspaceID: "session:studio", removesSavedChat: false)
-        #expect(!rex.newAgent)
+        #expect(rex.newAgent)
         #expect(rex.attachments)
-        #expect(!rex.renameAgent)
-        #expect(!rex.renameWorkspace)
+        #expect(rex.renameAgent)
+        #expect(rex.renameWorkspace)
         #expect(!rex.close)
         let unnamed = AgentDetailMenuOffers(
             capabilities: HostCapabilities(serverKind: .rex), workspaceID: "session:studio", removesSavedChat: true)
@@ -118,19 +120,17 @@ struct RexConsoleTests {
         let tmux = AgentDetailMenuOffers(
             capabilities: HostCapabilities(serverKind: .tmux, coreKernel: HerdrCoreLocator.linuxKernel),
             workspaceID: "$1", removesSavedChat: false)
-        #expect(tmux.newAgent && tmux.attachments && !tmux.renameAgent && tmux.renameWorkspace && tmux.close)
+        #expect(tmux.newAgent && tmux.attachments && tmux.renameAgent && tmux.renameWorkspace && tmux.close)
         let core = AgentDetailMenuOffers(
             capabilities: HostCapabilities(
                 serverKind: .herdrCore, platform: .posix, coreKernel: HerdrCoreLocator.linuxKernel),
             workspaceID: "w1", removesSavedChat: false)
-        #expect(core.newAgent && core.attachments && !core.renameAgent && core.close)
+        #expect(core.newAgent && core.attachments && core.renameAgent && core.close)
     }
 
-    /// The Notifications, Live Activities and Usage surfaces each pick their
-    /// Hosts by kind, and none of them picks a Rex Host, though it lists
-    /// Agents (ADR 0054): a banner and a Live Activity fail closed for it.
     @Test func noIntegrationTreatsARexHostAsItsOwn() {
-        #expect(!ServerKind.rex.hasHostIntegrations)
+        let rex = self.rex
+        #expect(ServerKind.rex.hasHostIntegrations)
         #expect(PreflightCheck.cases(for: .rex) == [.connection, .herdrInstalled, .serverRunning, .protocolCompatible])
         #expect(PreflightCheck.herdrInstalled.title(for: .rex) == "Rex installed")
         #expect(PreflightCheck.serverRunning.title(for: .rex) == "Rex server running")
@@ -141,21 +141,10 @@ struct RexConsoleTests {
             ceremony: NotificationRegistrationCeremony(
                 keys: NotificationKeyStore(secrets: InMemorySecretStore())))
         notifications.setHosts([rex])
-        #expect(notifications.hosts.isEmpty)
+        #expect(notifications.hosts == [rex])
         #expect(notifications.confirmedTriggers(for: rex.id) == nil)
-        #expect(!HostStore(volatileHosts: [rex]).supportsLiveActivities(for: rex.id))
-
-        // Usage and Accounts then have no Host, and say why instead of asking
-        // for one; a Host with nothing on, or any other kind on, keeps asking.
-        let tmux = Host(
-            name: "tmux", address: "tmux.example", username: "dev", serverKind: .tmux, sessionName: "default")
-        let held = Host(name: "Held", address: "held.example", username: "dev", serverKind: .unconfirmed)
-        #expect(HostStore(volatileHosts: [rex]).integratedHosts.isEmpty)
-        #expect(HostStore(volatileHosts: [rex]).hasOnlyRexServersOn)
-        #expect(HostStore(volatileHosts: [rex, held]).hasOnlyRexServersOn)
-        #expect(!HostStore(volatileHosts: [rex, tmux]).hasOnlyRexServersOn)
-        #expect(!HostStore(volatileHosts: [held]).hasOnlyRexServersOn)
-        #expect(!HostStore(volatileHosts: []).hasOnlyRexServersOn)
+        #expect(HostStore(volatileHosts: [rex]).supportsLiveActivities(for: rex.id))
+        #expect(HostStore(volatileHosts: [rex]).integratedHosts == [rex])
     }
 
     /// What the Console dialed, in order.
@@ -177,6 +166,7 @@ struct RexConsoleTests {
         let hosts = Mutex(servers.map { ScriptedRexHost(control: [.server($0)]) })
         return ConsoleStore(
             snapshotRetryDelay: .milliseconds(10),
+            prefetchesProcessBoundChats: false,
             // Its own suite, so a Pin never reaches the test host's defaults.
             pins: PinnedAgentsStore(
                 defaults: UserDefaults(suiteName: "rex-console-pins-\(UUID().uuidString)") ?? .standard),
@@ -335,6 +325,74 @@ struct RexConsoleTests {
         return studio
     }
 
+    @Test(arguments: [String?.none, "windows_x86_64"])
+    func anUnverifiedOrWindowsRexForegroundCannotReceiveBanners(_ platform: String?) async throws {
+        let world = FakeRexWorld(sessions: [studioRunningCodex(reporting: "working")], platform: platform)
+        let console = store(servers: await served(world))
+        let host = rex
+        console.setHosts([host])
+        await console.resume()
+        try await waitUntil("the working foreground and its reported platform") {
+            console.agents.first?.agent.status == .working &&
+                (platform == nil || console.hostCoreKernels[host.id] == HerdrCoreLocator.windowsKernel)
+        }
+        let row = try #require(console.agents.first)
+        #expect(console.rexBannerRecipient(for: row.id) == nil)
+        await console.suspend()
+    }
+
+    @Test func aRexBannerOpensOnlyTheForegroundThatReported() async throws {
+        let world = FakeRexWorld(sessions: [studioRunningCodex(reporting: "working")])
+        let server = await served(world)[0]
+        let console = store(servers: [server])
+        let host = rex
+        let preferences = NotificationPreferencesStore(transports: console, deviceToken: { nil })
+        let banners = AgentNotificationBannerStore(
+            holdDuration: .milliseconds(5), presentedAgent: { nil },
+            triggers: { preferences.rexBannerTriggers(for: $0) }, playSound: {},
+            rexRecipient: { console.rexBannerRecipient(for: $0) },
+            verifyRexRecipient: { await console.verifyRexBannerRecipient($1, for: $0) })
+        console.setHosts([host])
+        await console.resume()
+        try await waitUntil("working on a known macOS Host") {
+            console.agents.first?.agent.status == .working && console.hostCoreKernels[host.id] == HerdrCoreLocator.macOSKernel
+        }
+        preferences.setHosts([host], rexKernels: console.hostCoreKernels)
+        preferences.setRexBannersEnabled(true, for: host.id)
+        let target = try #require(console.agents.first?.id)
+        let block = world.sessions[0].windows[0].layers[0].blocks[2]
+        func receive(_ state: String, _ status: AgentStatus, second: Int) async throws {
+            let record = block.record(state, app: "codex", at: "2026-11-16T12:00:0\(second)+00:00")
+            world.update { $0[0].windows[0].layers[0].blocks[2].status = record }
+            await server.push("block_event",
+                blockEvent("program_status_changed", ["id": "", "record": record, "reason": "report"]), session: "session:studio")
+            try await waitUntil(state) { console.agents.first?.agent.status == status }
+            banners.agentsDidChange(console.agents)
+        }
+        try await receive("blocked", .blocked, second: 1)
+        banners.setRexForeground(true, agents: console.agents)
+        try await Task.sleep(for: .milliseconds(25))
+        #expect(banners.banner == nil, "An existing Blocked row is the foreground baseline")
+        try await receive("working", .working, second: 2)
+        try await receive("blocked", .blocked, second: 3)
+        try await waitUntil("the banner") { banners.banner != nil }
+        let first = try #require(banners.banner)
+        var landed: AgentNotificationTarget?
+        await banners.open(first) { landed = $0 }
+        #expect(landed?.agentID == target)
+        try await receive("working", .working, second: 4)
+        try await receive("blocked", .blocked, second: 5)
+        try await waitUntil("the next banner") { banners.banner != nil }
+        let stale = try #require(banners.banner)
+        // The foreground changed on the server before its event reached this device.
+        world.update { $0[0].windows[0].layers[0].blocks[2].processID += 1 }
+        var replacement: AgentNotificationTarget?
+        await banners.open(stale) { replacement = $0 }
+        #expect(replacement == nil)
+        #expect(banners.banner == nil)
+        await console.suspend()
+    }
+
     private func blockEvent(_ name: String, _ payload: JSONValue, block: String = "block:left") -> JSONValue {
         ["block_id": .string(block), "creator_name": .string(RexInventoryWire.terminalCreator), "name": .string(name),
          "payload": payload]
@@ -348,6 +406,71 @@ struct RexConsoleTests {
         RexInventoryWire.terminalMethod("title"), RexInventoryWire.terminalMethod("process"),
         RexInventoryWire.terminalMethod("program_status"),
     ]
+
+    @Test func manualRefreshReadsTheCurrentRexInventory() async throws {
+        let world = FakeRexWorld(sessions: [FakeRexWorld.studio()])
+        let server = FakeRexServer()
+        await world.install(on: server)
+        let dials = Dials()
+        let store = store(servers: [server], dials: dials)
+        defer { store.setHosts([]) }
+        let host = rex
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the original rows") { store.terminals.first?.title == "make test" }
+
+        var changed = studioRunningCodex(reporting: "working")
+        changed.revision += 1
+        changed.windows[0].label = "review"
+        world.update { $0 = [changed, FakeRexWorld.studio(id: "session:second", label: "second")] }
+        let before = await server.requests.count
+        await server.stopAnswering("session.attach_all")
+        async let first: Void = store.refreshTerminalInventory(on: host.id)
+        async let second: Void = store.refreshTerminalInventory(on: host.id)
+        let held = await server.nextRequest()
+        #expect(held.method == "session.attach_all")
+        await server.answer("session.attach_all") { _ in .result(world.attachAll) }
+        await server.respond(to: held, with: world.attachAll)
+        _ = await (first, second)
+
+        #expect(store.terminals.count == 10)
+        #expect(store.terminals.contains { $0.workspaceLabel == "second" })
+        let updated = try #require(store.agents.first)
+        #expect(updated.tabLabel == "review")
+        #expect(updated.agent.kind == "codex" && updated.agent.status == .working)
+        let requests = await server.requests.dropFirst(before).map(\.method)
+        #expect(requests.count(where: { $0 == "session.attach_all" }) == 1)
+        #expect(requests.count(where: { $0 == "session.view" }) == 2)
+        #expect(requests.count(where: { $0 == "session.list_blocks" }) == 2)
+        #expect(requests.count(where: { $0 == RexInventoryWire.terminalMethod("process") }) == 10)
+        #expect(Set(requests).isSubset(of: Self.inventoryMethods))
+        #expect(dials.all.filter { $0 == "rex connect" }.count == 1)
+    }
+
+    @Test func losingTheControlLinkReleasesAManualRefresh() async throws {
+        let world = FakeRexWorld(sessions: [FakeRexWorld.studio()])
+        let servers = await served(world, count: 2)
+        await servers[1].stopAnswering("session.attach_all")
+        let dials = Dials()
+        let store = store(servers: servers, dials: dials)
+        defer { store.setHosts([]) }
+        let host = rex
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the original rows") { store.terminals.first?.title == "make test" }
+
+        await servers[0].stopAnswering("session.view")
+        async let refresh: Void = store.refreshTerminalInventory(on: host.id)
+        let held = await servers[0].nextRequest()
+        #expect(held.method == "session.view")
+        await servers[0].drop()
+        await refresh
+
+        await store.suspend()
+        let before = dials.all
+        await store.refreshTerminalInventory(on: host.id)
+        #expect(dials.all == before)
+    }
 
     /// A terminal running a known agent lists as an Agent of its Host, in its
     /// session's Workspace and its window's Tab, with the status its program
@@ -380,8 +503,8 @@ struct RexConsoleTests {
         #expect(agent.agent.name == "left")
         #expect(agent.agent.displayName == "left")
         #expect(agent.directory == "/home/dev/app")
-        // Its row reads no Changes, which a Rex Host cannot serve.
-        #expect(store.rowChanges.store(for: agent) == nil)
+        try await waitUntil("the server's kernel") { store.capabilities(for: rex.id).rowsReadChanges }
+        #expect(store.rowChanges.store(for: agent) != nil)
         #expect(store.terminals.filter(\.isAgent).map(\.paneID) == [paneID])
         #expect(store.terminals.filter { !$0.isAgent }.count == 4)
 
@@ -561,8 +684,8 @@ struct RexConsoleTests {
 
         try await Task.sleep(for: .milliseconds(50))
         #expect(banners.banner == nil)
-        #expect(markedHosts.all.isEmpty)
-        #expect(first.coreSeenMarks(on: rex.id) == nil)
+        #expect(markedHosts.all.contains(rex.id.uuidString))
+        #expect(first.coreSeenMarks(on: rex.id)?.core == "instance-0001")
         #expect(Set(await servers[0].requests.map(\.method)).isSubset(of: Self.inventoryMethods))
 
         // A turn finishes unseen, then the app goes, sweeping nothing, and
@@ -642,26 +765,21 @@ struct RexConsoleTests {
     /// kinds, and each block has one holder. A Terminal's stays, until its
     /// block closes.
     @Test func theTerminalPoolHoldsNoRexAgentsTerminal() async throws {
-        let world = FakeRexWorld(sessions: [studioRunningCodex(reporting: "working")])
+        let world = FakeRexWorld(sessions: [FakeRexWorld.studio()])
         let servers = await served(world)
         let console = store(servers: servers)
         defer { console.setHosts([]) }
         let rex = rex
         console.setHosts([rex])
         await console.resume()
-        // The Agent's status publishes before the other terminals' reads
-        // answer (ADR 0054), and the inventory they bring lets its pooled
-        // connection go like any other: wait for those reads too, so it cannot
-        // land between the selections below and their count.
-        try await waitUntil("the Agent with its status, and every terminal's details") {
-            console.agents.first?.agent.status == .working && console.panesAwaitingForeground.isEmpty
+        try await waitUntil("every terminal's details") {
+            !console.hostsAwaitingSnapshot.contains(rex.id) && console.panesAwaitingForeground.isEmpty
         }
-        let agentRow = try #require(console.terminals.first { $0.isAgent })
+        let leftPane = RexPaneAddress(sessionID: "session:studio", blockID: "block:left").paneID
         let soloPane = RexPaneAddress(sessionID: "session:studio", blockID: "block:solo").paneID
+        let leftRow = try #require(console.terminals.first { $0.paneID == leftPane })
         let soloRow = try #require(console.terminals.first { $0.paneID == soloPane })
-        // Selected as a Terminals screen selects its terminal; neither is
-        // sized, so neither opens a data link.
-        for row in [agentRow, soloRow] {
+        for row in [leftRow, soloRow] {
             let pin = console.corePin(on: rex.id)
             _ = try await console.terminalConnections.select(
                 hostID: rex.id,
@@ -674,11 +792,10 @@ struct RexConsoleTests {
         await servers[0].push(
             "block_event",
             blockEvent(
-                "program_status_changed",
-                ["id": "", "record": world.sessions[0].windows[0].layers[0].blocks[2].record("blocked", app: "codex"),
-                 "reason": "report"]),
+                "process_changed",
+                ["foreground": ["pid": 5150, "name": "codex", "argv0": "codex", "cwd": "/home/dev/app"]]),
             session: "session:studio")
-        try await waitUntil("the new status") { console.agents.first?.agent.status == .blocked }
+        try await waitUntil("the Agent") { console.agents.first?.agent.paneID == leftPane }
         try await waitUntil("the Agent's pooled connection gone") {
             console.terminalConnections.entries.keys.map(\.identity.paneID) == [soloPane]
         }
@@ -760,9 +877,9 @@ struct RexConsoleTests {
 
     /// What a Rex Agent's detail leaves closed stays closed with the Host
     /// connected (ADR 0056): no platform probe, which Chat does without, no
-    /// Host script for Skills or the agy model list, no Changes totals for
-    /// its row, and Done never told to the server, since it is kept on this
-    /// device. None of it reaches the Host's SSH connection.
+    /// Host script for Skills or the agy model list, and Done never told to
+    /// the server, since it is kept on this device. None of it reaches the
+    /// Host's SSH connection.
     @Test func aRexAgentsDetailRunsNothingOnTheHost() async throws {
         let world = FakeRexWorld(sessions: [studioRunningCodex(reporting: "working")])
         let server = await served(world)[0]
@@ -786,10 +903,10 @@ struct RexConsoleTests {
         await #expect(throws: TransportError.self) { try await console.fetchAgyModels(on: rex.id) }
         try await console.focusAgent(agent.agent.paneID, on: rex.id)
         console.rowChanges.rowAppeared(agent)
-        #expect(console.rowChanges.store(for: agent) == nil)
+        #expect(console.rowChanges.store(for: agent) != nil)
         console.rowChanges.rowDisappeared(agent.id)
 
-        #expect(console.hostPlatforms[rex.id] == nil)
+        #expect(console.hostPlatforms[rex.id] == .posix)
         #expect(console.chatProgram(for: agent) == .codex)
         #expect(await host.log == logged)
         #expect(!logged.contains("probe"))
@@ -819,7 +936,7 @@ struct RexConsoleTests {
         }
         let agent = try #require(console.agents.first)
 
-        #expect(console.capabilities(for: windows.id).chatPrograms == [.claude])
+        #expect(console.capabilities(for: windows.id).chatPrograms == [.claude, .grok, .pi, .omp])
         #expect(console.capabilities(for: windows.id).uploads)
         #expect(console.chatProgram(for: agent) == chat)
     }
@@ -1018,7 +1135,7 @@ struct RexConsoleTests {
         let tmux = Host(
             name: "m3", address: "m3.example", username: "dev", serverKind: .tmux, sessionName: "default")
         let records = HostStore(volatileHosts: [tmux, rexServer]).consoleHosts
-        #expect(records.map(\.displayName) == ["m3 · tmux", "m3 · Rex"])
+        #expect(records.map(\.displayName) == ["m3 · Tmux", "m3 · Rex"])
         let console = store(rexConnect: { _, _ in throw TransportError.rexForwardingRefused(socketPath: "/run/rex.sock") })
         defer { console.setHosts([]) }
         console.setHosts(records)
@@ -1032,7 +1149,7 @@ struct RexConsoleTests {
 
         let issues = console.hostIssues(for: records)
         #expect(issues.map(\.hostID) == [tmux.id, rexServer.id])
-        #expect(issues.map(\.hostName) == ["m3 · tmux", "m3 · Rex"])
+        #expect(issues.map(\.hostName) == ["m3 · Tmux", "m3 · Rex"])
         #expect(issues[1].message.hasPrefix("m3 · Rex: "))
 
         let suite = "rex-console-host-issues-\(UUID().uuidString)"
@@ -1108,16 +1225,47 @@ struct RexConsoleTests {
         #expect(console.terminals.count == 6)
     }
 
-    /// New Workspace makes a new session holding one shell in the directory
-    /// asked, labeled with the name given, else the directory's name; a tab
-    /// name has nowhere to go. It lists once the server announces it.
-    @Test func newWorkspaceMakesASessionNamedForItsDirectory() async throws {
+    /// The create answers before the server's events list the new block, so
+    /// a look right after it finds nothing. Open Terminal on an Agent and an
+    /// open terminal's New Terminal wait for the listing, as the Terminals
+    /// list does, rather than report a Workspace that has not refreshed.
+    @Test func aNewTerminalOpensOnceItsLateEventsListIt() async throws {
         let (console, server, _) = await newTerminalRig()
         defer { console.setHosts([]) }
         let rex = rex
         console.setHosts([rex])
         await console.resume()
         try await waitUntil("the terminals") { console.terminals.count == 5 }
+
+        let identity = try await console.createShellTerminal(
+            ShellTerminalCreationRequest(workspaceID: "session:studio", cwd: "/home/dev"), on: rex.id)
+        #expect(!console.terminals.contains { $0.hostID == rex.id && $0.terminalID == identity.terminalID })
+
+        let events = Task {
+            try await Task.sleep(for: .milliseconds(300))
+            await server.push("block_created", ["block_id": "block:made-1"], session: "session:studio")
+            await server.push(
+                "window_created", ["window_id": "window:made-1", "label": "Window 1"], session: "session:studio")
+        }
+        defer { events.cancel() }
+        let terminal = try #require(await console.waitForTerminal(identity, on: rex.id))
+        #expect(terminal.terminalID == identity.terminalID)
+        #expect(terminal.workspaceID == "session:studio")
+    }
+
+    /// New Workspace makes a new session holding one shell in the directory
+    /// asked, labeled with the name given, else the directory's name; a tab
+    /// name is optional. It lists once the server announces it.
+    @Test func newWorkspaceMakesASessionNamedForItsDirectory() async throws {
+        let (console, server, _) = await newTerminalRig()
+        defer { console.setHosts([]) }
+        let rex = rex
+        await server.answer("server.version", using: { _ in .result(["platform": "darwin_arm64"]) })
+        console.setHosts([rex])
+        await console.resume()
+        try await waitUntil("the terminals and their naming capabilities") {
+            console.terminals.count == 5 && console.capabilities(for: rex.id).tabNames
+        }
         #expect(console.capabilities(for: rex.id).namesNewWorkspaces)
 
         let identity = try await console.createShellWorkspace(
@@ -1132,6 +1280,7 @@ struct RexConsoleTests {
                     "label": "site",
                     "initial_windows": [
                         [
+                            "window_label": "build",
                             "layout": [
                                 "block": ["flavor": "com.superlogical.terminal.shell", "options": ["cwd": "/home/dev/site"]]
                             ]

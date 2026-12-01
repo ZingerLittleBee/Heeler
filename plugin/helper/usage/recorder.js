@@ -3,12 +3,15 @@
 // the pid `server.status` reported, on every connection (ADR 0033). It never logs
 // a value.
 
+import { homedir, userInfo } from "node:os";
+
+import { REX_SESSION } from "../rex/socket.js";
 import { noteAgentDirectory } from "../shared/usage/agent-directories.js";
 import { readProcessEnvironment } from "../shared/usage/process-environment.js";
 import { ACCOUNT_PROGRAMS } from "../shared/usage/programs.js";
-import { ENVIRONMENT_NAMES, writeUsageRuntime } from "../shared/usage/runtime-record.js";
+import { agySearchPath, ENVIRONMENT_NAMES, executableOnPath, writeUsageRuntime } from "../shared/usage/runtime-record.js";
 import { accountAgentOf } from "./account-agent.js";
-import { helperStateDirectory, sessionRuntimeDirectory, tmuxRuntimeDirectory } from "./layout.js";
+import { helperStateDirectory, rexRuntimeDirectory, sessionRuntimeDirectory, tmuxRuntimeDirectory } from "./layout.js";
 import { readTmuxGlobalEnvironment } from "./tmux-environment.js";
 
 const READ_TIME_LIMIT_MS = 3000;
@@ -140,6 +143,145 @@ export function tmuxUsageListener({ directory, log = () => {} }) {
     },
     panesUpdated({ socket, instance, panes }) {
       notePanes(socket, instance, panes);
+    },
+  };
+}
+
+export function rexUsageListener({ directory, log = () => {} }) {
+  let currentInstance = null;
+  let recorded = null;
+  let triedPids = new Set();
+  let noted = { instance: null, keys: new Set() };
+  const say = (line) => log(`rex: ${line}`);
+
+  const fallbackEnvironment = () => {
+    const env = {};
+    for (const name of ENVIRONMENT_NAMES) {
+      if (typeof process.env[name] === "string") env[name] = process.env[name];
+    }
+    if (typeof env.HOME !== "string" || env.HOME === "") {
+      const home = homedir();
+      if (typeof home === "string" && home !== "") env.HOME = home;
+    }
+    if (typeof env.USER !== "string" || env.USER === "") {
+      try {
+        const user = userInfo().username;
+        if (typeof user === "string" && user !== "") env.USER = user;
+      } catch {}
+    }
+    return env;
+  };
+
+  const recordEnvironment = (environment, source) => {
+    if (typeof environment?.HOME !== "string" || environment.HOME === "") return false;
+    writeUsageRuntime(environment, {
+      configDir: rexRuntimeDirectory(directory),
+      stateDir: helperStateDirectory(directory),
+      node: process.execPath,
+      herdr: null,
+    });
+    say(`recorded the Usage environment from ${source}`);
+    return true;
+  };
+
+  const findsAProgram = (environment) =>
+    executableOnPath("claude", environment.PATH) !== null
+    || executableOnPath("codex", environment.PATH) !== null
+    || executableOnPath("agy", agySearchPath(environment)) !== null;
+
+  const recordRuntime = async (instanceId, serverPid, inventory) => {
+    const agentPids = [];
+    const otherPids = [];
+    for (const pane of inventory.values()) {
+      if (!Number.isSafeInteger(pane.pid) || pane.pid <= 0) continue;
+      (ACCOUNT_PROGRAMS.includes(pane.agentKind) ? agentPids : otherPids).push(pane.pid);
+    }
+    const serverPids = Number.isSafeInteger(serverPid) && serverPid > 0 ? [serverPid] : [];
+    const candidatePids = [...new Set([...agentPids, ...serverPids, ...otherPids])]
+      .filter((pid) => !triedPids.has(pid));
+    for (const pid of candidatePids) triedPids.add(pid);
+    let partial = null;
+    for (const pid of candidatePids) {
+      const environment = await readProcessEnvironment(pid, ENVIRONMENT_NAMES, Date.now() + READ_TIME_LIMIT_MS);
+      if (currentInstance !== instanceId || recorded === "programs") return;
+      if (typeof environment?.HOME !== "string" || environment.HOME === "") continue;
+      if (findsAProgram(environment)) {
+        recordEnvironment(environment, `pid ${pid}`);
+        recorded = "programs";
+        return;
+      }
+      partial ??= { environment, source: `pid ${pid}` };
+    }
+    if (currentInstance !== instanceId || recorded !== null) return;
+    if (partial !== null) {
+      recordEnvironment(partial.environment, `${partial.source}, whose PATH finds no Claude Code, Codex or Antigravity`);
+      recorded = "partial";
+    } else if (recordEnvironment(fallbackEnvironment(), "Host Helper environment")) {
+      recorded = "partial";
+    } else {
+      say("cannot determine HOME for Usage, so Usage keeps its last record");
+    }
+  };
+
+  let recording = Promise.resolve();
+  const scheduleRecord = (instanceId, serverPid, inventory) => {
+    recording = recording
+      .then(() => recordRuntime(instanceId, serverPid, inventory))
+      .catch(() => say("could not save the Usage environment"));
+  };
+
+  let notes = Promise.resolve();
+  const notePanes = (instanceId, inventory) => {
+    if (noted.instance !== instanceId) {
+      noted = { instance: instanceId, keys: new Set() };
+    }
+    for (const [paneID, pane] of inventory) {
+      const program = pane.agentKind;
+      if (!ACCOUNT_PROGRAMS.includes(program)) continue;
+      const pid = pane.pid;
+      if (!Number.isSafeInteger(pid) || pid <= 0) continue;
+      const key = `${paneID}:${pid}:${program}`;
+      if (noted.keys.has(key)) continue;
+      noted.keys.add(key);
+      notes = notes
+        .then(() =>
+          noteAgentDirectory({
+            stateDir: helperStateDirectory(directory),
+            session: REX_SESSION,
+            paneId: `${instanceId}:${paneID}:${pid}`,
+            program,
+            pidOf: async () => pid,
+          }),
+        )
+        .catch(() => say(`could not note the ${program} directory of ${JSON.stringify(paneID)}`));
+    }
+  };
+
+  return {
+    connected({ instanceId, serverPid, inventory }) {
+      currentInstance = instanceId;
+      recorded = null;
+      triedPids = new Set();
+      noted = { instance: instanceId, keys: new Set() };
+      scheduleRecord(instanceId, serverPid, inventory);
+      notePanes(instanceId, inventory);
+    },
+    updated({ instanceId, serverPid, inventory }) {
+      if (currentInstance !== instanceId) {
+        currentInstance = instanceId;
+        recorded = null;
+        triedPids = new Set();
+      }
+      if (recorded !== "programs") scheduleRecord(instanceId, serverPid, inventory);
+      notePanes(instanceId, inventory);
+    },
+    ended({ instanceId }) {
+      if (currentInstance === instanceId) {
+        currentInstance = null;
+        recorded = null;
+        triedPids = new Set();
+      }
+      if (noted.instance === instanceId) noted = { instance: null, keys: new Set() };
     },
   };
 }

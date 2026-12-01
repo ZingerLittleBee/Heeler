@@ -314,8 +314,11 @@ enum FileInbox {
 /// and has a random local name. The picked name, cleaned, names only the Host copy.
 actor FilePreparer: FilePreparing {
     static let maximumByteCount = 64 * 1_024 * 1_024
-    static let defaultDirectory = FileManager.default.temporaryDirectory
+    static let rootDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("HeelerPreparedFiles", isDirectory: true)
+    static let launchDirectoryName = UUID().uuidString.lowercased()
+    static let defaultDirectory = rootDirectory
+        .appendingPathComponent(launchDirectoryName, isDirectory: true)
 
     private let maximumByteCount: Int64
     private let directory: URL
@@ -402,7 +405,8 @@ actor FilePreparer: FilePreparing {
     }
 
     static func cleanupRemnants(
-        in directory: URL = defaultDirectory,
+        in directory: URL,
+        preserving preservedName: String? = nil,
         fileManager: FileManager = .default
     ) throws {
         guard fileManager.fileExists(atPath: directory.path) else { return }
@@ -411,8 +415,16 @@ actor FilePreparer: FilePreparing {
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles])
         {
+            if let preservedName, url.lastPathComponent == preservedName { continue }
             try fileManager.removeItem(at: url)
         }
+    }
+
+    static func cleanupRemnants(fileManager: FileManager = .default) throws {
+        try cleanupRemnants(
+            in: rootDirectory,
+            preserving: launchDirectoryName,
+            fileManager: fileManager)
     }
 
     private static func ensureDirectory(

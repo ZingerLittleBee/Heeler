@@ -100,6 +100,31 @@ actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnection {
     private var allProcessesUnavailable = false
     private(set) var processVariableReads: [String] = []
     private(set) var processReadRequests: [HostProcessReader.Request] = []
+    private var ampExchange: (@Sendable (AmpChatRequest, AmpPluginRecord) async throws -> AmpChatReply)?
+    private var ampInstall: (@Sendable (String, Data?) async throws -> Void)?
+    private(set) var ampInstallCalls: [(directory: String, previous: Data?)] = []
+
+    func setAmpHandlers(
+        exchange: (@Sendable (AmpChatRequest, AmpPluginRecord) async throws -> AmpChatReply)? = nil,
+        install: (@Sendable (String, Data?) async throws -> Void)? = nil
+    ) {
+        ampExchange = exchange
+        ampInstall = install
+    }
+
+    func exchangeAmpChat(_ request: AmpChatRequest, record: AmpPluginRecord) async throws -> AmpChatReply {
+        guard let ampExchange else { throw AmpChatProblem.unreachable }
+        return try await ampExchange(request, record)
+    }
+
+    func installAmpChatPlugin(in directory: String, replacing previous: Data?) async throws {
+        ampInstallCalls.append((directory, previous))
+        if let ampInstall {
+            try await ampInstall(directory, previous)
+            return
+        }
+        throw AmpChatProblem.unreachable
+    }
 
     /// Everything that happened, in order.
     private(set) var log: [String] = []
@@ -1488,6 +1513,16 @@ actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnection {
             return try await host.onOpenDial(id) { try await $0.readProcesses(request) }
         }
 
+        func exchangeAmpChat(_ request: AmpChatRequest, record: AmpPluginRecord) async throws -> AmpChatReply {
+            try await requireConnected()
+            return try await host.onOpenDial(id) { try await $0.exchangeAmpChat(request, record: record) }
+        }
+
+        func installAmpChatPlugin(in directory: String, replacing previous: Data?) async throws {
+            try await requireConnected()
+            try await host.onOpenDial(id) { try await $0.installAmpChatPlugin(in: directory, replacing: previous) }
+        }
+
         func runHostHelperScript(_ script: HostHelperScript) async throws -> GitExecResult {
             try await requireConnected()
             return try await host.onOpenDial(id) { try await $0.runHostHelperScript(script) }
@@ -2046,6 +2081,19 @@ actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnection {
         return lines.joined(separator: "\n") + "\n"
     }
 
+    /// A named Agent captures tmux's launch receipt before it records the name.
+    static func namedLaunchLine(in body: String) -> String? {
+        let prefix = "made=$("
+        let suffix = #") || exit "$?""#
+        guard let line = body.split(separator: "\n").first(where: { $0.hasPrefix(prefix) && $0.hasSuffix(suffix) }) else { return nil }
+        return String(line.dropFirst(prefix.count).dropLast(suffix.count))
+    }
+
+    static func launchLine(in body: String) -> String? {
+        namedLaunchLine(in: body)
+            ?? body.split(separator: "\n").first { $0.hasPrefix("exec ") }.map(String.init)
+    }
+
     /// One `TmuxLaunch` script against the server named in it. With `-N` and no
     /// server, tmux exits. Without `-N`, only `new-session` starts one. The
     /// login wrapper is undone first, the way the probe's answer reads its body.
@@ -2053,12 +2101,18 @@ actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnection {
         let body = Self.commandBody(script)
         let socket = Self.assigned("s", in: body)
         let executable = Self.assigned("t", in: body)
+        if let batched = applyEnvironmentBatch(body, socket: socket, executable: executable) {
+            return batched
+        }
+        if let batched = await applyBatchedErrCommands(body, socket: socket, executable: executable) {
+            return batched
+        }
         let capturePrefix = "e=$("
         let captureSuffix = ") || exit \"$?\""
         let commandLine: String
         let filtersEnvironmentOnHost: Bool
-        if let execLine = body.split(separator: "\n").first(where: { $0.hasPrefix("exec ") }) {
-            commandLine = String(execLine)
+        if let launch = Self.launchLine(in: body) {
+            commandLine = launch
             filtersEnvironmentOnHost = false
         } else if let capturedLine = body.split(separator: "\n").first(where: {
             $0.hasPrefix(capturePrefix) && $0.hasSuffix(captureSuffix)
@@ -2112,6 +2166,96 @@ actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnection {
             await printChanges(on: socket)
         }
         return Self.succeeded(stdout)
+    }
+
+    private func applyEnvironmentBatch(_ body: String, socket: String, executable: String) -> GitExecResult? {
+        let nonce = Self.assigned("n", in: body)
+        let globalHeaderLine = "printf '%s global\\n' \"$n\""
+        let sessionHeaderPrefix = "printf '%s session %s\\n' \"$n\" "
+        let capturePrefix = "e=$("
+        let captureSuffix = ") || exit \"$?\""
+        guard !nonce.isEmpty, body.contains(globalHeaderLine) else { return nil }
+        guard servers[socket] != nil, executables[executable] != nil else {
+            return Self.failed("no server running\n")
+        }
+        let filtersEnvironmentOnHost = body.contains("LC_ALL=C awk ")
+        var stdout = ""
+        for rawLine in body.split(separator: "\n") {
+            let line = String(rawLine)
+            if line == globalHeaderLine {
+                stdout += "\(nonce) global\n"
+            } else if line.hasPrefix(sessionHeaderPrefix) {
+                let rawTarget = String(line.dropFirst(sessionHeaderPrefix.count))
+                let target = Self.words(of: rawTarget).first ?? rawTarget
+                stdout += "\(nonce) session \(target)\n"
+            } else if line.hasPrefix(capturePrefix), line.hasSuffix(captureSuffix) {
+                let commandLine = String(line.dropFirst(capturePrefix.count).dropLast(captureSuffix.count))
+                let groups = Self.commandGroups(of: commandLine)
+                guard groups.count == 1, let first = groups.first,
+                    let invocation = Self.invocation(of: first),
+                    invocation.subcommand == "show-environment"
+                else {
+                    return Self.failed("tmux: The command failed.\n")
+                }
+                let result = environmentListing(
+                    on: socket, invocation: invocation, filteredOnHost: filtersEnvironmentOnHost)
+                guard result.exitStatus == 0 else { return result }
+                stdout += String(decoding: result.stdout, as: UTF8.self)
+            }
+        }
+        return Self.succeeded(stdout)
+    }
+
+    private func applyBatchedErrCommands(
+        _ body: String, socket: String, executable: String
+    ) async -> GitExecResult? {
+        let capturePrefix = "err=$("
+        let captureSuffix = " 2>&1 >/dev/null); st=$?"
+        let commandLines = body.split(separator: "\n").compactMap { rawLine -> String? in
+            guard rawLine.hasPrefix(capturePrefix), rawLine.hasSuffix(captureSuffix) else { return nil }
+            return String(rawLine.dropFirst(capturePrefix.count).dropLast(captureSuffix.count))
+        }
+        guard !commandLines.isEmpty else { return nil }
+        guard servers[socket] != nil, executables[executable] != nil else {
+            return Self.failed("no server running\n")
+        }
+        var listed = panes[socket] ?? []
+        var didMutate = false
+        var failedResult: GitExecResult?
+        for commandLine in commandLines {
+            let groups = Self.commandGroups(of: commandLine)
+            guard !groups.isEmpty else { return Self.failed("tmux: The command failed.\n") }
+            for group in groups {
+                guard let invocation = Self.invocation(of: group) else {
+                    return Self.failed("tmux: The command failed.\n")
+                }
+                let result: GitExecResult
+                switch invocation.subcommand {
+                case "display-message":
+                    result = displayStatus(in: listed, invocation, socket: socket)
+                case "capture-pane":
+                    result = capturePane(in: listed, invocation, socket: socket)
+                case "if-shell":
+                    didMutate = true
+                    result = applyIfShell(&listed, invocation, socket: socket)
+                default:
+                    didMutate = true
+                    result = mutate(&listed, invocation, socket: socket)
+                }
+                if result.exitStatus != 0 {
+                    let err = String(decoding: result.stderr, as: UTF8.self)
+                    if !err.contains("can't find session:"), !err.contains("can't find target:") {
+                        failedResult = result
+                    }
+                    break
+                }
+            }
+        }
+        if didMutate {
+            panes[socket] = listed
+            await printChanges(on: socket)
+        }
+        return failedResult ?? Self.succeeded("")
     }
 
     private func capturePane(
@@ -2456,7 +2600,7 @@ actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnection {
 
     /// The script tmux runs. A Linux start stores it in `__heeler_tmux_start`
     /// as one single-quoted word, with each quote written `'\\''`.
-    private static func commandBody(_ script: String) -> String {
+    static func commandBody(_ script: String) -> String {
         let marker = "__heeler_tmux_start="
         guard let start = script.range(of: marker) else { return script }
         var index = start.upperBound

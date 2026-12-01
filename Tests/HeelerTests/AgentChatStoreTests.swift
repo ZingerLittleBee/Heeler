@@ -1,4 +1,5 @@
 import Foundation
+import HeelerSSH
 import Testing
 
 @testable import Heeler
@@ -156,6 +157,33 @@ struct AgentChatStoreTests {
         store.conversation.transcript.entries.map(\.id.rawValue)
     }
 
+    @Test(arguments: [true, false])
+    func droidKeepsTheDraftWhenTheReportedSessionChanges(isMissing: Bool) async {
+        let fixture = Fixture(session: Self.first, program: .droid)
+        defer { fixture.store.end() }
+        #expect(await fixture.store.confirmSessionBeforeSend() == nil)
+        let reported = Self.agent(session: isMissing ? nil : Self.second, program: .droid)
+        await fixture.server.set(reported)
+
+        let composer = AgentComposerStore(target: "w1:p1") { _ in
+            Issue.record("Sent to an unconfirmed session")
+            return reported
+        }
+        let policy = ComposerDeliveryPolicy.chat(
+            rules: .init(program: .droid, commands: []), activity: { .idle },
+            readScreen: {
+                Issue.record("Read the input box after the session changed")
+                return try ScreenFixture.screen("droid-01-idle")
+            },
+            confirmSession: { await fixture.store.confirmSessionBeforeSend() })
+        composer.replaceDraft(with: "Continue the first conversation")
+        guard case .refused(.inputNotReady) = await composer.send(policy: policy) else {
+            Issue.record("A changed or missing session should refuse the send")
+            return
+        }
+        #expect(composer.draft == "Continue the first conversation")
+    }
+
     /// A Claude Code or Codex store following lines 0..<2 of its transcript
     /// while herdr reports the Agent idle, with the session and the path.
     private static func followed(
@@ -246,7 +274,7 @@ struct AgentChatStoreTests {
 
         #expect(fixture.store.backgroundWork.rows.map(\.id) == ["s1"])
         #expect(!fixture.store.backgroundWork.isLive)
-        #expect(fixture.store.interval == .seconds(4))
+        #expect(fixture.store.interval == .seconds(5))
     }
 
     @Test func savedBackgroundWorkShowsOnlyAfterALiveRead() async throws {
@@ -302,7 +330,7 @@ struct AgentChatStoreTests {
 
     /// Every program that writes a transcript file is read at ADR 0024's
     /// pace: each second while the Agent works or is Blocked and for 15 s
-    /// after a change, every 4 s otherwise. A read that timed out changes
+    /// after a change, every 4 s otherwise. A read that failed changes
     /// neither.
     @Test(arguments: [ChatProgram.claude, .codex, .pi, .omp])
     func fileTranscriptsKeepTheirPace(program: ChatProgram) async throws {
@@ -311,18 +339,18 @@ struct AgentChatStoreTests {
             session: Self.first, program: program,
             timing: AgentChatStore.Timing(activeInterval: .seconds(1), idleInterval: .seconds(4)),
             adapter: adapter)
-        /// One look for the transcript, past any backoff, that times out.
-        func timedOutRead() async {
-            await fixture.files.failNext(.home, with: TransportError.hostFileTimedOut)
+        /// One look for the transcript, past any backoff, that fails.
+        func failedRead() async {
+            await fixture.files.failNext(.home, with: TransportError.channelFailed(detail: "read"))
             fixture.advance(31)
             await fixture.store.step()
-            #expect(fixture.store.conversation.readFailure == .hostFileTimedOut)
+            #expect(fixture.store.conversation.readFailure == .channelFailed(detail: "read"))
         }
 
         for status in [AgentStatus.working, .blocked] {
             fixture.store.agentDidChange(Self.agent(session: Self.first, status: status, program: program))
             for _ in 0..<3 {
-                await timedOutRead()
+                await failedRead()
                 #expect(fixture.store.interval == .seconds(1))
             }
         }
@@ -331,7 +359,7 @@ struct AgentChatStoreTests {
         fixture.advance(16)
         #expect(fixture.store.interval == .seconds(4))
         for _ in 0..<3 {
-            await timedOutRead()
+            await failedRead()
             #expect(fixture.store.interval == .seconds(4))
         }
     }
@@ -376,7 +404,7 @@ struct AgentChatStoreTests {
     }
 
     /// A query past its deadline holds the Host's query lane until its
-    /// watchdog ends it, so each timeout in a row doubles the pause.
+    /// watchdog ends it.
     @Test func aTimedOutQueryBacksOffUntilAReadWorks() async throws {
         let records = InMemoryRecordSource.Store()
         await records.write(NumberedChatReducer.lines(0..<2))
@@ -386,18 +414,28 @@ struct AgentChatStoreTests {
         var intervals = [fixture.store.interval]
 
         for _ in 0..<5 {
+            fixture.advance(31)
             await records.failNext(with: TransportError.hostFileTimedOut)
             await fixture.store.step()
             #expect(fixture.store.conversation.readFailure == .hostFileTimedOut)
             intervals.append(fixture.store.interval)
         }
 
-        #expect(intervals == [2, 4, 8, 16, 30, 30].map { Duration.seconds($0) })
+        #expect(intervals == [2, 5, 10, 20, 30, 30].map { Duration.seconds($0) })
+        #expect(fixture.store.timeoutRetry?.attempts == 5)
+        #expect(fixture.store.timeoutRetry?.isPersistent == true)
 
-        // Another failure is no timeout in a row, nor a read that worked.
+        let calls = await records.calls.count
+        await fixture.store.step()
+        #expect(await records.calls.count == calls)
+        #expect(fixture.store.conversation.readFailure == .hostFileTimedOut)
+
+        // Another failure is no timeout in a row.
+        fixture.store.retry()
         await records.failNext(with: TransportError.hostStoreUnreadable(detail: "OpenCode's database is busy."))
         await fixture.store.step()
-        #expect(fixture.store.interval == .seconds(30))
+        #expect(fixture.store.timeoutRetry == nil)
+        #expect(fixture.store.interval == .seconds(2))
 
         await fixture.store.step()
         #expect(fixture.store.conversation.readFailure == nil)
@@ -482,6 +520,35 @@ struct AgentChatStoreTests {
 
         #expect(await fixture.store.readAgain(within: .seconds(5)))
         #expect(Self.ids(fixture.store) == NumberedChatReducer.ids(0..<3))
+    }
+
+    /// The Console can end a Chat on screen and make another in its place.
+    /// Only an appear followed a Chat, so the new one never read and Chat
+    /// stayed loading.
+    @Test func aChatThatReplacedTheOneOnScreenReads() async throws {
+        let viewer = UUID()
+        let replaced = Fixture(session: Self.first)
+        replaced.store.show(viewer)
+        replaced.store.end()
+        let next = Fixture(session: Self.first)
+        defer { next.store.end() }
+        await next.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        #expect(!next.store.isVisible)
+
+        ChatStageEntry.chatDidChange(to: next.store, viewer: viewer, isOnStage: true)
+
+        #expect(next.store.isVisible)
+        try await Self.waitUntil { Self.ids(next.store) == NumberedChatReducer.ids(0..<2) }
+    }
+
+    @Test func aChatThatReplacedOneOffScreenWaitsForAnAppear() {
+        let next = Fixture(session: Self.first)
+        defer { next.store.end() }
+
+        ChatStageEntry.chatDidChange(to: next.store, viewer: UUID(), isOnStage: false)
+        ChatStageEntry.chatDidChange(to: nil, viewer: UUID(), isOnStage: true)
+
+        #expect(!next.store.isVisible)
     }
 
     /// Antigravity CLI's Stop ends a turn's commands only once a read that
@@ -652,12 +719,17 @@ struct AgentChatStoreTests {
 
         let conversation = fixture.store.conversation
         #expect(conversation.phase == .locating)
+        #expect(conversation.readFailure != nil)
         #expect(conversation.transcript.entries.isEmpty)
         #expect(
             ChatSurfacePresentation(conversation: conversation, hasPendingEchoes: false, isHostConnected: false)
                 == .awaitingHost)
         #expect(
             ChatSurfacePresentation(conversation: conversation, hasPendingEchoes: false, isHostConnected: true)
+                == .readFailed)
+        #expect(
+            ChatSurfacePresentation(
+                conversation: Self.snapshot(.locating), hasPendingEchoes: false, isHostConnected: true)
                 == .locating)
     }
 
@@ -1139,13 +1211,13 @@ struct AgentChatStoreTests {
         #expect(reason.title == "Conversation Not Identified")
         #expect(
             reason.explanation
-                == "herdr reports a session name that isn't an OpenCode session id, so Chat can't tell which conversation is this Agent's."
+                == "Herdr reports a session name that isn't an OpenCode session id, so Chat can't tell which conversation is this Agent's."
         )
         #expect(!reason.offersRetry)
         for program in [ChatProgram.claude, .codex, .pi, .omp] {
             #expect(
                 ChatUnavailableReason.unidentifiedSession(program).explanation
-                    == "herdr names this Agent's session without an id, which happens after resuming a conversation by name. Chat can't tell which transcript is its own."
+                    == "Herdr names this Agent's session without an id, which happens after resuming a conversation by name. Chat can't tell which transcript is its own."
             )
         }
     }
@@ -1800,7 +1872,7 @@ struct AgentChatStoreTests {
             await fixture.files.write(NumberedChatReducer.lines(0..<30), at: Self.path(Self.first))
             await fixture.store.step()
             let shown = Self.ids(fixture.store).count
-            await fixture.files.failNext(.read, path: Self.path(Self.first), with: TransportError.hostFileTimedOut)
+            await fixture.files.failNext(.read, path: Self.path(Self.first), with: TransportError.channelFailed(detail: "read"))
             fixture.store.loadOlder()
             await fixture.store.step()
             guard case .failed = fixture.store.conversation.older else {
@@ -2005,6 +2077,67 @@ struct AgentChatStoreTests {
         await fixture.store.step()
 
         #expect(fixture.store.sendStatuses[id] == .recorded)
+    }
+
+    @Test func aWithdrawnPromptStopsShowingWithItsTurn() async throws {
+        let fixture = Fixture(session: Self.first)
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        let id = UUID()
+        fixture.store.updateSends([Self.sent(id, "hello ", delivered: false)])
+        fixture.store.updateSends([Self.sent(id, "hello ")])
+        await fixture.files.append(NumberedChatReducer.prompt("hello"), to: Self.path(Self.first))
+        await fixture.store.step()
+        let entry = try #require(fixture.store.conversation.transcript.recordedPrompts.last?.entryID)
+
+        fixture.store.withdraw(id)
+        fixture.store.updateSends([])
+
+        #expect(!fixture.store.conversation.transcript.entries.contains { $0.id == entry })
+        #expect(!fixture.store.conversation.transcript.turns.contains { $0.firstEntryID == entry })
+
+        await fixture.files.append(NumberedChatReducer.lines(2..<3), to: Self.path(Self.first))
+        await fixture.store.step()
+
+        #expect(!fixture.store.conversation.transcript.entries.contains { $0.id == entry })
+        #expect(fixture.store.conversation.transcript.entries.contains { $0.id.rawValue == "n-2" })
+    }
+
+    @Test func aPromptWithdrawnBeforeItsRecordIsHiddenOnceRead() async throws {
+        let fixture = Fixture(session: Self.first)
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        let id = UUID()
+        fixture.store.updateSends([Self.sent(id, "hello ", delivered: false)])
+        fixture.store.updateSends([Self.sent(id, "hello ")])
+
+        fixture.store.withdraw(id)
+        fixture.store.updateSends([])
+        await fixture.files.append(NumberedChatReducer.prompt("hello"), to: Self.path(Self.first))
+        await fixture.store.step()
+
+        #expect(fixture.store.conversation.transcript.recordedPrompts.isEmpty)
+        #expect(!fixture.store.conversation.transcript.entries.contains { $0.id.rawValue.hasPrefix("p-") })
+    }
+
+    @Test func aSendAfterAnUnreadWithdrawalTakesItsOwnRecord() async throws {
+        let fixture = Fixture(session: Self.first)
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        let withdrawn = UUID()
+        fixture.store.updateSends([Self.sent(withdrawn, "hello ", delivered: false)])
+        fixture.store.updateSends([Self.sent(withdrawn, "hello ")])
+        fixture.store.withdraw(withdrawn)
+        fixture.store.updateSends([])
+
+        let again = UUID()
+        fixture.store.updateSends([Self.sent(again, "hello ", delivered: false)])
+        fixture.store.updateSends([Self.sent(again, "hello ")])
+        await fixture.files.append(NumberedChatReducer.prompt("hello"), to: Self.path(Self.first))
+        await fixture.store.step()
+
+        #expect(fixture.store.sendStatuses[again] == .recorded)
+        #expect(fixture.store.conversation.transcript.recordedPrompts.map(\.text) == ["hello"])
     }
 
     @Test func onlyAPromptRecordedAfterTheSendCounts() async throws {
@@ -2350,6 +2483,113 @@ struct AgentChatStoreTests {
         await fixture.store.step()
 
         #expect(fixture.store.sendStatuses[id] == .abandoned)
+    }
+
+    @Test func aSendBeforeAnySessionIsReadBackToInTheFirstConversation() async throws {
+        let fixture = Fixture(session: nil, limits: Self.searchLimits)
+        Self.showWithoutLoop(fixture.store)
+        await fixture.store.step()
+        let id = UUID()
+        fixture.store.updateSends([Self.sent(id, "hello ", delivered: false)])
+        fixture.store.updateSends([Self.sent(id, "hello ")])
+        await fixture.files.write(
+            NumberedChatReducer.prompt("hello") + NumberedChatReducer.lines(0..<40), at: Self.path(Self.first))
+
+        await fixture.server.set(Self.agent(session: Self.first))
+        fixture.store.agentDidChange(Self.agent(session: Self.first))
+        await fixture.store.step()
+
+        #expect((fixture.store.conversation.windowStart ?? 0) > 0)
+
+        var steps = 0
+        while fixture.store.sendStatuses[id] != .recorded, steps < 100 {
+            await fixture.store.step()
+            steps += 1
+        }
+
+        #expect(fixture.store.sendStatuses[id] == .recorded)
+        #expect(Self.ids(fixture.store).first == "p-0")
+    }
+
+    @Test func aSendBeforeAnySessionGoesOverdueInTheFirstConversation() async throws {
+        let fixture = Fixture(session: nil)
+        await fixture.store.step()
+        let id = UUID()
+        fixture.store.updateSends([Self.sent(id, "lost ", delivered: false)])
+        fixture.store.updateSends([Self.sent(id, "lost ")])
+        fixture.advance(30)
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+
+        await fixture.server.set(Self.agent(session: Self.first))
+        fixture.store.agentDidChange(Self.agent(session: Self.first))
+        await fixture.store.step()
+
+        #expect(fixture.store.conversation.phase == .following(path: Self.path(Self.first)))
+        #expect(fixture.store.sendStatuses[id] == .awaiting)
+
+        fixture.advance(10)
+        await fixture.store.step()
+
+        #expect(fixture.store.sendStatuses[id] == .overdue)
+    }
+
+    @Test func aSendTheFirstConversationAdoptedStaysWithItWhenChatMovesOn() async throws {
+        let fixture = Fixture(session: nil)
+        await fixture.store.step()
+        let id = UUID()
+        fixture.store.updateSends([Self.sent(id, "lost ", delivered: false)])
+        fixture.store.updateSends([Self.sent(id, "lost ")])
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.files.write(NumberedChatReducer.lines(5..<6), at: Self.path(Self.second))
+        await fixture.server.set(Self.agent(session: Self.first))
+        fixture.store.agentDidChange(Self.agent(session: Self.first))
+        await fixture.store.step()
+        fixture.advance(10)
+        await fixture.store.step()
+
+        #expect(fixture.store.sendStatuses[id] == .overdue)
+
+        await fixture.server.set(Self.agent(session: Self.second))
+        fixture.store.agentDidChange(Self.agent(session: Self.second))
+        await fixture.store.step()
+
+        #expect(fixture.store.conversation.phase == .following(path: Self.path(Self.second)))
+        #expect(fixture.store.sendStatuses[id] == .abandoned)
+    }
+
+    @Test(arguments: [false, true])
+    func aSendIsReadBackToAsFarAsTheLimitAndNoFurther(pastTheLimit: Bool) async throws {
+        #expect(TranscriptFollower.Limits().sendReadBack == 32 << 20)
+        let path = Self.path(Self.first)
+        let transcript = NumberedChatReducer.prompt("hello") + NumberedChatReducer.lines(0..<40)
+        let probe = VirtualHostFiles()
+        await probe.write(transcript, at: path)
+        var tail = TranscriptFollower(path: path, limits: Self.searchLimits)
+        _ = try await tail.open(probe.hostFiles())
+        let windowStart = try #require(tail.windowStart)
+        var limits = Self.searchLimits
+        limits.sendReadBack = Int(windowStart) - (pastTheLimit ? 1 : 0)
+        let fixture = Fixture(session: Self.first, limits: limits)
+        Self.showWithoutLoop(fixture.store)
+        await fixture.files.write(transcript, at: path)
+        let id = UUID()
+        fixture.store.updateSends([Self.sent(id, "hello ", delivered: false)])
+        fixture.store.updateSends([Self.sent(id, "hello ")])
+
+        await fixture.store.step()
+
+        #expect(fixture.store.conversation.windowStart == windowStart)
+
+        var steps = 0
+        while fixture.store.conversation.older == .loading, steps < 100 {
+            await fixture.store.step()
+            steps += 1
+        }
+        fixture.advance(10)
+        await fixture.store.step()
+
+        #expect(fixture.store.sendStatuses[id] == (pastTheLimit ? AgentChatStore.SendStatus.overdue : .recorded))
+        #expect(Self.ids(fixture.store).contains("p-0") == !pastTheLimit)
     }
 
     @Test func aMessageFirstSeenDeliveredGetsNoEcho() async throws {
@@ -5063,7 +5303,7 @@ struct AgentChatStoreTests {
         let fixture = Fixture(session: Self.first)
         await fixture.files.write(NumberedChatReducer.lines(0..<4), at: Self.path(Self.first))
 
-        let prefetched = await fixture.store.prefetch()
+        let prefetched = await fixture.store.prefetch(warmTimeline: true)
 
         #expect(prefetched)
         #expect(fixture.store.timeline.state.isReady)
@@ -5091,6 +5331,390 @@ struct AgentChatStoreTests {
 
         #expect(fixture.store.conversation.phase == .following(path: Self.path(Self.first)))
         #expect(fixture.store.conversation.transcript.entries.count == 2)
+    }
+
+    @Test func aLocatingReadFailureShowsRetryBannerWithoutLocatingSpinnerOrFalseEmptyState() {
+        let failure = TransportError.hostFileUnreadable(status: 4)
+        var locating = Self.snapshot(.locating)
+        locating.readFailure = failure
+        #expect(
+            ChatBannerLine.lines(hostStatus: .connected, conversation: locating, hasPendingEchoes: false)
+                == [.readFailure(failure)])
+        let locatingSurface = ChatSurfacePresentation(
+            conversation: locating, hasPendingEchoes: false, isHostConnected: true)
+        #expect(locatingSurface == .readFailed)
+        #expect(locatingSurface != .locating)
+        #expect(locatingSurface != .empty)
+
+        var followingFailedEmpty = Self.snapshot(.following(path: "/p.jsonl"))
+        followingFailedEmpty.readFailure = failure
+        #expect(
+            ChatSurfacePresentation(
+                conversation: followingFailedEmpty, hasPendingEchoes: false, isHostConnected: true)
+                == .readFailed)
+
+        var codexWaiting = Self.snapshot(.unavailable(.noSession(.codex)))
+        codexWaiting.readFailure = failure
+        #expect(
+            ChatSurfacePresentation(
+                conversation: codexWaiting, hasPendingEchoes: false, isHostConnected: true, checkingLaunch: true)
+                == .unavailable(.noSession(.codex)))
+
+        let cleanLocating = Self.snapshot(.locating)
+        #expect(
+            ChatSurfacePresentation(conversation: cleanLocating, hasPendingEchoes: false, isHostConnected: true)
+                == .locating)
+        let cleanFollowingEmpty = Self.snapshot(.following(path: "/p.jsonl"))
+        #expect(
+            ChatSurfacePresentation(
+                conversation: cleanFollowingEmpty, hasPendingEchoes: false, isHostConnected: true)
+                == .empty)
+    }
+
+    @Test func aTimedOutReadTakesTheConversationsPlaceOrABannerOverSavedMessages() {
+        for phase: ChatConversationSnapshot.Phase in [.locating, .following(path: "/p.jsonl")] {
+            var empty = Self.snapshot(phase)
+            empty.readFailure = .hostFileTimedOut
+            #expect(
+                ChatSurfacePresentation(conversation: empty, hasPendingEchoes: false, isHostConnected: true)
+                    == .readTimedOut)
+            #expect(ChatBannerLine.lines(hostStatus: .connected, conversation: empty, hasPendingEchoes: false).isEmpty)
+
+            var saved = Self.snapshot(phase, entries: [Self.savedEntry])
+            saved.readFailure = .hostFileTimedOut
+            #expect(
+                ChatSurfacePresentation(conversation: saved, hasPendingEchoes: false, isHostConnected: true)
+                    == .timeline)
+            let lines = ChatBannerLine.lines(hostStatus: .connected, conversation: saved, hasPendingEchoes: false)
+            #expect(lines == [.readTimedOut(showingSavedMessages: true)])
+            #expect(lines.map(\.text) == ["The Host is slow to answer. Showing saved messages."])
+        }
+
+        var codexWaiting = Self.snapshot(.unavailable(.noSession(.codex)))
+        codexWaiting.readFailure = .hostFileTimedOut
+        #expect(
+            ChatSurfacePresentation(
+                conversation: codexWaiting, hasPendingEchoes: false, isHostConnected: true, checkingLaunch: true)
+                == .unavailable(.noSession(.codex)))
+        #expect(
+            ChatBannerLine.lines(hostStatus: .connected, conversation: codexWaiting, hasPendingEchoes: false)
+                == [.readTimedOut(showingSavedMessages: false)])
+    }
+
+    @Test func rebuiltRexChatPoliciesKeepDraftsAndAttachmentsWithTheirConversation() async throws {
+        actor HostEvidence {
+            var session: ChatSessionEvidence = .unavailable(.noConversationYet(.claude))
+            var writes: [String] = []
+            func record(_ text: String) { writes.append(text) }
+            func bind(_ id: String) { session = .bound(sessionID: id, transcriptRoot: nil, directory: nil) }
+        }
+        let evidence = HostEvidence()
+        let files = VirtualHostFiles()
+        let agent = Self.agent(session: nil, program: .claude)
+        func makeChat(_ scope: String) -> AgentChatStore {
+            let source = AgentChatSource(hostID: Self.host, socketLocation: .defaultSession, files: files.hostFiles(),
+                agentInfo: { agent }, cache: VolatileChatTranscriptCache(), adapter: NumberedChatReducer.adapter(),
+                sessionEvidence: { await evidence.session }, requiresIndependentInputSession: true, coreScope: scope)
+            return AgentChatStore(agentID: .init(hostID: Self.host, paneID: agent.paneID), agent: agent, program: .claude, source: source)
+        }
+        let chat = makeChat("rex:first-server")
+        defer { chat.end() }
+        let composer = AgentComposerStore(target: agent.paneID) { input in
+            await evidence.record(input.text)
+            return agent
+        }
+        func policy(_ store: AgentChatStore) -> ComposerDeliveryPolicy {
+            var policy = ComposerDeliveryPolicy.chat(rules: .init(program: .claude, commands: []), activity: { .idle },
+                readScreen: { try ScreenFixture.screen("claude-01-ready") },
+                confirmSession: { await store.confirmSessionBeforeSend(for: composer) })
+            policy.sessionWrite = store.composerWriteCheck(for: composer)
+            policy.verify = nil
+            return policy
+        }
+        func refresh(_ chat: AgentChatStore) async {
+            chat.sessionEvidenceMayHaveChanged()
+            await chat.step()
+        }
+        await refresh(chat)
+        composer.bindChatDraft(to: chat.composerSessionID, program: .claude)
+        composer.replaceDraft(with: "first message before the host has a session")
+        #expect(await composer.send(policy: policy(chat)) == .deliveredViaPrompt)
+        await evidence.bind(Self.first)
+        await refresh(chat)
+        let firstOwner = try #require(chat.composerSessionID)
+        composer.bindChatDraft(to: firstOwner, program: .claude)
+        let text = "keep this in A"
+        let attachment = "/private/tmp/heeler-lab-draft/A.png"
+        composer.replaceDraft(with: text)
+        composer.imageStagingDidBegin(operationID: 1)
+        composer.imageStagingDidComplete(operationID: 1, path: attachment, preview: nil)
+        await evidence.bind(Self.second)
+        await refresh(chat)
+        let secondOwner = try #require(chat.composerSessionID)
+        try #require(secondOwner != firstOwner)
+        // SwiftUI may calculate B's policy before its change handler parks A.
+        for _ in 0..<2 {
+            guard case .refused = await composer.send(policy: policy(chat)) else {
+                Issue.record("A rebuilt policy submitted another conversation's draft")
+                return
+            }
+            #expect(composer.draft == text && composer.readyImagePaths == [attachment])
+        }
+        composer.bindChatDraft(to: secondOwner, program: .claude)
+        #expect(composer.draft.isEmpty && composer.readyImagePaths.isEmpty)
+        #expect(await composer.send(policy: policy(chat)) == .ignored)
+        composer.replaceDraft(with: "only B")
+        #expect(await composer.send(policy: policy(chat)) == .deliveredViaPrompt)
+        composer.replaceDraft(with: "another draft for B")
+        await evidence.bind(Self.first)
+        await refresh(chat)
+        composer.bindChatDraft(to: chat.composerSessionID, program: .claude)
+        #expect(composer.draft == text && composer.readyImagePaths == [attachment])
+        let otherServer = makeChat("rex:another-server")
+        defer { otherServer.end() }
+        await refresh(otherServer)
+        guard case .refused = await composer.send(policy: policy(otherServer)) else {
+            Issue.record("A new server at the same socket inherited the old draft")
+            return
+        }
+        composer.bindChatDraft(to: otherServer.composerSessionID, program: .claude)
+        #expect(composer.draft.isEmpty && composer.readyImagePaths.isEmpty)
+        composer.replaceDraft(with: "explicit terminal input")
+        #expect(await composer.send(policy: .terminal) == .deliveredViaPrompt)
+        composer.bindChatDraft(to: secondOwner, program: .claude)
+        #expect(composer.draft == "another draft for B")
+        let writes = await evidence.writes
+        #expect(writes == ["first message before the host has a session ", "only B ", "explicit terminal input"])
+    }
+
+    @Test(arguments: [ChatProgram.droid, .devin])
+    func rexDroidAndDevinDraftsUseTheRestoredServerIdentity(_ program: ChatProgram) async throws {
+        let agent = Self.agent(session: nil, program: program)
+        let host = Self.host
+        let session = program == .devin ? "aabbccdd" : Self.first
+        let firstScope = ChatCacheKey.rexScope(coreID: "first")
+        let replacementScope = ChatCacheKey.rexScope(coreID: "replacement")
+        func target(_ scope: String?, pid: String) -> DroidDialogTarget {
+            .init(scope: (scope ?? "herdr") + "/pane/" + pid, pid: pid, start: "birth-" + pid,
+                  directory: Self.cwd, sessionID: session, transcriptFolder: "/home/lab/account/devin/cli",
+                  rexServerScope: scope)
+        }
+        func store(_ target: DroidDialogTarget) -> AgentChatStore {
+            var screen = BlockedScreenIO.unavailable
+            screen.droidTarget = { target }
+            let source = AgentChatSource(hostID: host, socketLocation: .defaultSession, files: VirtualHostFiles().hostFiles(),
+                agentInfo: { agent }, cache: VolatileChatTranscriptCache(), adapter: NumberedChatReducer.adapter(),
+                screen: screen, sessionEvidence: { .bound(sessionID: session, transcriptRoot: nil, directory: nil) },
+                requiresIndependentInputSession: true, coreScope: target.rexServerScope)
+            return AgentChatStore(agentID: .init(hostID: host, paneID: agent.paneID), agent: agent, program: program, source: source)
+        }
+        func strongPreflight(_ target: DroidDialogTarget, owner: String) async -> ComposerRefusal? {
+            var policy = ComposerDeliveryPolicy.terminal
+            policy.checkedProgram = program
+            policy.requiresSinglePrompt = true
+            policy.droidTarget = { target }
+            policy.displayedDroidTarget = { target }
+            policy.droidScreen = BlockedScreenIO.unavailable.readScreen
+            return await policy.prepare("approval feedback", for: owner)
+        }
+        let first = target(firstScope, pid: "11")
+        let restored = target(firstScope, pid: "22")
+        let replacement = target(replacementScope, pid: "11")
+        let herdr = target(nil, pid: "11")
+        #expect(herdr.draftID(for: program) == (program == .devin ? "/home/lab/account/devin/cli#" + session : session))
+        let original = store(first), after = store(restored), other = store(replacement)
+        defer { original.end(); after.end(); other.end() }
+        for chat in [original, after, other] { await chat.step() }
+        let owner = try #require(original.composerSessionID)
+        try #require(after.composerSessionID == owner && other.composerSessionID != owner)
+        #expect(await strongPreflight(restored, owner: owner) == nil)
+        #expect(await strongPreflight(replacement, owner: owner) != nil)
+        let composer = AgentComposerStore(target: agent.paneID) { _ in throw TransportError.cancelled }
+        composer.bindChatDraft(to: owner, program: program)
+        composer.replaceDraft(with: "Original server's draft")
+        let admits = try #require(original.composerWriteCheck(for: composer))
+        #expect(await admits(first))
+        #expect(await !admits(restored))
+        #expect(await !admits(replacement))
+        var wrongSession = first
+        wrongSession.sessionID = "another-conversation"
+        #expect(await !admits(wrongSession))
+        composer.imageStagingDidBegin(operationID: 1)
+        composer.imageStagingDidComplete(operationID: 1, path: "/tmp/heeler-lab-draft/A.png", preview: nil)
+        composer.bindChatDraft(to: other.composerSessionID, program: program)
+        #expect(composer.draft.isEmpty && composer.readyImagePaths.isEmpty)
+        composer.bindChatDraft(to: after.composerSessionID, program: program)
+        #expect(composer.draft == "Original server's draft" && composer.readyImagePaths == ["/tmp/heeler-lab-draft/A.png"])
+    }
+
+    @Test func aRexChatStopRequiresTheSameIndependentlyBoundOpenTurn() async throws {
+        actor Evidence {
+            var answer: ChatSessionEvidence
+            init(_ answer: ChatSessionEvidence) { self.answer = answer }
+            func set(_ answer: ChatSessionEvidence) { self.answer = answer }
+        }
+        let path = Self.piPath(.pi)
+        let bound = ChatSessionEvidence.bound(sessionID: path, transcriptRoot: nil, directory: Self.cwd)
+        let evidence = Evidence(bound)
+        let agent = Self.piAgent(.pi, status: .working)
+        let files = VirtualHostFiles()
+        let source = AgentChatSource(hostID: Self.host, socketLocation: .defaultSession, files: files.hostFiles(),
+            agentInfo: { agent }, cache: VolatileChatTranscriptCache(), adapter: try #require(ChatTranscriptAdapter.standard(for: .pi)),
+            sessionEvidence: { await evidence.answer }, requiresIndependentInputSession: true)
+        let store = AgentChatStore(agentID: .init(hostID: Self.host, paneID: agent.paneID), agent: agent, program: .pi, source: source)
+        defer { store.end() }
+        let first = Self.piHeader + "\n" + Self.ompMessage("u1", parent: nil, role: "user", "first turn")
+        await files.write(first, at: path)
+        await store.step()
+        let input = try #require(store.composerSessionInputCheck)
+        try #require(await input())
+        let old = store.rexStopVerification()
+        try #require(await old())
+
+        let next = first + Self.ompMessage("u2", parent: "u1", role: "user", "second turn")
+        await files.write(next, at: path)
+        #expect(!(await old()))
+        let second = store.rexStopVerification()
+        try #require(await second())
+        await evidence.set(.picked(sessionID: path, transcriptRoot: nil))
+        #expect(!(await second()))
+        #expect(await input())
+        #expect(await store.confirmSessionBeforeSend() == nil)
+        await evidence.set(.unavailable(.multipleSessions(.pi)))
+        #expect(!(await second()))
+        await evidence.set(.bound(sessionID: Self.second, transcriptRoot: nil, directory: Self.cwd))
+        #expect(!(await second()))
+    }
+
+    @Test func aProcessBoundSessionCheckFailureRecoversAutomaticallyWithoutManualRetry() async throws {
+        actor EvidenceBox {
+            var failure: TransportError? = .hostFileUnreadable(status: 3)
+            var reads = 0
+            let sessionID: String
+
+            init(sessionID: String) {
+                self.sessionID = sessionID
+            }
+
+            func setFailure(_ next: TransportError?) {
+                failure = next
+            }
+
+            func check() throws -> ChatSessionEvidence {
+                reads += 1
+                if let failure { throw failure }
+                return .bound(sessionID: sessionID, transcriptRoot: "/home/dev/.claude", directory: "/home/dev/proj")
+            }
+        }
+
+        let files = VirtualHostFiles()
+        await files.write(NumberedChatReducer.lines(0..<3), at: Self.path(Self.first))
+        let clock = Clock()
+        let evidence = EvidenceBox(sessionID: Self.first)
+        let agent = Self.agent(session: nil, program: .claude)
+        let store = AgentChatStore(
+            agentID: ConsoleAgent.ID(hostID: Self.host, paneID: agent.paneID),
+            agent: agent,
+            program: .claude,
+            source: AgentChatSource(
+                hostID: Self.host,
+                socketLocation: .defaultSession,
+                files: files.hostFiles(),
+                agentInfo: { agent },
+                cache: VolatileChatTranscriptCache(),
+                adapter: NumberedChatReducer.adapter(),
+                sessionEvidence: { try await evidence.check() },
+                coreScope: "core-1"),
+            timing: AgentChatStore.Timing(
+                activeInterval: .milliseconds(5), idleInterval: .milliseconds(5), sessionRecheck: 5),
+            now: { clock.now })
+
+        await store.step()
+        #expect(store.conversation.readFailure == .hostFileUnreadable(status: 3))
+        #expect(await evidence.reads == 1)
+
+        // Before `sessionRecheck` elapses, no tight-loop recheck runs.
+        clock.now = clock.now.addingTimeInterval(2)
+        await store.step()
+        #expect(await evidence.reads == 1)
+
+        // Once permissions / SFTP recover (`chmod 644`), the next periodic recheck clears
+        // `readFailure` and opens the conversation without requiring manual `Retry`.
+        await evidence.setFailure(nil)
+        clock.now = clock.now.addingTimeInterval(4)
+        await store.step()
+
+        #expect(await evidence.reads == 2)
+        #expect(store.conversation.readFailure == nil)
+        #expect(store.conversation.phase == .following(path: Self.path(Self.first)))
+        #expect(Self.ids(store) == NumberedChatReducer.ids(0..<3))
+    }
+
+    @Test func sessionFileClientPoolRetiresCondemnedClientOnConcurrentTimeoutAndStatus4() async throws {
+        func failure(_ error: any Error) -> (TransportError, Bool)? {
+            HeelerSSHTransport.hostFileFailure(for: error).map { ($0.error, $0.retiresChannel) }
+        }
+        #expect(failure(AsyncDeadlineError.timedOut)! == (.hostFileTimedOut, true))
+        #expect(failure(SSHError.sftpFailure(status: 4))! == (.hostFileUnreadable(status: 4), true))
+        #expect(failure(SSHError.sftpFailure(status: 5))! == (.hostFileUnreadable(status: 5), true))
+        #expect(failure(SSHError.sftpFailure(status: 2))! == (.hostFileUnreadable(status: 2), false))
+        #expect(failure(SSHError.sftpFailure(status: 3))! == (.hostFileUnreadable(status: 3), false))
+
+        let admission = SSHChannelAdmission()
+        let lease1 = try await admission.acquire(.ordinarySession, priority: .interactive)
+        let lease2 = try await admission.acquire(.ordinarySession, priority: .interactive)
+        var pool = SessionFileClientPool<Int>()
+
+        let installed1 = pool.install(client: 101, lease: lease1)
+        let acquiredA = pool.acquireCurrent()
+        let acquiredB = pool.acquireCurrent()
+        let readerA = try #require(acquiredA)
+        let readerB = try #require(acquiredB)
+        #expect(readerA.id == installed1 && readerA.client == 101)
+        #expect(readerB.id == installed1 && readerB.client == 101)
+
+        // Reader A times out while Reader B (`chat.prefetch`) is still in flight (`readsInFlight == 2`):
+        // client 101 is condemned immediately so `Retry` opens a fresh client, while lease1 stays held
+        // until both in-flight operations exit.
+        #expect(pool.condemn(id: readerA.id) == nil)
+        #expect(pool.currentID == nil)
+        #expect(pool.acquireCurrent() == nil)
+
+        // Immediate `Retry` installs and acquires fresh client 102 before Reader A/B finish unwinding.
+        let installed2 = pool.install(client: 102, lease: lease2)
+        let acquiredRetry = pool.acquireCurrent()
+        let retryReader = try #require(acquiredRetry)
+        #expect(retryReader.id == installed2 && retryReader.client == 102)
+
+        // Reader A unwinds cancellation; Reader B is still running on condemned client 101.
+        #expect(pool.finishRead(id: readerA.id, retiresChannel: false).retired == nil)
+        #expect(pool.entryCount == 2)
+
+        // Reader B finishes -> condemned client 101 is finally returned for close + lease release.
+        let retired1 = pool.finishRead(id: readerB.id, retiresChannel: false).retired
+        #expect(retired1?.client == 101)
+        await retired1?.lease.release()
+        #expect(pool.entryCount == 1)
+        #expect(pool.currentID == installed2)
+
+        // Benign file-level status (`status 3`, `retiresChannel: false`) preserves client 102.
+        let benignOutcome = pool.finishRead(id: retryReader.id, retiresChannel: false)
+        #expect(benignOutcome.retired == nil)
+        #expect(benignOutcome.becameIdleCurrentID == installed2)
+        #expect(pool.isCurrentIdle(installed2))
+
+        // Generic `SSH_FX_FAILURE` (`status 4`, `retiresChannel: true`) under concurrency retires 102.
+        let acquiredC = pool.acquireCurrent()
+        let acquiredD = pool.acquireCurrent()
+        let readerC = try #require(acquiredC)
+        let readerD = try #require(acquiredD)
+        #expect(pool.finishRead(id: readerC.id, retiresChannel: true).retired == nil)
+        #expect(pool.currentID == nil)
+        #expect(pool.acquireCurrent() == nil)
+        let retired2 = pool.finishRead(id: readerD.id, retiresChannel: false).retired
+        #expect(retired2?.client == 102)
+        await retired2?.lease.release()
+        #expect(pool.entryCount == 0)
     }
 
     private static func savedIDs(_ cache: VolatileChatTranscriptCache, _ key: ChatCacheKey) async -> [String] {

@@ -92,7 +92,7 @@ actor FakeQuestionTUI {
         case .claude: return ScreenFixture.synthetic(claudeRows())
         case .codex: return ScreenFixture.synthetic(codexRows())
         case .omp: return ScreenFixture.synthetic(ompRows())
-        case .pi, .grok, .opencode, .agy, .amp:
+        case .pi, .grok, .opencode, .agy, .droid, .devin, .amp:
             Issue.record("FakeQuestionTUI does not model \(program.chatName)")
             return ScreenFixture.synthetic(doneRows)
         }
@@ -105,7 +105,7 @@ actor FakeQuestionTUI {
             case .claude: claudePress(key)
             case .codex: codexPress(key)
             case .omp: ompPress(key)
-            case .pi, .grok, .opencode, .agy, .amp: Issue.record("FakeQuestionTUI does not model \(program.chatName)")
+            case .pi, .grok, .opencode, .agy, .droid, .devin, .amp: Issue.record("FakeQuestionTUI does not model \(program.chatName)")
             }
         }
     }
@@ -124,7 +124,7 @@ actor FakeQuestionTUI {
         case .omp:
             // Text goes to the prompt below the panel.
             draft = (draft ?? "") + text
-        case .pi, .grok, .opencode, .agy, .amp:
+        case .pi, .grok, .opencode, .agy, .droid, .devin, .amp:
             Issue.record("FakeQuestionTUI does not model \(program.chatName)")
         }
     }
@@ -289,8 +289,8 @@ actor FakeQuestionTUI {
         for (index, question) in questions.enumerated() {
             rows.append(" ● " + question.text)
             let answer = drawnAnswers[index] ?? answers[index] ?? ""
-            for (line, text) in Self.wrap("→ " + answer, width: reviewWidth).enumerated() {
-                rows.append((line == 0 ? "   " : "     ") + R.reset + R.green + text + R.reset)
+            for text in Self.wrap("→ " + answer, width: reviewWidth) {
+                rows.append("   " + R.reset + R.green + text + R.reset)
             }
         }
         rows += ["", R.reset + R.inactive + "Ready to submit your answers?" + R.reset, ""]

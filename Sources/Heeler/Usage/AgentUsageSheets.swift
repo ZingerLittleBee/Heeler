@@ -64,14 +64,12 @@ struct AgentUsageLimitChip: Identifiable, Equatable {
         .map(\.element)
     }
 
-    /// A card's chip; toggles and turned-off limits read nothing.
+    /// A card's chip; turned-off limits read nothing.
     private static func chip(_ card: AgentUsageLimitsCard, hostID: Host.ID, hostName: String, now: Date) -> Self? {
         switch card {
         case .unread(_, let program, let account, let reason):
             return Self(hostID: hostID, hostName: hostName, program: program, account: account, percent: nil,
                 title: reason, cardID: card.id)
-        case .claudeToggle, .codexToggle, .agyToggle:
-            return nil
         case .limits(_, let program, let account, let limits):
             guard limits.state != "disabled" else { return nil }
             let live = (limits.windows ?? []).filter { window in
@@ -474,11 +472,11 @@ struct AgentUsageDaySheet: View {
     }
 }
 
-/// Usage Limits grouped by Host, never merged, each Host with its own
-/// Claude Code limits consent.
+/// Usage Limits grouped by Host, never merged.
 struct AgentUsageLimitsSheet: View {
     let entries: [AgentUsageHostEntry]
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.usageConsole) private var usageConsole
 
     var body: some View {
         NavigationStack {
@@ -487,7 +485,6 @@ struct AgentUsageLimitsSheet: View {
                 } header: {
                     Text("Usage Limits are shown per Host. Two Hosts signed in to the same account show the same windows.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                         .textCase(nil)
@@ -495,9 +492,16 @@ struct AgentUsageLimitsSheet: View {
                 ForEach(entries) { entry in
                     AgentUsageHostLimits(entry: entry, style: .rows)
                 }
+                if entries.isEmpty, usageConsole?.everyUsageHostIsOff == true {
+                    Section {
+                        Text("Usage is off for every Host.")
+                            .foregroundStyle(.secondary)
+                        NavigationLink("Usage Settings", value: AgentUsageSettingsRoute.usage)
+                    }
+                }
                 Section {
                 } footer: {
-                    if entries.contains(where: \.store.codexLimitsEnabled) {
+                    if entries.contains(where: \.store.limits.codex) {
                         CodexUsageLimitsNote()
                     }
                 }
@@ -509,30 +513,26 @@ struct AgentUsageLimitsSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") { dismiss() }
                 }
+                if usageConsole != nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        AgentUsageSettingsButton()
+                    }
+                }
             }
+            .modifier(AgentUsageSettingsDestinations())
         }
     }
 }
 
 /// One card of a Host's Usage Limits, in the order the Usage Limits sheet
 /// and an iPad's Limits view show them: Claude Code's windows, then each
-/// other program's. With one Account, Claude Code's card ends with its
-/// limits toggle, as before Accounts. With several, each Account has a card
-/// (the counted ones first) and the toggle a card of its own after them, so
-/// it reads as covering all of them. While Claude Code limits are off, the
-/// toggle card stands for all of Claude Code.
+/// other program's.
 enum AgentUsageLimitsCard: Identifiable, Equatable {
     /// A program's windows, or one of its Accounts', named and with its
     /// report id when the Host has several.
     case limits(accountID: String?, program: String, account: String?, limits: AgentUsageReport.Program.UsageLimits)
     /// An Account that adds nothing, and why.
     case unread(accountID: String, program: String, account: String, reason: String)
-    /// The Claude Code limits toggle.
-    case claudeToggle
-    /// The Codex limits toggle.
-    case codexToggle
-    /// The Antigravity limits toggle.
-    case agyToggle
 
     /// The program, or the program and the Account's report id, which
     /// stays unique on a Host when names do not.
@@ -540,18 +540,12 @@ enum AgentUsageLimitsCard: Identifiable, Equatable {
         switch self {
         case .limits(let accountID, let program, _, _): accountID.map { "\(program).\($0)" } ?? program
         case .unread(let accountID, let program, _, _): "\(program).\(accountID)"
-        case .claudeToggle: "claude.toggle"
-        case .codexToggle: "codex.toggle"
-        case .agyToggle: "agy.toggle"
         }
     }
 
     var program: String {
         switch self {
         case .limits(_, let program, _, _), .unread(_, let program, _, _): program
-        case .claudeToggle: "claude"
-        case .codexToggle: "codex"
-        case .agyToggle: "agy"
         }
     }
 
@@ -560,68 +554,15 @@ enum AgentUsageLimitsCard: Identifiable, Equatable {
         switch self {
         case .limits(_, _, let account, _): account
         case .unread(_, _, let account, _): account
-        case .claudeToggle, .codexToggle, .agyToggle: nil
         }
     }
 
-    /// Whether the card ends with the Claude Code limits toggle and the way
-    /// to the Host's Accounts, with the consent note under it: the toggle
-    /// card, or Claude Code's windows while no Account has a card.
-    var carriesToggle: Bool {
-        switch self {
-        case .limits(nil, "claude", _, _), .claudeToggle: true
-        case .limits, .unread, .codexToggle, .agyToggle: false
-        }
+    var isOff: Bool {
+        if case .limits(_, _, _, let limits) = self { limits.state == "disabled" } else { false }
     }
 
-    /// Whether the card ends with the Codex limits toggle.
-    var carriesCodexToggle: Bool {
-        switch self {
-        case .limits(nil, "codex", _, _), .codexToggle: true
-        case .limits, .unread, .claudeToggle, .agyToggle: false
-        }
-    }
-
-    /// Whether the card ends with the Antigravity limits toggle and note.
-    var carriesAgyToggle: Bool {
-        switch self {
-        case .limits(nil, "agy", _, _), .agyToggle: true
-        case .limits, .unread, .claudeToggle, .codexToggle: false
-        }
-    }
-
-    /// The card's identity among a Host's sections. The card that carries
-    /// the toggle keeps one whether it is a lone Account's windows or a
-    /// card of its own, so the link to the Accounts keeps its place, and
-    /// the screen it pushed, while the Account count changes.
-    var sectionID: String {
-        if carriesToggle { return Self.claudeToggle.id }
-        if carriesCodexToggle { return Self.codexToggle.id }
-        if carriesAgyToggle { return Self.agyToggle.id }
-        return id
-    }
-
-    static func cards(for report: AgentUsageReport) -> [Self] {
-        (report.programs ?? []).flatMap { program -> [Self] in
-            switch program.program {
-            case "claude":
-                let cards = program.usageLimits.state == "disabled" ? [] : accountCards(program)
-                return cards.contains(where: \.carriesToggle) ? cards : cards + [.claudeToggle]
-            case "codex":
-                let cards = program.usageLimits.state == "disabled" ? [] : accountCards(program)
-                return cards.contains(where: \.carriesCodexToggle) ? cards : cards + [.codexToggle]
-            case "agy":
-                let cards = program.usageLimits.state == "disabled" ? [] : accountCards(program)
-                return cards.contains(where: \.carriesAgyToggle) ? cards : cards + [.agyToggle]
-            default:
-                return accountCards(program)
-            }
-        }
-    }
-
-    /// The cards that carry a reading, in the same order, for the chips,
-    /// Host detail and an iPad's strip: no toggle, and a program whose
-    /// limits are turned off as one card saying so.
+    /// The cards of a Host, in order: a program whose limits are turned off
+    /// as one card saying so.
     static func readings(for report: AgentUsageReport) -> [Self] {
         (report.programs ?? []).flatMap { program -> [Self] in
             let whole = Self.limits(
@@ -668,8 +609,8 @@ struct AgentUsageHostLimits: View {
 
     var body: some View {
         if case .available(let report) = entry.store.state, entry.isConnected {
-            let cards = AgentUsageLimitsCard.cards(for: report)
-            ForEach(Array(cards.enumerated()), id: \.element.sectionID) { @Sendable index, card in
+            let cards = AgentUsageLimitsCard.readings(for: report)
+            ForEach(Array(cards.enumerated()), id: \.element.id) { @Sendable index, card in
                 MainActorContent { section(card, isFirst: index == 0) }
             }
         } else {
@@ -693,6 +634,9 @@ struct AgentUsageHostLimits: View {
     private func section(_ card: AgentUsageLimitsCard, isFirst: Bool) -> some View {
         Section {
             switch card {
+            case .limits(_, let program, _, _) where card.isOff:
+                AgentUsageLimitsOffLink(program: program, hostID: entry.id)
+                    .padding(.vertical, 4)
             case .limits(_, let program, let account, let limits):
                 VStack(alignment: .leading, spacing: 6) {
                     AgentUsageProgramTitle(program: program, account: account, plan: limits.plan)
@@ -702,24 +646,63 @@ struct AgentUsageHostLimits: View {
             case .unread(_, let program, let account, let reason):
                 AgentUsageUncountedAccount(program: program, account: account, reason: reason)
                     .padding(.vertical, 4)
-            case .claudeToggle, .codexToggle, .agyToggle:
-                EmptyView()
-            }
-            if card.carriesToggle {
-                ClaudeUsageLimitsToggle(store: entry.store)
-                ClaudeAccountsRequirementNote(store: entry.store)
-            }
-            if card.carriesCodexToggle {
-                CodexUsageLimitsToggle(store: entry.store)
-            }
-            if card.carriesAgyToggle {
-                AgyUsageLimitsToggle(store: entry.store)
             }
         } header: {
             if isFirst { header }
-        } footer: {
-            if card.carriesToggle { ClaudeUsageLimitsNote(readsOverHostHelper: entry.readsOverHostHelper) }
-            if card.carriesAgyToggle { AgyUsageLimitsNote(readsOverHostHelper: entry.readsOverHostHelper) }
+        }
+    }
+}
+
+struct AgentUsageLimitsOffLink: View {
+    let program: String
+    let hostID: Host.ID
+    var isCard = false
+    @Environment(\.usageConsole) private var usageConsole
+
+    var body: some View {
+        if usageConsole == nil {
+            label(isLink: false)
+        } else if isCard {
+            link.buttonStyle(.plain)
+        } else {
+            link
+        }
+    }
+
+    private var link: some View {
+        NavigationLink(value: AgentUsageSettingsRoute.host(hostID)) {
+            label(isLink: true)
+        }
+    }
+
+    @ViewBuilder
+    private func label(isLink: Bool) -> some View {
+        let content = HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 6) {
+                AgentUsageProgramTitle(program: program)
+                Text("Usage Limits are off.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Text("Off").foregroundStyle(.secondary)
+            if isLink && isCard {
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        if isCard {
+            content
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    Color(uiColor: .secondarySystemGroupedBackground),
+                    in: .rect(cornerRadius: 24, style: .continuous))
+        } else {
+            content
         }
     }
 }
@@ -744,23 +727,21 @@ struct AgentUsageUncountedAccount: View {
     }
 }
 
-/// Under the Claude Code limits toggle on an older plugin: the update
+/// Under the Claude Code limits switch on an older plugin: the update
 /// Claude Code Accounts need before Usage counts them. Accounts themselves
 /// are managed in Settings › Agents & Accounts.
 struct ClaudeAccountsRequirementNote: View {
-    let store: AgentUsageStore
+    let note: String
 
     var body: some View {
-        if let note = store.claudeAccountsRequirement {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Claude Code Accounts")
-                Text(note)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Claude Code Accounts")
+            Text(note)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 

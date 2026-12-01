@@ -8,13 +8,24 @@ struct ReconnectPolicy: Sendable, Equatable {
     var initialDelay: Duration
     var multiplier: Int
     var maxDelay: Duration
+    var jitterFraction: Double = 0
 
     static let `default` = ReconnectPolicy(
-        initialDelay: .seconds(1), multiplier: 2, maxDelay: .seconds(30))
+        initialDelay: .seconds(1), multiplier: 2, maxDelay: .seconds(30), jitterFraction: 0.25)
 
-    /// The delay before reconnect attempt `attempt` (1-based): the initial
-    /// delay grown by `multiplier` per prior failure, clamped at `maxDelay`.
-    func delay(beforeAttempt attempt: Int) -> Duration {
+    init(
+        initialDelay: Duration,
+        multiplier: Int,
+        maxDelay: Duration,
+        jitterFraction: Double = 0
+    ) {
+        self.initialDelay = initialDelay
+        self.multiplier = multiplier
+        self.maxDelay = maxDelay
+        self.jitterFraction = jitterFraction
+    }
+
+    func baseDelay(beforeAttempt attempt: Int) -> Duration {
         let factor = max(multiplier, 1)
         var delay = initialDelay
         var remaining = attempt - 1
@@ -23,6 +34,24 @@ struct ReconnectPolicy: Sendable, Equatable {
             remaining -= 1
         }
         return min(delay, maxDelay)
+    }
+
+    func delay(beforeAttempt attempt: Int) -> Duration {
+        var generator = SystemRandomNumberGenerator()
+        return delay(beforeAttempt: attempt, using: &generator)
+    }
+
+    func delay<G: RandomNumberGenerator>(
+        beforeAttempt attempt: Int,
+        using generator: inout G
+    ) -> Duration {
+        let base = baseDelay(beforeAttempt: attempt)
+        let clampedJitter = min(max(jitterFraction, 0), 1)
+        guard clampedJitter > 0, base > .zero else { return base }
+        let unit = Double.random(in: -clampedJitter ... clampedJitter, using: &generator)
+        let seconds = Double(base.components.seconds) + Double(base.components.attoseconds) * 1e-18
+        let jittered = Duration.seconds(max(0, seconds * (1.0 + unit)))
+        return min(jittered, maxDelay)
     }
 }
 
@@ -204,6 +233,7 @@ actor EventsSession {
     /// dead TCP socket on the old interface is dropped promptly instead of
     /// waiting out the full 30-second keepalive window.
     static let networkChangeProbeTimeout: Duration = .seconds(3)
+    static let foregroundRevalidateTimeout: Duration = .seconds(5)
 
     private var phase: Phase = .suspended
     /// Consumed once after a network-change probe fails so the replacement
@@ -241,7 +271,8 @@ actor EventsSession {
     private var runTask: Task<Void, Never>?
     private var keepaliveTask: Task<Void, Never>?
     /// Foreground checks and timed-out callers share one bounded probe.
-    private var connectionProbe: (id: UUID, task: Task<Bool, Never>)?
+    private var connectionProbe: (id: UUID, deadline: ContinuousClock.Instant, task: Task<Bool, Never>)?
+    private var skipDelayOnProbeFailure = false
     private var backoffSleep: Task<Void, any Error>?
     private var backoffGeneration: UInt64?
     /// The most recently enqueued lifecycle transition; each new one chains
@@ -336,7 +367,9 @@ actor EventsSession {
     @discardableResult
     func startRevalidation(timeout: Duration? = nil) -> Task<Bool, Never>? {
         guard let transport = currentTransport, liveStream != nil else { return nil }
-        return checkConnection(transport, timeout: timeout)
+        let effectiveTimeout = timeout
+            ?? min(keepalive?.timeout ?? Self.foregroundRevalidateTimeout, Self.foregroundRevalidateTimeout)
+        return checkConnection(transport, timeout: effectiveTimeout, skipDelayOnFailure: true)
     }
 
     /// Release a probe's SSH operation before terminal teardown needs the
@@ -960,15 +993,16 @@ actor EventsSession {
     // MARK: Keepalive
 
     private func startKeepalive(stream: HerdrEventStream) {
+        stopKeepalive()
         guard let keepalive, let transport = currentTransport else { return }
         keepaliveTask = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: keepalive.interval)
                 if Task.isCancelled { break }
+                guard self.liveStream === stream else { break }
                 guard self.connectionIsIdle(within: keepalive.interval) else { continue }
-                guard self.liveStream === stream,
-                    await self.checkConnection(transport)?.value == true
-                else { break }
+                guard let probe = self.checkConnection(transport) else { break }
+                _ = await probe.value
             }
         }
     }
@@ -981,52 +1015,53 @@ actor EventsSession {
     private func cancelConnectionProbe() {
         connectionProbe?.task.cancel()
         connectionProbe = nil
-        // Keep input paused through a silent Transport replacement. The next
-        // status (including a fresh .connected) clears the health warning.
+        skipDelayOnProbeFailure = false
     }
 
     private func checkConnection(
         _ transport: any Transport,
         warnImmediately: Bool = false,
-        timeout overrideTimeout: Duration? = nil
+        timeout overrideTimeout: Duration? = nil,
+        skipDelayOnFailure: Bool = false
     ) -> Task<Bool, Never>? {
         guard phase == .active,
             isSameTransport(currentTransport, transport)
         else { return nil }
         if warnImmediately { setCheckingConnection(true) }
+        let policy = keepalive ?? .default
+        let deadline = ContinuousClock.now.advanced(
+            by: overrideTimeout
+                ?? (warnImmediately ? policy.timeout - policy.warningDelay : policy.timeout))
         if let probe = connectionProbe {
-            guard overrideTimeout != nil else { return probe.task }
-            // Replace an existing longer keepalive probe with the shorter
-            // network-change probe so a dead link is detected promptly.
+            if skipDelayOnFailure { skipDelayOnProbeFailure = true }
+            guard probe.deadline > deadline else { return probe.task }
             probe.task.cancel()
             connectionProbe = nil
         }
         let id = UUID()
         let generation = activationGeneration
+        skipDelayOnProbeFailure = skipDelayOnFailure || overrideTimeout != nil
         let task = Task {
             let recovered = await self.runConnectionProbe(
                 transport,
                 generation: generation,
                 id: id,
-                afterRequestTimeout: warnImmediately,
-                overrideTimeout: overrideTimeout)
+                deadline: deadline)
             if self.connectionProbe?.id == id {
                 self.connectionProbe = nil
+                self.skipDelayOnProbeFailure = false
             }
             return recovered
         }
-        connectionProbe = (id, task)
+        connectionProbe = (id, deadline, task)
         return task
     }
 
     private func runConnectionProbe(
         _ transport: any Transport, generation: UInt64, id: UUID,
-        afterRequestTimeout: Bool,
-        overrideTimeout: Duration? = nil
+        deadline: ContinuousClock.Instant
     ) async -> Bool {
         let policy = keepalive ?? .default
-        let timeout = overrideTimeout
-            ?? (afterRequestTimeout ? policy.timeout - policy.warningDelay : policy.timeout)
         let warning = Task {
             do { try await Task.sleep(for: policy.warningDelay) } catch { return }
             guard connectionProbe?.id == id, activationIsCurrent(generation),
@@ -1035,7 +1070,6 @@ actor EventsSession {
             setCheckingConnection(true)
         }
         defer { warning.cancel() }
-        let deadline = ContinuousClock.now.advanced(by: timeout)
         while true {
             do {
                 let started = ContinuousClock.now
@@ -1072,7 +1106,7 @@ actor EventsSession {
                     isSameTransport(currentTransport, transport)
                 else { return false }
                 transportSuspect = true
-                if overrideTimeout != nil { skipNextReconnectDelay = true }
+                if skipDelayOnProbeFailure { skipNextReconnectDelay = true }
                 pendingKeepaliveFailure = failure
                 if liveStream == nil { setCheckingConnection(true) }
                 if isSameTransport(currentTransport, transport) {

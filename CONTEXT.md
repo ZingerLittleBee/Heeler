@@ -1,6 +1,6 @@
 # Heeler
 
-A native iOS agent console for Herdr TUI, herdr-core and tmux. One context: the app. Unqualified "herdr" here means Herdr TUI. Terms owned by a server keep that server's meaning; this glossary pins how we use them client-side.
+A native iOS agent console for Herdr TUI, herdr-core, tmux and Rex. One context: the app. Unqualified "herdr" here means Herdr TUI. Terms owned by a server keep that server's meaning; this glossary pins how we use them client-side.
 
 ## Language
 
@@ -24,7 +24,7 @@ _Avoid_: service, backend, instance
 **Server Kind**:
 Which kind a Server is: Herdr TUI (the original herdr server), herdr-core (the
 vendor's headless terminal runtime, `hc`), a tmux server, or a Rex server. Rex
-is offered in every build and still experimental for users (ADR 0049). They
+is offered in every build (ADR 0049). They
 share no Agents. A herdr-core Server whose core also serves the Herdr desktop
 app is still herdr-core; the app's organization is data it carries, not
 another kind. A Server keeps its kind: neither a connection nor an edit
@@ -44,21 +44,18 @@ without one; turned on then, it connects once the user starts Rex, since
 Heeler never starts the server and never runs the `rex` command-line tool to
 find it. A terminal running a known agent program is an Agent with its Agent
 Status, and the others are Terminals (ADR 0054). Its Agents open the Agent
-detail, with Chat for Claude Code, Codex, Pi and Oh My Pi, the Composer and
-the terminal. Nothing is installed on the machine for it, except that a Pi or
-Oh My Pi's Chat offers to add Heeler's extension to that Agent's own
-extension folder, and writes it only when the user says so; an Agent whose
-program reports nothing to Rex reads Unknown and has no Stop and no Blocked
-Card. Where Chat is
-offered, its Agents take images and files too, staged over the Host's SSH
-connection as on the other Server Kinds. A Rex Host offers no notifications,
-Live Activities, Usage, Changes or New Agent (ADR 0056). New Terminal starts
-a shell in a new window of a Workspace's session, left in the background, and
-New Workspace a new session holding one, the only things Heeler starts on a
-Rex server; it gives the new terminal's size back at once (ADR 0049's update
-of 2026-11-25).
-Every build offers it; the user guide and the changelog call it experimental
-(ADR 0049). One control connection follows the whole server: every session's
+detail, with Chat for the programs its Host system can verify. An Agent
+whose program reports no owned status reads Unknown. Open its terminal to
+interrupt or answer a prompt. Attachments are staged over the Host's SSH
+connection. Pi and Oh My Pi identify their conversations through Heeler's
+extension in the Agent's extension folder. The user can install the Droid
+hook for a running Droid from Chat (ADR 0056).
+New Terminal starts a shell in a background window or a new session. New
+Agent can start a named block in an existing Workspace or a new Workspace,
+and on macOS and Linux in a new linked Git worktree. A Workspace name is a Rex
+session label. An Agent management name is its block label. The terminal's
+title and the conversation's title belong to the running program.
+Every build offers it (ADR 0049). One control connection follows the whole server: every session's
 terminals, kept current by Rex's events and read again after any new
 connection. Another server instance on the socket is another server, as
 with tmux, unless it restored the last one's sessions: one that sees the same
@@ -298,14 +295,16 @@ sessions share, grouped or linked, shows once, under the one with the lowest
 id, and the sessions Heeler keeps for showing Panes are not Workspaces. On
 Rex it is a Rex session, named and ordered as Rex shows it; one with no
 terminal is not listed. New
-Agent can start in an existing Workspace, a new Worktree of one, or a
+Agent can start in an existing Workspace, a new Worktree of one, a new
+Worktree of a remote directory's repository, or a
 new Workspace opened at a remote directory. The id is an opaque string.
 _Avoid_: project, folder, window, space (the desktop app's word)
 
 **Worktree**:
 A fresh git checkout of a workspace's repository, opened as its own workspace
 so a new Agent starts on a clean copy of the code. On Herdr TUI herdr creates
-it; the branch defaults to herdr's generated `worktree/<name>` off HEAD;
+it, opened as a new Workspace named after the branch; the branch defaults to
+herdr's generated `worktree/<name>` off HEAD;
 removing the Worktree deletes the checkout and closes its workspace, but the
 branch survives. Snapshot worktree metadata also describes the main checkout;
 only `is_linked_worktree` makes a workspace eligible for linked-Worktree
@@ -369,7 +368,7 @@ when asked, never watched (ADR 0062).
 _Avoid_: port scan, forwarded ports, services
 
 **Console**:
-The native dashboard surface, split into Agents, Terminals, GitHub, Usage, Hosts, and Settings tabs. GitHub and Usage each have a switch in Settings; with both on, Settings leaves the tab bar and opens from the Hosts tab (ADR 0065). The two lists share one Host filter, which an open Agent's switcher follows while keeping that Agent's own chip, and each hides its own search field until pulled down. Agents lists Agents across Hosts as a flat list or collapsible sections By Host or By Workspace, opening Agent detail. Both lists name a row's, a card's and a section's Host alone, never its Server; By Host has one section per Host, in the Hosts tab's order, holding all its Servers' items, and leaves out a Host with nothing to list, say or offer, as a connected Rex Host can be (ADR 0047). Workspace sections are scoped to their Server, under its Host's name, and ordered by their first Agent in the existing priority order; Agents keep their relative order within each section. A linked-worktree Workspace nests under the first main-checkout Workspace of the same repository on its Host (a collapsed parent counts its worktrees' Agents), and stays top-level when that Host has no such Workspace with Agents. Until a snapshot proves a Host's Agents, its saved Chat entries are placed by the Workspace structure its last snapshot reported, so its cards keep the shape they had. By Workspace draws each top-level Workspace as a card: a repository's card titles its main checkout by the branch its Agents' Changes reads found (until a read of the launch lands, the branch the last one found, saved with the Workspace structure) and each worktree by its Workspace, and rows leave the Workspace, Host, and checkout directory to the card. Presentation and collapse choices persist, and search opens matching sections without changing those choices. Terminals lists ordinary shell Panes as one card per Workspace, By Workspace or nested By Host, opening Shell Terminal. Hosts is Host management. The Console reopens the list tab it last showed. On an iPad beside its sidebar the tabs give way to the sidebar: a switch at its top between the two lists and the GitHub List and Usage when they are on, Hosts and Settings as sheets from its foot, and each list's search behind a button there.
+The native dashboard surface, split into Agents, Terminals, GitHub, Usage, Hosts, and Settings tabs. GitHub and Usage each have a switch in Settings, Usage's on its own page beside a page per Host that can leave that Host out; with both on, Settings leaves the tab bar and opens from the Hosts tab (ADR 0065). The two lists share one Host filter, which an open Agent's switcher follows while keeping that Agent's own chip, and each hides its own search field until pulled down. Agents lists Agents across Hosts as a flat list or collapsible sections By Host or By Workspace, opening Agent detail. Both lists name a row's, a card's and a section's Host alone, never its Server; By Host has one section per Host, in the Hosts tab's order, holding all its Servers' items, and leaves out a Host with nothing to list, say or offer, as a connected Rex Host can be (ADR 0047). Workspace sections are scoped to their Server, under its Host's name, and ordered by their first Agent in the existing priority order; Agents keep their relative order within each section. A linked-worktree Workspace nests under the first main-checkout Workspace of the same repository on its Host (a collapsed parent counts its worktrees' Agents), and stays top-level when that Host has no such Workspace with Agents. Until a snapshot proves a Host's Agents, its saved Chat entries are placed by the Workspace structure its last snapshot reported, so its cards keep the shape they had. By Workspace draws each top-level Workspace as a card: a repository's card titles its main checkout by the branch its Agents' Changes reads found (until a read of the launch lands, the branch the last one found, saved with the Workspace structure) and each worktree by its Workspace, and rows leave the Workspace, Host, and checkout directory to the card. Presentation and collapse choices persist, and search opens matching sections without changing those choices. Terminals lists ordinary shell Panes as one card per Workspace, By Workspace or nested By Host, opening Shell Terminal. Hosts is Host management. The Console reopens the list tab it last showed. On an iPad beside its sidebar the tabs give way to the sidebar: a switch at its top between the two lists and the GitHub List and Usage when they are on, Hosts and Settings as sheets from its foot, and each list's search behind a button there.
 _Avoid_: dashboard, home
 
 **Agent Row Layout**:
@@ -513,11 +512,15 @@ _Avoid_: recent link, visible link, link history
 
 **Chat**:
 The native conversation a Claude Code, Codex, Pi, Oh My Pi, Grok Build,
-OpenCode, Antigravity CLI or Amp Agent's detail can show in its terminal's place.
-Most programs read from the Agent's Transcript. On POSIX Herdr TUI Hosts,
-Amp Chat reads the thread selected in the foreground Amp terminal through
-Heeler's Amp plugin. Confirm its installation in Chat, then reload plugins in
-Amp. Plain text goes to that same thread through the plugin (ADR 0066). Chat holds no Attach; its Composer and draft are the
+OpenCode, Antigravity CLI, Amp, Droid or Devin CLI Agent's detail can show in its terminal's place.
+Most programs read from the Agent's Transcript. On POSIX Herdr TUI Hosts, Droid
+follows the session UUID herdr's Droid integration reports for the pane. On macOS
+and Linux herdr-core, tmux and Rex Hosts, Droid's hook identifies the session and transcript
+of the foreground Droid by PID and process start. On POSIX Hosts of every
+Server Kind, Amp Chat reads the thread selected in the foreground Amp terminal
+through Heeler's Amp plugin. Confirm its installation in Chat, then reload
+plugins in Amp. Chat sends plain text to that thread through the plugin (ADR
+0066). Chat holds no Attach; its Composer and draft are the
 terminal's. For transcript-backed Chat on Herdr TUI, Send is one `agent.prompt` request, made only after a screen read
 shows the program's input box empty, and refused for text the program would
 run rather than read. Its `/` menu offers the Agent's skills and `/compact`;
@@ -528,7 +531,9 @@ screen, or Ctrl+C in Grok Build once its screen shows the turn running. For
 Grok Build, Chat holds a message when the Agent shows another session, and
 marks one Grok Build recorded elsewhere. When OpenCode leaves the
 conversation herdr reported, as after its `/new`, Chat says so and shows no
-conversation.
+conversation. For Codex, Chat follows a conversation herdr reports only once a
+Codex process in the Agent's pane holds that thread; one on Codex's shared
+server holds none, so there Chat shows no conversation (ADR 0068).
 On herdr-core no server names the conversation. Chat takes it from what the
 Host shows about the Agent's own process, or from the user's one-time choice
 among the candidates it lists, and when it can do neither it says so and how to
@@ -537,8 +542,8 @@ answers keep the rules above, but type through an attach of Chat's own, open
 only for that action, that keeps the Terminal's size, with the Composer's checked
 steps, and read the
 screen from an observing attach's first paint (ADR 0035).
-On Rex, for Claude Code, Codex, Pi and Oh My Pi only (on native Windows,
-Claude Code alone), Chat binds the conversation as on herdr-core, from what
+On Rex, for every program above on macOS and Linux (on native Windows, Claude
+Code, Grok Build, Pi and Oh My Pi), Chat binds the conversation as on herdr-core, from what
 the Host's SSH connection reads
 about the foreground process Rex names, and keeps a choice on this device. A
 Pi or Oh My Pi there is bound from a file Heeler's extension keeps for its
@@ -567,8 +572,8 @@ Antigravity CLI, herdr names the conversation id, whose folder Chat finds
 under `~/.gemini/antigravity-cli/brain`. The session
 herdr reports names it; on herdr-core, the session Chat bound (ADR 0034). Heeler only reads it: the app over SFTP, or for
 OpenCode by that query, keeping decoded entries, never tool output, in an
-on-device cache; and the Heeler plugin on the Host itself, or on herdr-core and
-tmux the Host Helper, to total Claude Code, Codex, and Antigravity CLI Token Usage (ADR 0028).
+on-device cache; and the Heeler plugin on the Host itself, or on herdr-core,
+tmux and Rex the Host Helper, to total Claude Code, Codex, and Antigravity CLI Token Usage (ADR 0028).
 _Avoid_: log, history file, session file
 
 **Hand Off**:
@@ -613,7 +618,7 @@ or stops it, such as five hours or a week, each with the share used and when
 it resets, as the service reports them for each Account on a Host. They
 describe the Account, not the Host or an Agent, and are never merged across
 Accounts. Claude Code's are read only when the user turns them on for that
-Host; Antigravity CLI's are on by default per Host and can be turned off (ADR 0028).
+Host; Codex's and Antigravity CLI's are on by default per Host and can be turned off (ADR 0028).
 _Avoid_: quota, rate limit (in copy), plan usage, billing
 
 **Token Usage**:
@@ -817,11 +822,12 @@ The developer-hosted, stateless forwarder that holds the APNs credentials and re
 _Avoid_: server, backend, push service
 
 **Host Helper**:
-Heeler's own background service on a macOS or Linux herdr-core or tmux Host,
-standing in for the Heeler plugin, which neither server can run. It follows the
-core's events, or the tmux server's Panes, to deliver Agent Notifications and
+Heeler's own background service on a macOS or Linux herdr-core, tmux or Rex
+Host, standing in for the Heeler plugin, which none of those servers can run.
+It follows the core's events, the tmux server's Panes, or the Rex server's
+terminals over its control connection, to deliver Agent Notifications and
 Live Activity updates through the Push Relay while the app is not running, and
-serves Usage reads. It never starts a core or a tmux server. On tmux it also
+serves Usage reads. It never starts a core, a tmux server or a Rex server. On tmux it also
 reads the Program Status of the programs that report one only in their output. The app installs it from its own bundle over SSH, and replaces
 it only with a newer version or when it is missing or damaged. With it come
 Heeler's extensions for Pi and Oh My Pi, which tell Chat their session, placed
@@ -844,8 +850,9 @@ The symmetric key generated on device and stored on a Host during Notification R
 _Avoid_: shared secret, push key
 
 **Notification Registration**:
-The act of writing the device's push token and Notification Key to a Host over SSH, as one entry scoped to the herdr session the Host targets. Per host, repeatable, and independent of Pairing; removing it disables Agent Notifications from that Host. Hosts that resolve to the same remote plugin config directory (one SSH user's config home, whatever the address or herdr session) share one registration file: a Host owns only the entry carrying its own Notification Key, and the plugin delivers an entry only to hooks of that entry's session (session names compare exactly). Two Hosts that target the same herdr session share one entry per device, and the one that registered last receives the notifications. On herdr-core the Host Helper keeps the registrations in its own directory, never in the plugin's, one entry per device for the core session the Host targets, and on tmux one
-entry per device for the tmux server the Host targets.
+The act of writing the device's push token and Notification Key to a Host over SSH, as one entry scoped to the herdr session the Host targets. Per host, repeatable, and independent of Pairing; removing it disables Agent Notifications from that Host. Hosts that resolve to the same remote plugin config directory (one SSH user's config home, whatever the address or herdr session) share one registration file: a Host owns only the entry carrying its own Notification Key, and the plugin delivers an entry only to hooks of that entry's session (session names compare exactly). Two Hosts that target the same herdr session share one entry per device, and the one that registered last receives the notifications. On herdr-core the Host Helper keeps the registrations in its own directory, never in the plugin's, one entry per device for the core session the Host targets, on tmux one
+entry per device for the tmux server the Host targets, and on Rex one entry
+per device for the Host's Rex server.
 _Avoid_: subscribe, enable push
 
 **Transport**:

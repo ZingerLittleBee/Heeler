@@ -14,6 +14,18 @@ enum ChatProgram: String, Codable, Sendable, CaseIterable {
     case opencode
     case agy
     case amp
+    case droid
+    case devin
+
+    var draftOwnerGuidance: String {
+        switch self {
+        case .devin: String(localized: "Return to the Devin session that owns this draft before sending it.")
+        case .droid: String(localized: "Return to the Droid session that owns this draft before sending it.")
+        default: String(localized: "Return to the conversation that owns this draft before sending it.")
+        }
+    }
+
+    var pinsComposerToSession: Bool { self == .droid || self == .devin }
 
     /// Whether live, non-stale Background Work promotes an Idle or Done
     /// Agent's displayed Console and Composer status to Working (and keeps
@@ -21,7 +33,7 @@ enum ChatProgram: String, Codable, Sendable, CaseIterable {
     var promotesBackgroundWorkToWorking: Bool {
         switch self {
         case .agy, .claude: true
-        case .codex, .pi, .omp, .grok, .opencode, .amp: false
+        case .codex, .pi, .omp, .grok, .opencode, .droid, .devin, .amp: false
         }
     }
 }
@@ -707,8 +719,7 @@ struct ChatToolPreview: Equatable, Sendable {
     }
 
     /// Caps `output` at `limits`, never splitting a character.
-    init(capping output: String, imageCount: Int = 0) {
-        let limits = Self.limits
+    init(capping output: String, imageCount: Int = 0, limits: Limits = ChatToolPreview.limits) {
         var lines = 0
         var bytes = 0
         var end = output.startIndex
@@ -933,6 +944,8 @@ struct ChatNotice: Equatable, Codable, Sendable {
         case answered
         /// A scheduled task fired and started a turn of its own.
         case scheduledTask
+        case information
+        case warning
         /// Anything else worth a line.
         case system
     }
@@ -1008,6 +1021,10 @@ struct ChatDivider: Equatable, Codable, Sendable {
 /// dialog on screen against these to show the full content; the screen
 /// always decides the options.
 struct ChatPendingRequest: Equatable, Sendable {
+    struct ConfirmedPlanFile: Codable, Equatable, Sendable {
+        var path: String
+        var sha256: String
+    }
     var entryID: ChatEntryID
     var callID: String?
     var kind: ChatToolActivity.Kind
@@ -1018,6 +1035,7 @@ struct ChatPendingRequest: Equatable, Sendable {
     var detail: String?
     var questions: [ChatQuestion]
     var planFilePath: String?
+    var confirmedPlanFile: ConfirmedPlanFile?
     /// The change a file call would make, for a card whose dialog the
     /// screen cuts short: Antigravity CLI's edit and write calls.
     var fileChanges: ChatFileChanges?
@@ -1242,6 +1260,12 @@ struct ChatBackgroundWorkItem: Identifiable, Equatable, Codable, Sendable {
     /// Host, whose modification time is a sign it still runs; nil when the
     /// transcript does not say.
     var outputPath: String?
+    /// The task-specific output delivered by its finishing record.
+    var reportedOutput: String?
+    /// A numeric process exit status recorded with the background command's result.
+    var exitCode: Int?
+    /// The enclosing Factory Script that reported this inner command on the transcript.
+    var droidScriptCallID: String?
     /// Claude Code's id for a background command's task, which a stop or a
     /// Monitor's closing event names in place of the launching call; for a
     /// teammate, its agent id, which names its files under `subagents/`.
@@ -1666,7 +1690,13 @@ struct ChatProjectionContext: Equatable, Sendable {
     /// `/name` even when the file did not record a skill part.
     var skillNames: Set<String>
 
-    init(windowStart: UInt64 = 0, activity: ChatAgentActivity = .unknown, skillNames: Set<String> = []) {
+    var requiresIndependentInputSession: Bool
+
+    init(
+        windowStart: UInt64 = 0, activity: ChatAgentActivity = .unknown, skillNames: Set<String> = [],
+        requiresIndependentInputSession: Bool = false
+    ) {
+        self.requiresIndependentInputSession = requiresIndependentInputSession
         self.windowStart = windowStart
         self.activity = activity
         self.skillNames = skillNames

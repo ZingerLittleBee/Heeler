@@ -215,6 +215,28 @@ struct NotificationRegistrationFile: Sendable, Equatable {
         return NotificationRegistrationFile(devices: updated)
     }
 
+    func tidied(
+        for owner: NotificationRegistrationOwner?, deviceToken: String, heldKeys: [Data]?
+    ) -> (file: NotificationRegistrationFile, orphanKeyIDs: Set<String>) {
+        let base = owner.map { self.normalized(for: $0) } ?? self
+        guard let heldKeys else { return (base, []) }
+        let held = Set(heldKeys.map { $0.base64URLEncodedString() })
+        var kept: [JSONValue] = []
+        var orphanKeyIDs: Set<String> = []
+        for entry in base.devices {
+            let key = entry["key"]?.stringValue
+            let isHeld = key.map { held.contains($0) } ?? false
+            guard entry["token"]?.stringValue == deviceToken, !isHeld else {
+                kept.append(entry)
+                continue
+            }
+            if let key = key.flatMap({ Data(base64URLEncoded: $0) }), key.count == 32 {
+                orphanKeyIDs.insert(NotificationEnvelope.keyID(for: key))
+            }
+        }
+        return (NotificationRegistrationFile(devices: kept), orphanKeyIDs)
+    }
+
     /// Removes `live_activity` carrying the Live Activity push token
     /// `liveToken` from every entry except the Host's own. A token belongs to
     /// one activity of one Host; a copy elsewhere is stale (for example left

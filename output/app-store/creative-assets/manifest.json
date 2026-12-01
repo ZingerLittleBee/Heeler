@@ -52,7 +52,7 @@
         1596
       ]
     },
-    "export_sha256": "c216c26e2344ac3eb9e4dfa0a69371dfe8ecca0c8f27f735bc73b810c5f828bf"
+    "export_sha256": "043d4a60bde183a04c102b22e6b125b80682750e167c37d3cc9994ca7745c027"
   },
   {
     "slug": "search-results",
@@ -113,6 +113,6 @@
         2148
       ]
     },
-    "export_sha256": "a48496e8a6dd2c19df3dfc241babeea5cdb32e1a2860189eefba1167f21f3a71"
+    "export_sha256": "ef588d332257bb98fcb535d0de2f082f9e46ee4db7a9f8a4b747da371fe53ce1"
   }
 ]

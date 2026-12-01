@@ -56,7 +56,7 @@ struct ChatDeliveryPolicyTests {
 
     /// Each program's idle capture with an empty input box.
     private static let readyScreens: [ChatProgram: String] = [
-        .amp: "amp-01-idle",
+        .amp: "amp-01-idle", .droid: "droid-01-idle", .devin: "devin-idle",
         .claude: "claude-01-ready", .codex: "codex-00-ready", .pi: "pi-06-empty-editor-119",
         .omp: "omp-08-empty-120-after-first", .grok: "grok-01-idle-empty",
         .opencode: "opencode-02-session-empty-180", .agy: "agy-02-idle-empty-120x40",
@@ -201,7 +201,7 @@ struct ChatDeliveryPolicyTests {
                     == "The Agent's input box already has text, such as a draft or a steer that Stop returned. Send or clear it in the terminal first."
             )
         }
-        #expect(!InputBoxState.text("draft").holdReason(for: .claude).contains("Stop"))
+        #expect(!InputBoxState.text("draft").holdReason(for: .droid).contains("Stop"))
     }
 
     /// herdr reports Codex idle under its plan selector, so no card names
@@ -225,6 +225,9 @@ struct ChatDeliveryPolicyTests {
         )
         #expect(
             InputBoxState.text("draft").holdReason(for: .claude)
+                == "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first.")
+        #expect(
+            InputBoxState.text("draft").holdReason(for: .droid)
                 == "The Agent's input box already has text. Send or clear it in the terminal first.")
     }
 
@@ -367,7 +370,8 @@ struct ChatDeliveryPolicyTests {
         }
 
         #expect(try ending(await blocked("hello")) == [.idle, .working, .done, .unknown])
-        #expect(try ending(busy.validate("/compact")) == (program == .amp ? [] : [.idle, .done]))
+        let compactStates: [AgentStatus] = [.amp, .droid, .devin].contains(program) ? [] : [.idle, .done]
+        #expect(try ending(busy.validate("/compact")) == compactStates)
         #expect(try ending(await unreadable("hello")) == statuses)
         for state in [
             InputBoxState.text("draft"), .disabled("Working."), .overlay("/compact"), .dialog(title: nil),
@@ -459,7 +463,7 @@ struct ChatDeliveryPolicyTests {
         let unknownPolicy = policy(screen: unknown)
         #expect(
             await unknownPolicy.preflight?("hello")
-                == .unconfirmedInputBox("Heeler can't find the Agent's input box on screen."))
+                == .unconfirmedInputBox("Heeler can't find Antigravity CLI's input box on screen."))
         #expect(await unknownPolicy.admittingUnconfirmedInputBox().preflight?("hello") == nil)
 
         // Safety checks still hold under Send Anyway.

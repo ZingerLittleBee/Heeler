@@ -42,27 +42,25 @@ Native iOS companion app for [herdr](https://herdr.dev) and tmux, an agent conso
   the stored tmux executable and `-S <socket>` over SSH exec: `-N` on every
   command except Linux New Workspace, a polling loop for inventory, per-Pane
   control-mode Attaches in `@heeler-attach` sessions, and `@heeler-status`
-  from Claude Code hooks, Pi/Oh My Pi extensions, and Host Helper `pipe-pane`
+  from Claude Code and Droid hooks, Pi/Oh My Pi extensions, and Host Helper `pipe-pane`
   readers (ADRs 0044, 0045, and 0046).
-- Rex Hosts (experimental; one Rex Server per Host, listed by a look) target
-  one running Rex server, API revisions 12 to 19: one WebSocket control link
+- Rex Hosts (one Rex Server per Host, listed by a look) target
+  one running Rex server, API revisions 12 to 24: one WebSocket control link
   carries inventory, events and terminal input, and each open terminal adds a
   data link on a channel of its own, painted from the server's redraw. On
   macOS and Linux each link is a direct-streamlocal channel to the server's
   Unix socket, and connecting never runs `rex`. On native Windows each is an
   SSH exec of `rex.exe -S <pipe> __internal dial-stdio --autostart=false` to its
   named pipe, a platform branch like herdr-core's. Detection never runs
-  `rex`, and connecting never starts a server. New Terminal is the one thing it
-  starts: a shell in a new background window of a session
-  (`session.new_window`), or in a new session (`session.create`), given back at
-  once; a block's size is taken only for a terminal
-  on screen, before its first paint, and given back when it leaves (ADRs 0049
-  to 0053). Rex Agents open the Agent detail: Chat (Claude Code, Codex, Pi
-  and Oh My Pi; Claude Code alone on native Windows, read as a Windows
-  core's Chat reads) reads over SSH (SFTP and bounded read-only execs, nothing
-  installed), writes there only a file the user attaches and, when the user
-  asks from a Pi or Oh My Pi's Chat, Heeler's extension, and types as block
-  requests on the control link (ADRs 0054 to 0056).
+  `rex`, and connecting never starts a server. New Terminal and New Agent
+  create a background window or a new session. Only a visible terminal
+  claims the block's size, then returns it when the terminal leaves. Chat
+  reads over SSH and types through the control link (ADRs 0049 to 0056).
+  For versioned protocol behavior, consult [Rex compatibility](docs/agents/rex-compatibility.md).
+  `HostCapabilities` gates project operations and Chat programs on each
+  system; Host Helper services follow `ServerKind.usesHostHelper` and the
+  Helper's Windows-pipe checks. The [daily acceptance matrix](docs/agents/rex-daily-acceptance.md)
+  records what one dated candidate was verified to do.
 - UI depends on `Transport`, not SSH library types. Pane ids are opaque strings.
   Protocol negotiation enforces a floor, ignores unknown fields, and treats the
   generated protocol version as advisory. API requests are one-shot; subscribe
@@ -74,7 +72,7 @@ Native iOS companion app for [herdr](https://herdr.dev) and tmux, an agent conso
 
 - Build, test, device install, and TestFlight work uses `make`. CI builds the
   committed `Heeler.xcodeproj`; regenerate and commit it when source membership or
-  `project.yml` change. Verification must name its candidate and executed tests.
+  `project.yml` change.
 - Generated wire types use
   `python3 scripts/generate-wire-types.py --schema scripts/herdr-schema.json`.
   The flag-less command queries local herdr. Shared vectors in
@@ -106,8 +104,8 @@ Native iOS companion app for [herdr](https://herdr.dev) and tmux, an agent conso
   run `make plugin` before the `make testflight` that bundles it. Content
   changed without a bump stays on `main` until the next bump. `plugin/` on
   `main` stays directly installable, because older apps install from it.
-- Commits and PRs carry no attribution trailers or email addresses; local hooks
-  and CI enforce the [contribution policy](CONTRIBUTING.md#commit-attribution).
+- Follow the [commit attribution policy](CONTRIBUTING.md#commit-attribution)
+  when crediting human contributors in commit messages and PR descriptions.
   Commits reference issues with `refs #<n>`; a PR that resolves an issue ends
   its body with `Closes #<n>`, a partial one with `refs #<n>`.
 

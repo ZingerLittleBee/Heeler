@@ -57,9 +57,10 @@ enum ChatUnavailableReason: Equatable, Sendable {
     /// The Agent's process carries a variable that stops the program keeping
     /// a Transcript, so there is no file to wait for (ADR 0034).
     case transcriptOff(ChatTranscriptOffVariable, coreCarriesIt: Bool)
-    /// A herdr-core Codex on the shared daemon, whose windows' sessions look alike
-    /// from outside. Only reopening it with `--no-daemon` offers Chat (ADR 0034).
+    /// A Codex on the shared daemon, whose windows' sessions look alike from
+    /// outside. Only reopening it with `--no-daemon` offers Chat (ADR 0034, ADR 0068).
     case codexSharedDaemon
+    case codexReportedElsewhere
     /// A herdr-core program that shows no conversation yet and makes one with its
     /// first message: Antigravity CLI before its first prompt (ADR 0034). There is
     /// nothing to choose, and a Send starts it.
@@ -70,7 +71,7 @@ enum ChatUnavailableReason: Equatable, Sendable {
     /// the conversation again.
     var hidesConversation: Bool {
         switch self {
-        case .startScreen, .amp: true
+        case .startScreen, .amp, .codexReportedElsewhere: true
         default: false
         }
     }
@@ -79,6 +80,7 @@ enum ChatUnavailableReason: Equatable, Sendable {
     /// pick can stand in for it (ADR 0034).
     var leavesItToAPick: Bool {
         switch self {
+        case .cannotTellSession(.droid): false
         case .cannotTellSession, .extensionNotLoaded: true
         case .multipleSessions(_, let offersPick): offersPick
         default: false
@@ -104,7 +106,7 @@ extension ChatProgram {
     var writesNewConversationWithFirstReply: Bool {
         switch self {
         case .pi, .omp: true
-        case .claude, .codex, .grok, .opencode, .agy, .amp: false
+        case .claude, .codex, .grok, .opencode, .agy, .droid, .devin, .amp: false
         }
     }
 
@@ -113,7 +115,7 @@ extension ChatProgram {
     var namesItsSessionThroughHeelersExtension: Bool {
         switch self {
         case .pi, .omp: true
-        case .claude, .codex, .grok, .opencode, .agy, .amp: false
+        case .claude, .codex, .grok, .opencode, .agy, .droid, .devin, .amp: false
         }
     }
 }
@@ -231,12 +233,13 @@ struct ChatConversationSnapshot: Equatable, Sendable {
     /// The live window starts at the source's first record, so nothing it holds is
     /// before what was read.
     var readsFromStart = false
+    var windowStart: UInt64?
     /// Bumped when offsets read before may now locate other records: the
     /// file was rewritten, replaced or moved, or is shorter than the saved
     /// document read it to.
     var layoutGeneration = 0
-    /// Bumped whenever anything above changes.
     var revision = 0
+    var entriesVersion: UInt64 = 0
 }
 
 /// What a reducer is built from: the file it reads and, for a program whose
@@ -278,7 +281,7 @@ struct ChatTranscriptAdapter: Sendable {
     /// store by query rather than from a transcript file (ADR 0025); it
     /// returns nil for a session id the store cannot be asked about. Nil
     /// for a program whose transcript file the engine finds and follows.
-    var makeRecordSource: (@Sendable (_ sessionID: String) -> (any ChatTranscriptSource)?)? = nil
+    var makeRecordSource: (@Sendable (_ sessionID: String, _ transcriptRoot: String?) -> (any ChatTranscriptSource)?)? = nil
 
     /// Whether the conversation is read by query, so there is no file to
     /// look for.
@@ -459,6 +462,7 @@ actor ChatConversationEngine {
     private var context = ChatProjectionContext()
     private var needsProjection = false
     private var snapshot = ChatConversationSnapshot()
+    private var nextEntriesVersion: UInt64 = 0
     private var lastSave: (revision: Int, date: Date)?
     private let workflowLimits: WorkflowLimits
     /// Journals by the Workflow's id, for the Workflows the transcript
@@ -559,7 +563,7 @@ actor ChatConversationEngine {
                 break
             }
             cached = document
-            update {
+            update(mayChangeEntries: true) {
                 $0.transcript = Self.restoredTranscript(from: document)
                 $0.readOffset = document.coverageEnd
                 $0.isFromCache = !document.entries.isEmpty
@@ -587,7 +591,7 @@ actor ChatConversationEngine {
         setContext(context)
         do {
             if let makeRecordSource = adapter.makeRecordSource {
-                if let source = makeRecordSource(reference.sessionID) {
+                if let source = makeRecordSource(reference.sessionID, transcriptRoot) {
                     try await follow(source)
                 } else {
                     stop(.unidentifiedSession(reference.program))
@@ -1581,6 +1585,9 @@ actor ChatConversationEngine {
                 let name = reference.program == .omp ? "Oh My Pi" : "Pi"
                 return .unavailable(.unsupportedFormat(String(localized: "\(name) session version \(version)")))
             }
+        case .droid:
+            return .found(try await DroidTranscriptLocator(files: files).locate(
+                sessionID: reference.sessionID, directories: directories, reportedFolder: transcriptRoot))
         case .grok:
             switch try await GrokTranscriptLocator(files: files).locate(
                 sessionID: reference.sessionID, directories: directories, configRoot: transcriptRoot)
@@ -1611,7 +1618,7 @@ actor ChatConversationEngine {
             case .failure(.notFound):
                 return .unavailable(.notFound(searchedAll: true))
             }
-        case .opencode, .amp:
+        case .opencode, .devin, .amp:
             // Its store is read by query, so `open` never looks for a file.
             return .unavailable(.unsupportedSession)
         }
@@ -1742,7 +1749,7 @@ actor ChatConversationEngine {
         olderSearch = nil
         needsProjection = false
         let restored = Self.restoredTranscript(from: cached)
-        update {
+        update(mayChangeEntries: true) {
             $0.transcript = restored
             $0.phase = .following(path: path)
             $0.readFailure = nil
@@ -1750,6 +1757,7 @@ actor ChatConversationEngine {
             $0.olderAwaitsUser = cached.olderAwaitsUser ?? false
             $0.older = cached.reachedStart ? .reachedStart : .available
             $0.readOffset = cached.coverageEnd
+            $0.windowStart = cached.coverageStart
             if movedLayout { $0.layoutGeneration += 1 }
         }
         lastSave = (snapshot.revision, now())
@@ -1774,8 +1782,15 @@ actor ChatConversationEngine {
     private func start(
         _ source: any ChatTranscriptSource, lines: [ChatLine], hydratingFromCache: Bool = false
     ) async throws {
+        let firstLine = try await firstLine(for: source)
+        if reference.program == .droid {
+            let header = firstLine ?? lines.first
+            guard let header, header.offset == 0, DroidTranscriptLocator.sessionID(inHead: header.data) == reference.sessionID else {
+                throw ChatSourceUnavailable(reason: .mismatched)
+            }
+        }
         var reducer = adapter.makeReducer(
-            ChatReducerSeed(path: source.path, firstLine: try await firstLine(for: source)))
+            ChatReducerSeed(path: source.path, firstLine: firstLine))
         reducer.append(lines)
         if let format = reducer.unsupportedFormat {
             stop(.unsupportedFormat(format))
@@ -1914,10 +1929,11 @@ actor ChatConversationEngine {
             case (false, .loading) where olderSearch != nil: .loading
             case (false, _): .available
             }
-        update {
+        update(mayChangeEntries: true) {
             $0.transcript = transcript
             $0.older = older
             $0.readOffset = source.readOffset
+            $0.windowStart = windowStart
         }
     }
 
@@ -1933,10 +1949,19 @@ actor ChatConversationEngine {
         error is CancellationError || error as? TransportError == .cancelled
     }
 
-    private func update(_ change: (inout ChatConversationSnapshot) -> Void) {
+    private func update(mayChangeEntries: Bool = false, _ change: (inout ChatConversationSnapshot) -> Void) {
         var next = snapshot
         change(&next)
-        guard next != snapshot else { return }
+        if mayChangeEntries {
+            if next.transcript.entries != snapshot.transcript.entries {
+                nextEntriesVersion &+= 1
+                next.entriesVersion = nextEntriesVersion
+            } else if next == snapshot {
+                return
+            }
+        } else if next == snapshot {
+            return
+        }
         next.revision = snapshot.revision + 1
         snapshot = next
     }

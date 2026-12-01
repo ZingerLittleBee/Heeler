@@ -172,10 +172,25 @@ struct QuestionFormTests {
     @Test func theReviewMustListTheAnswersGiven() throws {
         let form = try #require(QuestionForm(card: try Self.card("claude-08-c4-auq-q1", Self.claudeRequest)))
         let review = try Self.dialog("claude-14-c4-review")
-        #expect(form.review(review, shows: [.options([0, 2]), .text("Medium")]))
-        #expect(!form.review(review, shows: [.options([0]), .text("Medium")]))
-        #expect(!form.review(review, shows: [.options([0, 2]), .option(0)]))
-        #expect(!form.review(try Self.dialog("claude-11-c4-q2"), shows: [.options([0, 2]), .text("Medium")]))
+        #expect(form.reviewDifference(review, from: [.options([0, 2]), .text("Medium")]) == nil)
+        #expect(form.reviewDifference(review, from: [.options([0]), .text("Medium")]) == .question(0))
+        #expect(form.reviewDifference(review, from: [.options([0, 2]), .option(0)]) == .question(1))
+        #expect(
+            form.reviewDifference(try Self.dialog("claude-11-c4-q2"), from: [.options([0, 2]), .text("Medium")]) == .page)
+    }
+
+    @Test func aWrappedReviewWithQuotedLabelsListsTheAnswersGiven() throws {
+        let long = try #require(QuestionForm(card: try Self.card("claude-44-c13-phone-long-q1", Self.longRequest)))
+        let wrapped = try Self.dialog("claude-45-c13-phone-long-review-wrapped")
+        #expect(long.reviewDifference(wrapped, from: [.option(0), .option(0), .option(0)]) == nil)
+        #expect(long.reviewDifference(wrapped, from: [.option(0), .option(1), .option(0)]) == .question(1))
+
+        let mixed = try #require(QuestionForm(card: try Self.card("claude-46-c13-phone-mixed-q1", Self.mixedRequest)))
+        let quoted = try Self.dialog("claude-47-c13-phone-mixed-review-quoted")
+        let name = QuestionFormAnswer.text("Paper Trail, for drafts (working title)")
+        #expect(mixed.reviewDifference(quoted, from: [.option(1), .options([0, 1, 2]), name]) == nil)
+        #expect(mixed.reviewDifference(quoted, from: [.option(1), .options([0, 1]), name]) == .question(1))
+        #expect(mixed.reviewDifference(quoted, from: [.option(1), .options([0, 1, 2]), .option(1)]) == .question(2))
     }
 
     // MARK: The drawn program
@@ -320,7 +335,9 @@ struct QuestionFormTests {
             return
         }
         #expect(excerpt.numbered == [1: "Submit answers", 2: "Cancel"])
-        #expect(store.notice?.hasPrefix("Claude's review lists other answers") == true)
+        #expect(
+            store.notice
+                == "Claude's review doesn't match the card at question 2, so Heeler didn't submit the answers. Check them here or in the terminal.")
     }
 
     @Test func textTheDialogWontTakeSendsNothing() async throws {
@@ -355,6 +372,59 @@ struct QuestionFormTests {
                 header: $0.header, text: $0.text, options: $0.options.map { ChatQuestion.Option(label: $0) },
                 isMultiSelect: $0.isMultiSelect)
         })
+
+    private static let longRequest = ChatPendingRequest(
+        entryID: ChatEntryID("tool:toolu_long"), callID: "toolu_long", kind: .question, toolName: "AskUserQuestion",
+        summary: "Storage, conflicts and retries",
+        questions: [
+            ChatQuestion(
+                header: "Storage",
+                text:
+                    "Which storage approach should the sync service use for offline drafts, given that the app must keep working on flaky networks and older devices?",
+                options: [
+                    "SQLite with a write-ahead log, synced in batches (Recommended)",
+                    "Plain JSON files per draft, uploaded one by one",
+                    "Core Data with CloudKit mirroring, if the account allows it",
+                ].map { ChatQuestion.Option(label: $0) }),
+            ChatQuestion(
+                header: "Conflicts",
+                text:
+                    "How should conflicts be resolved when the same draft was edited on two devices before either of them reconnected to the server?",
+                options: [
+                    "Last writer wins, keeping the older copy in history (Recommended)",
+                    "Ask the user to pick a version, showing both side by side",
+                    "Merge line by line, falling back to asking on overlap",
+                ].map { ChatQuestion.Option(label: $0) }),
+            ChatQuestion(
+                header: "Retries",
+                text:
+                    "When should the app retry uploads that failed, and how long should it keep trying before it gives up and tells the user about the failure?",
+                options: [
+                    "Exponential backoff up to an hour, then notify (Recommended)",
+                    "Retry on every launch and network change, never give up",
+                    "Retry three times within a minute, then show an error",
+                ].map { ChatQuestion.Option(label: $0) }),
+        ])
+
+    private static let mixedRequest = ChatPendingRequest(
+        entryID: ChatEntryID("tool:toolu_mixed"), callID: "toolu_mixed", kind: .question, toolName: "AskUserQuestion",
+        summary: "Size, platforms and name",
+        questions: [
+            ChatQuestion(header: "Size", text: "Which size?", options: ["Small", "Large"].map { ChatQuestion.Option(label: $0) }),
+            ChatQuestion(
+                header: "Platforms",
+                text:
+                    "Which platforms should the first release support, given that the team has only two engineers and a fixed launch date in the spring?",
+                options: [
+                    "iPhone and iPad, sharing one universal build (Recommended)",
+                    "Mac, through Catalyst, if it costs under a week",
+                    #"Apple Watch "lite" for notifications"#,
+                ].map { ChatQuestion.Option(label: $0) },
+                isMultiSelect: true),
+            ChatQuestion(
+                header: "Name", text: "What should the app be called on the store?",
+                options: ["Drafts Sync", "Paper Trail"].map { ChatQuestion.Option(label: $0) }),
+        ])
 
     static let codexRequest = ChatPendingRequest(
         entryID: ChatEntryID("call_q"), callID: "call_q", kind: .question, toolName: "request_user_input",

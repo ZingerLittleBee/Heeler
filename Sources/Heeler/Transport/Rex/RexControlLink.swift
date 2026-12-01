@@ -146,7 +146,7 @@ actor RexControlLink {
         /// The largest message accepted from the server.
         var maximumInboundBytes = 16 * 1024 * 1024
         /// Client pings, so a connection that went silent is noticed.
-        var keepalive: WebSocketLink.Options.Keepalive? = .init(interval: .seconds(30), pongDeadline: .seconds(30))
+        var keepalive: WebSocketLink.Options.Keepalive? = .init(interval: .seconds(30), pongDeadline: .seconds(15))
         var webSocket: WebSocketLink.Options {
             var options = WebSocketLink.Options()
             options.maximumMessageBytes = maximumInboundBytes

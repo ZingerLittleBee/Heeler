@@ -640,6 +640,217 @@ struct PiChatTests {
         #expect(tool.questions.map(\.answer) == ["y", "p, q"])
     }
 
+    @Test func ompHTMLFormAskRadioPendingAnsweredAndCancelled() throws {
+        let html = """
+            <form>
+              <fieldset>
+                <legend>Teste: qual opção você escolhe?</legend>
+                <label><input type="radio" name="opcao" value="a" checked> Opção A</label>
+                <label><input type="radio" name="opcao" value="b"> Opção B</label>
+                <label><input type="radio" name="opcao" value="c"> Opção C</label>
+              </fieldset>
+            </form>
+            """
+        let callRecord = try Self.htmlAskCallLine(id: "a", callID: "c", html: html, intent: "Testing single radio question")
+
+        // Pending request carries parsed question, options, and checked default.
+        var pending = PiTranscriptReducer(program: .omp)
+        pending.append(Self.lines([Self.header, callRecord]))
+        let pendingTranscript = pending.transcript(.init(activity: .blocked))
+        let request = try #require(pendingTranscript.pendingRequests.first)
+        #expect(request.kind == .question)
+        #expect(request.toolName == "ask")
+        #expect(request.summary == "Teste: qual opção você escolhe?")
+        #expect(
+            request.questions
+                == [
+                    ChatQuestion(
+                        id: "opcao", text: "Teste: qual opção você escolhe?",
+                        options: ["Opção A", "Opção B", "Opção C"], isMultiSelect: false, recommendedIndex: 0)
+                ])
+
+        // JSON answer in content without details maps option value back to its label.
+        var answeredJSON = PiTranscriptReducer(program: .omp)
+        answeredJSON.append(
+            Self.lines([
+                Self.header,
+                callRecord,
+                #"{"type":"message","id":"r","parentId":"a","message":{"role":"toolResult","toolCallId":"c","toolName":"ask","content":[{"type":"text","text":"User answers:\n{\"opcao\":\"a\"}\nOption notes:\n- none"}],"isError":false}}"#,
+            ]))
+        let jsonTool = try #require(Self.tool("c", in: answeredJSON.transcript(.init())))
+        #expect(jsonTool.status == .succeeded)
+        #expect(jsonTool.questions.first?.answer == "Opção A")
+
+        // Structured details.answers records answers by control name.
+        var answeredDetails = PiTranscriptReducer(program: .omp)
+        answeredDetails.append(
+            Self.lines([
+                Self.header,
+                callRecord,
+                #"{"type":"message","id":"r","parentId":"a","message":{"role":"toolResult","toolCallId":"c","toolName":"ask","content":[{"type":"text","text":"User answers:\n{\"opcao\":\"b\"}"}],"details":{"answers":[{"name":"opcao","question":"Teste: qual opção você escolhe?","answer":"Opção B"}]},"isError":false}}"#,
+            ]))
+        let detailsTool = try #require(Self.tool("c", in: answeredDetails.transcript(.init())))
+        #expect(detailsTool.status == .succeeded)
+        #expect(detailsTool.questions.first?.answer == "Opção B")
+
+        // Cancelled HTML form reports "Ask input was cancelled" -> declined.
+        var cancelled = PiTranscriptReducer(program: .omp)
+        cancelled.append(
+            Self.lines([
+                Self.header,
+                callRecord,
+                #"{"type":"message","id":"r","parentId":"a","message":{"role":"toolResult","toolCallId":"c","toolName":"ask","content":[{"type":"text","text":"Ask input was cancelled"}],"isError":true}}"#,
+            ]))
+        let cancelledTool = try #require(Self.tool("c", in: cancelled.transcript(.init())))
+        #expect(cancelledTool.status == .declined)
+        #expect(cancelledTool.questions.allSatisfy { $0.answer == nil })
+
+        // Interrupted HTML form -> interrupted.
+        var interrupted = PiTranscriptReducer(program: .omp)
+        interrupted.append(
+            Self.lines([
+                Self.header,
+                callRecord,
+                #"{"type":"message","id":"r","parentId":"a","message":{"role":"toolResult","toolCallId":"c","toolName":"ask","content":[{"type":"text","text":"Ask interrupted by message. The user sent a steering message instead."}],"isError":true}}"#,
+            ]))
+        #expect(Self.tool("c", in: interrupted.transcript(.init()))?.status == .interrupted)
+    }
+
+    @Test func ompHTMLFormAskSupportsControlsAndLabels() throws {
+        let html = """
+            <form>
+              <style>.ignored { color: red; }</style>
+              <script>const ignored = "<div>nope</div>";</script>
+              <input type="hidden" name="csrf" value="tok">
+              <fieldset>
+                <legend>Services &amp; Infra</legend>
+                <p>Which modules to enable?</p>
+                <label><input type="checkbox" name="features" value="auth" checked> <strong>Auth</strong> &amp; SSO</label>
+                <label><input type="checkbox" name="features" value="logs"> Audit <code>logs</code></label>
+                <label><input type="checkbox" name="features" value="legacy" disabled> Legacy</label>
+              </fieldset>
+              <fieldset>
+                <legend>Region</legend>
+                <select name="region">
+                  <option disabled>Choose&#8230;</option>
+                  <optgroup label="Americas">
+                    <option value="us">US East</option>
+                  </optgroup>
+                  <option value="eu" selected>EU West &#x2014; Frankfurt</option>
+                </select>
+              </fieldset>
+              <label for="tags">Release tags</label>
+              <select id="tags" name="tags" multiple>
+                <option value="api">API</option>
+                <option value="cli" selected>CLI</option>
+              </select>
+              <label>TTL (days) <input type="number" name="ttl_days" value="30"></label>
+              <textarea name="notes" placeholder="Extra &quot;notes&quot;"></textarea>
+              <button type="submit">Submit</button>
+            </form>
+            """
+        let callRecord = try Self.htmlAskCallLine(id: "a", callID: "c", html: html)
+        var reducer = PiTranscriptReducer(program: .omp)
+        reducer.append(
+            Self.lines([
+                Self.header,
+                callRecord,
+                #"{"type":"message","id":"r","parentId":"a","message":{"role":"toolResult","toolCallId":"c","toolName":"ask","content":[{"type":"text","text":"No answer before the timeout; submitted the form's current values:\n{\"features\":[\"auth\",\"logs\"],\"region\":\"eu\",\"tags\":[\"api\",\"cli\"],\"ttl_days\":30,\"notes\":\"ship it\"}"}],"isError":false}}"#,
+            ]))
+        let tool = try #require(Self.tool("c", in: reducer.transcript(.init())))
+        #expect(tool.title == "Which modules to enable?")
+        #expect(
+            tool.questions
+                == [
+                    ChatQuestion(
+                        id: "features", header: "Services & Infra", text: "Which modules to enable?",
+                        options: ["Auth & SSO", "Audit logs"], isMultiSelect: true, recommendedIndex: nil,
+                        answer: "Auth & SSO, Audit logs"),
+                    ChatQuestion(
+                        id: "region", header: nil, text: "Region",
+                        options: ["US East", "EU West — Frankfurt"], isMultiSelect: false, recommendedIndex: 1,
+                        answer: "EU West — Frankfurt"),
+                    ChatQuestion(
+                        id: "tags", header: nil, text: "Release tags",
+                        options: ["API", "CLI"], isMultiSelect: true, recommendedIndex: nil,
+                        answer: "API, CLI"),
+                    ChatQuestion(
+                        id: "ttl_days", header: nil, text: "TTL (days)",
+                        options: [], isMultiSelect: false, recommendedIndex: nil,
+                        answer: "30"),
+                    ChatQuestion(
+                        id: "notes", header: nil, text: "Extra \"notes\"",
+                        options: [], isMultiSelect: false, recommendedIndex: nil,
+                        answer: "ship it"),
+                ])
+    }
+
+    @Test func ompHTMLFormAskBoolDeckFallbackAndPagedResult() throws {
+        // Booldeck cards map true/false answers to their yes/no labels.
+        let deckHTML = #"<form><booldeck yes="Ship" no="Hold"><card name="release"><p>Publish v2?</p></card></booldeck></form>"#
+        let deckCall = try Self.htmlAskCallLine(id: "a", callID: "deck", html: deckHTML)
+        var deckReducer = PiTranscriptReducer(program: .omp)
+        deckReducer.append(
+            Self.lines([
+                Self.header,
+                deckCall,
+                #"{"type":"message","id":"r","parentId":"a","message":{"role":"toolResult","toolCallId":"deck","toolName":"ask","content":[{"type":"text","text":"{\"release\":true}"}],"isError":false}}"#,
+            ]))
+        let deckTool = try #require(Self.tool("deck", in: deckReducer.transcript(.init())))
+        #expect(
+            deckTool.questions
+                == [
+                    ChatQuestion(
+                        id: "release", text: "Publish v2?", options: ["Ship", "Hold"],
+                        isMultiSelect: false, answer: "Ship")
+                ])
+
+        // Unmappable form falls back to showing its legend/text instead of an empty question list.
+        let fallbackHTML = #"<form><fieldset><legend>Review deployment checklist</legend><p>Confirm manually</p><button type="submit">OK</button></fieldset></form>"#
+        let fallbackCall = try Self.htmlAskCallLine(id: "a", callID: "fb", html: fallbackHTML)
+        var fallbackReducer = PiTranscriptReducer(program: .omp)
+        fallbackReducer.append(Self.lines([Self.header, fallbackCall]))
+        let fallbackRequest = try #require(fallbackReducer.transcript(.init(activity: .blocked)).pendingRequests.first)
+        #expect(fallbackRequest.summary == "Review deployment checklist")
+        #expect(fallbackRequest.questions == [ChatQuestion(text: "Review deployment checklist")])
+
+        // A paged result whose ask call was above the read window still builds questions from details.answers.
+        var paged = PiTranscriptReducer(program: .omp)
+        paged.append(
+            Self.lines([
+                #"{"type":"message","id":"r","parentId":"a","message":{"role":"toolResult","toolCallId":"paged","toolName":"ask","content":[{"type":"text","text":"User answers:\n{\"opcao\":\"a\"}"}],"details":{"answers":[{"name":"opcao","question":"Qual opção?","answer":"Opção A"}]},"isError":false}}"#,
+            ]))
+        let pagedTool = try #require(Self.tool("paged", in: paged.transcript(.init())))
+        #expect(pagedTool.title == "Qual opção?")
+        #expect(pagedTool.questions == [ChatQuestion(id: "opcao", text: "Qual opção?", answer: "Opção A")])
+    }
+
+    private static func htmlAskCallLine(id: String, callID: String, html: String, intent: String? = nil) throws
+        -> String
+    {
+        var arguments: [String: Any] = ["html": html]
+        if let intent { arguments["i"] = intent }
+        let record: [String: Any] = [
+            "type": "message",
+            "id": id,
+            "parentId": NSNull(),
+            "message": [
+                "role": "assistant",
+                "content": [
+                    [
+                        "type": "toolCall",
+                        "id": callID,
+                        "name": "ask",
+                        "arguments": arguments,
+                    ]
+                ],
+                "stopReason": "toolUse",
+            ],
+        ]
+        let data = try JSONSerialization.data(withJSONObject: record)
+        return try #require(String(data: data, encoding: .utf8))
+    }
+
     @Test func toolWithoutATargetIsSubtitledByItsIntent() {
         var reducer = PiTranscriptReducer()
         reducer.append(

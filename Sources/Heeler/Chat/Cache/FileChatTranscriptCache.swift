@@ -23,6 +23,7 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
     /// Agent directory belongs to.
     private let knownHosts: any KnownHostsStore
     private var allowedHosts: Set<UUID>?
+    private var removedHosts: Set<UUID> = []
     private var knownTotalBytes: Int64?
 
     init(
@@ -78,7 +79,7 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
     }
 
     func save(_ document: ChatCacheDocument) {
-        if let allowedHosts, !allowedHosts.contains(document.key.hostID) { return }
+        guard isAllowed(document.key.hostID) else { return }
         let url = fileURL(document.key)
         guard let data = encodeWithinBudget(document) else {
             removeFile(url)
@@ -100,7 +101,7 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
 
     func saveAgentDirectory(_ contents: ChatAgentDirectory.Contents, for host: Host) async {
         let hostKeys = await ChatAgentDirectory.trustedHostKeys(for: host.id, in: knownHosts)
-        if let allowedHosts, !allowedHosts.contains(host.id) { return }
+        guard isAllowed(host.id) else { return }
         let url = agentDirectoryURL(host.id)
         let directory = ChatAgentDirectory(contents, for: host, hostKeys: hostKeys)
         guard !directory.agents.isEmpty || directory.workspaces?.isEmpty == false || directory.sidebarSnapshot != nil,
@@ -164,12 +165,29 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
     }
 
     func retainHosts(_ hostIDs: Set<UUID>) {
+        removedHosts.subtract(hostIDs)
         allowedHosts = hostIDs
         let keep = Set(hostIDs.map { $0.uuidString.lowercased() })
+        var removedFolders = 0
         for url in contents(of: versionRoot) where !keep.contains(url.lastPathComponent) {
             removeFile(url)
+            removedFolders += 1
+        }
+        if removedFolders > 0 {
+            Self.log.info(
+                "Chat cache sweep removed \(removedFolders, privacy: .public) host folders (retained=\(hostIDs.count, privacy: .public), reason=retainHosts)"
+            )
         }
         knownTotalBytes = nil
+    }
+
+    func removeHost(_ hostID: UUID) {
+        removedHosts.insert(hostID)
+        allowedHosts?.remove(hostID)
+        let directory = hostDirectory(hostID)
+        guard fileManager.fileExists(atPath: directory.path) else { return }
+        removeFile(directory)
+        Self.log.info("Chat cache sweep removed 1 host folder (reason=hostRemoved)")
     }
 
     func removeAll() {
@@ -187,31 +205,54 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
     /// limit, then the least recently used until usage is under the low-water
     /// mark, and finally empty Host directories.
     func prune() {
+        var removedFolders = 0
+        var removedFiles = 0
         for url in contents(of: root) where url.lastPathComponent != Self.versionDirectory {
             removeFile(url)
+            removedFiles += 1
         }
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey]
         var documents: [(url: URL, size: Int64, modified: Date)] = []
         let expiry = now().addingTimeInterval(-policy.maxAge)
         for hostDirectory in contents(of: versionRoot) {
-            guard UUID(uuidString: hostDirectory.lastPathComponent) != nil,
-                (try? hostDirectory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-            else {
+            guard UUID(uuidString: hostDirectory.lastPathComponent) != nil else {
                 removeFile(hostDirectory)
+                removedFolders += 1
+                continue
+            }
+            guard let isDirectory = try? hostDirectory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory else {
+                continue
+            }
+            guard isDirectory else {
+                removeFile(hostDirectory)
+                removedFiles += 1
                 continue
             }
             for url in contents(of: hostDirectory) {
-                let values = try? url.resourceValues(forKeys: Set(keys))
-                guard url.pathExtension == "json", values?.isDirectory != true else {
+                guard url.pathExtension == "json" else {
                     removeFile(url)
+                    removedFiles += 1
                     continue
                 }
-                let modified = values?.contentModificationDate ?? .distantPast
+                guard let values = try? url.resourceValues(forKeys: Set(keys)) else {
+                    // Keep files whose metadata could not be read rather than
+                    // treating them as expired.
+                    continue
+                }
+                guard values.isDirectory != true else {
+                    removeFile(url)
+                    removedFolders += 1
+                    continue
+                }
+                guard let modified = values.contentModificationDate else {
+                    continue
+                }
                 guard modified >= expiry else {
                     removeFile(url)
+                    removedFiles += 1
                     continue
                 }
-                documents.append((url, Int64(values?.fileSize ?? 0), modified))
+                documents.append((url, Int64(values.fileSize ?? 0), modified))
             }
         }
         var total = documents.reduce(Int64(0)) { $0 + $1.size }
@@ -219,16 +260,28 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
             for document in documents.sorted(by: { $0.modified < $1.modified }) {
                 guard total > policy.lowWater else { break }
                 removeFile(document.url)
+                removedFiles += 1
                 total -= document.size
             }
         }
         for hostDirectory in contents(of: versionRoot) where contents(of: hostDirectory).isEmpty {
             removeFile(hostDirectory)
+            removedFolders += 1
+        }
+        if removedFolders > 0 || removedFiles > 0 {
+            Self.log.info(
+                "Chat cache sweep removed \(removedFolders, privacy: .public) host folders and \(removedFiles, privacy: .public) files (reason=prune)"
+            )
         }
         knownTotalBytes = total
     }
 
     // MARK: Helpers
+
+    private func isAllowed(_ hostID: UUID) -> Bool {
+        guard !removedHosts.contains(hostID) else { return false }
+        return allowedHosts?.contains(hostID) ?? true
+    }
 
     private static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()

@@ -6,17 +6,25 @@ import UIKit.UIGestureRecognizerSubclass
 struct TerminalBackspaceButton: UIViewRepresentable {
     var usesSymbol = false
     var isToolbar = false
+    var isAccessibilityHidden = false
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeUIView(context: Context) -> TerminalRepeatingBackspaceButton {
-        TerminalRepeatingBackspaceButton(usesSymbol: usesSymbol, isToolbar: isToolbar, action: action)
+        let button = TerminalRepeatingBackspaceButton(usesSymbol: usesSymbol, isToolbar: isToolbar, action: action)
+        button.isEnabled = isEnabled
+        button.isAccessibilityElement = !isAccessibilityHidden && isEnabled
+        button.accessibilityElementsHidden = isAccessibilityHidden || !isEnabled
+        button.reduceMotion = reduceMotion
+        return button
     }
 
     func updateUIView(_ view: TerminalRepeatingBackspaceButton, context: Context) {
         view.keyAction = action
         view.isEnabled = isEnabled
+        view.isAccessibilityElement = !isAccessibilityHidden && isEnabled
+        view.accessibilityElementsHidden = isAccessibilityHidden || !isEnabled
         view.reduceMotion = reduceMotion
     }
 

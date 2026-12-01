@@ -1,16 +1,17 @@
-# Connect herdr-core
+# Connect Herdr Core
 
-Agents in the Herdr desktop app belong to herdr-core, a server separate from Herdr TUI. On a machine that runs both, each is a Server of the same Host in Heeler. Most people run herdr-core with the Herdr desktop app on a Mac, and Heeler also connects to Linux herdr-core and [native Windows](#native-windows) `herdr-core.exe`. On macOS and Linux, Agent Notifications, Live Activity, and Usage need the [Host Helper](#host-helper).
+Agents in the Herdr desktop app belong to Herdr Core, a server separate from Herdr TUI. On a machine that runs both, each is a Server of the same Host in Heeler. Most people run Herdr Core with the Herdr desktop app on a Mac, and Heeler also connects to Linux Herdr Core and [native Windows](#native-windows) `herdr-core.exe`. On macOS and Linux, Agent Notifications, Live Activity, and Usage need the [Host Helper](#host-helper).
 
 ## Before you start
 
+- [Heeler](https://apps.apple.com/app/id6797263135) installed on your iPhone or iPad.
 - Remote Login turned on for the Mac and its SSH fingerprint noted: [Prepare the Host](overlay-networks.md#prepare-the-host). On Linux, run OpenSSH. On Windows, follow [Windows setup](windows-setup.md).
-- The Herdr desktop app running on the Mac, or herdr-core running on Linux or [native Windows](#native-windows).
+- The Herdr desktop app running on the Mac, or Herdr Core running on Linux or [native Windows](#native-windows).
 - A way for your phone to reach the Mac: directly on the same network, or over an [overlay network](overlay-networks.md). A Host can have [multiple routes](host-routes.md).
 
 ## Add a Host
 
-Heeler never starts a core when connecting or checking. Start the Herdr desktop app or herdr-core first.
+Heeler never starts a core when connecting or checking. Start the Herdr desktop app or Herdr Core first.
 
 ### 1. Connect
 
@@ -27,24 +28,24 @@ Heeler never starts a core when connecting or checking. Start the Herdr desktop 
 
 Heeler looks once without starting anything and lists what the machine runs:
 
-<a href="images/hosts/add-host-servers.png"><img src="images/hosts/add-host-servers.png" width="300" alt="New Host sheet on the Servers step listing Herdr TUI, herdr-core, and tmux as checked, an optional Name field, and Add Host with 3 Servers"></a>
+<a href="images/hosts/add-host-servers.png"><img src="images/hosts/add-host-servers.png" width="300" alt="New Host sheet on the Servers step listing Herdr TUI, Herdr Core, and Tmux as checked, an optional Name field, and Add Host with 3 Servers"></a>
 
 | Heeler found | What to do |
 | --- | --- |
-| herdr-core | Leave it checked and tap **Add Host with 1 Server**. |
-| herdr-core beside Herdr TUI or tmux | Check each one you want in Heeler. They are all Servers of this one Host. |
-| No herdr-core | Add the Host anyway. Start the core, open the Host, tap **Scan Again**, and turn on **herdr-core**. |
-| A core started with `HC_SESSION=<name>` | Add the Host, open it, tap **Add by Name…**, choose **herdr-core**, type the name, and tap **Turn On**. |
+| Herdr Core | Leave it checked and tap **Add Host with 1 Server**. |
+| Herdr Core beside Herdr TUI or Tmux | Check each one you want in Heeler. They are all Servers of this one Host. |
+| No Herdr Core | Add the Host anyway. Start the core, open the Host, tap **Scan Again**, and turn on **Herdr Core**. |
+| A core started with `HC_SESSION=<name>` | Add the Host, open it, tap **Add by Name…**, choose **Herdr Core**, type the name, and tap **Turn On**. |
 
 Each Server has a switch on the Host's page. Tap a Server that is on to open its own page, with its checks and Host Helper. The connection is the Host's, under **Routes**.
 
 | The Host's page | Add by Name |
 | --- | --- |
-| <a href="images/hosts/host-page.png"><img src="images/hosts/host-page.png" width="260" alt="Host page for Studio Mac showing Herdr TUI, herdr-core, and tmux running with their switches on, Scan Again, Add by Name…, Routes with the route in use, and Plugin & Helper"></a> | <a href="images/hosts/add-by-name.png"><img src="images/hosts/add-by-name.png" width="260" alt="Add by Name sheet with a Kind picker, a name field, and Turn On"></a> |
+| <a href="images/hosts/host-page.png"><img src="images/hosts/host-page.png" width="260" alt="Host page for Studio Mac showing Herdr TUI, Herdr Core, and Tmux running with their switches on, Scan Again, Add by Name…, Routes with the route in use, and Plugin & Helper"></a> | <a href="images/hosts/add-by-name.png"><img src="images/hosts/add-by-name.png" width="260" alt="Add by Name sheet with a Kind picker, a name field, and Turn On"></a> |
 
-**It worked if** the Host's row shows a green **herdr-core** tag, the Host's page lists herdr-core as **Running** with its version, and the Server's page shows **herdr-core running** passing.
+**It worked if** the Host's row shows a green **Herdr Core** tag, the Host's page lists Herdr Core as **Running** with its version, and the Server's page shows **Herdr Core running** passing.
 
-<a href="images/hosts/hosts-list.png"><img src="images/hosts/hosts-list.png" width="300" alt="Hosts tab showing Studio Mac connected with green tags for Herdr TUI, tmux, and herdr-core"></a>
+<a href="images/hosts/hosts-list.png"><img src="images/hosts/hosts-list.png" width="300" alt="Hosts tab showing Studio Mac connected with green tags for Herdr TUI, Tmux, and Herdr Core"></a>
 
 ## When it does not connect
 
@@ -52,13 +53,13 @@ While the core is stopped, Heeler rechecks on its own, or you can tap **Run Chec
 
 | Host reads | What to do |
 | --- | --- |
-| **herdr-core is not running** | Start the Herdr desktop app or herdr-core. A core started under another name is a Server of its own: turn it on with **Add by Name…**. If a crash left a socket file, start the core or allow stream-local forwarding. |
-| **herdr-core is not installed** | Install herdr-core on the SSH `PATH`, at `~/.local/bin/herdr-core`, or with its Windows installer, then tap **Run Checks Again**. |
-| **herdr-core needs an update** | Run the update command on the Server's page, then tap **Run Checks Again**. |
+| **Herdr Core is not running** | Start the Herdr desktop app or Herdr Core. A core started under another name is a Server of its own: turn it on with **Add by Name…**. If a crash left a socket file, start the core or allow stream-local forwarding. |
+| **Herdr Core is not installed** | Install Herdr Core on the SSH `PATH`, at `~/.local/bin/herdr-core`, or with its Windows installer, then tap **Run Checks Again**. |
+| **Herdr Core needs an update** | Run the update command on the Server's page, then tap **Run Checks Again**. |
 | **The SSH server refuses socket forwarding** | Set `AllowStreamLocalForwarding yes` in `sshd_config`, reload `sshd`, and tap **Run Checks Again**. |
-| **The herdr-core socket path is too long** | Use a shorter session name or socket path. |
+| **The Herdr Core socket path is too long** | Use a shorter session name or socket path. |
 
-On Linux when the core is stopped, tap **Start herdr-core** under the checks and confirm **Start** to launch the session via your login shell and turn on systemd linger. On macOS and Windows, the Server's page shows the command to run there.
+On Linux when the core is stopped, tap **Start Herdr Core** under the checks and confirm **Start** to launch the session via your login shell and turn on systemd linger. On macOS and Windows, the Server's page shows the command to run there.
 
 ## The Console
 
@@ -79,18 +80,18 @@ When the core belongs to the Herdr desktop app, Heeler follows its spaces and ta
 
 On macOS and Linux, when Grok Build shows **Unknown**, tap **Turn On Grok Build's Status** and **Apply This Change** to set `program_status = "on"` in `$GROK_HOME/config.toml` or `~/.grok/config.toml`. Revert it with **Undo** or under **Harness Edits** on the Server's page.
 
-On macOS and Linux while the desktop app runs, tap **Rename Workspace** in an Agent's Composer **More** menu to rename that space in both apps.
+**Move to Workspace** moves a Terminal into another desktop space or a new one, whether or not the desktop app runs. On macOS and Linux while the desktop app runs, tap **Rename Workspace** in an Agent's Composer **More** menu to rename that space in both apps. You can also **Rename Agent** to set a management alias in Heeler and **Copy Pane ID** from a row or **More** menu.
 
 ## Starting things
 
 - **New Agent:** Tap **New Agent**, choose a Workspace, and pick an Agent from your login shell's `PATH` or a **Preset** from **Settings > Agents & Accounts**. Heeler passes a session flag where supported and starts Codex with `--no-daemon`, unless your arguments set a session.
 - **New Terminal:** Opens a Terminal in the shell the core runs, adding a tab in a desktop space.
-- **New Workspace:** Choose **New Workspace** or **Browse Directory…**. On macOS and Linux while the desktop app runs, **Workspace name (optional)** names the space.
+- **New Workspace:** Choose **New Workspace** in the **Workspace** menu. On macOS and Linux while the desktop app runs, **Workspace name (optional)** names the space.
 - **Templates:** Roles in `~/.config/herdr-core/templates` or `$XDG_CONFIG_HOME/herdr-core/templates` appear under **Templates** in **New Agent** and run their command directly.
-- **Worktrees:** On macOS and Linux, turn on **Start in a new worktree** in **New Agent** and enter a **Branch** to check out `~/.herdr/worktrees/<repository>/<branch>`. To remove it, tap **More > Worktree Details > Remove Worktree**. Heeler ends every Terminal of that Workspace first, then removes the checkout.
+- **Worktrees:** On macOS and Linux, turn on **Start in a new worktree** in **New Agent** (leaving **Branch** empty generates a `worktree/` branch, and **Base (optional)** picks a starting ref off `HEAD` by default) to check out `~/.herdr/worktrees/<repository>/<branch>`. To remove it, tap **More > Worktree Details > Remove Worktree**. Heeler ends every Terminal of that Workspace first, then removes the checkout.
 
 > [!NOTE]
-> If herdr-core inherited variables such as `CLAUDECODE` or `TMUX`, the Server's page shows **Core Environment** naming each variable and its effect. Restart the core from a clean terminal to clear them.
+> If Herdr Core inherited variables such as `CLAUDECODE` or `TMUX`, the Server's page shows **Core Environment** naming each variable and its effect. Restart the core from a clean terminal to clear them.
 
 ## Working with an Agent
 
@@ -99,6 +100,7 @@ Live terminals share the Host's connection, and any viewer can type without a Ta
 - **Send and Stop:** **Send** pastes your draft and presses Enter only if the same Agent still holds the terminal. While **Working** with an empty draft, **Send** becomes **Stop**. On Grok Build, press **Control-C** with Direct Input or the tools keyboard.
 - **Add:** Tap **Add** in the Composer, or **Add Image** or **Add File** under **More** in Direct Input, to upload a file and insert its path.
 - **Close:** Closing a Tab or Pane ends its Terminal.
+- **Slow connection:** Heeler checks the connection regularly. While a check waits more than 15 seconds for the core, an open Agent's title reads **Connection slow…** and you can't type or send. Once the core answers, input comes back without reconnecting. If the core sends nothing at all for 20 seconds, or doesn't answer within 30 seconds, Heeler reconnects. When Heeler returns to the foreground, it checks again and reconnects at once if the core doesn't answer within 5 seconds.
 
 If the Host does not answer a Send step, Heeler never sends the message again and offers **Edit Draft** so you can check the terminal first. When **Send** or **Stop** cannot finish cleanly, the Composer keeps your draft and shows a notice:
 
@@ -118,23 +120,28 @@ In **Chat**, you can read conversations, send messages, stop a turn, and answer 
 | Program | Session notes |
 | --- | --- |
 | Claude Code | Opens on macOS, Linux, and Windows. Binds at its prompt and follows `/clear` and `/resume`. |
+| Devin CLI | On macOS and Linux, open a [local Devin session](chat.md#devin-cli) with a foreground ACP writer. The Host needs Python 3. |
+| Droid | On macOS and Linux, **New Agent** supplies the [Droid hook](chat.md#droid). Chat follows the conversation in this terminal. |
 | Codex | Opens on macOS and Linux. Binds on the first message when started with `--no-daemon`. |
 | Grok Build | Opens on macOS, Linux, and Windows. Binds while Grok Build's process lists one conversation. After `/new`, restart or use **Choose a Conversation** on macOS and Linux. |
 | Pi | Opens on macOS, Linux, and Windows. Binds with the [Host Helper](#host-helper), on Windows with Heeler's extension, or when Heeler started it. Otherwise use **Choose a Conversation**. |
 | Oh My Pi | Opens on macOS, Linux, and Windows. Binds with the [Host Helper](#host-helper), on Windows with Heeler's extension, or once the first message makes it hold its session file. Otherwise use **Choose a Conversation**. |
 | Antigravity CLI | Opens on macOS and Linux. Waits for its first message, from Chat or the terminal, then follows it and `/clear`. |
-| OpenCode | Off for herdr-core Hosts. Offers the terminal only. |
+| Amp | On macOS and Linux, install Heeler's Amp plugin from Chat and reload plugins in Amp (**Ctrl+O** → **plugins › reload**). Chat reads and sends in the active thread; use the terminal for attachments, commands, and approvals. |
+| OpenCode | Opens on macOS and Linux. Binds when Heeler started it or with Heeler's OpenCode plugin (offered from Chat). Otherwise use **Choose a Conversation**. |
 
 - **Can't Tell the Conversation:** When Chat cannot prove the conversation, it shows **Can't Tell the Conversation** with the fix and **Check Again**. On macOS and Linux, tap **Choose a Conversation**, preview a conversation, and tap **Use This Conversation**.
+- **Stop:** While Chat shows the Agent's turn, **Stop** first checks that the same turn is still running in that conversation, including one you chose. A Codex conversation you chose is the exception, because Codex can run a side chat's turn in the same terminal, so stop it in the terminal. If the terminal has moved to another conversation or the turn has ended, Stop presses nothing and says it couldn't verify the active turn. Check the conversation, or stop the Agent in its terminal.
+- **Read in the background:** On macOS and Linux, Heeler reads each Agent's conversation in the background after it connects, so Chat opens with the history already read and the Agent keeps a [saved Chat](chat.md#when-the-host-is-offline). It reads a conversation only when it can tell which one the Terminal is in, or you chose one, and reads OpenCode, Amp, and Devin CLI only while their Chat is open.
 - **Pi and Oh My Pi on Windows:** In Chat, tap **Add Heeler's Extension…** to review `.pi\agent\extensions`, `.omp\agent\extensions`, and Oh My Pi profile folders, tap **Add to … Folders** to write `heeler-session.js`, and restart the Agent.
 
 ## Host Helper
 
-The Host Helper is a small background service Heeler installs on a macOS or Linux herdr-core Host. herdr-core cannot run plugins, so with Heeler closed nothing on the Host tells your devices about your Agents. The Helper follows the core and sends them encrypted notifications. Herdr TUI Hosts get this from the Heeler plugin and need no Helper.
+The Host Helper is a small background service Heeler installs on a macOS or Linux Herdr Core Host. Herdr Core cannot run plugins, so with Heeler closed nothing on the Host tells your devices about your Agents. The Helper follows the core and sends them encrypted notifications. Herdr TUI Hosts get this from the Heeler plugin and need no Helper.
 
 | | Without the Helper | With the Helper |
 | --- | --- | --- |
-| Connecting, terminals, and Chat for Claude Code, Codex, Grok Build, and Antigravity CLI | Works | Works |
+| Connecting, terminals, and Chat for Claude Code, Codex, Grok Build, Antigravity CLI, Devin CLI, Droid, Amp, and OpenCode | Works | Works |
 | **Agent Notifications**, in-app banners included | None | **Blocked**, **Error**, and **Done**, also with Heeler closed |
 | **Live Activity** | None | Keeps updating with Heeler closed |
 | **Usage** | None | Token Usage and Usage Limits |
@@ -144,7 +151,7 @@ The Helper never starts a core; while none runs, it waits. Everything it writes 
 
 ### 1. Review the files
 
-1. Open the Host in **Hosts**, tap its **herdr-core** Server, and tap **Host Helper**.
+1. Open the Host in **Hosts**, tap its **Herdr Core** Server, and tap **Host Helper**.
 2. Under **Files This Writes**, tap **Helper**, **systemd Unit** on Linux or **LaunchAgent** on macOS, and **Pi & Oh My Pi** to browse their folders: `~/.local/share/heeler/host-helper` on Linux or `~/Library/Application Support/heeler/host-helper` on macOS, the service file, and Pi and Oh My Pi `agent/extensions` folders.
 
 <a href="images/herdr-core/host-helper-sheet.png"><img src="images/herdr-core/host-helper-sheet.png" width="300" alt="Host Helper sheet before install: Not Installed, an Install button, and Files This Writes listing Helper, LaunchAgent, and Pi & Oh My Pi with file counts"></a>
@@ -198,11 +205,10 @@ Add a Windows machine over OpenSSH:
 
 ## Known limits
 
-- **No Agent rename:** Agents cannot be renamed on a herdr-core Host. Workspaces rename only via a running Herdr desktop app on macOS and Linux.
-- **OpenCode Chat is off:** OpenCode Agents offer the terminal only.
+- **Workspace rename and Move to Workspace:** Renaming a Workspace requires a running Herdr desktop app on macOS and Linux. Derived folder Workspaces cannot be renamed or used as move destinations.
 - **Starting a new conversation with `/new`:** After `/new` in Codex, use the terminal until you exit and run `codex resume --no-daemon`. In Pi without the Host Helper, `/new` is noticed only after a Chat message fails to appear in the old conversation.
 - **Federated Terminals:** Omitted. Add the other machine as its own Host.
 - **Wrapper scripts:** A script that runs an Agent as its child stays in **Terminals**. Start the Agent with `exec`, as in `exec claude "$@"`, to list it in **Agents**.
 - **First-time `zsh` without `~/.zshrc`:** `zsh` opens its wizard and a new Agent waits until you finish it or create `~/.zshrc`.
 
-Last checked on 2026-11-06 against herdr-core 0.1.18 and the Herdr desktop app 0.1.13.
+Last checked on 2026-11-06 against Herdr Core 0.1.18 and the Herdr desktop app 0.1.13.

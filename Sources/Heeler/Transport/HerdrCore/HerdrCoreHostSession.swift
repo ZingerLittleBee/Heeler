@@ -20,6 +20,7 @@ enum HerdrCoreHostSessionUpdate: Sendable, Equatable {
     /// one, and its core id says which core it came from.
     case snapshot(HerdrCoreSnapshot, coreID: String)
     case event(HerdrCoreEvent)
+    case connectionHealthChanged
 }
 
 /// Owns a herdr-core Host's framed link, as `EventsSession` owns a Herdr TUI
@@ -56,6 +57,8 @@ actor HerdrCoreHostSession {
     private nonisolated let latencyBox = Mutex<Duration?>(nil)
     nonisolated var currentRouteID: UUID? { routeIDBox.withLock { $0 } }
     private nonisolated let routeIDBox = Mutex<UUID?>(nil)
+    nonisolated var isCheckingConnection: Bool { checkingConnectionBox.withLock { $0 } }
+    private nonisolated let checkingConnectionBox = Mutex(false)
     /// The Host's kernel, the last an attempt found. Written before the status of
     /// that attempt, so whoever reads the status knows what the attempt learned, and
     /// kept past it: a Host that stopped answering is still that machine.
@@ -82,6 +85,9 @@ actor HerdrCoreHostSession {
     /// Bounded probe deadline after an OS network path change, so a half-open
     /// dead link drops promptly instead of waiting out the full request timeout.
     static let networkChangeProbeTimeout: Duration = .seconds(3)
+    static let foregroundRevalidateTimeout: Duration = .seconds(5)
+
+    static let probeSilence: Duration = .seconds(20)
 
     private var phase: Phase = .suspended
     private var currentTransport: (any HerdrCoreTransport)?
@@ -100,9 +106,12 @@ actor HerdrCoreHostSession {
     private var liveCoreID: String?
     /// A line arrived since the keepalive last looked, heartbeats included.
     private(set) var hasTrafficSinceLastKeepalive = false
+    private var lastLineAt = ContinuousClock.now
     private var activationGeneration: UInt64 = 0
     private var runTask: Task<Void, Never>?
     private var keepaliveTask: Task<Void, Never>?
+    private var connectionProbe: (id: UUID, deadline: ContinuousClock.Instant, task: Task<Bool, Never>)?
+    private var skipDelayOnProbeFailure = false
     private var backoffSleep: Task<Void, any Error>?
     private var backoffGeneration: UInt64?
     private var lifecycleTransition: Task<Void, Never>?
@@ -158,24 +167,7 @@ actor HerdrCoreHostSession {
     /// change. A failed ask goes down the keepalive's path.
     func revalidate(timeout: Duration? = nil) async {
         guard phase == .active, let stream = liveStream, let transport = currentTransport else { return }
-        do {
-            let latency: Duration
-            if let timeout {
-                latency = try await AsyncDeadline.run(for: timeout) {
-                    try await self.measureLatency(on: transport)
-                }
-            } else {
-                latency = try await measureLatency(on: transport)
-            }
-            publishLatency(latency, measuredOn: stream)
-        } catch is CancellationError {
-        } catch TransportError.cancelled {
-        } catch {
-            if timeout != nil { skipNextReconnectDelay = true }
-            let failure: TransportError = error is AsyncDeadlineError
-                ? .timedOut : Self.transportFailure(error)
-            await keepaliveDidFail(failure, on: stream)
-        }
+        checkConnection(on: stream, transport: transport, timeout: timeout ?? Self.foregroundRevalidateTimeout)
     }
 
     /// Takes the link and the connection down until `resume()`.
@@ -355,6 +347,7 @@ actor HerdrCoreHostSession {
     private func yieldUpdate(_ update: HerdrCoreHostSessionUpdate) {
         if case .status(let status) = update {
             isAnnouncedConnected = status == .connected
+            checkingConnectionBox.withLock { $0 = false }
             if status != .connected {
                 latencyBox.withLock { $0 = nil }
                 routeIDBox.withLock { $0 = nil }
@@ -462,6 +455,7 @@ actor HerdrCoreHostSession {
             liveCoreID = stream.coreID
             pendingKeepaliveFailure = nil
             hasTrafficSinceLastKeepalive = false
+            setCheckingConnection(false)
             yieldUpdate(.snapshot(stream.snapshot, coreID: stream.coreID))
             startKeepalive(stream: stream, transport: transport)
             resumeTerminalTransportWaiters(with: transport, coreID: stream.coreID)
@@ -472,6 +466,7 @@ actor HerdrCoreHostSession {
                 for try await event in stream.events {
                     guard activationIsCurrent(generation) else { break }
                     hasTrafficSinceLastKeepalive = true
+                    lastLineAt = .now
                     linkCarriedTraffic = true
                     switch event {
                     case .heartbeat, .unknown:
@@ -494,6 +489,7 @@ actor HerdrCoreHostSession {
             }
             if liveStream === stream {
                 stopKeepalive()
+                cancelConnectionProbe()
                 liveStream = nil
             }
             guard activationIsCurrent(generation) else { break }
@@ -601,6 +597,7 @@ actor HerdrCoreHostSession {
         backoffSleep = nil
         backoffGeneration = nil
         stopKeepalive()
+        cancelConnectionProbe()
         let task = runTask
         runTask = nil
         task?.cancel()
@@ -641,17 +638,8 @@ actor HerdrCoreHostSession {
                     await self.keepaliveDidFail(.timedOut, on: stream)
                     break
                 }
-                do {
-                    let latency = try await self.measureLatency(on: transport)
-                    guard await self.publishLatency(latency, measuredOn: stream) else { break }
-                } catch is CancellationError {
-                    break
-                } catch TransportError.cancelled {
-                    break
-                } catch {
-                    await self.keepaliveDidFail(Self.transportFailure(error), on: stream)
-                    break
-                }
+                guard let probe = self.checkConnection(on: stream, transport: transport) else { break }
+                _ = await probe.value
             }
         }
     }
@@ -659,6 +647,104 @@ actor HerdrCoreHostSession {
     private func stopKeepalive() {
         keepaliveTask?.cancel()
         keepaliveTask = nil
+    }
+
+    private func cancelConnectionProbe() {
+        connectionProbe?.task.cancel()
+        connectionProbe = nil
+        skipDelayOnProbeFailure = false
+    }
+
+    @discardableResult
+    private func checkConnection(
+        on stream: HerdrCoreEventStream, transport: any HerdrCoreTransport, timeout overrideTimeout: Duration? = nil
+    ) -> Task<Bool, Never>? {
+        guard phase == .active, liveStream === stream else { return nil }
+        let deadline = ContinuousClock.now.advanced(by: overrideTimeout ?? (keepalive ?? .default).timeout)
+        if let probe = connectionProbe {
+            if overrideTimeout != nil { skipDelayOnProbeFailure = true }
+            guard overrideTimeout != nil, probe.deadline > deadline else { return probe.task }
+            probe.task.cancel()
+            connectionProbe = nil
+        }
+        let id = UUID()
+        let generation = activationGeneration
+        skipDelayOnProbeFailure = overrideTimeout != nil
+        let task = Task {
+            let answered = await self.runConnectionProbe(
+                on: stream, transport: transport, id: id, generation: generation, overrideTimeout: overrideTimeout)
+            if self.connectionProbe?.id == id {
+                self.connectionProbe = nil
+                self.skipDelayOnProbeFailure = false
+            }
+            return answered
+        }
+        connectionProbe = (id, deadline, task)
+        return task
+    }
+
+    private func runConnectionProbe(
+        on stream: HerdrCoreEventStream, transport: any HerdrCoreTransport, id: UUID, generation: UInt64,
+        overrideTimeout: Duration?
+    ) async -> Bool {
+        let policy = keepalive ?? .default
+        let started = ContinuousClock.now
+        let warning = Task {
+            do { try await Task.sleep(for: policy.warningDelay) } catch { return }
+            guard probeIsCurrent(id, on: stream, generation: generation) else { return }
+            setCheckingConnection(true)
+        }
+        defer { warning.cancel() }
+        do {
+            let latency: Duration
+            if let overrideTimeout {
+                latency = try await AsyncDeadline.run(for: overrideTimeout) {
+                    try await self.measureLatency(on: transport, deadline: overrideTimeout)
+                }
+            } else {
+                latency = try await AsyncDeadline.run(
+                    for: Self.probeSilence, sleep: { try await self.awaitSilence($0, since: started) }
+                ) {
+                    try await self.measureLatency(on: transport, deadline: policy.timeout)
+                }
+            }
+            guard probeIsCurrent(id, on: stream, generation: generation) else { return false }
+            publishLatency(latency, measuredOn: stream)
+            setCheckingConnection(false)
+            return true
+        } catch is CancellationError {
+            return false
+        } catch TransportError.cancelled {
+            return false
+        } catch {
+            guard probeIsCurrent(id, on: stream, generation: generation) else { return false }
+            if skipDelayOnProbeFailure { skipNextReconnectDelay = true }
+            let failure: TransportError = error is AsyncDeadlineError
+                ? .timedOut : Self.transportFailure(error)
+            await keepaliveDidFail(failure, on: stream)
+            return false
+        }
+    }
+
+    private func awaitSilence(_ silence: Duration, since start: ContinuousClock.Instant) async throws {
+        var quietSince = max(lastLineAt, start)
+        while true {
+            try await Task.sleep(until: quietSince.advanced(by: silence), clock: .continuous)
+            let latest = max(lastLineAt, start)
+            guard latest > quietSince else { return }
+            quietSince = latest
+        }
+    }
+
+    private func probeIsCurrent(_ id: UUID, on stream: HerdrCoreEventStream, generation: UInt64) -> Bool {
+        connectionProbe?.id == id && activationIsCurrent(generation) && liveStream === stream
+    }
+
+    private func setCheckingConnection(_ checking: Bool) {
+        guard isCheckingConnection != checking else { return }
+        checkingConnectionBox.withLock { $0 = checking }
+        if checking { latencyBox.withLock { $0 = nil } }
+        yieldUpdate(.connectionHealthChanged)
     }
 
     private func takeTraffic() -> Bool {
@@ -677,6 +763,12 @@ actor HerdrCoreHostSession {
     private func measureLatency(on transport: any HerdrCoreTransport) async throws -> Duration {
         let started = ContinuousClock.now
         _ = try await transport.serverStatus()
+        return started.duration(to: .now)
+    }
+
+    private func measureLatency(on transport: any HerdrCoreTransport, deadline: Duration) async throws -> Duration {
+        let started = ContinuousClock.now
+        _ = try await transport.serverStatus(deadline: deadline)
         return started.duration(to: .now)
     }
 

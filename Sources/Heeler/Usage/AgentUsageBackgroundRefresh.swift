@@ -73,6 +73,9 @@ struct AgentUsageBackgroundRefresh {
     func run(
         hosts records: [Host], publisher: AgentUsageWidgetPublisher, isUsageEnabled: @MainActor () -> Bool
     ) async {
+        let records = AgentUsageHost.grouped(records).flatMap { host in
+            AgentUsageSettings.choice(for: host.records.map(\.id), in: defaults).readsUsage ? host.records : []
+        }
         let stale = AgentUsageHost.grouped(records).filter { publisher.isStale($0.id, readAt: nil) }
         let read = self.readHost
         var answered: [Host.ID: Int] = [:]
@@ -80,11 +83,11 @@ struct AgentUsageBackgroundRefresh {
         var readings: [Host.ID: AgentUsageWidgetReading] = [:]
         await withTaskGroup(of: (Host.ID, Int, Answer?).self) { group in
             for host in stale {
+                let limits = AgentUsageSettings.choice(for: host.records.map(\.id), in: defaults).limits
+                let claudeLimits = limits.claude
+                let codexLimits = limits.codex
+                let agyLimits = limits.agy
                 for (index, record) in host.records.enumerated() {
-                    let claudeLimits = defaults.bool(
-                        forKey: AgentUsageStore.claudeLimitsPreferenceKey(for: record.id))
-                    let codexLimits = AgentUsageStore.isCodexLimitsEnabled(in: defaults, for: record.id)
-                    let agyLimits = AgentUsageStore.isAgyLimitsEnabled(in: defaults, for: record.id)
                     group.addTask {
                         let answer = await read(record, claudeLimits, codexLimits, agyLimits).map { state in
                             let filtered: AgentUsageStore.State =
@@ -100,8 +103,7 @@ struct AgentUsageBackgroundRefresh {
                                 }
                             return Answer(
                                 state: filtered,
-                                isConnected: (record.serverKind != .herdrCore && record.serverKind != .tmux)
-                                    || !filtered.couldNotReachHost,
+                                isConnected: !record.serverKind.usesHostHelper || !filtered.couldNotReachHost,
                                 readAt: .now)
                         }
                         return (host.id, index, answer)
@@ -200,6 +202,18 @@ extension AgentUsageBackgroundRefresh {
                     try? await transport.close()
                     return state
                 }
+                if host.serverKind == .rex {
+                    let transport = try await connector.connectCore(settings: settings)
+                    let helper = transport.hostHelperHost
+                    let state = await readWithRereads(sleep: sleep) {
+                        try await AgentUsageStore.reading(
+                            overHelper: helper, rexSocket: host.rexSocket, timeZone: timeZone,
+                            claudeLimits: claudeLimits, codexLimits: codexLimits, agyLimits: agyLimits
+                        ).state
+                    }
+                    try? await transport.close()
+                    return state
+                }
                 let transport = try await connector.connect(settings: settings)
                 let state = await readWithRereads(sleep: sleep) {
                     try await AgentUsageStore.read(
@@ -240,7 +254,7 @@ extension AgentUsageBackgroundRefresh {
     private static func wantsAnotherRead(_ state: AgentUsageStore.State) -> Bool {
         switch state {
         case .available(let report): report.refreshing == true
-        case .hostHelper(.waitingForCore), .hostHelper(.waitingForTmux): true
+        case .hostHelper(.waitingForCore), .hostHelper(.waitingForTmux), .hostHelper(.waitingForRex): true
         default: false
         }
     }

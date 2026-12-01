@@ -213,12 +213,9 @@ enum ClaudeAccountsUsageFixture {
     static func entry(
         _ name: String, _ report: AgentUsageReport, claudeLimits: Bool = true
     ) async throws -> AgentUsageHostEntry {
-        // The store reads its consent once; the suite need not outlive it.
-        let suite = "claude-accounts-usage-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = AgentUsageStore(hostID: hostID(name), defaults: defaults) { _, _ in .available(report) }
-        store.claudeLimitsEnabled = claudeLimits
+        let store = AgentUsageStore(hostID: hostID(name), limits: AgentUsageLimitsChoice(claude: claudeLimits)) { _, _ in
+            .available(report)
+        }
         await store.refresh()
         return AgentUsageHostEntry(id: hostID(name), name: name, store: store, isConnected: true)
     }

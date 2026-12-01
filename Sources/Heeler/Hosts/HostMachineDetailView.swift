@@ -268,11 +268,21 @@ struct HostMachineDetailView: View {
             Spacer()
             Group {
                 if scanner.isLooking {
-                    Button("Cancel", role: .cancel) { scanner.cancel() }
-                        .accessibilityHint("Stops looking without waiting for the timeout")
+                    Button(role: .cancel) {
+                        scanner.cancel()
+                    } label: {
+                        Text("Cancel")
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityHint("Stops looking without waiting for the timeout")
                 } else {
-                    Button("Scan Again") {
+                    Button {
                         Task { await look() }
+                    } label: {
+                        Text("Scan Again")
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("hosts.host.scanAgain")
                 }
@@ -288,11 +298,15 @@ struct HostMachineDetailView: View {
             turningOn.contains(row.key) || row.record.map { removalDependencies.inFlight.contains($0.id) } == true
         return HStack(spacing: 12) {
             if let record = row.record {
-                // On: the name opens the Server's page. The switch sits beside
-                // the link, not in it, so each is its own target and VoiceOver
-                // reads both.
                 NavigationLink(value: HostDetailDestination.server(record.id)) {
-                    serverTitle(row, state: console.stateLine(of: record, found: row.found))
+                    HStack(spacing: 8) {
+                        serverTitle(row, state: console.stateLine(of: record, found: row.found))
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
                 }
                 .navigationLinkIndicatorVisibility(.hidden)
                 .accessibilityIdentifier("hosts.host.serverPage.\(name)")
@@ -306,15 +320,9 @@ struct HostMachineDetailView: View {
             } else {
                 Toggle(row.key.label, isOn: isOn(row))
                     .labelsHidden()
+                    .fixedSize()
                     .accessibilityIdentifier("hosts.host.server.\(name)")
             }
-            // The chevron the link would draw, kept on every row so the
-            // switches line up.
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .opacity(row.record == nil ? 0 : 1)
-                .accessibilityHidden(true)
         }
     }
 

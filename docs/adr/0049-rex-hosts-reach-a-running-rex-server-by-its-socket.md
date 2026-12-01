@@ -39,6 +39,11 @@ Amended 2026-11-25 (see [Update 2026-11-25: API revisions 12 to 19](#update-2026
 the hello offers revision 19 with a floor of 12, and a welcome at any
 revision in that range is accepted.
 
+Amended 2026-11-28 (see [Update 2026-11-28: API revisions 12 to 24](#update-2026-11-28-api-revisions-12-to-24)):
+the hello offers revision 24 with a floor of 12. Close needs an agreed 20
+and Move to Workspace 22, and on macOS and Linux the Host Helper follows the
+Rex server.
+
 Amended by [ADR 0047](0047-a-host-is-one-machine-and-lists-its-servers.md), as
 [Update 2026-11-16: a Server of its Host](#update-2026-11-16-a-server-of-its-host)
 says: a Rex server is a Server of its Host, listed by the look that adds or
@@ -124,7 +129,8 @@ detail.
   Agent detail, with Chat for Claude Code and Codex, Composer Send and Stop,
   and, since 2026-11-17, uploads of the images and files its messages carry.
   Amended 2026-11-25: New Terminal starts a shell, see the update below; the
-  rest of this list stands.)
+  rest of this list stands. Amended 2026-11-28: on macOS and Linux most of
+  the rest is offered now; see the update of that date.)
 
 ## Why
 
@@ -285,7 +291,9 @@ server did. Where Rex differs from tmux, this says how and why.
   widgets, background refresh, the plugin, the Host Helper and Pairing Codes
   still leave Rex out. (Agents no longer do since ADR 0054, Chat and the
   Composer no longer do since ADR 0056, and Pairing Codes no longer do since
-  ADR 0057.)
+  ADR 0057. Since 2026-11-28, on macOS and Linux, a Rex record with Host
+  Helper 0.5.14 or newer is read for Usage and Accounts, and notifications,
+  Live Activities, widgets and background refresh include it.)
 
 For Rex this supersedes the confirmation in Host detail, "where none runs,
 Rex is not offered", and detection that offers Rex only for a usable socket.
@@ -372,12 +380,14 @@ does the same, for a shell only:
   block's owner. Heeler sends `session.disown_block` for it straight away, so
   the block's size stays as ADR 0053 has it: taken by a view that shows the
   terminal and given back when it leaves, never held by a terminal nobody is
-  looking at. Rex refuses that request from a client not attached to the
-  session, so New Workspace attaches to the session it made first. When that
-  attach fails, the session is made all the same and New Workspace still
-  gives its terminal: the block is kept as a size the client took, and goes
-  back on the session's next attach, as ADR 0053 has it. The attach is not
-  tried again, which would only add its deadline to the wait.
+  looking at. A give back that is not sent or has no answer is kept as a size
+  the client took, and goes back on the block's next attach or on the link
+  that takes the client back. Rex refuses a give back from a client not
+  attached to the session, so New Workspace attaches to the session it made
+  first. When that attach fails, the session is made all the same and New
+  Workspace still gives its terminal: the block is kept as a size the client
+  took, and goes back on the session's next attach, as ADR 0053 has it. The
+  attach is not tried again, which would only add its deadline to the wait.
 - **Sent once.** A create that left is never sent again. One with no answer
   may still have made its terminal, so the error says to check the list
   before trying again. The new terminal lists from the server's events, as
@@ -434,3 +444,42 @@ with 1008 (`no common API revision: server speaks 0 to 19, client needs 20 to
 25; update the server`). Over the Windows stdio bridge to Rex
 0.1.0-preview.23 on Windows 11, a hello of 19 with floor 12 was welcomed at
 19 and `session.list` answered.
+
+## Update 2026-11-27: project operations on POSIX Hosts
+
+A connected macOS or Linux Host can launch a foreground program when its
+shell flavor advertises a command array, interactive startup, login control
+and a working directory. Older binaries which lack these options keep their
+ordinary shells. Rex preview.25 accepts a nonexistent working directory and
+substitutes the account home. Heeler checks the directory and requires the
+new process to enter it before executing the Agent. The shared checkout
+service creates a requested worktree under the SSH account. Changes and
+Skills use that SSH connection when opened. Renaming a Workspace changes
+its Rex session label. A Tab name in New Terminal labels the new window. Rename Agent changes the named block’s management label. Conversation title commands require separate harness evidence.
+
+At negotiated revisions 12 and 19, Rex ignored a foreground precondition on
+a close request and closed the successor process. Moving an inactive
+window's focused block could change the desktop focus. Transferring a window
+to another session requires revision 22. Heeler retains its 12–19 negotiation
+and keeps these operations in Rex. (Amended 2026-11-28: Heeler now negotiates
+up to 24 and offers both; see the update below.) A conditional operation needs the server
+to compare the block's current foreground and apply the mutation in one step.
+[macOS method and argument observations](../agents/rex-object-operations.md)
+and [Linux evidence](../agents/rex-linux-lab.md).
+
+## Update 2026-11-28: API revisions 12 to 24
+
+Heeler now offers revision 24 with a floor of 12 (`api_revision` 24,
+`api_min_revision` 12) and accepts a welcome at any revision from 12 to 24.
+Two operations check the agreed revision first. An undoable close
+(`block.close` or `session.close_window` with `undoable: true`) needs 20, and
+`session.transfer_window` needs 22. Rex still applies no foreground
+precondition on close, so Heeler compares the foreground itself just before
+asking ([ADR 0054's update of 2026-11-28](0054-rex-terminals-running-a-known-agent-are-agents.md#update-2026-11-28-what-a-rex-agent-offers)).
+
+On macOS and Linux, Host Helper 0.5.14 or newer follows the Rex server over
+its Unix socket with the same hello, never with `rex`, and never starts a
+server
+([ADR 0033's update of 2026-11-28](0033-herdr-core-hosts-run-a-heeler-host-helper.md#update-2026-11-28-rex-hosts)).
+A Rex Host on those systems therefore has notifications, Live Activities,
+Usage, Accounts and the Helper. Native Windows Rex keeps the Decision's list.

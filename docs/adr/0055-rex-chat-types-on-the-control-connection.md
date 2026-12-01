@@ -94,10 +94,9 @@ paths typed with the message.
   is not Blocked, bracketed paste is on (for any draft, as on tmux), and the
   draft fits; the paste, after the holder and bracketed paste are read again
   in the lane; then Enter, after the holder and status are read again in the
-  lane, within the two-second submit window. A shell that took over after the
-  paste gets one `0x03`, which drops the pasted text unrun, only while that
-  shell still leads the foreground, read again in the lane; the Agent back by
-  then, or another process, gets nothing. A Send from an open terminal
+  lane, within the two-second submit window. If the foreground changes after
+  the paste, the Composer retains the draft and sends no further keys. The
+  user can open the terminal to inspect any text still present. A Send from an open terminal
   view adds what it submitted to that view's message index, as on the other
   Server Kinds.
 - **Stop.** Chat's Stop presses the keys of the program's Stop plan through
@@ -170,3 +169,126 @@ paths typed with the message.
   Card answers, Stop or Send, from Chat or the Composer.
 - A process that replaced the Agent under the same process id and program is
   not told apart.
+
+## Update 2026-11-27: a Stop belongs to its recorded turn
+
+Codex 0.172.0 with its private process and Grok Build 1.0.92 each kept
+two sessions open after a desktop /new on the macOS preview.25 Host. For
+Codex the same PID held both rollout writers. For Grok the two registry
+entries matched the same process start. A PID check can pass for the wrong
+conversation. An active Program Status also spans multiple turns in one
+process.
+
+A conversation selected from matching history can be read. It supplies no authority to type into the active terminal. The Composer repeats the independent binding check in its block lane immediately before paste and Enter. A card for that history cannot answer the active screen. When the active conversation is ambiguous, the picker opens the transcript for reading and the user can continue in the terminal. (Superseded 2026-11-29 by the update below: a chosen conversation takes Chat's input and card answers under the lane checks and ADR 0034's pick guard. Stop still needs the independent binding described next.)
+
+A native Stop captures the independently bound conversation and the first
+entry of its open foreground turn. Immediately before the key in the
+existing block input queue, Heeler compares that identity with fresh
+harness evidence and the current root Working record, checks its owner
+and the program-specific Stop screen where applicable, and sends once.
+A finished turn, an ambiguous binding, an Unknown status or a changed
+server sends the user to the terminal. An uncertain receipt leaves the
+result pending for the user to inspect. The same controls and
+protocol range continue to work for a verified current turn.
+[Harness evidence](../agents/rex-chat-parity.md) · [Owner and lifecycle](0054-rex-terminals-running-a-known-agent-are-agents.md).
+
+### Drafts and repeated permission prompts
+
+A second tap after a desktop session switch builds a new Composer policy. The previous policy's refusal cannot protect that tap. Rex Chat binds a draft and its staged files to the retained Rex server identity, program and conversation. Moving to another verified conversation parks the old draft. Returning to the original conversation restores it. A process with no conversation yet can start its own first prompt. A manual history selection is read-only. (Superseded 2026-11-29 by the update below: a draft binds to a chosen conversation as to a bound one.) The existing server continuity check determines whether a reconnection can reuse those identities.
+
+A real Claude Code 2.1.332 Bash prompt and a Codex 0.172.0 command prompt on Debian each had a unique open call in the foreground conversation's official record. Repeating the same command produced an identical visible request with a different call ID. The action keeps the call that generated its button, checks the current conversation and screen, then reads the record to its current end inside the block input queue. Each step of a question form repeats the check. Heeler holds the call after an uncertain acknowledgement. When it cannot identify one open request, the card opens the terminal. The same rule applies after a desktop answer. Droid and Devin retain their own target checks.
+
+These are client-side observations on revision 19. Rex terminal input has no condition on the displayed dialog or harness call ID. A program can change between the last read and processing a key. A protocol-level guarantee across independent desktop writers would require Rex or the harness to accept an input together with its expected foreground and prompt identity, then check and consume both atomically.
+
+### Foreground changes after a terminal Composer paste (2026-11-27)
+
+The original revision 19 client sent Ctrl-C to a replacement shell to discard
+an unsubmitted paste. A desktop user can already have typed a different line
+into that shell. The process check identifies the shell but cannot distinguish
+the two input buffers. The Terminal Composer now stops at the same ownership
+boundary as Chat and preserves the draft for the user. This changes no Rex
+wire requirement and applies to all supported revisions.
+
+For Factory Droid and Devin on Rex, the checked input box already needs a
+fresh full foreground target, including the server, process birth, directory
+and official session. Each paste and each Enter takes this reading independently.
+The write also compares it with the displayed conversation and the owner of
+the current draft. Reading the same process tree a second time inside a single
+write consumed part of the two-second submit window on both POSIX Hosts.
+The deadline and the separate read before the next key still apply.
+
+## Update 2026-11-28: Claude questions answer under the record's end
+
+Claude Code 2.1.330 and 2.1.332 write an AskUserQuestion call, and the
+assistant message that carries it, only once the question is answered.
+On a Rex Host the record therefore never held one open request for the
+question on screen, and every Claude question fell back to the terminal.
+
+A Claude question page or its review page that no open call in the record
+can be asking about now answers under the end of the fully read record
+instead of a call ID. The card keeps the end Chat had read when it showed.
+Before each key the input lane reads the record to its end again and
+requires the same end, the same independently bound conversation and the
+same screen. An answer from any client makes Claude append the call and its
+result, so the end moves and the card goes back to the terminal, as a new
+call ID would. Heeler holds the end after an uncertain acknowledgement, a
+submitted review page or a dismissal, as it holds a call. Turning a page of
+several questions appends nothing, so the next page keeps the same end.
+
+Any other append while the question shows, such as a desktop client queueing
+a message, also moves the end. The card then rebinds to the new end and asks
+for the tap again. A program that records a call before its dialog shows
+keeps the call ID, and a record with an open call that could be the
+question keeps the existing rule. Without a call, the form cannot list
+every question, so the card answers one page at a time as it does on a
+Herdr TUI Host.
+
+## Update 2026-11-29: a chosen conversation takes Chat's input
+
+The reasons in the 2026-11-27 update for a read-only history choice belong
+to the programs, not to Rex. A Codex or Grok Build process that keeps both
+sessions open after /new does so whatever terminal runs it, and a repeated
+command shows the same prompt with a new call ID on every Server Kind.
+herdr-core and tmux Hosts already let a confirmed pick take Chat's input
+under ADR 0034, with the same binder rule and the same guard. Rex Hosts now
+do the same.
+
+- A conversation chosen with Choose a Conversation takes Chat's Send, the
+  Composer's Send from Chat and the Blocked Card's answers. The pick stays on
+  this device (`HerdrCoreHostMemory.rexChatPicks`). The binder keeps it only
+  while the foreground's process ID and start match it and the Host shows no
+  exact evidence.
+- Every write keeps the checks a bound conversation gets, in the block lane:
+  the holder, and a foreground whose process ID is still the pick's
+  (`RexConsoleProjection.holdsChatPickForeground`). Each paste, Enter and
+  card key on a recognized dialog then compares one fresh check with the
+  conversation Chat shows, which names the chosen session only while the
+  binder keeps the pick. Keys with no conversation check of their own still
+  get the full `RexConsoleProjection.admitsPickedChatInput`. A paste or Enter
+  that made both checks read the process tree twice inside the submit
+  window. A card answers one verified, unanswered request in the chosen
+  record, or a Claude question under the record's end (update of
+  2026-11-28).
+- A Send whose own check finds the terminal in another conversation moves
+  Chat there and is refused, as on herdr-core and tmux. Its text comes back
+  in the Composer on screen, the new conversation's, with the reason, rather
+  than being parked with the conversation Chat left. An Enter refused after
+  the paste says the text may still be in the Agent's input.
+- ADR 0034's pick guard applies. If a message sent on the pick is missing
+  from the chosen record once the next reported turn has ended, the pick is
+  dropped and Chat asks again. A message that reached another conversation
+  before the drop is the cost core and tmux already accept.
+- Stop is unchanged. It still needs an independently bound conversation and
+  its open recorded turn, so on a pick it sends the user to the terminal.
+  (herdr-core and tmux Hosts check the same turn since ADR 0034's update of
+  2026-11-29, but take a pick there.)
+- A dialog Heeler does not recognize gets the generic card, and a Blocked
+  screen with no dialog gets the key pad, as on the other Server Kinds. Their
+  keys answer the screen, not a record, so they take the holder and pick
+  foreground checks and a screen read in the lane that still shows the same
+  unrecognized dialog, or still none, but no check of Chat's conversation,
+  as on herdr-core and tmux. That check could only fail while Chat followed
+  no conversation, and it failed on a stale one though the prompt had not
+  changed. A recognized dialog never takes these keys. One without a single
+  verified request still opens the terminal, with no key pad, and so does a
+  screen that cannot be read through Rex.

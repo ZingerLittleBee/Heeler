@@ -204,53 +204,78 @@ struct ImageStagingE2ETests {
         defer { try? FileManager.default.removeItem(at: prepared.image.fileURL) }
         let holdProgress = ScriptedTransportCallGate()
         let transport = try await HeelerSSHTransport.connect(settings: settings)
-        let events = try await transport.subscribeToEvents([.global(.paneCreated)])
-        var eventIterator = events.events.makeAsyncIterator()
-        let attach = try await transport.attachTerminal(
-            TerminalAttachRequest(target: "fixture:staging", cols: 80, rows: 24))
-        var attachIterator = attach.output.makeAsyncIterator()
-        let staging = Task {
-            try await transport.stageImage(prepared.image) { value in
-                if value.transferredBytes > 0 {
-                    await holdProgress.waitUntilOpen()
+        var events: HerdrEventStream?
+        var attach: TerminalAttachSession?
+        var staging: Task<StagedImage, any Error>?
+        do {
+            let subscribed = try await transport.subscribeToEvents([.global(.paneCreated)])
+            events = subscribed
+            var eventIterator = subscribed.events.makeAsyncIterator()
+            let attached = try await transport.attachTerminal(
+                TerminalAttachRequest(target: "fixture:staging", cols: 80, rows: 24))
+            attach = attached
+            var attachIterator = attached.output.makeAsyncIterator()
+            let stagingTask = Task {
+                try await transport.stageImage(prepared.image) { value in
+                    if value.transferredBytes > 0 {
+                        await holdProgress.waitUntilOpen()
+                    }
                 }
             }
-        }
-        try await waitUntil("SFTP should hold one ordinary session slot") {
-            await holdProgress.entryCount > 0
-        }
+            staging = stagingTask
+            try await waitUntil("SFTP should hold one ordinary session slot", timeout: .seconds(15)) {
+                await holdProgress.entryCount > 0
+            }
 
-        try await AsyncDeadline.run(for: .seconds(10)) {
-            try await withThrowingTaskGroup(of: ServerInfo.self) { group in
-                for _ in 0..<HeelerSSHTransport.maxConcurrentForwardingChannels {
-                    group.addTask { try await transport.ping() }
-                }
-                for try await server in group {
-                    #expect(server.protocolVersion == 17)
+            try await AsyncDeadline.run(for: .seconds(10)) {
+                try await withThrowingTaskGroup(of: ServerInfo.self) { group in
+                    for _ in 0..<HeelerSSHTransport.maxConcurrentForwardingChannels {
+                        group.addTask { try await transport.ping() }
+                    }
+                    for try await server in group {
+                        #expect(server.protocolVersion == 17)
+                    }
                 }
             }
+
+            await holdProgress.open()
+            let staged = try await stagingTask.value
+            staging = nil
+            let parentDirectory = staged.fileURL.deletingLastPathComponent()
+                .deletingLastPathComponent()
+            defer { try? FileManager.default.removeItem(at: parentDirectory) }
+            #expect(try Data(contentsOf: staged.fileURL) == prepared.bytes)
+            #expect(try await transport.ping().protocolVersion == 17)
+
+            let event = try await eventIterator.next()
+            #expect(event?.kind == HerdrEventKind(name: "future_herdr_event"))
+            attached.send(Data("probe-after-stage\n".utf8))
+            var attachOutput = ""
+            while !attachOutput.contains("GOT:probe-after-stage") {
+                let chunk = try #require(try await attachIterator.next())
+                attachOutput += String(decoding: chunk, as: UTF8.self)
+            }
+
+            await attached.end()
+            attach = nil
+            await subscribed.end()
+            events = nil
+            try await transport.close()
+        } catch {
+            await holdProgress.open()
+            if let staging {
+                staging.cancel()
+                _ = try? await staging.value
+            }
+            if let attach {
+                await attach.end()
+            }
+            if let events {
+                await events.end()
+            }
+            try? await transport.close()
+            throw error
         }
-
-        await holdProgress.open()
-        let staged = try await staging.value
-        let parentDirectory = staged.fileURL.deletingLastPathComponent()
-            .deletingLastPathComponent()
-        defer { try? FileManager.default.removeItem(at: parentDirectory) }
-        #expect(try Data(contentsOf: staged.fileURL) == prepared.bytes)
-        #expect(try await transport.ping().protocolVersion == 17)
-
-        let event = try await eventIterator.next()
-        #expect(event?.kind == HerdrEventKind(name: "future_herdr_event"))
-        attach.send(Data("probe-after-stage\n".utf8))
-        var attachOutput = ""
-        while !attachOutput.contains("GOT:probe-after-stage") {
-            let chunk = try #require(try await attachIterator.next())
-            attachOutput += String(decoding: chunk, as: UTF8.self)
-        }
-
-        await attach.end()
-        await events.end()
-        try await transport.close()
     }
 
     private func makePreparedImage(

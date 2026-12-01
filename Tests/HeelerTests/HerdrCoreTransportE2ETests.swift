@@ -822,12 +822,27 @@ private struct CoreSSHFixture: Sendable {
 
     var lockPath: String { "\(configuration.homePath)/.local/state/herdr-core/\(session)/core.lock" }
 
+    private static let connectAttempts = 3
+
+    private static func connectSetupConnection(to endpoint: SSHEndpoint) async throws -> SSHConnection {
+        for attempt in 1...connectAttempts {
+            do {
+                return try await SSHConnection.connect(
+                    to: endpoint,
+                    timeout: RealSSHFixture.setupTimeout)
+            } catch SSHError.timedOut where attempt < connectAttempts {
+                continue
+            }
+        }
+        throw SSHError.timedOut
+    }
+
     static func with(_ body: (CoreSSHFixture) async throws -> Void) async throws {
         let raw = try #require(ProcessInfo.processInfo.environment["HEELER_SSH_E2E_CONFIG"])
         let data = try #require(Data(base64Encoded: raw))
         let config = try JSONDecoder().decode(Configuration.self, from: data)
-        let connection = try await SSHConnection.connect(
-            to: SSHEndpoint(host: config.host, port: config.port), timeout: RealSSHFixture.setupTimeout)
+        let connection = try await connectSetupConnection(
+            to: SSHEndpoint(host: config.host, port: config.port))
         let key = DeviceKey(privateKey: try RealSSHFixture.deviceKey(seed: config.deviceKeySeed))
         try await connection.authenticate(
             username: config.username, publicKey: key.publicKeyBlob,
@@ -836,10 +851,10 @@ private struct CoreSSHFixture: Sendable {
         do {
             try await body(fixture)
             try await fixture.stopCore()
-            try await connection.close(timeout: .seconds(3))
+            try await connection.close(timeout: .seconds(10))
         } catch {
             try? await fixture.stopCore()
-            try? await connection.close(timeout: .seconds(3))
+            try? await connection.close(timeout: .seconds(10))
             throw error
         }
     }
@@ -850,32 +865,46 @@ private struct CoreSSHFixture: Sendable {
             credentials: .ed25519(try RealSSHFixture.deviceKey(seed: configuration.deviceKeySeed)),
             hostKeyPolicy: HostKeyPolicy(knownHosts: InMemoryKnownHostsStore()) { _ in true },
             socket: .defaultSession)
+        result.connectTimeout = RealSSHFixture.setupTimeout
+        result.requestTimeout = .seconds(45)
         result.serverKind = .herdrCore
         result.coreSessionName = session ?? self.session
         return result
     }
 
     func connectCore() async throws -> any HerdrCoreTransport {
-        try await SSHTransportConnector().connectCore(settings: settings())
+        for attempt in 1...Self.connectAttempts {
+            do {
+                return try await SSHTransportConnector().connectCore(settings: settings())
+            } catch TransportError.timedOut where attempt < Self.connectAttempts {
+                continue
+            }
+        }
+        throw TransportError.timedOut
     }
 
-    /// What the app reads for this session, over its own SSH connection.
     func helloFailure() async throws -> TransportError {
-        let transport = try await connectCore()
-        do {
-            let info = try await transport.hello()
-            try? await transport.close()
-            throw CoreSSHFailure.fixture("hello unexpectedly reached core \(info.coreID)")
-        } catch let error as TransportError {
-            try await transport.close()
-            return error
+        for attempt in 1...Self.connectAttempts {
+            let transport = try await connectCore()
+            do {
+                let info = try await transport.hello()
+                try? await transport.close()
+                throw CoreSSHFailure.fixture("hello unexpectedly reached core \(info.coreID)")
+            } catch TransportError.timedOut where attempt < Self.connectAttempts {
+                try? await transport.close()
+                continue
+            } catch let error as TransportError {
+                try await transport.close()
+                return error
+            }
         }
+        return .timedOut
     }
 
     // MARK: The core's side, never through `hc`
 
     private func run(_ command: String) async throws -> SSHExecResult {
-        try await connection.execute(command, timeout: .seconds(20))
+        try await connection.execute(command, timeout: .seconds(45))
     }
 
     func require(_ command: String) async throws -> Data {

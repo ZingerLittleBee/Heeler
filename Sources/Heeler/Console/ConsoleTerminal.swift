@@ -24,6 +24,8 @@ struct ConsoleTerminal: Identifiable, Equatable, Sendable {
     var gridColumns: Int?
     var gridRows: Int?
 
+    var tabLabelIsAutomatic = false
+
     var id: ID { ID(hostID: hostID, paneID: paneID) }
     var paneID: String { pane.paneID }
     var terminalID: String { pane.terminalID }

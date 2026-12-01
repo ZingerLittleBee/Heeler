@@ -15,7 +15,7 @@ struct HostsTransportLocalizationTests {
     @Test func theClosedLinkDetailIsAPlainTokenLocalizedOnlyWhenShown() {
         #expect(HerdrCoreLink.closedDetail == "The herdr-core link closed.")
         let presentation = TransportError.channelFailed(detail: HerdrCoreLink.closedDetail).presentation
-        #expect(presentation.detail == "The herdr-core link closed.")
+        #expect(presentation.detail == "The Herdr Core link closed.")
         #expect(TransportError.displayedChannelDetail("connection reset") == "connection reset")
     }
 
@@ -128,11 +128,11 @@ struct HostsTransportLocalizationTests {
                 + "and may send duplicate notifications. Remove it and update the plugin:")
         #expect(
             try message(HeelerPluginInstallation(version: "0.6.0", hasManifestWarning: true))
-                == "herdr could not read the plugin's manifest, so its version may be out of "
+                == "Herdr could not read the plugin's manifest, so its version may be out of "
                 + "date. Reinstall it.")
         #expect(
             try message(HeelerPluginInstallation(version: "0.6.0", source: .local, hasManifestWarning: true))
-                == "herdr could not read the plugin's manifest, so its version may be out of "
+                == "Herdr could not read the plugin's manifest, so its version may be out of "
                 + "date. Check the linked checkout.")
     }
 }

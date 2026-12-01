@@ -41,6 +41,33 @@ enum SocketConnector {
                         SO_NOSIGPIPE,
                         &one,
                         socklen_t(MemoryLayout<Int32>.size))
+                    _ = setsockopt(
+                        descriptor,
+                        SOL_SOCKET,
+                        SO_KEEPALIVE,
+                        &one,
+                        socklen_t(MemoryLayout<Int32>.size))
+                    var keepIdle: Int32 = 15
+                    _ = setsockopt(
+                        descriptor,
+                        IPPROTO_TCP,
+                        TCP_KEEPALIVE,
+                        &keepIdle,
+                        socklen_t(MemoryLayout<Int32>.size))
+                    var keepInterval: Int32 = 5
+                    _ = setsockopt(
+                        descriptor,
+                        IPPROTO_TCP,
+                        TCP_KEEPINTVL,
+                        &keepInterval,
+                        socklen_t(MemoryLayout<Int32>.size))
+                    var keepCount: Int32 = 3
+                    _ = setsockopt(
+                        descriptor,
+                        IPPROTO_TCP,
+                        TCP_KEEPCNT,
+                        &keepCount,
+                        socklen_t(MemoryLayout<Int32>.size))
                     let flags = fcntl(descriptor, F_GETFL, 0)
                     return flags >= 0
                         && fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0

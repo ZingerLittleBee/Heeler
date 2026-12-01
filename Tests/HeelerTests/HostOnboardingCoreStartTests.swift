@@ -184,7 +184,7 @@ struct HostOnboardingCoreStartTests {
             "locator", socket, "close",
         ])
         #expect(store.report == .allPassed)
-        #expect(store.serverKindSummary == "herdr-core 0.1.13")
+        #expect(store.serverKindSummary == "Herdr Core 0.1.13")
         #expect(store.coreStartOffer == nil)
         #expect(store.coreStart == .started(session: "work"))
         #expect(store.coreStart.note?.contains("environment") == true)
@@ -289,7 +289,7 @@ struct HostOnboardingCoreStartTests {
 
         let store = await started(core)
 
-        #expect(store.coreStart == .failed(message: "herdr-core did not start: disk full."))
+        #expect(store.coreStart == .failed(message: "Herdr Core did not start: disk full."))
         #expect(store.report?[.serverRunning] == .failed(hint: Self.notRunningMessage))
         #expect(store.coreStartOffer == .start)
         // A failure runs no second preflight.
@@ -302,7 +302,7 @@ struct HostOnboardingCoreStartTests {
 
         let store = await started(core)
 
-        #expect(store.coreStart == .failed(message: "herdr-core did not start."))
+        #expect(store.coreStart == .failed(message: "Herdr Core did not start."))
     }
 
     @Test func aStartThatTimesOutPointsAtTheStartupFiles() async {
@@ -327,6 +327,6 @@ struct HostOnboardingCoreStartTests {
             Issue.record("A lost connection should read as failed, got \(store.coreStart)")
             return
         }
-        #expect(message.hasPrefix("herdr-core did not start:"))
+        #expect(message.hasPrefix("Herdr Core did not start:"))
     }
 }

@@ -156,7 +156,7 @@ extension UsageWidgetSnapshot.Host {
 
     init(id: UUID, name: String, report: AgentUsageReport, readAt: Date) {
         let programs = report.programs ?? []
-        let entries = AgentUsageLimitsCard.readings(for: report).compactMap(UsageWidgetSnapshot.Limits.init)
+        let entries = AgentUsageLimitsCard.readings(for: report).map(UsageWidgetSnapshot.Limits.init)
         // A program's own reading is its Default Account's, while Codex falls
         // back to each Account's own sessions: an added Account can still
         // show windows when the program reads as missing, and keeps it shown.
@@ -197,7 +197,7 @@ extension UsageWidgetSnapshot.Summary {
 extension UsageWidgetSnapshot.Limits {
     /// A reading in the order Usage lists them: Codex's, Claude Code's, or
     /// with several Accounts each Account's, those not counted saying why.
-    init?(_ card: AgentUsageLimitsCard) {
+    init(_ card: AgentUsageLimitsCard) {
         let name = AgentUsageReport.Program.displayName(for: card.program)
         switch card {
         case .limits(let accountID, let program, let account, let limits):
@@ -206,8 +206,6 @@ extension UsageWidgetSnapshot.Limits {
             self.init(
                 program: card.program, name: name, account: account, accountID: accountID, message: reason,
                 isLastReading: false, source: nil, observedAt: nil, windows: [])
-        case .claudeToggle, .codexToggle, .agyToggle:
-            return nil
         }
     }
 

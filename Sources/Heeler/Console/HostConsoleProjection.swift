@@ -32,6 +32,7 @@ final class HostConsoleProjection: ConsoleHostProjection {
     let leakedEnvironmentNames: Set<String> = []
     private(set) var transportGeneration: UInt64 = 0
     private(set) var sidebarRevision: UInt64 = 0
+    private(set) var sidebarLayoutRevision: UInt64 = 0
     /// Labels are herdr-core's; a Herdr TUI Pane has none.
     let terminalLabelKeys: [String] = []
     /// A Herdr TUI inventory names no core, so no detail here ever leaves one,
@@ -83,7 +84,10 @@ final class HostConsoleProjection: ConsoleHostProjection {
 
     private static let eventResyncDebounce: Duration = .milliseconds(200)
     private let snapshotRetryDelay: Duration
+    private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
+    private var appliedLayoutEpoch: UInt64?
+    private var forceNextSidebarLayoutRead = false
     private var consumeTask: Task<Void, Never>?
     private var latencyTask: Task<Void, Never>?
     private var terminalTransportTask: Task<Void, Never>?
@@ -116,11 +120,13 @@ final class HostConsoleProjection: ConsoleHostProjection {
         host: Host,
         session: EventsSession,
         snapshotRetryDelay: Duration,
+        onLatencyChange: (@MainActor @Sendable () -> Void)? = nil,
         onChange: @escaping @MainActor @Sendable () -> Void
     ) {
         self.host = host
         self.session = session
         self.snapshotRetryDelay = snapshotRetryDelay
+        self.onLatencyChange = onLatencyChange
         self.onChange = onChange
     }
 
@@ -140,9 +146,13 @@ final class HostConsoleProjection: ConsoleHostProjection {
         latencyTask = Task { [weak self] in
             guard let self else { return }
             for await _ in session.latencyUpdates {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !self.hasEnded else { return }
                 self.latency = session.currentLatency
-                self.publish()
+                if let onLatencyChange = self.onLatencyChange {
+                    onLatencyChange()
+                } else {
+                    self.publish()
+                }
             }
         }
         terminalTransportTask = Task { [weak self] in
@@ -194,12 +204,14 @@ final class HostConsoleProjection: ConsoleHostProjection {
     /// reports `.connecting` while that attempt runs, and the Standing
     /// Failure keeps every status-derived surface presenting the same
     /// guidance until the activation answers.
+    private static let foregroundRevalidationTimeout: Duration = .seconds(5)
+
     func revalidate() async {
         if case .failed = status {
             beginNewActivation()
             await session.retry()
         } else {
-            await session.startRevalidation()
+            await session.startRevalidation(timeout: Self.foregroundRevalidationTimeout)
         }
     }
 
@@ -207,7 +219,7 @@ final class HostConsoleProjection: ConsoleHostProjection {
         switch status {
         case .connected:
             await session.startRevalidation(timeout: EventsSession.networkChangeProbeTimeout)
-        case .reconnecting:
+        case .reconnecting, .connecting:
             beginNewActivation()
             await session.retry()
         default:
@@ -364,6 +376,7 @@ final class HostConsoleProjection: ConsoleHostProjection {
             home: {
                 try await session.withTransport { try await $0.hostHomeDirectory() }
             },
+            queryDevin: { query in try await session.withTransport { try await $0.queryDevin(query) } },
             queryOpenCode: { query in
                 try await session.withTransport { try await $0.queryOpenCode(query) }
             },
@@ -383,10 +396,93 @@ final class HostConsoleProjection: ConsoleHostProjection {
 
     /// The processes in the Agent's foreground job, which say how its
     /// program was launched.
+    func droidDialogTarget(paneID: String) async throws -> DroidDialogTarget? {
+        let generation = transportGeneration
+        let agent = try await agentInfo(paneID: paneID)
+        guard agent.kind == "droid" else { return nil }
+        let foreground = try await processInfo(paneID: paneID)
+        let candidates = (foreground.foregroundProcesses ?? []).filter { ($0.name as NSString).lastPathComponent == "droid" }
+        guard let group = foreground.foregroundProcessGroupID,
+              let process = candidates.first(where: { $0.pid == group }),
+              candidates.filter({ $0.pid != group }).allSatisfy({
+                  $0.argv?.dropFirst().elementsEqual(["exec", "--input-format", "stream-jsonrpc", "--output-format", "stream-jsonrpc"]) == true
+              }), let cwd = process.cwd ?? agent.foregroundCwd else { return nil }
+        let pid = String(process.pid)
+        let facts = try await withHostServices { try await $0.readProcesses(.init(pids: [pid], readsStart: true, valuesOf: ["HOME"])) }
+        guard case .value(let start)? = facts[pid]?.start, case .value(let home)? = facts[pid]?.variables["HOME"] else { return nil }
+        let active = try await withHostServices { try await $0.foregroundDroid(pid: pid, start: start, home: home, cwd: cwd) }
+        let current = try await processInfo(paneID: paneID)
+        let currentDroids = (current.foregroundProcesses ?? []).filter { ($0.name as NSString).lastPathComponent == "droid" }
+        guard generation == transportGeneration, current.foregroundProcessGroupID == group,
+              candidates.count == currentDroids.count, candidates.allSatisfy(currentDroids.contains) else { return nil }
+        let folder = active.flatMap { DroidTranscriptLocator.reportedFolder(file: $0.file, sessionID: $0.session) }
+        return .init(scope: "\(generation)/\(agent.terminalID)", pid: active?.controller ?? pid,
+                     start: active?.controllerStart ?? start, directory: cwd,
+                     sessionID: folder == nil ? nil : active?.session, transcriptFolder: folder)
+    }
+
+    func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget? {
+        if program == .droid { return try await droidDialogTarget(paneID: paneID) }
+        guard program == .devin else { return nil }
+        let generation = transportGeneration
+        let agent: Agent
+        do { agent = try await agentInfo(paneID: paneID) }
+        catch let error as HerdrAPIError where error.code == "agent_not_found" { return nil }
+        let snapshot = try await processInfo(paneID: paneID)
+        guard agent.kind == "devin", let group = snapshot.foregroundProcessGroupID,
+              let foreground = snapshot.foregroundProcesses,
+              let client = foreground.first(where: { $0.pid == group && $0.name == "devin" }),
+              let cwd = client.cwd ?? agent.foregroundCwd else { return nil }
+        let root = String(group)
+        let facts = try await withHostServices { try await $0.readProcesses(.init(pids: [root],
+            readsStart: true, readsOpenFiles: true, argumentsAmong: DevinSession.arguments, descendantsOf: root)) }
+        let target = try await DevinSession.target(root: root, members: foreground.map { String($0.pid) },
+            facts: facts, directory: cwd, scope: "\(generation)/\(agent.terminalID)", files: chatHostFiles())
+        let current = try await processInfo(paneID: paneID)
+        let clients = foreground.filter { $0.name == "devin" }
+        let currentClients = (current.foregroundProcesses ?? []).filter { $0.name == "devin" }
+        guard generation == transportGeneration, current.foregroundProcessGroupID == group,
+              clients.count == currentClients.count, clients.allSatisfy(currentClients.contains) else { return nil }
+        return target
+    }
+
+    func droidSessionEvidence(paneID: String, program: ChatProgram = .droid) async throws -> ChatSessionEvidence {
+        guard let target = try await chatInputTarget(paneID: paneID, program: program) else { return .unavailable(.cannotTellSession(program)) }
+        if let id = target.sessionID {
+            return .bound(sessionID: id, transcriptRoot: target.transcriptFolder, directory: target.directory)
+        }
+        let agent = try await agentInfo(paneID: paneID)
+        return .unavailable(agent.agentSession == nil ? .noSession(program) : .cannotTellSession(program))
+    }
+
     func processInfo(paneID: String) async throws -> PaneProcessInfo {
         try await session.withTransport { transport in
             try await transport.paneProcessInfo(paneID: paneID)
         }
+    }
+
+    func codexThreadHold(paneID: String) async throws -> CodexThreadHold? {
+        let info = try await processInfo(paneID: paneID)
+        guard let group = info.foregroundProcessGroupID else { return nil }
+        let root = String(group)
+        let facts = try await withHostServices {
+            try await $0.readProcesses(
+                .init(
+                    pids: [root], readsOpenFiles: true,
+                    argumentsAmong: HerdrCoreSessionBinder.codexDaemonArguments, descendantsOf: root))
+        }
+        guard case .value(let descendants)? = facts[root]?.descendants else { return nil }
+        let codexes = ([root] + descendants).compactMap { facts[$0] }.filter {
+            $0.name == ChatProgram.codex.rawValue && !HerdrCoreSessionBinder.isCodexDaemon($0)
+        }
+        guard !codexes.isEmpty else { return nil }
+        var threads: Set<String> = []
+        for codex in codexes {
+            guard case .value = codex.openFiles else { return nil }
+            threads.formUnion(HerdrCoreSessionBinder.codexThreads(heldBy: codex))
+        }
+        return CodexThreadHold(
+            threads: threads, launchesOnSharedServer: CodexLaunch.launchesOnSharedServer(info) == true)
     }
 
     func fileStager(beside _: String, keepingTo _: TerminalCorePin) -> FileStager {
@@ -891,6 +987,7 @@ final class HostConsoleProjection: ConsoleHostProjection {
     /// An explicit fields refresh converges Agent values as well as the
     /// separate sidebar file. It shares the event-driven coalescing owner.
     func refreshSidebarMetadata() async {
+        forceNextSidebarLayoutRead = true
         scheduleResync()
         while let task = resyncTask {
             await task.value
@@ -1004,6 +1101,11 @@ final class HostConsoleProjection: ConsoleHostProjection {
         let span = PerfTrace.begin("host.snapshot.apply")
         defer { PerfTrace.end(span) }
         sidebarRevision &+= 1
+        if appliedLayoutEpoch != snapshotEpoch || forceNextSidebarLayoutRead {
+            appliedLayoutEpoch = snapshotEpoch
+            forceNextSidebarLayoutRead = false
+            sidebarLayoutRevision &+= 1
+        }
         let builder = ConsolePaneRowBuilder(host: host, inventory: snapshot)
         let liveChange: (String) -> PaneInfo? = { [latestPaneChanges] paneID in
             guard let change = latestPaneChanges[paneID], change.revision > paneStartRevision
@@ -1141,7 +1243,7 @@ final class HostConsoleProjection: ConsoleHostProjection {
         case TransportError.timedOut:
             String(localized: "The Host did not answer while syncing. Retrying…")
         case let apiError as HerdrAPIError:
-            String(localized: "herdr rejected the Console sync: \(apiError.message). Retrying…")
+            String(localized: "Herdr rejected the Console sync: \(apiError.message). Retrying…")
         default:
             String(localized: "Could not sync this Host. Retrying…")
         }

@@ -56,6 +56,13 @@ struct RexAgentHolder: Equatable, Sendable {
 @MainActor
 final class RexChatTyping: CheckedChatTyping {
     typealias Refusal = HerdrCoreChatTyping.Refusal
+    typealias InputCheck = @MainActor @Sendable (RexBlockRequests, RexAgentHolder) async throws -> Void
+
+    enum PickCheck: Sendable {
+        case skipped
+        case sameForeground
+        case sameConversation
+    }
 
     private let address: RexPaneAddress
     private weak var projection: RexConsoleProjection?
@@ -78,6 +85,7 @@ final class RexChatTyping: CheckedChatTyping {
     /// its answers, so `recordAnswer` stays nil.
     var blockedScreen: BlockedScreenIO {
         var screen = BlockedScreenIO.unavailable
+        screen.holdsDialogsWhileUnknown = true
         screen.readScreen = { [weak self] in
             guard let self else { throw TransportError.cancelled }
             return try await self.readScreen()
@@ -85,8 +93,10 @@ final class RexChatTyping: CheckedChatTyping {
         screen.typeWhileShowing = { [weak self] typing, stillShows in
             guard let self else { throw TransportError.cancelled }
             switch typing {
-            case .keys(let keys): try await self.press(keys, heldSinceScreenRead: true, whileShowing: stillShows)
-            case .paste(let text): try await self.paste(text, heldSinceScreenRead: true, whileShowing: stillShows)
+            case .keys(let keys):
+                try await self.press(keys, heldSinceScreenRead: true, pickCheck: .sameForeground, whileShowing: stillShows)
+            case .paste(let text):
+                try await self.paste(text, heldSinceScreenRead: true, pickCheck: .sameForeground, whileShowing: stillShows)
             }
         }
         return screen
@@ -125,8 +135,9 @@ final class RexChatTyping: CheckedChatTyping {
     /// have to arrive together. They are encoded for the program's modes and
     /// kitty keyboard flags as Rex reports them.
     func press(
-        _ keys: [String], heldSinceScreenRead: Bool = false,
-        whileShowing stillShows: (@Sendable (ANSIScreen) -> Bool)? = nil
+        _ keys: [String], heldSinceScreenRead: Bool = false, pickCheck: PickCheck = .sameConversation,
+        confirming check: InputCheck? = nil,
+        whileShowing stillShows: (@Sendable (ANSIScreen) async -> Bool)? = nil
     ) async throws {
         let (requests, holder) = try await checkedRequests(heldSinceScreenRead: heldSinceScreenRead)
         let modes: TerminalModeTracker
@@ -146,21 +157,21 @@ final class RexChatTyping: CheckedChatTyping {
         guard !bytes.isEmpty, let text = String(validating: bytes, as: UTF8.self) else {
             throw Refusal(message: Self.unknownKey)
         }
-        try await send([.text(text)], on: requests, holder: holder, stillShows: stillShows)
+        try await send([.text(text)], on: requests, holder: holder, pickCheck: pickCheck, confirming: check, stillShows: stillShows)
     }
 
     /// Text as one paste, framed by the server as the program's modes say. A
     /// program with bracketed paste off would take each line break as Enter,
     /// so text with one is refused then, as read in the lane.
     func paste(
-        _ text: String, heldSinceScreenRead: Bool = false,
-        whileShowing stillShows: (@Sendable (ANSIScreen) -> Bool)? = nil
+        _ text: String, heldSinceScreenRead: Bool = false, pickCheck: PickCheck = .sameConversation,
+        whileShowing stillShows: (@Sendable (ANSIScreen) async -> Bool)? = nil
     ) async throws {
         let (requests, holder) = try await checkedRequests(heldSinceScreenRead: heldSinceScreenRead)
         guard requests.fitsOnePaste(text) else { throw Refusal(message: Self.pasteTooLarge) }
         try await send(
             [.paste(text)], on: requests, holder: holder, needsBracketedPaste: text.contains(where: \.isNewline),
-            stillShows: stillShows)
+            pickCheck: pickCheck, stillShows: stillShows)
     }
 
     /// The block's requests, with the Agent that holds it now.
@@ -181,9 +192,20 @@ final class RexChatTyping: CheckedChatTyping {
     /// for a Blocked Card, its screen still shows.
     private func send(
         _ pieces: [RexTerminalInputPiece], on requests: RexBlockRequests, holder: RexAgentHolder,
-        needsBracketedPaste: Bool = false, stillShows: (@Sendable (ANSIScreen) -> Bool)?
+        needsBracketedPaste: Bool = false, pickCheck: PickCheck = .sameConversation, confirming check: InputCheck? = nil, stillShows: (@Sendable (ANSIScreen) async -> Bool)?
     ) async throws {
         let sending = try await requests.send(pieces) { @MainActor in
+            if pickCheck != .skipped {
+                guard let projection else { throw TransportError.cancelled }
+                let holds: Bool
+                if pickCheck == .sameForeground {
+                    holds = projection.holdsChatPickForeground(at: address, heldBy: holder)
+                } else {
+                    holds = await projection.admitsPickedChatInput(at: address, heldBy: holder)
+                }
+                guard holds else { throw Refusal(message: AgentChatStore.rexUnconfirmedConversation) }
+            }
+            try await check?(requests, holder)
             let now: RexAgentHolder.Read
             do {
                 now = try await RexAgentHolder.read(on: requests)
@@ -211,7 +233,7 @@ final class RexChatTyping: CheckedChatTyping {
             } catch {
                 throw Refusal(message: Self.saying(error))
             }
-            guard stillShows(screen) else { throw Refusal(message: BlockedCardStore.changedMessage) }
+            guard await stillShows(screen) else { throw Refusal(message: BlockedCardStore.changedMessage) }
         }
         switch sending {
         case .sent:

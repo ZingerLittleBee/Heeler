@@ -78,10 +78,8 @@ struct RexServerLineage: Codable, Equatable, Sendable {
 }
 
 /// The machine a Rex server runs on, as `server.version` names it: its
-/// `platform` starts with the system, as `darwin_arm64` did on a Mac (Rex
-/// 0.1.0-preview.14, rex-compatibility.md). No Linux value was seen, so one
-/// that names `linux` anywhere reads as Linux, one that names `windows` as
-/// native Windows, and anything else as unknown.
+/// `platform` includes the system, such as `darwin_arm64` and `linux_arm64`
+/// in the preview.25 labs. Unrecognized platforms stay unknown.
 enum RexServerPlatform {
     /// The kernel as a probe's `uname -s` prints it, or nil.
     static func kernel(reading result: JSONValue) -> String? {
@@ -155,8 +153,10 @@ struct RexTerminalDetails: Sendable, Equatable {
     /// interpreter runs: what says which program it is, and whether a Program
     /// Status is its own (ADR 0054).
     var processID: Int?
+    var lastExit: ProgramExit?
     var argv0: String?
     var script: String?
+    var home: String?
     /// The Program Status the terminal's programs last reported without an id,
     /// whichever program it came from; nil for none.
     var status: RexProgramStatus?
@@ -184,8 +184,10 @@ struct RexTerminalDetails: Sendable, Equatable {
         program = process.program
         directory = process.directory
         processID = process.processID
+        lastExit = process.lastExit
         argv0 = process.argv0
         script = process.script
+        if let home = process.home { self.home = home }
     }
 }
 
@@ -261,12 +263,23 @@ struct RexInventory: Sendable, Equatable {
         var detached: [Terminal]
 
         var terminals: [Terminal] { windows.flatMap(\.terminals) + detached }
+
+        /// A launch with no directory inherits the selected terminal in the active window.
+        var launchDirectory: String? {
+            let active = windows.first { $0.id == activeWindowID }
+            let focused = active?.terminals.first { $0.blockID == active?.focusedBlockID }
+            return focused?.details.directory ?? active?.terminals.compactMap(\.details.directory).first
+                ?? terminals.compactMap(\.details.directory).first
+        }
+
+        var home: String? { terminals.lazy.compactMap(\.details.home).first }
     }
 
     struct Window: Sendable, Equatable {
         let id: String
         /// Nil when the window carries the label Rex gives every new window.
         var label: String?
+        var focusedBlockID: String?
         var terminals: [Terminal]
     }
 
@@ -360,6 +373,7 @@ enum RexInventoryWire {
     struct ViewWindow: Sendable, Equatable {
         let id: String
         let label: String?
+        var focusedBlockID: String?
         /// The window's blocks in reading order.
         let blocks: [BlockFacts]
 
@@ -396,13 +410,17 @@ enum RexInventoryWire {
         let program: String?
         let directory: String?
         let processID: Int?
+        let lastExit: ProgramExit?
         let argv0: String?
         let script: String?
+        let home: String?
 
         init(
             program: String?, directory: String?, processID: Int? = nil, argv0: String? = nil,
-            script: String? = nil
+            script: String? = nil, lastExit: ProgramExit? = nil, home: String? = nil
         ) {
+            self.home = home
+            self.lastExit = lastExit
             self.program = program
             self.directory = directory
             self.processID = processID
@@ -421,8 +439,13 @@ enum RexInventoryWire {
 
     /// `session.view`'s windows, each with its blocks in reading order.
     static func view(_ result: JSONValue) -> View? {
-        guard let revision = result["revision"]?.rexWholeNumber, case .array(let windows)? = result["windows"] else {
-            return nil
+        guard let revision = result["revision"]?.rexWholeNumber else { return nil }
+        let windows: [JSONValue]
+        if let raw = result["windows"], raw != .null {
+            guard case .array(let array) = raw else { return nil }
+            windows = array
+        } else {
+            windows = []
         }
         return View(
             revision: revision, label: result["label"]?.stringValue,
@@ -456,9 +479,14 @@ enum RexInventoryWire {
         func text(_ key: String) -> String? {
             foreground?[key]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
         }
+        var lastExit: ProgramExit?
+        if foreground?["pid"]?.rexWholeNumber == nil, case .object(let exit)? = result?["last_exit"] {
+            lastExit = ProgramExit(code: exit["exit_code"]?.rexWholeNumber)
+        }
         return Process(
             program: text("name"), directory: text("cwd"), processID: foreground?["pid"]?.rexWholeNumber,
-            argv0: text("argv0"), script: text("script"))
+            argv0: text("argv0"), script: text("script"), lastExit: lastExit,
+            home: result?["home"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 })
     }
 
     /// The root record of a terminal's `program_status` answer, the one with
@@ -498,7 +526,7 @@ enum RexInventoryWire {
         let owner = record["owner"]
         let app = text(record["app"]) ?? text(record["effective_app"])
         return RexProgramStatus(
-            state: turnState(state, app: app, message: text(record["msg"])), app: app,
+            state: turnState(state, app: app, kind: text(record["kind"]), message: text(record["msg"])), app: app,
             ownerProcessID: owner?["pid"]?.rexWholeNumber, ownerName: text(owner?["name"]),
             updatedAt: text(record["updated_at"]))
     }
@@ -512,18 +540,22 @@ enum RexInventoryWire {
     /// the end of its turn does on the other Server Kinds, for everything
     /// that reads the state: Agent Status, Done per device, and the Composer,
     /// which offers Send. Any other wording leaves the state as reported.
-    private static func turnState(_ reported: String, app: String?, message: String?) -> String {
-        guard reported == "working", app?.lowercased() == "claude-code", let words = message?.split(separator: " "),
+    private static func turnState(_ reported: String, app: String?, kind: String?, message: String?) -> String {
+        if reported == "working", app?.lowercased() == "claude-code", let words = message?.split(separator: " "),
             words.count >= 4, words.suffix(2).elementsEqual(["still", "running"]),
             let count = words.first, count.allSatisfy(\.isASCII), count.allSatisfy(\.isNumber)
-        else { return reported }
-        return "done"
+        {
+            return "done"
+        }
+        return HerdrCoreAgentRule.normalizedProgramState(reported, app: app, kind: kind, message: message)
     }
 
     private static func window(_ value: JSONValue) -> ViewWindow? {
         guard let id = value["window_id"]?.stringValue else { return nil }
+        let label = value["label"]?.stringValue
+        let focusedBlock = value["focused_block_id"]?.stringValue
         guard case .array(let layers)? = value["layers"] else {
-            return ViewWindow(id: id, label: value["label"]?.stringValue, blocks: [])
+            return ViewWindow(id: id, label: label, focusedBlockID: focusedBlock, blocks: [])
         }
         // The tiled layout reads first, then each floating layer as listed.
         let ordered =
@@ -543,7 +575,7 @@ enum RexInventoryWire {
                 blocks.append(block)
             }
         }
-        return ViewWindow(id: id, label: value["label"]?.stringValue, blocks: blocks)
+        return ViewWindow(id: id, label: label, focusedBlockID: focusedBlock, blocks: blocks)
     }
 
     /// A layout tree's blocks, the part before each split ahead of the part after.

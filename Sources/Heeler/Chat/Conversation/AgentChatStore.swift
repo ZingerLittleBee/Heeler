@@ -24,12 +24,18 @@ struct AgentChatSource: Sendable {
     /// which say how its program was launched; nil where nothing can read
     /// them.
     var processInfo: (@Sendable () async throws -> PaneProcessInfo)?
+    var codexThreadHold: (@Sendable () async throws -> CodexThreadHold?)?
+    var isSavedChat: (@MainActor @Sendable () -> Bool)? = nil
     /// The Agent's pane, which a Blocked card reads and answers.
     var screen: BlockedScreenIO = .unavailable
+    var stopScreen: BlockedScreenIO?
     /// A herdr-core Host reports no session, so Chat checks the Agent's process
     /// in place of `agentInfo`, and only when Chat opens or an event says the
     /// answer may have changed, never on a timer (ADR 0034).
     var sessionEvidence: (@Sendable () async throws -> ChatSessionEvidence)?
+    /// Rex can read a manually selected rollout while its terminal is showing
+    /// a different conversation held by the same foreground process.
+    var requiresIndependentInputSession = false
     /// The core session and core id, which key the cache beside the Host: nil
     /// on Herdr TUI, whose session the socket location names.
     var coreScope: String?
@@ -37,11 +43,19 @@ struct AgentChatSource: Sendable {
     var picks: ChatPickIO?
     /// Notifies listeners when an Antigravity CLI chat binds or resolves its root conversation.
     var onAgyConversationBound: (@MainActor @Sendable (_ root: String?, _ rootID: String?) -> Void)? = nil
+    var onProcessSessionBound: (@MainActor @Sendable (_ session: AgentSessionInfo, _ coreScope: String?) -> Void)? = nil
     /// Notifies listeners when live non-stale Background Work starts or stops holding active pace.
     var onRunningBackgroundWorkChanged: (@MainActor @Sendable (Bool) -> Void)? = nil
     /// Notifies listeners when a Chat becomes visible so in-flight background
     /// prefetches of other Agents on the same Host can yield the SFTP channel.
     var onDidBecomeVisible: (@MainActor @Sendable () -> Void)? = nil
+    /// Notifies listeners when a visible Chat begins a network poll/open step so
+    /// in-flight background prefetches yield SFTP immediately.
+    var onWillPerformVisibleRead: (@MainActor @Sendable () -> Void)? = nil
+    /// Yields hidden background-work loops while a foreground Chat is reading.
+    var yieldToVisibleChat: (@MainActor @Sendable () async -> Void)? = nil
+    /// Whether any Chat on this Host is currently visible on screen.
+    var hasVisibleChatOnHost: (@MainActor @Sendable () -> Bool)? = nil
 }
 
 /// What a confirmed candidate goes through, keeping to the detail's core.
@@ -81,6 +95,15 @@ enum ChatCandidatePreview: Equatable, Sendable {
     case unreadable(String)
 }
 
+struct ChatTimeoutRetry: Equatable, Sendable {
+    static let persistentAttempts = 3
+
+    let attempts: Int
+    let nextAttempt: Date
+
+    var isPersistent: Bool { attempts >= Self.persistentAttempts }
+}
+
 /// One Agent's Chat (ADR 0024): the conversation herdr says the Agent is
 /// in, followed while Chat shows.
 ///
@@ -106,8 +129,7 @@ final class AgentChatStore {
         /// The active pace of a conversation read by query, each read an
         /// exec on the Host (ADR 0025).
         var queryActiveInterval: Duration = .seconds(2)
-        /// The longest pause a query that keeps timing out backs off to.
-        var queryTimeoutBackoffCap: Duration = .seconds(30)
+        var timeoutBackoff: [TimeInterval] = [5, 10, 20, 30]
         /// How long after a change, a send or a status change polling stays
         /// at the active interval.
         var activeLinger: TimeInterval = 15
@@ -217,6 +239,7 @@ final class AgentChatStore {
         case automatic
         /// The user: Load Earlier Messages or Retry.
         case user
+        case send
     }
 
     let agentID: ConsoleAgent.ID
@@ -231,9 +254,12 @@ final class AgentChatStore {
     private(set) var conversation: ChatConversationSnapshot
     /// Whether a Chat view is showing this conversation.
     private(set) var isVisible = false
+    private(set) var isReadingSavedCopy = true
     /// Changes whenever Chat starts following another conversation, which
     /// the timeline opens at its end instead of diffing into.
     private(set) var conversationGeneration = 0
+    private(set) var followGeneration = 0
+    @ObservationIgnored private var lastFollow = Follow(generation: 0, follows: false)
     /// Each message `updateSends(_:)` reported, by Composer message id.
     private(set) var sendStatuses: [UUID: SendStatus] = [:]
     /// The dialog the Agent waits on while herdr reports it Blocked.
@@ -261,10 +287,18 @@ final class AgentChatStore {
         return false
     }
 
-    /// Whether a live read on a connected Host shows non-stale Background Work
-    /// or Swarm task workers still running.
+    @ObservationIgnored private(set) var isPerformingVisibleStep = false
+    @ObservationIgnored private var isRunningUnviewedPrefetch = false
+    @ObservationIgnored private var warmedPrefetchKey: (generation: Int, revision: Int)?
+    @ObservationIgnored private var prefetchEntriesRevision = 0
+
     var hasRunningBackgroundWork: Bool {
-        isHostConnected && (backgroundWork.holdsActivePace || agySwarm?.holdsActivePace == true)
+        isHostConnected
+            && ((backgroundWork.holdsActivePace && canRetireBackgroundWork) || agySwarm?.holdsActivePace == true)
+    }
+
+    private var canRetireBackgroundWork: Bool {
+        program != .agy || hasBeenShown || !source.screen.readOpensAttach
     }
     /// Codex's visible model catalog (`models_cache.json` on the Host, or
     /// built-in presets before a cache file exists).
@@ -305,6 +339,7 @@ final class AgentChatStore {
     /// From `retry()` until a turn of the loop that began after it ends,
     /// so Check Again shows the look it asked for.
     private(set) var isRetrying = false
+    private(set) var timeoutRetry: ChatTimeoutRetry?
 
     /// Until the first read of the launch, waiting for a session may be
     /// the notice's case, which a prompt won't end: Chat keeps looking
@@ -331,6 +366,173 @@ final class AgentChatStore {
     /// How many of `Timing.unannouncedEvidenceChecks` were taken since a check
     /// that an event, the user or opening Chat asked for.
     @ObservationIgnored private var unannouncedEvidenceChecksTaken = 0
+    var droidSessionID: String? { program.pinsComposerToSession ? followed?.sessionID : nil }
+    var tracksConversationDraft: Bool { program.pinsComposerToSession || source.requiresIndependentInputSession }
+
+    /// A Rex socket can start serving a different instance. Even a matching
+    /// program session ID there must not inherit the old server's draft.
+    var composerSessionID: String? {
+        if program.pinsComposerToSession {
+            if source.requiresIndependentInputSession {
+                guard let scope = source.coreScope, let target = displayedDroidTarget, target.rexServerScope == scope else { return nil }
+                return target.draftID(for: program)
+            }
+            return program == .devin ? displayedDroidTarget?.draftID(for: program) : droidSessionID
+        }
+        guard source.requiresIndependentInputSession, let scope = source.coreScope else { return nil }
+        if let followed { return [scope, program.rawValue, followed.draftSessionID].joined(separator: "\0") }
+        guard case .noConversationYet = evidenceReason else { return nil }
+        return [scope, program.rawValue, "", firstDraftID.uuidString].joined(separator: "\0")
+    }
+
+    /// The first prompt can start a conversation. Its provisional owner is
+    /// local to this Chat, until a host check supplies a real session ID.
+    private let firstDraftID = UUID()
+
+    func confirmSessionBeforeSend(for composer: AgentComposerStore) async -> String? {
+        if let reason = await confirmSessionBeforeSend() { return reason }
+        return tracksConversationDraft && !composer.draftMatches(composerSessionID) ? program.draftOwnerGuidance : nil
+    }
+
+    func composerWriteCheck(for composer: AgentComposerStore) -> ComposerSessionCheck? {
+        guard let check = composerSessionInputCheck else { return nil }
+        let owner = composerSessionID
+        let shown = followed
+        return { [weak self, weak composer] checkedTarget in
+            guard let self, let composer, let owner, !Task.isCancelled, self.composerSessionID == owner,
+                  composer.draftMatches(owner) else { return false }
+            if let target = checkedTarget {
+                // The same fresh target used to verify the input box also names
+                // the official conversation. A later key gets its own read.
+                guard self.program.pinsComposerToSession, self.source.requiresIndependentInputSession,
+                      let scope = self.source.coreScope, target.rexServerScope == scope,
+                      self.displayedDroidTarget == target, target.draftID(for: self.program) == owner,
+                      let shown, let id = target.sessionID,
+                      self.followed?.namesSameSession(as: shown) == true else { return false }
+                return shown.namesSameSession(as: ConversationReference(program: self.program, sessionID: id))
+            }
+            guard await check() else { return false }
+            return !Task.isCancelled && self.composerSessionID == owner && composer.draftMatches(owner)
+        }
+    }
+    private(set) var displayedDroidTarget: DroidDialogTarget?
+
+    /// A Stop button belongs to the recorded turn on screen, even when the
+    /// same Droid process opens another conversation or starts another turn.
+    func droidStopVerification() -> ChatStopVerification {
+        let session = composerSessionID
+        let turn = activeRecordedTurn
+        return { [weak self] in
+            guard let self, let session, let turn, self.composerSessionID == session,
+                  self.activeRecordedTurn == turn, await self.confirmSessionBeforeSend() == nil else { return false }
+            let previousRead = self.readsBegun
+            await self.step()
+            return !Task.isCancelled && self.lastAppliedRead > previousRead
+                && self.composerSessionID == session && self.activeRecordedTurn == turn
+        }
+    }
+
+    static let rexReadOnlyConversation = String(localized: "This conversation is open for reading. Use the terminal for input until Rex can verify the active conversation.")
+    static let rexUnconfirmedConversation = String(localized: "Heeler couldn't confirm that the terminal is still in this conversation, so it sent nothing. Check the terminal, then try again.")
+    static let rexUnconfirmedAfterPaste = String(localized: "Heeler couldn't confirm that the terminal is still in this conversation, so the message was not submitted. The text may still be in the Agent's input.")
+
+    var composerSessionInputCheck: ChatSessionInputCheck? {
+        if ampConnection?.isReadOnly == true { return { false } }
+        return source.requiresIndependentInputSession ? independentInputSession(allowFirstPrompt: true) : nil
+    }
+
+    private func independentInputSession(allowFirstPrompt: Bool = false) -> ChatSessionInputCheck {
+        let shown = followed
+        return { [weak self] in
+            guard let self, let read = self.source.sessionEvidence,
+                  let fresh = try? await read(), !Task.isCancelled else { return false }
+            switch fresh {
+            case .bound(let id, _, _), .picked(let id, _):
+                guard let shown, self.followed?.namesSameSession(as: shown) == true else { return false }
+                return ConversationReference(program: self.program, sessionID: id).namesSameSession(as: shown)
+            case .unavailable(.noConversationYet):
+                return allowFirstPrompt && shown == nil && self.followed == nil && !self.program.pinsComposerToSession
+            default:
+                return false
+            }
+        }
+    }
+
+    private func readRexRecord() async -> ChatConversationSnapshot? {
+        guard let engine, let followed else { return nil }
+        let snapshot = await engine.poll(context: projectionContext)
+        guard case .following(let file) = snapshot.phase, snapshot.readFailure == nil,
+              !snapshot.isFromCache, !snapshot.hasUnreadRecords, snapshot.readOffset > 0 else { return nil }
+        // A JSONL writer can append a result while the card is open, or leave its newest line incomplete.
+        let end = try? await source.files.read(.init(path: file, offset: snapshot.readOffset - 1, maxBytes: 2))
+        guard end?.length == snapshot.readOffset, end?.data == Data([0x0a]),
+              !Task.isCancelled, engine === self.engine, self.followed?.namesSameSession(as: followed) == true
+        else { return nil }
+        return snapshot
+    }
+
+    /// A Rex Stop is addressed to the independently bound conversation and
+    /// its open recorded turn. A manual pick can show either of two rollouts
+    /// the same process is holding, while Esc always goes to its current one.
+    func rexStopVerification() -> ChatStopVerification {
+        if ampConnection?.isReadOnly == true { return { false } }
+        return openTurnStopVerification(admitsPick: false)
+    }
+
+    func processBoundStopVerification() -> ChatStopVerification {
+        guard conversation.transcript.turns.isEmpty else {
+            let verify = openTurnStopVerification(admitsPick: program != .codex)
+            return { [weak self] in
+                guard await verify(), let self else { return false }
+                return !self.program.confirmsSessionBeforeSend || self.coreTitleConcern == nil
+            }
+        }
+        let generation = conversationGeneration
+        return { [weak self] in
+            guard let self else { return false }
+            return !Task.isCancelled && self.conversationGeneration == generation
+                && self.conversation.transcript.turns.isEmpty
+        }
+    }
+
+    private func openTurnStopVerification(admitsPick: Bool) -> ChatStopVerification {
+        let shown = followed
+        let turn = activeRecordedTurn
+        let pinnedSession = composerSessionID
+        return { [weak self] in
+            guard let self, let shown, let turn, let evidence = self.source.sessionEvidence,
+                  self.followed?.namesSameSession(as: shown) == true, self.activeRecordedTurn == turn,
+                  !self.program.pinsComposerToSession || (pinnedSession != nil && self.composerSessionID == pinnedSession)
+            else { return false }
+            let previousRead = self.readsBegun
+            await self.step()
+            guard self.lastAppliedRead > previousRead, self.activeRecordedTurn == turn,
+                  let id = Self.stopSessionID(in: try? await evidence(), admitsPick: admitsPick) else { return false }
+            return !Task.isCancelled && ConversationReference(program: self.program, sessionID: id).namesSameSession(as: shown)
+                && self.followed?.namesSameSession(as: shown) == true && self.activeRecordedTurn == turn
+                && (!self.program.pinsComposerToSession || self.composerSessionID == pinnedSession)
+        }
+    }
+
+    private static func stopSessionID(in evidence: ChatSessionEvidence?, admitsPick: Bool) -> String? {
+        switch evidence {
+        case .bound(let id, _, _)?: id
+        case .picked(let id, _)? where admitsPick: id
+        default: nil
+        }
+    }
+
+    var hasActivePinnedTurn: Bool { program.pinsComposerToSession && activeRecordedTurn != nil }
+
+    private var activeRecordedTurn: ChatEntryID? {
+        guard case .following = conversation.phase, !conversation.isFromCache, !conversation.hasUnreadRecords,
+              conversation.readFailure == nil, let last = conversation.transcript.turns.last,
+              last.ending == nil else { return nil }
+        return last.firstEntryID
+    }
+    var droidScreen: BlockedScreenIO { source.screen }
+    var droidTaskActionInFlight = false
+    @ObservationIgnored var droidTaskStops: Set<String> = []
     @ObservationIgnored private let source: AgentChatSource
     /// Where this Agent's images are kept, as `source.fileCache` allows.
     @ObservationIgnored private let keptFiles: ChatImagePreviewReader.Kept?
@@ -338,6 +540,7 @@ final class AgentChatStore {
     /// The pane as a Blocked card types into it: on a herdr-core Host, each
     /// step only while the process read last still holds the terminal.
     var screenIO: BlockedScreenIO { source.screen }
+    var stopScreenIO: BlockedScreenIO { source.stopScreen ?? source.screen }
     /// The pictures image rows show, read over the same Host connection.
     @ObservationIgnored let thumbnails: ChatImageThumbnails
     @ObservationIgnored private let timing: Timing
@@ -352,7 +555,7 @@ final class AgentChatStore {
     /// A session the transcript says the conversation continued in, until
     /// herdr reports a session of its own.
     @ObservationIgnored private var continuedSession: ConversationReference?
-    @ObservationIgnored private var followed: ConversationReference?
+    private var followed: ConversationReference?
     /// The root conversation's id for the Antigravity CLI transcript now
     /// followed, and every session id (root or subagent) already found to
     /// resolve to it. herdr's `PreInvocation` hook reports each subagent step
@@ -366,8 +569,23 @@ final class AgentChatStore {
     /// another (`checkStartScreen`).
     @ObservationIgnored private var staleSession: ConversationReference?
     @ObservationIgnored private var staleTitle: String?
+    private enum CodexReportCheck: Equatable {
+        case held(ConversationReference)
+        case unverified(ConversationReference)
+        case foreign(ConversationReference, onSharedServer: Bool)
+
+        var reference: ConversationReference {
+            switch self {
+            case .held(let reference), .unverified(let reference), .foreign(let reference, _): reference
+            }
+        }
+    }
+    @ObservationIgnored private var codexReportCheck: CodexReportCheck?
+    @ObservationIgnored private var codexHoldUnreadable = false
+    @ObservationIgnored private var needsCodexHoldCheck = false
+    @ObservationIgnored private var codexHoldCheckFailedAt: Date?
     /// Whether the last check bound a confirmed pick, which a send guard watches.
-    @ObservationIgnored private var followsPick = false
+    private var followsPick = false
     /// Sends made on the pick, until a turn's end says whether each arrived.
     @ObservationIgnored private var pickGuardSends: Set<UUID> = []
     @ObservationIgnored private var pickGuardTurnEnd: Date?
@@ -378,7 +596,7 @@ final class AgentChatStore {
     /// Candidates the user has read, the only ones a confirmation may name.
     @ObservationIgnored private var previewedCandidates: Set<String> = []
     /// Why the last check of the Agent's process bound nothing.
-    @ObservationIgnored private var evidenceReason: ChatUnavailableReason?
+    private var evidenceReason: ChatUnavailableReason?
     /// Where the last check that bound says the Agent keeps its Transcripts,
     /// and the directory it filed this conversation under, if it said.
     @ObservationIgnored private var evidenceRoot: String?
@@ -413,6 +631,7 @@ final class AgentChatStore {
     /// A page above the oldest message shown that waits for the loop, by
     /// who asked for it.
     @ObservationIgnored private var olderRequest: OlderRequest?
+    @ObservationIgnored private var sendReadBackStart: (layout: Int, windowStart: UInt64)?
     /// A long request for older history takes turns with looking for what
     /// the Agent writes, so the newest rows never wait for the oldest.
     @ObservationIgnored private var pollsBeforeNextOlderPage = false
@@ -422,15 +641,16 @@ final class AgentChatStore {
     @ObservationIgnored private var needsRelocate = false
     @ObservationIgnored private var nextOpen: Date?
     @ObservationIgnored private var failedOpens = 0
-    /// Reads in a row that timed out, which slow a conversation read by
-    /// query.
-    @ObservationIgnored private var timedOutReads = 0
+    @ObservationIgnored private var stepReadTheHost = false
     @ObservationIgnored private var lastActivity: Date?
     @ObservationIgnored private var isSuspended = false
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var loopID: UUID?
     @ObservationIgnored private var isWatchingWhileHidden = false
     @ObservationIgnored private var hasPrefetched = false
+    @ObservationIgnored private(set) var hasBeenShown = false
+    @ObservationIgnored private var hasEnded = false
+    private var isUnseenBackgroundRead: Bool { !hasBeenShown && (isWatchingWhileHidden || isRunningUnviewedPrefetch) }
     @ObservationIgnored private var lastReportedRunningBackgroundWork = false
     /// The last loop's end, saving included; a new loop waits for it.
     @ObservationIgnored private var finishing: Task<Void, Never>?
@@ -439,6 +659,10 @@ final class AgentChatStore {
     /// The Chat views on screen; the conversation is followed while any is.
     @ObservationIgnored private var viewers: Set<UUID> = []
     @ObservationIgnored private var sends: [TrackedSend] = []
+    @ObservationIgnored private var recordedEntryBySend: [UUID: ChatEntryID] = [:]
+    @ObservationIgnored private var withdrawnSends: [TrackedSend] = []
+    @ObservationIgnored private var withdrawnEntries: Set<ChatEntryID> = []
+    @ObservationIgnored private var withdrawnRevision = 0
     /// Sends the input box was last seen holding, which stay `.returned`
     /// until the transcript records them or a later read of the box no
     /// longer finds them.
@@ -536,9 +760,9 @@ final class AgentChatStore {
         /// The conversation it went into, how its file was laid out, and
         /// how far it had been read: while that layout holds, the program
         /// records the prompt at or after this offset.
-        let generation: Int
-        let layout: Int
-        let floor: UInt64
+        var generation: Int
+        var layout: Int
+        var floor: UInt64
         /// The entries showing when it was sent, none of which can record
         /// it, wherever a rewrite moves them.
         let knownEntries: Set<ChatEntryID>
@@ -590,13 +814,60 @@ final class AgentChatStore {
             ChatImagePreviewReader.Kept(cache: $0, hostID: source.hostID, opener: agent.terminalID)
         }
         self.keptFiles = keptFiles
-        thumbnails = ChatImageThumbnails(source: .init(files: source.files, kept: keptFiles))
+        thumbnails = ChatImageThumbnails(
+            source: .init(files: source.files, kept: keptFiles),
+            yieldToText: source.yieldToVisibleChat ?? {})
         self.timing = timing
         self.now = now
-        let resolution = ConversationReference.resolve(agent.agentSession)
+        let resolution: ConversationReference.Resolution = source.sessionEvidence != nil
+            ? .noSession : ConversationReference.resolve(agent.agentSession)
         self.resolution = resolution
         conversation = ChatConversationSnapshot()
         blocked = BlockedCardStore(program: program, io: source.screen)
+        if source.requiresIndependentInputSession, !program.pinsComposerToSession {
+            blocked.captureSessionCheck = { [weak self] in
+                guard let self, let session = followed?.sessionID else { return nil }
+                return (session, self.independentInputSession())
+            }
+            blocked.readRexRequests = { [weak self] in
+                await self?.readRexRecord()?.transcript.pendingRequests
+            }
+            blocked.readRexRecordEnd = { [weak self] in
+                await self?.readRexRecord()?.readOffset
+            }
+        }
+        if program.pinsComposerToSession {
+            blocked.readDroidPatch = { path in
+                guard let size = try? await source.files.status(path)?.size, size > 0, size <= 32 << 10,
+                      let chunk = try? await source.files.read(.init(path: path, offset: 0, maxBytes: Int(size))),
+                      chunk.length == size, chunk.data.count == size, !chunk.data.contains(0),
+                      let patch = String(data: chunk.data, encoding: .utf8),
+                      TerminalTextSafety.containsOnlySafeScalars(patch), !patch.contains("GIT binary patch"),
+                      patch.contains("--- "), patch.contains("\n+++ "), patch.contains("\n@@ ") else { return nil }
+                return patch
+            }
+        }
+        if program == .droid {
+            blocked.droidCallStillOpen = { [weak self] request, session in
+                guard let self, followed?.sessionID == session, case .following(let file) = conversation.phase,
+                      let offset = conversation.transcript.entries.first(where: { $0.id == request.entryID })?.sourceOffset,
+                      let call = request.callID else { return false }
+                return (try? await DroidTranscriptReducer.stillOpen(call: call, at: offset, file: file, files: source.files)) == true
+            }
+        }
+        if program == .devin {
+            blocked.droidCallStillOpen = { [weak self] request, session in
+                guard let self, followed?.sessionID == session, let target = displayedDroidTarget,
+                      target.sessionID == session, let root = target.transcriptFolder, let callID = request.callID,
+                      let query = source.files.queryDevin,
+                      let page = try? await query(.init(session: session, root: root, limit: 24)),
+                      let last = page.rows.last, last.role == "assistant",
+                      let call = last.calls.first(where: { $0.id == callID }), call.complete,
+                      call.name == request.toolName, call.subject == request.summary,
+                      call.questions == request.questions, call.activity.fileChanges == request.fileChanges else { return false }
+                return true
+            }
+        }
         blocked.update(activity: ChatAgentActivity(agent.status))
         blocked.update(awaitingSession: resolution == .noSession)
         switch ChatAgentActivity(agent.status) {
@@ -617,16 +888,23 @@ final class AgentChatStore {
             consecutiveAgentRefreshLinkFailures = 0
             // Background prefetches back off looking for a missing
             // transcript; opening Chat looks at once and backs off afresh.
-            switch conversation.phase {
-            case .locating, .unavailable(.notFound):
+            if conversation.readFailure != nil {
                 nextOpen = nil
                 failedOpens = 0
-            default:
-                break
+                readTimedOutConversationNow()
+            } else {
+                switch conversation.phase {
+                case .locating, .unavailable(.notFound):
+                    nextOpen = nil
+                    failedOpens = 0
+                default:
+                    break
+                }
             }
         }
         viewers.insert(viewer)
         isVisible = true
+        hasBeenShown = true
         needsAgentRefresh = true
         needsLaunchCheck = true
         needsAgyScreenCheck = true
@@ -675,8 +953,10 @@ final class AgentChatStore {
 
     /// The Agent or its Host is gone.
     func end() {
+        hasEnded = true
         viewers.removeAll()
         isVisible = false
+        warmedPrefetchKey = nil
         stopLoop()
         timeline.reset()
         swarmBoard.reset()
@@ -688,8 +968,21 @@ final class AgentChatStore {
         notifyRunningBackgroundWorkIfNeeded()
     }
 
+    func shedInactiveMemory() {
+        guard !isVisible else { return }
+        warmedPrefetchKey = nil
+        timeline.reset()
+        swarmBoard.reset()
+        if !outputs.isEmpty {
+            outputs = ChatToolOutputs()
+        }
+    }
+
     private func warmTimelineFromPrefetch() async {
         guard !isVisible, !conversation.transcript.entries.isEmpty else { return }
+        if source.hasVisibleChatOnHost?() == true { return }
+        let key = (generation: conversationGeneration, revision: conversation.revision)
+        if let warmedPrefetchKey, warmedPrefetchKey == key { return }
         let transcript = conversation.transcript
         let markedEntries = outputs.marking(blocked.history.marking(transcript.entries))
         let foldsFinishedTurns =
@@ -702,26 +995,25 @@ final class AgentChatStore {
             foldsFinishedTurns: foldsFinishedTurns,
             isLive: isHostConnected && !conversation.isFromCache,
             olderAwaitsUser: conversation.olderAwaitsUser)
+        prefetchEntriesRevision &-= 1
         timeline.updateIfNeeded(
             conversation: conversationGeneration,
-            input: ChatTimelineInput(entries: markedEntries, pending: [], older: conversation.older),
+            input: ChatTimelineInput(
+                entries: markedEntries,
+                pending: [],
+                older: conversation.older,
+                entriesRevision: prefetchEntriesRevision),
             turns: transcript.turns,
             precedingTurnEnd: transcript.precedingTurnEnd,
             signals: signals,
             isReady: isReady)
         await timeline.settled()
+        warmedPrefetchKey = key
     }
 
-    /// Warms the local document once after a fresh Host snapshot, without
-    /// opening Chat or starting permanent polling. A view appearing during
-    /// this read takes over the same serialized loop when it finishes.
-    /// Returns whether an active visible reader handles the refresh, or this
-    /// call completed its own pass without cancellation. Callers still check
-    /// the snapshot for read failures. Busy hidden readers return false so
-    /// reconnect can retry after a cancelled earlier pass finishes.
     @discardableResult
-    func prefetch() async -> Bool {
-        guard !isSuspended, !Task.isCancelled else { return false }
+    func prefetch(refreshingAgent: Bool = true, warmTimeline: Bool = false) async -> Bool {
+        guard !hasEnded, !isSuspended, !Task.isCancelled else { return false }
         if isVisible { return loop.map { !$0.isCancelled } ?? false }
         if isWatchingWhileHidden {
             needsAgentRefresh = true
@@ -730,7 +1022,7 @@ final class AgentChatStore {
         }
         guard loop == nil else { return false }
         hasPrefetched = true
-        needsAgentRefresh = true
+        if refreshingAgent { needsAgentRefresh = true }
         let previous = finishing
         let id = UUID()
         loopID = id
@@ -738,11 +1030,12 @@ final class AgentChatStore {
             await previous?.value
             guard let self else { return }
             if !Task.isCancelled {
-                // Warming is for the newest rows.
                 self.pollsBeforeNextOlderPage = true
+                self.isRunningUnviewedPrefetch = !self.isVisible
                 await self.step()
+                self.isRunningUnviewedPrefetch = false
                 await self.engine?.save(force: true)
-                if !Task.isCancelled {
+                if warmTimeline, !Task.isCancelled {
                     await self.warmTimelineFromPrefetch()
                 }
             }
@@ -760,6 +1053,43 @@ final class AgentChatStore {
         return !Task.isCancelled && !task.isCancelled
     }
 
+    enum BindingPrefetch: Equatable {
+        case read(Bool)
+        case unchecked
+        case unbound(ChatSessionEvidence)
+    }
+
+    func prefetchBinding() async -> BindingPrefetch {
+        guard let sessionEvidence = source.sessionEvidence, !isVisible, !isWatchingWhileHidden else {
+            return .read(await prefetch())
+        }
+        if let finishing { await finishing.value }
+        guard !hasEnded, !isSuspended, !Task.isCancelled, !isVisible, loop == nil else { return .unchecked }
+        let recordRevision = sessionRecordRevision
+        let read: (ChatSessionEvidence, DroidDialogTarget?)
+        do {
+            read = try await HerdrCoreSessionBinder.$leavesLabels.withValue(true) {
+                try await readEvidence(sessionEvidence)
+            }
+        } catch {
+            return .unchecked
+        }
+        guard !hasEnded, !Task.isCancelled, !isSuspended, !isVisible, loop == nil,
+            recordRevision == sessionRecordRevision
+        else { return .unchecked }
+        let (evidence, target) = read
+        switch evidence {
+        case .bound, .picked: break
+        default: return .unbound(evidence)
+        }
+        lastAgentRefresh = now()
+        agentRefreshFailure = nil
+        updateReadFailure()
+        adoptEvidence(evidence, droid: target)
+        needsAgentRefresh = false
+        return .read(await prefetch(refreshingAgent: false))
+    }
+
     // MARK: Requests
 
     /// Host file access shared with the transcript loop, used by Chat media
@@ -770,8 +1100,12 @@ final class AgentChatStore {
     /// thumbnails come from ``thumbnails``. A path a message names may be
     /// relative to the Agent's directory or start at `~` (`ChatImageLink`).
     func readImage(at path: String) async throws -> Data {
-        try await ChatImagePreviewReader.read(
-            path: try await resolveHostPath(path), files: source.files, kept: keptFiles)
+        let resolved = try await resolveHostPath(path)
+        let files = source.files
+        let kept = keptFiles
+        return try await thumbnails.previewing(resolved) {
+            try await ChatImagePreviewReader.read(path: resolved, files: files, kept: kept)
+        }
     }
 
     func resolveHostPath(_ path: String, files: ChatHostFiles? = nil) async throws -> String {
@@ -858,12 +1192,18 @@ final class AgentChatStore {
             consecutiveAgentRefreshLinkFailures = 0
             needsAgentRefresh = true
         }
-        switch conversation.phase {
-        case .locating, .unavailable(.notFound):
+        if conversation.readFailure != nil {
             nextOpen = nil
             failedOpens = 0
-        default:
-            break
+            readTimedOutConversationNow()
+        } else {
+            switch conversation.phase {
+            case .locating, .unavailable(.notFound):
+                nextOpen = nil
+                failedOpens = 0
+            default:
+                break
+            }
         }
         sessionEvidenceMayHaveChanged()
         refreshCodexModelCatalogIfNeeded()
@@ -905,9 +1245,11 @@ final class AgentChatStore {
         failedOpens = 0
         screenCheckRequested = true
         needsLaunchCheck = true
+        needsCodexHoldCheck = true
         needsAgyScreenCheck = true
         loadedCodexCatalogScope = nil
         refreshCodexModelCatalogIfNeeded()
+        readTimedOutConversationNow()
         retryRequests += 1
         isRetrying = true
         wake()
@@ -966,6 +1308,7 @@ final class AgentChatStore {
     func updateSends(_ messages: [SentMessage]) {
         let ids = Set(messages.map(\.id))
         sends.removeAll { !ids.contains($0.id) }
+        recordedEntryBySend = recordedEntryBySend.filter { ids.contains($0.key) }
         returnedSends.formIntersection(ids)
         discardedSends.formIntersection(ids)
         extendedSends.formIntersection(ids)
@@ -988,6 +1331,7 @@ final class AgentChatStore {
                     noteSent()
                 }
             } else {
+                withdrawnSends = []
                 let transcript = conversation.transcript
                 let knownEntries = Set(transcript.entries.map(\.id) + transcript.recordedPrompts.compactMap(\.entryID))
                 sends.append(
@@ -1001,6 +1345,31 @@ final class AgentChatStore {
             }
         }
         matchSends()
+    }
+
+    func withdraw(_ id: UUID) {
+        guard let index = sends.firstIndex(where: { $0.id == id }) else { return }
+        let send = sends.remove(at: index)
+        sendStatuses[id] = nil
+        if let entry = recordedEntryBySend.removeValue(forKey: id) {
+            withdrawnEntries.insert(entry)
+            if hideWithdrawnEntries(in: &conversation.transcript) {
+                withdrawnRevision &+= 1
+                conversation.revision &+= 1
+                conversation.entriesVersion &+= 1
+            }
+        } else if send.generation == conversationGeneration {
+            withdrawnSends.append(send)
+        }
+    }
+
+    private func hideWithdrawnEntries(in transcript: inout ChatTranscript) -> Bool {
+        guard !withdrawnEntries.isEmpty, transcript.entries.contains(where: { withdrawnEntries.contains($0.id) })
+        else { return false }
+        transcript.entries.removeAll { withdrawnEntries.contains($0.id) }
+        transcript.recordedPrompts.removeAll { $0.entryID.map(withdrawnEntries.contains) ?? false }
+        transcript.turns.removeAll { withdrawnEntries.contains($0.firstEntryID) }
+        return true
     }
 
     /// Why a send the input box would take waits all the same, from what
@@ -1089,6 +1458,7 @@ final class AgentChatStore {
                 dismissedLaunchNotices.clear(hostID: source.hostID, terminalID: previousTerminalID)
             }
             forgetStaleSession()
+            codexReportCheck = nil
             evidenceReason = nil
             dismissedLaunchNotice = dismissedLaunchNotices.dismissedNotice(
                 hostID: source.hostID, terminalID: next.terminalID)
@@ -1101,15 +1471,26 @@ final class AgentChatStore {
         // handed over again is no report: OpenCode changes its conversation
         // without a status change, so the Console's record can be older than
         // the answer herdr gave Chat (`checkStartScreen`).
-        let bindingReturned = isAwaitingSession && staleSession == nil && reported != .noSession
+        let checksProcess = source.sessionEvidence != nil
+        let bindingReturned = !checksProcess && isAwaitingSession && staleSession == nil && reported != .noSession
         let previous = ChatAgentActivity(agent.status)
         agent = next
-        // A program started again in the pane changes its status or
-        // session, which is when its launch may have changed.
-        if statusChanged || sessionChanged || identityChanged { needsLaunchCheck = true }
+        if statusChanged || sessionChanged || identityChanged {
+            needsLaunchCheck = true
+            needsCodexHoldCheck = true
+        }
         if sessionChanged || identityChanged || bindingReturned {
             sessionRecordRevision += 1
-            adopt(reported, replacingAgent: identityChanged)
+            if checksProcess {
+                if identityChanged { adopt(.noSession, replacingAgent: true) }
+                sessionEvidenceMayHaveChanged()
+            } else {
+                adopt(reported, replacingAgent: identityChanged)
+            }
+            wake()
+        } else if let followed, awaitsCodexHold(followed) {
+            needsCodexHoldCheck = true
+            followReference()
             wake()
         }
         guard statusChanged else { return }
@@ -1153,9 +1534,22 @@ final class AgentChatStore {
     /// worked, a few reads of Workflow journals. Internal for tests, which
     /// drive turns directly.
     func step() async {
+        let runningVisible = isVisible
+        if runningVisible {
+            isPerformingVisibleStep = true
+            source.onWillPerformVisibleRead?()
+        }
         let retries = retryRequests
+        let backingOff = isBackingOffTimeout
+        if !backingOff, timeoutRetry != nil {
+            nextOpen = nil
+            if agentRefreshFailure != nil { needsAgentRefresh = true }
+        }
+        stepReadTheHost = false
         defer {
+            if runningVisible { isPerformingVisibleStep = false }
             if isRetrying, retries == retryRequests, !Task.isCancelled { isRetrying = false }
+            if stepReadTheHost, !Task.isCancelled { noteReadOutcome() }
         }
         await restoreIfNeeded()
         guard !Task.isCancelled else { return }
@@ -1164,13 +1558,15 @@ final class AgentChatStore {
             lateEvidenceCheckAt = nil
             if evidenceReason != nil { needsAgentRefresh = true }
         }
-        if needsAgentRefresh || sessionRecheckIsDue, let fresh = await refreshAgent() {
+        if !backingOff, needsAgentRefresh || sessionRecheckIsDue, let fresh = await refreshAgent() {
             guard !Task.isCancelled else { return }
             await checkStartScreen(fresh)
         }
         guard !Task.isCancelled else { return }
         await resolvePendingAgySessionIfNeeded()
         guard !Task.isCancelled, !hasUnresolvedAgySession else { return }
+        if !backingOff, codexHoldCheckIsDue { await checkCodexHold() }
+        guard !Task.isCancelled else { return }
         // The query may select another session. Restore that session's own
         // document before waiting for its transcript, too.
         await restoreIfNeeded()
@@ -1179,7 +1575,7 @@ final class AgentChatStore {
             matchSends()
             refreshBackgroundWork()
             // The launch may be why no session comes.
-            if launchCheckIsDue { await checkLaunch() }
+            if !backingOff, launchCheckIsDue { await checkLaunch() }
             return
         }
         let context = projectionContext
@@ -1194,7 +1590,11 @@ final class AgentChatStore {
         let pollsFirst = pollsBeforeNextOlderPage
         pollsBeforeNextOlderPage = false
         let engineRead = PerfTrace.beginInterval("chat.read", "pane=\(agent.paneID)")
-        if let request = olderRequest, !pollsFirst {
+        if backingOff {
+            pollsBeforeNextOlderPage = pollsFirst
+            snapshot = await engine.reproject(context: context)
+            didRead = false
+        } else if let request = olderRequest, !pollsFirst {
             snapshot = await engine.loadOlder(context: context, automatic: request == .automatic)
             readOlder = true
             pollsBeforeNextOlderPage = true
@@ -1223,7 +1623,7 @@ final class AgentChatStore {
             "kind=\(readOlder ? "older" : polled ? "poll" : opened ? "open" : "reproject") entries=\(snapshot.transcript.entries.count)"
         )
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
-        if didRead { countTimeout(snapshot.readFailure) }
+        if didRead { stepReadTheHost = true }
         // The request is done, even with nothing new to read: the row shows
         // what the engine says now rather than the request.
         if readOlder, snapshot.older != .loading {
@@ -1238,6 +1638,7 @@ final class AgentChatStore {
             if !snapshot.hasUnreadRecords { readToEndStartedAt = readStart }
         }
         matchSends()
+        if startSendReadBack() { matchSends() }
         // Persist the transcript before optional journal requests can wait
         // on an unavailable connection.
         await engine.save()
@@ -1266,23 +1667,36 @@ final class AgentChatStore {
         if olderRequest == nil, program == .claude, polled || opened,
             case .following = snapshot.phase, snapshot.readFailure == nil
         {
-            let commandOutputs = await engine.followClaudeCommandOutputs()
-            if engine === self.engine { claudeCommandEvidence = commandOutputs }
-            let teammates = await engine.followClaudeTeammates()
-            if engine === self.engine {
-                claudeTeammateEvidence = stampingEndPromptOffsets(teammates, previous: claudeTeammateEvidence)
+            if snapshot.transcript.backgroundWork.contains(where: { $0.kind == .command })
+                || !claudeCommandEvidence.isEmpty
+            {
+                let commandOutputs = await engine.followClaudeCommandOutputs()
+                if engine === self.engine { claudeCommandEvidence = commandOutputs }
+            }
+            if !snapshot.readsFromStart
+                || snapshot.transcript.backgroundWork.contains(where: { $0.kind == .teammate })
+                || !claudeTeammateEvidence.isEmpty
+            {
+                let teammates = await engine.followClaudeTeammates()
+                if engine === self.engine {
+                    claudeTeammateEvidence = stampingEndPromptOffsets(teammates, previous: claudeTeammateEvidence)
+                }
             }
         }
         if olderRequest == nil, program == .agy, polled || opened,
             case .following = snapshot.phase, snapshot.readFailure == nil
         {
-            let fileEvidence = await engine.followAgyBackgroundWork()
-            if engine === self.engine {
-                agyFileEvidence = stampingEndPromptOffsets(fileEvidence, previous: agyFileEvidence)
+            if !snapshot.transcript.backgroundWork.isEmpty || !agyFileEvidence.isEmpty {
+                let fileEvidence = await engine.followAgyBackgroundWork()
+                if engine === self.engine {
+                    agyFileEvidence = stampingEndPromptOffsets(fileEvidence, previous: agyFileEvidence)
+                }
             }
-            let swarm = await engine.followAgySwarm()
-            if engine === self.engine {
-                rawAgySwarm = swarm
+            if snapshot.transcript.hasSwarmActivity || !snapshot.readsFromStart || rawAgySwarm != nil {
+                let swarm = await engine.followAgySwarm()
+                if engine === self.engine {
+                    rawAgySwarm = swarm
+                }
             }
         }
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
@@ -1293,7 +1707,7 @@ final class AgentChatStore {
         refreshBackgroundWork()
         // After the transcript, which never waits on it.
         guard !Task.isCancelled else { return }
-        if launchCheckIsDue { await checkLaunch() }
+        if !backingOff, launchCheckIsDue { await checkLaunch() }
     }
 
     private func restoreIfNeeded() async {
@@ -1301,14 +1715,11 @@ final class AgentChatStore {
             let recordRevision = sessionRecordRevision
             let session = await source.cachedSession(agent)
             guard !Task.isCancelled else { return }
-            // Retry the local lookup if inventory replaced this Agent while
-            // the directory was loading. Its cache must precede remote work.
             guard recordRevision == sessionRecordRevision else { continue }
-            guard engine == nil, resolution == .noSession,
-                case .bound(let reference) = ConversationReference.resolve(session), reference.program == program
+            guard engine == nil, resolution == .noSession, evidenceReason == nil,
+                case .bound(let reference) = ConversationReference.resolve(session), reference.program == program,
+                !awaitsCodexHold(reference)
             else { break }
-            // Keep resolution unresolved: a saved binding permits local
-            // display, never remote reads of an unconfirmed session.
             followReference(cachedReference: reference)
         }
         while !restored, let engine {
@@ -1322,6 +1733,7 @@ final class AgentChatStore {
             matchSends()
             refreshBackgroundWork()
         }
+        if isReadingSavedCopy { isReadingSavedCopy = false }
     }
 
     /// Antigravity CLI and Claude Code report `Idle` or `Done` once a
@@ -1350,11 +1762,19 @@ final class AgentChatStore {
             }
             while !Task.isCancelled {
                 guard let self, self.shouldRunLoop else { break }
+                if !self.isVisible {
+                    await self.source.yieldToVisibleChat?()
+                    guard !Task.isCancelled, self.shouldRunLoop else { break }
+                }
                 self.isWatchingWhileHidden = !self.isVisible
                 await self.step()
                 guard !Task.isCancelled, self.shouldRunLoop else { break }
                 // The next page of a request doesn't wait for the pace.
-                if self.isVisible, self.olderRequest != nil, self.engine != nil, !self.isAwaitingSession { continue }
+                if self.isVisible, self.olderRequest != nil, self.engine != nil, !self.isAwaitingSession,
+                    !self.isBackingOffTimeout
+                {
+                    continue
+                }
                 await self.pause(self.isVisible ? self.interval : self.timing.idleInterval)
             }
             guard let self, !Task.isCancelled else { return }
@@ -1405,27 +1825,22 @@ final class AgentChatStore {
 
     /// The pause after each turn. Internal for tests.
     ///
-    /// A conversation read by query keeps its own active pace, and each read
-    /// in a row that timed out doubles the pause, up to a cap: a query past
-    /// its deadline holds the Host's query lane until its watchdog ends it
-    /// (ADR 0025).
+    /// A conversation read by query keeps its own active pace (ADR 0025).
     var interval: Duration {
+        if let timeoutRetry, isBackingOffTimeout {
+            return .seconds(timeoutRetry.nextAttempt.timeIntervalSince(now()))
+        }
         guard let due = lateEvidenceCheckAt else { return loopPace }
         return min(loopPace, .seconds(max(0, due.timeIntervalSince(now()))))
     }
 
     private var loopPace: Duration {
         if engine == nil { return .seconds(timing.sessionRecheck) }
-        guard source.adapter.readsByQuery else { return pace(active: timing.activeInterval) }
-        let pace = pace(active: timing.queryActiveInterval)
-        let cap = max(pace, timing.queryTimeoutBackoffCap)
-        var interval = pace
-        var doublings = timedOutReads
-        while doublings > 0, interval < cap {
-            interval *= 2
-            doublings -= 1
-        }
-        return min(interval, cap)
+        return pace(active: source.adapter.readsByQuery ? timing.queryActiveInterval : timing.activeInterval)
+    }
+
+    private var isBackingOffTimeout: Bool {
+        timeoutRetry.map { now() < $0.nextAttempt } ?? false
     }
 
     private func pace(active: Duration) -> Duration {
@@ -1439,26 +1854,37 @@ final class AgentChatStore {
         return timing.idleInterval
     }
 
-    /// Counts a read that timed out; a read without a failure starts over,
-    /// and another failure leaves the count.
-    private func countTimeout(_ failure: TransportError?) {
-        switch failure {
-        case .hostFileTimedOut?: timedOutReads += 1
-        case nil: timedOutReads = 0
-        default: break
+    private func readTimedOutConversationNow() {
+        guard let timeoutRetry else { return }
+        self.timeoutRetry = ChatTimeoutRetry(attempts: timeoutRetry.attempts, nextAttempt: now())
+    }
+
+    private func noteReadOutcome() {
+        guard conversation.readFailure == .hostFileTimedOut else {
+            timeoutRetry = nil
+            return
         }
+        let attempts = (timeoutRetry?.attempts ?? 0) + 1
+        let delays = timing.timeoutBackoff
+        let delay = delays.isEmpty ? 0 : delays[min(attempts, delays.count) - 1]
+        timeoutRetry = ChatTimeoutRetry(attempts: attempts, nextAttempt: now().addingTimeInterval(delay))
     }
 
     // MARK: Session
 
     private var sessionRecheckIsDue: Bool {
-        guard source.sessionEvidence == nil || (program == .amp && isVisible) else { return false }
+        if agentRefreshFailure != nil {
+            guard let lastAgentRefresh else { return true }
+            return now().timeIntervalSince(lastAgentRefresh) >= timing.sessionRecheck
+        }
+        // Devin can replace the ACP writer during /resume without changing
+        // the pane's status or the last session reported by a hook.
+        let watchesForeground = isVisible && (program == .amp || program == .devin)
+        guard source.sessionEvidence == nil || watchesForeground else { return false }
         let interval: TimeInterval
-        if engine == nil || isUnavailable || agentRefreshFailure != nil
-            || consecutiveAgentRefreshLinkFailures > 0
-        {
+        if engine == nil || isUnavailable || consecutiveAgentRefreshLinkFailures > 0 {
             interval = timing.sessionRecheck
-        } else if isVisible, program == .amp || ChatAgentActivity(agent.status) == .idle {
+        } else if watchesForeground || (isVisible && ChatAgentActivity(agent.status) == .idle) {
             interval = timing.idleSessionRecheck
         } else {
             return false
@@ -1476,13 +1902,21 @@ final class AgentChatStore {
         let recordRevision = sessionRecordRevision
         do {
             if let sessionEvidence = source.sessionEvidence {
-                let evidence = try await sessionEvidence()
+                if isRunningUnviewedPrefetch, !isVisible, agent.agentSession == nil, engine == nil {
+                    needsAgentRefresh = true
+                    return nil
+                }
+                stepReadTheHost = true
+                let (evidence, target) = try await HerdrCoreSessionBinder.$leavesLabels.withValue(isUnseenBackgroundRead) {
+                    try await readEvidence(sessionEvidence)
+                }
                 guard !Task.isCancelled, recordRevision == sessionRecordRevision else { return nil }
                 agentRefreshFailure = nil
                 updateReadFailure()
-                adoptEvidence(evidence)
+                adoptEvidence(evidence, droid: target)
                 return nil
             }
+            stepReadTheHost = true
             let fresh = try await source.agentInfo()
             guard !Task.isCancelled, recordRevision == sessionRecordRevision else { return nil }
             consecutiveAgentRefreshLinkFailures = 0
@@ -1530,14 +1964,25 @@ final class AgentChatStore {
             blocked.update(activity: ChatAgentActivity(fresh.status))
             noteActivity(ChatAgentActivity(fresh.status))
             forgetStaleSession()
+            codexReportCheck = nil
             needsLaunchCheck = true
+            needsCodexHoldCheck = true
         }
         adopt(resolveReported(fresh.agentSession), replacingAgent: identityChanged)
     }
 
     /// Follows what a check of the Agent's process found, as `adoptRecord` does
     /// a herdr record.
-    private func adoptEvidence(_ evidence: ChatSessionEvidence) {
+    private func readEvidence(_ fallback: @Sendable () async throws -> ChatSessionEvidence) async throws
+        -> (ChatSessionEvidence, DroidDialogTarget?) {
+        if program.pinsComposerToSession, let target = try? await source.screen.droidTarget?(), let id = target.sessionID {
+            return (.bound(sessionID: id, transcriptRoot: target.transcriptFolder, directory: target.directory), target)
+        }
+        return (try await fallback(), nil)
+    }
+
+    private func adoptEvidence(_ evidence: ChatSessionEvidence, droid: DroidDialogTarget? = nil) {
+        if program.pinsComposerToSession { displayedDroidTarget = droid }
         if let amp = source.files.amp {
             if let before = ampBinding, let after = amp.current, before != after,
                 before.binding.thread == after.binding.thread {
@@ -1550,10 +1995,11 @@ final class AgentChatStore {
             forgetPick()
             let shown = followed
             adoptBinding(sessionID: sessionID, transcriptRoot: transcriptRoot, directory: directory)
-            if let shown, let followed, !followed.namesSameSession(as: shown) {
+            if !source.requiresIndependentInputSession, let shown, let followed, !followed.namesSameSession(as: shown) {
                 movedSinceDraft = true
                 draftAtMove = composerDraft
             }
+            reportBoundProcessSession(sessionID: sessionID)
             if program == .agy {
                 source.onAgyConversationBound?(
                     evidenceRoot ?? transcriptRoot,
@@ -1562,6 +2008,9 @@ final class AgentChatStore {
         case .picked(let sessionID, let transcriptRoot):
             followsPick = true
             adoptBinding(sessionID: sessionID, transcriptRoot: transcriptRoot, directory: nil)
+            if !source.requiresIndependentInputSession {
+                reportBoundProcessSession(sessionID: sessionID)
+            }
             if program == .agy {
                 source.onAgyConversationBound?(
                     evidenceRoot ?? transcriptRoot,
@@ -1574,8 +2023,8 @@ final class AgentChatStore {
             if program == .agy {
                 source.onAgyConversationBound?(nil, nil)
             }
-            if leavesPick {
-                leavePickedConversation()
+            if leavesPick || (source.files.amp?.isReadOnly == true && followed != nil) {
+                leaveUnconfirmedConversation()
             } else {
                 awaitSession(reason)
             }
@@ -1595,7 +2044,7 @@ final class AgentChatStore {
                 source.onAgyConversationBound?(nil, nil)
             }
             if leavesPick {
-                leavePickedConversation()
+                leaveUnconfirmedConversation()
             } else if resolution != .noSession {
                 adopt(.noSession)
             } else if !isAwaitingSession {
@@ -1641,9 +2090,19 @@ final class AgentChatStore {
         }
         // The same id under another root is another file.
         let movedRoot = followed != nil && evidenceRoot != transcriptRoot
+        let rootsSavedCopy =
+            movedRoot && evidenceRoot == nil && resolution == .noSession && followed == reference
+        let savedScope = transcriptCacheScope
         evidenceRoot = transcriptRoot
         refreshCodexModelCatalogIfNeeded()
-        adopt(.bound(reference), replacingAgent: movedRoot)
+        if rootsSavedCopy, transcriptCacheScope == savedScope, let followed {
+            engine = makeEngine(followed)
+            restored = false
+            appliedRevision = nil
+            adopt(.bound(reference))
+        } else {
+            adopt(.bound(reference), replacingAgent: movedRoot)
+        }
     }
 
     private var codexCatalogScope: String {
@@ -1727,6 +2186,67 @@ final class AgentChatStore {
         hasCheckedLaunch = true
     }
 
+    private func awaitsCodexHold(_ reference: ConversationReference) -> Bool {
+        guard source.codexThreadHold != nil, !codexHoldUnreadable else { return false }
+        if source.isSavedChat?() == true { return false }
+        switch codexReportCheck {
+        case .held(reference)?, .unverified(reference)?: return false
+        default: return true
+        }
+    }
+
+    private var codexHoldCheckIsDue: Bool {
+        guard source.codexThreadHold != nil, !codexHoldUnreadable, source.isSavedChat?() != true,
+            case .bound(let reference) = resolution,
+            codexReportCheck != .held(reference)
+        else { return false }
+        if needsCodexHoldCheck { return true }
+        if let codexHoldCheckFailedAt {
+            return now().timeIntervalSince(codexHoldCheckFailedAt) >= timing.sessionRecheck
+        }
+        return codexReportCheck?.reference != reference
+    }
+
+    private func checkCodexHold() async {
+        guard let read = source.codexThreadHold, case .bound(let reference) = resolution else { return }
+        needsCodexHoldCheck = false
+        let recordRevision = sessionRecordRevision
+        let hold: CodexThreadHold?
+        do {
+            hold = try await read()
+        } catch {
+            guard !Task.isCancelled, recordRevision == sessionRecordRevision, resolution == .bound(reference),
+                !(error is CancellationError)
+            else { return }
+            let failure = error as? TransportError
+            if let failure, failure == .cancelled || Self.isLinkFailure(failure) {
+                codexHoldCheckFailedAt = now()
+                return
+            }
+            if case .hostFeatureUnavailable? = failure { codexHoldUnreadable = true }
+            hold = nil
+        }
+        guard !Task.isCancelled, recordRevision == sessionRecordRevision, resolution == .bound(reference) else {
+            return
+        }
+        codexHoldCheckFailedAt = nil
+        let check: CodexReportCheck =
+            if let hold, let thread = ConversationReference.canonicalUUID(reference.sessionID) {
+                if hold.threads.contains(thread) {
+                    .held(reference)
+                } else if !hold.threads.isEmpty || hold.launchesOnSharedServer {
+                    .foreign(reference, onSharedServer: hold.threads.isEmpty)
+                } else {
+                    .unverified(reference)
+                }
+            } else {
+                .unverified(reference)
+            }
+        guard check != codexReportCheck else { return }
+        codexReportCheck = check
+        followReference()
+    }
+
     private func clearDismissedLaunchNotice() {
         guard dismissedLaunchNotice != nil else { return }
         dismissedLaunchNotice = nil
@@ -1777,6 +2297,7 @@ final class AgentChatStore {
         guard next != resolution || replacingAgent else { return }
         if next != .noSession { forgetStaleSession() }
         resolution = next
+        noteFollow()
         blocked.update(awaitingSession: next == .noSession)
         if !replacingAgent, isAwaitingSession {
             conversation.phase = .unavailable(awaitingReason)
@@ -1848,7 +2369,7 @@ final class AgentChatStore {
     private func followReference(force: Bool = false, cachedReference: ConversationReference? = nil) {
         var target = cachedReference
         if case .bound(let reference) = resolution, reference.program == program {
-            target = continuedSession ?? reference
+            target = awaitsCodexHold(reference) ? nil : continuedSession ?? reference
         }
         guard target != followed || force else {
             if target == nil {
@@ -1864,7 +2385,10 @@ final class AgentChatStore {
             return
         }
         if let engine { Task { await engine.save(force: true) } }
+        let unfollowedGeneration = followed == nil ? conversationGeneration : nil
         followed = target
+        blocked.displayedInputSessionChanged()
+        droidTaskStops.removeAll()
         agyRootSessionID = nil
         agySessionFamily = []
         // What was sent went into the last conversation.
@@ -1872,6 +2396,7 @@ final class AgentChatStore {
         pickGuardTurnEnd = nil
         transcriptReadFailure = nil
         conversationGeneration += 1
+        noteFollow()
         // herdr reports another session: whatever went astray, Chat follows
         // the one the Agent is in now.
         sessionConcern = nil
@@ -1881,12 +2406,16 @@ final class AgentChatStore {
         restored = false
         appliedRevision = nil
         claimedImageRevision = 0
+        withdrawnSends = []
+        withdrawnEntries = []
+        withdrawnRevision = 0
         olderRequest = nil
+        sendReadBackStart = nil
         pollsBeforeNextOlderPage = false
         needsRelocate = false
         nextOpen = nil
         failedOpens = 0
-        timedOutReads = 0
+        timeoutRetry = nil
         // Reads still running for the last conversation drop their results.
         outputs = ChatToolOutputs()
         waitingOutputs = []
@@ -1909,26 +2438,67 @@ final class AgentChatStore {
             showUnavailable()
         } else {
             conversation = ChatConversationSnapshot()
+            if let unfollowedGeneration { adoptSends(of: unfollowedGeneration) }
             if isAwaitingSession { conversation.phase = .unavailable(awaitingReason) }
             updateReadFailure()
         }
     }
 
+    private func adoptSends(of generation: Int) {
+        let date = now()
+        for index in sends.indices where sends[index].generation == generation {
+            sends[index].generation = conversationGeneration
+            sends[index].layout = conversation.layoutGeneration
+            sends[index].floor = 0
+            if sends[index].deliveredAt != nil { sends[index].deliveredAt = date }
+        }
+    }
+
     private func showUnavailable() {
-        let reason: ChatUnavailableReason =
-            switch resolution {
-            case .noSession: evidenceReason ?? .noSession(program)
-            case .unidentified: .unidentifiedSession(program)
-            case .unsupported, .bound: .unsupportedSession
-            }
         var next = ChatConversationSnapshot()
         // Before its first check a core Agent still may bind, with no herdr to
         // wait for: it stays looking.
-        if source.sessionEvidence == nil || evidenceReason != nil {
+        if source.sessionEvidence == nil || evidenceReason != nil, let reason = unavailableReason {
             next.phase = .unavailable(reason)
         }
         next.readFailure = agentRefreshFailure
         if conversation != next { conversation = next }
+    }
+
+    private var unavailableReason: ChatUnavailableReason? {
+        switch resolution {
+        case .noSession: evidenceReason ?? .noSession(program)
+        case .unidentified: .unidentifiedSession(program)
+        case .bound(let reference) where awaitsCodexHold(reference): foreignCodexReason(reference)
+        case .unsupported, .bound: .unsupportedSession
+        }
+    }
+
+    private func foreignCodexReason(_ reference: ConversationReference) -> ChatUnavailableReason? {
+        guard case .foreign(reference, let onSharedServer)? = codexReportCheck else { return nil }
+        return onSharedServer ? .codexSharedDaemon : .codexReportedElsewhere
+    }
+
+    private func reportBoundProcessSession(sessionID: String) {
+        guard let onBound = source.onProcessSessionBound else { return }
+        let resolvedID = followed?.sessionID ?? sessionID
+        let naming = program.sessionNaming
+        let kind: AgentSessionRefKind =
+            naming.acceptsTranscriptPath && resolvedID.hasPrefix("/") ? .path : .id
+        let info = AgentSessionInfo(
+            agent: naming.agent, kind: kind, source: naming.source, value: resolvedID)
+        guard case .bound(let reference) = ConversationReference.resolve(info),
+            reference.program == program
+        else { return }
+        onBound(info, transcriptCacheScope)
+    }
+
+    private var transcriptCacheScope: String? {
+        guard program == .devin, let evidenceRoot else { return source.coreScope }
+        let base = source.coreScope.map { scope in
+            scope.range(of: "/devin-store:").map { String(scope[..<$0.lowerBound]) } ?? scope
+        } ?? ""
+        return base + "/devin-store:" + evidenceRoot
     }
 
     private func makeEngine(_ reference: ConversationReference) -> ChatConversationEngine {
@@ -1938,7 +2508,7 @@ final class AgentChatStore {
             reference: reference,
             cacheKey: ChatCacheKey(
                 hostID: source.hostID, socketLocation: source.socketLocation, reference: reference,
-                coreScope: source.coreScope),
+                coreScope: transcriptCacheScope),
             files: source.files, cache: source.cache, adapter: source.adapter,
             agyBackgroundWorkLimits: agyLimits,
             transcriptRoot: source.sessionEvidence == nil ? nil : evidenceRoot,
@@ -1951,7 +2521,8 @@ final class AgentChatStore {
     /// Codex on its shared daemon reads as another reason and gets no list, and
     /// Herdr TUI has no picks to make (ADR 0034).
     var offersCandidates: Bool {
-        guard acceptsPicks, case .unavailable(let reason) = conversation.phase else { return false }
+        guard acceptsPicks else { return false }
+        guard case .unavailable(let reason) = conversation.phase else { return false }
         return reason.leavesItToAPick
     }
 
@@ -1989,7 +2560,7 @@ final class AgentChatStore {
             reference: reference,
             cacheKey: ChatCacheKey(
                 hostID: source.hostID, socketLocation: source.socketLocation, reference: reference,
-                coreScope: source.coreScope),
+                coreScope: transcriptCacheScope),
             files: source.files, cache: VolatileChatTranscriptCache(), adapter: source.adapter,
             transcriptRoot: list.transcriptRoot, now: now)
         let snapshot = await engine.open(directories: list.directories, context: projectionContext)
@@ -2044,14 +2615,25 @@ final class AgentChatStore {
         pickGuardTurnEnd = nil
     }
 
-    /// The pick was all that said this is the Agent's conversation, and it no longer
-    /// stands. An exact binding that goes quiet keeps its last document readable, since
-    /// nothing says it was wrong. This one was only ever the user's word, so nothing
-    /// of it stays on screen (ADR 0034).
-    private func leavePickedConversation() {
+    /// A withdrawn pick or an unavailable read-only Amp plugin no longer identifies
+    /// the displayed thread. Release its reader and show the current explanation.
+    private func leaveUnconfirmedConversation() {
         resolution = .noSession
+        noteFollow()
         continuedSession = nil
         followReference()
+    }
+
+    private struct Follow: Equatable {
+        let generation: Int
+        let follows: Bool
+    }
+
+    private func noteFollow() {
+        let follow = Follow(generation: conversationGeneration, follows: followed != nil && resolution != .noSession)
+        guard follow != lastFollow else { return }
+        lastFollow = follow
+        followGeneration += 1
     }
 
     /// A `/` command is the program's to answer, and many never reach a Transcript,
@@ -2090,7 +2672,9 @@ final class AgentChatStore {
             switch sendStatuses[send.id] {
             case .misdirected?: missing = true
             case .awaiting?, .overdue?:
-                let isInReadWindow = send.layout == conversation.layoutGeneration || conversation.readsFromStart
+                let isInReadWindow =
+                    conversation.readsFromStart
+                    || (send.layout == conversation.layoutGeneration && !isAboveWindow(send))
                 missing = missing || (!send.mayNotHaveGone && isInReadWindow)
             default: break
             }
@@ -2198,7 +2782,14 @@ final class AgentChatStore {
         let name = program.chatName
         if followed != shown {
             return String(
-                localized: "herdr now reports another \(name) conversation for this Agent. Chat is switching to it; check it, then send again.")
+                localized: "Herdr now reports another \(name) conversation for this Agent. Chat is switching to it; check it, then send again.")
+        }
+        if program == .droid {
+            guard fresh.kind == program.rawValue, let shown,
+                  ConversationReference.resolve(fresh.agentSession) == .bound(shown) else {
+                return Self.cannotTellSessionReason(program)
+            }
+            return nil
         }
         if staleSession != nil {
             return String(localized: "\(name) is on its home screen, so this conversation isn't open there. Open it in the terminal first.")
@@ -2249,17 +2840,17 @@ final class AgentChatStore {
         // Read before the check: the Send emptying the draft must not end it.
         let movedUnseen = movedSinceDraft
         let recordRevision = sessionRecordRevision
-        guard let evidence = try? await sessionEvidence(), !Task.isCancelled,
+        guard let (evidence, target) = try? await readEvidence(sessionEvidence), !Task.isCancelled,
             recordRevision == sessionRecordRevision
         else { return Self.uncheckedSessionReason(program) }
         let before = resolution
-        adoptEvidence(evidence)
+        adoptEvidence(evidence, droid: target)
         if resolution != before { wake() }
         let name = program.chatName
         switch evidence {
         // The message starts the conversation, and the check its turn brings
         // binds it (ADR 0034).
-        case .unavailable(.noConversationYet) where shown == nil:
+        case .unavailable(.noConversationYet) where shown == nil && !program.pinsComposerToSession:
             return nil
         case .unavailable(.noConversationYet):
             return String(
@@ -2331,7 +2922,8 @@ final class AgentChatStore {
 
     private func apply(_ snapshot: ChatConversationSnapshot, from origin: ChatConversationEngine) {
         // A session switch may have replaced the engine during the read.
-        guard origin === engine, snapshot.revision != appliedRevision,
+        guard origin === engine,
+            snapshot.revision != appliedRevision || snapshot.readFailure != transcriptReadFailure,
             !isAwaitingSession || snapshot.isFromCache
         else { return }
         let span = PerfTrace.begin("chat.store.apply")
@@ -2339,12 +2931,14 @@ final class AgentChatStore {
         appliedRevision = snapshot.revision
         transcriptReadFailure = snapshot.readFailure
         var next = snapshot
-        next.revision &+= claimedImageRevision
+        next.revision &+= claimedImageRevision &+ withdrawnRevision
+        next.entriesVersion &+= UInt64(truncatingIfNeeded: claimedImageRevision &+ withdrawnRevision)
         _ = applyClaimedPromptImages(to: &next.transcript, layoutGeneration: next.layoutGeneration)
+        _ = hideWithdrawnEntries(in: &next.transcript)
         next.readFailure = transcriptReadFailure ?? agentRefreshFailure
         if isAwaitingSession { next.phase = .unavailable(awaitingReason) }
         if olderRequest != nil, next.older == .available { next.older = .loading }
-        if next.transcript.entries != conversation.transcript.entries { lastActivity = now() }
+        if next.entriesVersion != conversation.entriesVersion { lastActivity = now() }
         conversation = next
         // A prompt the transcript recorded since: the terminal is back in
         // this conversation.
@@ -2353,7 +2947,10 @@ final class AgentChatStore {
         {
             sessionConcern = nil
         }
-        blocked.update(transcript: next.transcript)
+        let recordEnd: UInt64? =
+            if case .following = next.phase, snapshot.readFailure == nil, !next.isFromCache, !next.hasUnreadRecords,
+               next.readOffset > 0 { next.readOffset } else { nil }
+        blocked.update(transcript: next.transcript, recordEnd: recordEnd)
         if program == .agy, !hasUnresolvedAgySession, case .following(let path) = next.phase,
             let rootID = AgyTranscriptLocator.sessionID(ofTranscript: path)
         {
@@ -2480,6 +3077,7 @@ final class AgentChatStore {
         guard program == .agy,
             isHostConnected,
             !agyScreenCheckUnavailable,
+            !(isUnseenBackgroundRead && source.screen.readOpensAttach),
             case .following = conversation.phase,
             !conversation.isFromCache,
             conversation.readFailure == nil
@@ -2641,6 +3239,35 @@ final class AgentChatStore {
         }
     }
 
+    private func isAboveWindow(_ send: TrackedSend) -> Bool {
+        guard !source.adapter.readsByQuery, send.generation == conversationGeneration,
+            send.layout == conversation.layoutGeneration, let windowStart = conversation.windowStart
+        else { return false }
+        return send.floor < windowStart
+    }
+
+    private func isWithinSendReadBack(_ send: TrackedSend) -> Bool {
+        guard isAboveWindow(send), let windowStart = conversation.windowStart else { return false }
+        return windowStart - send.floor <= UInt64(source.adapter.limits.sendReadBack)
+    }
+
+    private func startSendReadBack() -> Bool {
+        guard isVisible, olderRequest == nil, case .following = conversation.phase, conversation.older == .available,
+            let windowStart = conversation.windowStart
+        else { return false }
+        let layout = conversation.layoutGeneration
+        if let start = sendReadBackStart, start.layout == layout, start.windowStart <= windowStart { return false }
+        let wanted = sends.contains { send in
+            guard send.deliveredAt != nil, !send.isOrphan, isWithinSendReadBack(send) else { return false }
+            return sendStatuses[send.id] == .awaiting || sendStatuses[send.id] == .overdue
+        }
+        guard wanted else { return false }
+        sendReadBackStart = (layout, windowStart)
+        olderRequest = .send
+        conversation.older = .loading
+        return true
+    }
+
     private func scheduleNextOpen(after snapshot: ChatConversationSnapshot) {
         switch snapshot.phase {
         case .following, .unavailable(.awaitingFirstMessage):
@@ -2679,25 +3306,26 @@ final class AgentChatStore {
     }
 
     private var projectionContext: ChatProjectionContext {
-        ChatProjectionContext(activity: ChatAgentActivity(agent.status), skillNames: skillNames)
+        ChatProjectionContext(
+            activity: ChatAgentActivity(agent.status), skillNames: skillNames,
+            requiresIndependentInputSession: source.requiresIndependentInputSession)
     }
 
     // MARK: Sent prompts
 
-    /// Matches sends to the prompts the transcript recorded: first in,
-    /// first out, one to one, equal keys, and only prompts recorded after
-    /// the send. A send that went into an earlier conversation, such as the
-    /// first prompt that makes Codex report a session, may match anywhere in
-    /// the current one, as may one sent before the file was rewritten; an
-    /// entry already showing at the send never matches it. A discarded or
-    /// misdirected send takes only a prompt no other send matches, so
-    /// sending its text again settles the new send; a returned send the user
-    /// added to in the box takes a prompt that contains it. Conservative on
-    /// purpose: a wrong match would hide a prompt that never arrived. A
-    /// discarded, refused or misdirected send that any prompt recorded after
-    /// it overtakes, unmatched or matched by a later send, is abandoned: it
-    /// is no longer the conversation's latest message. A send from before it
-    /// recorded late does not overtake it.
+    /// Matches sends to the prompts the transcript recorded: first in, first
+    /// out, one to one, equal keys, and only prompts recorded after the
+    /// send. A send that went into an earlier conversation may match
+    /// anywhere in the current one, as may one sent before the file was
+    /// rewritten; an entry already showing at the send never matches it. A
+    /// discarded or misdirected send takes only a prompt no other send
+    /// matches, so sending its text again settles the new send; a returned
+    /// send the user added to in the box takes a prompt that contains it.
+    /// Conservative on purpose: a wrong match would hide a prompt that never
+    /// arrived. A discarded, refused or misdirected send that any prompt
+    /// recorded after it overtakes, unmatched or matched by a later send, is
+    /// abandoned: it is no longer the conversation's latest message. A send
+    /// from before it recorded late does not overtake it.
     private func matchSends() {
         let span = PerfTrace.begin("chat.store.match-sends")
         defer { PerfTrace.end(span) }
@@ -2758,6 +3386,20 @@ final class AgentChatStore {
         if case .unavailable(.awaitingFirstMessage(let program)) = conversation.phase {
             isUnwritten = program.writesNewConversationWithFirstReply
         }
+        var boundWithdrawals: Set<UUID> = []
+        for send in withdrawnSends where send.generation == conversationGeneration {
+            let floor = send.layout == layout ? send.floor : 0
+            let record = recordedPrompts().first { prompt in
+                prompt.key == send.key && prompt.candidate.offset >= floor
+                    && !(prompt.candidate.entryID.map(send.knownEntries.contains) ?? false)
+                    && claimedPrompts[prompt.candidate.claim] == nil
+            }
+            guard let match = record?.candidate, let entry = match.entryID else { continue }
+            claimedPrompts[match.claim] = send.deliveredAt ?? date
+            withdrawnEntries.insert(entry)
+            boundWithdrawals.insert(send.id)
+        }
+        withdrawnSends.removeAll { boundWithdrawals.contains($0.id) || $0.generation != conversationGeneration }
         var statuses: [UUID: SendStatus] = [:]
         var becameOverdue = false
         let matchedLast = discardedSends.union(misdirectedSends)
@@ -2845,6 +3487,7 @@ final class AgentChatStore {
                 if !matchedImagePaths.isEmpty {
                     claimedPromptImages[match.claim] = matchedImagePaths
                 }
+                if let entryID = match.entryID { recordedEntryBySend[send.id] = entryID }
                 statuses[send.id] = .recorded
             } else if misdirectedSends.contains(send.id) {
                 statuses[send.id] =
@@ -2866,7 +3509,7 @@ final class AgentChatStore {
                 // compaction, it never ran, whatever the screen read found.
                 statuses[send.id] = .abandoned
             } else if isUnwritten || echoClock(for: send, at: date) < timing.echoTimeout
-                || awaitsCompaction(send, at: date)
+                || awaitsCompaction(send, at: date) || (olderRequest == .send && isWithinSendReadBack(send))
             {
                 statuses[send.id] = .awaiting
             } else if send.generation == conversationGeneration {
@@ -2880,6 +3523,12 @@ final class AgentChatStore {
         if applyClaimedPromptImages(to: &conversation.transcript, layoutGeneration: layout) {
             claimedImageRevision &+= 1
             conversation.revision &+= 1
+            conversation.entriesVersion &+= 1
+        }
+        if hideWithdrawnEntries(in: &conversation.transcript) {
+            withdrawnRevision &+= 1
+            conversation.revision &+= 1
+            conversation.entriesVersion &+= 1
         }
         // The send that raised the concern was recorded here after all.
         if let concern = sessionConcern, statuses[concern.raisedBy] == .recorded { sessionConcern = nil }
@@ -3315,7 +3964,7 @@ extension ChatProgram {
         case .claude, .codex, .grok: false
         // OpenCode 2.0.32's Esc interrupt resumes: a steer still waiting
         // runs after the stop rather than coming back to the box.
-        case .opencode, .amp: false
+        case .opencode, .droid, .devin, .amp: false
         }
     }
 
@@ -3328,7 +3977,7 @@ extension ChatProgram {
         case .pi, .omp, .grok, .opencode: true
         // Antigravity CLI 1.5.3 records `/compact` as a prompt and then its
         // checkpoint; a refused one was not observed.
-        case .claude, .codex, .agy, .amp: false
+        case .claude, .codex, .agy, .droid, .devin, .amp: false
         }
     }
 
@@ -3342,7 +3991,7 @@ extension ChatProgram {
     var declinesCompactOnScreen: Bool {
         switch self {
         case .pi, .omp, .grok: true
-        case .claude, .codex, .opencode, .agy, .amp: false
+        case .claude, .codex, .opencode, .agy, .droid, .devin, .amp: false
         }
     }
 
@@ -3355,7 +4004,7 @@ extension ChatProgram {
     var offersKeysWhenBlockedWithoutDialog: Bool {
         switch self {
         case .claude, .codex, .pi, .omp, .grok, .agy: true
-        case .opencode, .amp: false
+        case .opencode, .droid, .devin, .amp: false
         }
     }
 
@@ -3368,7 +4017,7 @@ extension ChatProgram {
     /// Herdr TUI only: a core has no record to re-read (ADR 0034).
     var leavesSessionWithoutReport: Bool {
         switch self {
-        case .claude, .codex, .pi, .omp, .grok, .agy, .amp: false
+        case .claude, .codex, .pi, .omp, .grok, .agy, .droid, .devin, .amp: false
         case .opencode: true
         }
     }
@@ -3376,11 +4025,12 @@ extension ChatProgram {
     /// Whether each send first checks that the program still shows the
     /// conversation Chat shows (`AgentChatStore.confirmSessionBeforeSend`),
     /// which a program that leaves it without a report may not. Opting in
-    /// needs the program's terminal title in the check.
+    /// needs fresh session evidence. Droid reports its UUID at startup and
+    /// OpenCode also checks the terminal title.
     var confirmsSessionBeforeSend: Bool {
         switch self {
         case .claude, .codex, .pi, .omp, .grok, .agy, .amp: false
-        case .opencode: true
+        case .opencode, .droid, .devin: true
         }
     }
 
@@ -3390,7 +4040,7 @@ extension ChatProgram {
     var mayShareSessionServer: Bool {
         switch self {
         case .codex: true
-        case .claude, .pi, .omp, .grok, .opencode, .agy, .amp: false
+        case .claude, .pi, .omp, .grok, .opencode, .agy, .droid, .devin, .amp: false
         }
     }
 }

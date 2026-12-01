@@ -11,6 +11,9 @@ enum RexHostSessionUpdate: Sendable, Equatable {
     /// Every terminal the server lists: once after each `server`, and again
     /// each time something changed (ADR 0050).
     case inventory(RexInventory)
+    /// All inventories from this refresh precede it on the same stream.
+    case inventoryRefreshFinished(UUID)
+    case connectionHealthChanged
 }
 
 /// What a Rex Host's live connection is, for whatever runs on it.
@@ -20,6 +23,11 @@ struct RexConnection: Sendable {
     /// Advances with each new SSH connection.
     let generation: UInt64
     let server: RexServerStatus
+}
+
+enum RexWindowTransferDestination: Sendable, Equatable {
+    case session(String)
+    case newSession(label: String?)
 }
 
 /// Owns a Rex Host's connection (ADRs 0049 and 0050), as `TmuxHostSession`
@@ -65,6 +73,10 @@ actor RexHostSession {
     private nonisolated let latencyBox = Mutex<Duration?>(nil)
     nonisolated var currentRouteID: UUID? { routeIDBox.withLock { $0 } }
     private nonisolated let routeIDBox = Mutex<UUID?>(nil)
+    nonisolated var currentAPIRevision: Int? { apiRevisionBox.withLock { $0 } }
+    private nonisolated let apiRevisionBox = Mutex<Int?>(nil)
+    nonisolated var isCheckingConnection: Bool { checkingConnectionBox.withLock { $0 } }
+    private nonisolated let checkingConnectionBox = Mutex(false)
     /// Advances with each new SSH connection.
     nonisolated var currentConnectionGeneration: UInt64 { generationBox.withLock { $0 } }
     private nonisolated let generationBox = Mutex<UInt64>(0)
@@ -85,18 +97,23 @@ actor RexHostSession {
     private var socket: RexSocket?
     private var transport: (any RexTransport)?
     private var link: RexControlLink?
+    private var inventoryFollower: RexInventoryFollower?
     /// A link dropped without a close frame, whose client the server may
     /// still keep for the next hello to take back.
     private var resumable: RexControlLink?
     /// A stalled read or a failed revalidation leaves the SSH connection in
     /// doubt, so the next attempt dials.
     private var transportSuspect = false
+    private var skipNextReconnectDelay = false
     private var hasEstablishedConnection = false
     private var liveServer: RexServerStatus?
     private var activationGeneration: UInt64 = 0
     private var runTask: Task<Void, Never>?
     private var waitSleep: Task<Void, any Error>?
     private var lifecycleTransition: Task<Void, Never>?
+    private var connectionProbe: (
+        id: UUID, link: RexControlLink, deadline: ContinuousClock.Instant, task: Task<Void, Never>
+    )?
     /// Which follow may publish, so a late inventory from one that stopped is
     /// dropped, and what the last one published and on which server
     /// instance, whose details the next one on the same instance starts from.
@@ -257,15 +274,56 @@ actor RexHostSession {
     /// which keep the link from going silent.
     func revalidate(timeout: Duration? = nil) async {
         guard phase == .active, liveServer != nil, let link else { return }
+        let policy = KeepalivePolicy.default
         let silence = timeout ?? revalidateDeadline
-        let deadline = RexDeliveryDeadline(silence: silence, limit: max(silence, .seconds(30)))
-        Task { [weak self] in
+        let silentBy = ContinuousClock.now.advanced(by: silence)
+        if let probe = connectionProbe, probe.link === link {
+            guard timeout != nil, probe.deadline > silentBy else { return }
+            probe.task.cancel()
+        }
+        let deadline = RexDeliveryDeadline(silence: silence, limit: max(silence, policy.timeout))
+        let id = UUID()
+        let generation = activationGeneration
+        let task = Task {
+            defer { if connectionProbe?.id == id { connectionProbe = nil } }
+            let warning = Task {
+                do { try await Task.sleep(for: policy.warningDelay) } catch { return }
+                guard probeIsCurrent(id, on: link, generation: generation) else { return }
+                setCheckingConnection(true)
+            }
+            defer { warning.cancel() }
+            let started = ContinuousClock.now
             do {
                 _ = try await link.call("server.status", payload: JSONValue?.none, waiting: deadline)
+                guard probeIsCurrent(id, on: link, generation: generation) else { return }
+                latencyBox.withLock { $0 = started.duration(to: .now) }
+                latencyContinuation.yield()
+                setCheckingConnection(false)
+            } catch is CancellationError {
+                return
             } catch {
-                await self?.dropInDoubt(link)
+                guard activationIsCurrent(generation), self.link === link else { return }
+                skipNextReconnectDelay = true
+                await dropInDoubt(link)
             }
         }
+        connectionProbe = (id, link, silentBy, task)
+    }
+
+    private func probeIsCurrent(_ id: UUID, on link: RexControlLink, generation: UInt64) -> Bool {
+        connectionProbe?.id == id && activationIsCurrent(generation) && liveServer != nil && self.link === link
+    }
+
+    private func cancelConnectionProbe() {
+        connectionProbe?.task.cancel()
+        connectionProbe = nil
+    }
+
+    private func setCheckingConnection(_ checking: Bool) {
+        guard isCheckingConnection != checking else { return }
+        checkingConnectionBox.withLock { $0 = checking }
+        if checking { latencyBox.withLock { $0 = nil } }
+        updatesContinuation.yield(.connectionHealthChanged)
     }
 
     /// Takes the connection down until `resume()`.
@@ -349,11 +407,14 @@ actor RexHostSession {
     }
 
     private func yieldStatus(_ status: EventsSessionStatus) {
+        checkingConnectionBox.withLock { $0 = false }
         if status != .connected {
+            cancelConnectionProbe()
             follows.stopAll()
             liveServer = nil
             latencyBox.withLock { $0 = nil }
             routeIDBox.withLock { $0 = nil }
+            apiRevisionBox.withLock { $0 = nil }
         }
         updatesContinuation.yield(.status(status))
     }
@@ -385,9 +446,10 @@ actor RexHostSession {
                 guard activationIsCurrent(generation) else { break }
                 await settleTerminals(on: link, server: server)
                 guard activationIsCurrent(generation) else { break }
-                announce(server, latency: started.duration(to: .now), routeID: transport.routeID)
+                announce(server, apiRevision: link.apiRevision, latency: started.duration(to: .now), routeID: transport.routeID)
                 let followed = ContinuousClock.now
                 let follow = await follow(link, server: server)
+                cancelConnectionProbe()
                 guard activationIsCurrent(generation) else { break }
                 // A follow that read the inventory and lasted was healthy: its
                 // end is news, and the next link is tried at once.
@@ -397,6 +459,7 @@ actor RexHostSession {
                 }
                 failure = await settle(link, after: follow.ending)
             } catch {
+                cancelConnectionProbe()
                 guard activationIsCurrent(generation) else { break }
                 failure = await settleFailedAttempt(error)
             }
@@ -407,7 +470,15 @@ actor RexHostSession {
                 return
             }
             attempt += 1
-            let delay = retryAtOnce ? Duration.zero : reconnectPolicy.delay(beforeAttempt: attempt)
+            let delay: Duration
+            if skipNextReconnectDelay {
+                skipNextReconnectDelay = false
+                delay = .zero
+            } else if retryAtOnce {
+                delay = .zero
+            } else {
+                delay = reconnectPolicy.delay(beforeAttempt: attempt)
+            }
             yieldStatus(.reconnecting(attempt: attempt, delay: delay, failure: failure))
             if delay > .zero { try? await wait(delay) }
         }
@@ -456,9 +527,10 @@ actor RexHostSession {
         }
     }
 
-    private func announce(_ server: RexServerStatus, latency: Duration, routeID: UUID?) {
+    private func announce(_ server: RexServerStatus, apiRevision: Int, latency: Duration, routeID: UUID?) {
         latencyBox.withLock { $0 = latency }
         routeIDBox.withLock { $0 = routeID }
+        apiRevisionBox.withLock { $0 = apiRevision }
         let previous = liveServer
         liveServer = server
         if previous == nil { updatesContinuation.yield(.status(.connected)) }
@@ -496,8 +568,22 @@ actor RexHostSession {
             follows.lineage.withLock { $0 = RexServerLineage(server, sessionIDs: inventory.sessions.map(\.id)) }
             updatesContinuation.yield(.inventory(inventory))
         }
+        inventoryFollower = follower
         let ending = await follower.run()
+        if inventoryFollower === follower { inventoryFollower = nil }
         return (ending, await follower.hasPublished)
+    }
+
+    /// Refresh only the current follow. An offline Host has nothing to reread.
+    func refreshInventory(_ id: UUID) async {
+        let finished: @Sendable () -> Void = { [updatesContinuation] in
+            updatesContinuation.yield(.inventoryRefreshFinished(id))
+        }
+        guard liveServer != nil, let inventoryFollower else {
+            finished()
+            return
+        }
+        await inventoryFollower.refresh(then: finished)
     }
 
     /// Leaves `link` ready for the next attempt to resume or replace, and says
@@ -620,6 +706,8 @@ actor RexHostSession {
     private func windDown(leaving: Bool, abandon: Bool = false) async {
         waitSleep?.cancel()
         waitSleep = nil
+        cancelConnectionProbe()
+        skipNextReconnectDelay = false
         let task = runTask
         runTask = nil
         task?.cancel()
@@ -761,10 +849,14 @@ actor RexHostSession {
     /// back at once, as a size this client took is (ADR 0053), or, in a new
     /// session the client could not attach, once that session is attached:
     /// the view that opens it takes its size as it takes any other terminal's.
-    func createTerminal(_ placement: RexNewTerminal.Placement, cwd: String?) async throws -> RexNewTerminal.Created {
+    func createTerminal(
+        _ placement: RexNewTerminal.Placement, cwd: String?, program: RexNewTerminal.Program? = nil,
+        windowLabel: String? = nil, keepingTo server: RexServerStatus? = nil
+    ) async throws -> RexNewTerminal.Created {
         guard let ready = readyConnection else {
             throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
         }
+        if let server, server != ready.server { throw TransportError.rexServerGone }
         let control = ready.control
         let epoch = clientEpoch
         let created: RexNewTerminal.Created
@@ -773,11 +865,11 @@ actor RexHostSession {
             case .window(let sessionID):
                 try await attachForCreating(sessionID, on: control)
                 let response = try await control.call(
-                    RexNewTerminal.newWindowMethod, payload: RexNewTerminal.newWindowPayload(in: sessionID, cwd: cwd))
+                    RexNewTerminal.newWindowMethod, payload: RexNewTerminal.newWindowPayload(in: sessionID, cwd: cwd, program: program, label: windowLabel))
                 created = try RexNewTerminal.newWindow(in: sessionID, from: response.result(JSONValue.self))
             case .session(let label):
                 let response = try await control.call(
-                    RexNewTerminal.newSessionMethod, payload: RexNewTerminal.newSessionPayload(label: label, cwd: cwd))
+                    RexNewTerminal.newSessionMethod, payload: RexNewTerminal.newSessionPayload(label: label, cwd: cwd, program: program, windowLabel: windowLabel))
                 created = try RexNewTerminal.newSession(from: response.result(JSONValue.self))
                 // The session is made, so a failed attach never fails the
                 // request. Rex refuses a give back from a client not attached
@@ -804,10 +896,197 @@ actor RexHostSession {
         } catch let error as RexControlError {
             throw RexNewTerminal.failure(error)
         }
-        _ = await control.deliver(
+        let delivery = await control.deliver(
             RexTerminalAttach.giveBackMethod, payload: RexTerminalAttach.ownershipPayload(created.address, take: false),
             deadline: terminalOptions.giveBackDeadline)
+        switch delivery {
+        case .answered, .refused:
+            break
+        case .notSent, .unknown:
+            guard clientEpoch == epoch else { break }
+            sizeClaims.note(.taken, at: created.address, epoch: epoch)
+            if let live = readyConnection, live.control !== control {
+                Task {
+                    await self.giveBackLeftSize(
+                        created.address, server: live.server, generation: live.generation, epoch: epoch)
+                }
+            }
+        }
         return created
+    }
+
+    func setWindowLabel(
+        sessionID: String, windowID: String, label: String, keepingTo server: RexServerStatus? = nil
+    ) async throws {
+        guard let ready = readyConnection else {
+            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+        }
+        if let server, server != ready.server { throw TransportError.rexServerGone }
+        let control = ready.control
+        let target = JSONValue.object(["session_id": .string(sessionID)])
+        do {
+            let view = try await control.call("session.view", payload: target).result(JSONValue.self)
+            guard view["session_id"]?.stringValue == sessionID,
+                let parsed = RexInventoryWire.view(view),
+                parsed.windows.contains(where: { $0.id == windowID })
+            else { throw TransportError.rexServerGone }
+            _ = try await control.call(
+                RexControlProtocol.setWindowLabelMethod,
+                payload: RexControlProtocol.setWindowLabelPayload(
+                    sessionID: sessionID, windowID: windowID, label: label))
+            let updated = try await control.call("session.view", payload: target).result(JSONValue.self)
+            let expected = label.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard updated["session_id"]?.stringValue == sessionID,
+                let updatedView = RexInventoryWire.view(updated),
+                let window = updatedView.windows.first(where: { $0.id == windowID }),
+                expected.isEmpty ? window.customLabel == nil : window.label == expected
+            else {
+                throw TransportError.rexAnswerUnreadable(
+                    String(localized: "Rex did not confirm the new Tab name. Check the Tab before renaming it again."))
+            }
+        } catch let error as RexControlError {
+            throw TransportError(rexControl: error)
+        }
+    }
+
+    func closeBlock(
+        _ address: RexPaneAddress, undoable: Bool = true, keepingTo server: RexServerStatus? = nil
+    ) async throws {
+        guard let ready = readyConnection else {
+            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+        }
+        if let server, server != ready.server { throw TransportError.rexServerGone }
+        if undoable, ready.control.apiRevision < RexControlProtocol.undoableCloseMinimumRevision {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Closing Tabs on this Rex server"))
+        }
+        let control = ready.control
+        try await attachForSessionMutation(address.sessionID, on: control)
+        do {
+            let response = try await control.call(
+                RexControlProtocol.closeBlockMethod,
+                payload: RexControlProtocol.closeBlockPayload(
+                    sessionID: address.sessionID, blockID: address.blockID, undoable: undoable))
+            let result = try response.result(JSONValue.self)
+            guard result["block_id"]?.stringValue == address.blockID else {
+                throw TransportError.rexAnswerUnreadable(
+                    String(localized: "Rex did not confirm closing the terminal. Check the list before trying again."))
+            }
+        } catch let error as RexControlError {
+            throw TransportError(rexControl: error)
+        }
+    }
+
+    func closeWindow(
+        sessionID: String, windowID: String, undoable: Bool = true, keepingTo server: RexServerStatus? = nil
+    ) async throws {
+        guard let ready = readyConnection else {
+            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+        }
+        if let server, server != ready.server { throw TransportError.rexServerGone }
+        if undoable, ready.control.apiRevision < RexControlProtocol.undoableCloseMinimumRevision {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Closing Tabs on this Rex server"))
+        }
+        let control = ready.control
+        try await attachForSessionMutation(sessionID, on: control)
+        do {
+            let response = try await control.call(
+                RexControlProtocol.closeWindowMethod,
+                payload: RexControlProtocol.closeWindowPayload(
+                    sessionID: sessionID, windowID: windowID, undoable: undoable))
+            let result = try response.result(JSONValue.self)
+            guard case .number? = result["revision"] else {
+                throw TransportError.rexAnswerUnreadable(
+                    String(localized: "Rex did not confirm closing the Tab. Check the list before trying again."))
+            }
+        } catch let error as RexControlError {
+            throw TransportError(rexControl: error)
+        }
+    }
+
+    func transferWindow(
+        sessionID: String, windowID: String, to destination: RexWindowTransferDestination,
+        blockIDs: [String] = [], keepingTo server: RexServerStatus? = nil
+    ) async throws -> String {
+        guard let ready = readyConnection else {
+            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+        }
+        if let server, server != ready.server { throw TransportError.rexServerGone }
+        guard ready.control.apiRevision >= RexControlProtocol.transferWindowMinimumRevision else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Moving Panes on this Rex server"))
+        }
+        let control = ready.control
+        let epoch = clientEpoch
+        try await attachForSessionMutation(sessionID, on: control)
+        let targetSessionID: String
+        var createdSessionID: String?
+        do {
+            switch destination {
+            case .session(let id):
+                guard id != sessionID else {
+                    throw TransportError.malformedResponse(String(localized: "The destination Workspace has changed."))
+                }
+                targetSessionID = id
+            case .newSession(let label):
+                let response = try await control.call(
+                    RexControlProtocol.createSessionMethod,
+                    payload: RexControlProtocol.createEmptySessionPayload(label: label))
+                let result = try response.result(JSONValue.self)
+                guard let id = result["session_id"]?.stringValue, !id.isEmpty else {
+                    throw TransportError.rexAnswerUnreadable(
+                        String(localized: "Rex did not name the new Workspace."))
+                }
+                targetSessionID = id
+                createdSessionID = id
+            }
+            let response = try await control.call(
+                RexControlProtocol.transferWindowMethod,
+                payload: RexControlProtocol.transferWindowPayload(
+                    sessionID: sessionID, windowID: windowID, toSessionID: targetSessionID, focus: false))
+            let result = try response.result(JSONValue.self)
+            guard case .number? = result["revision"], case .number? = result["to_revision"] else {
+                throw TransportError.rexAnswerUnreadable(
+                    String(localized: "Rex did not confirm moving the Tab. Check the list before trying again."))
+            }
+        } catch let error as RexControlError {
+            if let createdSessionID {
+                await destroyEmptySession(createdSessionID, on: control)
+            }
+            throw TransportError(rexControl: error)
+        } catch {
+            if let createdSessionID {
+                await destroyEmptySession(createdSessionID, on: control)
+            }
+            throw error
+        }
+        if attachedSessions[targetSessionID] == epoch, !blockIDs.isEmpty {
+            for blockID in blockIDs {
+                _ = await control.deliver(
+                    RexTerminalAttach.giveBackMethod,
+                    payload: RexTerminalAttach.ownershipPayload(
+                        RexPaneAddress(sessionID: targetSessionID, blockID: blockID), take: false),
+                    deadline: terminalOptions.giveBackDeadline)
+            }
+        }
+        return targetSessionID
+    }
+
+    private func destroyEmptySession(_ sessionID: String, on control: RexControlLink) async {
+        try? await attachSession(sessionID, on: control)
+        _ = try? await control.call(
+            RexControlProtocol.destroySessionMethod,
+            payload: RexControlProtocol.destroySessionPayload(sessionID: sessionID))
+    }
+
+    private func attachForSessionMutation(_ sessionID: String, on control: RexControlLink) async throws {
+        do {
+            try await attachSession(sessionID, on: control)
+        } catch RexTerminalEnding.finished {
+            throw TransportError.rexRejected(
+                code: "session_not_found",
+                message: String(localized: "This Workspace is no longer on the Rex server."))
+        } catch is RexTerminalEnding {
+            throw TransportError.channelFailed(detail: String(localized: "Rex did not answer. Try again."))
+        }
     }
 
     /// Attaches the control client to `sessionID`, as Rex asks of a client
@@ -1162,19 +1441,82 @@ enum RexNewTerminal {
     static let newSessionMethod = "session.create"
     static let shellFlavor = "com.superlogical.terminal.shell"
 
-    static func newWindowPayload(in sessionID: String, cwd: String?) -> JSONValue {
-        .object(["session_id": .string(sessionID), "focus": .bool(false), "layout": layout(cwd: cwd)])
+    /// Verify the exact options the shell flavor accepts before creating a program block.
+    static func acceptsAgentCommand(_ reply: JSONValue) -> Bool {
+        guard case .array(let creators)? = reply["creators"] else { return false }
+        for creator in creators {
+            guard case .array(let flavors)? = creator["flavors"] else { continue }
+            for flavor in flavors where flavor["flavor"]?.stringValue == shellFlavor {
+                let fields = flavor["options_schema"]?["properties"]
+                return schema(fields?["command"], allows: "array") && fields?["command"]?["items"]?["type"] == .string("string")
+                    && schema(fields?["cwd"], allows: "string") && schema(fields?["login"], allows: "boolean")
+                    && schema(fields?["interactive"], allows: "boolean")
+            }
+        }
+        return false
     }
 
-    static func newSessionPayload(label: String?, cwd: String?) -> JSONValue {
-        var payload: [String: JSONValue] = ["initial_windows": .array([.object(["layout": layout(cwd: cwd)])])]
+    private static func schema(_ property: JSONValue?, allows type: String) -> Bool {
+        if case .array(let types)? = property?["type"] { return types.contains(.string(type)) }
+        return property?["type"] == .string(type)
+    }
+
+    /// Each argument is a separate wire value. Rex may start a block in the account's
+    /// home when it cannot enter its requested directory. Check it in the new process
+    /// before executing the Agent, including when Rex restores the window later.
+    struct Program: Sendable {
+        let arguments: [String]
+        let blockLabel: String
+
+        init(request: AgentLaunchRequest, cwd: String, openCodeVersion: String?, onWindows: Bool = false) throws {
+            guard let kind = SupportedAgentKind(rawValue: request.kind),
+                request.environment.keys.allSatisfy(UsageAccountFile.isVariable)
+            else { throw TransportError.malformedResponse(String(localized: "Check the Agent and its environment variables.")) }
+            let start = HerdrCoreLaunch.agentStart(
+                kind: kind, arguments: request.arguments, environment: request.environment, openCodeVersion: openCodeVersion)
+            if onWindows || RemoteHostPath.isWindowsAbsolute(cwd) {
+                arguments = HerdrCoreShellLaunch.argv(
+                    shell: HerdrCoreShellLaunch.windowsShell, program: start.program, cwd: cwd,
+                    environment: start.environment)
+            } else {
+                let environment = start.environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
+                arguments = ["/bin/sh", "-c", #"cd "$1" && shift && exec "$@""#, "heeler", cwd, "/usr/bin/env"]
+                    + environment + start.program
+            }
+            blockLabel = request.name
+        }
+    }
+
+    static func newWindowPayload(in sessionID: String, cwd: String?, program: Program? = nil, label: String? = nil) -> JSONValue {
+        var window = initialWindow(cwd: cwd, program: program, label: label)
+        window["session_id"] = .string(sessionID)
+        window["focus"] = .bool(false)
+        return .object(window)
+    }
+
+    static func newSessionPayload(label: String?, cwd: String?, program: Program? = nil, windowLabel: String? = nil) -> JSONValue {
+        var payload: [String: JSONValue] = ["initial_windows": .array([.object(initialWindow(cwd: cwd, program: program, label: windowLabel))])]
         if let label { payload["label"] = .string(String(label.prefix(128))) }
         return .object(payload)
     }
 
-    private static func layout(cwd: String?) -> JSONValue {
+    private static func initialWindow(cwd: String?, program: Program?, label: String?) -> [String: JSONValue] {
+        var window = ["layout": layout(cwd: cwd, program: program)]
+        if let label, !label.isEmpty { window["window_label"] = .string(label) }
+        return window
+    }
+
+    private static func layout(cwd: String?, program: Program?) -> JSONValue {
         var block: [String: JSONValue] = ["flavor": .string(shellFlavor)]
-        if let cwd { block["options"] = .object(["cwd": .string(cwd)]) }
+        var options: [String: JSONValue] = [:]
+        if let cwd { options["cwd"] = .string(cwd) }
+        if let program {
+            options["command"] = .array(program.arguments.map(JSONValue.string))
+            options["interactive"] = .bool(true)
+            options["login"] = .bool(false)
+            if !program.blockLabel.isEmpty { block["label"] = .string(program.blockLabel) }
+        }
+        if !options.isEmpty { block["options"] = .object(options) }
         return .object(["block": .object(block)])
     }
 

@@ -63,6 +63,11 @@ enum ClaudeUserText: Sendable, Equatable {
         markers.contains { text.hasPrefix($0) }
     }
 
+    private static func isHarnessEvent(_ text: String, tag: String) -> Bool {
+        guard tag == "event", let end = text.firstIndex(of: ">") else { return false }
+        return ClaudeText.attribute("kind", in: String(text[..<end])) != nil
+    }
+
     /// The lines Claude Code 2.1.301 puts before a message from a teammate
     /// or another session (the binary's chunk-e666gr8q.js; the first was
     /// captured live). The tagged blocks follow, then advice to the model.
@@ -114,7 +119,7 @@ enum ClaudeUserText: Sendable, Equatable {
         if tag == "task-notification" {
             return .taskNotification(ClaudeTaskNotification(trimmed))
         }
-        if hiddenTags.contains(tag) {
+        if hiddenTags.contains(tag) || isHarnessEvent(trimmed, tag: tag) {
             return .hidden
         }
         if tag == "teammate-message", let messages = teammateMessages(ofTag: tag, in: trimmed) {
@@ -522,7 +527,9 @@ enum ClaudeText {
     /// A notice built from free text: its first non-empty line as the title,
     /// and the lines after it, capped, as the detail. A first line too long
     /// for a title leaves the whole text as the detail.
-    static func noticeParts(_ text: String) -> (title: String, detail: String?) {
+    static func noticeParts(
+        _ text: String, limits: ChatToolPreview.Limits = ChatToolPreview.limits
+    ) -> (title: String, detail: String?) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let lines = trimmed.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: true)
         let firstLine = lines.first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
@@ -530,6 +537,6 @@ enum ClaudeText {
         let rest = title == firstLine
             ? (lines.count > 1 ? lines[1].trimmingCharacters(in: .whitespacesAndNewlines) : "")
             : trimmed
-        return (title, rest.isEmpty ? nil : ChatToolPreview(capping: rest).text)
+        return (title, rest.isEmpty ? nil : ChatToolPreview(capping: rest, limits: limits).text)
     }
 }

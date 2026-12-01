@@ -65,6 +65,7 @@ actor HostFileCache: DeviceCache {
     /// Downloads older than this were left by an earlier run.
     private let started: Date
     private var allowedHosts: Set<UUID>?
+    private var removedHosts: Set<UUID> = []
     private var knownTotalBytes: Int64?
     private var removedLegacyCopies = false
     /// Each Host's `openers.json` once read: path digest to terminal ids.
@@ -101,7 +102,14 @@ actor HostFileCache: DeviceCache {
     /// The kept copy of `key`'s file, now counted as just opened by the
     /// Agent whose terminal id is `opener`; nil when none is kept.
     func file(for key: Key, openedBy opener: String) -> URL? {
-        guard isAllowed(key.hostID), let file = onlyFile(in: versionFolder(key)) else { return nil }
+        guard isAllowed(key.hostID) else { return nil }
+        let version = versionFolder(key)
+        guard let file = onlyFile(in: version) else { return nil }
+        guard fileSizeMatches(file, expected: key.size) else {
+            removeItem(version)
+            Self.log.info("Host file cache evicted corrupt copy (reason=sizeMismatch)")
+            return nil
+        }
         markOpened(file)
         note(opener, of: key)
         return file
@@ -122,12 +130,21 @@ actor HostFileCache: DeviceCache {
     /// then still the caller's.
     func keep(_ download: URL, for key: Key, openedBy opener: String) -> URL? {
         guard isAllowed(key.hostID) else { return nil }
+        guard fileSizeMatches(download, expected: key.size) else {
+            Self.log.info(
+                "Host file cache rejected download (expectedBytes=\(key.size, privacy: .public), reason=sizeMismatch)"
+            )
+            return nil
+        }
         let version = versionFolder(key)
         if let kept = onlyFile(in: version) {
-            discard(download)
-            markOpened(kept)
-            note(opener, of: key)
-            return kept
+            if fileSizeMatches(kept, expected: key.size) {
+                discard(download)
+                markOpened(kept)
+                note(opener, of: key)
+                return kept
+            }
+            removeItem(version)
         }
         let pathFolder = version.deletingLastPathComponent()
         for older in contents(of: pathFolder) {
@@ -151,9 +168,11 @@ actor HostFileCache: DeviceCache {
 
     /// `data` as `key`'s copy, named `name`; nil when it could not be kept.
     func keep(_ data: Data, named name: String, for key: Key, openedBy opener: String) -> URL? {
-        guard isAllowed(key.hostID), let download = try? newDownload(named: name) else { return nil }
+        guard isAllowed(key.hostID), UInt64(data.count) == key.size,
+            let download = try? newDownload(named: name)
+        else { return nil }
         do {
-            try data.write(to: download, options: .completeFileProtectionUnlessOpen)
+            try data.write(to: download, options: [.atomic, .completeFileProtectionUnlessOpen])
         } catch {
             Self.logFailure("write", error)
             discard(download)
@@ -200,8 +219,20 @@ actor HostFileCache: DeviceCache {
     /// The Hosts still in the catalog: every other Host's copies go, now
     /// and when one of its downloads finishes later.
     func retainHosts(_ hostIDs: Set<UUID>) {
+        removedHosts.subtract(hostIDs)
         allowedHosts = hostIDs
-        prune()
+        prune(reason: "retainHosts")
+    }
+
+    /// Deletes one explicitly removed Host's copies and refuses later ones for it.
+    func removeHost(_ hostID: UUID) {
+        removedHosts.insert(hostID)
+        allowedHosts?.remove(hostID)
+        openers[hostID] = nil
+        let folder = hostFolder(hostID)
+        guard fileManager.fileExists(atPath: folder.path) else { return }
+        removeItem(folder)
+        Self.log.info("Host file cache sweep removed 1 host folder (reason=hostRemoved)")
     }
 
     func removeAll() {
@@ -221,14 +252,24 @@ actor HostFileCache: DeviceCache {
     /// longer listed, copies past the age limit, and the least recently
     /// opened until usage is under the low-water mark.
     func prune() {
+        prune(reason: "prune")
+    }
+
+    private func prune(reason: String) {
         removeLegacyCopiesOnce()
+        var removedHostFolders = 0
+        var removedFiles = 0
         for url in contents(of: root)
         where ![Self.versionDirectory, Self.downloadsDirectory].contains(url.lastPathComponent) {
             removeItem(url)
+            removedFiles += 1
         }
         for folder in contents(of: downloadsRoot) {
             let created = (try? folder.resourceValues(forKeys: [.creationDateKey]))?.creationDate
-            if created.map({ $0 < started }) ?? true { removeItem(folder) }
+            if created.map({ $0 < started }) ?? true {
+                removeItem(folder)
+                removedFiles += 1
+            }
         }
         let expiry = now().addingTimeInterval(-policy.maxAge)
         var copies: [(version: URL, size: Int64, opened: Date)] = []
@@ -236,15 +277,26 @@ actor HostFileCache: DeviceCache {
             guard let hostID = UUID(uuidString: host.lastPathComponent), isAllowed(hostID), isDirectory(host)
             else {
                 removeItem(host)
+                removedHostFolders += 1
                 continue
             }
             for pathFolder in contents(of: host) where isDirectory(pathFolder) {
                 for version in contents(of: pathFolder) {
-                    let values = onlyFile(in: version).flatMap {
-                        try? $0.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-                    }
-                    guard let values, let opened = values.contentModificationDate, opened >= expiry else {
+                    guard let file = onlyFile(in: version) else {
                         removeItem(version)
+                        removedFiles += 1
+                        continue
+                    }
+                    guard let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+                        let opened = values.contentModificationDate
+                    else {
+                        // Keep copies whose metadata could not be read rather
+                        // than treating them as expired.
+                        continue
+                    }
+                    guard opened >= expiry else {
+                        removeItem(version)
+                        removedFiles += 1
                         continue
                     }
                     copies.append((version, Int64(values.fileSize ?? 0), opened))
@@ -256,11 +308,18 @@ actor HostFileCache: DeviceCache {
             for copy in copies.sorted(by: { $0.opened < $1.opened }) {
                 guard total > policy.lowWater else { break }
                 removeItem(copy.version)
+                removedFiles += 1
                 total -= copy.size
             }
         }
         removeEmptyFolders()
         dropOpenersOfRemovedCopies()
+        if removedHostFolders > 0 || removedFiles > 0 {
+            let allowedCount = allowedHosts?.count ?? -1
+            Self.log.info(
+                "Host file cache sweep removed \(removedHostFolders, privacy: .public) host folders and \(removedFiles, privacy: .public) files (retained=\(allowedCount, privacy: .public), reason=\(reason, privacy: .public))"
+            )
+        }
         knownTotalBytes = total
     }
 
@@ -324,7 +383,15 @@ actor HostFileCache: DeviceCache {
     // MARK: Helpers
 
     private func isAllowed(_ hostID: UUID) -> Bool {
-        allowedHosts?.contains(hostID) ?? true
+        guard !removedHosts.contains(hostID) else { return false }
+        return allowedHosts?.contains(hostID) ?? true
+    }
+
+    private func fileSizeMatches(_ url: URL, expected: UInt64) -> Bool {
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            size >= 0
+        else { return false }
+        return UInt64(size) == expected
     }
 
     /// The one file a version folder holds.

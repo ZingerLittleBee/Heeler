@@ -400,6 +400,7 @@ struct ConsoleChatCacheTests {
         let expected = try await Self.saveTranscript(for: live, on: host, in: cache)
         let console = ConsoleStore(chatCache: cache)
         console.setHosts([host])
+        await console.cachedChats.settled()
         let chat = try #require(console.chatStore(for: live, program: .codex))
 
         await chat.step()
@@ -754,6 +755,93 @@ struct ConsoleChatCacheTests {
         return entry
     }
 
+    @Test func debouncesDirectoryWritesAndFlushesImmediatelyOnSettled() async throws {
+        let host = Host(address: "host", username: "reader")
+        let cache = CountingDirectoryCache()
+        let directory = ConsoleChatCache(cache: cache, writeDebounce: .seconds(5))
+        directory.setHosts([host])
+        await directory.settled()
+
+        var first = Self.agent(host: host, session: Self.sessionA)
+        first.agent = first.agent.applyingConversationTitle("Title 1")
+        var second = first
+        second.agent = second.agent.applyingConversationTitle("Title 2")
+        var third = first
+        third.agent = third.agent.applyingConversationTitle("Title 3")
+
+        directory.observe([first], on: host)
+        directory.observe([second], on: host)
+        directory.observe([third], on: host)
+
+        #expect(await cache.saveCount == 0)
+
+        await directory.settled()
+        #expect(await cache.saveCount == 1)
+        #expect(await cache.loadAgentDirectory(for: host).agents.first?.title == "Title 3")
+    }
+
+    @Test func cachedAgentEncodesDecodesCoreScopeAndDecodesLegacyJSONWithoutIt() throws {
+        let host = Host(address: "core.example", username: "dev", serverKind: .herdrCore)
+        let agent = Self.agent(host: host, session: Self.sessionA)
+        let scope = ChatCacheKey.coreScope(session: "default", coreID: "core-1")
+        let cached = ChatCachedAgent(agent, coreScope: scope)
+
+        let encoded = try JSONEncoder().encode(cached)
+        let decoded = try JSONDecoder().decode(ChatCachedAgent.self, from: encoded)
+        #expect(decoded == cached)
+        #expect(decoded.coreScope == scope)
+
+        var jsonObject = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        jsonObject.removeValue(forKey: "coreScope")
+        let legacyData = try JSONSerialization.data(withJSONObject: jsonObject)
+        let legacy = try JSONDecoder().decode(ChatCachedAgent.self, from: legacyData)
+        #expect(legacy.coreScope == nil)
+        #expect(legacy.paneID == cached.paneID)
+        #expect(legacy.agentSession == cached.agentSession)
+    }
+
+    @Test func confirmPersistsCoreScopeAndObservePreventsLeakingAcrossChangedCoreScope() async throws {
+        let host = Host(address: "core.example", username: "dev", serverKind: .herdrCore)
+        let cache = VolatileChatTranscriptCache()
+        let directory = ConsoleChatCache(cache: cache)
+        directory.setHosts([host])
+        await directory.settled()
+
+        let scopeA = ChatCacheKey.coreScope(session: "default", coreID: "core-a")
+        let scopeB = ChatCacheKey.coreScope(session: "default", coreID: "core-b")
+        let liveWithoutSession = Self.agent(host: host, session: nil)
+        let confirmed = Self.agent(host: host, session: Self.sessionA).agent
+
+        directory.observe([liveWithoutSession], coreScope: scopeA, on: host)
+        directory.confirm(confirmed, for: liveWithoutSession, coreScope: scopeA, on: host)
+        await directory.settled()
+
+        #expect(directory.cachedCoreScope(for: liveWithoutSession.agent, on: host) == scopeA)
+        #expect(await cache.loadAgentDirectory(for: host).agents.first?.coreScope == scopeA)
+        #expect(await directory.cachedSession(for: liveWithoutSession.agent, on: host, coreScope: scopeA)?.value == Self.sessionA)
+        #expect(await directory.cachedSession(for: liveWithoutSession.agent, on: host, coreScope: scopeB) == nil)
+
+        let reopened = ConsoleChatCache(cache: cache)
+        reopened.setHosts([host])
+        await reopened.settled()
+        #expect(reopened.cachedCoreScope(for: liveWithoutSession.agent, on: host) == scopeA)
+
+        reopened.observe([liveWithoutSession], coreScope: scopeA, on: host)
+        #expect(reopened.agents(on: host).first?.agent.agentSession?.value == Self.sessionA)
+        #expect(reopened.cachedCoreScope(for: liveWithoutSession.agent, on: host) == scopeA)
+
+        reopened.observe([liveWithoutSession], coreScope: scopeB, on: host)
+        await reopened.settled()
+        #expect(reopened.agents(on: host).isEmpty)
+        #expect(reopened.cachedCoreScope(for: liveWithoutSession.agent, on: host) == nil)
+        #expect(await cache.loadAgentDirectory(for: host).agents.isEmpty)
+
+        directory.observe([liveWithoutSession], coreScope: scopeB, on: host)
+        await directory.settled()
+        #expect(directory.agents(on: host).isEmpty)
+        #expect(await directory.cachedSession(for: liveWithoutSession.agent, on: host, coreScope: scopeB) == nil)
+    }
+
     private static func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
         for _ in 0..<400 {
             if await condition() { return }
@@ -790,9 +878,150 @@ struct ConsoleChatCacheTests {
         func save(_ document: ChatCacheDocument) async { await backing.save(document) }
         func remove(_ key: ChatCacheKey) async { await backing.remove(key) }
         func retainHosts(_ hostIDs: Set<UUID>) async { await backing.retainHosts(hostIDs) }
+        func removeHost(_ hostID: UUID) async { await backing.removeHost(hostID) }
         func removeAll() async { await backing.removeAll() }
         func diskUsage() async -> Int64 { await backing.diskUsage() }
         func prune() async { await backing.prune() }
+    }
+
+    private actor CountingDirectoryCache: ChatTranscriptCache {
+        private let backing = VolatileChatTranscriptCache()
+        private(set) var saveCount = 0
+
+        func loadAgentDirectory(for host: Host) async -> ChatAgentDirectory.Contents {
+            await backing.loadAgentDirectory(for: host)
+        }
+
+        func saveAgentDirectory(_ contents: ChatAgentDirectory.Contents, for host: Host) async {
+            saveCount += 1
+            await backing.saveAgentDirectory(contents, for: host)
+        }
+
+        func load(_ key: ChatCacheKey) async -> ChatCacheLoadResult { await backing.load(key) }
+        func save(_ document: ChatCacheDocument) async { await backing.save(document) }
+        func remove(_ key: ChatCacheKey) async { await backing.remove(key) }
+        func retainHosts(_ hostIDs: Set<UUID>) async { await backing.retainHosts(hostIDs) }
+        func removeHost(_ hostID: UUID) async { await backing.removeHost(hostID) }
+        func removeAll() async { await backing.removeAll() }
+        func diskUsage() async -> Int64 { await backing.diskUsage() }
+        func prune() async { await backing.prune() }
+    }
+
+    @Test func unreadableOrColdEmptyCatalogLeavesChatFilesAndLaunchNoticesIntact() async throws {
+        let hostA = Host(address: "a.example", username: "dev")
+        let hostB = Host(address: "b.example", username: "dev")
+        let chatRoot = FileManager.default.temporaryDirectory
+            .appending(path: "ConsoleChatGuard-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let filesRoot = FileManager.default.temporaryDirectory
+            .appending(path: "ConsoleFilesGuard-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let suite = "console-notices-guard-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: chatRoot)
+            try? FileManager.default.removeItem(at: filesRoot)
+            defaults.removePersistentDomain(forName: suite)
+        }
+
+        let chatCache = FileChatTranscriptCache(root: chatRoot)
+        let fileCache = HostFileCache(root: filesRoot)
+        let notices = ChatLaunchNoticeDismissalStore(defaults: defaults)
+        let agentA = Self.agent(host: hostA, session: Self.sessionA)
+        let agentB = Self.agent(host: hostB, session: Self.sessionB)
+        _ = try await Self.saveTranscript(for: agentA, on: hostA, in: chatCache)
+        _ = try await Self.saveTranscript(for: agentB, on: hostB, in: chatCache)
+        let keyA = try Self.cacheKey(for: agentA, on: hostA)
+        let keyB = try Self.cacheKey(for: agentB, on: hostB)
+        let fileKeyA = try #require(HostFileCache.Key(hostID: hostA.id, path: "/a.txt", size: 4, modificationTime: 1))
+        let fileKeyB = try #require(HostFileCache.Key(hostID: hostB.id, path: "/b.txt", size: 4, modificationTime: 1))
+        _ = try #require(await fileCache.keep(Data("abcd".utf8), named: "a.txt", for: fileKeyA, openedBy: "t1"))
+        _ = try #require(await fileCache.keep(Data("abcd".utf8), named: "b.txt", for: fileKeyB, openedBy: "t1"))
+        notices.dismiss(.codexSharedServer, hostID: hostA.id, terminalID: "t1")
+        notices.dismiss(.codexSharedServer, hostID: hostB.id, terminalID: "t1")
+
+        let console = ConsoleStore(
+            dismissedLaunchNotices: notices, chatCache: chatCache, hostFileCache: fileCache)
+
+        // Catalog unreadable: nil hostsOutOfSight leaves all caches untouched.
+        console.setHosts([], hostsOutOfSight: nil)
+        await console.settleCacheRetention()
+        #expect(await chatCache.load(keyA) != .miss)
+        #expect(await chatCache.load(keyB) != .miss)
+        #expect(await fileCache.file(for: fileKeyA, openedBy: "t1") != nil)
+        #expect(await fileCache.file(for: fileKeyB, openedBy: "t1") != nil)
+        #expect(notices.dismissedNotice(hostID: hostA.id, terminalID: "t1") == .codexSharedServer)
+        #expect(notices.dismissedNotice(hostID: hostB.id, terminalID: "t1") == .codexSharedServer)
+
+        // Cold empty catalog at launch also never sweeps caches to empty.
+        console.setHosts([], hostsOutOfSight: [])
+        await console.settleCacheRetention()
+        #expect(await chatCache.load(keyA) != .miss)
+        #expect(await chatCache.load(keyB) != .miss)
+        #expect(await fileCache.file(for: fileKeyA, openedBy: "t1") != nil)
+        #expect(await fileCache.file(for: fileKeyB, openedBy: "t1") != nil)
+        #expect(notices.dismissedNotice(hostID: hostA.id, terminalID: "t1") == .codexSharedServer)
+        #expect(notices.dismissedNotice(hostID: hostB.id, terminalID: "t1") == .codexSharedServer)
+
+        // A Host out of sight keeps its caches while another unknown Host is swept.
+        console.setHosts([], hostsOutOfSight: [hostA.id])
+        await console.settleCacheRetention()
+        #expect(await chatCache.load(keyA) != .miss)
+        #expect(await chatCache.load(keyB) == .miss)
+        #expect(await fileCache.file(for: fileKeyA, openedBy: "t1") != nil)
+        #expect(await fileCache.file(for: fileKeyB, openedBy: "t1") == nil)
+        #expect(notices.dismissedNotice(hostID: hostA.id, terminalID: "t1") == .codexSharedServer)
+        #expect(notices.dismissedNotice(hostID: hostB.id, terminalID: "t1") == nil)
+    }
+
+    @Test func explicitHostRemovalClearsOnlyThatHostsCachesAndLastRemovalStillSweeps() async throws {
+        let hostA = Host(address: "a.example", username: "dev")
+        let hostB = Host(address: "b.example", username: "dev")
+        let chatRoot = FileManager.default.temporaryDirectory
+            .appending(path: "ConsoleChatRemove-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let filesRoot = FileManager.default.temporaryDirectory
+            .appending(path: "ConsoleFilesRemove-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let suite = "console-notices-remove-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: chatRoot)
+            try? FileManager.default.removeItem(at: filesRoot)
+            defaults.removePersistentDomain(forName: suite)
+        }
+
+        let chatCache = FileChatTranscriptCache(root: chatRoot)
+        let fileCache = HostFileCache(root: filesRoot)
+        let notices = ChatLaunchNoticeDismissalStore(defaults: defaults)
+        let agentA = Self.agent(host: hostA, session: Self.sessionA)
+        let agentB = Self.agent(host: hostB, session: Self.sessionB)
+        _ = try await Self.saveTranscript(for: agentA, on: hostA, in: chatCache)
+        _ = try await Self.saveTranscript(for: agentB, on: hostB, in: chatCache)
+        let keyA = try Self.cacheKey(for: agentA, on: hostA)
+        let keyB = try Self.cacheKey(for: agentB, on: hostB)
+        let fileKeyA = try #require(HostFileCache.Key(hostID: hostA.id, path: "/a.txt", size: 4, modificationTime: 1))
+        let fileKeyB = try #require(HostFileCache.Key(hostID: hostB.id, path: "/b.txt", size: 4, modificationTime: 1))
+        _ = try #require(await fileCache.keep(Data("abcd".utf8), named: "a.txt", for: fileKeyA, openedBy: "t1"))
+        _ = try #require(await fileCache.keep(Data("abcd".utf8), named: "b.txt", for: fileKeyB, openedBy: "t1"))
+        notices.dismiss(.codexSharedServer, hostID: hostA.id, terminalID: "t1")
+        notices.dismiss(.codexSharedServer, hostID: hostB.id, terminalID: "t1")
+
+        let console = ConsoleStore(
+            dismissedLaunchNotices: notices, chatCache: chatCache, hostFileCache: fileCache)
+
+        await console.forgetRemovedHost(hostA.id)
+        #expect(await chatCache.load(keyA) == .miss)
+        #expect(await chatCache.load(keyB) != .miss)
+        #expect(await fileCache.file(for: fileKeyA, openedBy: "t1") == nil)
+        #expect(await fileCache.file(for: fileKeyB, openedBy: "t1") != nil)
+        #expect(notices.dismissedNotice(hostID: hostA.id, terminalID: "t1") == nil)
+        #expect(notices.dismissedNotice(hostID: hostB.id, terminalID: "t1") == .codexSharedServer)
+
+        // Removing the last Host after the store has seen Hosts sweeps cleanly.
+        console.setHosts([hostB], hostsOutOfSight: [])
+        await console.settleCacheRetention()
+        console.setHosts([], hostsOutOfSight: [])
+        await console.settleCacheRetention()
+        #expect(await chatCache.load(keyB) == .miss)
+        #expect(await fileCache.file(for: fileKeyB, openedBy: "t1") == nil)
+        #expect(notices.dismissedNotice(hostID: hostB.id, terminalID: "t1") == nil)
     }
 
     private static func reference(_ agent: ConsoleAgent) -> ConversationReference? {

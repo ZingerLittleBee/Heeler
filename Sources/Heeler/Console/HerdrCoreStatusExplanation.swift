@@ -23,7 +23,7 @@ struct HerdrCoreStatusExplanation: Equatable, Sendable {
     ]
 
     /// Programs whose reports on tmux the Host Helper reads through `pipe-pane` (ADR 0046).
-    private static let pipePanePrograms: Set<String> = ["codex", "grok", "opencode"]
+    private static let pipePanePrograms: Set<String> = ["codex", "grok", "opencode", "omp", "agy"]
 
     /// Nil unless the record holds an Agent reading Unknown.
     init?(record: HerdrCoreTerminalRecord) {
@@ -83,8 +83,8 @@ struct HerdrCoreStatusExplanation: Equatable, Sendable {
             text =
                 hasHelperPipe
                 ? String(localized: "Grok Build hasn't reported a status.")
-                : String(localized: "Grok Build hasn't reported a status. In tmux its status is read by the Host Helper.")
-        case "codex", "opencode":
+                : String(localized: "Grok Build hasn't reported a status. In Tmux its status is read by the Host Helper.")
+        case "codex", "opencode", "omp", "agy":
             if let release = noted?.release {
                 text =
                     hasHelperPipe
@@ -93,16 +93,16 @@ struct HerdrCoreStatusExplanation: Equatable, Sendable {
                             "\(program) hasn't reported a status. It reports one from version \(release), so an older version stays Unknown.")
                     : String(
                         localized:
-                            "\(program) hasn't reported a status. In tmux its status is read by the Host Helper, from \(program) \(release).")
+                            "\(program) hasn't reported a status. In Tmux its status is read by the Host Helper, from \(program) \(release).")
             } else {
                 text = String(localized: "\(program) hasn't reported a status.")
             }
         case "claude":
             text = String(
-                localized: "Claude Code hasn't reported a status. In tmux its status comes from Heeler's Claude Code hooks.")
-        case "pi", "omp":
+                localized: "Claude Code hasn't reported a status. In Tmux its status comes from Heeler's Claude Code hooks.")
+        case "pi":
             text = String(
-                localized: "\(program) hasn't reported a status. In tmux its status comes from the Host Helper's extension.")
+                localized: "\(program) hasn't reported a status. In Tmux its status comes from the Host Helper's extension.")
         default:
             text = String(localized: "\(program) hasn't reported a status.")
         }

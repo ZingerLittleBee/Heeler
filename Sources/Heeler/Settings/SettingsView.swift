@@ -77,8 +77,6 @@ struct SettingsView: View {
     let hosts: [Host]
     /// The Hosts Agent List Fields lays out (`HostStore.rowLayoutHosts`).
     let rowLayoutHosts: [Host]
-    /// Hosts has Hosts, and only Rex Servers are on (`HostStore.hasOnlyRexServersOn`).
-    var hasOnlyRexServersOn = false
     let onHostAdded: (Host.ID) -> Void
     /// Opens a core Host's page in Hosts with its Host Helper sheet up.
     var openHostHelper: (@MainActor (Host.ID) -> Void)? = nil
@@ -111,8 +109,6 @@ struct SettingsView: View {
     /// Rows in the About section, in display order. The body iterates this
     /// list; the Acknowledgements entry is a navigation destination, not a
     /// static label, and its id is `acknowledgementsRouteID`.
-    static let usageFooter =
-        String(localized: "Turn off to hide the Usage tab and stop reading usage from your Hosts. Usage widgets clear their figures.")
     static let gitHubFooter =
         String(localized: "Shows the pull requests and issues that the gh command on your Hosts reads. Turn off to hide the GitHub tab and remove the lists saved on this device.")
 
@@ -187,8 +183,7 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier(Self.agentListDestination.rawValue)
                 NavigationLink {
-                    AgentsAndAccountsSettingsView(
-                        console: console, hosts: hosts, hasOnlyRexServersOn: hasOnlyRexServersOn)
+                    AgentsAndAccountsSettingsView(console: console, hosts: hosts)
                 } label: {
                     Label("Agents & Accounts", systemImage: "person.crop.rectangle.stack")
                 }
@@ -234,15 +229,16 @@ struct SettingsView: View {
             }
 
             Section {
-                Toggle(isOn: Binding(
-                    get: { console.isUsageEnabled },
-                    set: { console.setUsageEnabled($0) }
-                )) {
-                    Label(ConsoleTab.usage.title, systemImage: "chart.bar.xaxis")
+                NavigationLink {
+                    AgentUsageSettingsView(console: console)
+                } label: {
+                    LabeledContent {
+                        Text(console.isUsageEnabled ? String(localized: "On") : String(localized: "Off"))
+                    } label: {
+                        Label(ConsoleTab.usage.title, systemImage: "chart.bar.xaxis")
+                    }
                 }
                 .accessibilityIdentifier("settings.usage")
-            } footer: {
-                Text(Self.usageFooter)
             }
 
             Section {
