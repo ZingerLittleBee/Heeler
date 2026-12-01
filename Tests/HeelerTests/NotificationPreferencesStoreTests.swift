@@ -828,6 +828,31 @@ struct NotificationPreferencesStoreTests {
         await store.setNotificationsEnabled(false, for: host)
         #expect(registered == [host.id])
     }
+
+    @Test func loadWritesTheFileOnlyWhenItDropsAnEntry() async throws {
+        let transport = ScriptedTransport()
+        let mine = try ownEntry(notify: #"{"blocked":true,"done":true}"#, session: "")
+        let orphan = #"{"token":"\#(token.hex)","key":"\#(NotificationKeyStore.generateKey().base64URLEncodedString())","#
+            + #""env":"sandbox","notify":{"blocked":true,"done":true},"session":"old"}"#
+        let otherDevice = #"{"token":"ffff","key":"\#(NotificationKeyStore.generateKey().base64URLEncodedString())","#
+            + #""env":"production","notify":{"blocked":true,"done":true},"session":""}"#
+        await transport.setNotificationRegistration(Data(#"{"v":1,"devices":[\#(mine),\#(otherDevice)]}"#.utf8))
+        let store = makeStore(transport: transport)
+
+        await store.refresh()
+
+        #expect(await transport.replacedNotificationRegistrations.isEmpty)
+
+        await transport.setNotificationRegistration(
+            Data(#"{"v":1,"devices":[\#(mine),\#(orphan),\#(otherDevice)]}"#.utf8))
+        await store.refresh()
+        await store.refresh()
+
+        #expect(await transport.replacedNotificationRegistrations.count == 1)
+        let file = try NotificationRegistrationFile.decode(await transport.notificationRegistration)
+        #expect(file.devices.map { $0["token"]?.stringValue } == [token.hex, "ffff"])
+        #expect(store.states[host.id] == .idle(.init(isRegistered: true, notify: NotificationTriggerPreferences())))
+    }
 }
 
 /// A Host whose connection reads as up but never answers: every borrow is
