@@ -105,7 +105,7 @@ Host 必须处于已连接状态，因为 Heeler 要通过 SSH 把设置写入 H
 | 已处于 Blocked 的 Agent 没有通知 | 只有状态变化才会通知。它下一次进入 Blocked 时会通知。 |
 | Host 的开关又变回 **Off** | Host 上不再有这台设备的记录时就会显示 **Off**，重新安装 Heeler 或把它恢复到新设备后可能出现这种情况。请重新打开开关。如果 Heeler 中有两台 Host 指向同一台机器的同一个 Server，只有最后开启的那台会保持开启：请只保留一台 Host，并为它添加[另一条路由](host-routes.md#添加路由)。 |
 | 没有 Live Activity | 在该 Host 的页面上开启 **Live Activity**，并在 iOS 设置中允许 Heeler 使用实时活动。开关下方以 **Live Activity:** 开头的一行会说明原因。它只会在 Heeler 打开、且这台 Host 有处于 Working、Blocked 或 Done 的 Agent 时启动。 |
-| 显示 **Agent update** 而没有详情 | 这台设备无法解密它，通常是因为设备上已没有这台 Host 的 Notification Key，例如在 Host 离线时删除了它。连接这台机器上的一台 Host：Heeler 读取它时，会删除本设备无法解密的记录。 |
+| 显示 **Agent update** 而没有详情 | 这台设备无法解密它，通常是因为设备上已没有这台 Host 的 Notification Key，例如在 Host 离线时从 Heeler 中移除了这台 Host。连接这台机器上的一台 Host：Heeler 读取它时，会删除本设备无法解密的记录。 |
 | 设置了 **Custom Push Relay** | 请清空它，App Store 和 TestFlight 版本只能通过 Heeler 的中继接收通知。然后关闭再打开该 Host 的开关。 |
 | Windows Host | 暂不支持通知，参见[通知从哪里来](#通知从哪里来)。 |
 
