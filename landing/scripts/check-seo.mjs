@@ -134,9 +134,17 @@ for (const slug of ['pairing', 'herdr-core', 'tmux', 'windows-setup', 'rex']) {
 }
 
 const graph = JSON.parse(home.match(/<script[^>]*type="application\/ld\+json"[^>]*>(.*?)<\/script>/s)[1])['@graph'];
+const website = graph.find((entry) => entry['@type'] === 'WebSite');
+assert.equal(website.name, 'Heeler');
+assert.deepEqual(website.alternateName, ['Heeler Agent Console', 'heeler.bybee.dev']);
 const application = graph.find((entry) => entry['@type'] === 'MobileApplication');
+assert.equal(application['@id'], `${origin}/#app`);
+assert.equal(application.name, 'Heeler: Agent Console');
 assert.equal(application.operatingSystem, 'iOS, iPadOS');
 assert.match(application.downloadUrl, /\/id6797263135$/);
+assert.deepEqual(application.offers, { '@type': 'Offer', price: '0', priceCurrency: 'USD' });
+assert.equal(application.isAccessibleForFree, true);
+assert.equal(application.aggregateRating, undefined, 'no invented ratings');
 const faq = graph.find((entry) => entry['@type'] === 'FAQPage');
 assert.equal(faq.mainEntity.length, [...home.matchAll(/<details\b/g)].length);
 for (const question of faq.mainEntity) {
