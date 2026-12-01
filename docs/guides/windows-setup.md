@@ -242,7 +242,7 @@ A native Windows Herdr TUI Host supports manual SSH connections, session
 selection, live Agents and Terminals, and directory browsing. With Heeler 0.1.25 or
 newer, it also opens [Chat](chat.md) for Claude Code, Codex, Grok Build, Pi, Oh My Pi,
 Antigravity CLI, and Droid, reading each conversation's files over SFTP. Pairing,
-Usage, Changes, Skills, uploads, and notification registration are currently
+Usage, Changes, Skills, and notification registration are currently
 unavailable.
 Keep Herdr running before connecting; Heeler does not start the Windows server
 automatically.
