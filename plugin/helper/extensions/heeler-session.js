@@ -184,7 +184,7 @@ export default async function heelerSession(program) {
   // and fires one of the others (herdr compatibility).
   for (const event of ["session_start", "session_switch", "session_branch"]) program.on(event, reportSession);
 
-  if (process.env.PI_PROGRAM_STATUS !== "0" && isBeforeProgramStatus(await piVersion())) {
+  if (process.env.PI_PROGRAM_STATUS !== "0" && isBeforeProgramStatus(await piVersion(program))) {
     reportStatus(program, writeStatus);
   }
 }
@@ -233,8 +233,9 @@ function writeStatus(state, message) {
   }
 }
 
-/** Pi's version as Pi itself exports it, or null where no Pi resolves, as under Oh My Pi. */
-async function piVersion() {
+/** Pi's version as Pi itself exports it, or null under Oh My Pi and where no Pi resolves. */
+async function piVersion(program) {
+  if ("pi" in program) return null;
   for (const name of PI_PACKAGES) {
     try {
       const { VERSION } = await import(name);
@@ -404,7 +405,7 @@ function writeToPane(target, change, notWritten = () => {}) {
 
 /** Inside a tmux Pane: the status, whatever Pi's release, and the session (ADR 0046). */
 async function reportToTmux(program, target) {
-  const app = (await piVersion()) ? "pi" : "omp";
+  const app = (await piVersion(program)) ? "pi" : "omp";
   if (app === "pi") {
     reportStatus(
       program,
@@ -569,7 +570,7 @@ async function reportToRex(program, path) {
     }
   });
 
-  if (process.env.PI_PROGRAM_STATUS !== "0" && isBeforeProgramStatus(await piVersion())) {
+  if (process.env.PI_PROGRAM_STATUS !== "0" && isBeforeProgramStatus(await piVersion(program))) {
     reportStatus(program, writeStatus);
   }
 }
