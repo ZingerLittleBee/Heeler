@@ -128,6 +128,6 @@ export const faq = [
   },
   {
     q: 'Is Heeler an official Claude Code, Codex, or Herdr app?',
-    a: 'No. Heeler is independent and open source. It is not affiliated with Anthropic, OpenAI, or the Herdr project.',
+    a: 'No. Heeler is independent and open source. It is not affiliated with Anthropic, OpenAI, or the Herdr project. <a href="/herdr">See how Heeler works with Herdr</a>.',
   },
 ];

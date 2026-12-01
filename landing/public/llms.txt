@@ -31,4 +31,5 @@ Heeler shows every Agent on every machine in one live list with Blocked first, l
 - [TestFlight](https://testflight.apple.com/join/aXSxRn4r): for countries and regions where Heeler is not on the App Store
 - [GitHub](https://github.com/ZingerLittleBee/Heeler): source code, issues, and changelog
 - [iPad screenshots](https://heeler.bybee.dev/ipad)
+- [Herdr on iPhone and iPad](https://heeler.bybee.dev/herdr): Heeler with Herdr TUI and Herdr desktop (Herdr Core), setup, requirements, and how it compares with the official Herdr app
 - [Privacy policy](https://github.com/ZingerLittleBee/Heeler/blob/main/PRIVACY.md)

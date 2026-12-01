@@ -22,8 +22,10 @@ const getAttr = (attrs, name) => {
 const hasAnchorWithHref = (html, url) =>
   [...html.matchAll(/<a\b([^>]*)>/gi)].some(([, attrs = '']) => getAttr(attrs, 'href') === url);
 
-for (const [file, route] of [['index.html', '/'], ['ipad.html', '/ipad'], ['404.html', '/404']]) {
+for (const [file, route] of [['index.html', '/'], ['ipad.html', '/ipad'], ['herdr.html', '/herdr'], ['404.html', '/404']]) {
   const html = read(file);
+  const footer = html.match(/<footer\b[^>]*>(.*?)<\/footer>/s);
+  assert.ok(footer && hasAnchorWithHref(footer[1], '/herdr'), `${file}: footer must link /herdr`);
   assert.match(html, /name="apple-itunes-app" content="app-id=6797263135"/);
   assert.ok(html.includes(`property="og:image" content="${origin}/social-card.jpg"`), file);
   assert.match(html, /property="og:image:width" content="1200"/);
@@ -151,8 +153,47 @@ for (const question of faq.mainEntity) {
   assert.ok(home.includes(question.name));
   assert.ok(home.includes(question.acceptedAnswer.text));
 }
+const faqStart = home.indexOf('id="faq"');
+assert.ok(hasAnchorWithHref(home.slice(faqStart, home.indexOf('</section>', faqStart)), '/herdr'), 'homepage FAQ must link /herdr');
+
+// /herdr page checks: metadata, CTA, back link, guides, official app comparison, and JSON-LD ids.
+const herdr = read('herdr.html');
+const herdrTitle = decodeEntities(herdr.match(/<title>([^<]+)<\/title>/)[1]);
+const herdrDescription = decodeEntities(herdr.match(/<meta name="description" content="([^"]+)"/)[1]);
+checkMetaLength('/herdr <title>', herdrTitle, 60);
+checkMetaLength('/herdr description', herdrDescription, 160);
+for (const term of ['Herdr TUI', 'Herdr desktop (Herdr Core)', 'free', 'iPhone', 'iPad']) {
+  assert.ok(herdrDescription.includes(term), `/herdr description must mention ${term}`);
+}
+const herdrBackLink = herdr.match(/<a\b([^>]*\sclass="[^"]*\bback-link\b[^"]*"[^>]*)>/);
+assert.ok(herdrBackLink, '/herdr missing .back-link');
+assert.equal(getAttr(herdrBackLink[1], 'href'), '/', `/herdr back link must point to /: ${herdrBackLink[0]}`);
+const herdrMain = herdr.match(/<main\b[^>]*>(.*?)<\/main>/s);
+assert.ok(herdrMain, '/herdr missing <main>');
+const herdrCtaBlock = herdrMain[1].match(/<div\b[^>]*class="[^"]*\bstore-actions\b[^"]*"[^>]*>(.*?)<\/div>/s);
+assert.ok(herdrCtaBlock, '/herdr missing .store-actions body CTA block inside <main>');
+const herdrCtaLink = herdrCtaBlock[1].match(/<a\b([^>]*\sclass="[^"]*\bstore-link\b[^"]*"[^>]*)>(.*?)<\/a>/s);
+assert.ok(herdrCtaLink, '/herdr .store-actions missing .store-link CTA');
+assert.equal(getAttr(herdrCtaLink[1], 'href'), appStoreUrl, `/herdr body CTA must link to ${appStoreUrl}`);
+assert.match(herdrCtaLink[2], /<img\b[^>]*alt="Download on the App Store"/, '/herdr body CTA must render the App Store badge');
+for (const slug of ['pairing', 'herdr-core', 'windows-setup', 'chat']) {
+  assert.ok(hasAnchorWithHref(herdr, `${docsOrigin}/${slug}`), `/herdr missing guide link ${docsOrigin}/${slug}`);
+}
+assert.ok(hasAnchorWithHref(herdr, 'https://herdr.dev/mobile/'), '/herdr must cite herdr.dev/mobile for the official app comparison');
+assert.ok(herdr.includes('As of December 2026'), '/herdr official app comparison must stay dated');
+assert.ok(herdr.includes('Heeler for herdr'), '/herdr must mention the former name');
+const herdrGraph = JSON.parse(herdr.match(/<script[^>]*type="application\/ld\+json"[^>]*>(.*?)<\/script>/s)[1])['@graph'];
+const herdrPage = herdrGraph.find((entry) => entry['@type'] === 'WebPage');
+assert.ok(herdrPage, '/herdr missing WebPage JSON-LD');
+assert.equal(herdrPage.url, `${origin}/herdr`);
+assert.equal(herdrPage.name, herdrTitle);
+assert.equal(herdrPage.description, herdrDescription);
+assert.equal(website['@id'], `${origin}/#website`);
+assert.equal(herdrPage.isPartOf['@id'], website['@id'], '/herdr WebPage must be part of the homepage WebSite');
+assert.equal(herdrPage.about['@id'], application['@id'], '/herdr WebPage must be about the homepage MobileApplication');
+
 const sitemap = read('sitemap-0.xml');
-assert.deepEqual([...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => match[1]).sort(), [`${origin}/`, `${origin}/ipad`]);
+assert.deepEqual([...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => match[1]).sort(), [`${origin}/`, `${origin}/herdr`, `${origin}/ipad`]);
 assert.ok(read('sitemap-index.xml').includes(`${origin}/sitemap-0.xml`));
 assert.ok(read('robots.txt').includes(`Sitemap: ${origin}/sitemap-index.xml`));
 assert.ok(existsSync(new URL('social-card.jpg', dist)));
@@ -160,16 +201,18 @@ assert.deepEqual(new Set(read('_redirects').trim().split('\n')), new Set([
   '/index / 301', '/index.html / 301',
   '/ipad.html /ipad 301', '/ipad/ /ipad 301',
   '/ipad/index /ipad 301', '/ipad/index.html /ipad 301',
+  '/herdr.html /herdr 301', '/herdr/ /herdr 301',
+  '/herdr/index /herdr 301', '/herdr/index.html /herdr 301',
   '/sitemap.xml /sitemap-index.xml 301',
 ]));
 assert.ok(read('_headers').includes('/llms.txt\n  Content-Type: text/plain; charset=utf-8'), '_headers must serve /llms.txt as UTF-8 text');
 const llms = read('llms.txt');
 assert.match(llms, /^# Heeler\n\n> /, 'llms.txt must open with the title and a summary');
-for (const url of ['https://apps.apple.com/app/id6797263135', 'https://github.com/ZingerLittleBee/Heeler', `${docsOrigin}/llms.txt`]) {
+for (const url of ['https://apps.apple.com/app/id6797263135', 'https://github.com/ZingerLittleBee/Heeler', `${docsOrigin}/llms.txt`, `${origin}/herdr`]) {
   assert.ok(llms.includes(`(${url})`), `llms.txt missing link ${url}`);
 }
 assert.ok(existsSync(new URL('apple-touch-icon-precomposed.png', dist)), 'missing apple-touch-icon-precomposed.png');
 for (const icon of JSON.parse(read('site.webmanifest')).icons) {
   assert.ok(existsSync(new URL(icon.src.slice(1), dist)), icon.src);
 }
-console.log('check-seo: 3 pages, 2 canonical sitemap URLs, permanent redirects, social cards, app metadata, headings, a11y, guides, /ipad CTA, FAQ, llms.txt, and linked assets passed.');
+console.log('check-seo: 4 pages, 3 canonical sitemap URLs, permanent redirects, social cards, app metadata, headings, a11y, guides, /ipad and /herdr CTAs, FAQ, footer links, llms.txt, and linked assets passed.');
