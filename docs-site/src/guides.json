@@ -142,7 +142,7 @@
       },
       "windows-setup": {
         "seoTitle": "Windows 11 Setup: OpenSSH and Native Herdr TUI",
-        "seoDescription": "Set up OpenSSH, the firewall and native Herdr TUI auto-start on Windows 11 for live Agents and terminals in Heeler. For Chat, use Herdr Core or Rex on Windows."
+        "seoDescription": "Set up OpenSSH, the firewall and native Herdr TUI auto-start on Windows 11 for live Agents, terminals and Chat in Heeler. Windows Hosts are added by hand."
       },
       "chat": {
         "seoTitle": "Claude Code & Codex Chat on iPhone and iPad",
@@ -200,7 +200,7 @@
       },
       "windows-setup": {
         "seoTitle": "Windows 11 配置 OpenSSH 与 Herdr TUI",
-        "seoDescription": "在 Windows 11 上配置 OpenSSH、防火墙和原生 Herdr TUI 开机自启，用于 Heeler 的实时 Agent 与终端；Windows 上的 Chat 请使用 Herdr Core 或 Rex。"
+        "seoDescription": "在 Windows 11 上配置 OpenSSH、防火墙和原生 Herdr TUI 开机自启，在 Heeler 中使用实时 Agent、终端与 Chat；Windows 主机需手动添加，不支持扫码配对。"
       },
       "chat": {
         "seoTitle": "手机用原生 Chat 操作 Claude Code、Codex",
