@@ -1,4 +1,4 @@
-<!-- Translated from docs/guides/notifications.md at dd0ee56f -->
+<!-- Translated from docs/guides/notifications.md at d2b10764 -->
 # 接收 Agent 通知与 Live Activity
 
 当 Claude Code、Codex 或其他编程 Agent 等待你回答或完成一轮对话时，即使 Heeler 已关闭，iPhone 或 iPad 也能收到推送；在 iPhone 锁屏上，还可以通过 Live Activity（实时活动）随时查看某台 Host 上的 Agent。
