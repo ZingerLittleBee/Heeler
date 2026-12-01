@@ -364,10 +364,7 @@ struct ChatTimelineGeometryTests {
             id: .entry(ChatEntryID("t")),
             content: .tool(ChatToolActivity(kind: .command, name: "Bash", title: "ls", status: .succeeded)),
             revision: 1, topSpacing: 8)
-        #expect(tool.extent == ChatRowExtent(textBytes: 2, blocks: 1, chrome: 8, lineLimit: 1))
-        #expect(
-            tool.estimatedExtent(isExpanded: true)
-                == ChatRowExtent(textBytes: 2, blocks: 1, chrome: 8))
+        #expect(tool.extent == ChatRowExtent(textBytes: 0, blocks: 1, chrome: 8))
 
         let group = ChatRow(
             id: .entry(ChatEntryID("g")),
@@ -380,7 +377,7 @@ struct ChatTimelineGeometryTests {
             group.extent
                 == ChatRowExtent(textBytes: group.copyText?.utf8.count ?? 0, blocks: 1, chrome: 8, lineLimit: 2))
         #expect(
-            group.estimatedExtent(isExpanded: false, groupLineLimit: nil)
+            group.estimatedExtent(groupLineLimit: nil)
                 == ChatRowExtent(textBytes: group.copyText?.utf8.count ?? 0, blocks: 1, chrome: 8))
 
         // Code blocks count explicit lines rather than wrapping short lines together.

@@ -390,10 +390,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             key.combine(row.topSpacing)
             key.combine(row.isNested)
             let groupLineLimit = collectionView.traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? nil : 2
-            return (
-                row.seed,
-                row.estimatedExtent(isExpanded: expanded.contains(id), groupLineLimit: groupLineLimit),
-                key.finalize())
+            return (row.seed, row.estimatedExtent(groupLineLimit: groupLineLimit), key.finalize())
         }
         layout.isFollowing = { [weak self] in self?.latch.isFollowing ?? true }
         layout.disclosureAnchor = { [weak self] in self?.disclosureAnchor }

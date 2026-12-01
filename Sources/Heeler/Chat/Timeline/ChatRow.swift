@@ -114,13 +114,11 @@ struct ChatRow: Identifiable, Sendable {
     }
 
     /// The text the row wraps, for the layout's first guess at its height.
-    /// The default estimate keeps disclosure rows collapsed.
     var extent: ChatRowExtent? {
-        estimatedExtent(isExpanded: false)
+        estimatedExtent()
     }
 
-    /// The first height estimate for the row's current disclosure state.
-    func estimatedExtent(isExpanded: Bool, groupLineLimit: Int? = 2) -> ChatRowExtent? {
+    func estimatedExtent(groupLineLimit: Int? = 2) -> ChatRowExtent? {
         switch content {
         case .assistant(let source, let blocks):
             return ChatRowExtent(
@@ -165,12 +163,7 @@ struct ChatRow: Identifiable, Sendable {
             if inlineFileRows > 0 {
                 return ChatRowExtent(textBytes: 0, blocks: 1, chrome: topSpacing + 6 + CGFloat(inlineFileRows) * 24)
             }
-            // A tool row wraps its own title: a todo list or a multi-line command
-            // is many lines tall, and the seed placed every one of them at one.
-            return ChatRowExtent(
-                textBytes: tool.title.utf8.count,
-                blocks: max(1, tool.title.split(separator: "\n", omittingEmptySubsequences: false).count),
-                chrome: topSpacing, lineLimit: isExpanded ? nil : 1)
+            return ChatRowExtent(textBytes: 0, blocks: 1, chrome: topSpacing)
         case .toolGroup(let group):
             // The group row caps its summary at two lines outside accessibility sizes.
             return ChatRowExtent(
