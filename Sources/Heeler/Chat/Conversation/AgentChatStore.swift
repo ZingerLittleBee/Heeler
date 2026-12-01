@@ -814,7 +814,9 @@ final class AgentChatStore {
             ChatImagePreviewReader.Kept(cache: $0, hostID: source.hostID, opener: agent.terminalID)
         }
         self.keptFiles = keptFiles
-        thumbnails = ChatImageThumbnails(source: .init(files: source.files, kept: keptFiles))
+        thumbnails = ChatImageThumbnails(
+            source: .init(files: source.files, kept: keptFiles),
+            yieldToText: source.yieldToVisibleChat ?? {})
         self.timing = timing
         self.now = now
         let resolution: ConversationReference.Resolution = source.sessionEvidence != nil
@@ -1098,8 +1100,12 @@ final class AgentChatStore {
     /// thumbnails come from ``thumbnails``. A path a message names may be
     /// relative to the Agent's directory or start at `~` (`ChatImageLink`).
     func readImage(at path: String) async throws -> Data {
-        try await ChatImagePreviewReader.read(
-            path: try await resolveHostPath(path), files: source.files, kept: keptFiles)
+        let resolved = try await resolveHostPath(path)
+        let files = source.files
+        let kept = keptFiles
+        return try await thumbnails.previewing(resolved) {
+            try await ChatImagePreviewReader.read(path: resolved, files: files, kept: kept)
+        }
     }
 
     func resolveHostPath(_ path: String, files: ChatHostFiles? = nil) async throws -> String {

@@ -55,11 +55,16 @@ struct ChatImageThumbnail: View {
             .accessibilityHint("Opens the image")
             .accessibilityIdentifier("chat.image-thumbnail")
         case .loading:
-            placeholder {
-                ProgressView()
+            Button {
+                open(nil)
+            } label: {
+                placeholder {
+                    ProgressView()
+                }
             }
-            .accessibilityElement()
+            .buttonStyle(.plain)
             .accessibilityLabel("Loading image, \(name)")
+            .accessibilityHint("Opens the image")
             .accessibilityIdentifier("chat.image-thumbnail.loading")
         case .large(let bytes):
             let size = Int64(bytes).formatted(.byteCount(style: .file))
