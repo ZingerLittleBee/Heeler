@@ -761,3 +761,17 @@ or viewer opened. Rex Hosts already refused there (ADR 0055's update of
 - A Stop now waits for one check (usually an exec and the evidence's reads)
   and one read of the record before its keys. A slow link that fails either
   refuses Stop with the same notice.
+
+## Update 2026-12-01: an Agent run as a script
+
+A Bun script cannot retitle itself on macOS. Oh My Pi 19.2.1 installed with
+`bun add -g` runs as `bun …/bin/omp`, and both `comm` and argv[0] read `bun`,
+so the binder, which took only a process named for the program, found none
+and Chat could not tell (#929). The binder now takes the nearest process named
+for the program, else, when the Agent rule reads the Terminal's foreground as
+that program run by an interpreter, the nearest process named for that
+interpreter. The interpreter comes from the same reading that listed the
+Agent, so a wrapping shell or an unrelated runtime is never taken, and a wrong
+pick still binds nothing without a matching pid and start. Rex passes its
+foreground's argv0 and script for that reading. Windows keeps its runtime rule,
+and Linux needs neither, since a Bun program's kernel name there is its title.

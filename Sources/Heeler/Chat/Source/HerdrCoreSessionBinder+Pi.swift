@@ -152,7 +152,7 @@ extension HerdrCoreSessionBinder {
         let isNamedForIt: (HostProcessReader.Facts?) -> Bool = { $0?.name == program.rawValue }
         return isOnWindows
             ? tree.agentOnWindows(isAgent: isNamedForIt, runtimes: Self.windowsRuntimes)
-            : tree.nearestAgent(isAgent: isNamedForIt)
+            : tree.nearestAgent(isAgent: isNamedForIt) ?? tree.nearestScriptInterpreter()
     }
 
     /// The session file `<agent dir>/terminal-sessions/<tty>` names, when this

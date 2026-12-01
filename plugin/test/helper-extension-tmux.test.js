@@ -52,7 +52,7 @@ const { tmux: TMUX, skip, pathWithTmux, requireTmux } = resolveTestTmux();
 const DRIVER = `
 import { existsSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-const [extension, stepsJSON, go, done, overrides] = process.argv.slice(2);
+const [extension, stepsJSON, go, done, overrides, api] = process.argv.slice(2);
 Object.assign(process.env, JSON.parse(overrides));
 for (const [name, value] of Object.entries(process.env)) if (value === "") delete process.env[name];
 const { default: heelerSession, tmuxWritesSettled } = await import(pathToFileURL(extension).href);
@@ -63,7 +63,10 @@ const context = {
   hasUI: true,
   sessionManager: { getSessionId: () => program.sessionId, getSessionFile: () => program.sessionFile },
 };
-await heelerSession({ on: (event, handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]) });
+await heelerSession({
+  ...JSON.parse(api ?? "{}"),
+  on: (event, handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+});
 while (!existsSync(go)) await new Promise((resolve) => setTimeout(resolve, 20));
 for (const step of JSON.parse(stepsJSON)) {
   if (step.session) Object.assign(program, step.session);
@@ -95,11 +98,14 @@ suite("the extension in a tmux Pane", { skip }, () => {
     mkdirSync(folder);
     cpSync(EXTENSION, join(folder, "heeler-session.js"));
     writeFileSync(join(folder, "package.json"), '{"type":"module"}\n');
-    if (program === "pi") {
+    if (program === "pi" || program === "omp-beside-pi") {
       const pi = join(folder, "node_modules", "@earendil-works", "pi-coding-agent");
       mkdirSync(pi, { recursive: true });
       writeFileSync(join(pi, "package.json"), '{"type":"module","main":"index.js"}\n');
-      writeFileSync(join(pi, "index.js"), 'export const VERSION = "1.4.0";\n');
+      writeFileSync(
+        join(pi, "index.js"),
+        'import { writeFileSync } from "node:fs";\nwriteFileSync(new URL("./imported", import.meta.url), "");\nexport const VERSION = "1.4.0";\n',
+      );
     }
     return join(folder, "heeler-session.js");
   }
@@ -140,12 +146,12 @@ suite("the extension in a tmux Pane", { skip }, () => {
    * lets it run `steps` and waits for it to finish them. `shell` runs it
    * under a shell that stays its foreground.
    */
-  async function run({ program = "pi", steps, seed, overrides = {}, shell = false, beforeGo }) {
+  async function run({ program = "pi", api = {}, steps, seed, overrides = {}, shell = false, beforeGo }) {
     const name = `run-${runs++}`;
     const go = join(root, `${name}.go`);
     const done = join(root, `${name}.done`);
     const argv = [process.execPath, join(root, "driver.mjs"), extensionCopy(program), JSON.stringify(steps), go, done,
-      JSON.stringify(overrides)];
+      JSON.stringify(overrides), JSON.stringify(api)];
     const command = shell
       ? [argv.map((word) => `'${word.replaceAll("'", "'\\''")}'`).join(" ") + "; sleep 600"]
       : argv;
@@ -194,6 +200,19 @@ suite("the extension in a tmux Pane", { skip }, () => {
     });
     assert.equal(option(pane, "@heeler-status"), "");
     assert.equal(JSON.parse(option(pane, "@heeler-session")).session, "session-1");
+  });
+
+  test("Oh My Pi with a Pi package that resolves writes no @heeler-status and never imports it", async () => {
+    const { pane } = await run({
+      program: "omp-beside-pi",
+      api: { pi: { VERSION: "19.2.1" } },
+      steps: [{ event: "session_start" }, { event: "agent_start" }, ended("stop")],
+    });
+    assert.equal(option(pane, "@heeler-status"), "");
+    assert.equal(JSON.parse(option(pane, "@heeler-session")).session, "session-1");
+    const pi = join(root, "extension-omp-beside-pi", "node_modules", "@earendil-works", "pi-coding-agent");
+    assert.ok(existsSync(join(pi, "index.js")));
+    assert.ok(!existsSync(join(pi, "imported")), "the extension imported Pi's package under Oh My Pi");
   });
 
   test("a new session in Oh My Pi names the new session without writing @heeler-status", async () => {
