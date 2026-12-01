@@ -169,6 +169,8 @@ Done before the camera and Working after it. Both sides take the width of the
 wider side and sit against the camera. The size is the first of full (15 pt
 counts), smaller symbols (12.3 pt) and numbers only (15 pt) whose wider side
 fits 58 pt on screens at least 420 pt wide, or 47 pt on narrower ones.
+If the numbers-only layout exceeds that width, it shrinks the counts and the
+Host label to fit, with a 9 pt minimum.
 
 The Host's `label` shows only when the local snapshot contains at least two
 Hosts and the current Host has a nonempty `label`. This uses the entire
@@ -269,7 +271,8 @@ update/end/priority signal — nothing else new (PRIVACY.md documents this).
 ```
 
 Never an `alert` field — the existing alert-notification path owns alerts.
-Priority 10 only when an agent **newly** entered `blocked`; 5 otherwise.
+Pushes use priority 5 by default and priority 10 when an Agent newly enters
+`blocked` or when the Host Helper detects the counter increase below.
 Existing 4096-byte pre-check applies; 410/413 verdicts pass through to the
 plugin unchanged (`{"reason": ...}`).
 
@@ -283,11 +286,16 @@ and the push `timestamp` (Unix seconds), with no count tiebreak:
 | `blocked >= 1` | 10000000000 + `timestamp` |
 | Otherwise | `timestamp` |
 
-The plugin sends only when the Host's status map changes, so `timestamp` is
-the time of that Host's latest status change. The app refreshes the score
-when the counts or the listed pane ID and status pairs change. A title edit or
-row reorder alone keeps the score, and so does the first update after a launch
-unless the counts changed, so opening the app does not move a Host ahead.
+The plugin and Host Helper can push when the Host's status map, pins, row
+layout, or registered Host name changes. The Host Helper can also push when
+a Blocked Agent's per-Pane Blocked counter increases. The senders stamp each
+push with its send time. The relay computes a fresh score for each update
+from that timestamp, including when the status map stays the same.
+
+The app refreshes the score when the counts or the listed pane ID and status
+pairs change. Title edits and row reorders alone keep the score. The first
+update after launch or a foreground return keeps the activity's current score
+if the counts on screen match the new counts.
 
 Higher scores rank a Host's Live Activity above lower scores on the Lock
 Screen and in the Dynamic Island. The app sets `ActivityContent.relevanceScore`
