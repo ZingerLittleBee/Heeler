@@ -1,4 +1,6 @@
+import Foundation
 import Testing
+import UIKit
 
 @testable import Heeler
 
@@ -233,6 +235,76 @@ struct AppModelActivityDriverTests {
         try await waitUntil("pending sign-in should resume once overlay teardown ends") {
             callbacks.events == ["suspend started", "suspend finished", "resumed"]
         }
+    }
+
+    @Test func protectedDataBecomingAvailableReloadsCatalogWithoutSweepingCaches() async throws {
+        let suite = "app-model-bfu-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let chatRoot = FileManager.default.temporaryDirectory
+            .appending(path: "AppModelBFUChat-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let filesRoot = FileManager.default.temporaryDirectory
+            .appending(path: "AppModelBFUFiles-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: chatRoot)
+            try? FileManager.default.removeItem(at: filesRoot)
+        }
+
+        let host = Host.fixture(name: "Saved")
+        try HostStore(defaults: defaults, secrets: InMemorySecretStore()).add(host)
+
+        let chatCache = FileChatTranscriptCache(root: chatRoot)
+        let chatKey = ChatCacheKey(
+            hostID: host.id, socketLocation: host.socketLocation,
+            reference: ConversationReference(program: .codex, sessionID: "019d8000-0000-7000-8000-000000000001"))
+        let entry = ChatEntry(
+            id: ChatEntryID("saved"), sourceOffset: 10,
+            content: .assistant(ChatAssistantMessage(text: "Saved before reboot.")))
+        await chatCache.save(ChatCacheDocument(
+            key: chatKey, adapterRevision: CodexRolloutReducer.revision, transcriptPath: "/tmp/t.jsonl",
+            head: Data(), coverageStart: 0, coverageEnd: 10, reachedStart: true, title: nil,
+            entries: [entry], savedAt: Date()))
+
+        let fileCache = HostFileCache(root: filesRoot)
+        let fileKey = try #require(
+            HostFileCache.Key(hostID: host.id, path: "/home/dev/file.txt", size: 4, modificationTime: 1))
+        _ = try #require(await fileCache.keep(Data("abcd".utf8), named: "file.txt", for: fileKey, openedBy: "t1"))
+
+        var protectedDataAvailable = false
+        let hostStore = HostStore(
+            defaults: defaults, secrets: InMemorySecretStore(),
+            isProtectedDataAvailable: { protectedDataAvailable })
+        let console = ConsoleStore(chatCache: chatCache, hostFileCache: fileCache) { _, subscriptions in
+            EventsSession(
+                subscriptions: subscriptions,
+                connect: { ScriptedTransport(snapshot: .fixture()) }, keepalive: nil)
+        }
+        defer { console.setHosts([]) }
+
+        let center = NotificationCenter()
+        let app = HeelerAppModel(
+            pushRegistration: PushRegistrationStore(
+                client: ScriptedPushRegistrationClient(), environment: .sandbox),
+            sceneDirectory: AgentSceneDirectory(),
+            hostStore: hostStore,
+            console: console,
+            protectedDataNotificationCenter: center)
+
+        await console.settleCacheRetention()
+        #expect(app.hostStore.isAwaitingProtectedData)
+        #expect(app.hostStore.hosts.isEmpty)
+        #expect(await chatCache.load(chatKey) != .miss)
+        #expect(await fileCache.file(for: fileKey, openedBy: "t1") != nil)
+
+        protectedDataAvailable = true
+        center.post(name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
+        await console.settleCacheRetention()
+
+        #expect(!app.hostStore.isAwaitingProtectedData)
+        #expect(app.hostStore.hosts == [host])
+        #expect(app.console.hostStatuses[host.id] == .connecting)
+        #expect(await chatCache.load(chatKey) != .miss)
+        #expect(await fileCache.file(for: fileKey, openedBy: "t1") != nil)
     }
 
     /// Polls until `condition` holds, yielding so the model's tasks progress.

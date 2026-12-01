@@ -20,6 +20,10 @@ Terminal surface and the Composer, not the Terminals list's terminal detail.
 `agentsOpenAsTerminals` is gone. Since ADR 0056's update of 2026-11-18, Chat
 is offered for Pi and Oh My Pi too.
 
+Amended 2026-11-28 (see [Update 2026-11-28: what a Rex Agent offers](#update-2026-11-28-what-a-rex-agent-offers)):
+New Terminal, project operations, Close, Move to Workspace and the Host
+Helper reach Rex Agents, so the lists of what stays out below no longer hold.
+
 ## Decision
 
 - **Which terminal is an Agent.** A Rex terminal is an Agent while a known
@@ -104,7 +108,8 @@ is offered for Pi and Oh My Pi too.
   Tab. Pins work as on tmux: they keep to the panes the inventory lists and go
   with another server instance. A session whose terminals are all Agents has
   no card under Terminals: another kind's such card holds New Terminal, which
-  a Rex Host does not offer.
+  a Rex Host does not offer. (Amended 2026-11-25: since ADR 0049's New
+  Terminal update such a session has that card too.)
 - **Opening one opens its terminal.** A Rex Agent's detail is the terminal
   detail the Terminals list opens (ADRs 0051 to 0053): the size taken for
   this screen as it opens, the server's redraw first, typing, paste,
@@ -113,19 +118,27 @@ is offered for Pi and Oh My Pi too.
   and its row offers Pin alone: no window of its own, which the Terminals list
   does not offer either, and no Changes read. When its program leaves the
   foreground the detail reads Agent Gone, as a tmux Agent's does, and the
-  terminal is back under Terminals. (Superseded by ADR 0056: a Rex Agent
+  terminal is back under Terminals. (Updated 2026-11-29: a detail open on
+  that Agent keeps it, as ADR 0032 keeps a departed herdr-core Agent. Its
+  Chat stays on the conversation it showed and reads Agent Gone, or Agent
+  Ended once the terminal closed, until a reconnect forgets it. No list
+  shows it, and no Chat read or input reaches the terminal it left.)
+  (Superseded by ADR 0056: a Rex Agent
   opens the Agent detail, whose Terminal surface keeps ADR 0053's size rule
   and notice, with Chat for Claude Code and Codex, Composer Send and Stop.
   Its menus offer only what the Host serves, so Changes, rename, close,
   worktrees and New Agent stay out, and its row still offers Pin alone.
   Attachments stayed out too until ADR 0056's update of 2026-11-17, which
-  offers them wherever Chat is.)
+  offers them wherever Chat is. Amended 2026-11-28: the menus now offer
+  project operations, Close and Move to Workspace; see the update below.)
 - **Still left out.** Notifications, Live Activities, widgets, Usage, Accounts,
   background refresh, the plugin, the Host Helper and Pairing Codes still pick
   their Hosts by kind and leave Rex out, so no code that walks every Agent acts
   on a Rex one. (Updated 2026-11-18: Pairing no longer does. Since
   [ADR 0057](0057-heeler-pair-pairs-a-machine-without-herdr.md)
-  it ends on Add Host's Servers step, which lists a Rex Server.)
+  it ends on Add Host's Servers step, which lists a Rex Server. Amended
+  2026-11-28: on macOS and Linux the Host Helper serves a Rex Host, so the
+  rest of this list includes it there; see the update below.)
 
 ## Why
 
@@ -220,3 +233,38 @@ client on the local socket with inert stand-in agents in lab sessions
   (Replaced by ADR 0056: Rex Agents route as every kind's do, and
   `rowsReadChanges` and `terminalsShowInOneWindow` decide the row's offers;
   the Agent detail reports the Agent as shown from either surface.)
+
+## Update 2026-11-28: what a Rex Agent offers
+
+`HostCapabilities` now gives a Rex Agent what its Host serves:
+
+- New Terminal is offered since ADR 0049's update of 2026-11-25.
+- On macOS and Linux the project operations of
+  [ADR 0049's update of 2026-11-27](0049-rex-hosts-reach-a-running-rex-server-by-its-socket.md#update-2026-11-27-project-operations-on-posix-hosts)
+  are offered: New Agent once Rex confirms it can launch a command, a linked
+  worktree, Changes and Skills read when opened, and the conversation title
+  rename. Rename Workspace, Rename Agent, Rename Tab and New Agent, through
+  Windows PowerShell, are offered on native Windows too. A row still reads no
+  Changes totals (`rowsReadChanges`). (Updated 2026-11-29: on macOS and Linux
+  a row reads them, see
+  [ADR 0056's update of 2026-11-29](0056-rex-agents-open-the-agent-detail-with-chat.md#update-2026-11-29-row-changes-totals).)
+- Close is offered at a negotiated revision of 20 or newer. Heeler reads each
+  terminal's foreground again and refuses when its process or Agent kind
+  changed since the inventory listed it, then sends `block.close` or
+  `session.close_window` with `undoable: true`. Rex applies no foreground
+  precondition on close, so that read narrows the race without closing it.
+  From revision 20, Rex's `client.undo_close` can restore what was closed.
+- Move to Workspace is offered at 22 or newer for a window that holds only the
+  chosen terminal. `session.transfer_window` with `focus: false` moves it into
+  another session, or into a session made for it, which Heeler destroys again
+  if the transfer fails. A split window and a Detached terminal are refused.
+  Heeler then disowns the moved terminal, which the transfer made it own.
+- On macOS and Linux, Host Helper 0.5.14 or newer serves a Rex Host
+  ([ADR 0033's update of 2026-11-28](0033-herdr-core-hosts-run-a-heeler-host-helper.md#update-2026-11-28-rex-hosts)),
+  so Notifications, Live Activities, widgets, Usage, Accounts and background
+  refresh include it there. Native Windows has no Helper.
+
+Evidence: [Rex object operations](../agents/rex-object-operations.md) records
+the close race, undo at 20 and transfer at 22 against preview.25. No dated
+acceptance run has exercised Heeler's Close, Move or the Rex Helper yet; the
+November 27 runs negotiated 19.

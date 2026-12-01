@@ -6,9 +6,6 @@ import SwiftUI
 struct AgentsAndAccountsSettingsView: View {
     let console: ConsoleStore
     let hosts: [Host]
-    /// Hosts has Hosts, and only Rex Servers are on: there is no Host to add,
-    /// only none that keeps Accounts.
-    var hasOnlyRexServersOn = false
     @State private var editing: Editing?
 
     private struct Editing: Identifiable {
@@ -25,9 +22,13 @@ struct AgentsAndAccountsSettingsView: View {
                     Button {
                         editing = Editing(preset: preset)
                     } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(preset.name).foregroundStyle(.primary)
-                            LaunchPresetSummary(preset: preset)
+                        HStack(alignment: .center, spacing: 12) {
+                            AgentKindBadge(kind: preset.kind)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(preset.name).foregroundStyle(.primary)
+                                LaunchPresetSummary(preset: preset)
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(.rect)
@@ -47,10 +48,7 @@ struct AgentsAndAccountsSettingsView: View {
             }
 
             Section {
-                if hosts.isEmpty, hasOnlyRexServersOn {
-                    Text("Accounts are kept on Hosts with a herdr or tmux Server. Rex Servers keep none.")
-                        .foregroundStyle(.secondary)
-                } else if hosts.isEmpty {
+                if hosts.isEmpty {
                     Text("Add a Host to keep its Accounts.").foregroundStyle(.secondary)
                 }
                 // A Host's Servers keep one set of Accounts on it, so the Host
@@ -60,7 +58,7 @@ struct AgentsAndAccountsSettingsView: View {
                     NavigationLink {
                         HostAccountsView(
                             hostName: host.name, store: console.hostAccountsStore(for: record.id),
-                            usage: console.isUsageEnabled ? console.agentUsageStore(for: record.id) : nil)
+                            usage: console.agentUsageStoreIfRead(for: record.id))
                     } label: {
                         HostAccountsRowLabel(
                             name: host.name, recordID: record.id, store: console.hostAccountsStore(for: record.id))

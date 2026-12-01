@@ -15,7 +15,7 @@ extension HerdrCoreSessionBinder {
     private static let rolloutHeadLimit = 256 * 1024
     static let codexHomeVariable = "CODEX_HOME"
     /// `app-server --managed-daemon`, and its `app-server daemon pid-update-loop`.
-    private static let codexDaemonArguments = ["--managed-daemon", "app-server", "pid-update-loop"]
+    static let codexDaemonArguments = ["--managed-daemon", "app-server", "pid-update-loop"]
 
     /// Embedded Codex holds its own rollout from the first prompt. The shared
     /// daemon holds every window's and no window holds any, so a daemon under the
@@ -30,15 +30,19 @@ extension HerdrCoreSessionBinder {
             return .unavailable(.codexSharedDaemon)
         }
         let rollouts = Self.rollouts(heldBy: process)
-        guard !rollouts.isEmpty, rollouts.count <= Self.heldRolloutLimit,
-            !Self.holdsALockWithoutItsRollout(process, rollouts: rollouts)
-        else { return cannotTell }
+        guard !rollouts.isEmpty else {
+            return Self.holdsSingleFreshThreadLock(process) ? .unavailable(.noConversationYet(program)) : cannotTell
+        }
+        if rollouts.count > Self.heldRolloutLimit || Self.holdsALockWithoutItsRollout(process, rollouts: rollouts) {
+            return multipleSessions
+        }
         var roots: [RolloutHead] = []
         for rollout in rollouts {
             guard let head = try await readRolloutHead(rollout) else { return cannotTell }
             if head.isRoot { roots.append(head) }
         }
-        guard roots.count == 1, let root = roots.first else { return cannotTell }
+        if roots.count > 1 { return multipleSessions }
+        guard let root = roots.first else { return cannotTell }
         return .bound(sessionID: root.threadID, transcriptRoot: codexHome, directory: root.directory)
     }
 
@@ -93,7 +97,7 @@ extension HerdrCoreSessionBinder {
         return arguments.contains("--managed-daemon")
     }
 
-    private static func isCodexDaemon(_ process: HostProcessReader.Facts?) -> Bool {
+    static func isCodexDaemon(_ process: HostProcessReader.Facts?) -> Bool {
         guard case .value(let arguments)? = process?.arguments else { return false }
         return arguments.contains("--managed-daemon")
             || (arguments.contains("app-server") && arguments.contains("pid-update-loop"))
@@ -102,6 +106,26 @@ extension HerdrCoreSessionBinder {
     private static func holdsAThreadLock(_ process: HostProcessReader.Facts) -> Bool {
         guard case .value(let files) = process.openFiles else { return false }
         return files.contains { $0.contains("/thread-writer-locks/") }
+    }
+
+    /// A fresh `--no-daemon` Codex at its prompt holds one canonical-UUID
+    /// thread-writer lock and no rollout or session file yet (`host-evidence/codex/no-daemon.json`,
+    /// `at-prompt`). Chat can treat it as an empty new conversation so the user can
+    /// send the first message directly from Chat, just like Claude Code and Antigravity CLI.
+    private static func holdsSingleFreshThreadLock(_ process: HostProcessReader.Facts) -> Bool {
+        guard case .value(let files) = process.openFiles else { return false }
+        var locks: Set<String> = []
+        for path in files {
+            if path.contains("/sessions/") || path.contains("/archived_sessions/") {
+                return false
+            }
+            guard path.contains("/thread-writer-locks/") else { continue }
+            guard let leaf = path.split(separator: "/").last, leaf.hasSuffix(".lock"),
+                let thread = ConversationReference.canonicalUUID(String(leaf.dropLast(".lock".count)))
+            else { return false }
+            locks.insert(thread)
+        }
+        return locks.count == 1
     }
 
     struct HeldRollout {
@@ -141,6 +165,18 @@ extension HerdrCoreSessionBinder {
             else { return nil }
             return HeldRollout(path: path, name: name)
         }
+    }
+
+    static func codexThreads(heldBy process: HostProcessReader.Facts) -> Set<String> {
+        guard case .value(let files) = process.openFiles else { return [] }
+        var threads = Set(rollouts(heldBy: process).compactMap { ConversationReference.canonicalUUID($0.name.threadID) })
+        for path in files where path.contains("/thread-writer-locks/") {
+            guard let leaf = path.split(separator: "/").last, leaf.hasSuffix(".lock"),
+                let thread = ConversationReference.canonicalUUID(String(leaf.dropLast(".lock".count)))
+            else { continue }
+            threads.insert(thread)
+        }
+        return threads
     }
 
     struct RolloutHead {
@@ -221,7 +257,8 @@ extension HerdrCoreSessionBinder {
             rows.allSatisfy(hasGrokStart)
         else { return cannotTell }
         let matching = rows.filter { String($0.pid) == pid && matchesGrokStart($0, start: start) }
-        guard matching.count == 1, let row = matching.first,
+        if matching.count > 1 { return multipleSessions }
+        guard let row = matching.first,
             let session = ConversationReference.lowercaseUUID(row.sessionID)
         else { return cannotTell }
         return .bound(sessionID: session, transcriptRoot: grokHome, directory: startDirectory(row.cwd))
@@ -304,11 +341,6 @@ extension HerdrCoreSessionBinder {
 
     // MARK: OpenCode
 
-    /// OpenCode says nothing of its session on the Host, so only an id Heeler gave
-    /// it counts: a `heeler.*` hint for this very process, or the launch label,
-    /// which a launch writes before any process exists. The foreground's own argv
-    /// ties that one to this process, and a Terminal that runs anything else no
-    /// longer has it there (ADR 0034).
     func checkOpenCode(
         _ record: HerdrCoreTerminalRecord, tree: HerdrCoreTerminalProcesses
     ) async throws -> ChatSessionEvidence {
@@ -320,11 +352,43 @@ extension HerdrCoreSessionBinder {
                 return .bound(sessionID: session.rawValue, transcriptRoot: nil, directory: nil)
             }
         }
+        if case .rex = processScope,
+            let session = try await rexOpenCodeSession(of: process, pid: pid, start: start)
+        {
+            return .bound(sessionID: session, transcriptRoot: nil, directory: nil)
+        }
         guard let label = record.labels[HerdrCoreLaunch.sessionHintLabel],
             let session = OpenCodeSessionID(label), let argv = record.foreground?.argv,
             zip(argv, argv.dropFirst()).contains(where: { $0 == "-s" && $1 == label })
         else { return cannotTell }
         return .bound(sessionID: session.rawValue, transcriptRoot: nil, directory: nil)
+    }
+
+    private static let rexOpenCodeSessionLimit = 16 * 1024
+
+    private func rexOpenCodeSession(
+        of process: HostProcessReader.Facts, pid: String, start: String
+    ) async throws -> String? {
+        guard case .value(let home)? = process.variables[Self.homeVariable], RemoteFilePath.isAcceptable(home) else {
+            return nil
+        }
+        let xdgConfigHome: String?
+        switch process.variables[Self.xdgConfigHomeVariable] {
+        case .value(let value): xdgConfigHome = value
+        case .unset: xdgConfigHome = nil
+        case .unavailable, nil: return nil
+        }
+        guard let directory = OpenCodePluginEdit.configDirectory(xdgConfigHome: xdgConfigHome, home: home) else {
+            return nil
+        }
+        let path = RemoteFilePath.join(directory, HostHelperScript.rexSessionFolderName, "\(pid).json")
+        let slice = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: Self.rexOpenCodeSessionLimit))
+        guard slice.length != nil, slice.data.count < Self.rexOpenCodeSessionLimit,
+            let hint = HerdrCoreSessionHint(label: String(decoding: slice.data, as: UTF8.self)),
+            String(hint.pid) == pid, hint.start == start,
+            let session = OpenCodeSessionID(hint.session)
+        else { return nil }
+        return session.rawValue
     }
 
     // MARK: Antigravity CLI

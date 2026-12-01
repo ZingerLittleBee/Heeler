@@ -8,13 +8,24 @@ struct ReconnectPolicy: Sendable, Equatable {
     var initialDelay: Duration
     var multiplier: Int
     var maxDelay: Duration
+    var jitterFraction: Double = 0
 
     static let `default` = ReconnectPolicy(
-        initialDelay: .seconds(1), multiplier: 2, maxDelay: .seconds(30))
+        initialDelay: .seconds(1), multiplier: 2, maxDelay: .seconds(30), jitterFraction: 0.25)
 
-    /// The delay before reconnect attempt `attempt` (1-based): the initial
-    /// delay grown by `multiplier` per prior failure, clamped at `maxDelay`.
-    func delay(beforeAttempt attempt: Int) -> Duration {
+    init(
+        initialDelay: Duration,
+        multiplier: Int,
+        maxDelay: Duration,
+        jitterFraction: Double = 0
+    ) {
+        self.initialDelay = initialDelay
+        self.multiplier = multiplier
+        self.maxDelay = maxDelay
+        self.jitterFraction = jitterFraction
+    }
+
+    func baseDelay(beforeAttempt attempt: Int) -> Duration {
         let factor = max(multiplier, 1)
         var delay = initialDelay
         var remaining = attempt - 1
@@ -23,6 +34,24 @@ struct ReconnectPolicy: Sendable, Equatable {
             remaining -= 1
         }
         return min(delay, maxDelay)
+    }
+
+    func delay(beforeAttempt attempt: Int) -> Duration {
+        var generator = SystemRandomNumberGenerator()
+        return delay(beforeAttempt: attempt, using: &generator)
+    }
+
+    func delay<G: RandomNumberGenerator>(
+        beforeAttempt attempt: Int,
+        using generator: inout G
+    ) -> Duration {
+        let base = baseDelay(beforeAttempt: attempt)
+        let clampedJitter = min(max(jitterFraction, 0), 1)
+        guard clampedJitter > 0, base > .zero else { return base }
+        let unit = Double.random(in: -clampedJitter ... clampedJitter, using: &generator)
+        let seconds = Double(base.components.seconds) + Double(base.components.attoseconds) * 1e-18
+        let jittered = Duration.seconds(max(0, seconds * (1.0 + unit)))
+        return min(jittered, maxDelay)
     }
 }
 
@@ -200,7 +229,16 @@ actor EventsSession {
     private let keepalive: KeepalivePolicy?
     private let terminalWaiterDidRegister: (@Sendable () -> Void)?
 
+    /// Bounded probe deadline after an OS network path change, so a half-open
+    /// dead TCP socket on the old interface is dropped promptly instead of
+    /// waiting out the full 30-second keepalive window.
+    static let networkChangeProbeTimeout: Duration = .seconds(3)
+    static let foregroundRevalidateTimeout: Duration = .seconds(5)
+
     private var phase: Phase = .suspended
+    /// Consumed once after a network-change probe fails so the replacement
+    /// dial starts immediately instead of sleeping `ReconnectPolicy.initialDelay`.
+    private var skipNextReconnectDelay = false
     /// The Host's live Transport. It never escapes this module; consumers
     /// use `withTransport` or `withTerminalTransport` so replacement and
     /// terminal admission remain local.
@@ -233,7 +271,8 @@ actor EventsSession {
     private var runTask: Task<Void, Never>?
     private var keepaliveTask: Task<Void, Never>?
     /// Foreground checks and timed-out callers share one bounded probe.
-    private var connectionProbe: (id: UUID, task: Task<Bool, Never>)?
+    private var connectionProbe: (id: UUID, deadline: ContinuousClock.Instant, task: Task<Bool, Never>)?
+    private var skipDelayOnProbeFailure = false
     private var backoffSleep: Task<Void, any Error>?
     private var backoffGeneration: UInt64?
     /// The most recently enqueued lifecycle transition; each new one chains
@@ -326,9 +365,11 @@ actor EventsSession {
     /// Starts an owned probe without holding the app's lifecycle queue.
     /// Suspension cancels it; a short foreground bounce joins it.
     @discardableResult
-    func startRevalidation() -> Task<Bool, Never>? {
+    func startRevalidation(timeout: Duration? = nil) -> Task<Bool, Never>? {
         guard let transport = currentTransport, liveStream != nil else { return nil }
-        return checkConnection(transport)
+        let effectiveTimeout = timeout
+            ?? min(keepalive?.timeout ?? Self.foregroundRevalidateTimeout, Self.foregroundRevalidateTimeout)
+        return checkConnection(transport, timeout: effectiveTimeout, skipDelayOnFailure: true)
     }
 
     /// Release a probe's SSH operation before terminal teardown needs the
@@ -461,6 +502,9 @@ actor EventsSession {
     /// survived gets one probe, and only a failed probe replaces the connection.
     /// A channel-open timeout retires the session in the driver, so it skips the
     /// probe: that session must not admit more work even if the socket lives.
+    /// When this deadline was the one that cancelled the open, the driver first
+    /// gives the server two more seconds to answer; the probe waits behind that
+    /// and fails if the session was retired after all.
     private func connectionSurvives(_ error: any Error, on transport: any Transport) async -> Bool {
         guard error as? TransportError == .timedOut, await transport.isConnected else {
             return false
@@ -603,7 +647,7 @@ actor EventsSession {
         activationGeneration &+= 1
         let generation = activationGeneration
         yieldUpdate(.status(.connecting))
-        await windDown()
+        await windDown(abandon: true)
         guard phase == .active, activationGeneration == generation else { return }
         runTask = Task { await self.run(generation: generation) }
     }
@@ -832,7 +876,7 @@ actor EventsSession {
             }
             cancelConnectionProbe()
             currentTransport = nil
-            try? await transport.close()
+            await transport.abandon()
         }
         let transport = try await connect()
         do {
@@ -876,6 +920,11 @@ actor EventsSession {
         failure: TransportError,
         generation: UInt64
     ) async {
+        if skipNextReconnectDelay {
+            skipNextReconnectDelay = false
+            yieldUpdate(.status(.reconnecting(attempt: attempt, delay: .zero, failure: failure)))
+            return
+        }
         let delay = reconnectPolicy.delay(beforeAttempt: attempt)
         yieldUpdate(.status(.reconnecting(attempt: attempt, delay: delay, failure: failure)))
         let sleep = Task { try await Task.sleep(for: delay) }
@@ -893,7 +942,7 @@ actor EventsSession {
     /// ignore task cancellation. Generation checks
     /// make any late result harmless, while an installed Transport is still
     /// closed explicitly before lifecycle teardown returns.
-    private func windDown() async {
+    private func windDown(abandon: Bool = false) async {
         isWindingDown = true
         failTerminalTransportWaiters(TransportError.cancelled)
         failTransportWaiters(TransportError.cancelled)
@@ -907,18 +956,32 @@ actor EventsSession {
         task?.cancel()
         let stream = liveStream
         liveStream = nil
-        if let stream {
-            // End the events channel before closing the transport it rides on.
-            // Otherwise close can queue behind the still-running reader on the
-            // same SSH session and turn a bounded teardown into an unbounded one.
-            await stream.end()
-        }
-        if let transport = currentTransport {
-            currentTransport = nil
-            try? await transport.close()
+        let transport = currentTransport
+        currentTransport = nil
+        if abandon {
+            // Abandon the underlying SSH transport first so a dead or busy
+            // link unwinds the events channel immediately instead of stalling
+            // a route switch or reconnect.
+            if let transport {
+                await transport.abandon()
+            }
+            if let stream {
+                await stream.end()
+            }
+        } else {
+            if let stream {
+                // End the events channel before closing the transport it rides on.
+                // Otherwise close can queue behind the still-running reader on the
+                // same SSH session and turn a bounded teardown into an unbounded one.
+                await stream.end()
+            }
+            if let transport {
+                try? await transport.close()
+            }
         }
         await waitForTerminalIdle()
         transportSuspect = false
+        skipNextReconnectDelay = false
         pendingKeepaliveFailure = nil
         resubscribeRequested = false
         lastConnectionActivity = nil
@@ -930,15 +993,16 @@ actor EventsSession {
     // MARK: Keepalive
 
     private func startKeepalive(stream: HerdrEventStream) {
+        stopKeepalive()
         guard let keepalive, let transport = currentTransport else { return }
         keepaliveTask = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: keepalive.interval)
                 if Task.isCancelled { break }
+                guard self.liveStream === stream else { break }
                 guard self.connectionIsIdle(within: keepalive.interval) else { continue }
-                guard self.liveStream === stream,
-                    await self.checkConnection(transport)?.value == true
-                else { break }
+                guard let probe = self.checkConnection(transport) else { break }
+                _ = await probe.value
             }
         }
     }
@@ -951,38 +1015,53 @@ actor EventsSession {
     private func cancelConnectionProbe() {
         connectionProbe?.task.cancel()
         connectionProbe = nil
-        // Keep input paused through a silent Transport replacement. The next
-        // status (including a fresh .connected) clears the health warning.
+        skipDelayOnProbeFailure = false
     }
 
     private func checkConnection(
-        _ transport: any Transport, warnImmediately: Bool = false
+        _ transport: any Transport,
+        warnImmediately: Bool = false,
+        timeout overrideTimeout: Duration? = nil,
+        skipDelayOnFailure: Bool = false
     ) -> Task<Bool, Never>? {
         guard phase == .active,
             isSameTransport(currentTransport, transport)
         else { return nil }
         if warnImmediately { setCheckingConnection(true) }
-        if let probe = connectionProbe { return probe.task }
+        let policy = keepalive ?? .default
+        let deadline = ContinuousClock.now.advanced(
+            by: overrideTimeout
+                ?? (warnImmediately ? policy.timeout - policy.warningDelay : policy.timeout))
+        if let probe = connectionProbe {
+            if skipDelayOnFailure { skipDelayOnProbeFailure = true }
+            guard probe.deadline > deadline else { return probe.task }
+            probe.task.cancel()
+            connectionProbe = nil
+        }
         let id = UUID()
         let generation = activationGeneration
+        skipDelayOnProbeFailure = skipDelayOnFailure || overrideTimeout != nil
         let task = Task {
             let recovered = await self.runConnectionProbe(
-                transport, generation: generation, id: id, afterRequestTimeout: warnImmediately)
+                transport,
+                generation: generation,
+                id: id,
+                deadline: deadline)
             if self.connectionProbe?.id == id {
                 self.connectionProbe = nil
+                self.skipDelayOnProbeFailure = false
             }
             return recovered
         }
-        connectionProbe = (id, task)
+        connectionProbe = (id, deadline, task)
         return task
     }
 
     private func runConnectionProbe(
         _ transport: any Transport, generation: UInt64, id: UUID,
-        afterRequestTimeout: Bool
+        deadline: ContinuousClock.Instant
     ) async -> Bool {
         let policy = keepalive ?? .default
-        let timeout = afterRequestTimeout ? policy.timeout - policy.warningDelay : policy.timeout
         let warning = Task {
             do { try await Task.sleep(for: policy.warningDelay) } catch { return }
             guard connectionProbe?.id == id, activationIsCurrent(generation),
@@ -991,7 +1070,6 @@ actor EventsSession {
             setCheckingConnection(true)
         }
         defer { warning.cancel() }
-        let deadline = ContinuousClock.now.advanced(by: timeout)
         while true {
             do {
                 let started = ContinuousClock.now
@@ -1028,8 +1106,13 @@ actor EventsSession {
                     isSameTransport(currentTransport, transport)
                 else { return false }
                 transportSuspect = true
+                if skipDelayOnProbeFailure { skipNextReconnectDelay = true }
                 pendingKeepaliveFailure = failure
                 if liveStream == nil { setCheckingConnection(true) }
+                if isSameTransport(currentTransport, transport) {
+                    currentTransport = nil
+                    await transport.abandon()
+                }
                 await liveStream?.end()
                 return false
             }

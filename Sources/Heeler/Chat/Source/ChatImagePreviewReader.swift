@@ -38,12 +38,34 @@ enum ChatImagePath {
     /// Whether the path names a file of an image type, for a record that
     /// says nothing else about what was read.
     static func hasImageExtension(_ path: String) -> Bool {
-        guard let dot = path.lastIndex(of: "."), !path[dot...].contains("/") else { return false }
-        return imageExtensions.contains(path[path.index(after: dot)...].lowercased())
+        guard let ext = pathExtension(of: path) else { return false }
+        return imageExtensions.contains(ext)
+    }
+
+    /// Whether the path names a video file that Heeler's player can open.
+    static func hasVideoExtension(_ path: String) -> Bool {
+        guard let ext = pathExtension(of: path) else { return false }
+        return videoExtensions.contains(ext)
+    }
+
+    static func hasMediaExtension(_ path: String) -> Bool {
+        hasImageExtension(path) || hasVideoExtension(path)
+    }
+
+    private static func pathExtension(of path: String) -> String? {
+        guard let dot = path.lastIndex(of: "."),
+            !path[dot...].contains("/"),
+            !path[dot...].contains("\\")
+        else { return nil }
+        return path[path.index(after: dot)...].lowercased()
     }
 
     private static let imageExtensions: Set<String> = [
         "avif", "bmp", "gif", "heic", "heif", "jpeg", "jpg", "png", "tif", "tiff", "webp",
+    ]
+
+    private static let videoExtensions: Set<String> = [
+        "mp4", "m4v", "mov",
     ]
 }
 
@@ -56,11 +78,21 @@ struct ChatImageStamp: Hashable, Sendable {
 
 /// Reads only the recorded Host file, on demand. Image bytes never join the
 /// transcript cache and reading an image never runs a command on the Host.
+/// A file read whole is kept in `HostFileCache` when one is given, and that
+/// version of it is read from there the next time.
 enum ChatImagePreviewReader {
     static let maximumBytes = 20 * 1_024 * 1_024
 
-    static func read(path: String, files: ChatHostFiles) async throws -> Data {
-        try await read(path: path, stamp: stamp(path: path, files: files), files: files)
+    /// One Host's part of the file cache, for the Agent (by terminal id)
+    /// whose Chat reads.
+    struct Kept: Sendable {
+        let cache: HostFileCache
+        let hostID: Host.ID
+        let opener: String
+    }
+
+    static func read(path: String, files: ChatHostFiles, kept: Kept? = nil) async throws -> Data {
+        try await read(path: path, stamp: stamp(path: path, files: files), files: files, kept: kept)
     }
 
     /// The file's status, checked before any of it is read.
@@ -76,10 +108,30 @@ enum ChatImagePreviewReader {
     }
 
     /// The file `stamp` describes, which fails if its length changes.
-    static func read(path: String, stamp: ChatImageStamp, files: ChatHostFiles) async throws -> Data {
+    static func read(
+        path: String, stamp: ChatImageStamp, files: ChatHostFiles, kept: Kept? = nil
+    ) async throws -> Data {
         guard RemoteFilePath.isAcceptable(path) else { throw ChatImagePreviewError.invalidPath }
         let length = stamp.size
         guard length > 0, length <= maximumBytes else { throw ChatImagePreviewError.tooLarge }
+        let key = kept.flatMap {
+            HostFileCache.Key(
+                hostID: $0.hostID, path: path, size: length, modificationTime: stamp.modificationTime)
+        }
+        if let kept, let key, let url = await kept.cache.file(for: key, openedBy: kept.opener),
+            let data = try? Data(contentsOf: url), UInt64(data.count) == length
+        {
+            return data
+        }
+        let data = try await readFromHost(path: path, length: length, files: files)
+        if let kept, let key {
+            let name = RemoteHostPath.lastComponent(of: path)
+            _ = await kept.cache.keep(data, named: name.isEmpty ? "image" : name, for: key, openedBy: kept.opener)
+        }
+        return data
+    }
+
+    private static func readFromHost(path: String, length: UInt64, files: ChatHostFiles) async throws -> Data {
         var data = Data()
         while data.count < length {
             try Task.checkCancellation()

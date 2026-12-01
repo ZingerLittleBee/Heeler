@@ -52,11 +52,12 @@ enum ChatCommandMenu {
         // (its changelog, 1.1.12), so Chat leaves that one out too.
         case .agy:
             !skill.isSlashCommandDisabled && !AgySlashCommands.builtIns.contains(skill.name.lowercased())
-        case .opencode: false
+        case .opencode, .droid, .devin, .amp: false
         }
     }
 
     static func commands(skills: [AgentSkill], agentIsIdle: Bool, program: ChatProgram) -> [ChatCommand] {
+        if program == .amp || program.pinsComposerToSession { return [] }
         var commands = [
             ChatCommand(
                 name: "compact", summary: String(localized: "Summarize the conversation to free up context"),
@@ -147,6 +148,8 @@ struct ChatSendProfile: Sendable {
 
     static func standard(for program: ChatProgram) -> ChatSendProfile {
         switch program {
+        case .amp:
+            ChatSendProfile(exitWords: [])
         case .claude:
             // Claude Code runs `/exit` for these whole inputs.
             ChatSendProfile(exitWords: ["exit", "quit", ":q", ":q!", ":wq", ":wq!"])
@@ -182,7 +185,7 @@ struct ChatSendProfile: Sendable {
             ChatSendProfile(
                 exitWords: ["exit", "quit", ":q", ":q!", ":wq", ":wq!"],
                 refusal: { GrokSlashCommands.refusal($0, $1) })
-        case .codex, .pi:
+        case .codex, .pi, .droid, .devin:
             ChatSendProfile(exitWords: [])
         case .omp:
             // Oh My Pi quits for these whole inputs, in any case, before the
@@ -248,6 +251,13 @@ struct ChatSendRules: Sendable {
         case refused(ComposerRefusal)
     }
 
+    static func isLeadingSlashCommand(_ text: String) -> Bool {
+        let trimmed = removingInvisibles(text).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("/") else { return false }
+        let name = trimmed.dropFirst().prefix { !$0.isWhitespace }
+        return !name.contains("/")
+    }
+
     func validate(_ draft: String) -> ComposerRefusal? {
         if case .refused(let refusal) = read(draft) { return refusal }
         return nil
@@ -259,6 +269,8 @@ struct ChatSendRules: Sendable {
     /// from leaving a completion popup open when Enter arrives. A command
     /// the profile submits bare goes alone, without the space.
     func outgoingText(_ draft: String) -> String {
+        // Amp receives message text directly through its plugin, without a terminal paste.
+        if program == .amp { return TerminalTextSafety.normalizingNewlines(draft) }
         let clean = TerminalTextSafety.normalizingNewlines(Self.removingInvisibles(draft))
         let body: String
         switch read(draft) {
@@ -297,6 +309,7 @@ struct ChatSendRules: Sendable {
         let name = String(afterSlash.prefix { !$0.isWhitespace })
         // `/usr/bin/env` is a path in prose, not a command.
         if name.contains("/") { return .text }
+        if program == .amp { return .refused(.unsafeText(String(localized: "Run Amp commands in the terminal."))) }
         guard let command = ChatCommandMenu.command(named: name, in: commands) else {
             return .refused(.unknownCommand(name))
         }

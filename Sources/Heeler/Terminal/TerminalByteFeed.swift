@@ -57,27 +57,23 @@ final class TerminalModeSource {
 /// arrive before the view exists are buffered, so opening output is never lost.
 @MainActor
 final class TerminalByteFeed {
-    /// Read from every chunk before the view receives it, including chunks no
-    /// view is around to receive.
+    static let maximumBufferedBytes = 512 * 1_024
+
     let modes = TerminalModeSource()
     private weak var sink: (any TerminalByteSink)?
-    /// Whether a surface has ever attached. Distinguishes "no surface yet",
-    /// whose bytes are still coming, from "the surface is gone", whose bytes
-    /// are not.
     private var hasAttached = false
     private var buffered: [(data: Data, consumed: (@MainActor (Int) -> Void)?)] = []
-    /// What the surface showing this feed looks like, kept across remounts.
+    private var bufferedByteCount = 0
     private(set) var displayFacts: TerminalDisplayFacts?
     var onDisplayFactsChange: ((TerminalDisplayFacts) -> Void)?
 
-    /// Registers the consumer, flushing anything buffered. Later attaches
-    /// replace the sink when SwiftUI remakes the representable view.
     func attach(_ sink: any TerminalByteSink) {
         self.sink = sink
         hasAttached = true
         sink.adoptModes(modes)
         let pending = buffered
         buffered.removeAll(keepingCapacity: true)
+        bufferedByteCount = 0
         for (data, consumed) in pending {
             sink.receiveTracked(data)
             consumed?(data.count)
@@ -109,12 +105,39 @@ final class TerminalByteFeed {
             consumed?(data.count)
             return
         }
-        // Opening bytes wait for the first surface. Once a surface has gone
-        // away, its old pipeline must not replay stale bytes into a later one.
         guard !hasAttached else {
             consumed?(data.count)
             return
         }
+        if data.count >= Self.maximumBufferedBytes {
+            for entry in buffered {
+                entry.consumed?(entry.data.count)
+            }
+            buffered.removeAll(keepingCapacity: true)
+            bufferedByteCount = 0
+            let excess = data.count - Self.maximumBufferedBytes
+            if excess > 0 {
+                consumed?(excess)
+                let kept = Data(data.suffix(Self.maximumBufferedBytes))
+                buffered.append((kept, consumed))
+                bufferedByteCount = kept.count
+            } else {
+                buffered.append((data, consumed))
+                bufferedByteCount = data.count
+            }
+            return
+        }
         buffered.append((data, consumed))
+        bufferedByteCount += data.count
+        var dropCount = 0
+        while bufferedByteCount > Self.maximumBufferedBytes, dropCount < buffered.count - 1 {
+            let entry = buffered[dropCount]
+            bufferedByteCount -= entry.data.count
+            entry.consumed?(entry.data.count)
+            dropCount += 1
+        }
+        if dropCount > 0 {
+            buffered.removeFirst(dropCount)
+        }
     }
 }

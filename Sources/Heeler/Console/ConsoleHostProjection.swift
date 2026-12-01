@@ -45,6 +45,7 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     /// Nil on a Herdr TUI Host, and before the first one is known.
     var inventoryCore: String? { get }
     var sidebarRevision: UInt64 { get }
+    var sidebarLayoutRevision: UInt64 { get }
     var terminalLabelKeys: [String] { get }
 
     // MARK: What a detail keeps to
@@ -64,6 +65,9 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     func start(isActive: Bool)
     func resume() async
     func revalidate() async
+    /// Reacts to an OS network path change: probes a live link with a short
+    /// deadline, or wakes a `.reconnecting` session out of backoff immediately.
+    func handleNetworkPathChange() async
     func suspend() async
     func pauseHealthChecks() async
     func retry() async
@@ -82,8 +86,13 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     func availableTemplates() async throws -> [AgentTemplate]
     @discardableResult func startTemplate(_ request: TemplateLaunchRequest) async throws -> Agent
     /// How the program at `paneID` ended, once it has for good and the Host still
-    /// knows it. Only a herdr-core Host keeps that.
+    /// knows it. A herdr-core Host keeps that; a tmux Host knows only that a
+    /// program New Agent just started ended before it showed running.
     func programExit(ofPane paneID: String) -> ProgramExit?
+    /// Whether the Agent listed at `paneID` is a launch whose shell has not yet
+    /// started its program, which New Agent waits through. Only a tmux Host
+    /// tells.
+    func isStartingProgram(ofPane paneID: String) -> Bool
     /// The names the Host's live Terminals hold, beyond those its Agents show.
     /// A herdr-core Host refuses to give any of them out again.
     var heldTerminalNames: Set<String> { get }
@@ -106,6 +115,7 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     /// Moves a Pane to another Workspace and answers the id it has there,
     /// which differs from `paneID` on a Host whose ids name the Workspace.
     func movePane(_ paneID: String, to destination: PaneMoveDestination) async throws -> String
+    var movableWorkspaceIDs: Set<String>? { get }
     func listWorktrees(forWorkspaceID workspaceID: String) async throws -> WorktreeListResponse
     func removeWorktree(_ request: WorktreeRemovalRequest) async throws -> WorktreeRemovalReceipt
     /// What removing this Worktree would lose, to warn of. Nil where the Host
@@ -117,11 +127,15 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     /// The Agents some Agent detail on this device shows now.
     func setShownAgents(_ paneIDs: Set<String>)
     func renameAgent(_ paneID: String, name: String?) async throws
+    func renameTab(_ tabID: String, label: String) async throws
     func renameWorkspace(_ workspaceID: String, label: String) async throws
 
     // MARK: One Agent
 
     func agentInfo(paneID: String) async throws -> Agent
+    func titleRenameAgentInfo(paneID: String) async throws -> Agent
+    func titleRenamePrompt(_ text: String, paneID: String) async throws
+    func titleRenameSessionToken(paneID: String) -> String?
     func processInfo(paneID: String) async throws -> PaneProcessInfo
     func promptAgent(_ params: AgentPromptParams) async throws -> Agent
     func readAgentScreen(_ paneID: String) async throws -> ANSIScreen
@@ -144,10 +158,19 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     func remoteHomeDirectory() async throws -> String
     func listRemoteDirectories(at path: String) async throws -> RemoteDirectoryListing
 
+    func withProjectReads<Value: Sendable>(
+        _ operation: @escaping @Sendable (any HostProjectReading) async throws -> Value
+    ) async throws -> Value
+
     /// Borrows the Host's exec and SFTP services, whichever Server Kind runs.
     func withHostServices<Value: Sendable>(
         _ operation: @escaping @Sendable (any HostServices) async throws -> Value
     ) async throws -> Value
+
+    /// Runs one gh script on the Host for the GitHub tab, whichever Server
+    /// Kind runs (ADR 0065). A mutation is sent once: no layer runs it again
+    /// on a replacement connection.
+    func runGitHubScript(_ script: Data, isMutation: Bool) async throws -> GitExecResult
 
     /// Borrows the connection for the plugin's Notification, Usage and sidebar
     /// files, which only a Herdr TUI Host has.
@@ -188,6 +211,7 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
         keepingTo corePin: TerminalCorePin,
         agentKeys: ChatAgentKeysStore?,
         followThrough: (@MainActor () -> ChatStopFollowThrough?)?,
+        confirmTarget: ChatStopVerification?,
         live: @escaping @MainActor () -> (any ConsoleHostProjection)?
     ) -> AgentComposerInterrupt?
 
@@ -203,6 +227,8 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     func writeChatPick(_ candidate: ChatSessionCandidate, of list: ChatSessionCandidates, paneID: String) async throws
     func dropChatPick(paneID: String, scope: String?, program: ChatProgram)
     func settleChatPick(paneID: String, program: ChatProgram)
+    func droidDialogTarget(paneID: String) async throws -> DroidDialogTarget?
+    func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget?
     func claudePermissionLaunch(paneID: String) async throws -> ClaudePermissionMode.Launch?
 }
 
@@ -222,8 +248,14 @@ enum CheckedSendOutcome: Equatable, Sendable {
 @MainActor
 protocol CheckedComposerSend: AnyObject {
     func send(
-        _ text: String, route: ComposerRoute, attach: AgentAttachStore?
+        _ text: String, route: ComposerRoute, attach: AgentAttachStore?, verifying: ComposerWriteVerification?
     ) async -> CheckedSendOutcome
+}
+
+extension CheckedComposerSend {
+    func send(_ text: String, route: ComposerRoute, attach: AgentAttachStore?) async -> CheckedSendOutcome {
+        await send(text, route: route, attach: attach, verifying: nil)
+    }
 }
 
 /// A projection's terminal Stop for one Pane. `.keepSend` is a Pane that gets
@@ -240,11 +272,25 @@ protocol CheckedChatTyping: AnyObject {
 }
 
 extension ConsoleHostProjection {
+    func withProjectReads<Value: Sendable>(
+        _ operation: @escaping @Sendable (any HostProjectReading) async throws -> Value
+    ) async throws -> Value {
+        try await withHostServices { services in try await operation(services) }
+    }
+
     var departedAgentsByPane: [String: ConsoleAgent] { [:] }
+
+    /// For a Server Kind whose `withHostServices` never runs an operation
+    /// again on a new connection; one that does runs a mutation itself.
+    func runGitHubScript(_ script: Data, isMutation: Bool) async throws -> GitExecResult {
+        try await withHostServices { try await $0.runGitHubScript(script, isMutation: isMutation) }
+    }
 
     var statusExplanations: [String: HerdrCoreStatusExplanation] { [:] }
 
     var inventoryCore: String? { nil }
+
+    var sidebarLayoutRevision: UInt64 { 0 }
 
     var panesAwaitingForeground: Set<String> { [] }
 
@@ -267,13 +313,31 @@ extension ConsoleHostProjection {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Move to Workspace"))
     }
 
+    var movableWorkspaceIDs: Set<String>? { nil }
+
+    func titleRenameAgentInfo(paneID: String) async throws -> Agent {
+        try await agentInfo(paneID: paneID)
+    }
+
+    func titleRenamePrompt(_ text: String, paneID: String) async throws {
+        _ = try await promptAgent(AgentPromptParams(target: paneID, text: text))
+    }
+
+    func titleRenameSessionToken(paneID _: String) -> String? { nil }
+
     func launchDirectory(ofWorkspace workspaceID: String, asked: String) -> String { asked }
+
+    func renameTab(_ tabID: String, label: String) async throws {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Rename Tab"))
+    }
 
     func startTemplate(_ request: TemplateLaunchRequest) async throws -> Agent {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Templates"))
     }
 
     func programExit(ofPane paneID: String) -> ProgramExit? { nil }
+
+    func isStartingProgram(ofPane paneID: String) -> Bool { false }
 
     var heldTerminalNames: Set<String> { [] }
 
@@ -299,6 +363,7 @@ extension ConsoleHostProjection {
         keepingTo _: TerminalCorePin,
         agentKeys _: ChatAgentKeysStore? = nil,
         followThrough _: (@MainActor () -> ChatStopFollowThrough?)? = nil,
+        confirmTarget _: ChatStopVerification? = nil,
         live _: @escaping @MainActor () -> (any ConsoleHostProjection)?
     ) -> AgentComposerInterrupt? { nil }
 
@@ -332,5 +397,15 @@ extension ConsoleHostProjection {
 
     func settleChatPick(paneID _: String, program _: ChatProgram) {}
 
+    func handleNetworkPathChange() async {
+        await revalidate()
+    }
+
+    func droidDialogTarget(paneID _: String) async throws -> DroidDialogTarget? { nil }
+
+    func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget? {
+        guard program == .droid else { return nil }
+        return try await droidDialogTarget(paneID: paneID)
+    }
     func claudePermissionLaunch(paneID _: String) async throws -> ClaudePermissionMode.Launch? { nil }
 }

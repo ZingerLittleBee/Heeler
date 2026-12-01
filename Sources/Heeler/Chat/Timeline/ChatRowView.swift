@@ -51,6 +51,8 @@ struct ChatRowView: View {
             .chatContentColumn()
             .modifier(ChatRowAccessibility(row: row, actions: actions))
             .environment(\.chatImageOpener, imageOpener)
+            .environment(\.chatFileOpener, actions.previewFile)
+            .environment(\.chatHostLinkOpener, ChatHostLinkOpener(open: actions.openHostLink))
     }
 
     /// Opens a path the message names in the preview an image row's
@@ -66,7 +68,7 @@ struct ChatRowView: View {
     private var content: some View {
         switch row.content {
         case .user(let message):
-            ChatUserBubble(message: message)
+            ChatUserBubble(message: message, precomputedMarked: row.precomputedMarkedText)
         case .assistant(_, let blocks):
             ChatMarkdownView(blocks: blocks, isMuted: row.isMuted)
         case .reasoning(let reasoning):
@@ -78,7 +80,9 @@ struct ChatRowView: View {
                 let actions = actions
                 ChatToolRow(
                     tool: tool, isExpanded: isExpanded, expandedFiles: expandedFiles,
-                    missingOutputText: actions.missingOutputText, toggle: { actions.toggle(row.id) },
+                    missingOutputText: actions.missingOutputText,
+                    precomputedDiffs: row.precomputedInlineDiffs,
+                    toggle: { actions.toggle(row.id) },
                     files: fileActions, textActions: row.hasInnerControls ? textActions : nil,
                     thumbnails: actions.thumbnails,
                     previewImage: { path, image in actions.previewImage(path, nil, image) })
@@ -92,7 +96,7 @@ struct ChatRowView: View {
         case .divider(let divider):
             ChatDividerRow(divider: divider)
         case .pending(let echo):
-            ChatPendingBubble(echo: echo)
+            ChatPendingBubble(echo: echo, precomputedMarked: row.precomputedMarkedText)
         case .olderHistory(let older):
             ChatOlderHistoryRow(older: older, pull: actions.olderPull?.phase ?? .idle, loadOlder: actions.loadOlder)
         case .turnHeader(let header):
@@ -128,12 +132,23 @@ private struct ChatRowAccessibility: ViewModifier {
 
     func body(content: Content) -> some View {
         if let text = row.copyText, !row.hasInnerControls {
-            content
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier(identifier)
-                .accessibilityAction(named: "Copy") { actions.copy(text) }
-                .accessibilityAction(named: "Select Text") { actions.selectText(text) }
-                .accessibilityActions { imageActions }
+            let images = row.messageImages
+            if images.isEmpty {
+                content
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier(identifier)
+                    .accessibilityAction(named: "Copy") { actions.copy(text) }
+                    .accessibilityAction(named: "Select Text") { actions.selectText(text) }
+                    .environment(\.chatMarkdownReadsAsOne, true)
+            } else {
+                content
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier(identifier)
+                    .accessibilityAction(named: "Copy") { actions.copy(text) }
+                    .accessibilityAction(named: "Select Text") { actions.selectText(text) }
+                    .accessibilityActions { imageActions(images) }
+                    .environment(\.chatMarkdownReadsAsOne, true)
+            }
         } else {
             content
                 .accessibilityElement(children: .contain)
@@ -142,9 +157,9 @@ private struct ChatRowAccessibility: ViewModifier {
     }
 
     /// One action per image the message names, as its links open.
-    private var imageActions: some View {
+    private func imageActions(_ images: [ChatImageLink.Reference]) -> some View {
         let opener = imageOpener
-        return ForEach(row.messageImages, id: \.path) { @Sendable image in
+        return ForEach(images, id: \.path) { @Sendable image in
             let name = image.title ?? RemoteHostPath.lastComponent(of: image.path)
             Button("Preview \(name)") { @MainActor in
                 opener?.open(image.path, image.title)
@@ -185,10 +200,11 @@ private struct ChatBubble<Content: View>: View {
 
 private struct ChatUserBubble: View {
     let message: ChatUserMessage
+    var precomputedMarked: AttributedString? = nil
     @Environment(\.chatImageOpener) private var imageOpener
 
     var body: some View {
-        let marked = markedContent
+        let marked = precomputedMarked ?? markedContent
         ChatBubble {
             VStack(alignment: .trailing, spacing: 6) {
                 if let command = message.command {
@@ -248,15 +264,81 @@ private struct ChatUserBubble: View {
     }
 }
 
+private struct ChatAttachmentFlowLayout: Layout {
+    var horizontalSpacing: CGFloat = 6
+    var verticalSpacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        let lines = computeLines(maxWidth: maxWidth, subviews: subviews)
+        let width = lines.map(\.width).max() ?? 0
+        let height = lines.reduce(CGFloat(0)) { $0 + $1.height }
+            + CGFloat(max(0, lines.count - 1)) * verticalSpacing
+        return CGSize(width: min(width, maxWidth), height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let lines = computeLines(maxWidth: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for line in lines {
+            var x = bounds.maxX - line.width
+            for item in line.items {
+                let itemY = y + (line.height - item.size.height) / 2
+                subviews[item.index].place(
+                    at: CGPoint(x: x, y: itemY),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: item.size.width, height: item.size.height))
+                x += item.size.width + horizontalSpacing
+            }
+            y += line.height + verticalSpacing
+        }
+    }
+
+    private struct LineItem {
+        let index: Int
+        let size: CGSize
+    }
+
+    private struct Line {
+        var items: [LineItem] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func computeLines(maxWidth: CGFloat, subviews: Subviews) -> [Line] {
+        var lines: [Line] = []
+        var current = Line()
+        let itemProposal = ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
+        for index in subviews.indices {
+            let measured = subviews[index].sizeThatFits(itemProposal)
+            let size = CGSize(width: min(measured.width, maxWidth), height: measured.height)
+            let nextWidth = current.items.isEmpty ? size.width : current.width + horizontalSpacing + size.width
+            if !current.items.isEmpty, nextWidth > maxWidth {
+                lines.append(current)
+                current = Line(items: [LineItem(index: index, size: size)], width: size.width, height: size.height)
+            } else {
+                current.items.append(LineItem(index: index, size: size))
+                current.width = nextWidth
+                current.height = max(current.height, size.height)
+            }
+        }
+        if !current.items.isEmpty {
+            lines.append(current)
+        }
+        return lines
+    }
+}
+
 private struct ChatAttachmentChips: View {
     let message: ChatUserMessage
 
     var body: some View {
-        HStack(spacing: 6) {
+        ChatAttachmentFlowLayout(horizontalSpacing: 6, verticalSpacing: 4) {
             if message.imageCount > 0 {
                 Label(
                     message.imageCount == 1 ? "1 image" : "\(message.imageCount) images",
                     systemImage: "photo")
+                    .lineLimit(1)
             }
             ForEach(message.attachmentLabels.indices, id: \.self) { @Sendable index in
                 MainActorContent {
@@ -264,10 +346,9 @@ private struct ChatAttachmentChips: View {
                         .lineLimit(1)
                 }
             }
-            // Only while the program holds it: once delivered, the bubble
-            // reads like any other, as in the program's own terminal.
             if message.delivery == .queued {
                 Label(Self.queuedText, systemImage: "clock")
+                    .lineLimit(1)
             }
         }
         .font(.caption)
@@ -283,13 +364,15 @@ private struct ChatAttachmentChips: View {
 
 private struct ChatPendingBubble: View {
     let echo: ChatPendingEcho
+    var precomputedMarked: AttributedString? = nil
     @Environment(\.chatImageOpener) private var imageOpener
 
     var body: some View {
+        let marked = precomputedMarked ?? ChatImageLink.marking(echo.text, stagedImagePaths: echo.stagedImagePaths)
         VStack(alignment: .trailing, spacing: 4) {
             ChatBubble {
                 ChatMarkdownView.text(
-                    ChatImageLink.marking(echo.text, stagedImagePaths: echo.stagedImagePaths),
+                    marked,
                     in: .body, opensImages: imageOpener != nil)
                     .font(.body)
                     .chatMessageLinks(opener: imageOpener)
@@ -317,7 +400,7 @@ private struct ChatPendingBubble: View {
         case .outcomeUnknown:
             (String(localized: "May or may not have reached the Agent. Check the terminal."), "exclamationmark.triangle", .orange)
         case .failed(let reason):
-            (String(localized: "Not sent. \(reason)"), "exclamationmark.triangle", .red)
+            (String(localized: "Not sent. \(reason)"), "exclamationmark.triangle", .errorInk)
         case .notDelivered:
             (String(localized: "Not delivered. The text is still in the Agent's input box."), "exclamationmark.triangle", .orange)
         case .discarded:
@@ -353,6 +436,7 @@ private struct ChatReasoningRow: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -385,9 +469,10 @@ private struct ChatTurnHeaderRow: View {
     let toggle: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             switch header.state {
             case .working(let since):
                 TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -400,6 +485,7 @@ private struct ChatTurnHeaderRow: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .accessibilityAddTraits(.updatesFrequently)
             case .worked(let duration):
                 Button(action: toggle) {
@@ -414,6 +500,7 @@ private struct ChatTurnHeaderRow: View {
                     }
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -423,7 +510,7 @@ private struct ChatTurnHeaderRow: View {
             }
             Rectangle()
                 .fill(Color(uiColor: .separator))
-                .frame(height: 1 / 3)
+                .frame(height: 1 / max(displayScale, 1))
                 .accessibilityHidden(true)
         }
     }
@@ -489,7 +576,7 @@ private struct ChatToolGroupRow: View {
                 } else if group.failed > 0 {
                     Label("\(group.failed) failed", systemImage: "xmark.circle")
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.errorInk)
                         .labelStyle(.titleAndIcon)
                         .fixedSize()
                 }
@@ -501,7 +588,7 @@ private struct ChatToolGroupRow: View {
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -604,10 +691,9 @@ struct ChatSubagentPresentation {
 }
 
 private struct ChatSubagentActivityRow: View {
-    @Environment(\.themeColors) private var themeColors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .title3) private var iconWidth = 24
-    @ScaledMetric(relativeTo: .subheadline) private var titleCapHeight = UIFont.systemFont(ofSize: 15).capHeight
+    @ScaledMetric(relativeTo: .caption) private var historyIconWidth: CGFloat = 18
     let activity: ChatSubagentActivity
     let isExpanded: Bool
     let toggle: () -> Void
@@ -619,29 +705,24 @@ private struct ChatSubagentActivityRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 6) {
             Button(action: toggle) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        agentIcon.frame(width: displayedIconWidth, height: displayedIconWidth)
-                            .alignmentGuide(.firstTextBaseline) { [titleCapHeight] dimensions in
-                                dimensions[VerticalAlignment.center] + titleCapHeight / 2
-                            }
-                        Text(verbatim: presentation.name)
-                            .font(.subheadline.weight(.medium))
-                            .lineLimit(isExpanded ? nil : 2)
-                        Spacer(minLength: 4)
-                        if hasExpandableContent {
-                            disclosureIcon
-                        }
+                HStack(alignment: .firstTextBaseline, spacing: ChatTimelineMetrics.inlineIconSpacing) {
+                    ChatToolKindIcon(kind: .agent)
+                    Text(verbatim: [presentation.name, presentation.status, presentation.eventCount]
+                        .joined(separator: " · "))
+                        .lineLimit(isExpanded || dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    if hasExpandableContent {
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: isExpanded)
                     }
-                    Text("\(presentation.status) · \(presentation.eventCount)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, detailIndent)
+                    Spacer(minLength: 0)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -668,42 +749,21 @@ private struct ChatSubagentActivityRow: View {
                     }
                     ForEach(presentation.history) { @Sendable event in
                         MainActorContent {
-                            Label(event.label, systemImage: ChatSubagentPresentation.symbol(for: event.kind))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Label {
+                                Text(event.label)
+                            } icon: {
+                                Image(systemName: ChatSubagentPresentation.symbol(for: event.kind))
+                                    .frame(width: historyIconWidth)
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         }
                     }
                 }
-                .padding(.leading, detailIndent)
+                .padding(.leading, ChatTimelineMetrics.inlineDetailLeadingIndent)
             }
         }
-        .padding(12)
-        .background(themeColors.raised, in: .rect(cornerRadius: 12))
     }
-
-    private var agentIcon: some View {
-        ChatSubagentPresentation.icon
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(.secondary)
-            .accessibilityHidden(true)
-    }
-
-    private var displayedIconWidth: CGFloat {
-        dynamicTypeSize.isAccessibilitySize ? 20 : iconWidth
-    }
-
-    private var detailIndent: CGFloat {
-        dynamicTypeSize.isAccessibilitySize ? 0 : displayedIconWidth + 10
-    }
-
-    private var disclosureIcon: some View {
-        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.tertiary)
-            .accessibilityHidden(true)
-    }
-
 }
 
 private struct ChatToolRow: View {
@@ -716,6 +776,7 @@ private struct ChatToolRow: View {
     let isExpanded: Bool
     let expandedFiles: Set<String>
     let missingOutputText: String
+    var precomputedDiffs: [String: ChatFileDiff] = [:]
     let toggle: () -> Void
     let files: ChatFileActions
     /// Set when the row's own controls keep VoiceOver from reading it as
@@ -725,10 +786,12 @@ private struct ChatToolRow: View {
     let previewImage: @MainActor (String, UIImage?) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var titleIsTruncated = false
 
     private var needsTitleTruncationProbe: Bool {
-        !tool.hasExpandableDetails && !tool.title.contains(where: \.isNewline)
+        guard !tool.hasExpandableDetails, !tool.title.contains(where: \.isNewline) else { return false }
+        return dynamicTypeSize.isAccessibilitySize || tool.title.count >= 24
     }
 
     private var canExpand: Bool {
@@ -760,7 +823,7 @@ private struct ChatToolRow: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -784,9 +847,12 @@ private struct ChatToolRow: View {
             if let changes = tool.fileChanges, !tool.showsDiffAsOutput {
                 ChatFileChangesList(
                     changes: changes, expandedFiles: expandedFiles, read: tool.outputRead,
-                    missingOutputText: fileMissingOutputText, actions: files)
+                    missingOutputText: fileMissingOutputText, precomputedDiffs: precomputedDiffs, actions: files)
                     .padding(.leading, ChatTimelineMetrics.inlineDetailLeadingIndent)
             }
+        }
+        .onChange(of: tool.title) { _, _ in
+            if titleIsTruncated { titleIsTruncated = false }
         }
     }
 
@@ -800,6 +866,7 @@ private struct ChatToolRow: View {
             base.modifier(
                 ChatTextTruncationProbe(
                     text: tool.title, font: .subheadline, isCode: titleIsCode, lineLimit: 1,
+                    trailingAllowance: titleIsTruncated ? 16 : 0,
                     isTruncated: $titleIsTruncated))
         } else {
             base
@@ -875,7 +942,7 @@ private struct ChatToolRow: View {
                         if file.lineCount > 0 {
                             ChatInlineFileDiff(
                                 file: file, read: tool.outputRead, missingOutputText: fileMissingOutputText,
-                                actions: files)
+                                precomputedDiff: precomputedDiffs[file.path], actions: files)
                         } else {
                             Text("No lines changed.")
                                 .font(.caption)
@@ -1120,7 +1187,7 @@ private struct ChatToolStatusBadge: View {
         if cardAnswer == .stopped { return .secondary }
         switch status {
         case .awaitingApproval, .declined: return .orange
-        case .failed: return .red
+        case .failed: return .errorInk
         default: return .secondary
         }
     }
@@ -1242,7 +1309,7 @@ private struct ChatNoticeRow: View {
                     .padding(.leading, isUserCommand ? 0 : ChatTimelineMetrics.inlineDetailLeadingIndent)
             }
         }
-        .foregroundStyle(notice.kind == .error ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+        .foregroundStyle(notice.kind == .error ? AnyShapeStyle(.errorInk) : AnyShapeStyle(.secondary))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -1268,6 +1335,7 @@ private struct ChatNoticeRow: View {
 
 private struct ChatDividerRow: View {
     let divider: ChatDivider
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         VStack(spacing: 4) {
@@ -1287,7 +1355,6 @@ private struct ChatDividerRow: View {
                     .multilineTextAlignment(.center)
             }
         }
-        // The preview's lines, not the whole summary the detail holds.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [title, divider.accessibilityPreview].compactMap { $0 }.joined(separator: ", ")))
     }
@@ -1295,7 +1362,7 @@ private struct ChatDividerRow: View {
     private var line: some View {
         Rectangle()
             .fill(Color(uiColor: .separator))
-            .frame(height: 1 / 3)
+            .frame(height: 1 / max(displayScale, 1))
             .frame(maxWidth: .infinity)
     }
 

@@ -45,10 +45,11 @@ struct ChatCacheKey: Hashable, Codable, Sendable {
         "tmux:\(TmuxSocketName.normalized(socketName)):\(instanceID)"
     }
 
-    /// A Rex Host is one server, so its instance alone keeps its entries apart
-    /// from another run's.
-    static func rexScope(instanceID: String) -> String {
-        "rex:\(instanceID)"
+    /// A Rex Host is one server, so its core alone keeps its entries apart
+    /// from another server's; a restarted server that restored its sessions
+    /// keeps its core, and its entries (ADR 0050).
+    static func rexScope(coreID: String) -> String {
+        "rex:\(coreID)"
     }
 
     /// The document's file name: a digest, so no session name, path or id
@@ -71,8 +72,7 @@ struct ChatCacheDocument: Codable, Equatable, Sendable {
 
     var formatVersion: Int
     var key: ChatCacheKey
-    /// Bumped by an adapter whose normalization changed; an older document
-    /// is discarded rather than mixed with new entries.
+    /// The adapter uses this to restore entries in its current representation.
     var adapterRevision: Int
     var transcriptPath: String
     /// The transcript's first bytes when the entries were read. A file whose
@@ -191,7 +191,14 @@ struct ChatCachePolicy: Equatable, Sendable {
 
 /// Where Chat keeps conversations between visits, so a Chat opens instantly
 /// and stays readable offline.
-protocol ChatTranscriptCache: Sendable {
+/// A cache on this device as Settings shows it: its size, and a way to
+/// clear it.
+protocol DeviceCache: Sendable {
+    func removeAll() async
+    func diskUsage() async -> Int64
+}
+
+protocol ChatTranscriptCache: DeviceCache {
     func load(_ key: ChatCacheKey) async -> ChatCacheLoadResult
     func save(_ document: ChatCacheDocument) async
     func remove(_ key: ChatCacheKey) async
@@ -205,8 +212,9 @@ protocol ChatTranscriptCache: Sendable {
     /// saves for any other Host, so a save racing a Host's removal cannot
     /// bring its messages back.
     func retainHosts(_ hostIDs: Set<UUID>) async
-    func removeAll() async
-    func diskUsage() async -> Int64
+    /// Deletes one explicitly removed Host's documents and refuses later saves
+    /// for it.
+    func removeHost(_ hostID: UUID) async
     func prune() async
 }
 
@@ -222,10 +230,16 @@ actor VolatileChatTranscriptCache: ChatTranscriptCache {
     private var documents: [ChatCacheKey: ChatCacheDocument] = [:]
     private var agentDirectories: [UUID: ChatAgentDirectory] = [:]
     private var allowedHosts: Set<UUID>?
+    private var removedHosts: Set<UUID> = []
     private let knownHosts: any KnownHostsStore
 
     init(knownHosts: any KnownHostsStore = InMemoryKnownHostsStore()) {
         self.knownHosts = knownHosts
+    }
+
+    private func isAllowed(_ hostID: UUID) -> Bool {
+        guard !removedHosts.contains(hostID) else { return false }
+        return allowedHosts?.contains(hostID) ?? true
     }
 
     func load(_ key: ChatCacheKey) -> ChatCacheLoadResult {
@@ -233,7 +247,7 @@ actor VolatileChatTranscriptCache: ChatTranscriptCache {
     }
 
     func save(_ document: ChatCacheDocument) {
-        if let allowedHosts, !allowedHosts.contains(document.key.hostID) { return }
+        guard isAllowed(document.key.hostID) else { return }
         documents[document.key] = document
     }
 
@@ -248,7 +262,7 @@ actor VolatileChatTranscriptCache: ChatTranscriptCache {
 
     func saveAgentDirectory(_ contents: ChatAgentDirectory.Contents, for host: Host) async {
         let hostKeys = await ChatAgentDirectory.trustedHostKeys(for: host.id, in: knownHosts)
-        if let allowedHosts, !allowedHosts.contains(host.id) { return }
+        guard isAllowed(host.id) else { return }
         agentDirectories[host.id] = ChatAgentDirectory(contents, for: host, hostKeys: hostKeys)
     }
 
@@ -258,9 +272,17 @@ actor VolatileChatTranscriptCache: ChatTranscriptCache {
     }
 
     func retainHosts(_ hostIDs: Set<UUID>) {
+        removedHosts.subtract(hostIDs)
         allowedHosts = hostIDs
         documents = documents.filter { hostIDs.contains($0.key.hostID) }
         agentDirectories = agentDirectories.filter { hostIDs.contains($0.key) }
+    }
+
+    func removeHost(_ hostID: UUID) {
+        removedHosts.insert(hostID)
+        allowedHosts?.remove(hostID)
+        documents = documents.filter { $0.key.hostID != hostID }
+        agentDirectories[hostID] = nil
     }
 
     func removeAll() {

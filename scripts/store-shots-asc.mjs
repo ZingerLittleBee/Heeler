@@ -194,6 +194,8 @@ async function replaceCreative({ localization }) {
   await page.evaluate((tab) => [...document.querySelectorAll("[role=tab]")].find((e) => e.innerText.trim() === tab).click(), slot.tab);
   await pause(1500);
   if (current) {
+    await page.waitForFunction(() => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === "Remove" && e.offsetParent),
+      undefined, { timeout: 30000 });
     await page.evaluate(() => {
       const buttons = [...document.querySelectorAll("button")].filter((e) => e.innerText.trim() === "Remove" && e.offsetParent);
       buttons[buttons.length - 1].click();

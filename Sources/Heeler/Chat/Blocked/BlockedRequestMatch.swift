@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Finds the transcript's request behind a dialog on screen. The screen
@@ -7,7 +8,9 @@ import Foundation
 /// call order.
 enum BlockedRequestMatch {
     static func request(for dialog: BlockedDialog, in requests: [ChatPendingRequest]) -> ChatPendingRequest? {
-        requests.first { matches($0, dialog) }
+        let candidates = requests.filter { matches($0, dialog) }
+        if dialog.program.pinsComposerToSession, candidates.count != 1 { return nil }
+        return candidates.first
     }
 
     /// Every request the dialog could be asking about, oldest first: those
@@ -21,6 +24,37 @@ enum BlockedRequestMatch {
     private static func matches(_ request: ChatPendingRequest, _ dialog: BlockedDialog) -> Bool {
         let subject = dialog.subject
         switch dialog.kind {
+        case .devinWorkspaceTrust, .droidWorkspaceTrust: return false
+        case .devinPlan:
+            return matchesDevinPlan(request, dialog)
+        case .devinQuestion:
+            guard request.toolName == "ask_user_question" else { return false }
+            return request.questions.filter { question in
+                let shown = dialog.options.filter { $0.role == .answer }
+                return question.text == subject.question && question.options.count == shown.count
+                    && zip(question.options, shown).allSatisfy { $0.label == $1.label && $0.detail == $1.detail }
+            }.count == 1
+        case .devinPermission:
+            guard request.toolName == subject.toolName else { return false }
+            if subject.command != nil {
+                return DroidDialog.matchesCommandRows(subject.commandRows, command: request.summary)
+            }
+            guard let path = subject.filePath else { return false }
+            return request.summary == path || (path.hasPrefix("./") && request.summary.hasSuffix(String(path.dropFirst())))
+        case .droidPermission:
+            if let command = subject.command {
+                guard request.toolName == "Execute" else { return false }
+                return request.summary == command || DroidDialog.matchesCommandRows(subject.commandRows, command: request.summary)
+                    || DroidDialog.elidedCommand(command, matches: request.summary)
+            }
+            guard let path = subject.filePath, ["Create", "Edit", "Update"].contains(request.toolName),
+                  request.toolName == subject.toolName || subject.toolName == "Update" else { return false }
+            return request.summary == path || (!path.hasPrefix("/") && request.summary.hasSuffix("/" + path))
+        case .droidQuestion:
+            guard let title = subject.question else { return false }
+            return request.toolName == "AskUser" && request.summary.contains(title)
+        case .droidQuestionReview: return request.toolName == "AskUser"
+        case .droidSpec, .droidSpecAutonomy, .droidSpecFeedback: return request.toolName == "ExitSpecMode"
         case .claudeBash:
             return ["Bash", "PowerShell"].contains(request.toolName) && begins(request.summary, with: subject.command)
         case .claudeFileEdit, .claudeFileCreate:
@@ -81,6 +115,33 @@ enum BlockedRequestMatch {
             .agyWorkspaceTrust:
             return false
         }
+    }
+
+    private static func matchesDevinPlan(_ request: ChatPendingRequest, _ dialog: BlockedDialog) -> Bool {
+        guard request.toolName == "exit_plan_mode" else { return false }
+        if let file = request.confirmedPlanFile {
+            let digest = SHA256.hash(data: Data(request.summary.utf8)).map { String(format: "%02x", $0) }.joined()
+            guard file.path == dialog.subject.planFilePath, digest == file.sha256 else { return false }
+        }
+        let rendered = request.summary.replacing(/`([^`\n]+)`/) { " " + $0.1 + " " }
+        let words = rendered.split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty, let wraps = dialog.subject.devinPlanCodeWraps else { return false }
+        if wraps.isEmpty { return words == dialog.body.joined(separator: " ").split(whereSeparator: \.isWhitespace) }
+
+        // At the right edge Devin can drop a space even inside inline code.
+        // Its file creation and the visible plan ID independently identify the content.
+        guard request.confirmedPlanFile != nil else { return false }
+        var remaining = words.joined(separator: " ")[...]
+        for (index, row) in dialog.body.enumerated() {
+            if index > 0 {
+                if remaining.first == " " { remaining = remaining.dropFirst() }
+                else if !wraps.contains(index - 1) { return false }
+            }
+            let line = row.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard !line.isEmpty, remaining.hasPrefix(line) else { return false }
+            remaining = remaining.dropFirst(line.count)
+        }
+        return remaining.isEmpty
     }
 
     /// Before a subagent starts, Grok Build's card asks `Allow

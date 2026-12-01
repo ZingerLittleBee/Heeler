@@ -13,8 +13,7 @@ struct HostAccountsStoreTests {
     /// Default Account at /Users/u/.claude, claude-2, a missing `work`, and
     /// two suggestions.
     private func readyStore(
-        report: AgentUsageReport? = nil, withUsage: Bool = true, defaults: UserDefaults = .standard,
-        matchingFile: Bool = false
+        report: AgentUsageReport? = nil, withUsage: Bool = true, matchingFile: Bool = false
     ) async throws -> (HostAccountsStore, AgentUsageStore, ScriptedTransport) {
         let hostID = UUID()
         let transport = ScriptedTransport()
@@ -29,7 +28,7 @@ struct HostAccountsStoreTests {
                 """#.utf8))
         }
         let provider = ScriptedTransportProvider(transports: [hostID: transport])
-        let usage = AgentUsageStore(hostID: hostID, transports: provider, defaults: defaults)
+        let usage = AgentUsageStore(hostID: hostID, transports: provider)
         if withUsage { await usage.refresh() }
         let accounts = HostAccountsStore(hostID: hostID, transports: provider, usage: { withUsage ? usage : nil })
         try await accounts.load()
@@ -200,16 +199,13 @@ struct HostAccountsStoreTests {
     /// Turning Claude Code limits on drops the read after a change; the
     /// change reads again rather than leave its row spinning.
     @Test func aChangeWhoseReadWasDroppedReadsAgain() async throws {
-        let name = "host-accounts-dropped-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
-        let (store, usage, transport) = try await readyStore(defaults: defaults)
+        let (store, usage, transport) = try await readyStore()
         let work = try suggestion(store, "claude-work")
         let gate = ScriptedTransportCallGate()
         await transport.gateNextAgentUsageRead(gate)
         let adding = Task { await store.add(work, for: .claude) }
         await gate.waitForEntry()
-        usage.claudeLimitsEnabled.toggle()
+        usage.limits.claude.toggle()
         await gate.open()
         #expect(await adding.value)
         #expect(store.pendingChanges.isEmpty)

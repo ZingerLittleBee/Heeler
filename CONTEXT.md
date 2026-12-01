@@ -1,6 +1,6 @@
 # Heeler
 
-A native iOS agent console for Herdr TUI, herdr-core and tmux. One context: the app. Unqualified "herdr" here means Herdr TUI. Terms owned by a server keep that server's meaning; this glossary pins how we use them client-side.
+A native iOS agent console for Herdr TUI, herdr-core, tmux and Rex. One context: the app. Unqualified "herdr" here means Herdr TUI. Terms owned by a server keep that server's meaning; this glossary pins how we use them client-side.
 
 ## Language
 
@@ -24,7 +24,7 @@ _Avoid_: service, backend, instance
 **Server Kind**:
 Which kind a Server is: Herdr TUI (the original herdr server), herdr-core (the
 vendor's headless terminal runtime, `hc`), a tmux server, or a Rex server. Rex
-is offered in every build and still experimental for users (ADR 0049). They
+is offered in every build (ADR 0049). They
 share no Agents. A herdr-core Server whose core also serves the Herdr desktop
 app is still herdr-core; the app's organization is data it carries, not
 another kind. A Server keeps its kind: neither a connection nor an edit
@@ -36,27 +36,32 @@ _Avoid_: backend, server type, flavor
 
 **Rex Host**:
 A Host's Rex Server that is on: one Rex server on macOS or Linux, found by the
-Unix socket it listens on and stored with that socket's path. A look lists it
+Unix socket it listens on and stored with that socket's path, or on native
+Windows, found by its named pipe and stored with the pipe's address, which
+each channel reaches through Rex's stdio bridge. A look lists it
 running where the socket is there, and not running where Rex is installed
 without one; turned on then, it connects once the user starts Rex, since
 Heeler never starts the server and never runs the `rex` command-line tool to
 find it. A terminal running a known agent program is an Agent with its Agent
 Status, and the others are Terminals (ADR 0054). Its Agents open the Agent
-detail, with Chat for Claude Code, Codex, Pi and Oh My Pi, the Composer and
-the terminal. Nothing is installed on the machine for it, except that a Pi or
-Oh My Pi's Chat offers to add Heeler's extension to that Agent's own
-extension folder, and writes it only when the user says so; an Agent whose
-program reports nothing to Rex reads Unknown and has no Stop and no Blocked
-Card. Where Chat is
-offered, its Agents take images and files too, staged over the Host's SSH
-connection as on the other Server Kinds. A Rex Host offers no notifications,
-Live Activities, Usage, Changes or New Agent (ADR 0056).
-Every build offers it; the user guide and the changelog call it experimental
-(ADR 0049). One control connection follows the whole server: every session's
+detail, with Chat for the programs its Host system can verify. An Agent
+whose program reports no owned status reads Unknown. Open its terminal to
+interrupt or answer a prompt. Attachments are staged over the Host's SSH
+connection. Pi and Oh My Pi identify their conversations through Heeler's
+extension in the Agent's extension folder. The user can install the Droid
+hook for a running Droid from Chat (ADR 0056).
+New Terminal starts a shell in a background window or a new session. New
+Agent can start a named block in an existing Workspace or a new Workspace,
+and on macOS and Linux in a new linked Git worktree. A Workspace name is a Rex
+session label. An Agent management name is its block label. The terminal's
+title and the conversation's title belong to the running program.
+Every build offers it (ADR 0049). One control connection follows the whole server: every session's
 terminals, kept current by Rex's events and read again after any new
 connection. Another server instance on the socket is another server, as
-with tmux (ADR 0050). A Rex Host's terminals open from the server's own
-redraw, and their size is asked for (ADR 0051). They take input from their
+with tmux, unless it restored the last one's sessions: one that sees the same
+files and lists one of them continues the server (ADR 0050). A Rex Host's
+terminals open from the server's own redraw, and their size is asked for
+(ADR 0051). They take input from their
 first paint, one request at a time on the control connection, never sent
 twice (ADR 0052). A terminal Heeler shows takes its size for this screen on
 its own, once per showing, and gives it back once the view stops showing it;
@@ -206,7 +211,7 @@ Attachment or used a Staged File.
 _Avoid_: attach image, send image, upload image
 
 **Agent Status**:
-The state of an Agent: Idle, Working, Blocked, Done, Error, or Unknown. On Herdr TUI it is herdr's detection, and Done is herdr's unseen completion. On herdr-core it follows the Agent's Program Status, Unknown until the Agent reports one, except Done: the Agent finished a turn this device was not showing, since it last opened it, and now reports idle or done; opening it clears Done on this device only. A turn finishes when the Agent goes from working to done, or, for a program not known to report done, from working to idle (ADR 0033). On tmux it follows the Program Status recorded on the Agent's Pane the same way, Done included; whatever records it also counts finished turns, so a turn that starts and finishes between two looks is still a finished turn. For Antigravity CLI, whose `PreInvocation` hook reports Idle once a foreground turn replies or parks on `swarm_wait` even while Subagents, Workflows, Swarm task workers, or non-daemon background commands continue running, Heeler presents Idle or Done as Working while a live connected read (backed by the Transcript, SFTP task logs, Subagent transcripts, Swarm side files, and screen task checks) confirms non-stale running work, without replacing Chat's underlying foreground activity. On Rex it follows the terminal's Program Status while the foreground that held the terminal when it was reported still holds it, and is Unknown otherwise, Done included; Rex keeps no turn count, so a finished turn is the report that ended it, and the connection that hears the reports counts the turns that end (ADR 0054). A Claude Code there keeps reporting working after its turn ended while commands it put in the background still run; Heeler reads that report as done, so the turn counts as finished. Blocked means the agent is waiting for human input; Error, herdr-core, tmux and Rex only, shares Blocked's place in sort order and notifications.
+The state of an Agent: Idle, Working, Blocked, Done, Error, or Unknown. On Herdr TUI it is herdr's detection, and Done is herdr's unseen completion. On herdr-core it follows the Agent's Program Status, Unknown until the Agent reports one, except Done: the Agent finished a turn this device was not showing, since it last opened it, and now reports idle or done; opening it clears Done on this device only. A turn finishes when the Agent goes from working to done, or, for a program not known to report done, from working to idle (ADR 0033). On tmux it follows the Program Status recorded on the Agent's Pane the same way, Done included; whatever records it also counts finished turns, so a turn that starts and finishes between two looks is still a finished turn. For Antigravity CLI (whose `PreInvocation` hook reports Idle once a foreground turn replies or parks on `swarm_wait` even while Subagents, Workflows, Swarm task workers, or non-daemon background commands continue running) and Claude Code (whose Host status reports Idle or Done once a foreground turn finishes even while Subagents, teammates, Workflows, background commands, or Monitors continue running), Heeler presents Idle or Done as Working while a live connected read (backed by the Transcript and its side files or screen checks) confirms non-stale running work, without replacing Chat's underlying foreground activity. On Rex it follows the terminal's Program Status while the foreground that held the terminal when it was reported still holds it, and is Unknown otherwise, Done included; Rex keeps no turn count, so a finished turn is the report that ended it, and the connection that hears the reports counts the turns that end (ADR 0054). A Claude Code there keeps reporting working after its turn ended while commands it put in the background still run; Heeler reads that report as done, so the turn counts as finished. Blocked means the agent is waiting for human input; Error, herdr-core, tmux and Rex only, shares Blocked's place in sort order and notifications.
 _Avoid_: agent state, activity
 
 **Program Status**:
@@ -290,14 +295,16 @@ sessions share, grouped or linked, shows once, under the one with the lowest
 id, and the sessions Heeler keeps for showing Panes are not Workspaces. On
 Rex it is a Rex session, named and ordered as Rex shows it; one with no
 terminal is not listed. New
-Agent can start in an existing Workspace, a new Worktree of one, or a
+Agent can start in an existing Workspace, a new Worktree of one, a new
+Worktree of a remote directory's repository, or a
 new Workspace opened at a remote directory. The id is an opaque string.
 _Avoid_: project, folder, window, space (the desktop app's word)
 
 **Worktree**:
 A fresh git checkout of a workspace's repository, opened as its own workspace
 so a new Agent starts on a clean copy of the code. On Herdr TUI herdr creates
-it; the branch defaults to herdr's generated `worktree/<name>` off HEAD;
+it, opened as a new Workspace named after the branch; the branch defaults to
+herdr's generated `worktree/<name>` off HEAD;
 removing the Worktree deletes the checkout and closes its workspace, but the
 branch survives. Snapshot worktree metadata also describes the main checkout;
 only `is_linked_worktree` makes a workspace eligible for linked-Worktree
@@ -308,6 +315,10 @@ Terminals, and the branch survives. On tmux Heeler creates it the same way at
 `~/.heeler/worktrees/<repository>/<branch>`, opened as a new Workspace named
 after the branch, numbered when that name is taken; removing it first ends that
 Workspace's Panes, never those of a Workspace that only shares its name.
+A new branch starts from the Workspace's HEAD, except when New Agent opens from
+a pull request or an issue: then it starts from the pull request's head commit,
+or the repository's default branch, fetched first, and a pull request's own
+branch is made or moved forward to it.
 _Avoid_: sandbox, branch copy, checkout folder
 
 **Checkout**:
@@ -331,11 +342,33 @@ Changes belongs to the Checkout: it shows whatever the Host's account can
 read, never "the files this Agent made", and marks an item changed in the last
 ten minutes without saying who changed it. Viewing Files never changes the
 Host. A file opened in a viewer, shared or saved is first copied to this
-device, and the copy goes when its preview or Files closes (ADR 0059).
+device, and the copy is kept so the same version of the file opens again
+without a download, for up to 7 days since last opened, until every Agent
+that opened it is closed or its saved Chat removed (ADR 0059).
 _Avoid_: file manager, SFTP browser, downloads, Agent's files
 
+**Port Preview**:
+A sheet that shows a page a program serves on a Host's own loopback interface,
+its `localhost`, opened from a link to such a page in Chat or a terminal, or
+from Ports. It belongs to the Host, as Files does: it reaches any loopback
+port the Host's account can connect to, never "this Agent's server". Its
+pages travel over an SSH connection the preview dials for itself. While the
+sheet is open, Heeler listens on a page's port on this device, where the
+page's web view looks for `localhost`, and carries each connection to the
+same port on the Host. Nothing is installed or left listening on the Host,
+and the connection and the pages' website data go when the sheet closes
+(ADR 0062).
+_Avoid_: port forwarding, tunnel, port mapping, in-app browser
+
+**Ports**:
+The list in Port Preview of the TCP ports that programs on the Host listen on
+where its `localhost` reaches them, the ports of programs working in the
+Agent's or terminal's directory first. Read when the list is shown and again
+when asked, never watched (ADR 0062).
+_Avoid_: port scan, forwarded ports, services
+
 **Console**:
-The native dashboard surface, split into Agents, Terminals, Hosts, and Settings tabs; the two lists share one Host filter, and each hides its own search field until pulled down. Agents lists Agents across Hosts as a flat list or collapsible sections By Host or By Workspace, opening Agent detail. Both lists name a row's, a card's and a section's Host alone, never its Server; By Host has one section per Host, in the Hosts tab's order, holding all its Servers' items, and leaves out a Host with nothing to list, say or offer, as a connected Rex Host can be (ADR 0047). Workspace sections are scoped to their Server, under its Host's name, and ordered by their first Agent in the existing priority order; Agents keep their relative order within each section. A linked-worktree Workspace nests under the first main-checkout Workspace of the same repository on its Host (a collapsed parent counts its worktrees' Agents), and stays top-level when that Host has no such Workspace with Agents. Until a snapshot proves a Host's Agents, its saved Chat entries are placed by the Workspace structure its last snapshot reported, so its cards keep the shape they had. By Workspace draws each top-level Workspace as a card: a repository's card titles its main checkout by the branch its Agents' Changes reads found (until a read of the launch lands, the branch the last one found, saved with the Workspace structure) and each worktree by its Workspace, and rows leave the Workspace, Host, and checkout directory to the card. Presentation and collapse choices persist, and search opens matching sections without changing those choices. Terminals lists ordinary shell Panes as one card per Workspace, By Workspace or nested By Host, opening Shell Terminal. Hosts is Host management. The Console reopens the list tab it last showed. On an iPad beside its sidebar the tabs give way to the sidebar: a switch between the two lists at its top, Hosts and Settings as sheets from its foot, and each list's search behind a button there.
+The native dashboard surface, split into Agents, Terminals, GitHub, Usage, Hosts, and Settings tabs. GitHub and Usage each have a switch in Settings, Usage's on its own page beside a page per Host that can leave that Host out; with both on, Settings leaves the tab bar and opens from the Hosts tab (ADR 0065). The two lists share one Host filter, which an open Agent's switcher follows while keeping that Agent's own chip, and each hides its own search field until pulled down. Agents lists Agents across Hosts as a flat list or collapsible sections By Host or By Workspace, opening Agent detail. Both lists name a row's, a card's and a section's Host alone, never its Server; By Host has one section per Host, in the Hosts tab's order, holding all its Servers' items, and leaves out a Host with nothing to list, say or offer, as a connected Rex Host can be (ADR 0047). Workspace sections are scoped to their Server, under its Host's name, and ordered by their first Agent in the existing priority order; Agents keep their relative order within each section. A linked-worktree Workspace nests under the first main-checkout Workspace of the same repository on its Host (a collapsed parent counts its worktrees' Agents), and stays top-level when that Host has no such Workspace with Agents. Until a snapshot proves a Host's Agents, its saved Chat entries are placed by the Workspace structure its last snapshot reported, so its cards keep the shape they had. By Workspace draws each top-level Workspace as a card: a repository's card titles its main checkout by the branch its Agents' Changes reads found (until a read of the launch lands, the branch the last one found, saved with the Workspace structure) and each worktree by its Workspace, and rows leave the Workspace, Host, and checkout directory to the card. Presentation and collapse choices persist, and search opens matching sections without changing those choices. Terminals lists ordinary shell Panes as one card per Workspace, By Workspace or nested By Host, opening Shell Terminal. Hosts is Host management. The Console reopens the list tab it last showed. On an iPad beside its sidebar the tabs give way to the sidebar: a switch at its top between the two lists and the GitHub List and Usage when they are on, Hosts and Settings as sheets from its foot, and each list's search behind a button there.
 _Avoid_: dashboard, home
 
 **Agent Row Layout**:
@@ -479,9 +512,16 @@ _Avoid_: recent link, visible link, link history
 
 **Chat**:
 The native conversation a Claude Code, Codex, Pi, Oh My Pi, Grok Build,
-OpenCode or Antigravity CLI Agent's detail can show in its terminal's place,
-read from the Agent's Transcript. Chat holds no Attach; its Composer and draft are the
-terminal's. Send is one `agent.prompt` request, made only after a screen read
+OpenCode, Antigravity CLI, Amp, Droid or Devin CLI Agent's detail can show in its terminal's place.
+Most programs read from the Agent's Transcript. On POSIX Herdr TUI Hosts, Droid
+follows the session UUID herdr's Droid integration reports for the pane. On macOS
+and Linux herdr-core, tmux and Rex Hosts, Droid's hook identifies the session and transcript
+of the foreground Droid by PID and process start. On POSIX Hosts of every
+Server Kind, Amp Chat reads the thread selected in the foreground Amp terminal
+through Heeler's Amp plugin. Confirm its installation in Chat, then reload
+plugins in Amp. Chat sends plain text to that thread through the plugin (ADR
+0066). Chat holds no Attach; its Composer and draft are the
+terminal's. For transcript-backed Chat on Herdr TUI, Send is one `agent.prompt` request, made only after a screen read
 shows the program's input box empty, and refused for text the program would
 run rather than read. Its `/` menu offers the Agent's skills and `/compact`;
 for OpenCode, only `/compact`. Chat never resends: text left in the box after
@@ -491,7 +531,9 @@ screen, or Ctrl+C in Grok Build once its screen shows the turn running. For
 Grok Build, Chat holds a message when the Agent shows another session, and
 marks one Grok Build recorded elsewhere. When OpenCode leaves the
 conversation herdr reported, as after its `/new`, Chat says so and shows no
-conversation.
+conversation. For Codex, Chat follows a conversation herdr reports only once a
+Codex process in the Agent's pane holds that thread; one on Codex's shared
+server holds none, so there Chat shows no conversation (ADR 0068).
 On herdr-core no server names the conversation. Chat takes it from what the
 Host shows about the Agent's own process, or from the user's one-time choice
 among the candidates it lists, and when it can do neither it says so and how to
@@ -500,8 +542,9 @@ answers keep the rules above, but type through an attach of Chat's own, open
 only for that action, that keeps the Terminal's size, with the Composer's checked
 steps, and read the
 screen from an observing attach's first paint (ADR 0035).
-On Rex, for Claude Code, Codex, Pi and Oh My Pi only, Chat binds the
-conversation as on herdr-core, from what the Host's SSH connection reads
+On Rex, for every program above on macOS and Linux (on native Windows, Claude
+Code, Grok Build, Pi and Oh My Pi), Chat binds the conversation as on herdr-core, from what
+the Host's SSH connection reads
 about the foreground process Rex names, and keeps a choice on this device. A
 Pi or Oh My Pi there is bound from a file Heeler's extension keeps for its
 process, where a label holds it on herdr-core. Its Send, Stop and
@@ -529,8 +572,8 @@ Antigravity CLI, herdr names the conversation id, whose folder Chat finds
 under `~/.gemini/antigravity-cli/brain`. The session
 herdr reports names it; on herdr-core, the session Chat bound (ADR 0034). Heeler only reads it: the app over SFTP, or for
 OpenCode by that query, keeping decoded entries, never tool output, in an
-on-device cache; and the Heeler plugin on the Host itself, or on herdr-core and
-tmux the Host Helper, to total Claude Code, Codex, and Antigravity CLI Token Usage (ADR 0028).
+on-device cache; and the Heeler plugin on the Host itself, or on herdr-core,
+tmux and Rex the Host Helper, to total Claude Code, Codex, and Antigravity CLI Token Usage (ADR 0028).
 _Avoid_: log, history file, session file
 
 **Hand Off**:
@@ -575,7 +618,7 @@ or stops it, such as five hours or a week, each with the share used and when
 it resets, as the service reports them for each Account on a Host. They
 describe the Account, not the Host or an Agent, and are never merged across
 Accounts. Claude Code's are read only when the user turns them on for that
-Host; Antigravity CLI's are on by default per Host and can be turned off (ADR 0028).
+Host; Codex's and Antigravity CLI's are on by default per Host and can be turned off (ADR 0028).
 _Avoid_: quota, rate limit (in copy), plan usage, billing
 
 **Token Usage**:
@@ -585,6 +628,41 @@ estimated cost of those tokens at API list prices. It counts only what the
 Transcripts of the Host's Accounts still hold, and is never an Account's Usage
 Limits or a bill.
 _Avoid_: spend, cost (alone), usage (unqualified), credits
+
+**GitHub List**:
+The pull requests, or the issues, that GitHub finds for the account gh is
+signed in to on one Host, across repositories, as one list under a row of
+filters: State, Person, Repository and Label, kept for each of the two on the
+device. At their defaults it holds the open ones that involve the account:
+pull requests the user opened or whose review is asked of them, issues
+assigned to the user or opened by them. With a Repository chosen, Person
+defaults to Anyone: everyone's open items there. Heeler reads it by running gh over the
+Host's connection and never holds the account's token; on a Mac whose SSH
+session cannot read the login keychain, gh runs once in the desktop session
+instead. It is read for one Host at a time, a Host and not a Server, kept on
+the device for display only at the filters' defaults, and read again when
+shown stale, when a filter changes, when pulled, and on Check Again, never in
+the background (ADR 0065).
+_Avoid_: inbox, notifications, feed, dashboard
+
+**GitHub Detail**:
+One pull request or issue from the GitHub List, read again on its own when it
+opens and on a pull: its description, and a pull request's branches, checks,
+review, changes and comments, or an issue's labels, assignees and comments.
+Kept in memory only; its row replaces the list's copy. Its "⋯" offers
+Comment, Approve, Merge and Close, each one run of gh's own command on the
+Host, sent once, between a read of the item before, which can stop it, and
+one after, which says what came of it (ADR 0065).
+_Avoid_: item page, PR view
+
+**Send to Agent**:
+Putting a message about a GitHub Detail's pull request or issue in a running
+Agent's Composer: one sentence asking it to review, fix failing checks,
+address review comments, work on, investigate or just read the item, and the
+item's address. Agents of the item's Host in a checkout of its repository come
+first, marked On this branch or This repository from what git says there.
+Nothing is sent: the user sends the draft, as with Hand Off (ADR 0065).
+_Avoid_: assign, dispatch, delegate
 
 **Blocked Card**:
 Chat's native answer to the dialog on a Blocked Agent's screen, shown in the
@@ -600,15 +678,19 @@ _Avoid_: approval sheet, permission prompt (the program's own dialog), alert
 
 **Background Work**:
 The Subagents, Workflows and background commands an Agent runs in the
-background (Claude Code Subagents, Workflows, background commands and
-Monitors; Antigravity CLI Subagents, Workflows and non-daemon background
+background (Claude Code Subagents, teammates, Workflows, background commands
+and Monitors; Antigravity CLI Subagents, Workflows and non-daemon background
 commands), which Chat lists over the Composer from their launch and end
 records in the Transcript and, for a Claude Code Workflow, its journal and run
-file beside it. Claude Code records nothing that tells a server from a command
+file beside it, and for a teammate, its own transcript there. Claude Code records nothing that tells a server from a command
 that will end, so each of its background commands is listed. Running work comes first; finished work
 stays listed until the user's next prompt, and the strip over the Composer hides
 once both the foreground turn and all Background Work have ended. Chat only
-shows it and stops none of it. A Subagent is one background agent; a Workflow is
+shows it and stops none of it. A Subagent is one background agent; a teammate
+is one Claude Code spawned with a name, which waits on its mailbox when a turn
+of its own ends and runs again when the Agent or another teammate messages
+it, so its row reads
+done between runs and running again with a fresh clock; a Workflow is
 a script that runs many and is listed as one row with its agents done when its
 journal records them. An Antigravity CLI native **Swarm** (`brain/<id>/.system_generated/swarm`)
 leads that strip with a row of its own, the Swarm Live Bar, and opens a three-tab sheet
@@ -715,11 +797,11 @@ name the user gives it, shown above its text wherever Snippets are listed.
 _Avoid_: macro, template, shortcut, quick reply, tip
 
 **Voice Input**:
-The Composer's mic. With On Device (iOS 26 and later) the phone turns speech
-into text: a recorder outlined in red takes the input's place and shows the
-text as it is heard after the draft, and its Stop adds the text to the end of
-the draft the recording started in, while its Send does that and sends the
-draft. Otherwise
+The Composer's mic. A service that streams (On Device on iOS 26 and later,
+or Volcengine's As You Speak) turns speech into text as it is heard: a
+recorder outlined in red takes the input's place and shows the text after the
+draft, and its Stop adds the text to the end of the draft the recording
+started in, while its Send does that and sends the draft. Otherwise
 a tap records and a second tap stops; the recording goes to the speech service
 the user chose with their own API key, a built-in service or a Custom URL that
 speaks OpenAI's `audio/transcriptions` request, and the text lands once at
@@ -740,11 +822,12 @@ The developer-hosted, stateless forwarder that holds the APNs credentials and re
 _Avoid_: server, backend, push service
 
 **Host Helper**:
-Heeler's own background service on a macOS or Linux herdr-core or tmux Host,
-standing in for the Heeler plugin, which neither server can run. It follows the
-core's events, or the tmux server's Panes, to deliver Agent Notifications and
+Heeler's own background service on a macOS or Linux herdr-core, tmux or Rex
+Host, standing in for the Heeler plugin, which none of those servers can run.
+It follows the core's events, the tmux server's Panes, or the Rex server's
+terminals over its control connection, to deliver Agent Notifications and
 Live Activity updates through the Push Relay while the app is not running, and
-serves Usage reads. It never starts a core or a tmux server. On tmux it also
+serves Usage reads. It never starts a core, a tmux server or a Rex server. On tmux it also
 reads the Program Status of the programs that report one only in their output. The app installs it from its own bundle over SSH, and replaces
 it only with a newer version or when it is missing or damaged. With it come
 Heeler's extensions for Pi and Oh My Pi, which tell Chat their session, placed
@@ -767,8 +850,9 @@ The symmetric key generated on device and stored on a Host during Notification R
 _Avoid_: shared secret, push key
 
 **Notification Registration**:
-The act of writing the device's push token and Notification Key to a Host over SSH, as one entry scoped to the herdr session the Host targets. Per host, repeatable, and independent of Pairing; removing it disables Agent Notifications from that Host. Hosts that resolve to the same remote plugin config directory (one SSH user's config home, whatever the address or herdr session) share one registration file: a Host owns only the entry carrying its own Notification Key, and the plugin delivers an entry only to hooks of that entry's session (session names compare exactly). Two Hosts that target the same herdr session share one entry per device, and the one that registered last receives the notifications. On herdr-core the Host Helper keeps the registrations in its own directory, never in the plugin's, one entry per device for the core session the Host targets, and on tmux one
-entry per device for the tmux server the Host targets.
+The act of writing the device's push token and Notification Key to a Host over SSH, as one entry scoped to the herdr session the Host targets. Per host, repeatable, and independent of Pairing; removing it disables Agent Notifications from that Host. Hosts that resolve to the same remote plugin config directory (one SSH user's config home, whatever the address or herdr session) share one registration file: a Host owns only the entry carrying its own Notification Key, and the plugin delivers an entry only to hooks of that entry's session (session names compare exactly). Two Hosts that target the same herdr session share one entry per device, and the one that registered last receives the notifications. On herdr-core the Host Helper keeps the registrations in its own directory, never in the plugin's, one entry per device for the core session the Host targets, on tmux one
+entry per device for the tmux server the Host targets, and on Rex one entry
+per device for the Host's Rex server.
 _Avoid_: subscribe, enable push
 
 **Transport**:

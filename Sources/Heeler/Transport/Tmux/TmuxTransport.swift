@@ -66,7 +66,7 @@ protocol TmuxTransport: HostHelperConnection {
     /// once, then again each time something changed. The stream ends when the
     /// server stops answering, and throws when the exec fails or goes silent.
     /// Letting go of the stream closes the exec.
-    func inventory() async throws -> AsyncThrowingStream<TmuxInventory, any Error>
+    func inventory() async throws -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error>
 
     /// Opens an Attach on `pane` of the server the last `status()` answered
     /// (ADR 0045): a session of Heeler's own holding the Pane's window, with
@@ -80,6 +80,16 @@ protocol TmuxTransport: HostHelperConnection {
 
     /// Closes the connection.
     func close() async throws
+
+    /// Tears down an unresponsive or superseded connection without waiting
+    /// for graceful protocol shutdown over a dead link.
+    func abandon() async
+}
+
+extension TmuxTransport {
+    func abandon() async {
+        try? await close()
+    }
 }
 
 /// The parts of an SSH connection a tmux transport uses. Real SSH is
@@ -112,6 +122,14 @@ protocol TmuxHostConnection: HostServices, HostHelperHost {
     func openTmuxControlClient(_ script: Data) async throws -> any WindowsTerminalExecChannel
 
     func close() async throws
+
+    func abandon() async
+}
+
+extension TmuxHostConnection {
+    func abandon() async {
+        try? await close()
+    }
 }
 
 /// tmux over SSH exec: its command-line client and nothing else (ADR 0044).
@@ -226,7 +244,7 @@ actor TmuxSSHTransport: TmuxTransport {
             let found = TmuxPaths(executable: executable, socket: socket)
         else {
             throw TransportError.malformedResponse(
-                String(localized: "tmux: The Host's tmux or its socket is at a path Heeler cannot use."))
+                String(localized: "Tmux: The Host's Tmux or its socket is at a path Heeler cannot use."))
         }
         if found != paths {
             paths = found
@@ -260,13 +278,13 @@ actor TmuxSSHTransport: TmuxTransport {
             throughLoginShell: request.runsThroughLoginShell)
         guard result.exitStatus == 0 else {
             throw TransportError.malformedResponse(
-                String(localized: "tmux: The probe exited with status \(result.exitStatus)."))
+                String(localized: "Tmux: The probe exited with status \(result.exitStatus)."))
         }
         let report: TmuxProbe.Report
         do {
             report = try TmuxProbe.parse(stdout: result.stdout, nonce: nonce)
         } catch {
-            throw TransportError.malformedResponse(String(localized: "tmux: The probe's output is unreadable."))
+            throw TransportError.malformedResponse(String(localized: "Tmux: The probe's output is unreadable."))
         }
         if let kernel = report.kernel { self.kernel = kernel }
         if let shell = report.shell { self.shell = shell }
@@ -275,7 +293,7 @@ actor TmuxSSHTransport: TmuxTransport {
 
     // MARK: Inventory
 
-    func inventory() async throws -> AsyncThrowingStream<TmuxInventory, any Error> {
+    func inventory() async throws -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error> {
         try requireOpen()
         guard let paths else { throw TransportError.tmuxServerNotRunning(socketName: socketName) }
         let nonce = nonce()
@@ -292,8 +310,8 @@ actor TmuxSSHTransport: TmuxTransport {
     /// goes silent for longer than its heartbeat allows.
     private static func inventories(
         from channel: any WindowsTerminalExecChannel, nonce: String, silenceLimit: Duration
-    ) -> AsyncThrowingStream<TmuxInventory, any Error> {
-        let (stream, continuation) = AsyncThrowingStream.makeStream(of: TmuxInventory.self)
+    ) -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error> {
+        let (stream, continuation) = AsyncThrowingStream.makeStream(of: TmuxInventoryLoop.Event.self)
         let reading = Task {
             var reader = TmuxInventoryLoop.Reader(nonce: nonce)
             var failure: (any Error)?
@@ -303,8 +321,7 @@ actor TmuxSSHTransport: TmuxTransport {
                     else { break }
                     for event in reader.read(bytes) {
                         switch event {
-                        case .inventory(let inventory): continuation.yield(inventory)
-                        case .alive: break
+                        case .inventory, .alive: continuation.yield(event)
                         case .gone: break loop
                         }
                     }
@@ -361,7 +378,7 @@ actor TmuxSSHTransport: TmuxTransport {
             let reading = TmuxPaneForeground.parse(stdout: result.stdout, pane: pane, nonce: nonce)
         else {
             throw TransportError.malformedResponse(
-                String(localized: "tmux: The Pane's foreground could not be read."))
+                String(localized: "Tmux: The Pane's foreground could not be read."))
         }
         return reading
     }
@@ -370,5 +387,11 @@ actor TmuxSSHTransport: TmuxTransport {
         guard !closed else { return }
         closed = true
         try await connection.close()
+    }
+
+    func abandon() async {
+        guard !closed else { return }
+        closed = true
+        await connection.abandon()
     }
 }

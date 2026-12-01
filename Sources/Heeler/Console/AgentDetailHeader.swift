@@ -70,24 +70,25 @@ struct AgentDetailHeader: View {
     /// clear so the expanded title stays centred; a vertical bar stands
     /// outside the content and needs no horizontal reservation.
     var controlPlacement = AgentDetailHeaderControlPlacement.floating
+    var holdsControlRoom = false
 
-    /// The width of the trailing controls, measured so the leading slot can match it.
     @State private var trailingWidth: CGFloat = 0
-    /// The trailing safe inset, which a floating tab bar takes. The row starts
-    /// this far in too, so the title centres on the content, not the row.
     @State private var trailingSafeInset: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Both side slots are this wide while expanded, so the title sits at the
     /// header's centre rather than between controls of different widths.
     private var slotWidth: CGFloat {
-        controlPlacement == .horizontalToolbar
+        if holdsControlRoom { return Self.sharedCapsuleWidth }
+        return controlPlacement == .horizontalToolbar
             ? barControlsWidth : max(trailingWidth, Self.controlSize)
     }
 
+    static let sharedCapsuleWidth = 2 * capsuleButtonWidth + 2 * capsuleInset
+
     /// As wide as `AgentDetailHeaderTrailingControls` draws in the bar.
     private var barControlsWidth: CGFloat {
-        guard surfaceSwitch != nil else { return Self.controlSize }
-        return 2 * Self.capsuleButtonWidth + 2 * Self.capsuleInset
+        surfaceSwitch == nil ? Self.controlSize : Self.sharedCapsuleWidth
     }
 
     private var showsTitle: Bool { isExpanded || statusTitle != nil }
@@ -103,7 +104,7 @@ struct AgentDetailHeader: View {
             leadingSlot
             if showsTitle, let title {
                 titlePill(title)
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             } else {
                 Spacer(minLength: 0)
             }
@@ -117,20 +118,13 @@ struct AgentDetailHeader: View {
         .foregroundStyle(palette.foreground)
     }
 
-    /// Back while expanded, on a slot as wide as the trailing controls.
-    /// A folded header reserves an empty slot only while showing recovery.
     @ViewBuilder
     private var leadingSlot: some View {
         if controlPlacement != .verticalToolbar {
-            if isExpanded {
-                if let onBack {
-                    AgentDetailHeaderButton("Back", systemImage: "chevron.left", action: onBack)
-                        .headerGlass(in: .circle)
-                        .frame(width: slotWidth, alignment: .leading)
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
-                } else {
-                    Color.clear.frame(width: slotWidth)
-                }
+            if let onBack {
+                AgentDetailHeaderButton("Back", systemImage: "chevron.left", action: onBack)
+                    .headerGlass(in: .circle)
+                    .frame(width: showsTitle ? slotWidth : nil, alignment: .leading)
             } else if showsTitle {
                 Color.clear.frame(width: slotWidth)
             }
@@ -144,6 +138,8 @@ struct AgentDetailHeader: View {
             if showsTitle {
                 Color.clear.frame(width: slotWidth, height: Self.controlSize)
             }
+        case .floating where holdsControlRoom:
+            Color.clear.frame(width: slotWidth, height: Self.controlSize)
         case .floating:
             AgentDetailHeaderTrailingControls(
                 palette: palette, isExpanded: $isExpanded, actions: actions,
@@ -158,55 +154,76 @@ struct AgentDetailHeader: View {
 
     @ViewBuilder
     private func titlePill(_ title: AgentDetailHeaderTitle) -> some View {
-        if let controls = sessionControls, !controls.modelChoices.isEmpty {
-            Menu {
-                Menu("Model", systemImage: "cpu") {
-                    Section("Model") {
-                        Picker("Model", selection: Binding(
-                            get: { controls.modelChoices.first { controls.modelMatches(sessionSettings?.model, $0.id) }?.id ?? "" },
-                            set: { controls.setModel($0) })
-                        ) {
-                            ForEach(controls.modelChoices, id: \.id) { choice in
-                                Text(choice.title).tag(choice.id)
-                            }
-                        }
-                        .labelsHidden()
-                        .disabled(!controls.isEnabled || statusTitle != nil)
-                    }
-                    if !controls.effortChoices.isEmpty {
-                        Section("Effort") {
-                            Picker("Effort", selection: Binding(
-                                get: { sessionSettings?.effort ?? "" }, set: { controls.setEffort($0) })
+        let mark = AgentKindMark(kind: title.kind)
+        let primary = statusTitle ?? title.title
+        let subtitleParts = title.connection.map { [$0] } ?? [
+            mark.artwork == nil ? mark.label : nil,
+            title.folder,
+            sessionSettings?.modelLine,
+        ].compactMap { $0 }
+        let largeContentText = subtitleParts.isEmpty
+            ? primary : "\(primary)\n\(subtitleParts.joined(separator: " · "))"
+
+        Group {
+            if let controls = sessionControls, !controls.modelChoices.isEmpty {
+                Menu {
+                    Menu("Model", systemImage: "cpu") {
+                        Section("Model") {
+                            Picker("Model", selection: Binding(
+                                get: { controls.modelChoices.first { controls.modelMatches(sessionSettings?.model, $0.id) }?.id ?? "" },
+                                set: { controls.setModel($0) })
                             ) {
-                                ForEach(controls.effortChoices, id: \.self) { level in
-                                    Text(level).tag(level)
+                                ForEach(controls.modelChoices, id: \.id) { choice in
+                                    Text(choice.title).tag(choice.id)
                                 }
                             }
                             .labelsHidden()
                             .disabled(!controls.isEnabled || statusTitle != nil)
                         }
+                        if !controls.effortChoices.isEmpty {
+                            Section("Effort") {
+                                Picker("Effort", selection: Binding(
+                                    get: { sessionSettings?.effort ?? "" }, set: { controls.setEffort($0) })
+                                ) {
+                                    ForEach(controls.effortChoices, id: \.self) { level in
+                                        Text(level).tag(level)
+                                    }
+                                }
+                                .labelsHidden()
+                                .disabled(!controls.isEnabled || statusTitle != nil)
+                            }
+                        }
                     }
+                } label: {
+                    titleLabel(title)
+                        .contentShape(.capsule)
                 }
-            } label: {
+                .buttonStyle(.plain)
+                .menuOrder(.fixed)
+                .accessibilityLabel("Agent settings")
+                .accessibilityValue(sessionSettings?.modelLine ?? String(localized: "Model"))
+                .accessibilityHint("Select model and effort for \(title.title)")
+                .accessibilityIdentifier("agent-header-model")
+            } else {
                 titleLabel(title)
-                    .contentShape(.capsule)
             }
-            .buttonStyle(.plain)
-            .menuOrder(.fixed)
-            .accessibilityLabel("Agent settings")
-            .accessibilityValue(sessionSettings?.modelLine ?? String(localized: "Model"))
-            .accessibilityHint("Select model and effort for \(title.title)")
-            .accessibilityIdentifier("agent-header-model")
-        } else {
-            titleLabel(title)
+        }
+        .accessibilityShowsLargeContentViewer {
+            if let artwork = mark.artwork {
+                Label {
+                    Text(verbatim: largeContentText)
+                } icon: {
+                    Image(artwork.template)
+                        .renderingMode(.template)
+                }
+            } else {
+                Text(verbatim: largeContentText)
+            }
         }
     }
 
-    /// Fills the room between equal side slots. Long models truncate rather
-    /// than pushing Back or More outside the screen.
     private func titleLabel(_ title: AgentDetailHeaderTitle) -> some View {
         let mark = AgentKindMark(kind: title.kind)
-        // Claude's square asset has vertical padding; match the folder's visible height.
         let markSize: CGFloat = mark.artwork == AgentKindMark.artwork(for: .claude) ? 18 : 12
         let hasModel = !(sessionSettings?.model ?? "").isEmpty
         let offersModelMenu = !(sessionControls?.modelChoices.isEmpty ?? true)
@@ -224,7 +241,13 @@ struct AgentDetailHeader: View {
                     .lineLimit(1)
             }
             Group {
-                if title.folder != nil && hasModel {
+                if let connection = title.connection {
+                    HStack(spacing: 4) {
+                        Image(systemName: "desktopcomputer")
+                            .accessibilityHidden(true)
+                        Text(verbatim: connection)
+                    }
+                } else if title.folder != nil && hasModel {
                     ViewThatFits(in: .horizontal) {
                         subtitleRow(
                             title, mark: mark, markSize: markSize, includeFolder: true,
@@ -449,8 +472,9 @@ private struct AgentDetailHeaderMenuItems: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ForEach(actions) { @Sendable action in
+        ForEach(Array(actions.enumerated()), id: \.offset) { @Sendable item in
             MainActorContent {
+                let action = item.element
                 Button(action: action.perform) {
                     Label(action.title, systemImage: action.systemImage)
                     if let subtitle = action.subtitle {
@@ -509,6 +533,7 @@ struct AgentDetailHeaderTitle: Equatable {
     let title: String
     let kind: String
     let directory: String?
+    var connection: String?
 
     var folder: String? { directory.map(RemoteHostPath.lastComponent(of:)) }
 }
@@ -522,6 +547,12 @@ extension AgentDetailHeaderTitle {
             title: AgentTerminalView.displayTitle(for: agent),
             kind: agent.agent.kind,
             directory: agent.agent.cwd.isEmpty ? nil : agent.agent.cwd)
+    }
+
+    init(hostName: String, serverKind: ServerKind?) {
+        self.init(
+            title: hostName, kind: "", directory: nil,
+            connection: serverKind?.displayName ?? String(localized: "Host"))
     }
 }
 
@@ -542,18 +573,29 @@ struct AgentDetailSurfaceSwitch {
     }
 }
 
-/// One of the actions in `AgentDetailHeader`'s More menu. Isolated to the
-/// main actor, which makes it Sendable: the menu's `ForEach` content is
-/// `@Sendable` and hands each action to `MainActorContent` (#471).
 @MainActor
 struct AgentDetailHeaderAction: Identifiable {
+    let actionID: String
     let title: LocalizedStringKey
     let systemImage: String
-    /// A second line under the title, such as the id Copy Pane ID copies.
     var subtitle: String?
     let perform: () -> Void
 
-    nonisolated var id: String { systemImage }
+    init(
+        id: String? = nil,
+        title: LocalizedStringKey,
+        systemImage: String,
+        subtitle: String? = nil,
+        perform: @escaping () -> Void
+    ) {
+        actionID = id ?? systemImage
+        self.title = title
+        self.systemImage = systemImage
+        self.subtitle = subtitle
+        self.perform = perform
+    }
+
+    nonisolated var id: String { actionID }
 }
 
 /// An icon button inside `AgentDetailHeader`. It has no surface of its own:

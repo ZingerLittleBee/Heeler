@@ -9,7 +9,7 @@ Connect listing text for `scripts/store-shots.py asc`:
 | `keywords.txt` | `keywords` | 100 |
 | `description.txt` | `description` | 4000 |
 
-These files match the listing uploaded for 0.1.21, which names Herdr TUI, the
+These files match the listing saved for 0.1.25, which names Herdr TUI, the
 Herdr desktop app, tmux and Rex side by side. Compare them against the live App
 Store Connect listing before any upload, so store edits made since are not
 overwritten.

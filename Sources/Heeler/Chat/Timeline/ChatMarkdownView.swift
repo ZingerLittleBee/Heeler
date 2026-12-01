@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// An assistant message's Markdown, one block at a time: paragraphs and
 /// headings as text, list items after their markers, quotes with a bar,
@@ -163,7 +164,8 @@ struct ChatMarkdownView: View {
                 if !chunk.characters.isEmpty { pieces.append(Text(chunk)) }
                 chunk = AttributedString()
                 // A no-break space keeps the symbol on its path's line.
-                pieces.append(Text("\(Image(systemName: "photo"))\u{00A0}").foregroundStyle(.tint))
+                let symbol = ChatImageLink.mediaKind(for: path) == .video ? "film" : "photo"
+                pieces.append(Text("\(Image(systemName: symbol))\u{00A0}").foregroundStyle(.tint))
             }
             previousPath = path
             chunk.append(styled[run.range])
@@ -187,27 +189,60 @@ struct ChatImageOpener {
     }
 }
 
+/// Opens a web link that names the Host's loopback interface, where the
+/// browser would look on this device. False leaves the link to the browser.
+/// Rows that can show a port preview put one in the environment.
+struct ChatHostLinkOpener {
+    let open: @MainActor (URL) -> Bool
+}
+
 extension EnvironmentValues {
     @Entry var chatImageOpener: ChatImageOpener? = nil
+    @Entry var chatFileOpener: (@MainActor (String, String?) -> Void)? = nil
+    @Entry var chatHostLinkOpener: ChatHostLinkOpener? = nil
+    /// Whether VoiceOver reads the Markdown within one element, as a Chat
+    /// message (`accessibilityElement(children: .combine)`). That element
+    /// leaves out what a scroll view holds.
+    @Entry var chatMarkdownReadsAsOne = false
 }
 
 extension View {
     /// What links in message text do: web links that pass `ChatLinkPolicy`
-    /// open in the browser and image paths in Chat's preview; nothing else
-    /// the model wrote acts on the phone.
+    /// open in the browser, or in a port preview when they name the Host's
+    /// own loopback interface, and image paths in Chat's preview; nothing
+    /// else the model wrote acts on the phone.
     func chatMessageLinks(opener: ChatImageOpener?) -> some View {
-        environment(\.openURL, OpenURLAction { url in
-            if let reference = ChatImageLink.opening(url) {
-                opener?.open(reference.path, reference.title)
-                return opener == nil ? .discarded : .handled
+        modifier(ChatMessageLinks(imageOpener: opener))
+    }
+}
+
+private struct ChatMessageLinks: ViewModifier {
+    let imageOpener: ChatImageOpener?
+    @Environment(\.chatFileOpener) private var fileOpener
+    @Environment(\.chatHostLinkOpener) private var hostLinkOpener
+
+    func body(content: Content) -> some View {
+        content.environment(\.openURL, OpenURLAction { url in
+            if url.scheme == "heeler-chat-file", let fileOpener,
+                let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "path" })?.value {
+                fileOpener(path, nil)
+                return .handled
             }
-            return ChatLinkPolicy.allows(url) ? .systemAction : .discarded
+            if let reference = ChatImageLink.opening(url) {
+                imageOpener?.open(reference.path, reference.title)
+                return imageOpener == nil ? .discarded : .handled
+            }
+            guard ChatLinkPolicy.allows(url) else { return .discarded }
+            if let hostLinkOpener, hostLinkOpener.open(url) { return .handled }
+            return .systemAction
         })
     }
 }
 
 private struct ChatMarkdownBlockView: View {
+    @Environment(\.chatFileOpener) private var fileOpener
     @Environment(\.themeColors) private var themeColors
+    @Environment(\.displayScale) private var displayScale
     let block: ChatMarkdownBlock
     let isMuted: Bool
     @ScaledMetric(relativeTo: .body) private var indent: CGFloat = 18
@@ -249,10 +284,7 @@ private struct ChatMarkdownBlockView: View {
                 .accessibilityAddTraits(.isHeader)
         case .listItem(let marker):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(marker)
-                    .font(.body.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: indent - 6, alignment: .trailing)
+                markerView(marker)
                 styledText(in: .body)
             }
         case .code(let language):
@@ -262,8 +294,10 @@ private struct ChatMarkdownBlockView: View {
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                Text(ChatMarkdownView.codeText(block.content, opensImages: imageOpener != nil))
-                    .font(.system(.footnote, design: .monospaced))
+                let baseContent = fileOpener != nil && block.hasFileLinks
+                    ? block.styledContentWithFileLinks : block.content
+                Text(ChatMarkdownView.codeText(baseContent, opensImages: imageOpener != nil && block.hasImageLinks))
+                    .font(.footnote.monospaced())
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -275,11 +309,9 @@ private struct ChatMarkdownBlockView: View {
                 Text(verbatim: block.text).font(.body)
             }
         case .thematicBreak:
-            // A `Divider` would follow the axis of the `HStack` in `body`
-            // and stand upright.
             Rectangle()
                 .fill(Color(uiColor: .separator))
-                .frame(height: 1 / 3)
+                .frame(height: 1 / max(displayScale, 1))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
         case .html:
@@ -288,35 +320,73 @@ private struct ChatMarkdownBlockView: View {
         }
     }
 
+    /// A bullet or number, or a task's box as a symbol, read-only, sized and
+    /// set on the baseline like a bullet. The box's label goes on the view:
+    /// on the `Text` it was lost where the marker is its own element, as in
+    /// a GitHub description.
+    @ViewBuilder
+    private func markerView(_ marker: String) -> some View {
+        let box: (symbol: String, label: Text)? = switch marker {
+        case ChatMarkdownBlock.openTask:
+            ("square", Text("Unchecked", comment: "VoiceOver: a task in a message's or description's checklist that is not done."))
+        case ChatMarkdownBlock.doneTask:
+            ("checkmark.square", Text("Checked", comment: "VoiceOver: a task in a message's or description's checklist that is done."))
+        default:
+            nil
+        }
+        let view = (box.map { Text(Image(systemName: $0.symbol)).font(.subheadline) } ?? Text(marker))
+            .font(.body.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .frame(minWidth: indent - 6, alignment: .trailing)
+        if let box {
+            view.accessibilityLabel(box.label)
+        } else {
+            view
+        }
+    }
+
     @ViewBuilder
     private func styledText(in font: Font) -> some View {
         if imageOpener != nil, block.hasImageLinks {
-            ChatMarkdownView.text(block.content, in: font, opensImages: true)
+            let baseContent = fileOpener != nil && block.hasFileLinks
+                ? ChatFileLink.enabling(in: block.content, enabled: true) : block.content
+            ChatMarkdownView.text(baseContent, in: font, opensImages: true)
                 .font(font)
         } else {
-            Text(block.styledContent)
+            Text(fileOpener != nil && block.hasFileLinks ? block.styledContentWithFileLinks : block.styledContent)
                 .font(font)
         }
     }
 }
 
-/// A native table with stable column widths across every row. Wide tables
-/// scroll within their own bounds; ordinary two-column tables fit the phone.
 struct ChatMarkdownTableView: View {
+    @Environment(\.chatFileOpener) private var fileOpener
     @Environment(\.themeColors) private var themeColors
     let table: ChatMarkdownBlock.Table
     @ScaledMetric(relativeTo: .subheadline) private var minimumColumnWidth: CGFloat = 112
     @Environment(\.chatImageOpener) private var imageOpener
+    @Environment(\.chatMarkdownReadsAsOne) private var readsAsOne
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             grid
-            ScrollView(.horizontal) { grid }
+            scrollingGrid
         }
         .clipShape(.rect(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(Color(uiColor: .separator), lineWidth: 0.5)
+        }
+    }
+
+    @ViewBuilder
+    private var scrollingGrid: some View {
+        if readsAsOne, voiceOverEnabled || UIAccessibility.isVoiceOverRunning {
+            ScrollView(.horizontal) { grid }
+                .accessibilityRepresentation { grid }
+        } else {
+            ScrollView(.horizontal) { grid }
         }
     }
 
@@ -339,7 +409,7 @@ struct ChatMarkdownTableView: View {
                                 .overlay(alignment: .trailing) {
                                     Rectangle().fill(Color(uiColor: .separator)).frame(width: 0.5)
                                 }
-                                .accessibilityAddTraits(row == 0 ? .isHeader : [])
+                                .modifier(ChatMarkdownTableCellAccessibility(table: table, row: row, column: column))
                         }
                     }
                 }
@@ -349,9 +419,13 @@ struct ChatMarkdownTableView: View {
 
     private func cellText(row: Int, column: Int) -> Text {
         if imageOpener != nil, table.hasImageLinks {
-            return ChatMarkdownView.text(table.rows[row][column], in: .subheadline, opensImages: true)
+            let cell = fileOpener != nil && table.hasFileLinks
+                ? ChatFileLink.enabling(in: table.rows[row][column], enabled: true)
+                : table.rows[row][column]
+            return ChatMarkdownView.text(cell, in: .subheadline, opensImages: true)
         }
-        return Text(table.styledRows[row][column])
+        let rows = fileOpener != nil && table.hasFileLinks ? table.styledRowsWithFileLinks : table.styledRows
+        return Text(rows[row][column])
     }
 
     private func alignment(for column: ChatMarkdownBlock.Table.Alignment) -> Alignment {
@@ -367,6 +441,32 @@ struct ChatMarkdownTableView: View {
         case .left: .leading
         case .center: .center
         case .right: .trailing
+        }
+    }
+}
+
+/// How VoiceOver reads a table cell. A header cell names its column; it is
+/// not a heading that starts a section, and with that trait every column
+/// read as one, and a message holding a table as a heading. A value is read
+/// after its column's name ("Route, exec"), as a data table's cells are, so
+/// the header row, which those names repeat, is not read on its own. A
+/// table of only a header row reads it as text.
+private struct ChatMarkdownTableCellAccessibility: ViewModifier {
+    let table: ChatMarkdownBlock.Table
+    let row: Int
+    let column: Int
+
+    func body(content: Content) -> some View {
+        let header = String(table.rows[0][column].characters).trimmingCharacters(in: .whitespaces)
+        if row == 0 {
+            content.accessibilityHidden(table.rows.count > 1)
+        } else if header.isEmpty || table.rows[row][column].characters.isEmpty {
+            content
+        } else {
+            content.accessibilityLabel { label in
+                Text(verbatim: header)
+                label
+            }
         }
     }
 }

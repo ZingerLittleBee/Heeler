@@ -42,6 +42,15 @@ extension ChatTranscriptAdapter {
                 },
                 identity: { PiTranscriptLocator.sessionID(inHead: $0) },
                 echoesByEntry: true)
+        case .devin:
+            ChatTranscriptAdapter(revision: DevinTranscriptReducer.revision, joinsCachedHistory: false, makeReducer: { _ in DevinTranscriptReducer() },
+                                  echoesByEntry: true, makeRecordSource: { DevinRecordSource(session: $0, root: $1) },
+                                  migrateCache: DevinTranscriptReducer.migrateCache)
+        case .droid:
+            ChatTranscriptAdapter(
+                revision: 1, wantsFirstLine: true, joinsCachedHistory: false,
+                makeReducer: { DroidTranscriptReducer(firstLine: $0.firstLine) },
+                identity: DroidTranscriptLocator.sessionID(inHead:), echoesByEntry: true)
         case .grok:
             .grok
         case .agy:
@@ -49,6 +58,12 @@ extension ChatTranscriptAdapter {
         case .opencode:
             // Read by query from OpenCode's session store (ADR 0025).
             openCode
+        case .amp:
+            ChatTranscriptAdapter(
+                revision: AmpTranscriptReducer.revision, joinsCachedHistory: false,
+                makeReducer: { _ in AmpTranscriptReducer() },
+                echoesByEntry: true, makeRecordSource: { id, _ in AmpRecordSource(thread: id) },
+                migrateCache: AmpTranscriptReducer.migrateCache)
         }
     }
 
@@ -62,5 +77,5 @@ extension ChatTranscriptAdapter {
         joinsCachedHistory: false,
         makeReducer: { _ in OpenCodeTranscriptReducer() },
         echoesByEntry: true,
-        makeRecordSource: { OpenCodeSessionID($0).map { OpenCodeRecordSource(session: $0) } })
+        makeRecordSource: { id, _ in OpenCodeSessionID(id).map { OpenCodeRecordSource(session: $0) } })
 }

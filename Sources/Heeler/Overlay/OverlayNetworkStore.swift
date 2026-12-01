@@ -195,9 +195,13 @@ final class OverlayNetworkStore {
         knownTailscaleLogins = Set(
             (defaults.stringArray(forKey: Self.knownLoginsKey) ?? []).compactMap(UUID.init(uuidString:)))
             .intersection(networks.filter { $0.kind == .tailscale }.map(\.id))
-        migrateLegacyZeroTierPlanet()
+        if networks.contains(where: { $0.kind == .zerotier }) {
+            migrateLegacyZeroTierPlanet()
+        }
         publish()
-        refreshZeroTierDeviceState()
+        if networks.contains(where: { $0.kind == .zerotier }) {
+            refreshZeroTierDeviceState()
+        }
     }
 
     /// A process-local catalog for previews and tests that never touches
@@ -414,6 +418,10 @@ final class OverlayNetworkStore {
         signInResumeTask = nil
         await resuming?.value
         await runtime.suspend()
+    }
+
+    func handleNetworkPathChange() async {
+        await runtime.handleNetworkPathChange()
     }
 
     /// Brings the network's node up, then records what it reports.

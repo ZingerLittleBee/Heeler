@@ -19,13 +19,15 @@ struct TmuxPaneFeed: Sendable {
         case end(End)
     }
 
-    enum End: Equatable, Sendable {
+    enum End: Error, Equatable, Sendable {
         /// The Pane is gone, or Heeler closed its window once no session of the
         /// user's held it any more.
         case paneGone
         /// Heeler's session no longer holds the Pane: it ended, its client was
         /// moved, or the Pane went to another window.
         case sessionLeft
+        /// The same live Pane now belongs to another user window.
+        case moved
         /// tmux could not say what the Pane looks like, three times over.
         case paintFailed
     }
@@ -65,6 +67,7 @@ struct TmuxPaneFeed: Sendable {
     private var purposes: [UInt64: Purpose] = [:]
     private var generation: UInt64 = 0
     private var paint: Paint?
+    private var capturedHistory: [Data]?
     private var attempts = 0
     private var painted = false
     private var checking = false
@@ -75,6 +78,7 @@ struct TmuxPaneFeed: Sendable {
     private var paintBracketedPaste: Bool?
     private var outputModes = TerminalModeTracker()
     private var ended = false
+    private(set) var paneSize: (columns: Int, rows: Int)?
 
     /// `includingHistory` when the terminal has no history of the Pane yet.
     init(pane: String, window: String, session: String, viewRows: Int, includingHistory: Bool) {
@@ -144,7 +148,8 @@ struct TmuxPaneFeed: Sendable {
     private mutating func beginPaint() -> [Action] {
         generation += 1
         attempts += 1
-        let steps = TmuxPanePaint.steps(includingHistory: wantsHistory && !painted)
+        let needsHistory = wantsHistory && !painted && capturedHistory == nil
+        let steps = TmuxPanePaint.steps(includingHistory: needsHistory)
         paint = Paint(generation: generation, steps: steps)
         return steps.map { send(TmuxPanePaint.command($0, pane: pane), for: .paint(generation: generation, step: $0)) }
     }
@@ -179,6 +184,9 @@ struct TmuxPaneFeed: Sendable {
 
     private mutating func finishPaint(_ paint: Paint) -> [Action] {
         self.paint = nil
+        if let historyReply = paint.replies[.history], historyReply.succeeded {
+            capturedHistory = historyReply.lines
+        }
         guard let modes = paint.replies[.modes]?.lines.first.flatMap(TmuxPaneModes.init) else {
             return attempts < Self.paintAttempts ? beginPaint() : end(.paintFailed)
         }
@@ -187,9 +195,12 @@ struct TmuxPaneFeed: Sendable {
         }
         attempts = 0
         painted = true
+        paneSize = (modes.width, modes.height)
+        let history = paint.replies[.history]?.lines ?? capturedHistory
+        capturedHistory = nil
         let bytes = TmuxPanePaint.bytes(
             modes: modes,
-            history: paint.replies[.history]?.lines,
+            history: history,
             screen: paint.replies[.screen]?.lines ?? [],
             normalScreen: paint.replies[.normalScreen]?.lines ?? [],
             viewRows: viewRows)
@@ -232,7 +243,10 @@ struct TmuxPaneFeed: Sendable {
         let links = reply.lines.map { String(decoding: $0, as: UTF8.self).split(separator: " ").map(String.init) }
             .filter { $0.count == 3 }
         guard reply.succeeded, !links.isEmpty else { return end(.paneGone) }
-        guard links.contains(where: { $0[0] == session && $0[1] == window }) else { return end(.sessionLeft) }
+        guard links.contains(where: { $0[0] == session && $0[1] == window }) else {
+            let moved = links.contains { $0[1] != window && $0[2] == "0" }
+            return end(moved ? .moved : .sessionLeft)
+        }
         if links.allSatisfy({ $0[2] == "1" }) {
             return [send(TmuxControlCommand(["kill-window", "-t", window]), for: .closeWindow)]
         }

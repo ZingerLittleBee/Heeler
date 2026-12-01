@@ -122,11 +122,13 @@ class SshdConfigTests(unittest.TestCase):
                          "HostKey /tmp/heeler-iso/ssh/host_ed25519",
                          "PidFile /tmp/heeler-iso/ssh/sshd.pid",
                          "AuthorizedKeysFile /tmp/heeler-iso/ssh/authorized_keys",
-                         "PasswordAuthentication no", "AllowUsers tester", "StrictModes no",
+                         "PasswordAuthentication no", "UseDNS no",
+                         "MaxStartups 100:30:200", "PerSourceMaxStartups none",
+                         "AllowUsers tester", "StrictModes no",
                          "PerSourcePenalties no", "AllowStreamLocalForwarding yes",
                          "Subsystem sftp /usr/libexec/sftp-server",
                          "SetEnv HOME=/tmp/heeler-iso/home",
-                         "ForceCommand exec /bin/sh /tmp/heeler-iso/force-command.sh"):
+                         "ForceCommand exec /tmp/heeler-iso/force-command.sh"):
             self.assertIn(expected, lines)
 
     @unittest.skipUnless(sys.platform == "darwin" and Path("/usr/sbin/sshd").exists(),

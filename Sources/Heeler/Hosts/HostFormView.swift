@@ -12,17 +12,20 @@ struct HostFormView: View {
     let editing: Host
 
     @State private var draft: HostDraft
-    @State private var saveFailed = false
-    /// The route page on screen: Add Route's, or a listed route's.
+    @State private var saveErrorMessage: String?
     @State private var routePath: [HostRoutePage] = []
-    /// Reorder and delete controls for the Routes list, from its header.
     @State private var isEditingRoutes = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(store: HostStore, editing: Host) {
         self.store = store
         self.editing = editing
         _draft = State(initialValue: HostDraft(host: editing))
+    }
+
+    private var hasUnsavedChanges: Bool {
+        draft != HostDraft(host: editing)
     }
 
     var body: some View {
@@ -53,10 +56,18 @@ struct HostFormView: View {
                         .disabled(!draft.canSave(editing: editing))
                 }
             }
-            .alert("Could not save the Host", isPresented: $saveFailed) {
-                Button("OK", role: .cancel) {}
+            .alert(
+                "Could not save the Host",
+                isPresented: Binding(
+                    get: { saveErrorMessage != nil },
+                    set: { if !$0 { saveErrorMessage = nil } })
+            ) {
+                Button("OK", role: .cancel) { saveErrorMessage = nil }
+            } message: {
+                Text(saveErrorMessage ?? "")
             }
         }
+        .interactiveDismissDisabled(hasUnsavedChanges)
     }
 
     /// Split out of `body` so the type checker sees two smaller
@@ -98,7 +109,7 @@ struct HostFormView: View {
                 Spacer()
                 if draft.routes.count > 1 {
                     Button(isEditingRoutes ? "Done" : "Edit") {
-                        withAnimation { isEditingRoutes.toggle() }
+                        withAnimation(reduceMotion ? nil : .default) { isEditingRoutes.toggle() }
                     }
                     .font(.subheadline)
                     .textCase(nil)
@@ -139,9 +150,25 @@ struct HostFormView: View {
         do {
             try store.updateHost(with: host, password: draft.passwordUpdate)
         } catch {
-            saveFailed = true
+            saveErrorMessage = Self.saveFailureMessage(for: error)
             return
         }
         dismiss()
+    }
+
+    private static func saveFailureMessage(for error: any Error) -> String {
+        switch error {
+        case HostStoreError.unknownHost:
+            return String(localized: "This Host is no longer in the catalog.")
+        case HostStoreError.catalogUnreadable:
+            return String(localized: "The Host catalog could not be read, so changes were not saved.")
+        case HostStoreError.sessionNameRefused(let reason):
+            return reason
+        default:
+            let description = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+            return description.isEmpty
+                ? String(localized: "The changes could not be saved.")
+                : description
+        }
     }
 }

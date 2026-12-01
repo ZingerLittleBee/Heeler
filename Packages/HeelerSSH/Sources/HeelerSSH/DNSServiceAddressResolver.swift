@@ -73,6 +73,14 @@ struct DNSServiceFunctions: Sendable {
 }
 
 final class DNSServiceQuery: @unchecked Sendable {
+    private enum FamilyState {
+        case pending
+        case received
+        case absent
+    }
+
+    private static let resolutionDelay: DispatchTimeInterval = .milliseconds(50)
+
     private let functions: DNSServiceFunctions
     private let queue = DispatchQueue(
         label: "dev.bybee.heeler.ssh.dns-resolution",
@@ -80,9 +88,13 @@ final class DNSServiceQuery: @unchecked Sendable {
 
     private var reference: DNSServiceRef?
     private var timer: DispatchSourceTimer?
+    private var resolutionDelayTimer: DispatchSourceTimer?
     private var continuation: CheckedContinuation<[SocketAddress], any Error>?
     private var result: Result<[SocketAddress], any Error>?
-    private var addresses: [SocketAddress] = []
+    private var ipv4State: FamilyState = .pending
+    private var ipv6State: FamilyState = .pending
+    private var ipv4Addresses: [SocketAddress] = []
+    private var ipv6Addresses: [SocketAddress] = []
     private var callbackContext: UnsafeMutableRawPointer?
     private var port: UInt16 = 0
 
@@ -156,10 +168,18 @@ final class DNSServiceQuery: @unchecked Sendable {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + dispatchInterval(until: deadline))
         timer.setEventHandler { [self] in
-            finish(.failure(SSHError.timedOut))
+            if hasAddresses {
+                finish(.success(interleavedAddresses()))
+            } else {
+                finish(.failure(SSHError.timedOut))
+            }
         }
         self.timer = timer
         timer.activate()
+    }
+
+    private var hasAddresses: Bool {
+        !ipv6Addresses.isEmpty || !ipv4Addresses.isEmpty
     }
 
     fileprivate func receive(
@@ -168,28 +188,100 @@ final class DNSServiceQuery: @unchecked Sendable {
         address: UnsafePointer<sockaddr>?
     ) {
         guard result == nil else { return }
+        if error == kDNSServiceErr_NoSuchRecord {
+            if let address {
+                switch Int32(address.pointee.sa_family) {
+                case AF_INET:
+                    if ipv4Addresses.isEmpty { ipv4State = .absent }
+                case AF_INET6:
+                    if ipv6Addresses.isEmpty { ipv6State = .absent }
+                default:
+                    if ipv4State == .pending { ipv4State = .absent }
+                    if ipv6State == .pending { ipv6State = .absent }
+                }
+            } else {
+                if ipv4State == .pending { ipv4State = .absent }
+                if ipv6State == .pending { ipv6State = .absent }
+            }
+            guard flags & kDNSServiceFlagsMoreComing == 0 else { return }
+            evaluateCompletion()
+            return
+        }
         guard error == kDNSServiceErr_NoError else {
+            if error == kDNSServiceErr_Timeout, hasAddresses {
+                finish(.success(interleavedAddresses()))
+                return
+            }
             finish(.failure(
                 error == kDNSServiceErr_Timeout
                     ? SSHError.timedOut
                     : SSHError.connectionFailed))
             return
         }
-        if let address, let socketAddress = SocketAddress(address, port: port) {
-            addresses.append(socketAddress)
+        if flags & kDNSServiceFlagsAdd != 0,
+           let address,
+           let socketAddress = SocketAddress(address, port: port)
+        {
+            switch socketAddress.family {
+            case AF_INET6:
+                if !ipv6Addresses.contains(socketAddress) {
+                    ipv6Addresses.append(socketAddress)
+                }
+                ipv6State = .received
+            case AF_INET:
+                if !ipv4Addresses.contains(socketAddress) {
+                    ipv4Addresses.append(socketAddress)
+                }
+                ipv4State = .received
+            default:
+                break
+            }
         }
         guard flags & kDNSServiceFlagsMoreComing == 0 else { return }
-        guard !addresses.isEmpty else {
-            finish(.failure(SSHError.connectionFailed))
+        evaluateCompletion()
+    }
+
+    private func evaluateCompletion() {
+        if ipv4State != .pending, ipv6State != .pending {
+            if hasAddresses {
+                finish(.success(interleavedAddresses()))
+            } else {
+                finish(.failure(SSHError.connectionFailed))
+            }
             return
         }
-        finish(.success(addresses))
+        guard hasAddresses, resolutionDelayTimer == nil else { return }
+        let delayTimer = DispatchSource.makeTimerSource(queue: queue)
+        delayTimer.schedule(deadline: .now() + Self.resolutionDelay)
+        delayTimer.setEventHandler { [self] in
+            finish(.success(interleavedAddresses()))
+        }
+        resolutionDelayTimer = delayTimer
+        delayTimer.activate()
+    }
+
+    private func interleavedAddresses() -> [SocketAddress] {
+        var result: [SocketAddress] = []
+        result.reserveCapacity(ipv6Addresses.count + ipv4Addresses.count)
+        let maxCount = max(ipv6Addresses.count, ipv4Addresses.count)
+        for index in 0..<maxCount {
+            if index < ipv6Addresses.count {
+                result.append(ipv6Addresses[index])
+            }
+            if index < ipv4Addresses.count {
+                result.append(ipv4Addresses[index])
+            }
+        }
+        return result
     }
 
     private func finish(_ result: Result<[SocketAddress], any Error>) {
         guard self.result == nil else { return }
         self.result = result
 
+        resolutionDelayTimer?.setEventHandler {}
+        resolutionDelayTimer?.cancel()
+        resolutionDelayTimer = nil
         timer?.setEventHandler {}
         timer?.cancel()
         timer = nil

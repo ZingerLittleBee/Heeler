@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compose the Servers App Store screenshot for iPhone, iPad and iPhone Duo.
 
-Two real captures of one machine that runs Herdr TUI, herdr-core, tmux and Rex:
+Two real captures of one machine that runs Herdr TUI, Herdr Core, Tmux and Rex:
 the Hosts list, where its row carries a tag per Server, and its Host page,
 where each Server has a switch. Pieces are scaled uniformly and masked; no UI
 is repainted.
@@ -26,15 +26,18 @@ SLUG = "01a-herdr-tmux-rex.png"
 
 ACCENT = (96, 200, 240)
 WHITE = (255, 255, 255)
-HEADLINE = "Herdr, tmux or Rex."
-SUBHEAD = "Add a machine once. Heeler finds every server it runs: Herdr TUI, the Herdr desktop app, tmux and Rex."
+HEADLINE = "Herdr, Tmux or Rex."
+SUBHEAD = "Add a machine once. Heeler finds every server it runs: Herdr TUI, the Herdr desktop app, Tmux and Rex."
 LABEL = "ONE HOST, FOUR SERVERS"
 FOOTNOTE = "Live terminals and Chat on all four."
 
 IPHONE = (1320, 2868)
 # The Hosts list's row, and the Host page from its Servers heading to the footer.
-IPHONE_ROW = (60, 636, 1260, 857)
-IPHONE_SERVERS = (30, 340, 1290, 1664)
+IPHONE_ROW = (60, 636, 1260, 854)
+IPHONE_SERVERS = (30, 376, 1290, 1735)
+IPAD = (2064, 2752)
+IPAD_ROW = (484, 1098, 1580, 1244)
+IPAD_SERVERS = (452, 778, 1612, 1843)
 
 Box = tuple[int, int, int, int]
 
@@ -149,17 +152,16 @@ def iphone() -> Image.Image:
 
 def ipad() -> Image.Image:
     size = (2752, 2064)
-    hosts = source("ipad-hosts.png", size)
-    host = source("ipad-host.png", size)
+    hosts = source("ipad-hosts.png", IPAD)
+    host = source("ipad-host.png", IPAD)
     canvas = backdrop(size)
     draw = ImageDraw.Draw(canvas)
     draw.text((110, 75), "HEELER FOR IPAD", font=font(MONO, 30, "Medium"), fill=(*ACCENT, 255), anchor="lt")
     draw.text((106, 144), HEADLINE, font=font(SF, 112, "Bold"), fill=(250, 250, 253, 255), anchor="lt")
     draw.text((110, 290), SUBHEAD, font=font(SF, 41, "Regular"), fill=(211, 214, 225, 255), anchor="lt")
 
-    # Both pieces are the top of a sheet: the Hosts list, and the Host page down to the Servers footer.
-    canvas = side_by_side(canvas, piece(hosts, (796, 372, 1956, 884), 1.0), piece(host, (796, 372, 1956, 1390), 1.0),
-                          110, 1130, (76, 76))
+    canvas = side_by_side(canvas, piece(hosts, IPAD_ROW, 1.0), piece(host, IPAD_SERVERS, 1.0),
+                          110, 1130, (52, 76))
     footnote(canvas, size[0] // 2, 1930, 38)
     return canvas
 

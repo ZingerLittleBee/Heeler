@@ -64,6 +64,10 @@ enum BlockedDialogKind: String, Sendable, Hashable, CaseIterable {
     /// prompt: `Yes, I trust this folder`, or `No, exit`.
     case agyWorkspaceTrust
 
+    case devinWorkspaceTrust, devinPermission, devinQuestion, devinPlan
+    case droidWorkspaceTrust, droidPermission, droidQuestion, droidQuestionReview
+    case droidSpec, droidSpecAutonomy, droidSpecFeedback
+
     var program: ChatProgram {
         switch self {
         case .claudeBash, .claudeFileEdit, .claudeFileCreate, .claudeFileRead, .claudeFetch, .claudePlan,
@@ -72,6 +76,9 @@ enum BlockedDialogKind: String, Sendable, Hashable, CaseIterable {
         case .codexExec, .codexPatch, .codexNetwork, .codexQuestion, .codexAsyncCollapsed,
             .codexAsyncQuestion, .codexWorkspaceTrust:
             .codex
+        case .devinWorkspaceTrust, .devinPermission, .devinQuestion, .devinPlan: .devin
+        case .droidWorkspaceTrust, .droidPermission, .droidQuestion, .droidQuestionReview, .droidSpec, .droidSpecAutonomy, .droidSpecFeedback:
+            .droid
         case .ompApproval, .ompQuestion, .ompQuestionReview:
             .omp
         case .grokPermission, .grokQuestion, .grokCancelTurn, .grokFork:
@@ -178,10 +185,14 @@ struct DialogFocusState: Sendable, Hashable {
     /// The text in the focused input row; nil while it shows its
     /// placeholder or when no input row has focus.
     var inputText: String?
-    /// Codex: the notes typed for the highlighted answer. Empty while the
-    /// notes field is open but blank, nil while it is closed: keys then go
-    /// to the field rather than to the options.
+    /// Codex: the notes typed for the highlighted answer. Claude: the
+    /// notes of a question with previews. Empty while the notes field is
+    /// open but blank, nil while it is closed: keys then go to the field
+    /// rather than to the options.
     var notesText: String?
+    /// Claude: the notes a question with previews keeps while their field
+    /// is closed, which go with its answer.
+    var savedNotes: String?
     /// Claude: the option whose row Tab turned into a note field.
     var feedbackOrdinal: Int?
     /// Oh My Pi: the prompt below the question holds a draft, so keys go
@@ -191,19 +202,30 @@ struct DialogFocusState: Sendable, Hashable {
     /// scrollback or one of the card's fields has the keyboard, and keys
     /// would miss the options.
     var keysMissOptions: Bool
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: a `<select>` dropdown overlay is
+    /// currently expanded below its value row.
+    var dropdownOpen: Bool
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: ordinals of the options whose row
+    /// marks a saved note, `✎ note` on a chosen option or `✎ draft` on one
+    /// that is not. The screen never shows a closed note's text.
+    var notedOrdinals: Set<Int>
 
     init(
         focusedOrdinal: Int? = nil, checked: Set<Int> = [], inputText: String? = nil,
-        notesText: String? = nil, feedbackOrdinal: Int? = nil, composerDraftGuard: Bool = false,
-        keysMissOptions: Bool = false
+        notesText: String? = nil, savedNotes: String? = nil, feedbackOrdinal: Int? = nil,
+        composerDraftGuard: Bool = false, keysMissOptions: Bool = false, dropdownOpen: Bool = false,
+        notedOrdinals: Set<Int> = []
     ) {
         self.focusedOrdinal = focusedOrdinal
         self.checked = checked
         self.inputText = inputText
         self.notesText = notesText
+        self.savedNotes = savedNotes
         self.feedbackOrdinal = feedbackOrdinal
         self.composerDraftGuard = composerDraftGuard
         self.keysMissOptions = keysMissOptions
+        self.dropdownOpen = dropdownOpen
+        self.notedOrdinals = notedOrdinals
     }
 }
 
@@ -211,6 +233,10 @@ struct DialogFocusState: Sendable, Hashable {
 /// transcript matcher compares with pending requests. Narrow screens and
 /// tall dialogs can cut any of them short; the transcript has the full text.
 struct DialogSubject: Sendable, Hashable {
+    /// Body rows whose final inline-code cell reaches the reported grid edge
+    /// and continues in the same style after the next row's plan margin.
+    /// Nil when the screen shows such a continuation without a confirmed edge.
+    var devinPlanCodeWraps: Set<Int>? = []
     /// Oh My Pi approval: the tool its title names, `bash`. OpenCode
     /// permission: the action its title starts with, `Read`, or `Shell` for
     /// a command.
@@ -218,6 +244,9 @@ struct DialogSubject: Sendable, Hashable {
     /// Claude Bash and Codex exec: the command, rows joined with spaces.
     /// Oh My Pi approval: the `Command:` row, its cut-off mark dropped.
     var command: String?
+    var commandRows: [String] = []
+    /// The scope currently selected on Devin’s horizontal Allow row.
+    var devinScope: Int?
     /// Claude Bash: the description row above the command.
     var commandDescription: String?
     /// Claude Edit/Write: the file as the dialog names it. Codex patch: the
@@ -239,6 +268,23 @@ struct DialogSubject: Sendable, Hashable {
     var environment: String?
     /// Questions: the question text shown on this page.
     var question: String?
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: Esc releases keyboard focus to
+    /// the composer first, and a second Esc there cancels the ask and ends
+    /// the turn.
+    var escReleasesFocus = false
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: the active control kind and its
+    /// screen metadata (dropdown selection, single-line/numeric input, or
+    /// multiline textarea).
+    var ompFieldKind: OMPFieldKind?
+    /// Oh My Pi 19.2.1's `HtmlFormDialog`: the option label named by an open
+    /// inline `Note for <label>` editor.
+    var ompNoteTarget: String?
+
+    enum OMPFieldKind: Sendable, Hashable {
+        case choice(error: String? = nil)
+        case select(currentLabel: String, total: Int, isRequired: Bool, error: String? = nil)
+        case text(isMultiline: Bool, isNumber: Bool, isRequired: Bool, rangeHint: String? = nil, error: String? = nil)
+    }
     /// Claude's question headers in tab order (`Colors`, `Size`), without
     /// the Submit tab. A single question shows its one header chip. Oh My
     /// Pi's tabs likewise, shown only for several questions.
@@ -246,6 +292,17 @@ struct DialogSubject: Sendable, Hashable {
     /// Claude's question review page: question and answer pairs. Oh My
     /// Pi's names each question by its tab.
     var reviewAnswers: [ReviewAnswer] = []
+    /// Claude question: its options have previews, drawn in a box beside
+    /// them. A digit only moves the focus there, Enter answers, `n` opens
+    /// the question's notes, and no row takes a typed answer.
+    var showsPreviews = false
+    /// Claude question with previews: the focused option's preview as the
+    /// box shows it, wrapped at the box's width. The call has it as
+    /// written, but Claude Code 2.1.330 writes the call only once answered.
+    var previewLines: [String] = []
+    /// What the box says of the preview's last lines when it leaves them
+    /// out to fit the screen (`60 lines hidden`). No key shows them.
+    var previewCutNote: String?
     /// Claude plan: the plan file from the footer (`~/.claude/plans/…`).
     var planFilePath: String?
     /// Workspace trust: the folder.
@@ -277,6 +334,7 @@ struct DialogSubject: Sendable, Hashable {
 
 /// A dialog the parsers recognized, ready for a native card.
 struct BlockedDialog: Sendable, Hashable {
+
     var program: ChatProgram { kind.program }
     let kind: BlockedDialogKind
     /// The heading as printed: `Bash command`, `Ready to code?`, a
@@ -311,19 +369,26 @@ struct BlockedDialog: Sendable, Hashable {
         options.indices.contains(ordinal - 1) ? options[ordinal - 1] : nil
     }
 
-    /// An Oh My Pi question under a draft in its prompt (`Finish or clear
-    /// the current prompt to answer`) takes no answer, only Stop.
+    /// An Oh My Pi question whose composer holds focus (draft guard or
+    /// focus released to the composer) takes no answer, only Stop.
     var answersHeldByDraft: Bool {
         [.ompQuestion, .ompQuestionReview].contains(kind) && focus.composerDraftGuard
     }
 
+    /// Whether the card should disable answer controls while keeping Stop
+    /// enabled (a draft guard, or an Oh My Pi HTML form whose keyboard focus
+    /// moved to the composer).
+    var answersHeld: Bool {
+        answersHeldByDraft || ([.ompQuestion, .ompQuestionReview].contains(kind) && focus.keysMissOptions)
+    }
+
     /// A multi-select question's page: Claude's, with a `Next` or `Submit`
-    /// button under its answers, and Antigravity CLI's, whose answers have
-    /// check boxes.
+    /// button under its answers, and Antigravity CLI's or Oh My Pi 19.2.1's
+    /// HTML form, whose answers have check boxes.
     var isMultiSelect: Bool {
         switch kind {
         case .claudeQuestion: options.contains { $0.role == .next }
-        case .agyQuestion: options.contains { $0.isChecked != nil }
+        case .agyQuestion, .ompQuestion: options.contains { $0.isChecked != nil }
         default: false
         }
     }
@@ -408,7 +473,9 @@ enum BlockedDialogParser {
         case .opencode: OpenCodeDialogParser.parse(screen)
         case .agy: AgyDialogParser.parse(screen)
         // Pi has no dialog parser yet.
-        case .pi: .none
+        case .droid: DroidDialog.parse(screen)
+        case .devin: DevinDialog.parse(screen)
+        case .pi, .amp: .none
         }
     }
 }

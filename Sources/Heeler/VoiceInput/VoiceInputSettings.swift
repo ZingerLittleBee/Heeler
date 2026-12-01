@@ -48,8 +48,7 @@ enum VoiceInputService: Hashable, Sendable, Identifiable {
         }
     }
 
-    /// Whether the service reads Keywords on their own. The others hear
-    /// them only through the Prompt.
+    /// Whether the service reads Keywords directly.
     var takesKeywords: Bool {
         switch self {
         case .onDevice: true
@@ -58,12 +57,45 @@ enum VoiceInputService: Hashable, Sendable, Identifiable {
         }
     }
 
+    var acceptsPrompt: Bool {
+        switch self {
+        case .onDevice: false
+        case .preset(let preset): preset.acceptsPrompt
+        case .custom: true
+        }
+    }
+
+    /// The ways this service recognizes speech, its default first.
+    var recognitionModes: [VoiceRecognitionMode] {
+        switch self {
+        case .onDevice: [.stream]
+        case .preset(let preset): preset.recognitionModes
+        case .custom: [.batch]
+        }
+    }
+
+    /// The way a recording is recognized: `chosen` where this service
+    /// offers it, otherwise its default.
+    func recognitionMode(chosen: VoiceRecognitionMode?) -> VoiceRecognitionMode {
+        if let chosen, recognitionModes.contains(chosen) { return chosen }
+        return recognitionModes.first ?? .batch
+    }
+
+    /// Whether the service reads Keywords only once the user turns them on,
+    /// because it bills them (`VoiceInputRequestOptions.sendsKeywords`).
+    var keywordsAreOptional: Bool {
+        switch self {
+        case .onDevice, .custom: false
+        case .preset(let preset): preset.optionalKeywords != nil
+        }
+    }
+
     /// `prompt` as it should read with `keywords`. Where the service reads
     /// Keywords itself it is unchanged; elsewhere its `Vocabulary:` line,
     /// the form Qwen3-ASR's model card gives, is rewritten in place, added
     /// at the end, or removed when there are no terms.
     func prompt(_ prompt: String, keywords: [String]) -> String {
-        guard !takesKeywords else { return prompt }
+        guard acceptsPrompt, !takesKeywords else { return prompt }
         let isVocabulary = { (line: String) in
             line.trimmingCharacters(in: .whitespaces).hasPrefix(Self.vocabularyLabel)
         }
@@ -188,11 +220,9 @@ final class VoiceInputSettings {
     /// record in full bandwidth are connected. Off by default, and applied
     /// at once rather than on Save.
     private(set) var alwaysUsesBuiltInMicrophone: Bool
-    /// Names and terms the user says, sent with each recording so the
-    /// service spells them. One list for every service.
+    /// Shared spelling hints for services that accept Keywords or Prompt.
     private(set) var keywords: [String]
-    /// What recordings are about, sent with each one. One for every
-    /// service; empty when unset.
+    /// Shared context for services that accept Prompt. Empty when unset.
     private(set) var prompt: String
     /// The language On Device listens for, as a BCP 47 identifier: one per
     /// recording, with English words inside it. The device's first
@@ -247,6 +277,13 @@ final class VoiceInputSettings {
         if service == .onDevice { return true }
         guard let endpoint else { return false }
         return hasKey(for: endpoint) && hasConsent(for: endpoint)
+    }
+
+    /// How the next recording is recognized: the user's choice where the
+    /// service offers it, otherwise the service's default. Nil while Voice
+    /// Input is off.
+    var recognitionMode: VoiceRecognitionMode? {
+        service?.recognitionMode(chosen: endpoint.flatMap { options(for: $0).mode })
     }
 
     func options(for endpoint: VoiceInputEndpoint) -> VoiceInputRequestOptions {

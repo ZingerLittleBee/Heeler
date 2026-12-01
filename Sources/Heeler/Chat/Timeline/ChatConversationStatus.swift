@@ -6,19 +6,25 @@ import SwiftUI
 extension ChatUnavailableReason {
     var title: String {
         switch self {
-        case .noSession, .noConversationYet: String(localized: "Waiting for Conversation")
+        case .amp(.missing): String(localized: "Connect Amp Chat")
+        case .amp(.update): String(localized: "Update Amp Plugin")
+        case .amp(.reload): String(localized: "Reload the Amp Plugin")
+        case .amp(.noThread): String(localized: "Open an Amp Thread")
+        case .amp: String(localized: "Amp Chat Is Unavailable")
+        case .noSession(.agy), .noConversationYet, .awaitingFirstMessage: String(localized: "No Messages Yet")
+        case .noSession: String(localized: "Waiting for Conversation")
         case .unidentifiedSession: String(localized: "Conversation Not Identified")
         case .notFound, .mismatched, .sessionStore(_, .sessionMissing): String(localized: "Conversation Not Found")
-        case .awaitingFirstMessage: String(localized: "No Messages Yet")
         case .compressed: String(localized: "Conversation Compressed")
         case .unsupportedSession, .unsupportedFormat, .sessionStore: String(localized: "Conversation Not Readable")
         case .startScreen: String(localized: "Not in This Conversation")
-        case .cannotTellSession, .cannotTellSessionOnWindows, .cannotReadProcessesOnWindows, .extensionNotLoaded,
-            .cannotTellSessionOnRex:
+        case .cannotTellSession, .multipleSessions, .cannotTellSessionOnWindows, .cannotReadProcessesOnWindows,
+            .extensionNotLoaded, .cannotTellSessionOnRex:
             String(localized: "Can't Tell the Conversation")
         case .transcriptOff: String(localized: "Transcript Saving Is Off")
         case .codexSharedDaemon:
             String(localized: "Codex Started Without \(ChatLaunchNotice.unbrokenNoDaemon)")
+        case .codexReportedElsewhere: String(localized: "Another Terminal's Conversation")
         }
     }
 
@@ -32,29 +38,37 @@ extension ChatUnavailableReason {
 
     var explanation: String {
         switch self {
+        case .amp(let problem): problem.explanation
+        case .noSession(.amp), .unidentifiedSession(.amp): AmpChatProblem.unidentified.explanation
         case .noSession(.claude):
-            String(localized: "herdr hasn't reported a Claude Code session ID for this Agent. Chat will keep checking. You can continue in the Agent terminal.")
+            String(localized: "Herdr hasn't reported a Claude Code session ID for this Agent. Chat will keep checking. You can continue in the Agent terminal.")
+        case .noSession(.devin), .unidentifiedSession(.devin), .cannotTellSession(.devin):
+            String(localized: "Open this Devin terminal. Finish directory trust or sign-in there. For a shared daemon, resume the session with devin --process-model in-process -r SESSION.")
+        case .noSession(.droid):
+            String(localized: "Droid has not reported its session ID. Finish startup in the terminal and check the Droid integration on the Host if this persists.")
+        case .unidentifiedSession(.droid):
+            String(localized: "Droid reported an unrecognized session ID. Chat cannot identify its transcript.")
         case .noSession(.codex):
             String(localized: "Codex reports its conversation after a prompt. Send one to show it here.")
         case .noSession(.pi):
-            String(localized: "herdr hasn't reported a Pi conversation for this Agent yet. Pi reports it once it has started, after you answer whether to trust the project folder. If this lasts, check the Pi integration on the Host. Chat will keep checking, and you can continue in the Agent terminal.")
+            String(localized: "Herdr hasn't reported a Pi conversation for this Agent yet. Pi reports it once it has started, after you answer whether to trust the project folder. If this lasts, check the Pi integration on the Host. Chat will keep checking, and you can continue in the Agent terminal.")
         case .noSession(.omp):
-            String(localized: "herdr hasn't reported an Oh My Pi conversation for this Agent yet. Oh My Pi reports it once it has started. If this lasts, check the OMP integration on the Host. Chat will keep checking, and you can continue in the Agent terminal.")
+            String(localized: "Herdr hasn't reported an Oh My Pi conversation for this Agent yet. Oh My Pi reports it once it has started. If this lasts, check the OMP integration on the Host. Chat will keep checking, and you can continue in the Agent terminal.")
         case .noSession(.grok):
-            String(localized: "herdr hasn't reported a Grok Build session ID for this Agent. Grok Build reports one when a session starts, including after /new or /clear. Chat keeps checking; you can continue in the Agent terminal.")
+            String(localized: "Herdr hasn't reported a Grok Build session ID for this Agent. Grok Build reports one when a session starts, including after /new or /clear. Chat keeps checking; you can continue in the Agent terminal.")
         case .noSession(.opencode):
-            String(localized: "herdr hasn't reported an OpenCode conversation for this Agent yet. OpenCode reports one once a conversation is open: send a first message in the terminal, or open a session there. Chat will keep checking, and you can continue in the Agent terminal.")
+            String(localized: "Herdr hasn't reported an OpenCode conversation for this Agent yet. OpenCode reports one once a conversation is open: send a first message in the terminal, or open a session there. Chat will keep checking, and you can continue in the Agent terminal.")
         case .noSession(.agy):
             String(localized: "Antigravity CLI reports its conversation after a message. Send one to show it here.")
         case .unidentifiedSession(.claude), .unidentifiedSession(.codex), .unidentifiedSession(.pi),
             .unidentifiedSession(.omp), .unidentifiedSession(.grok):
-            String(localized: "herdr names this Agent's session without an id, which happens after resuming a conversation by name. Chat can't tell which transcript is its own.")
+            String(localized: "Herdr names this Agent's session without an id, which happens after resuming a conversation by name. Chat can't tell which transcript is its own.")
         case .unidentifiedSession(.opencode):
-            String(localized: "herdr reports a session name that isn't an OpenCode session id, so Chat can't tell which conversation is this Agent's.")
+            String(localized: "Herdr reports a session name that isn't an OpenCode session id, so Chat can't tell which conversation is this Agent's.")
         case .unidentifiedSession(.agy):
-            String(localized: "herdr reports a session name that isn't an Antigravity CLI conversation id, so Chat can't tell which conversation is this Agent's.")
+            String(localized: "Herdr reports a session name that isn't an Antigravity CLI conversation id, so Chat can't tell which conversation is this Agent's.")
         case .unsupportedSession:
-            String(localized: "herdr reports a session Chat doesn't read.")
+            String(localized: "Herdr reports a session Chat doesn't read.")
         case .notFound(let searchedAll):
             searchedAll
                 ? String(localized: "Heeler couldn't find this conversation's transcript on the Host. It keeps looking while Chat is open.")
@@ -74,13 +88,23 @@ extension ChatUnavailableReason {
         case .sessionStore(_, let problem):
             problem.explanation
         case .startScreen(let program):
-            String(localized: "\(program.chatName) is on its home screen, so the conversation herdr reported is no longer open there. Open a conversation in the terminal, or send a first message there to start one. Chat follows it once herdr reports it.")
+            String(localized: "\(program.chatName) is on its home screen, so the conversation Herdr reported is no longer open there. Open a conversation in the terminal, or send a first message there to start one. Chat follows it once Herdr reports it.")
+        case .cannotTellSession(.droid):
+            String(localized: "Install Heeler’s Droid hook, then restart or resume Droid in this terminal so Chat can follow its conversation.")
         case .cannotTellSession(.pi):
-            String(localized: "Chat can't tell which conversation this Agent is in, and doesn't guess. Pi names it through Heeler's extension, which comes with the Host Helper. Install the Helper from this Host's details, then start the Agent again.")
+            String(localized: "Install the Host Helper from this Host's details, then restart Pi.")
         case .cannotTellSession(.omp):
-            String(localized: "Chat can't tell which conversation this Agent is in, and doesn't guess. Oh My Pi names it through Heeler's extension, which comes with the Host Helper. Install the Helper from this Host's details, then start the Agent again. Without it, Chat follows the conversation after its first message.")
+            String(localized: "Install the Host Helper from this Host's details and restart Oh My Pi, or send a first message in the terminal.")
         case .cannotTellSession(let program):
-            String(localized: "Chat can't tell which conversation this Agent is in, and doesn't guess. \(program.sessionEvidenceHelp) Chat checks again when the Agent's status changes.")
+            program.sessionEvidenceHelp
+        case .multipleSessions(.codex, _):
+            String(
+                localized: "This Codex holds multiple conversations. Exit Codex and run \("codex resume \(ChatLaunchNotice.unbrokenNoDaemon)").",
+                comment: "In Chat's place when Codex holds multiple conversations after /new: the resume command")
+        case .multipleSessions(let program, _):
+            String(
+                localized: "This \(program.chatName) holds multiple conversations. Restart it to reconnect Chat.",
+                comment: "In Chat's place when an Agent holds multiple conversations after /new: the program's name")
         case .noConversationYet(let program):
             String(
                 localized: "\(program.chatName) starts a conversation with its first message. Send one here or in the terminal, and Chat follows it.",
@@ -90,37 +114,51 @@ extension ChatUnavailableReason {
             // sentences its own way.
             switch (turnedOff, program == .omp) {
             case (true, false):
-                String(localized: "Chat can't tell which conversation this Agent is in, and doesn't guess. \(program.chatName) started with its extensions turned off (--no-extensions), so Heeler's extension, which names the conversation, isn't running in this session. Start the Agent again without --no-extensions.")
+                String(
+                    localized: "Restart \(program.chatName) without \(Self.unbrokenNoExtensions).",
+                    comment: "In Chat's place when Pi or Oh My Pi started with --no-extensions: program name, then the flag")
             case (true, true):
-                String(localized: "Chat can't tell which conversation this Agent is in, and doesn't guess. \(program.chatName) started with its extensions turned off (--no-extensions), so Heeler's extension, which names the conversation, isn't running in this session. Start the Agent again without --no-extensions. Without it, Chat follows the conversation after its first message.")
+                String(
+                    localized: "Restart Oh My Pi without \(Self.unbrokenNoExtensions), or send a first message in the terminal.",
+                    comment: "In Chat's place when Oh My Pi started with --no-extensions: the flag")
             case (false, false):
-                String(localized: "Chat can't tell which conversation this Agent is in, and doesn't guess. Heeler's extension, which names the conversation, is installed, but this \(program.chatName) hasn't loaded it: it started before the Helper was installed, or with its extensions turned off (--no-extensions). Start the Agent again with its extensions on.")
+                String(
+                    localized: "Restart \(program.chatName) with extensions enabled so it loads Heeler's extension.",
+                    comment: "In Chat's place when Heeler's extension is installed but not loaded: program name")
             case (false, true):
-                String(localized: "Chat can't tell which conversation this Agent is in, and doesn't guess. Heeler's extension, which names the conversation, is installed, but this \(program.chatName) hasn't loaded it: it started before the Helper was installed, or with its extensions turned off (--no-extensions). Start the Agent again with its extensions on. Without it, Chat follows the conversation after its first message.")
+                String(
+                    localized: "Restart Oh My Pi with extensions enabled, or send a first message in the terminal.",
+                    comment: "In Chat's place when Heeler's extension is installed for Oh My Pi but not loaded")
             }
         case .cannotTellSessionOnWindows(let program) where program == .pi || program == .omp:
-            String(localized: "Chat can't tell which conversation this Agent is in, and doesn't guess. \(program.chatName) names it through Heeler's extension, which goes in its extension folder on this Host. If it isn't there yet, add it here, then start the Agent again.")
+            String(localized: "Add Heeler's extension below, then restart \(program.chatName).")
         case .cannotTellSessionOnWindows(let program):
-            String(localized: "Chat can't tell which conversation this Agent is in, and doesn't guess. \(program.sessionEvidenceHelp) Chat checks again when the Agent's status changes.")
+            program.sessionEvidenceHelp
         case .cannotReadProcessesOnWindows:
-            String(localized: "Chat can't tell which conversation this Agent is in, and doesn't guess. Heeler couldn't read this Agent's process on the Host, which happens when herdr-core and the SSH session run at different elevation, or when PowerShell runs in constrained language mode.")
+            String(localized: "Heeler couldn't read this Agent's process. Run Herdr Core and SSH at the same elevation.")
         case .cannotTellSessionOnRex(let program, let extensionInPlace):
             // One whole text per combination, so each language joins its
             // sentences its own way. Oh My Pi also binds without the extension.
             switch (extensionInPlace, program == .omp) {
             case (false, false):
-                String(localized: "Chat can't tell which conversation this Agent is in, and doesn't guess. \(program.chatName) names it through Heeler's extension, which goes in its extension folder on this Host. Add it here, then start the Agent again.")
+                String(localized: "Add Heeler's extension below, then restart \(program.chatName).")
             case (false, true):
-                String(localized: "Chat can't tell which conversation this Agent is in, and doesn't guess. \(program.chatName) names it through Heeler's extension, which goes in its extension folder on this Host. Add it here, then start the Agent again. Without it, Chat follows the conversation after its first message.")
+                String(localized: "Add Heeler's extension below and restart Oh My Pi, or send a first message in the terminal.")
             case (true, false):
-                String(localized: "Chat can't tell which conversation this Agent is in, and doesn't guess. Heeler's extension, which names the conversation, is in its extension folder, but this \(program.chatName) hasn't loaded it: it started before the extension was added, or with its extensions turned off (--no-extensions). Start the Agent again with its extensions on.")
+                String(
+                    localized: "Restart \(program.chatName) with extensions enabled so it loads Heeler's extension.",
+                    comment: "In Chat's place when Heeler's extension is installed but not loaded: program name")
             case (true, true):
-                String(localized: "Chat can't tell which conversation this Agent is in, and doesn't guess. Heeler's extension, which names the conversation, is in its extension folder, but this \(program.chatName) hasn't loaded it: it started before the extension was added, or with its extensions turned off (--no-extensions). Start the Agent again with its extensions on. Without it, Chat follows the conversation after its first message.")
+                String(
+                    localized: "Restart Oh My Pi with extensions enabled, or send a first message in the terminal.",
+                    comment: "In Chat's place when Heeler's extension is installed for Oh My Pi but not loaded")
             }
         case .transcriptOff(let variable, let coreCarriesIt):
             variable.explanation(coreCarriesIt: coreCarriesIt)
         case .codexSharedDaemon:
             String(localized: "Codex runs on its shared background server here, where one terminal's conversation looks like another's. Exit Codex, run codex resume \(ChatLaunchNotice.unbrokenNoDaemon), and pick the conversation in Codex's list. \(ChatLaunchNotice.stopSharedServer)")
+        case .codexReportedElsewhere:
+            String(localized: "Herdr reported a Codex conversation that isn't open in this terminal, so Chat doesn't show it. A shared Codex server started in this terminal reports other terminals' conversations here.")
         }
     }
 
@@ -155,15 +193,29 @@ extension ChatUnavailableReason {
     }
 
     /// Guide link shown below the unavailable view's action capsules.
-    func guideURL(launchNotice: ChatLaunchNotice?) -> URL? {
-        if let notice = self.launchNotice(launchNotice) { return notice.guideURL }
-        if self == .codexSharedDaemon { return ChatLaunchNotice.codexSharedServer.guideURL }
-        return nil
+    func guideURL(
+        launchNotice: ChatLaunchNotice?,
+        localization: String = Bundle.main.preferredLocalizations.first ?? "en"
+    ) -> URL? {
+        if let notice = self.launchNotice(launchNotice) { return notice.guideURL(localization: localization) }
+        switch self {
+        case .codexSharedDaemon, .codexReportedElsewhere:
+            return ChatTroubleshootingGuide.url(for: .codexSharedServer, localization: localization)
+        case .cannotTellSession, .multipleSessions, .cannotTellSessionOnWindows, .cannotReadProcessesOnWindows,
+            .extensionNotLoaded, .cannotTellSessionOnRex:
+            return ChatTroubleshootingGuide.url(for: .cannotTellConversation, localization: localization)
+        default:
+            return nil
+        }
     }
+
+    /// `--no-extensions` with non-breaking hyphens for plain text.
+    private static let unbrokenNoExtensions = "\u{2011}\u{2011}no\u{2011}extensions"
 
     /// Uses ASCII hyphens with word joiners so SF Mono glyphs stay uniform
     /// without mid-flag line breaks.
     private static let inlineNoDaemon = "-\u{2060}-\u{2060}no\u{2060}-\u{2060}daemon"
+    private static let inlineNoExtensions = "-\u{2060}-\u{2060}no\u{2060}-\u{2060}extensions"
 
     /// Trimmed placeholder copy with inline monospaced commands where applicable.
     func unavailableDescription(launchNotice: ChatLaunchNotice?) -> Text {
@@ -173,13 +225,30 @@ extension ChatUnavailableReason {
                 "Exit Codex, then run \(command).",
                 comment: "In Chat's place when Codex started without --no-daemon: the resume command")
         }
-        if self == .codexSharedDaemon {
+        switch self {
+        case .codexSharedDaemon:
             let command = Self.inlineCode("codex\u{00A0}resume\u{00A0}\(Self.inlineNoDaemon)")
             return Text(
                 "Exit Codex, run \(command), and pick the conversation in Codex's list.",
                 comment: "In Chat's place on herdr-core when Codex started without --no-daemon: the resume command")
+        case .multipleSessions(.codex, _):
+            let resumeCommand = Self.inlineCode("codex\u{00A0}resume\u{00A0}\(Self.inlineNoDaemon)")
+            return Text(
+                "This Codex holds multiple conversations. Exit Codex and run \(resumeCommand).",
+                comment: "In Chat's place when Codex holds multiple conversations after /new: the resume command")
+        case .extensionNotLoaded(let program, true):
+            let flag = Self.inlineCode(Self.inlineNoExtensions)
+            if program == .omp {
+                return Text(
+                    "Restart Oh My Pi without \(flag), or send a first message in the terminal.",
+                    comment: "In Chat's place when Oh My Pi started with --no-extensions: the flag")
+            }
+            return Text(
+                "Restart \(program.chatName) without \(flag).",
+                comment: "In Chat's place when Pi or Oh My Pi started with --no-extensions: program name, then the flag")
+        default:
+            return Text(explanation(launchNotice: launchNotice))
         }
-        return Text(explanation(launchNotice: launchNotice))
     }
 
     private static func inlineCode(_ text: String) -> Text {
@@ -196,6 +265,7 @@ extension ChatUnavailableReason {
         // language joins a sentence it can't order.
         let saved = showingSavedMessages
         return switch self {
+        case .amp(let problem): problem.explanation
         case .noSession:
             String(localized: "Waiting for the Agent to report its conversation.")
         case .noConversationYet(let program):
@@ -234,8 +304,8 @@ extension ChatUnavailableReason {
         // Never over the timeline, which this reason hides.
         case .startScreen(let program):
             String(localized: "\(program.chatName) is on its home screen.")
-        case .cannotTellSession, .cannotTellSessionOnWindows, .cannotReadProcessesOnWindows, .extensionNotLoaded,
-            .cannotTellSessionOnRex:
+        case .cannotTellSession, .multipleSessions, .cannotTellSessionOnWindows, .cannotReadProcessesOnWindows,
+            .extensionNotLoaded, .cannotTellSessionOnRex:
             saved
                 ? String(localized: "Chat can't tell which conversation this Agent is in now. Showing saved messages.")
                 : String(localized: "Chat can't tell which conversation this Agent is in now.")
@@ -247,6 +317,8 @@ extension ChatUnavailableReason {
             saved
                 ? String(localized: "Codex runs on its shared background server, so Chat can't tell this conversation. Showing saved messages.")
                 : String(localized: "Codex runs on its shared background server, so Chat can't tell this conversation.")
+        case .codexReportedElsewhere:
+            String(localized: "Herdr reported another terminal's Codex conversation.")
         }
     }
 
@@ -270,17 +342,25 @@ extension ChatUnavailableReason {
     /// Whether looking again could find something the user may have fixed.
     var offersRetry: Bool {
         switch self {
-        case .noSession, .notFound, .mismatched, .startScreen, .cannotTellSession, .noConversationYet,
+        case .amp: true
+        case .noSession(.agy), .noConversationYet:
+            false
+        case .noSession, .notFound, .mismatched, .startScreen, .cannotTellSession, .multipleSessions,
             .cannotTellSessionOnWindows, .cannotReadProcessesOnWindows, .extensionNotLoaded, .transcriptOff,
-            .codexSharedDaemon, .cannotTellSessionOnRex:
+            .codexSharedDaemon, .codexReportedElsewhere, .cannotTellSessionOnRex:
             true
         case .sessionStore(_, let problem): problem.isRetryable
         default: false
         }
     }
 
+    /// Whether Chat shows the empty-conversation placeholder instead of the
+    /// unavailable view: the conversation is new and the Composer starts it.
     var isAwaitingFirstMessage: Bool {
-        if case .awaitingFirstMessage = self { true } else { false }
+        switch self {
+        case .awaitingFirstMessage, .noConversationYet, .noSession(.agy): true
+        default: false
+        }
     }
 
     /// Whether Chat waits for the program rather than for the user: its
@@ -299,7 +379,7 @@ extension ChatTranscriptOffVariable {
     func explanation(coreCarriesIt: Bool) -> String {
         let fix =
             coreCarriesIt
-            ? String(localized: "The herdr-core on this Host carries it too. See the notice in the Host's details for how to fix that.")
+            ? String(localized: "The Herdr Core on this Host carries it too. See the notice in the Host's details for how to fix that.")
             : String(localized: "Start the Agent again without that variable to use Chat.")
         // One whole sentence per effect, not a predicate fragment: the
         // clause around "so it …" moves differently across languages. The
@@ -334,7 +414,7 @@ extension ChatSessionStoreProblem {
         case .unsupportedLayout(let detail):
             String(localized: "OpenCode's database has a layout Chat doesn't read (\(detail)). A newer OpenCode may have changed it.")
         case .subagentSession:
-            String(localized: "herdr reports a subagent's session, which Chat doesn't show. Open the main conversation in the terminal.")
+            String(localized: "Herdr reports a subagent's session, which Chat doesn't show. Open the main conversation in the terminal.")
         }
     }
 }
@@ -385,6 +465,10 @@ enum ChatSurfacePresentation: Equatable {
     case departed(ChatAgentDeparture)
     /// Searching the Host for the transcript, with nothing saved to show.
     case locating
+    /// Searching or opening on the Host failed before any message could be read;
+    /// the read-failure banner above explains what happened and offers Retry.
+    case readFailed
+    case readTimedOut
     /// Nothing saved to show, and the Host to search isn't connected:
     /// nothing is being looked for until it is.
     case awaitingHost
@@ -413,11 +497,27 @@ enum ChatSurfacePresentation: Equatable {
             return
         }
         switch conversation.phase {
-        case .locating: self = isHostConnected ? .locating : .awaitingHost
-        case .following: self = .empty
+        case .locating:
+            if !isHostConnected {
+                self = .awaitingHost
+            } else if conversation.readFailure == .hostFileTimedOut {
+                self = .readTimedOut
+            } else if conversation.readFailure != nil {
+                self = .readFailed
+            } else {
+                self = .locating
+            }
+        case .following:
+            switch conversation.readFailure {
+            case .hostFileTimedOut? where isHostConnected: self = .readTimedOut
+            case _? where isHostConnected: self = .readFailed
+            default: self = .empty
+            }
         case .unavailable(let reason):
             let mayBeNotice = reason.launchNotice(.codexSharedServer) != nil
-            self = checkingLaunch && mayBeNotice && isHostConnected ? .locating : .unavailable(reason)
+            self =
+                checkingLaunch && mayBeNotice && isHostConnected && conversation.readFailure == nil
+                ? .locating : .unavailable(reason)
         }
     }
 }
@@ -427,6 +527,7 @@ enum ChatBannerLine: Equatable, Identifiable {
     case connecting(showingSavedMessages: Bool)
     case notConnected(showingSavedMessages: Bool)
     case readFailure(TransportError)
+    case readTimedOut(showingSavedMessages: Bool)
     case unavailable(ChatUnavailableReason, showingSavedMessages: Bool)
     case launch(ChatLaunchNotice)
     case departure(ChatAgentDeparture)
@@ -435,7 +536,7 @@ enum ChatBannerLine: Equatable, Identifiable {
         switch self {
         case .departure: "departure"
         case .connecting, .notConnected: "host"
-        case .readFailure: "read"
+        case .readFailure, .readTimedOut: "read"
         case .unavailable: "unavailable"
         case .launch: "launch"
         }
@@ -456,7 +557,14 @@ enum ChatBannerLine: Equatable, Identifiable {
         }
         guard let conversation else { return [] }
         var lines: [ChatBannerLine] = []
-        if let failure = conversation.readFailure { lines.append(.readFailure(failure)) }
+        if conversation.readFailure == .hostFileTimedOut {
+            let placeholder = ChatSurfacePresentation(
+                conversation: conversation, hasPendingEchoes: hasPendingEchoes, isHostConnected: true,
+                departure: departure)
+            if placeholder != .readTimedOut { lines.append(.readTimedOut(showingSavedMessages: showingSaved)) }
+        } else if let failure = conversation.readFailure {
+            lines.append(.readFailure(failure))
+        }
         // What it says outranks a reason about a program no longer there. With no
         // conversation showing, it says so in the conversation's place.
         if let departure {
@@ -498,6 +606,10 @@ enum ChatBannerLine: Equatable, Identifiable {
                 : String(localized: "Not connected.")
         case .readFailure(let failure):
             String(localized: "Couldn't read the conversation. \(failure.presentation.explanation)")
+        case .readTimedOut(let showingSavedMessages):
+            showingSavedMessages
+                ? String(localized: "The Host is slow to answer. Showing saved messages.")
+                : String(localized: "The Host is slow to answer.")
         case .unavailable(let reason, let showingSavedMessages):
             reason.bannerText(showingSavedMessages: showingSavedMessages)
         case .launch(.codexSharedServer):
@@ -516,6 +628,7 @@ enum ChatBannerLine: Equatable, Identifiable {
         case .connecting: "wifi"
         case .notConnected: "wifi.slash"
         case .readFailure: "exclamationmark.triangle"
+        case .readTimedOut: ChatReadTimeoutView.systemImage
         case .unavailable(let reason, _): reason.systemImage
         case .launch: "exclamationmark.bubble"
         case .departure(let departure): departure.systemImage
@@ -527,7 +640,7 @@ enum ChatBannerLine: Equatable, Identifiable {
         case .connecting: true
         case .unavailable(let reason, _): reason.isWaiting
         case .departure(let departure): departure == .restarting
-        case .notConnected, .readFailure, .launch: false
+        case .notConnected, .readFailure, .readTimedOut, .launch: false
         }
     }
 }
@@ -547,6 +660,9 @@ extension ChatProgram {
     /// product name, the same in every language.
     var chatName: String {
         switch self {
+        case .amp: "Amp"
+        case .devin: "Devin"
+        case .droid: "Droid"
         case .claude: "Claude Code"
         case .codex: "Codex"
         case .pi: "Pi"
@@ -557,21 +673,51 @@ extension ChatProgram {
         }
     }
 
-    /// What Chat's "can't tell" says about this program on herdr-core, where the
-    /// evidence is what the Host shows of its process (ADR 0034).
+    /// What Chat's "can't tell" says about this program on herdr-core, tmux, and Rex,
+    /// where the evidence is what the Host shows of its process (ADR 0034).
     fileprivate var sessionEvidenceHelp: String {
         switch self {
-        case .codex:
-            String(localized: "Codex shows its conversation with the first message, so send one in the terminal. Once a message follows /new, nothing says which conversation it shows, so exit Codex, run codex resume \(ChatLaunchNotice.unbrokenNoDaemon), and pick one.")
-        case .grok:
-            String(localized: "Grok Build lists its conversation while it runs. After /new it lists both, so Chat can't tell until you start Grok Build again.")
+        case .devin: return String(localized: "Open the local Devin session in this terminal. If it uses a shared daemon, resume it with devin --process-model=in-process --resume SESSION.")
+        case .amp: return AmpChatProblem.unidentified.explanation
+        case .codex, .grok:
+            return String(localized: "Send a first message in the terminal.")
         case .opencode:
-            String(localized: "OpenCode says which conversation it shows when Heeler starts OpenCode 2.1 or later from New Agent, or through Heeler's plugin, which takes one change to its configuration.")
-        case .claude, .pi, .omp:
-            String(localized: "\(chatName) names it once it reaches its prompt, so finish signing in or answer any question in the terminal.")
+            return String(localized: "Start OpenCode 2.1 or later from New Agent, or add Heeler's plugin.")
+        case .claude, .pi, .omp, .droid:
+            return String(localized: "Finish signing in or answer any prompt in the terminal.")
         case .agy:
-            String(localized: "Antigravity CLI shows a new conversation with its first message, which Chat sends only to one started with nothing after agy, so send it in the terminal. One opened on a conversation that's already open in another terminal never shows it.")
+            return String(localized: "Send a first message in the terminal, or close the other terminal holding this conversation.")
         }
+    }
+}
+
+/// Sections of the Chat troubleshooting guide linked from unavailable screens.
+/// The guide is published in English and Simplified Chinese; every other
+/// language opens the English page.
+enum ChatTroubleshootingGuide {
+    enum Section: Equatable, Sendable {
+        case codexSharedServer
+        case cannotTellConversation
+    }
+
+    /// Each fragment is a heading of `docs/guides/chat-troubleshooting.md` or
+    /// `docs/guides/zh/chat-troubleshooting.md` as GitHub slugs it, which the
+    /// docs site keeps.
+    static func url(
+        for section: Section,
+        localization: String = Bundle.main.preferredLocalizations.first ?? "en"
+    ) -> URL? {
+        let isChinese = localization == "zh-Hans"
+        var url = URLComponents()
+        url.scheme = "https"
+        url.host = "docs.heeler.bybee.dev"
+        url.path = isChinese ? "/zh/chat-troubleshooting" : "/chat-troubleshooting"
+        url.fragment =
+            switch section {
+            case .codexSharedServer: "codex-started-without---no-daemon"
+            case .cannotTellConversation: "cant-tell-the-conversation"
+            }
+        return url.url
     }
 }
 
@@ -588,12 +734,18 @@ struct ChatUnavailableView: View {
     var reviewEdit: (() -> Void)?
     /// Opens what writes Heeler's extension, on a native Windows core Host.
     var addExtension: (() -> Void)?
+    var installDroidHook: (() -> Void)?
+    var installAmp: (() -> Void)?
 
     var body: some View {
         ContentUnavailableView {
             Label(reason.title(launchNotice: launchNotice), systemImage: reason.systemImage(launchNotice: launchNotice))
         } description: {
-            reason.unavailableDescription(launchNotice: launchNotice)
+            if reason == .cannotTellSession(.droid), installDroidHook == nil {
+                Text("Open this Agent’s terminal and check that Herdr’s Droid integration reports the running session.")
+            } else {
+                reason.unavailableDescription(launchNotice: launchNotice)
+            }
         } actions: {
             VStack(spacing: 12) {
                 VStack(spacing: 10) {
@@ -625,28 +777,48 @@ struct ChatUnavailableView: View {
     /// Whether a settling action leads the capsule stack as the primary action.
     private var hasSettlingAction: Bool {
         chooseConversation != nil
+            || (installDroidHook != nil && reason == .cannotTellSession(.droid))
+            || (ampInstallTitle != nil && installAmp != nil)
             || (reviewEdit != nil && reason.offersOpenCodePluginEdit)
             || (addExtension != nil && reason.offersHeelersExtension)
     }
 
+    private var ampInstallTitle: String? {
+        switch reason {
+        case .amp(.missing): String(localized: "Install Amp Plugin")
+        case .amp(.update): String(localized: "Update Amp Plugin")
+        default: nil
+        }
+    }
+
     @ViewBuilder private var capsuleActions: some View {
+        if let installDroidHook, reason == .cannotTellSession(.droid) {
+            Button("Install Droid Hook…", action: installDroidHook)
+                .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
+                .accessibilityIdentifier("chat.droid.install")
+        }
+        if let ampInstallTitle, let installAmp {
+            Button(ampInstallTitle, action: installAmp)
+                .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
+                .accessibilityIdentifier("chat.amp.install")
+        }
         if let chooseConversation {
             Button(action: chooseConversation) { Text(ChatCandidatePickerView.title) }
-                .buttonStyle(ChatUnavailableCapsuleStyle(prominence: .primary))
+                .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
                 .accessibilityIdentifier("chat.chooseConversation")
         }
         if let reviewEdit, reason.offersOpenCodePluginEdit {
             Button(action: reviewEdit) { Text(OpenCodePluginEdit.offerTitle) }
-                .buttonStyle(ChatUnavailableCapsuleStyle(prominence: chooseConversation == nil ? .primary : .secondary))
+                .buttonStyle(UnavailableCapsuleStyle(prominence: chooseConversation == nil ? .primary : .secondary))
                 .accessibilityIdentifier("chat.unavailable.openCodeEdit")
         }
         if let addExtension, reason.offersHeelersExtension {
             Button(action: addExtension) { Text("Add Heeler's Extension…") }
-                .buttonStyle(ChatUnavailableCapsuleStyle(prominence: chooseConversation == nil ? .primary : .secondary))
+                .buttonStyle(UnavailableCapsuleStyle(prominence: chooseConversation == nil ? .primary : .secondary))
                 .accessibilityIdentifier("chat.unavailable.addExtension")
         }
         Button(action: showAgentTerminal) { Text(AgentDetailSurface.terminal.showTitle) }
-            .buttonStyle(ChatUnavailableCapsuleStyle(prominence: hasSettlingAction ? .secondary : .primary))
+            .buttonStyle(UnavailableCapsuleStyle(prominence: hasSettlingAction ? .secondary : .primary))
             .accessibilityIdentifier("chat.unavailable.showAgentTerminal")
         if reason.offersRetry {
             Button(action: retry) {
@@ -657,7 +829,7 @@ struct ChatUnavailableView: View {
                         if isChecking { ProgressView() }
                     }
             }
-            .buttonStyle(ChatUnavailableCapsuleStyle(prominence: .secondary))
+            .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
             .allowsHitTesting(!isChecking)
             .accessibilityLabel(isChecking ? Text("Checking") : Text("Check Again"))
             .accessibilityIdentifier("chat.unavailable.checkAgain")
@@ -668,8 +840,91 @@ struct ChatUnavailableView: View {
     }
 }
 
-/// Equal-width primary/secondary capsule stack matching the themed surface.
-private struct ChatUnavailableCapsuleStyle: ButtonStyle {
+struct ChatReadTimeoutView: View {
+    static let systemImage = "clock.arrow.circlepath"
+
+    let timeoutRetry: ChatTimeoutRetry?
+    var isChecking = false
+    let retryNow: () -> Void
+    let showAgentTerminal: () -> Void
+
+    private var isPersistent: Bool { timeoutRetry?.isPersistent == true }
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(
+                isPersistent
+                    ? String(localized: "Host Still Not Answering") : String(localized: "Host Is Slow to Answer"),
+                systemImage: Self.systemImage)
+        } description: {
+            VStack(spacing: 12) {
+                Text(
+                    isPersistent
+                        ? String(localized: "Chat's last few tries timed out. The Host may be under heavy load. The Agent keeps running.")
+                        : String(localized: "Reading the conversation timed out. Chat tries again on its own."))
+                ChatRetryCountdown(nextAttempt: timeoutRetry?.nextAttempt)
+                    .font(.footnote)
+            }
+        } actions: {
+            VStack(spacing: 10) {
+                if isPersistent {
+                    terminalButton(prominence: .primary)
+                    retryButton(prominence: .secondary)
+                } else {
+                    retryButton(prominence: .primary)
+                    terminalButton(prominence: .secondary)
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .accessibilityIdentifier("chat.readTimedOut")
+    }
+
+    private func retryButton(prominence: UnavailableCapsuleStyle.Prominence) -> some View {
+        Button(action: retryNow) {
+            Text("Retry Now")
+                .opacity(isChecking ? 0 : 1)
+                .overlay {
+                    if isChecking { ProgressView() }
+                }
+        }
+        .buttonStyle(UnavailableCapsuleStyle(prominence: prominence))
+        .allowsHitTesting(!isChecking)
+        .accessibilityLabel(isChecking ? Text("Trying Again") : Text("Retry Now"))
+        .accessibilityIdentifier("chat.readTimedOut.retry")
+        .id(isChecking)
+    }
+
+    private func terminalButton(prominence: UnavailableCapsuleStyle.Prominence) -> some View {
+        Button(action: showAgentTerminal) { Text(AgentDetailSurface.terminal.showTitle) }
+            .buttonStyle(UnavailableCapsuleStyle(prominence: prominence))
+            .accessibilityIdentifier("chat.readTimedOut.showAgentTerminal")
+    }
+}
+
+struct ChatRetryCountdown: View {
+    let nextAttempt: Date?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            Text(Self.text(nextAttempt: nextAttempt, now: context.date))
+                .monospacedDigit()
+        }
+    }
+
+    static func text(nextAttempt: Date?, now: Date) -> String {
+        let seconds = nextAttempt.map { Int($0.timeIntervalSince(now).rounded(.up)) } ?? 0
+        guard seconds > 0 else { return String(localized: "Trying again…") }
+        let wait = Duration.seconds(seconds).formatted(.units(allowed: [.seconds], width: .narrow))
+        return String(localized: "Next try in \(wait)")
+    }
+}
+
+/// Equal-width primary/secondary capsule stack matching the themed surface,
+/// for a screen that stands in for content and stacks its ways out. The
+/// stack around the buttons takes `fixedSize(horizontal:vertical:)`, so
+/// every capsule is as wide as the widest.
+struct UnavailableCapsuleStyle: ButtonStyle {
     enum Prominence {
         case primary
         case secondary
@@ -760,8 +1015,12 @@ struct ChatBanner: View {
     /// A second way out. The two go on a row of their own, each its own element.
     var secondaryActionTitle: String?
     var secondaryAction: (() -> Void)?
+    /// Hides the banner when the user acknowledges an informational warning.
+    var dismiss: (() -> Void)?
+    var retryCountdown: ChatRetryCountdown?
 
     private var hasSecondaryAction: Bool { secondaryActionTitle != nil && secondaryAction != nil }
+    private var hasDismiss: Bool { dismiss != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -774,12 +1033,32 @@ struct ChatBanner: View {
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
-                Text(text)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(text)
+                        .font(.footnote)
+                    if let retryCountdown {
+                        retryCountdown
+                            .font(.caption)
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if !hasSecondaryAction {
                     primaryAction
+                }
+                if let dismiss {
+                    Button(action: dismiss) {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, -4)
+                    .padding(.vertical, -4)
+                    .accessibilityLabel("Dismiss")
+                    .accessibilityIdentifier("chat.banner.dismiss")
                 }
             }
             if hasSecondaryAction {
@@ -792,7 +1071,7 @@ struct ChatBanner: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.regularMaterial, in: .rect(cornerRadius: 12, style: .continuous))
-        .accessibilityElement(children: hasSecondaryAction ? .contain : .combine)
+        .accessibilityElement(children: hasSecondaryAction || hasDismiss ? .contain : .combine)
     }
 
     @ViewBuilder

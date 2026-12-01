@@ -86,7 +86,7 @@ struct HostRoutesSection: View {
         } subtitle: {
             if let failure {
                 // Over the label's secondary: the reason is why it is red.
-                Text(failure).foregroundStyle(Color.red)
+                Text(failure).foregroundStyle(Color.errorInk)
             } else {
                 Text(description(route))
             }
@@ -110,16 +110,24 @@ struct HostRoutesSection: View {
             Spacer()
             Group {
                 if presentation.isDialing, let stopConnecting {
-                    Button("Stop", role: .cancel, action: stopConnecting)
-                        .accessibilityLabel("Stop Connecting")
-                        .accessibilityHint(
-                            String(
-                                localized:
-                                    "Stops trying to connect without waiting for a timeout. The Host stays paused until you reconnect."))
-                        .accessibilityIdentifier("hosts.host.stopConnecting")
+                    Button(role: .cancel, action: stopConnecting) {
+                        Text("Stop")
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Stop Connecting")
+                    .accessibilityHint(
+                        String(
+                            localized:
+                                "Stops trying to connect without waiting for a timeout. The Host stays paused until you reconnect."))
+                    .accessibilityIdentifier("hosts.host.stopConnecting")
                 } else if presentation.offersReconnect, !presentation.isDialing, let reconnect {
-                    Button("Reconnect", action: reconnect)
-                        .accessibilityIdentifier("hosts.host.reconnect")
+                    Button(action: reconnect) {
+                        Text("Reconnect")
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("hosts.host.reconnect")
                 }
             }
             .font(.subheadline)
@@ -136,7 +144,7 @@ struct HostRoutesSection: View {
             Text(text)
         case .problem(let text):
             Text(text)
-                .foregroundStyle(.red)
+                .foregroundStyle(.errorInk)
         }
     }
 

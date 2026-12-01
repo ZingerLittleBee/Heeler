@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// One impairment recipe for `scripts/fixtures/weak-network-proxy.py`.
@@ -70,7 +71,12 @@ struct WeakNetworkProxyControl: Sendable {
     let host: String
     let port: UInt16
 
-    private static let queue = DispatchQueue(label: "dev.bybee.heeler.weak-network-control")
+    private static let queue = DispatchQueue(
+        label: "dev.bybee.heeler.weak-network-control",
+        qos: .userInitiated)
+    private static let socketTimeoutSeconds = 15
+    private static let maxAttempts = 3
+    private static let retryDelays: [Duration] = [.milliseconds(200), .milliseconds(500)]
 
     /// Puts a profile in force and proves it landed.
     ///
@@ -98,7 +104,7 @@ struct WeakNetworkProxyControl: Sendable {
     /// rather than an orderly close. Returns how many were cut.
     @discardableResult
     func cut() async throws -> Int {
-        try await send(ControlRequest(command: "cut")).cutConnections ?? 0
+        try await send(ControlRequest(command: "cut"), retryAfterWrite: false).cutConnections ?? 0
     }
 
     func stats() async throws -> WeakNetworkProxyStats {
@@ -111,49 +117,68 @@ struct WeakNetworkProxyControl: Sendable {
             bytesToClient: response.bytesToClient ?? 0)
     }
 
-    private func send(_ request: ControlRequest) async throws -> ControlResponse {
+    private func send(
+        _ request: ControlRequest,
+        retryAfterWrite: Bool = true
+    ) async throws -> ControlResponse {
         let payload = try JSONEncoder().encode(request) + Data("\n".utf8)
         let host = self.host
         let port = self.port
-        let line: Data = try await withCheckedThrowingContinuation { continuation in
-            Self.queue.async {
-                continuation.resume(with: Result {
-                    try Self.exchange(payload, host: host, port: port)
-                })
+        var attempt = 0
+        while true {
+            do {
+                let line: Data = try await withCheckedThrowingContinuation { continuation in
+                    Self.queue.async {
+                        continuation.resume(with: Result {
+                            try Self.exchange(payload, host: host, port: port)
+                        })
+                    }
+                }
+                let response = try JSONDecoder().decode(ControlResponse.self, from: line)
+                if let error = response.error {
+                    throw WeakNetworkProxyError.rejected(error)
+                }
+                return response
+            } catch let failure as ExchangeFailure {
+                let canRetry = attempt + 1 < Self.maxAttempts && (!failure.afterWrite || retryAfterWrite)
+                guard canRetry else {
+                    throw failure.error
+                }
+                let delay = Self.retryDelays[min(attempt, Self.retryDelays.count - 1)]
+                attempt += 1
+                try await Task.sleep(for: delay)
             }
         }
-        let response = try JSONDecoder().decode(ControlResponse.self, from: line)
-        if let error = response.error {
-            throw WeakNetworkProxyError.rejected(error)
-        }
-        return response
     }
 
-    /// Blocking request/response against the control port, off the cooperative
-    /// pool. The control path is deliberately dependency-free: the proxy is a
-    /// fixture, and a test that needs a networking stack to steer its own
-    /// fixture has one more thing that can fail.
     private static func exchange(_ payload: Data, host: String, port: UInt16) throws -> Data {
         let descriptor = socket(AF_INET, SOCK_STREAM, 0)
         guard descriptor >= 0 else {
-            throw WeakNetworkProxyError.unreachable("socket() failed")
+            let code = errno
+            throw ExchangeFailure(
+                error: .unreachable("socket() failed with errno \(code)"),
+                afterWrite: false)
         }
         defer { close(descriptor) }
 
-        // Swift Testing cannot unblock a continuation that never resumes, so a
-        // wedged control thread would hang the whole run to the xcodebuild
-        // timeout rather than failing it. These bound that to five seconds.
-        var limit = timeval(tv_sec: 5, tv_usec: 0)
+        var one: Int32 = 1
+        let int32Size = socklen_t(MemoryLayout<Int32>.size)
+        _ = setsockopt(descriptor, IPPROTO_TCP, TCP_NODELAY, &one, int32Size)
+        _ = setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &one, int32Size)
+
+        var limit = timeval(tv_sec: socketTimeoutSeconds, tv_usec: 0)
         let limitSize = socklen_t(MemoryLayout<timeval>.size)
-        setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &limit, limitSize)
-        setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, limitSize)
+        _ = setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &limit, limitSize)
+        _ = setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, limitSize)
 
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = port.bigEndian
         guard inet_pton(AF_INET, host, &address.sin_addr) == 1 else {
-            throw WeakNetworkProxyError.unreachable("\(host) is not an IPv4 address")
+            throw ExchangeFailure(
+                error: .unreachable("\(host) is not an IPv4 address"),
+                afterWrite: false)
         }
         let connected = withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
@@ -161,7 +186,10 @@ struct WeakNetworkProxyControl: Sendable {
             }
         }
         guard connected == 0 else {
-            throw WeakNetworkProxyError.unreachable("connect() failed with errno \(errno)")
+            let code = errno
+            throw ExchangeFailure(
+                error: .unreachable("connect() failed with errno \(code)"),
+                afterWrite: false)
         }
 
         var sent = 0
@@ -169,10 +197,17 @@ struct WeakNetworkProxyControl: Sendable {
             guard let base = buffer.baseAddress else { return }
             while sent < buffer.count {
                 let written = write(descriptor, base + sent, buffer.count - sent)
-                guard written > 0 else {
-                    throw WeakNetworkProxyError.unreachable("write() failed with errno \(errno)")
+                if written > 0 {
+                    sent += written
+                    continue
                 }
-                sent += written
+                let code = errno
+                if written < 0 && code == EINTR {
+                    continue
+                }
+                throw ExchangeFailure(
+                    error: .unreachable("write() failed with errno \(code)"),
+                    afterWrite: sent > 0)
             }
         }
 
@@ -180,12 +215,34 @@ struct WeakNetworkProxyControl: Sendable {
         var buffer = [UInt8](repeating: 0, count: 4_096)
         while !line.contains(UInt8(ascii: "\n")) {
             let received = read(descriptor, &buffer, buffer.count)
-            guard received > 0 else {
-                throw WeakNetworkProxyError.unreachable("the control port closed early")
+            if received > 0 {
+                line.append(contentsOf: buffer[0..<received])
+                continue
             }
-            line.append(contentsOf: buffer[0..<received])
+            if received == 0 {
+                throw ExchangeFailure(
+                    error: .unreachable("the control port closed early (EOF after \(line.count) bytes)"),
+                    afterWrite: true)
+            }
+            let code = errno
+            if code == EINTR {
+                continue
+            }
+            if code == EAGAIN || code == EWOULDBLOCK {
+                throw ExchangeFailure(
+                    error: .unreachable("read() timed out after \(socketTimeoutSeconds)s (errno \(code))"),
+                    afterWrite: true)
+            }
+            throw ExchangeFailure(
+                error: .unreachable("read() failed with errno \(code)"),
+                afterWrite: true)
         }
         return line
+    }
+
+    private struct ExchangeFailure: Error {
+        let error: WeakNetworkProxyError
+        let afterWrite: Bool
     }
 
     private struct ControlRequest: Encodable {

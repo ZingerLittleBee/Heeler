@@ -546,6 +546,240 @@ struct DialogActionPlannerTests {
         #expect(throws: DialogPlanError.self) { try plan(.submitSelection([1, 2]), "omp-27-ask-a-dialog") }
     }
 
+    @Test("OMP 19.2.1 HTML form plans arrows, checkbox toggles, page turns, and two-step Esc")
+    func ompHTMLFormDialogPlans() throws {
+        // Single-radio question: arrow keys + Enter submit immediately.
+        #expect(
+            try plan(.choose(ordinal: 2), "omp-38-html-form-radio-a-dialog", toolUseID: "call_ask_1")
+                == DialogActionPlan(
+                    steps: [.keys(["down"]), .expect(.focus(ordinal: 2)), .keys(["enter"])],
+                    confirmation: .toolResult(id: "call_ask_1")))
+        #expect(
+            try plan(.choose(ordinal: 1), "omp-38-html-form-radio-b-after-down").steps
+                == [.keys(["up"]), .expect(.focus(ordinal: 1)), .keys(["enter"])])
+
+        // Two-step Esc when the HTML form holds focus: 1st Esc hands keys to
+        // composer, verified by `.focusReleased`, then 2nd Esc cancels the ask.
+        #expect(
+            try plan(.dismiss, "omp-38-html-form-radio-a-dialog", toolUseID: "call_ask_1")
+                == DialogActionPlan(
+                    steps: [.keys(["esc"]), .expect(.focusReleased), .keys(["esc"])],
+                    confirmation: .toolResult(id: "call_ask_1")))
+        #expect(
+            try plan(.dismiss, "omp-38-html-form-radio-f-submit").steps
+                == [.keys(["esc"]), .expect(.focusReleased), .keys(["esc"])])
+
+        // Once focus is already in the composer (after 1st Esc or under a
+        // draft), Stop sends only one Esc so a second Esc never triggers rewind.
+        for unfocused in [
+            "omp-38-html-form-radio-c-after-esc", "omp-38-html-form-radio-d-draft",
+            "omp-38-html-form-radio-g-submit-after-esc",
+        ] {
+            #expect(try plan(.dismiss, unfocused).steps == [.keys(["esc"])], "\(unfocused)")
+        }
+        #expect(throws: DialogPlanError.composerDraft) {
+            try plan(.choose(ordinal: 1), "omp-38-html-form-radio-d-draft")
+        }
+        #expect(throws: DialogPlanError.self) {
+            try plan(.choose(ordinal: 1), "omp-38-html-form-radio-c-after-esc")
+        }
+
+        // Multi-question HTML form expects Question 2/2, then Review answers.
+        #expect(
+            try plan(.choose(ordinal: 2), "omp-39-html-form-multiq-a-q1").steps
+                == [.keys(["down"]), .expect(.focus(ordinal: 2)), .keys(["enter"]), .expect(.page("Question 2/2"))])
+        #expect(
+            try plan(.choose(ordinal: 1), "omp-39-html-form-multiq-b-q2").steps
+                == [.keys(["enter"]), .expect(.page("Review answers"))])
+        #expect(
+            try plan(.choose(ordinal: 1), "omp-39-html-form-multiq-c-submit", toolUseID: "call_multi")
+                == DialogActionPlan(steps: [.keys(["enter"])], confirmation: .toolResult(id: "call_multi")))
+
+        // Checkbox multi-select toggles each differing option with Space and
+        // submits with Enter.
+        #expect(
+            try plan(.submitSelection([1, 2]), "omp-40-html-form-checkbox-a-dialog").steps
+                == [
+                    .keys(["space"]), .expect(.checked([1])),
+                    .keys(["down"]), .expect(.focus(ordinal: 2)),
+                    .keys(["space"]), .expect(.checked([1, 2])),
+                    .keys(["enter"]),
+                ])
+        // Already checked [1]; selecting [2] untoggles 1 and toggles 2.
+        #expect(
+            try plan(.submitSelection([2]), "omp-40-html-form-checkbox-b-checked").steps
+                == [
+                    .keys(["space"]), .expect(.checked([])),
+                    .keys(["down"]), .expect(.focus(ordinal: 2)),
+                    .keys(["space"]), .expect(.checked([2])),
+                    .keys(["enter"]),
+                ])
+        #expect(throws: DialogPlanError.emptySelection) {
+            try plan(.submitSelection([]), "omp-40-html-form-checkbox-a-dialog")
+        }
+        #expect(throws: DialogPlanError.self) {
+            try plan(.choose(ordinal: 1), "omp-40-html-form-checkbox-a-dialog")
+        }
+
+        // Checkbox with custom Other text pastes into the Other row before Enter.
+        #expect(
+            try plan(.submitSelection([1], text: "Custom SSO"), "omp-40-html-form-checkbox-a-dialog").steps
+                == [
+                    .keys(["space"]), .expect(.checked([1])),
+                    .keys(["down"]), .expect(.focus(ordinal: 2)),
+                    .keys(["down"]), .expect(.focus(ordinal: 3)),
+                    .keys(["down"]), .expect(.focus(ordinal: 4)),
+                    .paste("Custom SSO"), .expect(.inputText("Custom SSO")),
+                    .keys(["enter"]),
+                ])
+
+        // Radio with custom Other text moves to Other, pastes, and submits.
+        #expect(
+            try plan(.respond(ordinal: 3, text: "networking"), "omp-47-html-form-other-a-focused").steps
+                == [.paste("networking"), .expect(.inputText("networking")), .keys(["enter"])])
+        #expect(throws: DialogPlanError.textFieldNotEmpty) {
+            try plan(.respond(ordinal: 3, text: "more"), "omp-47-html-form-other-b-typed")
+        }
+
+        // `<select>` dropdown steps horizontally with Left/Right and closes an
+        // expanded overlay with Esc first.
+        #expect(
+            try plan(.choose(ordinal: 3), "omp-43-html-form-select-a-closed", toolUseID: "call_sel")
+                == DialogActionPlan(
+                    steps: [
+                        .keys(["right"]), .expect(.focus(ordinal: 2)),
+                        .keys(["right"]), .expect(.focus(ordinal: 3)),
+                        .keys(["enter"]),
+                    ],
+                    confirmation: .toolResult(id: "call_sel")))
+        #expect(
+            try plan(.choose(ordinal: 2), "omp-43-html-form-select-c-open").steps
+                == [
+                    .keys(["esc"]), .expect(.dropdownClosed),
+                    .keys(["right"]), .expect(.focus(ordinal: 2)),
+                    .keys(["enter"]),
+                ])
+        #expect(
+            try plan(.focus(ordinal: 2), "omp-43-html-form-select-a-closed")
+                == DialogActionPlan(
+                    steps: [.keys(["right"]), .expect(.focus(ordinal: 2))],
+                    confirmation: .stepsChecked))
+        #expect(
+            try plan(.dismiss, "omp-43-html-form-select-c-open").steps
+                == [.keys(["esc"]), .expect(.dropdownClosed), .keys(["esc"]), .expect(.focusReleased), .keys(["esc"])])
+        #expect(
+            try plan(.choose(ordinal: 2), "omp-41-html-form-select-text").steps
+                == [.keys(["right"]), .expect(.focus(ordinal: 2)), .keys(["enter"]), .expect(.page("Question 2/2"))])
+
+        // `<select multiple>` toggles like a checkbox group without an Other row.
+        #expect(
+            try plan(.submitSelection([1, 3]), "omp-44-html-form-select-multi-a-dialog").steps
+                == [
+                    .keys(["space"]), .expect(.checked([1])),
+                    .keys(["down"]), .expect(.focus(ordinal: 2)),
+                    .keys(["down"]), .expect(.focus(ordinal: 3)),
+                    .keys(["space"]), .expect(.checked([1, 3])),
+                    .keys(["enter"]),
+                ])
+
+        // `<input type="text">` and `<input type="number">` paste one line and
+        // submit with Enter; prefilled values accept with Enter; multiline is
+        // rejected for single-line inputs.
+        #expect(
+            try plan(.respond(ordinal: 1, text: "2.1.0"), "omp-45-html-form-text-a-empty").steps
+                == [.paste("2.1.0"), .expect(.inputText("2.1.0")), .keys(["enter"]), .expect(.page("Question 2/2"))])
+        #expect(throws: DialogPlanError.multilineText) {
+            try plan(.respond(ordinal: 1, text: "2.1.0\nextra"), "omp-45-html-form-text-a-empty")
+        }
+        #expect(throws: DialogPlanError.needsText) {
+            try plan(.choose(ordinal: 1), "omp-45-html-form-text-a-empty")
+        }
+        #expect(
+            try plan(.choose(ordinal: 1), "omp-45-html-form-text-c-filled").steps
+                == [.keys(["enter"]), .expect(.page("Question 2/2"))])
+        #expect(throws: DialogPlanError.textFieldNotEmpty) {
+            try plan(.respond(ordinal: 1, text: "3.0.0"), "omp-45-html-form-text-c-filled")
+        }
+        #expect(
+            try plan(.respond(ordinal: 1, text: "5"), "omp-45-html-form-number-a-empty").steps
+                == [.paste("5"), .expect(.inputText("5")), .keys(["enter"]), .expect(.page("Review answers"))])
+
+        // `<textarea>` accepts multi-line text over bracketed paste and rejects
+        // Tab or control characters.
+        #expect(
+            try plan(.respond(ordinal: 1, text: "First line\r\nSecond line"), "omp-46-html-form-textarea-a-empty")
+                == DialogActionPlan(
+                    steps: [
+                        .paste("First line\nSecond line"), .expect(.inputText("First line\nSecond line")),
+                        .keys(["enter"]),
+                    ],
+                    confirmation: .fingerprintChangeOrUnblocked))
+        #expect(throws: DialogPlanError.unsafeText) {
+            try plan(.respond(ordinal: 1, text: "bad\ttext"), "omp-46-html-form-textarea-a-empty")
+        }
+        #expect(
+            try plan(.choose(ordinal: 1), "omp-46-html-form-textarea-c-multiline").steps
+                == [.keys(["enter"])])
+
+        // Open inline option note saves with Enter, closes with Esc, and Stop
+        // closes the note before releasing focus and cancelling the ask.
+        #expect(
+            try plan(.amend(ordinal: 1, note: "Needs cleanup"), "omp-47-html-form-note-a-open")
+                == DialogActionPlan(
+                    steps: [
+                        .paste("Needs cleanup"), .expect(.notes("Needs cleanup")),
+                        .keys(["enter"]), .expect(.notesClosed),
+                    ],
+                    confirmation: .stepsChecked))
+        #expect(
+            try plan(.focus(ordinal: 1), "omp-47-html-form-note-a-open")
+                == DialogActionPlan(steps: [.keys(["esc"]), .expect(.notesClosed)], confirmation: .stepsChecked))
+        #expect(
+            try plan(.choose(ordinal: 1), "omp-47-html-form-note-b-typed")
+                == DialogActionPlan(steps: [.keys(["enter"]), .expect(.notesClosed)], confirmation: .stepsChecked))
+        #expect(
+            try plan(.dismiss, "omp-47-html-form-note-a-open").steps
+                == [.keys(["esc"]), .expect(.notesClosed), .keys(["esc"]), .expect(.focusReleased), .keys(["esc"])])
+
+        // `n` opens a radio or checkbox option's note after arrows that only
+        // move the highlight, so no Space or Enter changes the choice.
+        #expect(
+            try plan(.openNote(ordinal: 2), "omp-40-html-form-checkbox-a-dialog")
+                == DialogActionPlan(
+                    steps: [.keys(["down"]), .expect(.focus(ordinal: 2)), .keys(["n"]), .expect(.noteOpen(ordinal: 2))],
+                    confirmation: .stepsChecked))
+        #expect(
+            try plan(.openNote(ordinal: 1), "omp-49-html-form-note-a-radio-noted").steps
+                == [.keys(["n"]), .expect(.noteOpen(ordinal: 1))])
+        // Not on Other, a `<select>` (where `n` types ahead), or over an open note.
+        #expect(throws: DialogPlanError.self) {
+            try plan(.openNote(ordinal: 4), "omp-49-html-form-note-a-radio-noted")
+        }
+        #expect(throws: DialogPlanError.self) {
+            try plan(.openNote(ordinal: 1), "omp-43-html-form-select-a-closed")
+        }
+        #expect(throws: DialogPlanError.self) {
+            try plan(.openNote(ordinal: 1), "omp-49-html-form-note-b-radio-edit-open")
+        }
+
+        // Saving over a saved note clears the editor first; blank text
+        // removes the note, as Enter on a blank editor does.
+        #expect(
+            try plan(.amend(ordinal: 2, note: "needs UI tests"), "omp-49-html-form-note-b-radio-edit-open")
+                == DialogActionPlan(
+                    steps: [
+                        .keys(["ctrl+u"]), .expect(.notes("")), .paste("needs UI tests"),
+                        .expect(.notes("needs UI tests")), .keys(["enter"]), .expect(.notesClosed),
+                    ],
+                    confirmation: .stepsChecked))
+        #expect(
+            try plan(.amend(ordinal: 2, note: "  "), "omp-49-html-form-note-e-checkbox-edit-open").steps
+                == [.keys(["ctrl+u"]), .expect(.notes("")), .keys(["enter"]), .expect(.notesClosed)])
+        #expect(throws: DialogPlanError.emptyText) {
+            try plan(.amend(ordinal: 1, note: " "), "omp-47-html-form-note-a-open")
+        }
+    }
+
     // MARK: OpenCode
 
     @Test("OpenCode's Allow once has focus when the request shows, so Enter alone allows it")

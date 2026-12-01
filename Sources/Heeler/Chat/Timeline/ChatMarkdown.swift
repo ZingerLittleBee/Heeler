@@ -17,7 +17,8 @@ struct ChatMarkdownBlock: Sendable, Equatable {
         /// The first block of a list item, drawn after its marker: a bullet
         /// that changes with depth, or the item's number, counting up from
         /// the list's first number as Markdown renderers do (`1.` `1.` `1.`
-        /// shows as 1, 2, 3).
+        /// shows as 1, 2, 3). A GFM task's box takes its bullet's place
+        /// (`openTask`, `doneTask`).
         case listItem(marker: String)
         /// A fenced or indented code block. The language is the first word
         /// of the fence's info string.
@@ -35,30 +36,49 @@ struct ChatMarkdownBlock: Sendable, Equatable {
         var columns: [Alignment]
         /// Header first, then body rows. Empty cells retain their positions.
         var rows: [[AttributedString]]
-        /// Pre-styled cells for `opensImages == false` so main-thread cell
-        /// layout avoids iterating runs on every scroll pass.
         let styledRows: [[AttributedString]]
+        let styledRowsWithFileLinks: [[AttributedString]]
         let hasImageLinks: Bool
+        let hasFileLinks: Bool
 
         init(columns: [Alignment], rows: [[AttributedString]]) {
             self.columns = columns
             self.rows = rows
             var sawImage = false
-            self.styledRows = rows.map { row in
+            var sawFile = false
+            let styled = rows.map { row in
                 row.map { cell in
-                    if !sawImage, cell.runs.contains(where: { $0[ChatImageLink.PathAttribute.self] != nil }) {
-                        sawImage = true
+                    if !sawImage || !sawFile {
+                        for run in cell.runs {
+                            if !sawImage, run[ChatImageLink.PathAttribute.self] != nil {
+                                sawImage = true
+                            }
+                            if !sawFile, run[ChatFileLink.self] != nil {
+                                sawFile = true
+                            }
+                            if sawImage && sawFile { break }
+                        }
                     }
                     return ChatMarkdownView.styled(cell, in: .subheadline, opensImages: false)
                 }
             }
+            self.styledRows = styled
+            self.styledRowsWithFileLinks = sawFile
+                ? styled.map { row in row.map { ChatFileLink.enabling(in: $0, enabled: true) } }
+                : styled
             self.hasImageLinks = sawImage
+            self.hasFileLinks = sawFile
         }
 
         static func == (lhs: Table, rhs: Table) -> Bool {
             lhs.columns == rhs.columns && lhs.rows == rhs.rows
         }
     }
+
+    /// The markers of a bulleted item written `- [ ]` and `- [x]`, whose
+    /// box Foundation's parser leaves as text.
+    static let openTask = "☐"
+    static let doneTask = "☑"
 
     let table: Table?
     let kind: Kind
@@ -69,10 +89,10 @@ struct ChatMarkdownBlock: Sendable, Equatable {
     /// block's is its text, with each line that is an image's path marked
     /// (`ChatImageLink.markingLines`).
     let content: AttributedString
-    /// Pre-styled inline content in the block's default font when image-link
-    /// rewriting is not needed, computed off the main actor alongside parsing.
     let styledContent: AttributedString
+    let styledContentWithFileLinks: AttributedString
     let hasImageLinks: Bool
+    let hasFileLinks: Bool
     /// The block as plain text, for Select Text and VoiceOver. A list item
     /// starts with its marker and a space, so a numbered list keeps its
     /// numbers when it is selected or read aloud. Empty for a thematic break.
@@ -94,16 +114,29 @@ struct ChatMarkdownBlock: Sendable, Equatable {
         self.table = table
         self.kind = kind
         self.content = content
-        self.hasImageLinks = content.runs.contains { $0[ChatImageLink.PathAttribute.self] != nil }
+        var sawImage = false
+        var sawFile = false
+        for run in content.runs {
+            if !sawImage, run[ChatImageLink.PathAttribute.self] != nil { sawImage = true }
+            if !sawFile, run[ChatFileLink.self] != nil { sawFile = true }
+            if sawImage && sawFile { break }
+        }
+        self.hasImageLinks = sawImage
+        self.hasFileLinks = sawFile
+        let styled: AttributedString
         switch kind {
         case .paragraph, .listItem:
-            self.styledContent = ChatMarkdownView.styled(content, in: .body, opensImages: false)
+            styled = ChatMarkdownView.styled(content, in: .body, opensImages: false)
         case .heading(let level):
-            self.styledContent = ChatMarkdownView.styled(
+            styled = ChatMarkdownView.styled(
                 content, in: ChatMarkdownView.headingFont(level), opensImages: false)
         case .code, .table, .thematicBreak, .html:
-            self.styledContent = content
+            styled = content
         }
+        self.styledContent = styled
+        self.styledContentWithFileLinks = sawFile
+            ? ChatFileLink.enabling(in: styled, enabled: true)
+            : styled
         self.text = text
         self.listDepth = listDepth
         self.quoteDepth = quoteDepth
@@ -166,6 +199,16 @@ enum ChatMarkdown {
         var builder = BlockBuilder(
             parsed: parsed, lines: normalized.split(separator: "\n", omittingEmptySubsequences: false))
         return builder.build()
+    }
+
+    /// A bulleted item's marker, which changes with how many list items
+    /// contain it.
+    static func bullet(depth: Int) -> String {
+        switch depth {
+        case 1: "•"
+        case 2: "◦"
+        default: "▪"
+        }
     }
 
     private static func plainParagraph(_ source: String) -> ChatMarkdownBlock {
@@ -557,7 +600,12 @@ private struct BlockBuilder {
         case .thematicBreak?:
             return make(.thematicBreak, "")
         default:
-            let content = inlineContent(group.range)
+            var content = inlineContent(group.range)
+            var marker = marker
+            if let bullet = marker, let task = Self.taskMarker(starting: content, bullet: bullet) {
+                content.removeSubrange(..<content.characters.index(content.startIndex, offsetBy: 4))
+                marker = task
+            }
             let plain = String(content.characters)
             let kind: ChatMarkdownBlock.Kind
             let text: String
@@ -594,15 +642,19 @@ private struct BlockBuilder {
                 text = RemoteHostPath.lastComponent(of: imageSource)
             }
             var imagePath = imageSource
+            var filePath: String?
+            let unlinkedText = attributes.link == nil && attributes.imageURL == nil
             attributes.presentationIntent = nil
             attributes.markdownSourcePosition = nil
             attributes.imageURL = nil
             if let link = attributes.link, !ChatLinkPolicy.allows(link) {
                 imagePath = imagePath ?? ChatImageLink.path(linkedBy: link)
+                filePath = ChatFileLink.destination(link)
                 attributes.link = nil
             }
             if attributes.inlinePresentationIntent?.contains(.code) == true, attributes.link == nil {
                 imagePath = imagePath ?? ChatImageLink.path(written: text)
+                if unlinkedText { filePath = ChatFileLink.written(text) }
             }
             if var intent = attributes.inlinePresentationIntent {
                 // `Text` ignores both break intents and draws the characters,
@@ -620,7 +672,11 @@ private struct BlockBuilder {
                 var piece = AttributedString(text, attributes: attributes)
                 piece[ChatImageLink.PathAttribute.self] = imagePath
                 content.append(piece)
-            } else if attributes.link == nil, attributes.inlinePresentationIntent?.contains(.code) != true {
+            } else if let filePath, attributes.link == nil {
+                var piece = AttributedString(text, attributes: attributes)
+                piece[ChatFileLink.self] = filePath
+                content.append(piece)
+            } else if unlinkedText, attributes.inlinePresentationIntent?.contains(.code) != true {
                 ChatImageLink.append(text, attributes: attributes, to: &content)
             } else {
                 content.append(AttributedString(text, attributes: attributes))
@@ -720,10 +776,21 @@ private struct BlockBuilder {
         if case .orderedList? = list?.kind, case .listItem(let ordinal) = item.kind {
             return "\(ordinal)."
         }
-        switch depth {
-        case 1: return "•"
-        case 2: return "◦"
-        default: return "▪"
+        return ChatMarkdown.bullet(depth: depth)
+    }
+
+    /// The task marker for a bulleted item whose text starts with a GFM
+    /// task box, `[ ]`, `[x]` or `[X]` and then a space or line break, and
+    /// is not code.
+    private static func taskMarker(starting content: AttributedString, bullet: String) -> String? {
+        guard (1...3).contains(where: { ChatMarkdown.bullet(depth: $0) == bullet }) else { return nil }
+        let start = content.characters.prefix(4)
+        guard start.count == 4, let space = start.last, space == " " || space == "\t" || space == "\n",
+            content.runs.first?.inlinePresentationIntent?.contains(.code) != true else { return nil }
+        switch String(start.prefix(3)) {
+        case "[ ]": return ChatMarkdownBlock.openTask
+        case "[x]", "[X]": return ChatMarkdownBlock.doneTask
+        default: return nil
         }
     }
 
@@ -872,7 +939,8 @@ extension ChatMarkdown {
                 for box in ["[ ] ", "[x] ", "[X] "] where item.hasPrefix(box) {
                     item = item.dropFirst(box.count)
                 }
-                return prefix + item
+                let isTask = marker == ChatMarkdownBlock.openTask || marker == ChatMarkdownBlock.doneTask
+                return (isTask ? bullet(depth: block.listDepth) + " " : prefix) + item
             default:
                 return block.text
             }

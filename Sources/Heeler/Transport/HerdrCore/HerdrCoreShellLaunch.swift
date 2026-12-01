@@ -25,10 +25,23 @@ enum HerdrCoreShellLaunch {
     /// argv entry, so nothing in one ever reaches the shell's command string.
     /// PowerShell does not replace itself, so there the agent is its child, each
     /// word a literal in `-Command`, and the Terminal ends when it exits.
-    static func argv(shell: String, program: [String]) -> [String] {
+    static func argv(
+        shell: String, program: [String], cwd: String? = nil, environment: [String: String] = [:]
+    ) -> [String] {
         if shell == windowsShell {
+            var statements: [String] = []
+            if let cwd {
+                statements.append("Set-Location -LiteralPath \(PowerShellCommand.literal(cwd)) -ErrorAction Stop")
+            }
+            for key in environment.keys.sorted() where UsageAccountFile.isVariable(key) {
+                if let value = environment[key] {
+                    statements.append("$env:\(key) = \(PowerShellCommand.literal(value))")
+                }
+            }
             let words = program.map(PowerShellCommand.literal).joined(separator: " ")
-            return [shell, "-Command", "& \(words); exit $LASTEXITCODE"]
+            statements.append("& \(words)")
+            statements.append("exit $LASTEXITCODE")
+            return [shell, "-Command", statements.joined(separator: "; ")]
         }
         return isFish(shell)
             ? [shell, "-ic", "exec $argv[2..]", "fish"] + program
@@ -58,7 +71,7 @@ enum HerdrCoreShellLaunch {
     /// looking, with the PATH the startup files set: it sees no alias or function
     /// of the shell's, which the launch's `exec` could not run either.
     static func discoveryScript(
-        shell: String, executables: [String], versionOf versioned: String, nonce: String
+        shell: String?, executables: [String], versionOf versioned: String, nonce: String
     ) -> Data {
         let quoted = HerdrCoreLocator.quoted
         var lines = ["printf '\\n%s\\n' \(quoted(beginMarker(nonce)))"]
@@ -74,7 +87,8 @@ enum HerdrCoreShellLaunch {
             "printf '\\n%s\\n' \(quoted(endMarker(nonce)))",
             "exit 0",
         ]
-        return Data("\(quoted(shell)) -ic \(quoted(lines.joined(separator: "\n")))".utf8)
+        let executable = shell.map(quoted) ?? #""${SHELL:-/bin/sh}""#
+        return Data("\(executable) -ic \(quoted(lines.joined(separator: "\n")))".utf8)
     }
 
     /// A script for `/bin/sh` that asks the program an Agent runs for its version,

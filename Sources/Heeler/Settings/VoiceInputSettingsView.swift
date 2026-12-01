@@ -6,7 +6,9 @@ import SwiftUI
 /// (ADR 0036); the microphone choice applies at once. Keywords and the Prompt
 /// stay the same whichever service is chosen, except that a service which
 /// doesn't read Keywords keeps them on the Prompt's Vocabulary line, updated
-/// as Keywords change or the service becomes one of those.
+/// as Keywords change or the service becomes one of those. A service that
+/// bills Keywords shows them behind Send Keywords, saved with its options,
+/// and one that takes no Prompt shows none.
 struct VoiceInputSettingsView: View {
     let settings: VoiceInputSettings
     /// The mic's sheet has Cancel; pushed from Settings, Back does it.
@@ -51,6 +53,9 @@ struct VoiceInputSettingsView: View {
                     LabeledContent("Model", value: preset.model)
                 }
                 VoiceInputLanguagesSection(preset: preset, languages: $connection.options.languages)
+                if preset.recognitionModes.count > 1 {
+                    recognitionSection(preset.recognitionModes)
+                }
                 keySection
             case .custom:
                 customSection
@@ -58,16 +63,17 @@ struct VoiceInputSettingsView: View {
             case nil:
                 EmptyView()
             }
-            if connection.service != nil {
-                keywordsSection
-                // The device's model takes Keywords and no Prompt.
-                if connection.service != .onDevice {
+            if let service = connection.service {
+                if service.takesKeywords || service.acceptsPrompt || service.keywordsAreOptional {
+                    keywordsSection
+                }
+                if service.acceptsPrompt {
                     promptSection
                 }
                 if connection.service == .custom, connection.endpoint != nil {
                     VoiceInputCustomFieldsSection(fields: $connection.options.fields)
                     if let problem = optionsProblem {
-                        Section { Text(problem.message).foregroundStyle(.red) }
+                        Section { Text(problem.message).foregroundStyle(.errorInk) }
                     }
                 }
                 if #available(iOS 26.0, *) {
@@ -127,6 +133,35 @@ struct VoiceInputSettingsView: View {
         }
     }
 
+    /// Only a service that offers more than one way shows this; the choice
+    /// is saved with its options.
+    private func recognitionSection(_ modes: [VoiceRecognitionMode]) -> some View {
+        Section {
+            Picker(
+                "Recognition",
+                selection: Binding(
+                    get: { connection.service?.recognitionMode(chosen: connection.options.mode) ?? .batch },
+                    set: { connection.options.mode = $0 })
+            ) {
+                ForEach(modes, id: \.self) { mode in
+                    Text(Self.name(of: mode)).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+        } header: {
+            Text("Recognition")
+        } footer: {
+            Text("As You Speak shows the text while you talk. After Recording sends the whole recording once you stop, and if As You Speak loses its connection, the recording is sent that way instead.")
+        }
+    }
+
+    private static func name(of mode: VoiceRecognitionMode) -> String {
+        switch mode {
+        case .stream: String(localized: "As You Speak", comment: "Voice Input recognition: text appears while the user talks")
+        case .batch: String(localized: "After Recording", comment: "Voice Input recognition: the whole recording is sent once the user stops")
+        }
+    }
+
     private var keySection: some View {
         Section {
             SecureField(hasStoredKey ? "Saved; enter a new key to replace it" : "Required", text: $connection.apiKey)
@@ -152,17 +187,36 @@ struct VoiceInputSettingsView: View {
 
     private var keywordsSection: some View {
         Section {
-            TextField(
-                "Keywords", text: $keywords,
-                prompt: Text(verbatim: "herdr, Claude Code, Codex, pnpm, SwiftUI"), axis: .vertical)
-                .lineLimit(2...6)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
+            if billedKeywordsOperator != nil {
+                Toggle("Send Keywords", isOn: $connection.options.sendsKeywords)
+            }
+            if billedKeywordsOperator == nil || connection.options.sendsKeywords {
+                TextField(
+                    "Keywords", text: $keywords,
+                    prompt: Text(verbatim: "Herdr, Claude Code, Codex, pnpm, SwiftUI"), axis: .vertical)
+                    .lineLimit(2...6)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+            }
         } header: {
             Text("Keywords")
         } footer: {
-            Text("Names and terms you say, separated by commas, so the service spells them right.")
+            let purpose = String(localized: "Names and terms you say, separated by commas, so the service spells them right.")
+            if let billedKeywordsOperator {
+                Text([purpose, String(localized: "\(billedKeywordsOperator) charges extra for recordings sent with Keywords.")].joinedAsSentences())
+            } else {
+                Text(purpose)
+            }
         }
+    }
+
+    /// Who bills Keywords, for a service that takes them only behind Send
+    /// Keywords; nil for every other service.
+    private var billedKeywordsOperator: String? {
+        guard case .preset(let preset) = connection.service, connection.service?.keywordsAreOptional == true else {
+            return nil
+        }
+        return preset.operatorName
     }
 
     private var promptSection: some View {
@@ -296,6 +350,11 @@ struct VoiceInputSettingsView: View {
     static func consentMessage(_ endpoint: VoiceInputEndpoint) -> String {
         guard let operatorName = endpoint.operatorName else {
             return String(localized: "Each Voice Input recording is uploaded to \(endpoint.host) and turned into text under the terms of whoever runs it. Heeler keeps no copy once the text arrives.")
+        }
+        if case .volcengine = endpoint.wire {
+            return String(
+                localized: "Voice Input sends what you say to \(endpoint.host) as you speak, or the whole recording once you stop, to be turned into text under \(operatorName)'s terms. Heeler keeps no copy once the text arrives.",
+                comment: "Voice Input consent for a service that can stream. %1$@ is the service host name, %2$@ the company that runs it.")
         }
         return String(localized: "Each Voice Input recording is uploaded to \(endpoint.host) and turned into text under \(operatorName)'s terms. Heeler keeps no copy once the text arrives.")
     }

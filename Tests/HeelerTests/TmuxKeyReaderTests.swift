@@ -165,19 +165,26 @@ struct TmuxKeyReaderTests {
         #expect(TmuxKeyReader.read(Data("\u{1B}[200~unended".utf8)) == [.paste("unended")])
     }
 
-    /// The view answers a program's queries and reports focus and the mouse;
-    /// tmux answered the program itself, and none of these is a key.
+    /// The view answers a program's queries; tmux answered the program
+    /// itself, and none of these is a key.
     @Test func whatIsNotAKeyIsDropped() {
         let reports = [
-            "\u{1B}[12;5R", "\u{1B}[?62;22c", "\u{1B}[>1;10;0c", "\u{1B}[?1u", "\u{1B}[?2004;1$y", "\u{1B}[I",
-            "\u{1B}[O", "\u{1B}[<64;10;5M", "\u{1B}[M`!!", "\u{1B}]11;rgb:0000/0000/0000\u{1B}\\",
-            "\u{1B}]10;rgb:ffff/ffff/ffff\u{07}", "\u{1B}P1+r\u{1B}\\", "\u{1B}[57441;2u", "\u{1B}[97;9u",
-            "\u{1B}[97;1:3u",
+            "\u{1B}[12;5R", "\u{1B}[?62;22c", "\u{1B}[>1;10;0c", "\u{1B}[?1u", "\u{1B}[?2004;1$y",
+            "\u{1B}]11;rgb:0000/0000/0000\u{1B}\\", "\u{1B}]10;rgb:ffff/ffff/ffff\u{07}", "\u{1B}P1+r\u{1B}\\",
+            "\u{1B}[57441;2u", "\u{1B}[97;9u", "\u{1B}[97;1:3u",
         ]
         for report in reports {
             #expect(TmuxKeyReader.read(Data(report.utf8)) == [], "\(report.debugDescription)")
         }
-        #expect(TmuxKeyReader.read(Data("a\u{1B}[I\u{1B}[<65;1;1Mb".utf8)) == [Self.text("ab")])
+        #expect(
+            TmuxKeyReader.read(Data("a\u{1B}[I\u{1B}[<65;1;1Mb".utf8))
+                == [
+                    Self.text("a"),
+                    .reports([
+                        TmuxReport(bytes: Array("\u{1B}[I".utf8)), TmuxReport(bytes: Array("\u{1B}[<65;1;1M".utf8)),
+                    ]),
+                    Self.text("b"),
+                ])
     }
 
     /// Escape followed by what starts no sequence is Alt with that key.

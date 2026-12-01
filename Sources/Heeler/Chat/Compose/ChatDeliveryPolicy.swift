@@ -13,9 +13,9 @@ extension ComposerDeliveryPolicy {
     /// not Blocked: Chat registers the send there, so a send witness's mark
     /// is on its way before `agent.read` rather than after it.
     ///
-    /// `confirmSession`, for a program that can leave its conversation
-    /// without herdr reporting it (`ChatProgram.confirmsSessionBeforeSend`),
-    /// and for any on herdr-core (`AgentChatStore.confirmsSessionBeforeSend`),
+    /// `confirmSession`, for a program that checks the current conversation
+    /// before sending (`ChatProgram.confirmsSessionBeforeSend`) and for any
+    /// on herdr-core (`AgentChatStore.confirmsSessionBeforeSend`),
     /// runs before `willReadScreen` and the screen read: why the message
     /// would land outside the conversation Chat shows, or nil to go on.
     /// A reported Working holds a program Chat never sends to during a turn
@@ -26,6 +26,8 @@ extension ComposerDeliveryPolicy {
         rules: ChatSendRules,
         activity: @escaping @MainActor () -> ChatAgentActivity,
         readScreen: @escaping @MainActor () async throws -> ANSIScreen,
+        droidTarget: (@Sendable () async throws -> DroidDialogTarget?)? = nil,
+        displayedDroidTarget: (@MainActor () -> DroidDialogTarget?)? = nil,
         confirmSession: (@MainActor () async -> String?)? = nil,
         heldSession: (@MainActor () -> String?)? = nil,
         sendConcern: @escaping @MainActor (_ outgoing: String, _ screen: ANSIScreen) -> String? = { _, _ in nil },
@@ -34,40 +36,56 @@ extension ComposerDeliveryPolicy {
         pause: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) -> ComposerDeliveryPolicy {
         let program = rules.program
+        let runPreflight: @MainActor (String, Bool) async -> ComposerRefusal? = { text, allowUnconfirmed in
+            let reported = activity()
+            if reported == .blocked { return .agentBlocked }
+            // The screen would hold too, but on herdr-core the session
+            // check's exec and the read's first paint come first, and
+            // the echo showed Sending until they ended. Returning before
+            // any await takes it back before it renders. A report that
+            // lags the turn's end costs a hold the next status ends.
+            if reported == .working, let working = program.inputBoxWhileWorking {
+                return .inputNotReady(working.holdReason(for: program))
+            }
+            // The same for a herdr-core Chat that can't tell, whose
+            // Can't Tell page gave way to Sending through the exec.
+            if let reason = heldSession?() { return .inputNotReady(reason) }
+            if let confirmSession, let reason = await confirmSession() { return .inputNotReady(reason) }
+            willReadScreen()
+            let screen: ANSIScreen
+            do {
+                screen = try await readScreen()
+            } catch {
+                return .inputNotReady(Self.unreadableScreenReason(error))
+            }
+            switch PreSendGate.check(screen, program: program, activity: activity()) {
+            case .send:
+                return sendConcern(rules.outgoingText(text), screen).map { .inputNotReady($0) }
+            case .holdBlocked:
+                return .agentBlocked
+            case .hold(let state):
+                if state.allowsSendAnyway {
+                    if let hardHold = InputBoxStateDetector.hardHold(in: screen, program: program) {
+                        return .inputNotReady(
+                            allowUnconfirmed
+                                ? hardHold.holdReason(for: program)
+                                : state.holdReason(for: program))
+                    }
+                    if allowUnconfirmed {
+                        return sendConcern(rules.outgoingText(text), screen).map { .inputNotReady($0) }
+                    }
+                    return .unconfirmedInputBox(state.holdReason(for: program))
+                }
+                return .inputNotReady(state.holdReason(for: program))
+            }
+        }
         var policy = ComposerDeliveryPolicy(
-            route: .chat,
+            route: .chat, requiresSinglePrompt: program.pinsComposerToSession,
             insertsIntoAttachWhenBlocked: false,
             outgoingText: { rules.outgoingText($0) },
             validate: { rules.validate($0) },
-            preflight: { text in
-                let reported = activity()
-                if reported == .blocked { return .agentBlocked }
-                // The screen would hold too, but on herdr-core the session
-                // check's exec and the read's first paint come first, and
-                // the echo showed Sending until they ended. Returning before
-                // any await takes it back before it renders. A report that
-                // lags the turn's end costs a hold the next status ends.
-                if reported == .working, let working = program.inputBoxWhileWorking {
-                    return .inputNotReady(working.holdReason(for: program))
-                }
-                // The same for a herdr-core Chat that can't tell, whose
-                // Can't Tell page gave way to Sending through the exec.
-                if let reason = heldSession?() { return .inputNotReady(reason) }
-                if let confirmSession, let reason = await confirmSession() { return .inputNotReady(reason) }
-                willReadScreen()
-                let screen: ANSIScreen
-                do {
-                    screen = try await readScreen()
-                } catch {
-                    return .inputNotReady(Self.unreadableScreenReason(error))
-                }
-                switch PreSendGate.check(screen, program: program, activity: activity()) {
-                case .send:
-                    return sendConcern(rules.outgoingText(text), screen).map { .inputNotReady($0) }
-                case .holdBlocked: return .agentBlocked
-                case .hold(let state): return .inputNotReady(state.holdReason(for: program))
-                }
-            },
+            preflight: { text in await runPreflight(text, false) },
+            unconfirmedInputBoxPreflight: { text in await runPreflight(text, true) },
             verify: { sent in
                 await pause(DeliveryCheck.delay)
                 // A screen that cannot be read says nothing; the message
@@ -81,6 +99,9 @@ extension ComposerDeliveryPolicy {
                 return true
             })
         policy.conversation = conversation
+        policy.droidTarget = droidTarget
+        policy.displayedDroidTarget = displayedDroidTarget
+        if program.pinsComposerToSession { policy.droidScreen = readScreen; policy.checkedProgram = program }
         return policy
     }
 
@@ -102,8 +123,10 @@ extension InputBoxState {
             String(localized: "The Agent's input box is ready.")
         case .text:
             switch program {
-            case .claude:
+            case .droid, .devin:
                 String(localized: "The Agent's input box already has text. Send or clear it in the terminal first.")
+            case .claude:
+                String(localized: "The Agent's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first.")
             case .codex:
                 // Codex 0.162.1's Esc puts follow-ups queued with Tab back
                 // in the box.
@@ -116,6 +139,8 @@ extension InputBoxState {
                 // Ctrl+C before the first output puts the turn's prompt back
                 // in the box.
                 String(localized: "Grok Build's input box already has text, such as a draft or a message Stop put back. Send or clear it in the terminal first.")
+            case .amp:
+                String(localized: "Amp already has a draft. Send or clear it in the terminal first.")
             case .opencode:
                 // OpenCode's `/undo` puts the undone prompt back in the box,
                 // and Up recalls an earlier one.
@@ -139,8 +164,8 @@ extension InputBoxState {
             }
         case .noComposer(let reason):
             reason
-        case .unknown:
-            String(localized: "Heeler can't find the Agent's input box on screen.")
+        case .unknown(let reason):
+            reason.isEmpty ? String(localized: "Heeler can't find the Agent's input box on screen.") : reason
         }
     }
 }

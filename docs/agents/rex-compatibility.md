@@ -4,8 +4,8 @@ Consult this reference for the Rex control connection, inventory reads and
 events, Program Status, and resume and close behavior on Rex Hosts. These
 observations are historical evidence, not fresh tests on the installed server.
 Each names the Rex version it was seen on; check it before applying an
-observation to a newer server. All are written in Heeler's own words; no Linux
-server has been observed yet.
+observation to a newer server. The [Linux lab](rex-linux-lab.md) and
+[object operations](rex-object-operations.md) cover preview.25 on Debian and macOS.
 
 ## Current routing
 
@@ -13,13 +13,27 @@ server has been observed yet.
   experimental for users
   ([ADR 0049](../adr/0049-rex-hosts-reach-a-running-rex-server-by-its-socket.md)).
   Heeler reaches a running server's Unix socket over a direct-streamlocal SSH
-  channel and never runs `rex` or starts a server.
+  channel and never runs `rex` or starts a server. On native Windows it
+  reaches the server's named pipe through an exec of
+  `rex.exe -S <address> __internal dial-stdio --autostart=false` (`RexWindowsDial`),
+  which starts none either.
+- On macOS 27.0.1, a refused SSH forward is checked against the local Unix
+  stream table. A socket bound under `/tmp` keeps that spelling even when
+  SSH names the same file under `/private/tmp`. An unlinked listener keeps
+  its printed address after another socket takes its place. The system
+  Perl Socket module distinguishes an abandoned pathname from a live stream
+  with a datagram lookup. A stream rejects it with `EPROTOTYPE`, leaving
+  its accept queue empty. An unavailable lookup or two different stream
+  endpoints with conflicting listener state leave the diagnosis unknown.
 - One WebSocket control connection per Host carries everything but terminal
-  data: hello at API revision 12 only, `server.status`, `session.attach_all`
+  data: hello at API revisions 12 to 24, `server.status`, `session.attach_all`
   and the inventory reads
   ([ADR 0050](../adr/0050-rex-hosts-follow-inventory-on-one-control-connection.md)).
   `RexHostSession` owns it; `RexInventoryFollower` and `RexInventoryBook` read
-  and order the inventory.
+  and order the inventory. On negotiated revision 20+, Heeler enables undoable
+  `closeTab` / `closePane` (`block.close` / `session.close_window`); on
+  revision 22+, Heeler enables `movesPanes` for single-pane windows via
+  `session.transfer_window` (rejecting detached blocks and multi-pane windows).
 - A terminal's output arrives on a data connection of its own
   (`RexDataLink`). Heeler skips the stream's snapshot (`RexStreamScanner`) and
   paints from the server's `vt` redraw instead (`RexTerminalPaint`);
@@ -53,9 +67,13 @@ server has been observed yet.
   and `program_status_removed` events keep it current.
 - A Rex Agent opens the Agent detail, with its Chat and Terminal surfaces
   ([ADR 0056](../adr/0056-rex-agents-open-the-agent-detail-with-chat.md)):
-  `HostCapabilities` offers Composer Send and Stop, and Chat for Claude
-  Code, Codex, Pi and Oh My Pi once `server.version` named a Linux or macOS
-  kernel; the Terminal
+  `HostCapabilities` offers Composer Send and Stop, and Chat for all 10 POSIX
+  harnesses (Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI,
+  Droid, Devin CLI, OpenCode, and Amp) once `server.version` names a Linux or
+  macOS kernel, or for Claude Code, Grok Build, Pi, and Oh My Pi on native
+  Windows. See the [Droid acceptance matrix](droid-chat-validation.md) for the
+  tested controls. On macOS and Linux, the Host Helper (`plugin/helper/rex/`)
+  adds Agent Notifications, Live Activities, Usage, and Accounts. The Terminal
   surface takes the size under ADR 0053's rule and Chat takes none; the
   terminal pool holds no Agent's block, and windows take turns with a Rex
   Host's Agent terminals (`terminalsShowInOneWindow`).
@@ -78,30 +96,64 @@ server has been observed yet.
   take. `RexChatScreen` reads the screen, `RexChatTyping` checks the holder
   and types, Chat's Stop and the terminal Composer's
   (`RexConsoleProjection.checkedTerminalStop`) press keys through it, and
-  `RexComposerSend` pastes and submits. See
-  [Chat's reads and input](#chats-reads-and-input).
+  `RexComposerSend` pastes and submits. A conversation chosen with Choose a
+  Conversation takes this input too: in the lane, the foreground's process
+  ID has to be the pick's (`RexConsoleProjection.holdsChatPickForeground`),
+  and the one fresh check the write makes has to name the chosen session.
+  Stop still needs an independent binding. An unrecognized dialog's generic
+  card and the key pad check the holder and the screen in the lane, not
+  Chat's conversation, and a recognized dialog never takes their keys
+  ([ADR 0055's update of 2026-11-29](../adr/0055-rex-chat-types-on-the-control-connection.md#update-2026-11-29-a-chosen-conversation-takes-chats-input)).
+  See [Chat's reads and input](#chats-reads-and-input).
+- New Terminal and New Workspace share the creation path of a Rex
+  server ([ADR 0049's update of 2026-11-25](../adr/0049-rex-hosts-reach-a-running-rex-server-by-its-socket.md#update-2026-11-25-new-terminal)):
+  `RexHostSession.createTerminal` attaches to the session and sends
+  `session.new_window` (`focus: false`), or sends `session.create` and then
+  attaches to the new session. Either asks once for one
+  `com.superlogical.terminal.shell` block in `cwd`, and the new block goes
+  back with `session.disown_block`, which Rex answers only from an attached
+  client. A new session whose attach failed keeps its block until the session
+  is next attached. See [Starting a terminal](#starting-a-terminal).
 
 ## Known limits
 
-What Heeler's Rex support has not covered, as of Rex 0.1.0-preview.14 (API
-revision 12). The user guide, [Connect Rex](../guides/rex.md), says the same
+What Heeler's Rex support has not covered, as of Rex 0.1.0-preview.23 (API
+revision 19), most of it first seen on 0.1.0-preview.14 (API revision 12).
+The user guide, [Connect Rex](../guides/rex.md), says the same
 in users' words.
 
-- **One API revision.** Only revision 12 is accepted; a server that welcomes
-  no hello at revision 12 is refused as `rexUnsupportedRevision`, naming the
-  revision it offers when it says ([ADR 0049](../adr/0049-rex-hosts-reach-a-running-rex-server-by-its-socket.md)).
-- **No Linux server.** The Linux socket places, the `/proc/net/unix` socket
-  check and a server started by a login service have never met a running
-  Linux Rex server; `scripts/test-server-kind-detection.py` runs the
-  detection script against fake Linux homes only. Every observation below is
-  from macOS.
+- **Revisions 12 to 24.** The hello offers 24 with a floor of 12; a welcome
+  at any other revision, or a close before the welcome, is refused as
+  `rexUnsupportedRevision`, naming the revision the server offers when it says
+  ([ADR 0049](../adr/0049-rex-hosts-reach-a-running-rex-server-by-its-socket.md#update-2026-11-25-api-revisions-12-to-19)).
+  Preview.14 has been seen at 12, preview.23 at 19, and preview.25 at 24.
+  Undoable Close (`block.close` / `session.close_window`) requires negotiated
+  revision 20+, and Move to Workspace (`session.transfer_window`) requires
+  revision 22+.
+- **A restarted server continues only with its sessions.** Rex restores its
+  sessions with the same ids under a new `instance_id`, and resumes programs
+  that report (OSC 7577). Heeler continues the server when the new instance
+  names the last one's `host_id` and lists one of its sessions
+  ([ADR 0050](../adr/0050-rex-hosts-follow-inventory-on-one-control-connection.md#update-2026-11-26-a-restarted-server));
+  a restored terminal paints a fresh screen. A `RexHostSession` probe has
+  followed a real restart; the Console and its details have only followed
+  a fake one. See
+  [Server restart and Program Resume](#server-restart-and-program-resume).
+- **Linux discovery and connection.** On November 27, a running preview.25
+  on Debian 12.15 answered over OpenSSH stream-local forwarding, including
+  socket lookup on the disposable account. Login-service startup and distro
+  packaging have separate coverage. [Linux fixture and observations](rex-linux-lab.md).
 - **What the first paint leaves out.** The `vt` redraw carries no title,
   cursor shape, OSC 10 or 11 default colors or saved cursor, and while a
   program uses the alternate screen none of the primary screen or scrollback
   behind it (`b_redraw`). Heeler reads the title on its own and follows its
-  events, keeps its own colors, and paints the primary screen again once the
+  events, applies the stream's `theme` (the terminal's own default colors)
+  after each paint's reset, and paints the primary screen again once the
   program leaves the alternate screen; the cursor shape stays Heeler's until
-  the program sets it again. With autowrap off, soft wraps are not joined. A
+  the program sets it again. Neither revision 12 nor 19 offers the cursor
+  shape or the history behind the alternate screen
+  ([Terminal colors and what stays out](#terminal-colors-and-what-stays-out)).
+  With autowrap off, soft wraps are not joined. A
   program that never pauses for 250 ms keeps a best-effort first paint, and
   a redraw past 32 MiB ends the attach as too long to show
   ([ADR 0051](../adr/0051-rex-terminals-open-for-viewing-from-the-servers-redraw.md)).
@@ -116,9 +168,17 @@ in users' words.
   ([ADR 0053](../adr/0053-rex-terminals-fit-the-view-that-shows-them.md),
   as [ADR 0045](../adr/0045-tmux-hosts-poll-inventory-and-attach-through-control-mode.md)
   says for tmux).
-- **Existing terminals only.** Nothing is created, closed or renamed, and no
-  layout changes; no notifications, Live Activities, Usage, Changes or New
-  Agent.
+- **POSIX project operations and Host Helper.** New Agent passes a literal
+  argument vector, a management name, a working directory and a preset
+  environment to a new Rex window or session. Changes and Skills run on the
+  existing SSH connection, Grok Build status edits and Antigravity CLI model
+  lists (`agy models`) run over SSH, and a new linked checkout lives in the
+  account's `.heeler/worktrees`. Workspace rename addresses the session, Tab
+  rename uses `session.set_window_label`, and on macOS and Linux the Host
+  Helper provides Agent Notifications, Live Activities, Usage, and Accounts.
+  See [object operations and protocol limits](rex-object-operations.md),
+  [Host services](rex-host-services-parity.md) and
+  [Chat by harness](rex-chat-parity.md).
 - **Attachments where Chat is.** Once the server has named a Linux or macOS
   kernel, an Agent's Composer can attach images and files. Heeler stages them
   over the Host's own SSH connection (one `mktemp -d` exec, then an SFTP
@@ -131,18 +191,20 @@ in users' words.
   yet tried from an iPhone or iPad; the transport is the one every POSIX Host
   uses
   ([ADR 0056](../adr/0056-rex-agents-open-the-agent-detail-with-chat.md),
-  update of 2026-11-17).
-- **Chat for four programs.** Chat is offered for Claude Code, Codex, Pi and
-  Oh My Pi only. A Pi or Oh My Pi names its conversation through Heeler's
-  extension, which no Host Helper brings to a Rex Host: Chat offers to add it
-  to that Agent's own extension folder, and the Agent loads it when it is
-  next started. An Agent whose program reports nothing to Rex reads Unknown,
-  and then has no Stop and no Blocked Card; the user acts on its Terminal
-  surface
+  update of 2026-11-17). On native Windows they are staged over SFTP alone,
+  into `AppData\Local\Temp`, with no exec; that has been tried over SFTP but
+  not yet from the app
+  ([ADR 0056](../adr/0056-rex-agents-open-the-agent-detail-with-chat.md#update-2026-11-25-native-windows)).
+- **Chat coverage and host extensions.** Chat is offered for all 10 POSIX
+  harnesses (Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI,
+  Droid, Devin CLI, OpenCode, and Amp) on macOS and Linux, and for Claude
+  Code, Grok Build, Pi, and Oh My Pi on native Windows. A Pi or Oh My Pi names
+  its conversation through Heeler's extension (installed with the POSIX Host
+  Helper or offered on demand from Chat), and OpenCode, Amp, and Droid offer
+  their respective plugin/hook installers from Chat. An Agent whose program
+  reports nothing to Rex reads Unknown, and then has no Stop and no Blocked
+  Card; the user acts on its Terminal surface
   ([ADR 0056](../adr/0056-rex-agents-open-the-agent-detail-with-chat.md)).
-  Real agents have been bound and typed into only from the iOS Simulator, on
-  one Mac ([Real agents in the Simulator](#real-agents-in-the-simulator),
-  [Pi and Oh My Pi in a Rex terminal](#pi-and-oh-my-pi-in-a-rex-terminal)).
   A Claude Code waiting on a command it put in the background has ended its
   turn, whatever its record says, and Heeler never stops that command
   ([Claude Code's record after a turn](#claude-codes-record-after-a-turn)).
@@ -159,6 +221,9 @@ in users' words.
   sessions whose blocks the desktop app owns were listed, never opened.
 
 ## Versioned observations
+
+- Rex 0.1.0-preview.25 (API revision 24) on macOS 27.0, from the `rex` CLI's help and read-only `rex block inspect` and `rex capture` runs (2026-11-29). `rex send -b`, `rex capture -b` and `rex focus` name a block by its full id (`block:<uuid>`, the `block_id` the control API lists), and `-s SESSION` scopes it; `rex capture -b` also found the block by the bare uuid. Outside a Rex terminal a full block id was found in any session. Inside one, where `REX_BLOCK` is set, it was found only in that block's session unless `-s` named the other, by its full id (`session:<uuid>`) or its short id. Copy Pane ID on a Rex Host copies the full block id.
+- Rex 0.1.0-preview.25 on macOS 27.0.1 with Droid 1.21.1 (2026-11-27). The Simulator read the foreground Droid's hook record over SSH, checked the JSONL header, sent a prompt via the control link and displayed the reply. After `/new`, the UUID changed within the same block and a send for the prior session retained its draft. Installing the hook registers its handlers in the SSH account's Factory settings through checked SFTP writes.
 
 All below: Rex 0.1.0-preview.14, API revision 12, macOS 27.0, local socket,
 2026-11-15. Each bullet names where it was seen: a lab capture kept outside the
@@ -177,6 +242,14 @@ committed live test.
   and data in `~/Library/Application Support/rex` (review probe of the
   installed app). Detection reads these, not a `rex` on the PATH, which other
   software also ships.
+- On Windows 11, Rex 0.1.0-preview.23 installed with WinGet puts `rex.exe` in
+  `%LOCALAPPDATA%\Microsoft\WinGet\Links`, on the account's PATH, keeps its
+  logs under `%LOCALAPPDATA%\rex`, and its personal server listens on
+  `\\.\pipe\rex-<SID>`, which `rex server status` writes as
+  `npipe:////./pipe/rex-<SID>` (2026-11-25, over Win32-OpenSSH with a `cmd`
+  DefaultShell). `rex -S <that address> __internal dial-stdio
+  --autostart=false` bridged an SSH exec to it: the WebSocket upgrade, a hello
+  at revision 12 and `session.list` all answered as over a Unix socket.
 
 ### Control connection
 
@@ -193,6 +266,35 @@ committed live test.
   after it were numbered 1, 2, 3 and on with no gaps (`f_control` watchers).
 - A text frame that was not valid UTF-8 closed the control connection with
   1007 (input run).
+
+### API revision 19
+
+Rex 0.1.0-preview.23 on macOS 27.2, API revision 19 (supports 0 to 19), local
+socket, 2026-11-25, from a review probe that said hello at 12 and then at 19
+and made the same requests in a session of its own:
+
+- The server picks the newest revision both sides speak: a hello of 19 or 25
+  with `api_min_revision` 12 was welcomed with `api_revision` 19, one of 12 at
+  12, one of 11 with floor 0 at 11, and one of 25 with floor 20 was closed
+  with 1008 and the reason `no common API revision: server speaks 0 to 19,
+  client needs 20 to 25; update the server`. Every welcome named
+  `api_server_revision` 19 and no `api_min_revision`.
+- `server.status`, `server.version`, `session.list`, `session.attach_all`,
+  `session.create`, `session.attach`, `session.view`, `session.list_blocks`,
+  `session.new_window`, `session.own_block`, `session.disown_block`, the
+  terminal's `title`, `process`, `program_status`, `size`, `modes`, `format`,
+  `resize` and `write`, and `block.event` with a paste and a focus answered
+  with the same fields at both revisions; an unknown terminal method answered
+  `method_not_found` and a request without `session_id` `bad_request` at both.
+- The events in between (`session_created`, `client_connected`,
+  `block_created`, `block_owner_changed`, `window_created`,
+  `session_view_changed`, `block_event` `process_changed` and `size_changed`,
+  `block_closed`, `session_destroyed`) carried the same fields at both.
+- A `data.connect` ticket from either revision opened `rex.data.terminal.v1`
+  with the same 32-byte welcome and a `GHOSTSNP` snapshot of the same length.
+- `help.all` names no method or field as new since revision 12.
+- Over the stdio bridge to Rex 0.1.0-preview.23 on Windows 11, a hello of 19
+  with floor 12 was welcomed at 19 and `session.list` answered.
 
 ### Attach scopes
 
@@ -257,6 +359,31 @@ All from `f_control`. Session events arrive wrapped with their session id;
   with a generation and the foreground process (or none) whenever the
   foreground changes, its directory included. (Seen again 2026-11-16: only
   once the terminal prints; see [Program Status](#program-status).)
+
+### Starting a terminal
+
+Rex 0.1.0-preview.23 on macOS, API revision 19 (supports 0 to 19), with a
+client that said hello at revision 12 (2026-11-25):
+
+- `session.new_window` from a client attached to no session was refused with
+  409 `conflict`, `stream is not attached to session <id>`; `session.view`,
+  `session.disown_block` and `session.destroy` likewise. After
+  `session.attach` it answered `window_id`, `block_ids` and `revision`.
+- With `focus: false` the session's `active_window_id` stayed the window it
+  was. The events were `block_created`, `block_owner_changed` naming the
+  creating client with reason `create`, a `process_changed` with no
+  foreground, `window_created` (labeled `Window <last eight digits>`) and
+  `session_view_changed`, all before the response; the shell's foreground
+  followed with the `cwd` asked (`/private/tmp` for `/tmp`).
+- `session.create` with `label` and one `initial_windows` entry answered
+  `session_id` and each window's `window_id`, `block_ids` and `revision`
+  without an attach. `session.list_blocks` then listed the block labeled
+  `shell`, flavor `com.superlogical.terminal.shell`. Destroying that session
+  disconnected the other clients attached to it, the Rex app's among them.
+- `block_creator.list` names the shell flavor's options, `cwd` among them:
+  a `cwd` that is empty, missing, not a directory or not enterable starts in
+  the account's home directory.
+- Not observed: the same requests on Linux or on a native Windows server.
 
 ### Program Status
 
@@ -379,6 +506,49 @@ newer Claude Code may word it differently; check before relying on it.
   and Stop interrupted it. Only a shell was put in the background in this
   run; a background agent's wording was not seen.
 
+### Antigravity CLI's record after a turn with an unreviewed artifact
+
+Seen with a real Antigravity CLI 1.5.18 on Rex 0.1.0-preview.25, macOS 27.0,
+2026-11-29, on a user's Agent. A newer Antigravity CLI may report `done`
+directly; check before relying on it.
+
+- **After a turn that created or edited a user-facing artifact.** Even with
+  `RequestFeedback: false`, once the turn ends and no modal permission or
+  question dialog is open, Antigravity CLI draws `1 artifact · /artifact to
+  review` above its normal open `>` input box (`? for shortcuts` in the
+  footer) and emits OSC 7501 `state=blocked`, `kind=permission`,
+  `app=antigravity`, `msg="Approve plan"`. Reviewing the artifact is
+  optional; typing or pasting a prompt submits normally.
+- **What Heeler does.** `HerdrCoreAgentRule.normalizedProgramState` (used by
+  Rex, herdr-core, and tmux, and mirrored in the Host Helper) reads an
+  `antigravity` root record of `state=blocked` with `kind=permission` (or
+  absent) and `msg="Approve plan"` as `done`. The Agent then reads Done or
+  Idle, Composer Send delivers normally instead of refusing with the Blocked
+  notice, and `BlockedCardStore` does not poll for a non-existent dialog.
+  If the user opens the `/artifact` review panel in the terminal, `AgyScreen`
+  still sees it under the box and holds Chat Send. Real Antigravity dialogs
+  (`Approve ...`, `Answer question`, `Trust this folder?`, `Finish setup`,
+  `Approve subagent action`, auth prompts) carry other messages and still
+  read Blocked.
+
+### Claude Code's question before it is answered
+
+Seen with a real Claude Code 2.1.332 on Rex 0.1.0-preview.25, macOS 27.0,
+2026-11-28, on a user's Agent. A newer Claude Code may record it earlier;
+check before relying on it.
+
+- **While the question shows.** The Agent read Blocked and its screen held
+  an AskUserQuestion page of three questions. The record's last assistant
+  line was the previous Bash call, followed only by a `queue-operation` for
+  a message queued earlier. Neither the question nor the text Claude wrote
+  before it was in the file, and the file did not change for more than three
+  minutes while the question stayed on screen.
+- **What Heeler does.** Without an open call to match, a Claude question
+  page or review page answers under the record's end instead of a call ID
+  ([ADR 0055](../adr/0055-rex-chat-types-on-the-control-connection.md#update-2026-11-28-claude-questions-answer-under-the-records-end)).
+  Before this, the card read "Chat needs one verified, unanswered request"
+  and sent the user to the terminal for every Claude question on Rex.
+
 ### Processes and Chat evidence
 
 From a lab run on Rex 0.1.0-preview.14, API revision 12, macOS 27.0, over a
@@ -437,6 +607,59 @@ is still ADR 0034's macOS evidence, not something seen inside Rex.
   no process, the foreground included, so a foreground the walk leaves
   unnamed is still the one Rex named and binds; one the walk answered
   without is gone.
+
+### Processes on Rex 0.1.0-preview.23, macOS and Windows
+
+From reads on 2026-11-25 against Rex 0.1.0-preview.23 (API revision 19,
+supporting 0 to 19), on macOS 27.2 with `ps -E`, and on Windows 11 with
+Win32-OpenSSH, through `HostProcessReader`'s PowerShell read, three real
+Claude Code 2.1.332 Agents running in Rex terminals there.
+
+- **No `REX_SESSION`.** Every program in a terminal inherits `REX_BLOCK`,
+  `REX_SERVER`, `REX_BIN_DIR` and `REX_AUTOSTART`, and none carries
+  `REX_SESSION`, on macOS and Windows alike. A block id names one block on
+  the server, so the binder places a process by `REX_BLOCK` and takes a
+  `REX_SESSION` only when one is set. Heeler's extension for Pi and Oh My
+  Pi still waits for both variables, so on this release it keeps no file in
+  a Rex terminal.
+- **The Windows foreground.** `process` names the image, such as
+  `claude.exe`, with `argv0` either the bare word typed (`claude`) or the
+  whole path (`C:\Users\<name>\.local\bin\claude.exe`), the working
+  directory as a drive path, and `home` as `C:\Users\<name>`. A Claude Code
+  started from a PowerShell has the PowerShell as `child` and itself as
+  `foreground`; one started as the block's program is both. The Windows
+  process read names the same process `claude`, in lower case without
+  `.exe`, so Heeler takes each name Rex gave in that form there.
+- **The registry on Windows.** Claude Code 2.1.332 wrote the process's
+  creation FILETIME as decimal digits in `procStart`, as earlier releases
+  did under herdr-core (herdr-compatibility.md), and it matched the Windows
+  read's start. The Transcript was under
+  `/C:/Users/<name>/.claude/projects/D--work-lms-phoenix/` over SFTP.
+- **Size of the Windows read.** With Rex's two variables, `TMUX`,
+  `TMUX_PANE`, `HC_SCOPE`, `HOME`, `CLAUDE_CONFIG_DIR` and Claude Code's two
+  names, the encoded PowerShell command was 8,131 bytes against `cmd.exe`'s
+  8,191. Native Windows runs no tmux, so the read there does not ask for
+  `TMUX` or `TMUX_PANE`: 8,083 bytes for a four-digit pid, 8,115 for a
+  ten-digit one.
+
+### The Host Helper's Usage environment
+
+Rex 0.1.0-preview.25, macOS 27.0, 2026-11-28, on the owner's Mac with the Rex
+app running and Host Helper 0.5.14.
+
+- **The server's environment.** The app starts `rex server run` with launchd
+  as its parent, and its `PATH` is `/usr/bin:/bin:/usr/sbin:/sbin`. Recorded
+  as the Usage environment, it found no Claude Code, Codex or agy installed
+  through mise, so every limits read answered `programMissing`.
+- **An agent's environment.** A Claude Code the server started in a terminal
+  carried the login shell's `PATH`, 47 entries including mise's. A shell
+  terminal's foreground was `/usr/bin/login`, whose environment `ps` does not
+  show.
+- **What the Helper keeps.** From Host Helper 0.5.15 the Helper reads terminals
+  running a known agent first, then the server, then other terminals. It
+  keeps the first environment whose `PATH` finds Claude Code, Codex or agy,
+  and until one does, it keeps the first readable one and tries each newly
+  seen process once.
 
 ### Pi and Oh My Pi in a Rex terminal
 
@@ -532,6 +755,43 @@ and captures are kept outside the repository.
 - After a control connection closed with a close frame, that client's data
   link closed at once with 1001 (`g_reconnect`).
 
+### Server restart and Program Resume
+
+Rex 0.1.0-preview.25 (build 2147), API revision 24 (supports 0 to 24), macOS
+27.0, 2026-11-26, on a server of its own (`rex server run` with its own
+`--listen` socket, `--state-dir` and `--config`), through the `rex` CLI and
+the server's log, and later a `RexHostSession` probe in the Simulator.
+
+- Stopped with `rex server stop` and started on the same state directory, and
+  again after `kill -9` (logged `clean_shutdown=false`), the server restored
+  both sessions with the same session, window and block ids, under a new
+  `instance_id` each time. `server.status` kept its `host_id`, which the API
+  document says only tells whether two servers see the same files.
+- A restored terminal started on a fresh screen: what it showed before was
+  gone, and `title` answered empty until a program set one.
+- Every terminal's first process had `OSC7577_TOKEN`, 22 characters. A
+  stand-in that reported its own absolute path with OSC 7577, trusted by a
+  rule in the server's `init.lua`, came back after both restarts with a new
+  pid under `login`, then `/bin/sh -c '… (exec "$@") || :; exec "$rex_s" -l'`,
+  and `process` named it as the foreground. `block.method` with
+  `program_resume_records` lists a terminal's records with `chosen`,
+  `trusted` and the command.
+- The shell starts through `/usr/bin/login -flp <user>`, with the account's
+  login shell and home whatever the server's environment holds, so a resumed
+  program runs with the account's own configuration. For that reason no Claude
+  Code was resumed here; Rex's `SessionStart` hook from `rex skill setup`
+  (`rex __internal session-start --agent claude`) is what reports one.
+- Until then Heeler took a new `instance_id` for another server: an open
+  detail on its terminals was left behind with "This Terminal belongs to a Rex
+  server that is gone", the Host's pins were removed, and turns, seen marks
+  and Chat's cache went with the last instance. Updating the Rex app restarted
+  the owner's server once that day, so updates reach this too.
+- With ADR 0050's update of that day, a `RexHostSession` probe (not
+  committed) over this server's local socket announced the restarted server
+  with the first instance's core, after `rex server stop` and after `kill -9`
+  each followed by a start on the same state directory, and read its
+  inventory of both sessions.
+
 ### Terminal data connection
 
 Lab captures `a_snapshot_skip` and `g_reconnect`, and the committed
@@ -615,6 +875,27 @@ Lab captures `b_redraw`, `b2_edges` and `c2_handoff`, and the committed
   handoffs, some through a 40 ± 30 ms delay (`c2_handoff`). A program writing a
   line about every 12 ms got a best-effort first paint and one exact repaint
   once it stopped (`RexTerminalLiveTests`).
+
+### Terminal colors and what stays out
+
+Probes on Rex 0.1.0-preview.23 on macOS, 2026-11-25, from a client that said
+hello at revision 12, on a lab session made and destroyed for them.
+
+- `set_theme` on a block with no owner applied at once. The block's open
+  data stream then carried
+  `{"type":"theme","foreground":"#111111","background":"#fafafa"}`, with only
+  the colors given; an empty `set_theme` carried `{"type":"theme"}`. A stream
+  opened while the colors were the built-in ones began with its resize and
+  no theme.
+- The `vt` redraw with every extra carried all 256 palette entries as OSC 4
+  in `rgb:rr/gg/bb` form, entry 1 as the theme had set it, and no OSC 10, 11
+  or 12. Heeler writes the theme's colors after each paint's reset.
+- After the shell sent `CSI 5 SP q`, the redraw carried no cursor shape, and
+  no `format` extra, `modes` entry or stream message names one. `help.all`
+  at revision 19 names none either.
+- With 40 lines printed and then the alternate screen entered, `modes` said
+  `alternate`, and `format` as `vt`, `text` and `html` held none of the 40
+  lines: only the screen shown.
 
 ### Terminal size and ownership
 

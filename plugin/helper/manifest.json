@@ -1,9 +1,9 @@
 {
-  "version": "0.5.12",
+  "version": "0.5.15",
   "files": [
     {
       "path": "core/agent-rule.js",
-      "sha256": "41232b4e1133277a970327017bedc0d6c099aa63bcb18cc2e95158f23553f28e"
+      "sha256": "d85512dc096b156f5876167c9a1738310afc3d1b2e6fb28a5f28372c904b8125"
     },
     {
       "path": "core/client.js",
@@ -11,7 +11,7 @@
     },
     {
       "path": "core/follower.js",
-      "sha256": "d5bfcb628dbc8d04557d26ca1e2a3488475c7cde620839179a3fa233ecba4050"
+      "sha256": "902aa77e02a9a890ddff3ab6df90e3a53c3e6102fc9d456ac4b502cb40e0c6eb"
     },
     {
       "path": "core/frames.js",
@@ -31,11 +31,11 @@
     },
     {
       "path": "core/turn-fold.js",
-      "sha256": "39b479fa5c9e42cade5a3b339137fc351cc9906e111bdbc3969975b5c40928c2"
+      "sha256": "677d51f574ced2b1fcec674f61cee6c81fd60853385f4cc18e5f1853d792231b"
     },
     {
       "path": "core/turn-state.js",
-      "sha256": "ba9e9ce839a9d3a9be338c5153b3c2a57e9381dd8afead5b88a3240dd4f6fc99"
+      "sha256": "c9a039af0e352658b395ad2e5668f4287eeb066c8b68c190724cfebdd2a17ced"
     },
     {
       "path": "extensions/extension-folders.js",
@@ -43,7 +43,7 @@
     },
     {
       "path": "extensions/heeler-session.js",
-      "sha256": "ab8792a91a61519da20db8c7683a88925d45da6f60d781cecb60b4fe3cbd61e2"
+      "sha256": "fdc549da3372b1c8aa5db9ddc3a77f9195dc908fd3a42bb0414f51a7974af476"
     },
     {
       "path": "extensions/opencode/index.js",
@@ -55,19 +55,19 @@
     },
     {
       "path": "extensions/opencode/tui.js",
-      "sha256": "921961156445cfa80a03da3d90637c41faf37f94ad6ca3a16fbf07b794deb3fc"
+      "sha256": "1440f8ccf401e23ee72b631689d0918a2529ccf420bb5a61e3e76f79af7c0e72"
     },
     {
       "path": "main.js",
-      "sha256": "934c4637cc3d49b771642824d0097ff282e6b38252be03599026267ad0c1d9a0"
+      "sha256": "7b0c9f143900c1ce4c530dcbad4e7be2796b44edcd86c7796573f18ab65b199a"
     },
     {
       "path": "notifications/activity.js",
-      "sha256": "aefd9a4c905ffe5dfa1055bfe3bb3def90ee85ad3ea76ca2a245547a8d76a9e5"
+      "sha256": "0a89f18e7b285d39716fdc74a18e47ac499bc68dc36c37e89b07332d56c27e7a"
     },
     {
       "path": "notifications/notifier.js",
-      "sha256": "c2d26cfbc084b3052abb03e64d8657b189551cb6d0a4f57b88d5cafef9471558"
+      "sha256": "3667d0e51fdf8dd520fe15590897d1ef0f829836e3c225c0c22c7ac70bc6c36f"
     },
     {
       "path": "notifications/seen-marks.js",
@@ -76,6 +76,26 @@
     {
       "path": "package.json",
       "sha256": "1ddf832cd627a5c8a58aaee4a2788a2b3a9f23d86d6c3183d56d1c34f7955930"
+    },
+    {
+      "path": "rex/client.js",
+      "sha256": "657b833a21b67aac386047bd74f627fe464cb3c101b26cc60599ee64e19fb1ff"
+    },
+    {
+      "path": "rex/follower.js",
+      "sha256": "eaa91678308074dddc1368ac95b72d583402e70bf80e71d9f8d60d0e16a1ad55"
+    },
+    {
+      "path": "rex/socket.js",
+      "sha256": "8538de9e40e4abc03066b45772cb76a22a3e7868fd5be47428d0206b94083ac4"
+    },
+    {
+      "path": "rex/turn-state.js",
+      "sha256": "869128d0cb03f34ebccdc3afbbf98c208cc09a6c4e35c80589b49a8ced8b70be"
+    },
+    {
+      "path": "rex/websocket.js",
+      "sha256": "53c2d2a4c1e416b7d6d63140d7cddb84ccb5930561940d10d5c08ad7bd1ca9b1"
     },
     {
       "path": "shared/activity-envelope.js",
@@ -131,7 +151,7 @@
     },
     {
       "path": "shared/usage/agy-limits.js",
-      "sha256": "4e0a7d8bb482d96f28c286499b04c43a380de67485bca99479c2acfba0da67a7"
+      "sha256": "99ea7b672053dc903938ac331309f6aa165d212fb8b1a01d87285476534aa3e6"
     },
     {
       "path": "shared/usage/agy-scanner.js",
@@ -207,7 +227,7 @@
     },
     {
       "path": "shared/usage/worker.js",
-      "sha256": "aface49e6fd0e220509f3ebbd0ecd5f601ad6ca319faf65a69bfa615cf1ffee5"
+      "sha256": "8d99fc8482e726ac2a085f5febbb72329a3d2fb664fc32a39bbce276992e6f03"
     },
     {
       "path": "tmux/client.js",
@@ -231,7 +251,7 @@
     },
     {
       "path": "tmux/pipe-reader.js",
-      "sha256": "b81a00bfed7c141c455e9125864737cbf17ced0c0af8eb1a0a7bea933b27ea7f"
+      "sha256": "e80a3ac3793c9ae4480c3fb5a9f5860d37edae810c7c33e7d1169221c8d94e9b"
     },
     {
       "path": "tmux/quoted-format.js",
@@ -243,7 +263,7 @@
     },
     {
       "path": "tmux/status.js",
-      "sha256": "633471ce3cd863a6eb7cbbf81209754f93c572bac3439cd7888a6e74ba310779"
+      "sha256": "93a606dee872fd308b8add27c2ee8020af573920767edec02dd5313185934a0e"
     },
     {
       "path": "tmux/transcript-watcher.js",
@@ -254,24 +274,32 @@
       "sha256": "aedf934871a23be7a5bf6d3ab5eaa169f58551996f7e491b806a1ba6a5f3ffa1"
     },
     {
+      "path": "usage-agy-reader.js",
+      "sha256": "70105a7e43b4d48d165224aeb8020e40b389652f1851d0d5be75e23e6f62f916"
+    },
+    {
       "path": "usage-query.js",
-      "sha256": "0fac00a13221c5fb9a288b22eb69007c0cef53b65cdc2f0a6916e59ebceb2957"
+      "sha256": "412679156afb1fd3fb7715ea76915b94e09f08839198b735e690777624e76257"
     },
     {
       "path": "usage-worker.js",
-      "sha256": "6c46176b11a0fb73dd54ae05d9c50d5700ff8d7f351f2d41f35c3aab7fa18509"
+      "sha256": "7ca26937b999fa29b4ecece05b02d73e133a4d98fbab36357468c3b6483ca8bb"
     },
     {
       "path": "usage/account-agent.js",
       "sha256": "4b1defe1528103f7ed884b778bbbe282529391b09d91dba62204aa17baaae26e"
     },
     {
+      "path": "usage/agy-limits-desktop.js",
+      "sha256": "7f2fd01a371f0e77781feb63d28ca5f4c1f56bb7cb323e4bfd383810b621541f"
+    },
+    {
       "path": "usage/layout.js",
-      "sha256": "e4cb042f6ea293545606b79e2a42404fc704e55e4daa5cd7a298125f3399e60e"
+      "sha256": "911c0625d08348c6ec063197ff09e2f005567a6e316ca80c64cd807b89e6e730"
     },
     {
       "path": "usage/recorder.js",
-      "sha256": "31cb09c6ae6e32203567155276500027c4a8d16e7d0468c4890b8a8857dbe161"
+      "sha256": "962c4896800b37de8579f2cc9eca2946b3cf61b8d37de565eb88a40a23cbeae9"
     },
     {
       "path": "usage/tmux-environment.js",
@@ -279,7 +307,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "ea71edc51f9955ddb9e2e56407f1680b32c253f79e84fba55a9e671d624a59dd"
+      "sha256": "c8a1c0348d8b5485799ed7ee8e5e738e85a23eeb0fad73cc7e6664bf0577d207"
     }
   ]
 }

@@ -227,7 +227,7 @@ struct HerdrCoreWindowsChatTests {
         let agent = Agent(.fixture(paneID: "p1", kind: program.rawValue))
         #expect(
             AgentChatAvailability.program(
-                for: agent, platform: .nativeWindows, isNativeWindowsCore: capabilities.isNativeWindowsCore) == nil)
+                for: agent, platform: .nativeWindows, readsChatOnNativeWindows: capabilities.isNativeWindowsCore) == nil)
     }
 
     @Test func theStoreOffersAProgramOnlyOnceItIsOnTheList() async throws {
@@ -433,10 +433,12 @@ struct HerdrCoreWindowsChatTests {
         }
 
         try await transport(.herdrCore).requireChatFileHost()
+        try await transport(.herdrTUI).requireChatFileHost()
+        try await transport(.rex).requireChatFileHost()
         await #expect(
             throws: TransportError.hostFeatureUnavailable(feature: "Chat is not yet supported on native Windows")
         ) {
-            try await transport(.herdrTUI).requireChatFileHost()
+            try await transport(.tmux).requireChatFileHost()
         }
     }
 

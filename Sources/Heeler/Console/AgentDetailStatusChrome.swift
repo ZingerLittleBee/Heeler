@@ -13,79 +13,94 @@ struct AgentDetailStatusChrome: View {
     var session: AgentSessionSettings? = nil
     var sessionControls: AgentSessionControls? = nil
     let chromeColorScheme: ColorScheme
-    /// Set where an Unknown Agent has something to explain, on a core Host.
     @Environment(\.showAgentStatusExplanation) private var showStatusExplanation
+
+    private var largeContentSummary: String {
+        var parts: [String] = []
+        if let title = status.displayTitle {
+            parts.append(title)
+        } else if showStatusExplanation != nil {
+            parts.append(String(localized: "Unknown"))
+        }
+        if let session,
+            let mode = session.notablePermissionMode
+                ?? (sessionControls?.setPermissionMode == nil ? nil : session.permissionMode ?? "")
+        {
+            parts.append(AgentSessionSettings.permissionTitle(mode))
+        }
+        if let hostTelemetry {
+            parts.append(hostTelemetry.title)
+        }
+        return parts.joined(separator: " · ")
+    }
 
     var body: some View {
         let _ = PerfTrace.count("AgentDetailStatusChrome.body")
         let store = changes?.store
-        // A divider only between two groups that both show, so a Checkout
-        // not read yet, or a clean one, leaves no stray rule behind.
         let showsGit = store.map {
             TideGitItem(phase: $0.phase, timedOutKeepingContent: $0.timedOutKeepingContent) != nil
         } ?? false
         let showsTotals = store.map {
             ChangesBadge(phase: $0.phase, timedOutKeepingContent: $0.timedOutKeepingContent) != nil
         } ?? false
-        // Only a line that shows the Checkout opens it.
         let open = showsGit || showsTotals ? changes?.open : nil
         let showsSession = session?.notablePermissionMode != nil
             || (session != nil && sessionControls?.setPermissionMode != nil)
-        // No spacing of its own, so a divider sits closer to its neighbours
-        // than the line's spacing would put it: the rule already separates
-        // them, and the branch needs the width.
+        let summary = largeContentSummary
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             if let title = status.displayTitle {
                 statusLabel(title)
+                    .lineLimit(1)
                     .fixedSize()
+                    .layoutPriority(2)
                 if showsGit || showsSession { StatusLineDivider() }
             } else if let showStatusExplanation {
                 unknownStatusButton(showStatusExplanation)
+                    .lineLimit(1)
                     .fixedSize()
+                    .layoutPriority(2)
                 if showsGit || showsSession { StatusLineDivider() }
             } else {
-                // No status to show, but the line keeps its height, so the
-                // controls below do not move when one arrives.
                 Text(verbatim: "\u{200B}")
                     .font(.caption2.weight(.medium))
                     .accessibilityHidden(true)
             }
             if let session, showsSession {
-                // Short and fixed: the branch (priority -1) truncates instead.
                 AgentPermissionModeLabel(settings: session, controls: sessionControls)
+                    .layoutPriority(1)
                 if showsGit { StatusLineDivider() }
             }
-            // The Checkout's stretch, from the git item to the totals and
-            // the gap between them, is what opens Changes; the status and
-            // the latency are not.
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 if let store {
-                    // Gives way first: only its branch shortens.
                     TideGitPrompt(store: store)
                         .modifier(OpensChanges(open: open))
                         .layoutPriority(-1)
                 }
-                Spacer(minLength: 24)
+                Spacer(minLength: 8)
                 if let store {
-                    // Regular weight, as the latency beside it: the inks
-                    // already make the totals stand out, and a heavier
-                    // weight read larger.
                     ChangesRowTotals(
                         store: store, font: .caption2,
                         identifier: "agent-status-changes")
                     .modifier(OpensChanges(open: open))
                 }
             }
-            .modifier(OpensChangesOnTap(open: open))
             if let hostTelemetry {
                 if showsTotals { StatusLineDivider() }
                 hostTelemetryLabel(hostTelemetry)
+                    .lineLimit(1)
                     .fixedSize()
+                    .layoutPriority(1)
             }
         }
+        .dynamicTypeSize(.xSmall ... .xxLarge)
         .padding(.horizontal, 16)
         .environment(\.colorScheme, chromeColorScheme)
         .modifier(AgentDetailChangesVisibility(changes: changes))
+        .accessibilityShowsLargeContentViewer {
+            if !summary.isEmpty {
+                Text(verbatim: summary)
+            }
+        }
     }
 
     private func statusLabel(_ title: String) -> some View {
@@ -165,34 +180,26 @@ private struct StatusLineDivider: View {
     }
 }
 
-/// The Checkout's stretch of the line is one touch target, a few points
-/// taller than its text without taking more room: the Tide git item and
-/// the totals alone are too small to hit. Unconditional, so the line keeps
-/// its identity when a read lands and the line starts opening Changes.
-private struct OpensChangesOnTap: ViewModifier {
-    let open: (() -> Void)?
-    private static let slop: CGFloat = 6
-
-    func body(content: Content) -> some View {
-        content
-            .padding(.vertical, Self.slop)
-            .contentShape(.rect)
-            .onTapGesture { open?() }
-            .allowsHitTesting(open != nil)
-            .padding(.vertical, -Self.slop)
-    }
-}
-
-/// VoiceOver reaches Changes from the git item and the totals, each its
-/// own element, rather than from one button that would swallow them.
+/// The Tide git item and the totals each open Changes, for a touch and for
+/// VoiceOver. The touch target is as wide as the text and a few points
+/// taller, without taking more room: the text alone is too short to hit,
+/// and a touch already reaches it from about a finger's width to either
+/// side. Unconditional, so the line keeps its identity when a read lands
+/// and the line starts opening Changes.
 private struct OpensChanges: ViewModifier {
     let open: (() -> Void)?
+    private static let slop: CGFloat = 6
 
     func body(content: Content) -> some View {
         content
             .accessibilityAddTraits(open == nil ? [] : .isButton)
             .accessibilityHint(open == nil ? "" : "Opens Changes")
             .accessibilityAction { open?() }
+            .padding(.vertical, Self.slop)
+            .contentShape(.rect)
+            .onTapGesture { open?() }
+            .allowsHitTesting(open != nil)
+            .padding(.vertical, -Self.slop)
     }
 }
 
@@ -342,12 +349,12 @@ extension AgentSessionSettings {
     static let effortChoices = ["low", "medium", "high", "xhigh", "max"]
 }
 
-/// Permission mode stays beside the Composer; model and effort live in the title.
 struct AgentPermissionModeLabel: View {
     let settings: AgentSessionSettings
     var controls: AgentSessionControls? = nil
     @State private var confirmsBypass = false
     @Environment(\.colorScheme) private var colorScheme
+    private static let touchSlop: CGFloat = 15
 
     var body: some View {
         Group {
@@ -369,22 +376,26 @@ struct AgentPermissionModeLabel: View {
         let isSwitching = controls?.isSwitchingPermissionMode == true
         let prefix = mode.isEmpty && !isSwitching ? "" : (mode == "plan" ? "⏸\u{FE0E} " : "⏵⏵ ")
         let text = HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(verbatim: prefix)
-                .opacity(isSwitching ? 0 : 1)
-                .overlay {
-                    if isSwitching {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .tint(permissionInk(mode))
-                            .scaleEffect(0.65)
-                            .accessibilityHidden(true)
+            if !prefix.isEmpty {
+                Text(verbatim: prefix)
+                    .opacity(isSwitching ? 0 : 1)
+                    .overlay {
+                        if isSwitching {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .tint(permissionInk(mode))
+                                .scaleEffect(0.65)
+                                .accessibilityHidden(true)
+                        }
                     }
-                }
+            }
             Text(verbatim: AgentSessionSettings.permissionTitle(mode))
         }
             .font(.caption2.weight(.medium))
             .foregroundStyle(permissionInk(mode))
+            .lineLimit(1)
             .fixedSize()
+            .dynamicTypeSize(.xSmall ... .xxLarge)
         if let controls, let setPermissionMode = controls.setPermissionMode {
             Menu {
                 Picker("Permission mode", selection: Binding(
@@ -401,8 +412,12 @@ struct AgentPermissionModeLabel: View {
                 }
                 .labelsHidden()
             } label: {
-                text.frame(minHeight: 28).contentShape(Rectangle())
+                text
+                    .padding(.vertical, Self.touchSlop)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
+            .padding(.vertical, -Self.touchSlop)
             .disabled(!controls.isEnabled)
             .accessibilityLabel("Permission mode")
             .accessibilityValue(isSwitching
@@ -417,8 +432,6 @@ struct AgentPermissionModeLabel: View {
         }
     }
 
-    /// Claude Code 2.1.319's standard dark/light permission colors, separate
-    /// from herdr's Agent lifecycle palette.
     private func permissionInk(_ mode: String) -> Color {
         let dark = colorScheme == .dark
         let rgb: UInt32

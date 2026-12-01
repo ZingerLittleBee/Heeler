@@ -39,6 +39,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// See Standing Failure in `CONTEXT.md`.
     private(set) var standingFailure: TransportError?
     private(set) var latency: Duration?
+    private(set) var isCheckingConnection = false
     private(set) var routeID: UUID?
     private(set) var leakedEnvironmentNames: Set<String> = []
     /// As `HerdrCoreLocator.Location.kernel`: what a locator last found, this connection's once
@@ -63,6 +64,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
 
     private let memory: HerdrCoreHostMemory
     private let pins: PinnedAgentsStore
+    private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
     private var records: [HerdrCoreTerminalRecord] = []
     private var consumeTask: Task<Void, Never>?
@@ -122,9 +124,12 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     private let isNativeWindows: @MainActor () -> Bool
     private let stopClock: BlockedCardClock
     private var chatTypings: [String: HerdrCoreChatTyping] = [:]
+    private var titleRenameTokens: [String: String] = [:]
     /// What the last `herdr-app status` on this link said.
     private var isDesktopAppRunning = false
     private var desktopAppCheck: Task<Void, Never>?
+    private var revalidationTask: Task<Void, Never>?
+    private var revalidationID: UInt64 = 0
     /// Names typed for new Workspaces, by space, until the app adopts the space.
     private var typedSpaceNames: [String: String] = [:]
     /// Hears every seen mark of this Host when one changes, for its Host Helper.
@@ -141,6 +146,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         isNativeWindows: @escaping @MainActor () -> Bool,
         stopClock: BlockedCardClock = .live,
         onSeenMarksChanged: @escaping @MainActor (String, [String: HerdrCoreTurnState.Mark]) -> Void = { _, _ in },
+        onLatencyChange: (@MainActor @Sendable () -> Void)? = nil,
         onChange: @escaping @MainActor @Sendable () -> Void
     ) {
         self.host = host
@@ -154,6 +160,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         self.isNativeWindows = isNativeWindows
         self.stopClock = stopClock
         self.onSeenMarksChanged = onSeenMarksChanged
+        self.onLatencyChange = onLatencyChange
         self.onChange = onChange
     }
 
@@ -170,9 +177,13 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         // against the statuses, as `HostConsoleProjection` reads it.
         latencyTask = Task { [weak self, session] in
             for await _ in session.latencyUpdates {
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, let self, !self.hasEnded else { return }
                 self.latency = session.currentLatency
-                self.publish()
+                if let onLatencyChange = self.onLatencyChange {
+                    onLatencyChange()
+                } else {
+                    self.publish()
+                }
             }
         }
         environmentTask = Task { [weak self, session] in
@@ -197,19 +208,51 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         await session.resume()
     }
 
-    /// One attempt on a stopped session, else a question to the live link, as
-    /// a Herdr TUI Host is re-proved on a foreground return.
+    private static let foregroundRevalidationTimeout: Duration = .seconds(5)
+
     func revalidate() async {
         if case .failed = status {
             beginNewActivation()
             await session.retry()
         } else {
-            await session.revalidate()
-            await checkDesktopApp()
+            startRevalidation(timeout: Self.foregroundRevalidationTimeout)
+        }
+    }
+
+    func handleNetworkPathChange() async {
+        switch status {
+        case .connected:
+            startRevalidation(timeout: HerdrCoreHostSession.networkChangeProbeTimeout, forceReplace: true)
+        case .reconnecting, .connecting:
+            beginNewActivation()
+            await session.retry()
+        default:
+            break
+        }
+    }
+
+    private func startRevalidation(timeout: Duration, forceReplace: Bool = false) {
+        guard !hasEnded else { return }
+        if revalidationTask != nil {
+            guard forceReplace else { return }
+            revalidationTask?.cancel()
+            revalidationTask = nil
+        }
+        revalidationID &+= 1
+        let id = revalidationID
+        revalidationTask = Task { @MainActor [weak self, session] in
+            await session.revalidate(timeout: timeout)
+            guard let self, !Task.isCancelled, !self.hasEnded, self.revalidationID == id else { return }
+            self.revalidationTask = nil
+            if self.herdrAppRename, self.status == .connected {
+                Task { [weak self] in await self?.checkDesktopApp() }
+            }
         }
     }
 
     func suspend() async {
+        revalidationTask?.cancel()
+        revalidationTask = nil
         await session.suspend()
     }
 
@@ -231,9 +274,11 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         checkoutTask?.cancel()
         environmentTask?.cancel()
         desktopAppCheck?.cancel()
+        revalidationTask?.cancel()
         consumeTask = nil
         latencyTask = nil
         environmentTask = nil
+        revalidationTask = nil
         wakeProgramWaiters()
         Task { [session] in await session.end() }
     }
@@ -241,6 +286,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     private func beginNewActivation() {
         status = .connecting
         latency = nil
+        isCheckingConnection = false
         routeID = nil
         leakedEnvironmentNames = []
         invalidateInventory()
@@ -251,7 +297,11 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
 
     private func handle(_ update: HerdrCoreHostSessionUpdate) {
         guard !hasEnded else { return }
+        isCheckingConnection = session.isCheckingConnection
         switch update {
+        case .connectionHealthChanged:
+            latency = session.currentLatency
+            publish()
         case .status(let status):
             self.status = status
             latency = session.currentLatency
@@ -319,7 +369,10 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         hasAskedHome = home != nil
         desktopAppCheck?.cancel()
         desktopAppCheck = nil
+        revalidationTask?.cancel()
+        revalidationTask = nil
         isDesktopAppRunning = false
+        titleRenameTokens = [:]
     }
 
     private func replaceInventory(with snapshot: HerdrCoreSnapshot) {
@@ -334,13 +387,21 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             forgetDroppedPicks(at: terminal, except: held)
         }
         pickLabelsBetweenLinks = [:]
-        for record in records {
-            noteTurns(of: record.address) { state, kind in
+        let marksBefore = shownAgents.isEmpty ? [:] : seenMarks
+        memory.updateTurnStates(for: host.id) { states in
+            for record in records {
+                let kind = HerdrCoreAgentRule.agent(in: record)?.kind
+                let isShown = shownAgents.contains(record.address)
+                var state = states[record.address] ?? HerdrCoreTurnState()
                 state.noteSnapshot(
-                    turn: record.turn, word: record.status?.state, kind: kind,
+                    turn: record.turn, word: record.status?.normalizedState, kind: kind,
                     reported: record.reported)
+                if kind == nil { state.noteNoAgent() }
+                if isShown { state.markEndedTurnSeen() }
+                states[record.address] = state
             }
         }
+        if !shownAgents.isEmpty { reportSeenMarks(ifChangedFrom: marksBefore) }
         transportGeneration = max(transportGeneration, session.currentConnectionGeneration)
         sidebarRevision &+= 1
         readDocument()
@@ -369,7 +430,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             noteTurns(of: record.address) { state, kind in
                 if case .restarted = event { state.noteRestart(turn: record.turn) }
                 state.noteSnapshot(
-                    turn: record.turn, word: record.status?.state, kind: kind,
+                    turn: record.turn, word: record.status?.normalizedState, kind: kind,
                     reported: record.reported)
             }
             sidebarRevision &+= 1
@@ -390,18 +451,29 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             noteTurns(of: terminal) { _, _ in }
             notifyProgramWatches(of: terminal, .sample(foreground))
         case .status(let terminal, let status, let records, let reported):
-            sessionEventCounts[terminal, default: 0] += 1
-            let turn = self.records.first { $0.address == terminal }?.turn ?? 0
+            let currentRecord = self.records.first { $0.address == terminal }
+            let previousState = currentRecord?.status?.normalizedState
+            let nextState = status?.normalizedState
+            let staysWithinActiveTurn =
+                (previousState == "working" || previousState == "blocked")
+                && (nextState == "working" || nextState == "blocked")
+            if !staysWithinActiveTurn {
+                sessionEventCounts[terminal, default: 0] += 1
+            }
+            let turn = currentRecord?.turn ?? 0
             update(terminal) {
                 $0.status = status
                 $0.records = records
                 $0.reported = reported
             }
             noteTurns(of: terminal) { state, kind in
-                state.noteStatus(word: status?.state, turn: turn, kind: kind)
+                state.noteStatus(word: nextState, turn: turn, kind: kind)
             }
         case .turn(let terminal, let turn, _):
-            sessionEventCounts[terminal, default: 0] += 1
+            let currentState = self.records.first { $0.address == terminal }?.status?.normalizedState
+            if currentState != "working" && currentState != "blocked" {
+                sessionEventCounts[terminal, default: 0] += 1
+            }
             update(terminal) { $0.turn = turn }
             noteTurns(of: terminal) { state, _ in state.noteTurn(turn) }
         case .labels(let terminal, let labels):
@@ -443,6 +515,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             pins.removePin(hostID: host.id, paneID: terminal)
             records.removeAll { $0.address == terminal }
             chatTypings[terminal] = nil
+            titleRenameTokens[terminal] = nil
             sidebarRevision &+= 1
             notifyProgramWatches(of: terminal, .ended)
         case .missed(let snapshot):
@@ -484,8 +557,12 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         if herdrAppRename { Task { await checkDesktopApp() } }
         let wasDone = doneTerminals
         let marksBefore = seenMarks
-        for address in opened {
-            memory.updateTurnState(of: address, for: host.id) { $0.markSeen() }
+        memory.updateTurnStates(for: host.id) { states in
+            for address in opened {
+                var state = states[address] ?? HerdrCoreTurnState()
+                state.markSeen()
+                states[address] = state
+            }
         }
         reportSeenMarks(ifChangedFrom: marksBefore)
         guard doneTerminals != wasDone else { return }
@@ -568,8 +645,9 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// before its program is lost or finishes (ADR 0032). It waits while the same
     /// program holds the Terminal, and departs if that program's end comes next.
     private func noteDepartedAgents(listed agents: [String: ConsoleAgent]) {
+        let recordsByAddress = Dictionary(records.map { ($0.address, $0) }) { first, _ in first }
         for (address, agent) in agentsByPane where agents[address] == nil {
-            guard let record = records.first(where: { $0.address == address }) else { continue }
+            guard let record = recordsByAddress[address] else { continue }
             if record.hasFinished || record.isRestarting {
                 depart(agent, at: address)
             } else if record.status == nil, let pid = record.foreground?.pid, pid == listedAgentPIDs[address] {
@@ -577,7 +655,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             }
         }
         for (address, leaving) in leavingAgentsByPane {
-            guard agents[address] == nil, let record = records.first(where: { $0.address == address }),
+            guard agents[address] == nil, let record = recordsByAddress[address],
                 record.status == nil
             else {
                 leavingAgentsByPane[address] = nil
@@ -591,10 +669,10 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             }
         }
         departedAgentsByPane = departedAgentsByPane.filter { address, _ in
-            agents[address] == nil && records.contains { $0.address == address }
+            agents[address] == nil && recordsByAddress[address] != nil
         }
         listedAgentPIDs = agents.keys.reduce(into: [:]) { pids, address in
-            pids[address] = records.first { $0.address == address }?.foreground?.pid
+            pids[address] = recordsByAddress[address]?.foreground?.pid
         }
     }
 
@@ -906,14 +984,19 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     ) async throws -> Agent {
         guard let kind = SupportedAgentKind(rawValue: request.kind) else {
             throw TransportError.hostFeatureUnavailable(
-                feature: String(localized: "Starting \(request.kind) on a herdr-core Host"))
+                feature: String(localized: "Starting \(request.kind) on a Herdr Core Host"))
         }
         let transport = try await session.withTransport { $0 }
         let shell = try await transport.launchShell()
+        var arguments = request.arguments
+        if DroidChatHook.offersLaunchSettings(kind: request.kind, arguments: arguments, kernel: kernel),
+           let settings = try? await transport.hostServices.prepareDroidChatHook(.launch) {
+            arguments = ["--settings", settings] + arguments
+        }
         let record = try fold(
             runReply: try await transport.runTerminal(
                 params: HerdrCoreLaunch.agentRequest(
-                    kind: kind, name: request.name, arguments: request.arguments,
+                    kind: kind, name: request.name, arguments: arguments,
                     environment: request.environment, shell: shell,
                     openCodeVersion: openCodeVersion, placement: placement)))
         return agent(at: record, kind: kind.rawValue)
@@ -927,7 +1010,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 workspaceID: HerdrCoreOrganization.workspaceID(
                     of: record, firstSeenDirectories: memory.firstSeenDirectories(for: host.id)),
                 tabID: "tab-\(record.address)", paneID: record.address, cwd: record.cwd, revision: 0,
-                name: record.name)
+                name: HerdrCoreOrganization.agentName(of: record, kind: kind) ?? record.name)
     }
 
     private func startShell(
@@ -1084,7 +1167,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         let services = try await session.withTransport { $0.hostServices }
         guard try await services.hostPlatform() == .posix else {
             throw TransportError.hostFeatureUnavailable(
-                feature: String(localized: "Worktrees on a herdr-core Host"))
+                feature: String(localized: "Worktrees on a Herdr Core Host"))
         }
         return HerdrCoreWorktreeGit(services: services, gate: gitGate)
     }
@@ -1104,8 +1187,18 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         start: (HerdrCoreLaunch.Placement) async throws -> Agent
     ) async throws -> Agent {
         let git = try await worktreeGit()
-        let source = try await placement(workspaceID: workspaceID, directory: nil).cwd
-        let created = try await git.create(branch: worktree.branch ?? "", from: source)
+        let source: String
+        if let directory = worktree.sourceDirectory {
+            source = directory
+        } else {
+            source = try await placement(workspaceID: workspaceID, directory: nil).cwd
+        }
+        let branch = worktree.branch?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = worktree.base?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let created = try await git.create(
+            branch: branch.flatMap { $0.isEmpty ? nil : $0 } ?? HerdrCoreWorktrees.fallbackBranchName(),
+            from: source,
+            startPoint: base.flatMap { $0.isEmpty ? nil : $0 })
         // Before the first row shows, so it already reads as the Worktree it is.
         checkouts[created.path] = HostCheckout(
             root: created.path, mainCheckout: created.mainCheckout, isLinkedWorktree: true)
@@ -1241,8 +1334,41 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     func focusAgent(_ paneID: String) async throws {}
 
     func renameAgent(_ paneID: String, name: String?) async throws {
-        throw TransportError.hostFeatureUnavailable(
-            feature: String(localized: "Rename Agent on a herdr-core Host"))
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = trimmed.flatMap { $0.isEmpty ? nil : $0 }
+        if let normalized, let error = AgentName.validationError(normalized) {
+            throw TransportError.malformedResponse(error)
+        }
+        guard hasInventory, departedAgentsByPane[paneID] == nil else {
+            throw TransportError.herdrCoreTerminalGone
+        }
+        let core = inventoryCore
+        let expectedKind = agentsByPane[paneID]?.agent.kind
+        let transport = try await session.withTransport(servingCore: core) { $0 }
+        let record: HerdrCoreTerminalRecord
+        do {
+            record = try await transport.terminalRecord(paneID)
+        } catch let failure as HerdrAPIError where failure.code == "not_found" {
+            throw TransportError.herdrCoreTerminalGone
+        }
+        guard let agent = HerdrCoreAgentRule.agent(in: record),
+            expectedKind == nil || expectedKind == agent.kind,
+            let ownerPID = HerdrCoreOrganization.ownerPID(of: record)
+        else {
+            throw TransportError.herdrCoreTerminalGone
+        }
+        let labelValue = normalized.map {
+            HerdrCoreOrganization.agentNameLabelValue(pid: ownerPID, kind: agent.kind, name: $0)
+        } ?? ""
+        let params = JSONValue.object([
+            "terminal": .string(paneID),
+            "labels": .object([HerdrCoreOrganization.agentNameLabel: .string(labelValue)]),
+        ])
+        _ = try await transport.call("terminal.label", params: params, isMutation: true)
+        if !hasEnded, inventoryCore == core, let foreground = record.foreground {
+            update(paneID) { $0.noteForeground(foreground) }
+        }
+        setLabel(HerdrCoreOrganization.agentNameLabel, to: labelValue.isEmpty ? nil : labelValue, at: paneID, on: core)
     }
 
     /// One `do`, whatever comes of it. A failure asks whether the app still runs,
@@ -1252,7 +1378,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             let space = HerdrCoreOrganization.desktopSpace(ofWorkspace: workspaceID)
         else {
             throw TransportError.hostFeatureUnavailable(
-                feature: String(localized: "Rename Workspace on a herdr-core Host"))
+                feature: String(localized: "Rename Workspace on a Herdr Core Host"))
         }
         let transport = try await session.withTransport { $0 }
         do {
@@ -1263,19 +1389,151 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         }
     }
 
+    var movableWorkspaceIDs: Set<String>? {
+        Set(workspaces.map(\.id).filter { HerdrCoreOrganization.desktopSpace(ofWorkspace: $0) != nil })
+    }
+
+    func movePane(_ paneID: String, to destination: PaneMoveDestination) async throws -> String {
+        guard !isAwaitingSnapshot, hasInventory else {
+            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+        }
+        guard let record = terminalRecord(at: paneID), !record.hasFinished else {
+            throw TransportError.herdrCoreTerminalGone
+        }
+        let currentSpace = record.labels["herdr.space"].flatMap { $0.isEmpty ? nil : $0 }
+        let targetSpace: String
+        switch destination {
+        case .workspace(let workspaceID):
+            guard let space = HerdrCoreOrganization.desktopSpace(ofWorkspace: workspaceID) else {
+                throw TransportError.malformedResponse(
+                    String(localized: "Move into a desktop Workspace or a New Workspace. Directory Workspaces follow a Terminal's launch folder."))
+            }
+            guard space != currentSpace, workspaces.contains(where: { $0.id == workspaceID }) else {
+                throw TransportError.malformedResponse(String(localized: "The destination Workspace has changed."))
+            }
+            targetSpace = space
+        case .newWorkspace:
+            targetSpace = HerdrCoreLaunch.Placement.newDesktopSpaceID()
+        }
+        let targetTab = "tb" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let core = inventoryCore
+        let transport = try await session.withTransport(servingCore: core) { $0 }
+        let fresh: HerdrCoreTerminalRecord
+        do {
+            fresh = try await transport.terminalRecord(paneID)
+        } catch let failure as HerdrAPIError where failure.code == "not_found" {
+            throw TransportError.herdrCoreTerminalGone
+        }
+        guard !fresh.hasFinished, inventoryCore == core else {
+            throw TransportError.herdrCoreTerminalGone
+        }
+        let params = JSONValue.object([
+            "terminal": .string(paneID),
+            "labels": .object([
+                "herdr.space": .string(targetSpace),
+                "herdr.tab": .string(targetTab),
+            ]),
+        ])
+        _ = try await transport.call("terminal.label", params: params, isMutation: true)
+        if !hasEnded, var labels = terminalLabels(at: paneID, on: core) {
+            labels["herdr.space"] = targetSpace
+            labels["herdr.tab"] = targetTab
+            apply(.labels(terminal: paneID, labels))
+        }
+        return paneID
+    }
+
     func agentInfo(paneID: String) async throws -> Agent {
         throw TransportError.hostFeatureUnavailable(
-            feature: String(localized: "Agents on a herdr-core Host"))
+            feature: String(localized: "Agents on a Herdr Core Host"))
+    }
+
+    func titleRenameSessionToken(paneID: String) -> String? {
+        titleRenameTokens[paneID]
+    }
+
+    func titleRenameAgentInfo(paneID: String) async throws -> Agent {
+        guard hasInventory, departedAgentsByPane[paneID] == nil, let core = inventoryCore else {
+            throw TransportError.herdrCoreTerminalGone
+        }
+        let record: HerdrCoreTerminalRecord
+        do {
+            record = try await readTerminalRecord(at: paneID)
+        } catch let failure as HerdrAPIError where failure.code == "not_found" {
+            throw TransportError.herdrCoreTerminalGone
+        }
+        guard inventoryCore == core, !record.hasFinished, !record.isRestarting,
+            var coreAgent = HerdrCoreAgentRule.agent(in: record)
+        else {
+            throw AgentTitleRenameError(
+                message: String(localized: "The Agent is no longer running in this Terminal."),
+                confirmedFailure: true)
+        }
+        guard let foreground = record.foreground, let pid = foreground.pid else {
+            throw AgentTitleRenameError(
+                message: String(localized: "The Agent process could not be identified."),
+                confirmedFailure: true)
+        }
+        if isNativeWindows(), !HerdrCoreAgentRule.windowsTerminalEndsWithItsProgram(foreground) {
+            throw AgentTitleRenameError(
+                message: String(localized: "This terminal's PowerShell stays open after the Agent exits, so Heeler cannot rename it safely."),
+                confirmedFailure: true)
+        }
+        if doneTerminals.contains(record.address) {
+            coreAgent = coreAgent.markedDone
+        }
+        let sessionLabel = record.labels[HerdrCoreSessionHint.sessionLabel] ?? ""
+        let pickLabel = record.labels[HerdrCoreSessionHint.pickLabel] ?? ""
+        titleRenameTokens[paneID] = "core:\(core):\(pid):\(coreAgent.kind):\(sessionLabel):\(pickLabel)"
+        let terminalTitle = record.title.isEmpty ? nil : record.title
+        let stripped = terminalTitle.map(TerminalTitleGlyphs.strip).flatMap { $0.isEmpty ? nil : $0 }
+        let workspaceID =
+            agentsByPane[paneID]?.agent.workspaceID
+            ?? HerdrCoreOrganization.workspaceID(
+                of: record, firstSeenDirectories: memory.firstSeenDirectories(for: host.id))
+        let tabID =
+            agentsByPane[paneID]?.agent.tabID
+            ?? terminalsByPane[paneID]?.tabID
+            ?? "tab-\(record.address)"
+        let cwd = foreground.cwd.isEmpty ? record.cwd : foreground.cwd
+        return Agent(
+            terminalID: record.address,
+            kind: coreAgent.kind,
+            title: stripped ?? "",
+            status: coreAgent.status,
+            workspaceID: workspaceID,
+            tabID: tabID,
+            paneID: record.address,
+            cwd: cwd,
+            revision: 0,
+            name: HerdrCoreOrganization.agentName(of: record, kind: coreAgent.kind) ?? record.name,
+            terminalTitle: terminalTitle,
+            terminalTitleStripped: stripped,
+            foregroundCwd: foreground.cwd.isEmpty ? nil : foreground.cwd)
+    }
+
+    func titleRenamePrompt(_ text: String, paneID: String) async throws {
+        let corePin = TerminalCorePin(joined: inventoryCore)
+        let sender = HerdrCoreComposerSend(
+            address: paneID,
+            projection: { [weak self] in self },
+            corePin: corePin,
+            clock: chatTypingClock,
+            isOnWindows: isNativeWindows)
+        let outcome = await sender.send(text, route: .chat, attach: nil)
+        if let error = AgentTitleRenameError.fromCheckedSend(outcome) {
+            throw error
+        }
     }
 
     func processInfo(paneID: String) async throws -> PaneProcessInfo {
         throw TransportError.hostFeatureUnavailable(
-            feature: String(localized: "Agents on a herdr-core Host"))
+            feature: String(localized: "Agents on a Herdr Core Host"))
     }
 
     func promptAgent(_ params: AgentPromptParams) async throws -> Agent {
         throw TransportError.hostFeatureUnavailable(
-            feature: String(localized: "The Composer on a herdr-core Host"))
+            feature: String(localized: "The Composer on a Herdr Core Host"))
     }
 
     func readAgentScreen(_ paneID: String) async throws -> ANSIScreen {
@@ -1636,12 +1894,32 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     func sessionFileReader() -> SessionFileReader {
         let session = session
         return { range in
-            try await session.withTransport { $0.hostServices }.readFileSlice(range)
+            let normalized = RemoteFileRange(
+                path: RemoteFilePath.windowsForSFTP(range.path),
+                offset: range.offset,
+                maxBytes: range.maxBytes)
+            return try await session.withTransport { $0.hostServices }.readFileSlice(normalized)
         }
     }
 
     func modelContextWindowResolver() -> ModelContextWindowResolver {
-        { _ in nil }
+        let session = session
+        return { [weak self] selector in
+            guard AgentModelProbe.isValidSelector(selector) else { return nil }
+            let windows = await MainActor.run {
+                self?.kernel == HerdrCoreLocator.windowsKernel || self?.isNativeWindows() == true
+            }
+            guard !windows else { return nil }
+            let script = Data(
+                "LC_ALL=C\nexport LC_ALL\n\(HerdrHostPath.pathExport)\nexec omp models ls \(selector) --json\n"
+                    .utf8)
+            let result = try await session.withTransport { transport -> GitExecResult? in
+                guard try await transport.hostServices.hostPlatform() == .posix else { return nil }
+                return try await transport.runAgentDiscovery(.posixScript(script))
+            }
+            guard let result, result.exitStatus == 0 else { return nil }
+            return AgentModelProbe.contextWindow(in: result.stdout, selector: selector)
+        }
     }
 
     // MARK: Chat
@@ -1660,8 +1938,9 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         memory.coreID(for: host.id).map { ChatCacheKey.coreScope(session: host.sessionName, coreID: $0) }
     }
 
-    /// One check of the Agent's process: one exec and at most one SFTP read, past a
-    /// Codex holding several rollouts (ADR 0034).
+    /// One check of the Agent's process: at most one exec reads its processes, then
+    /// its program's own evidence adds reads, such as Droid's second exec and one
+    /// read per rollout a Codex holds (ADR 0034).
     func checkChatSession(paneID: String, program: ChatProgram) async throws -> ChatSessionEvidence {
         // No inventory is no evidence either way: a Chat keeps what it shows and
         // the snapshot's fresh inventory asks again. A Send here says it couldn't
@@ -1678,6 +1957,18 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// What Chat says when nothing names the session, in this Host's form.
     func chatCannotTell(_ program: ChatProgram) -> ChatUnavailableReason {
         HerdrCoreHostSystem(kernel: kernel).cannotTellSession(program)
+    }
+
+    func droidDialogTarget(paneID: String) async throws -> DroidDialogTarget? {
+        try await chatInputTarget(paneID: paneID, program: .droid)
+    }
+
+    func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget? {
+        guard program.pinsComposerToSession, hasInventory, departedAgentsByPane[paneID] == nil, let scope = chatCacheScope else { return nil }
+        let record = try await inventoryTransport().terminalRecord(paneID)
+        let target = try await chatBinder(paneID: paneID, program: program, core: inventoryCore)
+            .droidDialogTarget(record, scope: scope + "/" + paneID)
+        return chatCacheScope == scope ? target : nil
     }
 
     func claudePermissionLaunch(paneID: String) async throws -> ClaudePermissionMode.Launch? {
@@ -1700,6 +1991,9 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             program: program,
             processes: { request in
                 try await session.withTransport { try await $0.readProcesses(request) }
+            },
+            foregroundDroid: { pid, start, home, cwd in
+                try await session.withTransport { try await $0.hostServices.foregroundDroid(pid: pid, start: start, home: home, cwd: cwd) }
             },
             files: chatHostFiles(),
             clearLabels: { stale in
@@ -1814,8 +2108,12 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     }
 
     private func setPickLabel(_ value: String?, at paneID: String, on core: String?) {
+        setLabel(HerdrCoreSessionHint.pickLabel, to: value, at: paneID, on: core)
+    }
+
+    private func setLabel(_ key: String, to value: String?, at paneID: String, on core: String?) {
         guard !hasEnded, var labels = terminalLabels(at: paneID, on: core) else { return }
-        labels[HerdrCoreSessionHint.pickLabel] = value
+        labels[key] = value
         apply(.labels(terminal: paneID, labels))
     }
 
@@ -1878,18 +2176,32 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         let session = session
         return ChatHostFiles(
             status: { path in
-                try await session.withTransport { $0.hostServices }.fileStatus(atPath: path)
+                try await session.withTransport { $0.hostServices }
+                    .fileStatus(atPath: RemoteFilePath.windowsForSFTP(path))
             },
             list: { request in
-                try await session.withTransport { $0.hostServices }.listFiles(request)
+                let normalized = RemoteFileListingRequest(
+                    directory: RemoteFilePath.windowsForSFTP(request.directory),
+                    kinds: request.kinds,
+                    namePrefix: request.namePrefix,
+                    nameSuffixes: request.nameSuffixes,
+                    nameContains: request.nameContains,
+                    maximumEntries: request.maximumEntries,
+                    maximumScanned: request.maximumScanned)
+                return try await session.withTransport { $0.hostServices }.listFiles(normalized)
             },
             read: { range in
-                try await session.withTransport { $0.hostServices }.readHostFileRange(range)
+                let normalized = RemoteFileRange(
+                    path: RemoteFilePath.windowsForSFTP(range.path),
+                    offset: range.offset,
+                    maxBytes: range.maxBytes)
+                return try await session.withTransport { $0.hostServices }.readHostFileRange(normalized)
             },
             // Chat reads over SFTP, in the form that opens.
             home: {
                 RemoteFilePath.windowsForSFTP(try await session.withTransport { $0 }.homeDirectory())
             },
+            queryDevin: { query in try await session.withTransport { $0.hostServices }.queryDevin(query) },
             queryOpenCode: { query in
                 try await session.withTransport { $0.hostServices }.queryOpenCode(query)
             },
@@ -1906,7 +2218,8 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     }
 
     func listRemoteDirectories(at path: String) async throws -> RemoteDirectoryListing {
-        try await session.withTransport { $0.hostServices }.listDirectories(at: path)
+        try await session.withTransport { $0.hostServices }
+            .listDirectories(at: RemoteFilePath.windowsForSFTP(path))
     }
 
     func withHostServices<Value: Sendable>(
@@ -1926,5 +2239,75 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         _ operation: @escaping @Sendable (any Transport) async throws -> Value
     ) async throws -> Value {
         throw HeelerPluginUnavailableError.herdrCore
+    }
+}
+
+extension HerdrCoreConsoleProjection: AmpChatProjection {
+    func ampPluginLocation(in pane: String) async throws -> AmpPluginLocation {
+        guard kernel == HerdrCoreLocator.linuxKernel || kernel == HerdrCoreLocator.macOSKernel,
+            hasInventory, departedAgentsByPane[pane] == nil, let core = inventoryCore
+        else { throw AmpChatProblem.unidentified }
+        let before: HerdrCoreTerminalRecord
+        do {
+            before = try await readTerminalRecord(at: pane)
+        } catch let failure as HerdrAPIError where failure.code == "not_found" {
+            throw AmpChatProblem.unidentified
+        } catch TransportError.herdrCoreInventoryStale {
+            throw AmpChatProblem.changed
+        }
+        guard inventoryCore == core,
+            HerdrCoreAgentRule.agent(in: before)?.kind == ChatProgram.amp.rawValue,
+            let foregroundPID = before.foreground?.pid, foregroundPID > 0
+        else { throw AmpChatProblem.unidentified }
+        let binder = chatBinder(paneID: pane, program: .amp, core: core)
+        let ask = HerdrCoreSessionBinder.ProcessAsk(values: ["HOME", "XDG_CONFIG_HOME"])
+        guard let tree = try await binder.readTerminalProcesses(of: before, ask: ask),
+            let pidString = binder.ampProcess(in: tree, foreground: before.foreground),
+            let pid = Int(pidString), pid > 0,
+            let fact = tree.facts[pidString],
+            let place = AmpPluginLocation(pid: pid, facts: fact, serverInstance: core)
+        else { throw AmpChatProblem.unidentified }
+        let after: HerdrCoreTerminalRecord
+        do {
+            after = try await readTerminalRecord(at: pane)
+        } catch let failure as HerdrAPIError where failure.code == "not_found" {
+            throw AmpChatProblem.changed
+        } catch TransportError.herdrCoreInventoryStale {
+            throw AmpChatProblem.changed
+        }
+        guard inventoryCore == core,
+            HerdrCoreAgentRule.agent(in: after)?.kind == ChatProgram.amp.rawValue,
+            after.foreground?.pid == foregroundPID
+        else { throw AmpChatProblem.changed }
+        return place
+    }
+
+    func exchangeAmp(_ request: AmpChatRequest, record: AmpPluginRecord, at place: AmpPluginLocation, in pane: String) async throws -> AmpChatReply {
+        try await withAmp(at: place, in: pane) { endpoint in
+            try await endpoint.exchangeAmpChat(request, record: record)
+        }
+    }
+
+    func installAmp(at place: AmpPluginLocation, replacing previous: Data?, in pane: String) async throws {
+        try await withAmp(at: place, in: pane) { endpoint in
+            try await endpoint.installAmpChatPlugin(in: place.directory, replacing: previous)
+        }
+    }
+
+    private func withAmp<Value: Sendable>(
+        at place: AmpPluginLocation, in pane: String,
+        operation: @escaping @Sendable (any AmpChatHost) async throws -> Value
+    ) async throws -> Value {
+        guard try await ampPluginLocation(in: pane) == place else { throw AmpChatProblem.changed }
+        let result: Value
+        do {
+            result = try await session.withTransport(servingCore: place.serverInstance) { transport in
+                try await operation(transport.hostServices)
+            }
+        } catch TransportError.herdrCoreInventoryStale {
+            throw AmpChatProblem.changed
+        }
+        guard try await ampPluginLocation(in: pane) == place else { throw AmpChatProblem.changed }
+        return result
     }
 }

@@ -172,6 +172,9 @@ def sshd_config(root: Path, port: int, user: str, sftp_server: str, *,
         "PubkeyAuthentication yes",
         f"AuthorizedKeysFile {ssh / 'authorized_keys'}",
         "UsePAM yes" if use_pam else "UsePAM no",
+        "UseDNS no",
+        "MaxStartups 100:30:200",
+        "PerSourceMaxStartups none",
         "PermitRootLogin no",
         f"AllowUsers {user}",
         "StrictModes no",
@@ -182,7 +185,7 @@ def sshd_config(root: Path, port: int, user: str, sftp_server: str, *,
         "AllowStreamLocalForwarding yes",
         f"Subsystem sftp {sftp_server}",
         f"SetEnv HOME={root / 'home'}",
-        f"ForceCommand exec /bin/sh {root / 'force-command.sh'}",
+        f"ForceCommand exec {root / 'force-command.sh'}",
         "",
     ])
 
@@ -534,7 +537,11 @@ def start_sshd(state: State, port: int, extra_keys: List[str], *,
     if checked.returncode:
         raise BackendError(f"sshd rejected {config}: {checked.stderr.strip()}")
     log = root / "logs" / "sshd.log"
-    pid = spawn([sshd, "-D", "-e", "-f", str(config)], env=isolated_env(root, state.user),
+    taskpolicy = shutil.which("taskpolicy")
+    sshd_command = [sshd, "-D", "-e", "-f", str(config)]
+    if taskpolicy:
+        sshd_command = [taskpolicy, "-t", "0", "-l", "0", *sshd_command]
+    pid = spawn(sshd_command, env=isolated_env(root, state.user),
                 cwd=root, log=log)
     state.sshd = ProcessRecord(pid=pid, marker=str(config), log=str(log))
     state.ssh_port = port

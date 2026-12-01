@@ -70,6 +70,13 @@ final class NotificationPreferencesStore {
     }
 
     private(set) var hosts: [Host] = []
+    private(set) var rexBannerHosts: [Host] = []
+    private var catalogRexIDs: Set<Host.ID> = []
+    /// An entry enables local banners for this Rex Host; its value includes Done.
+    private var rexDoneByHost: [String: Bool]
+    private let rexBannerDefaults: UserDefaults?
+    private static let rexBannersKey = "notifications.rexForegroundBanners"
+    @ObservationIgnored var onRexBannersChanged: (@MainActor (Host.ID) -> Void)?
     private(set) var states: [Host.ID: HostState] = [:]
     /// What a core Host's Helper needs, from its last read.
     private var helperRequirements: [Host.ID: String] = [:]
@@ -111,18 +118,22 @@ final class NotificationPreferencesStore {
         transports: any NotificationTransportProvider,
         deviceToken: @escaping @MainActor () -> APNSDeviceToken?,
         relayBaseURL: @escaping @MainActor () -> URL? = { nil },
-        ceremony: NotificationRegistrationCeremony = NotificationRegistrationCeremony()
+        ceremony: NotificationRegistrationCeremony = NotificationRegistrationCeremony(),
+        rexBannerDefaults: UserDefaults? = nil
     ) {
         self.transports = transports
         self.deviceToken = deviceToken
         self.relayBaseURL = relayBaseURL
         self.ceremony = ceremony
+        self.rexBannerDefaults = rexBannerDefaults
+        rexDoneByHost = rexBannerDefaults?.dictionary(forKey: Self.rexBannersKey) as? [String: Bool] ?? [:]
     }
 
     /// Only unchanged Hosts keep confirmed state and in-flight operations. A
     /// Host waiting for its Server Kind has no notifications to offer yet, nor
     /// has one of a kind without a plugin or a Host Helper.
-    func setHosts(_ catalogHosts: [Host]) {
+    func setHosts(_ catalogHosts: [Host], rexKernels: [Host.ID: String] = [:]) {
+        updateRexBannerHosts(catalogHosts, kernels: rexKernels)
         let hosts = catalogHosts.filter(\.serverKind.hasHostIntegrations)
         let unchanged = Set(
             hosts.filter { incoming in
@@ -143,6 +154,44 @@ final class NotificationPreferencesStore {
         operations[host.id] == operation && hosts.contains { Self.isSameNotificationHost($0, host) }
     }
 
+    func updateRexBannerHosts(_ hosts: [Host], kernels: [Host.ID: String]) {
+        let current = Set(hosts.filter { $0.serverKind == .rex }.map(\.id))
+        for id in catalogRexIDs.subtracting(current) {
+            if rexDoneByHost.removeValue(forKey: id.uuidString) != nil {
+                rexBannerDefaults?.set(rexDoneByHost, forKey: Self.rexBannersKey)
+            }
+        }
+        catalogRexIDs = current
+        let previouslyOffered = Set(rexBannerHosts.map(\.id))
+        rexBannerHosts = hosts.filter { RexBannerRecipient.isSupported(on: $0, kernel: kernels[$0.id]) }
+        for id in previouslyOffered.symmetricDifference(rexBannerHosts.map(\.id)) {
+            onRexBannersChanged?(id)
+        }
+    }
+
+    func rexBannerTriggers(for hostID: Host.ID) -> NotificationTriggerPreferences? {
+        guard rexBannerHosts.contains(where: { $0.id == hostID }),
+            let done = rexDoneByHost[hostID.uuidString] else { return nil }
+        return NotificationTriggerPreferences(blocked: true, done: done)
+    }
+
+    func setRexBannersEnabled(_ enabled: Bool, for hostID: Host.ID) {
+        saveRexBannerChoice(enabled ? rexDoneByHost[hostID.uuidString] ?? false : nil, for: hostID)
+    }
+
+    func setRexDoneEnabled(_ enabled: Bool, for hostID: Host.ID) {
+        guard rexDoneByHost[hostID.uuidString] != nil else { return }
+        saveRexBannerChoice(enabled, for: hostID)
+    }
+
+    private func saveRexBannerChoice(_ includeDone: Bool?, for hostID: Host.ID) {
+        guard rexBannerHosts.contains(where: { $0.id == hostID }),
+            rexDoneByHost[hostID.uuidString] != includeDone else { return }
+        rexDoneByHost[hostID.uuidString] = includeDone
+        rexBannerDefaults?.set(rexDoneByHost, forKey: Self.rexBannersKey)
+        onRexBannersChanged?(hostID)
+    }
+
     /// A tmux Host's stored paths move as a connection resolves them, without
     /// making it another Host.
     private static func isSameNotificationHost(_ lhs: Host, _ rhs: Host) -> Bool {
@@ -150,6 +199,8 @@ final class NotificationPreferencesStore {
         var b = rhs
         a.tmuxPaths = nil
         b.tmuxPaths = nil
+        a.rexSocket = nil
+        b.rexSocket = nil
         return a == b
     }
 
@@ -209,7 +260,7 @@ final class NotificationPreferencesStore {
         await write(for: host, from: settings, registers: enabled) { ceremony, token, files in
             if enabled {
                 // The Helper may have gone since this screen last read it.
-                if let standing = try await files.readHostHelper()?.notificationStanding, !standing.canRegister {
+                if let standing = try await files.readHostHelper()?.notificationStanding(for: host.serverKind), !standing.canRegister {
                     throw HostHelperRequirementError(message: standing.requirement ?? "")
                 }
                 let notify = NotificationTriggerPreferences()
@@ -323,14 +374,14 @@ final class NotificationPreferencesStore {
         operations[host.id] = operation
         if states[host.id] != .loading {
             settingsDuringReRead[host.id] =
-                (host.serverKind == .herdrCore || host.serverKind == .tmux)
+                host.serverKind.usesHostHelper
                 ? confirmedSettings(for: host.id) : nil
             settledBeforeReRead[host.id] = states[host.id]
         }
         states[host.id] = .loading
         defer { writeSeenMarks(for: host.id) }
         do {
-            let read = try await readRegistration(for: host.id)
+            let read = try await readRegistration(for: host)
             guard isCurrent(operation, for: host) else { return }
             var file = try NotificationRegistrationFile.decode(read.registration)
             helperRequirements[host.id] = read.standing?.requirement
@@ -364,15 +415,15 @@ final class NotificationPreferencesStore {
     /// The Host's registration file, and on a core Host what its Helper stands
     /// as, over one connection. A Host with nothing of the Helper's has no
     /// directory to read a file from.
-    private func readRegistration(for hostID: Host.ID) async throws -> RegistrationRead {
-        try await transports.withNotificationFiles(for: hostID) { files in
+    private func readRegistration(for host: Host) async throws -> RegistrationRead {
+        try await transports.withNotificationFiles(for: host.id) { files in
             guard let reading = try await files.readHostHelper() else {
                 return RegistrationRead(
                     registration: try await files.readNotificationRegistration(), standing: nil, helper: nil)
             }
             return RegistrationRead(
                 registration: reading.offersRemoval ? try await files.readNotificationRegistration() : nil,
-                standing: reading.notificationStanding, helper: reading.presentation)
+                standing: reading.notificationStanding(for: host.serverKind), helper: reading.presentation)
         }
     }
 
@@ -475,7 +526,7 @@ final class NotificationPreferencesStore {
     /// Each core or tmux Host's gate, for whoever follows them changing.
     var coreLiveActivityGates: [Host.ID: LiveActivityGate] {
         var gates: [Host.ID: LiveActivityGate] = [:]
-        for host in hosts where host.serverKind == .herdrCore || host.serverKind == .tmux {
+        for host in hosts where host.serverKind.usesHostHelper {
             gates[host.id] = liveActivityGate(forCoreHost: host.id)
         }
         return gates
@@ -518,7 +569,7 @@ final class NotificationPreferencesStore {
         core: String, marks: [String: HerdrCoreTurnState.Mark], for hostID: Host.ID
     ) {
         guard hosts.contains(where: {
-            $0.id == hostID && ($0.serverKind == .herdrCore || $0.serverKind == .tmux)
+            $0.id == hostID && $0.serverKind.usesHostHelper
         }) else { return }
         pendingSeenMarks[hostID] = PendingSeenMarks(core: core, marks: marks)
         writeSeenMarks(for: hostID)

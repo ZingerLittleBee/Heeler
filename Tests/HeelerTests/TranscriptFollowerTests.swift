@@ -79,6 +79,28 @@ struct TranscriptFollowerTests {
         #expect(lines.first?.offset == 40)
     }
 
+    @Test func aBacklogLongerThanOnePollOpensAtTheTail() async throws {
+        var (follower, files, _) = try await Self.makeFollower(Self.lines(0..<4))
+        let backlogStart = UInt64(Self.lines(0..<4).utf8.count)
+        await files.append(Self.lines(4..<200), to: Self.path)
+        await files.clearRecords()
+
+        guard case .reset(let lines, replaced: false) = try await follower.poll(files.hostFiles()) else {
+            Issue.record("expected the tail of the same file")
+            return
+        }
+        let texts = Self.texts(lines)
+        #expect(texts.last == #"{"n":199}"#)
+        #expect(Self.expected(0..<200).suffix(texts.count) == ArraySlice(texts))
+        #expect(!follower.hasUnreadRecords)
+        // The skipped records are older history; only the head and the
+        // tail were read.
+        #expect(follower.hasOlder)
+        let size = UInt64(Self.lines(0..<200).utf8.count)
+        #expect(await files.reads.allSatisfy { $0.offset < 32 || $0.offset >= size - 64 })
+        #expect(try #require(follower.windowStart) > backlogStart)
+    }
+
     @Test func shortReadsGiveTheSameLines() async throws {
         let files = VirtualHostFiles()
         await files.write(Self.lines(0..<30), at: Self.path)
@@ -373,5 +395,80 @@ struct TranscriptFollowerTests {
         // The next request measures from where the window is now.
         follower.beginOlderSearch()
         #expect(!follower.olderSearchExhausted)
+    }
+
+    @Test func appendPollReadsTailAnchorAndNewBytesInOneRead() async throws {
+        var (follower, files, _) = try await Self.makeFollower(Self.lines(0..<4))
+        await files.clearRecords()
+        await files.append(Self.lines(4..<5), to: Self.path)
+
+        let change = try await follower.poll(files.hostFiles())
+        guard case .appended(let appended) = change else {
+            Issue.record("expected appended lines, got \(change)")
+            return
+        }
+        #expect(Self.texts(appended) == Self.expected(4..<5))
+        #expect(await files.reads.count == 1)
+    }
+
+    @Test func defaultLimitsReadMultiMegabyteTailIn256KiBChunks() async throws {
+        let defaultLimits = TranscriptFollower.Limits()
+        #expect(defaultLimits.readChunk == 256 << 10)
+        #expect(defaultLimits.tailWindow == 1 << 20)
+
+        let padding = String(repeating: "x", count: 72)
+        let count = 30_000
+        let payload = (0..<count).map { #"{"n":\#($0),"p":"\#(padding)"}"# + "\n" }.joined()
+        #expect(payload.utf8.count > 2 * (1 << 20))
+
+        let files = VirtualHostFiles()
+        await files.write(payload, at: Self.path)
+        var follower = TranscriptFollower(path: Self.path, limits: defaultLimits)
+        let opened = try #require(try await follower.open(files.hostFiles()))
+
+        let reads = await files.reads
+        #expect(reads.allSatisfy { $0.maxBytes <= 256 << 10 })
+        // Four 256 KiB chunks for the 1 MiB tail window plus one 4 KiB head read.
+        #expect(reads.count == 5)
+        #expect(follower.hasOlder)
+        #expect(!follower.hasUnreadRecords)
+        #expect(opened.last.map { String(decoding: $0.data, as: UTF8.self) } == #"{"n":29999,"p":"\#(padding)"}"#)
+    }
+
+    @Test func multiChunkPollFailurePreservesEarlierChunksForNextPoll() async throws {
+        var (follower, files, _) = try await Self.makeFollower(Self.lines(0..<4))
+        await files.append(Self.lines(4..<10), to: Self.path)
+        await files.clearRecords()
+
+        let base = files.hostFiles()
+        actor SecondReadFault {
+            private var count = 0
+            func next() throws {
+                count += 1
+                if count == 2 {
+                    throw TransportError.hostFileTimedOut
+                }
+            }
+        }
+        let fault = SecondReadFault()
+        let flaky = ChatHostFiles(
+            status: base.status,
+            list: base.list,
+            read: { range in
+                try await fault.next()
+                return try await base.read(range)
+            },
+            home: base.home)
+
+        await #expect(throws: TransportError.hostFileTimedOut) {
+            _ = try await follower.poll(flaky)
+        }
+
+        // No lines from the first 16-byte chunk were dropped when the second chunk timed out.
+        guard case .appended(let recovered) = try await follower.poll(base) else {
+            Issue.record("expected all appended lines after transient multi-chunk poll timeout")
+            return
+        }
+        #expect(Self.texts(recovered) == Self.expected(4..<10))
     }
 }

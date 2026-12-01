@@ -1,12 +1,14 @@
 import CryptoKit
 import Foundation
 
-/// A built-in speech service. Each speaks the OpenAI `/audio/transcriptions`
-/// shape, so one client serves all of them and Custom (ADR 0036).
+/// A built-in speech service, including how recordings reach it and its
+/// language hints.
 enum VoiceInputPreset: String, CaseIterable, Identifiable, Sendable {
     case openAI = "openai"
     case deepInfra = "deepinfra"
+    case elevenLabs = "elevenlabs"
     case siliconFlowCN = "siliconflow-cn"
+    case volcengine = "volcengine"
 
     var id: String { rawValue }
 
@@ -14,7 +16,9 @@ enum VoiceInputPreset: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .openAI: "OpenAI"
         case .deepInfra: "DeepInfra"
+        case .elevenLabs: "ElevenLabs"
         case .siliconFlowCN: String(localized: "SiliconFlow (China)")
+        case .volcengine: String(localized: "Volcengine (China)")
         }
     }
 
@@ -23,41 +27,83 @@ enum VoiceInputPreset: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .openAI: "OpenAI"
         case .deepInfra: "DeepInfra"
+        case .elevenLabs: "ElevenLabs"
         case .siliconFlowCN: "SiliconFlow"
+        case .volcengine: "Volcengine"
         }
     }
 
+    /// Volcengine names its model by the resource it bills, sent as
+    /// `X-Api-Resource-Id`: Doubao streaming speech recognition 2.0.
     var model: String {
         switch self {
         case .openAI: "gpt-transcribe"
+        case .elevenLabs: "scribe_v3"
         case .deepInfra, .siliconFlowCN: "Qwen/Qwen3-ASR-1.7B"
+        case .volcengine: "volc.seedasr.sauc.duration"
         }
     }
 
     fileprivate var baseURLString: String {
         switch self {
         case .openAI: "https://api.openai.com/v1"
+        case .elevenLabs: "https://api.elevenlabs.io/v1"
         case .deepInfra: "https://api.deepinfra.com/v1/openai"
         case .siliconFlowCN: "https://api.siliconflow.cn/v1"
+        case .volcengine: "https://openspeech.bytedance.com/api/v3/sauc"
         }
     }
 
-    /// OpenAI documents language hints; DeepInfra's API accepts one language,
+    /// OpenAI and ElevenLabs accept several hints. DeepInfra accepts one language,
     /// whose effect on hosted Qwen3-ASR still needs a real-key smoke test.
-    /// SiliconFlow documents neither field, so nothing is sent.
-    fileprivate var languageField: VoiceInputLanguageField {
+    /// SiliconFlow documents neither field, so nothing is sent. Volcengine
+    /// hears Mandarin, Chinese dialects and English, mixed, without a hint.
+    var languageField: VoiceInputLanguageField {
         switch self {
-        case .openAI: .candidates
+        case .openAI: .candidates(first: "languages[]", additional: "languages[]")
         case .deepInfra: .primary
-        case .siliconFlowCN: .none
+        case .elevenLabs: .candidates(first: "language_code", additional: "secondary_language_codes")
+        case .siliconFlowCN, .volcengine: .none
         }
     }
 
-    /// Only `gpt-transcribe` reads `keywords`; it spelled listed terms from
-    /// them but barely from `prompt` in testing.
-    var takesKeywords: Bool {
-        self == .openAI
+    var wire: VoiceInputWire {
+        switch self {
+        case .openAI, .deepInfra, .siliconFlowCN: .upload(.openAI)
+        case .elevenLabs: .upload(.scribe)
+        case .volcengine: .volcengine
+        }
     }
+
+    /// `gpt-transcribe` reads `keywords`; it spelled listed terms from them
+    /// but barely from `prompt` in testing. Volcengine takes them as
+    /// hotwords, at no charge.
+    var takesKeywords: Bool {
+        self == .openAI || self == .volcengine
+    }
+
+    var acceptsPrompt: Bool {
+        if case .upload(let format) = wire { format.acceptsPrompt } else { false }
+    }
+
+    /// Where Keywords go once the user turns them on, for a service that
+    /// bills them.
+    var optionalKeywords: VoiceInputOptionalKeywords? {
+        if case .upload(let format) = wire { format.optionalKeywords } else { nil }
+    }
+
+    /// Volcengine streams by default and takes a finished recording too.
+    var recognitionModes: [VoiceRecognitionMode] {
+        self == .volcengine ? [.stream, .batch] : [.batch]
+    }
+}
+
+/// How a recording reaches a service.
+enum VoiceInputWire: Sendable {
+    /// One multipart upload of the finished recording, in this shape.
+    case upload(VoiceInputUploadFormat)
+    /// Volcengine's binary WebSocket protocol (`VolcengineConnection`).
+    case volcengine
 }
 
 /// How a service hears which languages to expect.
@@ -65,8 +111,53 @@ enum VoiceInputLanguageField: Equatable, Sendable {
     case none
     /// `language`: one explicitly selected language.
     case primary
-    /// `languages[]`: the explicitly selected languages.
-    case candidates
+    /// Field names for the first selected language and each additional hint.
+    case candidates(first: String, additional: String)
+}
+
+/// The service owns these upload names. Custom always uses the OpenAI format.
+struct VoiceInputUploadFormat: Sendable {
+    let path: String
+    let keyHeader: String
+    let keyPrefix: String
+    let modelField: String
+    let acceptsPrompt: Bool
+    let fixedFields: [(name: String, value: String)]
+    /// Where Keywords go once the user turns them on, for a service that
+    /// bills them; nil where there is no such field.
+    let optionalKeywords: VoiceInputOptionalKeywords?
+
+    static let openAI = Self(
+        path: "audio/transcriptions", keyHeader: "Authorization", keyPrefix: "Bearer ",
+        modelField: "model", acceptsPrompt: true, fixedFields: [], optionalKeywords: nil)
+    static let scribe = Self(
+        path: "speech-to-text", keyHeader: "xi-api-key", keyPrefix: "",
+        modelField: "model_id", acceptsPrompt: false, fixedFields: [("tag_audio_events", "false")],
+        optionalKeywords: .init(
+            field: "keyterms", refusedCharacters: "<>{}[]\\", maxLength: 50, maxSpaces: 4, maxTerms: 1000))
+}
+
+/// A repeated form field for Keywords, with the limits the service puts on a
+/// term. Scribe answers 400 to the whole request over one term outside them,
+/// so `terms` leaves those out.
+struct VoiceInputOptionalKeywords: Sendable {
+    let field: String
+    let refusedCharacters: String
+    /// In Unicode scalars, the way the service counts.
+    let maxLength: Int
+    let maxSpaces: Int
+    let maxTerms: Int
+
+    func terms(from keywords: [String]) -> [String] {
+        let terms = keywords.compactMap { keyword -> String? in
+            let term = keyword.filter { !refusedCharacters.contains($0) }.trimmingCharacters(in: .whitespaces)
+            guard !term.isEmpty, term.unicodeScalars.count <= maxLength,
+                term.count(where: { $0 == " " }) <= maxSpaces
+            else { return nil }
+            return term
+        }
+        return Array(terms.prefix(maxTerms))
+    }
 }
 
 /// Where one recording goes and how the request is shaped.
@@ -81,7 +172,8 @@ struct VoiceInputEndpoint: Equatable, Sendable {
     let baseURL: URL
     let model: String
     let languageField: VoiceInputLanguageField
-    /// Whether Keywords go in `keywords[]`; elsewhere the Prompt carries them.
+    /// Whether the service reads Keywords: `keywords[]` in an upload,
+    /// hotwords on Volcengine.
     let takesKeywords: Bool
     /// Custom servers get an explicit `response_format=json`; some require it.
     let sendsResponseFormat: Bool
@@ -103,8 +195,18 @@ struct VoiceInputEndpoint: Equatable, Sendable {
             sendsResponseFormat: true)
     }
 
-    var transcriptionURL: URL {
-        baseURL.appending(path: "audio/transcriptions")
+    var wire: VoiceInputWire {
+        switch source {
+        case .preset(let preset): preset.wire
+        case .custom: .upload(.openAI)
+        }
+    }
+
+    /// The upload's shape and where it goes; nil for a service that takes
+    /// no upload.
+    var upload: (format: VoiceInputUploadFormat, url: URL)? {
+        guard case .upload(let format) = wire else { return nil }
+        return (format, baseURL.appending(path: format.path))
     }
 
     var host: String {

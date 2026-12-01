@@ -86,6 +86,17 @@ struct UsageWidgetSnapshot: Codable, Equatable, Sendable {
             case lastSession
         }
 
+        enum LeftOut: String, Codable, Sendable {
+            case limitsOff
+            case programMissing
+
+            /// A reason from a newer build still leaves the entry out.
+            init(from decoder: any Decoder) throws {
+                let reason = try decoder.singleValueContainer().decode(String.self)
+                self = Self(rawValue: reason) ?? .limitsOff
+            }
+        }
+
         let program: String
         let name: String
         /// The Claude Code Account these limits are for, while the Host has
@@ -104,6 +115,8 @@ struct UsageWidgetSnapshot: Codable, Equatable, Sendable {
         let source: Source?
         let observedAt: Date?
         let windows: [Window]
+        /// Why the program is left out of the widget by default.
+        var leftOut: LeftOut?
 
         /// The program, or with an Account its report id; an older
         /// snapshot's Account by its name.
@@ -131,6 +144,14 @@ struct UsageWidgetSnapshot: Codable, Equatable, Sendable {
         }
     }
 
+    /// The Host a Usage Limits widget shows when none is chosen: the first
+    /// with a program to show, then the first with any Usage Limits.
+    var defaultLimitsHost: Host? {
+        hosts.first { $0.limits.contains { $0.leftOut == nil } }
+            ?? hosts.first { !$0.limits.isEmpty }
+            ?? hosts.first
+    }
+
     func host(_ id: UUID) -> Host? { hosts.first { $0.id == id } }
 }
 
@@ -148,6 +169,7 @@ enum AgentUsageExclusion: Equatable, Sendable {
     case updateHostHelper
     case waitingForCore
     case waitingForTmux
+    case waitingForRex
     case repairHostHelper
     case hostHelperNotOnWindows
     case noAgentActivity
@@ -159,7 +181,7 @@ enum AgentUsageExclusion: Equatable, Sendable {
 
     private static let known: [Self] = [
         .notConnected, .notReadYet, .usageOff, .needsPlugin, .unsupportedPlatform, .needsHostHelper,
-        .updateHostHelper, .waitingForCore, .waitingForTmux, .repairHostHelper, .hostHelperNotOnWindows,
+        .updateHostHelper, .waitingForCore, .waitingForTmux, .waitingForRex, .repairHostHelper, .hostHelperNotOnWindows,
         .noAgentActivity, .updateRequired, .readFailed,
     ]
 
@@ -181,7 +203,8 @@ enum AgentUsageExclusion: Equatable, Sendable {
         case .needsHostHelper: String(localized: "Needs the Host Helper")
         case .updateHostHelper: String(localized: "Update the Host Helper")
         case .waitingForCore: String(localized: "Waiting for the core")
-        case .waitingForTmux: String(localized: "Waiting for tmux")
+        case .waitingForTmux: String(localized: "Waiting for Tmux")
+        case .waitingForRex: String(localized: "Waiting for Rex")
         case .repairHostHelper: String(localized: "Repair the Host Helper")
         case .hostHelperNotOnWindows: String(localized: "Comes with the Host Helper, not available yet")
         case .noAgentActivity: String(localized: "No Agent activity yet")
@@ -203,6 +226,7 @@ enum AgentUsageExclusion: Equatable, Sendable {
         case .updateHostHelper: "updateHostHelper"
         case .waitingForCore: "waitingForCore"
         case .waitingForTmux: "waitingForTmux"
+        case .waitingForRex: "waitingForRex"
         case .repairHostHelper: "repairHostHelper"
         case .hostHelperNotOnWindows: "hostHelperNotOnWindows"
         case .noAgentActivity: "noAgentActivity"

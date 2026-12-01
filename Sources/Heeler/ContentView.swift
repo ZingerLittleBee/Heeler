@@ -17,10 +17,9 @@ struct ContentView: View {
     @State private var notificationRouter = AgentNotificationRouter()
     @State private var sceneID = UUID()
     @State private var window = WindowReference()
-    /// A dragged row's Agent that reached this scene before it restored.
     @State private var incomingActivityRoute: AgentRoute?
     @State private var hasRestoredRoute = false
-    /// Replaced once restoration knows whether this window is new.
+    @State private var pendingRestoredAgentID: ConsoleAgent.ID?
     @State private var activation = SceneActivationTracker(isRestored: false)
     /// `AgentRoute.sceneStorageValue`; nil while the window shows the Console.
     @SceneStorage("dev.bybee.heeler.agentRoute") private var storedRoute: String?
@@ -80,6 +79,10 @@ struct ContentView: View {
             // route through the single-window rule, so it goes last.
             let draggedRoute = restoreRoute()
             app.console.sceneDidStart(sceneID)
+            // Set before registering, which may hand over a waiting tap.
+            notificationRouter.awaitsHostReport = { [console = app.console, hosts = app.hostStore] in
+                MissingAgentPresentation(agentID: $0, console: console, hosts: hosts).awaitsHost
+            }
             app.sceneDirectory.register(
                 sceneID: sceneID, router: notificationRouter, window: window,
                 activate: { activateWindow() })
@@ -107,12 +110,17 @@ struct ContentView: View {
             }
         }
         // Feeds the Console's Agent list to this window's router, so a
-        // notification tap that arrived before the Hosts synced (killed-state
-        // launch) routes the moment its pane appears.
+        // notification tap for a pane its Host does not list yet routes the
+        // moment the pane appears.
         .modifier(ConsoleAgentsFeed(console: app.console) { agents in
             notificationRouter.agentsDidChange(agents)
             app.sceneDirectory.sceneRouteDidChange(sceneID: sceneID)
         })
+        .modifier(RestoredAgentReconciler(
+            pendingRestoredAgentID: $pendingRestoredAgentID,
+            console: app.console,
+            hosts: app.hostStore,
+            router: notificationRouter))
         // Every navigation is written back, so a relaunch restores the Agent
         // this window was last on.
         .onChange(of: notificationRouter.path) { _, path in
@@ -177,6 +185,7 @@ struct ContentView: View {
         guard let restoration else { return nil }
         switch restoration.source {
         case .sceneStorage, .windowValue:
+            pendingRestoredAgentID = restoration.route.agentID
             notificationRouter.path = [restoration.route.agentID]
             return nil
         case .userActivity:
@@ -217,6 +226,48 @@ private struct ConsoleAgentsFeed: ViewModifier {
         content.onChange(of: console.agents, initial: true) { _, agents in
             agentsDidChange(agents)
         }
+    }
+}
+
+private struct RestoredAgentReconciler: ViewModifier {
+    @Binding var pendingRestoredAgentID: ConsoleAgent.ID?
+    let console: ConsoleStore
+    let hosts: HostStore
+    let router: AgentNotificationRouter
+
+    private var reconciliation: (shouldPop: Bool, shouldClearPending: Bool) {
+        guard let id = pendingRestoredAgentID, router.path.last == id else {
+            return (false, pendingRestoredAgentID != nil && router.path.last != pendingRestoredAgentID)
+        }
+        if console.detailAgent(for: id) != nil {
+            return (false, true)
+        }
+        let catalogsClean = !hosts.isAwaitingProtectedData
+            && hosts.catalogLoadError == nil
+            && hosts.coreCatalogLoadError == nil
+            && hosts.tmuxCatalogLoadError == nil
+            && hosts.rexCatalogLoadError == nil
+        let hostListed = hosts.consoleHosts.contains { $0.id == id.hostID }
+        let confirmedAbsent = console.hostStatuses[id.hostID] == .connected
+            && !console.hostsAwaitingSnapshot.contains(id.hostID)
+            && !console.panesAwaitingForeground.contains(id)
+        let hostRemoved = catalogsClean && !hostListed
+        let shouldPop = confirmedAbsent || hostRemoved
+        return (shouldPop, shouldPop)
+    }
+
+    func body(content: Content) -> some View {
+        let state = reconciliation
+        content
+            .onChange(of: state.shouldPop, initial: true) { _, pop in
+                guard pop, let id = pendingRestoredAgentID, router.path.last == id else { return }
+                pendingRestoredAgentID = nil
+                router.path = []
+            }
+            .onChange(of: state.shouldClearPending, initial: true) { _, clear in
+                guard clear, !state.shouldPop else { return }
+                pendingRestoredAgentID = nil
+            }
     }
 }
 

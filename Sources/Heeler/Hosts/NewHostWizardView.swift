@@ -19,9 +19,15 @@ struct NewHostWizardView: View {
     /// The Host saved while a Server could not be turned on: the alert that
     /// says so closes the sheet.
     @State private var savedMember: Host.ID?
-    @FocusState private var isUserFocused: Bool
+    @FocusState private var focusedField: ConnectField?
+    @FocusState private var isPasswordFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(OverlayNetworkStore.self) private var overlayNetworks: OverlayNetworkStore?
+
+    private enum ConnectField: Hashable {
+        case address
+        case user
+    }
 
     init(
         catalog: HostStore,
@@ -73,8 +79,7 @@ struct NewHostWizardView: View {
         // finished look without a word.
         .interactiveDismissDisabled(wizard.step != .connect || wizard.isConnecting)
         .task {
-            // A prefill that already says where the Host is starts in User.
-            if !wizard.address.isEmpty, wizard.draft.username.isEmpty { isUserFocused = true }
+            if !wizard.address.isEmpty, wizard.draft.username.isEmpty { focusedField = .user }
         }
         .onDisappear {
             Task { await wizard.close() }
@@ -96,6 +101,7 @@ struct NewHostWizardView: View {
             case .servers: serversSections
             }
         }
+        .contentMargins(.bottom, 24, for: .scrollContent)
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .localMachinePicker(isPresented: $isFindingLocalMachine) { machine in
             if let routeID = wizard.draft.routes.first?.id {
@@ -109,8 +115,7 @@ struct NewHostWizardView: View {
         }
         .alert("Could Not Finish", isPresented: saveFailurePresented) {
             Button("OK", role: .cancel) {
-                wizard.dismissSaveFailure()
-                if let savedMember { close(pointingAt: savedMember) }
+                dismissSaveFailureAlert()
             }
         } message: {
             Text(wizard.saveFailure ?? "")
@@ -118,7 +123,21 @@ struct NewHostWizardView: View {
     }
 
     private var saveFailurePresented: Binding<Bool> {
-        Binding(get: { wizard.saveFailure != nil }, set: { _ in })
+        Binding(
+            get: { wizard.saveFailure != nil },
+            set: { isPresented in
+                if !isPresented {
+                    dismissSaveFailureAlert()
+                }
+            })
+    }
+
+    private func dismissSaveFailureAlert() {
+        wizard.dismissSaveFailure()
+        if let savedMember {
+            self.savedMember = nil
+            close(pointingAt: savedMember)
+        }
     }
 
     @ViewBuilder
@@ -165,6 +184,9 @@ struct NewHostWizardView: View {
                     .textContentType(.URL)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
+                    .focused($focusedField, equals: .address)
+                    .submitLabel(.next)
+                    .onSubmit { focusedField = .user }
                     .accessibilityIdentifier("hosts.wizard.address")
                 Button {
                     isFindingLocalMachine = true
@@ -178,7 +200,17 @@ struct NewHostWizardView: View {
                 .textContentType(.username)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-                .focused($isUserFocused)
+                .focused($focusedField, equals: .user)
+                .submitLabel(wizard.draft.authMethod == .password ? .next : .go)
+                .onSubmit {
+                    if wizard.draft.authMethod == .password {
+                        focusedField = nil
+                        isPasswordFocused = true
+                    } else if wizard.canConnect {
+                        focusedField = nil
+                        connect()
+                    }
+                }
                 .accessibilityIdentifier("hosts.wizard.user")
             if let routeID = wizard.draft.routes.first?.id {
                 NavigationLink(value: HostRoutePage.route(routeID)) {
@@ -194,7 +226,13 @@ struct NewHostWizardView: View {
 
         HostAuthenticationSection(
             authMethod: $wizard.draft.authMethod, password: $wizard.draft.password,
-            passwordPrompt: String(localized: "Password")
+            passwordPrompt: String(localized: "Password"),
+            isPasswordFocused: $isPasswordFocused,
+            passwordSubmitLabel: .go,
+            onPasswordSubmit: {
+                isPasswordFocused = false
+                if wizard.canConnect { connect() }
+            }
         )
         .disabled(wizard.isConnecting)
     }
@@ -447,7 +485,10 @@ struct NewHostWizardView: View {
         .padding(.top, 12)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity)
-        .background(.bar)
+        .background(.regularMaterial)
+        .overlay(alignment: .top) {
+            Divider()
+        }
     }
 
     private var finishTitle: String {

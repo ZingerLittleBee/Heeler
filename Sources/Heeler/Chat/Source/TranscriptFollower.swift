@@ -2,7 +2,9 @@ import Foundation
 
 /// Follows one transcript file on the Host: opens at its tail, reads what the
 /// Agent appends, pages backwards on request, and notices when the file was
-/// rewritten in place or replaced.
+/// rewritten in place or replaced. A look that finds more appended than one
+/// poll reads, as after Chat was away, opens at the tail again, so the newest
+/// records show at once and the ones skipped load as older history.
 ///
 /// SFTP version 3 has no inode and whole-second modification times, so the
 /// follower judges identity by content: the file's first bytes and the bytes
@@ -17,9 +19,11 @@ struct TranscriptFollower: Sendable {
     struct Limits: Sendable, Equatable {
         /// How much of the file's end is read on open.
         var tailWindow = 1 << 20
-        /// The largest single read; each runs under the transport deadline.
+        /// The largest single read; each runs under the transport deadline,
+        /// sized so a 64 KiB/s cellular link finishes each chunk with headroom.
         var readChunk = 256 << 10
-        /// The most one poll reads before handing lines on.
+        /// The most one poll reads before handing lines on. A poll that
+        /// finds more unread opens at the tail instead.
         var pollBudget = 2 << 20
         /// The first backward page; it doubles while a line does not fit.
         var olderPage = 512 << 10
@@ -40,6 +44,7 @@ struct TranscriptFollower: Sendable {
         /// How far that search goes before older history is reported
         /// unreadable.
         var lineStartSearch = 64 << 20
+        var sendReadBack = 8 << 20
         var anchorLength = 64
         /// How much of the file's start identifies it.
         var headLength = 4 << 10
@@ -50,9 +55,10 @@ struct TranscriptFollower: Sendable {
     enum Change: Equatable, Sendable {
         case unchanged
         case appended([ChatLine])
-        /// The file was rewritten in place (`replaced == false`) or is a
-        /// different file (`replaced == true`). Everything delivered before is
-        /// stale; the lines are a fresh tail window.
+        /// The file was rewritten in place (`replaced == false`), is a
+        /// different file (`replaced == true`), or grew by more than one poll
+        /// reads. Everything delivered before is stale; the lines are a fresh
+        /// tail window.
         case reset([ChatLine], replaced: Bool)
         /// The file is gone. The follower keeps its state; the owner keeps
         /// what it showed and looks for the file again.
@@ -143,12 +149,18 @@ struct TranscriptFollower: Sendable {
         tailAnchor = Data()
         modificationTime = status.modificationTime
         knownSize = size
-        guard let lines = try await readForward(files, until: size, budget: limits.tailWindow) else {
+        var capturedHead: Data? = (start == 0 && preloadedHead == nil) ? Data() : nil
+        guard
+            let lines = try await readForward(
+                files, until: size, budget: limits.tailWindow, capturingHead: &capturedHead)
+        else {
             return nil
         }
         let resolvedHead: Data?
         if let preloadedHead {
             resolvedHead = preloadedHead
+        } else if let capturedHead {
+            resolvedHead = capturedHead
         } else {
             resolvedHead = try await files.read(
                 path: path, from: 0, to: UInt64(limits.headLength), chunk: limits.readChunk)
@@ -199,17 +211,72 @@ struct TranscriptFollower: Sendable {
                 modificationTime = status.modificationTime
                 return .unchanged
             }
+            // Reading on would show the backlog page by page, oldest first,
+            // before what the Agent is doing now.
+            if size - readOffset > UInt64(limits.pollBudget) {
+                return try await reload(files, status: status)
+            }
         }
-        let anchorStart = readOffset - UInt64(tailAnchor.count)
+        let anchorLength = tailAnchor.count
+        let anchorStart = readOffset - UInt64(anchorLength)
         let end = status.size ?? (readOffset + UInt64(limits.pollBudget))
-        guard
-            let overlap = try await files.read(
-                path: path, from: anchorStart, to: readOffset, chunk: limits.readChunk)
-        else { return .missing }
-        guard overlap == tailAnchor else { return try await reload(files) }
-        guard let lines = try await readForward(files, until: end, budget: limits.pollBudget)
-        else { return .missing }
-        modificationTime = status.modificationTime
+        // Read the tail anchor and the newly appended bytes in a single SFTP
+        // open/read/close round trip, requesting one extra byte past `end` so
+        // the server reports EOF in the same RTT and avoids an extra FSTAT.
+        let desired = end > anchorStart ? (end - anchorStart) + 1 : UInt64(anchorLength + 1)
+        let firstMaxBytes = Int(
+            min(
+                UInt64(limits.readChunk),
+                UInt64(anchorLength + limits.pollBudget),
+                desired))
+        let firstSlice = try await files.read(
+            RemoteFileRange(path: path, offset: anchorStart, maxBytes: firstMaxBytes))
+        guard let reported = firstSlice.length else { return .missing }
+        knownSize = reported
+        var initialNew = Data()
+        if firstSlice.data.count >= anchorLength {
+            guard firstSlice.data.prefix(anchorLength) == tailAnchor else {
+                return try await reload(files)
+            }
+            initialNew = Data(firstSlice.data.dropFirst(anchorLength))
+        } else {
+            // A short read can return fewer bytes than the anchor without the
+            // file having shrunk; read the remainder of the anchor before
+            // concluding the file was rewritten.
+            guard !firstSlice.data.isEmpty,
+                tailAnchor.starts(with: firstSlice.data),
+                let rest = try await files.read(
+                    path: path,
+                    from: anchorStart + UInt64(firstSlice.data.count),
+                    to: readOffset,
+                    chunk: limits.readChunk),
+                firstSlice.data + rest == tailAnchor
+            else {
+                return try await reload(files)
+            }
+        }
+        var next = self
+        next.knownSize = reported
+        var lines: [ChatLine] = []
+        var remaining = limits.pollBudget
+        if !initialNew.isEmpty {
+            lines.append(contentsOf: next.framer.append(initialNew))
+            next.readOffset += UInt64(initialNew.count)
+            remaining -= initialNew.count
+            next.remember(initialNew)
+            if next.windowStart == nil { next.windowStart = next.framer.deliveryStart }
+        }
+        let targetEnd = max(end, reported)
+        if next.readOffset < targetEnd, remaining > 0 {
+            var noHead: Data? = nil
+            guard
+                let more = try await next.readForward(
+                    files, until: targetEnd, budget: remaining, capturingHead: &noHead)
+            else { return .missing }
+            lines.append(contentsOf: more)
+        }
+        next.modificationTime = status.modificationTime
+        self = next
         return lines.isEmpty ? .unchanged : .appended(lines)
     }
 
@@ -261,7 +328,8 @@ struct TranscriptFollower: Sendable {
     /// Reads from `readOffset` toward `end`, at most `budget` bytes, feeding
     /// the framer. Nil when the file disappeared mid-read.
     private mutating func readForward(
-        _ files: ChatHostFiles, until end: UInt64, budget: Int
+        _ files: ChatHostFiles, until end: UInt64, budget: Int,
+        capturingHead: inout Data?
     ) async throws -> [ChatLine]? {
         var lines: [ChatLine] = []
         var remaining = budget
@@ -273,11 +341,17 @@ struct TranscriptFollower: Sendable {
             guard let reported = slice.length else { return nil }
             knownSize = reported
             guard !slice.data.isEmpty else { break }
+            if var head = capturingHead, head.count < limits.headLength {
+                let needed = limits.headLength - head.count
+                head.append(slice.data.prefix(needed))
+                capturingHead = head
+            }
             lines.append(contentsOf: framer.append(slice.data))
             readOffset += UInt64(slice.data.count)
             remaining -= slice.data.count
             remember(slice.data)
             if windowStart == nil { windowStart = framer.deliveryStart }
+            if readOffset >= reported { break }
         }
         return lines
     }
@@ -298,13 +372,14 @@ struct TranscriptFollower: Sendable {
         return bytes == tailAnchor
     }
 
-    /// The file no longer continues what was read. If it still holds the
-    /// same conversation, it was edited in place (Claude rewrites a
-    /// transcript to drop records, Oh My Pi rewrites its whole file);
-    /// otherwise it is a different file under the same name.
-    private mutating func reload(_ files: ChatHostFiles) async throws -> Change {
+    /// The file no longer continues what was read, or holds more past it than
+    /// one poll reads. If it still holds the same conversation, it was edited
+    /// in place (Claude rewrites a transcript to drop records, Oh My Pi
+    /// rewrites its whole file) or grew; otherwise it is a different file
+    /// under the same name. `status` is the look just taken, if any.
+    private mutating func reload(_ files: ChatHostFiles, status: RemoteFileStatus? = nil) async throws -> Change {
         let previousHead = head
-        guard let lines = try await open(files) else { return .missing }
+        guard let lines = try await open(files, preloadedStatus: status, preloadedHead: nil) else { return .missing }
         return .reset(lines, replaced: !Self.sameConversation(previousHead, head, identity: identity))
     }
 

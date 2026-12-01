@@ -19,6 +19,9 @@ final actor ScriptedRexHost: RexHostConnection {
         /// SSH refuses it, as libssh2 reports any refused socket.
         case refused
         case fails(TransportError)
+        /// It opens and ends at once, as Rex's stdio bridge on Windows does
+        /// when no server listens.
+        case endsAtOnce
     }
 
     nonisolated let routeID: UUID? = nil
@@ -44,11 +47,41 @@ final actor ScriptedRexHost: RexHostConnection {
     /// them a read fails.
     private let files: VirtualHostFiles?
     private let processes: ProcessRead?
+    private let editFiles: InMemoryHostFiles?
+    private let openCodeVersion: String?
+    private var ampExchange: (@Sendable (AmpChatRequest, AmpPluginRecord) async throws -> AmpChatReply)?
+    private var ampInstall: (@Sendable (String, Data?) async throws -> Void)?
+    private(set) var ampInstallCalls: [(directory: String, previous: Data?)] = []
+
+    func setAmpHandlers(
+        exchange: (@Sendable (AmpChatRequest, AmpPluginRecord) async throws -> AmpChatReply)? = nil,
+        install: (@Sendable (String, Data?) async throws -> Void)? = nil
+    ) {
+        ampExchange = exchange
+        ampInstall = install
+    }
+
+    func exchangeAmpChat(_ request: AmpChatRequest, record: AmpPluginRecord) async throws -> AmpChatReply {
+        log.append("amp \(request.op)")
+        guard let ampExchange else { throw AmpChatProblem.unreachable }
+        return try await ampExchange(request, record)
+    }
+
+    func installAmpChatPlugin(in directory: String, replacing previous: Data?) async throws {
+        log.append("amp install \(directory)")
+        ampInstallCalls.append((directory, previous))
+        if let ampInstall {
+            try await ampInstall(directory, previous)
+            return
+        }
+        throw AmpChatProblem.unreachable
+    }
 
     init(
         probe: [String]? = nil, socketCheck: String? = nil, control: [Channel] = [], data: [Channel] = [],
         admission: SSHChannelAdmission? = nil, platform: HostPlatform = .posix, closingClosesChannels: Bool = false,
-        files: VirtualHostFiles? = nil, processes: ProcessRead? = nil
+        files: VirtualHostFiles? = nil, processes: ProcessRead? = nil,
+        editFiles: InMemoryHostFiles? = nil, openCodeVersion: String? = nil
     ) {
         self.probe = probe
         self.socketCheck = socketCheck
@@ -59,6 +92,8 @@ final actor ScriptedRexHost: RexHostConnection {
         self.closingClosesChannels = closingClosesChannels
         self.files = files
         self.processes = processes
+        self.editFiles = editFiles
+        self.openCodeVersion = openCodeVersion
     }
 
     /// Serves `endpoint` for every data channel from now on.
@@ -85,9 +120,25 @@ final actor ScriptedRexHost: RexHostConnection {
         return GitExecResult(stdout: Data(printed.utf8), stderr: Data(), exitStatus: 0)
     }
 
+    /// Only the Rex probe's PowerShell, which prints `probe` as a Windows Host would.
     func runWindowsCommand(_ command: String, for purpose: WindowsHostExec) async throws -> GitExecResult {
         log.append("windows")
-        throw TransportError.hostFeatureUnavailable(feature: "Windows commands")
+        guard let probe, let body = try? HerdrCoreWindowsLocatorTests.decoded(command),
+            let nonce = Self.nonce(in: body, before: " rex begin'")
+        else { throw TransportError.hostFeatureUnavailable(feature: "Windows commands") }
+        let printed = (["", "\(nonce) rex begin"] + probe + ["", "\(nonce) rex end"]).joined(separator: "\n") + "\n"
+        return GitExecResult(stdout: Data(printed.utf8), stderr: Data(), exitStatus: 0)
+    }
+
+    func openRexControlExec(command: String) async throws -> any HeelerSSHAPIChannel {
+        log.append("control exec \(command)")
+        return try await serve(try next(from: &controlChannels), at: command)
+    }
+
+    func openRexDataExec(command: String) async throws -> any HeelerSSHAPIChannel {
+        log.append("data exec \(command)")
+        guard isConnected else { throw TransportError.sshUnreachable(detail: "The SSH connection is closed.") }
+        return try await serve(try next(from: &dataChannels), at: command)
     }
 
     func openRexControlChannel(socketPath: String) async throws -> any HeelerSSHAPIChannel {
@@ -122,8 +173,50 @@ final actor ScriptedRexHost: RexHostConnection {
     }
 
     func readHostFileRange(_ range: RemoteFileRange) async throws -> RemoteFileSlice {
+        if let editFiles {
+            return try await editFiles.readHostFileRange(range)
+        }
         log.append("read \(range.path)")
         return try await scriptedFiles().readRange(range)
+    }
+
+    func replaceHostTextFile(path: String, expected: Data?, contents: Data?) async throws {
+        guard let editFiles else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Editing Host files"))
+        }
+        try await editFiles.replaceHostTextFile(path: path, expected: expected, contents: contents)
+    }
+
+    func createHostFolder(path: String) async throws {
+        guard let editFiles else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Editing Host files"))
+        }
+        try await editFiles.createHostFolder(path: path)
+    }
+
+    func removeEmptyHostFolder(path: String) async throws {
+        guard let editFiles else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Editing Host files"))
+        }
+        try await editFiles.removeEmptyHostFolder(path: path)
+    }
+
+    func runOpenCodeVersionScript(_ script: Data) async throws -> GitExecResult {
+        guard let openCodeVersion else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Editing Host files"))
+        }
+        let text = String(decoding: script, as: UTF8.self)
+        let begin = Self.marker(in: text, prefix: "__HEELER_AGENTS_BEGIN_")
+        let end = Self.marker(in: text, prefix: "__HEELER_AGENTS_END_")
+        let out = "\n\(begin)\nversion \(openCodeVersion)\n\(end)\n"
+        return GitExecResult(stdout: Data(out.utf8), stderr: Data(), exitStatus: 0)
+    }
+
+    private static func marker(in script: String, prefix: String) -> String {
+        guard let range = script.range(of: prefix) else { return "" }
+        let rest = script[range.lowerBound...]
+        let end = rest.firstIndex(where: { $0 == "'" || $0 == "\n" || $0 == " " }) ?? rest.endIndex
+        return String(rest[..<end])
     }
 
     func fileStatus(atPath path: String) async throws -> RemoteFileStatus? {
@@ -139,6 +232,21 @@ final actor ScriptedRexHost: RexHostConnection {
     func hostHomeDirectory() async throws -> String {
         log.append("home")
         return try await scriptedFiles().home()
+    }
+
+    /// New Terminal's home directory, which the Host's files name.
+    func remoteHomeDirectory() async throws -> String {
+        log.append("browse home")
+        return try await scriptedFiles().home()
+    }
+
+    /// Browse Directory's listing: the Host's directories under `path`.
+    func listDirectories(at path: String) async throws -> RemoteDirectoryListing {
+        log.append("browse \(path)")
+        let listing = try await scriptedFiles().listFiles(
+            RemoteFileListingRequest(directory: path, kinds: [.directory]))
+        let directories = (listing?.entries ?? []).map(\.name)
+        return RemoteDirectoryListing(directories: directories, truncated: false)
     }
 
     func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
@@ -251,6 +359,8 @@ final actor ScriptedRexHost: RexHostConnection {
             return channel
         case .refused:
             throw TransportError.streamLocalOpenFailed(path: socketPath)
+        case .endsAtOnce:
+            return EndedChannel()
         case .fails(let error):
             throw error
         }
@@ -263,4 +373,11 @@ final actor ScriptedRexHost: RexHostConnection {
         guard let quote = head.lastIndex(of: "'") else { return nil }
         return String(head[head.index(after: quote)...])
     }
+}
+
+/// A channel that ends before anything arrives.
+private struct EndedChannel: HeelerSSHAPIChannel {
+    func write(_ data: Data, timeout: Duration) async throws {}
+    func read(maximumBytes: Int, timeout: Duration) async throws -> Data? { nil }
+    func close(timeout: Duration) async throws {}
 }

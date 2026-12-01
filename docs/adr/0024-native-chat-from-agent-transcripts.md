@@ -359,7 +359,7 @@ retained surface and nothing resizes it; switching back shows that terminal,
 or attaches again if it was evicted. Direct Input stays on the terminal, and
 ⌘E is disabled while Chat shows.
 
-When Chat cannot show a conversation it says why and keeps the terminal one tap away: herdr reports no session ID, the transcript is not found or holds another session, or it is in a form Chat does not read. A missing session ID does not establish whether the integration is installed, so Chat waits for the identity and offers Check Again without an installation command. A failed Agent query appears as a read failure, preserves any messages already shown, and retries; a successful query clears only its own failure, leaving transcript read failures visible.
+When Chat cannot show a conversation it says why and keeps the terminal one tap away: herdr reports no session ID, the transcript is not found or holds another session, or it is in a form Chat does not read. A missing session ID does not establish whether the integration is installed, so Chat waits for the identity and offers Check Again without an installation command. A failed Agent query appears as a read failure, preserves any messages already shown, and retries; a successful query clears only its own failure, leaving transcript read failures visible. A read that times out never redials: Chat says the Host is slow to answer and when it reads next, waits 5, 10, 20, then every 30 seconds between tries until one works, and reads at once on Retry Now, when Chat shows again or when the Host reconnects, still counting the timeouts in a row. Without messages to show, the timeout takes the conversation's place; after three in a row it says the Host may be under heavy load and leads with the Agent's terminal.
 
 ## Reading and caching
 
@@ -508,7 +508,10 @@ keyed by the file's size and modification time: a file written again at the
 same path, as Agents do with screenshots, reads again. Every row naming that
 path then shows its current file, not the one the Agent saw at the time.
 Offline, a copy kept from this run still shows. Image bytes are not cached
-with transcripts. Missing, changed, unsupported or disconnected files show a
+with transcripts. Amended 2026-11-26: a file read whole, for a thumbnail or
+the sheet, is kept in Files' cache ([ADR 0059](0059-files-reads-a-hosts-folders-and-changes-nothing.md)),
+and the same version of it, by size and modification time, is read from
+there the next time, after a relaunch too. Missing, changed, unsupported or disconnected files show a
 short, retryable explanation in the thumbnail's place, and a thumbnail waiting
 for the Host loads once it connects.
 
@@ -567,7 +570,9 @@ request, under rules that stand in for the screen the user cannot see:
 - Before sending, `agent.read` of the visible screen must show the program's
   input box empty, with nothing over the box that would take the keys.
   Anything else, an unreadable screen included, sends nothing and says why.
-  Chat never clears the box.
+  Chat never clears the box. Amended 2026-11-29: except for the message
+  Claude Code's Stop has just put back, and only while the box shows exactly
+  that message (below).
 - herdr does not report OpenCode's `/new` or `/clear`, so before an OpenCode
   send Chat also reads the Agent's record again and compares the terminal
   title with the conversation's title (ADR 0025). It sends nothing, and says
@@ -595,7 +600,10 @@ acknowledgement means only that the keys reached the PTY, and an Esc that
 lands after the turn ended can open the program's own history menus, so Stop
 shows a spinner until Agent Status leaves Working. After three seconds it
 works again and says the Agent still shows Working; background agents and
-shells, which Esc does not end, can keep it there. Antigravity CLI's
+shells, which Esc does not end, can keep it there. Amended 2026-11-29: where
+the Working comes only from Background Work Chat adds to an idle or done
+report (Claude Code and Antigravity CLI), the button stays Send and Stop's
+wait ends, because Esc has no turn to stop. Antigravity CLI's
 background commands are the exception: Chat's Stop ends the stopped turn's
 own after its Esc (Antigravity CLI above), and says which still run when it
 could not, a notice that stays after the status leaves Working, until the
@@ -625,7 +633,21 @@ wait for an exec and an attach's first paint, and the message otherwise
 showed as Sending before the screen's hold took it back. Esc in
 Pi, Oh My Pi or Antigravity CLI puts a steer or queued message the turn has not taken back into the input box,
 and Esc in Codex 0.162.1 does the same with a follow-up queued with Tab, so
-a draft found there says Stop may have left it. A send that empties the draft keeps Stop
+a draft found there says Stop may have left it. Amended 2026-11-29: Claude
+Code 2.1.332's Esc before the turn's first output withdraws the prompt
+instead: it goes back into the input box, and the transcript keeps its
+record, unanswered and later off the chain. After Chat's Stop on Claude
+Code, while the latest Chat message is still in flight, Chat reads the
+screen for up to two seconds. Only if the box shows that message, compared
+without whitespace or as the paste placeholder with its line count, does
+Chat press Esc, and only if the screen then shows the box still holding it
+with `esc again to clear` does it press Esc again, which empties the box in
+one go. Each Esc is pressed only over that screen, so none lands on an empty
+box, where two would open Rewind; Ctrl+U clears one line and Ctrl+C arms
+quit. Once the box reads empty, the message returns to the draft with its
+images, and its record and turn leave Chat's transcript. Anything else,
+including a box that does not empty, leaves the box and the message alone,
+and the hold that box causes says Stop may have put a message back. A send that empties the draft keeps Stop
 back for a second, so the second tap of a double tap cannot interrupt the turn
 the prompt was meant to queue behind. Stop is not offered while Blocked, where
 Esc answers the dialog and, on Claude Code's folder trust dialog, exits the
@@ -667,7 +689,43 @@ Labels are the program's own text. herdr reports Claude Code idle on some of
 its question pages, the review page of a question form and a question with
 previews, so while the transcript holds an open AskUserQuestion call, an idle
 Claude Code's screen is read for a card as a Blocked one is, though a screen
-with no dialog then shows no card rather than the unreadable one.
+with no dialog then shows no card rather than the unreadable one. Claude
+Code 2.1.330 writes a call to the transcript only once it is answered, so no
+open call says to read there, and herdr 0.9.5 reports its question with
+previews idle once the footer wraps, as on a phone's grid. An idle Claude
+Code is therefore also read once as herdr moves it to idle, or as Chat comes
+to show it idle, and on while a read names a dialog. A dialog's card stays
+through the change to idle for that read, so a pane made narrower keeps it;
+a screen Heeler cannot name shows no card while idle.
+
+Claude Code draws a single-select question whose options carry previews in a
+layout of its own: the options keep to the left of a box that holds the
+focused one's preview, the question's notes field sits under the box, and
+`Chat about this` has no number. A digit there only moves the focus, Enter
+answers with the focused option and the notes, and `n` opens the notes
+field, which then takes every key but Enter and Esc. The card lists the
+answers as a choice of one that follows the terminal's focus. Choosing an
+answer gives none, as in the terminal: it sends that option's digit with a
+focus check (arrow keys from `Chat about this`, where digits do nothing),
+the box draws that option's preview, and the card shows it under the answers
+as the box has it, in lines that scroll sideways rather than wrap. The box
+wraps a preview at its own width and cuts a long one to fit the screen
+(`✂ N lines hidden`), which no key shows, so the card quotes what the box
+says it left out. Where the transcript has the open call, as before Claude
+Code 2.1.330, the preview comes from the call instead, whole and as written,
+with each option's description, which that layout leaves out. Submit presses
+Enter after the same focus check, or with notes `n`, a check that the field
+opened, the pasted text, a check that the field shows it, and Enter. Notes
+the terminal already holds go with the answer, so the card shows them in
+place of its own field and adds none. While the terminal's notes field is
+open the card answers only the option it is on, closing a blank field with
+Enter first, moves no focus, and Stop presses Esc twice, the first to close
+the field. A form's page with previews is such a card of its own, whose
+button reads Next; in the question form Chat builds from an open call, that
+page shows the chosen option's preview and waits for Next rather than
+turning on a choice, and its notes stay in the terminal. A read that finds
+the notes hint but not this layout keeps the generic card with its key pad
+and no option buttons, since a button's digit would not answer.
 
 An answer compares a fingerprint of the dialog first and sends nothing if it
 changed, waits until the dialog has shown for 150 ms, presses keys through
@@ -861,7 +919,9 @@ Idle. Chat lists that Background Work over the Composer: for Claude Code, a
 Subagent the Agent tool started in the background and a Workflow, from their
 launch results in the transcript and the `<task-notification>`, `TaskStop`,
 `agents_killed`, `turn_duration` pending counts, or Workflow `<runId>.json`
-state file that reports each one's end, and a background command: a Bash or
+state file that reports each one's end; a teammate, which an Agent call with
+a name spawns (`teammate_spawned`), from the messages it and the lead
+exchange; and a background command: a Bash or
 PowerShell call whose result names a `backgroundTaskId` (asked to run there,
 timed out, or moved there while it ran) and a Monitor, ended by its
 `<task-notification>`, a `TaskStop`, or for a Monitor the closing event the
@@ -885,7 +945,36 @@ background command writes its output to a file the launch result names
 (`<tasks>/<task id>.output`), which Chat stats, never reads, at most once
 every 30 seconds while the command runs, so one that still writes after hours
 keeps reading as running; a Monitor's events in the transcript are the same
-sign. Neither says a command ended, which only the transcript does. For Antigravity CLI,
+sign. Neither says a command ended, which only the transcript does. A teammate
+writes no task notification and no end: it waits on its mailbox once a turn
+of its own ends, and the lead's next message starts another, so its row
+follows its runs. Its `<teammate-message>` `idle_notification` ends a run
+(done, or failed or stopped by its `idleReason`), as do `shutdown_approved`,
+`teammate_terminated` and `agents_killed`; a text `SendMessage` to its name,
+or to `*`, starts the next one, and the row's clock counts from that message.
+A teammate reads its mailbox only between turns, so a message sent while it
+runs starts the next turn once that one ends, and that turn counts from the
+end. An idle notification carries the time the teammate went idle, and Claude
+Code records it only once the lead's own turn ends, often after the lead has
+sent the next message, so a teammate's records are followed in the order they
+happened rather than the order they were written. While any teammate lives,
+Claude Code holds the lead's `turn_duration` until none runs, so no pending
+count speaks of teammates. Chat also follows each teammate in its own
+transcript, `subagents/agent-<agentId>.jsonl` beside the session's, whose
+`.meta.json` says it is one (`taskKind` `in_process_teammate`) and gives its
+task: it lists that folder once a minute, reads a new meta once, and stats a
+few transcripts a read, a running teammate's every 10 seconds and an idle
+one's every 30, reading the last 64 KiB of one that grew. A turn there opens
+with a prompt, its first or one from its mailbox, and ends with an answer
+that calls no tool, failed by an API error, or stopped by an interrupt or by
+its approval of a shutdown request, after which it exits. So a row ends when
+the teammate's turn does rather than when the lead's turn ends, and runs
+again when another teammate's message, which the lead never records, starts
+one. A teammate the Host shows running whose launch is above the window
+joins the list without it, if its transcript changed in the last 30 minutes:
+one whose Claude Code stopped mid-turn leaves a turn there that never ends.
+Such a row is not saved; each open looks for it on the Host again. For
+Antigravity CLI,
 Chat also stats `tasks/task-<N>.log`, follows each Subagent's own
 `transcript_full.jsonl` (settling a Subagent whose parent turn was interrupted
 once its own turn has stayed idle for five seconds), and reads `AgyScreen` to
@@ -917,15 +1006,18 @@ running Background Work rows stop their clocks and say they are not updating.
 Running work
 with no sign of it for longer than such work runs, two hours since a
 Workflow started or its journal last changed, or three hours since a Subagent
-started or a background command started or last wrote, says when it was last
-seen instead of running, and no longer holds the faster reads. Times use the Host's clock, so a Host running ahead of the
+started or a background command started or last wrote, or 30 minutes since
+a teammate's own transcript last changed, says when it was last seen instead
+of running, and no longer holds the faster reads. Times use the Host's clock, so a Host running ahead of the
 phone reads zero.
 
 The list is rebuilt from the loaded lines on every read, but a launch can sit
 far above the tail window a later open reads. The saved conversation keeps
-the list it last showed, and when its entries join the live window, work
+the list it last showed, and every teammate, which a message can run again
+after its row has left the list, and when its entries join the live window, work
 launched above the window comes back with it: a notification or stop among
-the loaded lines ends it, and otherwise it still runs. Nothing saved shows
+the loaded lines ends it, a teammate follows the messages among them, and
+otherwise it still runs. Nothing saved shows
 before a live read, and a saved launch never joins a window it does not
 continue, since its end could sit in the gap.
 
@@ -1158,11 +1250,12 @@ no Attach at all.
     it yet.
   - Claude Code's session registry (`~/.claude/sessions/<pid>.json`) as a
     second Blocked signal. Cards follow herdr's Blocked, and an open
-    AskUserQuestion call for the question pages herdr reports idle. Its
-    `status` also reads `shell` while the session sits idle with a
-    background command still running, and `idle` once none is, which would
-    confirm or retire a listed command; a Herdr TUI Host names no pid to
-    read the file by, and the folder is never listed.
+    AskUserQuestion call or a read as Claude Code turns idle for the
+    question pages herdr reports idle. Its `status` also reads `shell`
+    while the session sits idle with a background command still running,
+    and `idle` once none is, which would confirm or retire a listed
+    command; a Herdr TUI Host names no pid to read the file by, and the
+    folder is never listed.
   - Skill sources the Skills probe misses: Claude Code's `.claude/commands`,
     Codex's built-in, `/etc/codex/skills`, plugin and nested `.agents/skills`
     skills. Claude Code's built-in skills are compiled into the program and
@@ -1175,11 +1268,11 @@ no Attach at all.
     turn changed.
   - Background Work launched above the tail window of a conversation this
     device never read that far, until the user loads earlier messages past
-    the launch.
+    the launch, except a teammate the Host shows running.
   - Background Work for Codex; stopping Background Work from Chat; a running
-    Subagent's progress; teammates; and a Claude Code Subagent resumed through
-    SendMessage, which stays listed as finished while it runs again and
-    takes its next end's counts when that arrives.
+    Subagent's or teammate's progress; and a Claude Code Subagent resumed
+    through SendMessage, which stays listed as finished while it runs again
+    and takes its next end's counts when that arrives.
   - A Claude Code background command whose end the transcript never
     records, which stays listed as not updating; the commands a Subagent
     put in the background, which its own file shows as finished calls; and

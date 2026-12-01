@@ -565,7 +565,8 @@ size:
 ### Codex
 
 Per-Host Codex limits are enabled by default on each device
-(`usage.codex-limits.<hostID>`), with a toggle in Usage Limits to turn them off.
+(`usage.codex-limits.<recordID>` for each of the Host's Servers), with a switch
+on the Host's page in Settings › Usage to turn them off.
 When turned off, Heeler hides cached Codex limits (`disabled`), keeps local
 Token Usage, and passes `--no-codex-limits` when supported so the worker skips
 spawning `codex app-server`.
@@ -628,7 +629,7 @@ The plugin does not call the ChatGPT web backend directly.
 
 ### Claude Code
 
-Off unless the app passes `--claude-limits` (the per-Host toggle). The
+Off unless the app passes `--claude-limits` (the per-Host switch). The
 plugin asks Claude Code itself, as it asks Codex, once for each Account
 ([Accounts](#accounts)); everything below describes one Account's read.
 
@@ -723,7 +724,7 @@ OAuth token and calling `/api/oauth/usage` directly was rejected (ADR 0028).
 > store, or intermediate Claude.ai credentials or session tokens". Asking
 > the user's own unmodified Claude Code keeps the plugin away from the
 > credentials, but it is still automated use of the subscription. Claude
-> Usage Limits therefore stay opt-in per Host, and the toggle's explanation
+> Usage Limits therefore stay opt-in per Host, and the switch's explanation
 > names the risk. Revisit before release.
 
 ## Accounts
@@ -885,8 +886,18 @@ run at once, and until it ends the report already leaves the Account out.
 - Usage Limits delegate exclusively to the installed `agy` CLI (`>= 1.1.11`)
   via `agy -p "/usage" --output-format json` (and on macOS Herdr TUI through
   the plugin's `usage-agy-limits` action in herdr's GUI session), never reading
-  Keychain items or OAuth tokens directly. Per-Host Antigravity limits are on
-  by default and can be turned off (`--no-agy-limits`).
+  Keychain items or OAuth tokens directly. On macOS `agy` runs only where
+  `security show-keychain-info` succeeds: a print-mode `agy` that cannot read
+  its token from the login Keychain opens a browser sign-in on the Mac's
+  desktop and waits for it, so elsewhere the reading is `keychainUnavailable`
+  without starting `agy`. The Host Helper's worker on macOS first reads through
+  a one-shot `gui/<uid>` launchd job that runs `usage-agy-reader.js` in the
+  desktop session, and reads in place only when no desktop session takes the
+  job (ADR 0067). Per-Host Antigravity limits are on by default and can be
+  turned off (`--no-agy-limits`). A bucket whose `reset_time` is the Unix epoch
+  has no reset time: agy 1.5.19 sends `1970-01-01T00:00:00Z` with a
+  `remaining_fraction` of 1 for a Claude & GPT window not yet used, so its
+  `resetsAt` is null rather than a past reset that would read as expired.
 - Antigravity CLI signs in once per Host rather than per Account directory, so
   added `programs.agy` Accounts report their own Token Usage while reporting
   Usage Limits `unavailable` with reason `singleSignIn` (the Default Account
@@ -1102,16 +1113,16 @@ tests and decoded by the Swift tests.
   returns a decoded `AgentUsageReport`; POSIX only via `requirePOSIXHost`.
 - **State:** an `AgentUsageStore` per Host owns the report, its freshness, and
   the refreshing re-query loop.
-- **Toggle:** "Claude Code limits" per Host, in the Usage Limits sheet and
-  an iPad's Limits view, stored on the device, default off, with an explanation that the plugin asks Claude Code on the computer
+- **Switch:** "Claude Code limits" per Host, on the Host's page in Settings ›
+  Usage, stored on the device, default off, with an explanation that the plugin asks Claude Code on the computer
   for its plan limits, that neither the plugin nor Heeler ever handles the
   sign-in, and that this use is not officially supported. It covers every
   Account on the Host.
 - **Accounts:** gated by `HeelerPluginFeature.claudeAccounts` (plugin
   0.8.0); an older plugin keeps the single-Account surfaces and the Accounts
   entry asks for a plugin update.
-  - A "Claude Code Accounts" sheet opens from the single-Host Usage view,
-    beside the Claude Code limits toggle. It lists the Accounts (name, the
+  - A "Claude Code Accounts" sheet opens from the single-Host Usage view.
+    It lists the Accounts (name, the
     directory with `~` for the home, and any state other than `ok`), renames
     one (names unique on the Host; the Default Account defaults to
     "Default"), removes an added one after a confirmation (its directory
@@ -1152,9 +1163,10 @@ tests and decoded by the Swift tests.
     the last five weeks, the Hosts and programs that make up the total, and
     a Models / Directories / Days breakdown. A day opens a sheet with its
     split by Host, program and token type. The limits sheet lists every
-    window per Host, each with its percentage and time to reset, with the
-    Claude Code limits toggle and the note that Codex shows its default
-    limit group only. The footer carries the estimated cost note, one
+    window per Host, each with its percentage and time to reset, and the
+    note that Codex shows its default limit group only. It holds no
+    switches: a gear opens Settings › Usage, and a program whose limits are
+    off is one row that opens the Host's page there. The footer carries the estimated cost note, one
     coverage line for the scope (the earliest `coveredFrom`, each Host's
     skipped archives and unreadable files), and the price table date.
   - On an iPad with a sidebar, Usage is a third list beside Agents and
@@ -1168,6 +1180,13 @@ tests and decoded by the Swift tests.
   - Host detail keeps a short Usage section (30-day estimated cost, a
     30-day strip, the tightest limit and its time to reset) that opens the
     Usage tab scoped to that Host.
+  - Settings › Usage holds the switch for the whole feature and a page for
+    each Host: Read Usage, then the Claude Code, Codex and Antigravity limits
+    switches. A Host that is off is left out of the Usage tab, the iPad
+    sidebar, the scope menu, Host detail, the widgets and their Host picker,
+    and nothing is read from it, in the background either. The choices are
+    kept on the device for each of the Host's Servers and written to all of
+    them; where the Servers disagree, a choice any of them keeps on is on.
   - Two widgets, in small, medium and large Home Screen sizes and the
     circular, rectangular and inline Lock Screen sizes. **Usage** shows
     estimated cost or tokens for today, 7 days or 30 days, on All Hosts or

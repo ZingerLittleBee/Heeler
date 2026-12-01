@@ -3,10 +3,12 @@ import Observation
 
 /// The Console's bottom tabs (#316). Hosts is Host management, the screen
 /// the toolbar's Hosts button used to present, and Settings the sheet its
-/// gear used to. Agents and Terminals each search their own list.
+/// gear used to. Agents and Terminals each search their own list. With both
+/// GitHub and Usage on, Settings opens from the Hosts tab instead (ADR 0065).
 enum ConsoleTab: String, CaseIterable, Identifiable, Sendable {
     case agents
     case terminals
+    case github
     case usage
     case hosts
     case settings
@@ -17,14 +19,18 @@ enum ConsoleTab: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .agents: String(localized: "Agents")
         case .terminals: String(localized: "Terminals")
+        case .github: String(localized: "GitHub")
         case .usage: String(localized: "Usage")
         case .hosts: String(localized: "Hosts")
         case .settings: String(localized: "Settings")
         }
     }
 
-    /// Agents and Terminals are the lists the Console reopens on; Usage,
-    /// Hosts and Settings sit on top of the remembered one.
+    /// The GitHub tab's symbol, wherever the tab is named.
+    static let gitHubSymbol = "arrow.triangle.pull"
+
+    /// Agents and Terminals are the lists the Console reopens on; GitHub,
+    /// Usage, Hosts and Settings sit on top of the remembered one.
     var isList: Bool { self == .agents || self == .terminals }
 }
 
@@ -151,8 +157,9 @@ struct TerminalRowPresentation: Equatable {
 
     init(terminal: ConsoleTerminal, showsWorkspace: Bool = false, showsTab: Bool = false) {
         let namedTitle = terminal.paneLabel.flatMap { $0.isEmpty ? nil : $0 }
-        title = namedTitle ?? terminal.customTabLabel ?? terminal.displayTitle
-        let titleIsTab = namedTitle == nil && terminal.customTabLabel != nil
+        let namedTab = terminal.tabLabelIsAutomatic ? nil : terminal.customTabLabel
+        title = namedTitle ?? namedTab ?? terminal.displayTitle
+        let titleIsTab = namedTitle == nil && namedTab != nil
         tab = titleIsTab ? nil : terminal.displayTabTitle
         var parts: [String] = []
         if showsWorkspace { parts.append(terminal.workspaceLabel ?? terminal.hostName) }
@@ -311,11 +318,11 @@ struct TerminalListProjection {
         for shell in shells where !ordered.contains(where: { $0.id == shell.workspaceID }) {
             ordered.append((shell.workspaceID, nil))
         }
-        // A card with no shell holds New Terminal alone, so where the Host
-        // never starts terminals it has nothing to show or offer, as a Rex
-        // session whose terminals all run Agents (ADR 0054). Read from the
-        // Host's kind rather than its connection, so a herdr-core card keeps
-        // its place while the core is still being located.
+        // A card with no shell holds New Terminal alone, as a Rex session's
+        // does when its terminals all run Agents (ADR 0054), so where the Host
+        // never starts terminals it would have nothing to show or offer. Read
+        // from the Host's kind rather than its connection, so a herdr-core
+        // card keeps its place while the core is still being located.
         let offersNewTerminal = host.capabilities.startsTerminals
         return ordered.compactMap { id, workspace in
             let all = shellsByWorkspace[id] ?? []

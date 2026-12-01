@@ -77,13 +77,16 @@ described below.
 - **Files.** When you open Files from an Agent, Heeler lists the folders you
   browse on your Host and reads the files you open, through the SFTP of the
   same SSH connection. It never changes, creates or deletes anything on the
-  Host. Text is read into memory, up to 1 MB at a time. An image, video,
-  sound or document you open, and any file you share or save, is first copied
-  to a temporary folder on your device. Heeler deletes a copy when you close
-  its preview and the rest when you close Files; a copy left behind because
-  Heeler stopped while Files was open is deleted the next time you open
-  Files, once it is a day old. A file you share or save goes where you send
-  it, and that copy is no longer Heeler's to delete.
+  Host. Text is read up to 1 MB at a time. An image, video, sound or
+  document you open, a text file read whole, and any file you share or save
+  is copied to a cache on your device, as is an image or video from your
+  Host that Chat shows or plays, so it opens again without downloading. The
+  cache cannot be read while the device is locked, is excluded from backups,
+  holds at most 500 MB, and drops a file not opened for 7 days. Closing an
+  Agent in Heeler, or removing its saved Chat, deletes the files opened from
+  it, unless another Agent opened them too. A file that changed on your Host
+  downloads again. A file you share or save goes where
+  you send it, and that copy is no longer Heeler's to delete.
 
 - **Overlay Networks.** Network settings are stored locally. Tailscale auth
   keys, EasyTier network secrets, tailcat addresses, and the device's
@@ -160,13 +163,20 @@ ask in Settings.
 
 With a speech service, when you tap the microphone in the Composer, Heeler
 records until you tap again, for at most two minutes, and uploads the
-recording over HTTPS to the
+recording over HTTPS (a secure WebSocket for Volcengine) to the
 service you chose: OpenAI (`api.openai.com`), DeepInfra (`api.deepinfra.com`),
-SiliconFlow (`api.siliconflow.cn`), or a Custom URL you enter. The upload
-carries the audio, the model name, your API key, the Keywords and Prompt you
-enter in Settings, any language hints you select, and any Custom request
-fields you configure. The service returns the text, and Heeler puts it in the Composer draft;
-nothing reaches your Agent until you send it. The service processes the
+ElevenLabs (`api.elevenlabs.io`), SiliconFlow (`api.siliconflow.cn`),
+Volcengine (`openspeech.bytedance.com`), or a Custom URL you enter. With
+Volcengine's **As You Speak**, the default, Heeler sends the audio while you
+speak and shows its text as it arrives; if that connection fails, it sends the
+whole recording to Volcengine once you stop. The upload
+carries the audio, the model name, your API key, any language hints you select,
+and any Custom request fields you configure. OpenAI, DeepInfra, SiliconFlow,
+and Custom also receive the Keywords and Prompt you enter in Settings.
+ElevenLabs receives the Keywords only while **Send Keywords** is on, and
+never the Prompt. Volcengine receives the Keywords, never the Prompt.
+Heeler puts the returned text in your Composer draft. You choose when to send
+it to your Agent. The service processes the
 recording, and bills your key, under its own privacy terms. A Custom URL sends
 the recording wherever that URL points, under the terms of whoever runs it.
 Heeler refuses redirects, so a recording never goes to a different host from
@@ -246,8 +256,10 @@ Agent Notifications and Live Activities are optional.
   Notification Key from that Host, then removes the local per-Host Notification
   Key record.
 - Removing a Host from Heeler deletes its local Host record, any saved Host
-  password, and its cached Chat conversations.
-- Settings shows the size of the Chat cache, and Clear Chat Cache deletes it.
+  password, its cached Chat conversations, and the files cached from it.
+- Settings shows the size of the Chat cache, and Clear Chat Cache deletes it
+  along with the files cached from your Hosts. It shows the size of those
+  files too, and Clear Downloaded Files deletes only them.
 - Remove Key in Settings › Voice Input deletes that service's API key and
   your agreement to send it recordings. You can also turn Voice Input off, or
   revoke microphone access in iOS Settings.

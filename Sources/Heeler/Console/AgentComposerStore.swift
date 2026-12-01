@@ -14,6 +14,7 @@ protocol ComposerDraftOperations: AnyObject {
     /// instead of raw path insertions into `draft`.
     var retainsImageAttachments: Bool { get }
     func imageStagingDidBegin(operationID: UInt64)
+    func imageStagingDidBegin(operationID: UInt64, kind: ComposerImageAttachment.MediaKind)
     func imageStagingDidPrepare(
         operationID: UInt64,
         preview: ComposerImageAttachment.Preview,
@@ -35,6 +36,9 @@ protocol ComposerDraftOperations: AnyObject {
 extension ComposerDraftOperations {
     var retainsImageAttachments: Bool { false }
     func imageStagingDidBegin(operationID: UInt64) {}
+    func imageStagingDidBegin(operationID: UInt64, kind: ComposerImageAttachment.MediaKind) {
+        imageStagingDidBegin(operationID: operationID)
+    }
     func imageStagingDidPrepare(
         operationID: UInt64,
         preview: ComposerImageAttachment.Preview,
@@ -71,6 +75,8 @@ final class AgentComposerStore: ComposerDraftOperations {
         let text: String
         let route: ComposerRoute
         let stagedImagePaths: [String]
+        fileprivate var droidSessionID: String? = nil
+        fileprivate var shownOwnerAtSend: String? = nil
         fileprivate let draftText: String
         fileprivate var stagedImages: [ComposerImageAttachment]
         fileprivate var agentWasWorkingAtSend: Bool
@@ -125,6 +131,88 @@ final class AgentComposerStore: ComposerDraftOperations {
     }
     /// Staged and uploading images attached above the text input.
     private(set) var imageAttachments: [ComposerImageAttachment] = []
+    private struct StoredDraft {
+        var text: String
+        var selection: NSRange
+        var attachments: [ComposerImageAttachment]
+    }
+
+    @ObservationIgnored private var parkedDrafts: [String: StoredDraft] = [:]
+    private var draftOwner: String?
+    private var draftForeground: String?
+    private var tracksDraftSession = false
+
+    func droidDraftMatches(_ foreground: String?) -> Bool { draftMatches(foreground) }
+
+    func draftMatches(_ foreground: String?) -> Bool {
+        foreground != nil && foreground == draftOwner && foreground == draftForeground
+    }
+
+    /// Keep terminal input and staged files with the conversation that
+    /// owned the Composer when they were picked. Let active upload callbacks
+    /// settle on that draft before parking it.
+    private var draftProgram: ChatProgram = .droid
+
+    func bindDroidDraft(to session: String?, program: ChatProgram? = nil) {
+        bindChatDraft(to: session, program: program)
+    }
+
+    func bindChatDraft(to session: String?, program: ChatProgram? = nil) {
+        if let program { draftProgram = program }
+        tracksDraftSession = true
+        draftForeground = session
+        guard let session, session != draftOwner else { return }
+        if let old = draftOwner {
+            guard !imageAttachments.contains(where: { $0.phase.isPending }), queuedFileSelections.isEmpty,
+                  staging?.canBegin != false else { return }
+            if !draft.isEmpty || !imageAttachments.isEmpty {
+                parkedDrafts[old] = .init(text: draft, selection: draftSelection, attachments: imageAttachments)
+            }
+            let kept = parkedDrafts.removeValue(forKey: session)
+            replaceDraft(with: kept?.text ?? "")
+            if let kept { draftSelection = kept.selection }
+            imageAttachments = kept?.attachments ?? []
+        }
+        draftOwner = session
+    }
+
+    /// A rejected proposal opens Droid's Spec composer. Its reply uses the
+    /// same checked delivery path without taking text or files from Chat.
+    func sendDroidRevision(_ revision: BlockedCardStore.DroidRevision, policy: ComposerDeliveryPolicy,
+                           readScreen: @escaping @MainActor () async throws -> ANSIScreen) async -> Bool {
+        guard !revision.isSending, !revision.outcomeUnknown, droidDraftMatches(revision.session),
+              !revision.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        revision.isSending = true
+        defer { revision.isSending = false }
+        let sender = AgentComposerStore(target: target, initialStatus: agentStatus, checkedSend: checkedSend, prompt: prompt)
+        sender.bindDroidDraft(to: revision.session, program: draftProgram)
+        sender.replaceDraft(with: revision.text)
+        var delivery = policy
+        delivery.requiresSpec = true
+        delivery.prependingPreflight { _ in
+            guard let screen = try? await readScreen(),
+                  self.draftProgram == .devin ? DevinInputBox.isPlan(screen) && DevinInputBox.read(screen).isSendable : DroidInputBox.isEmptySpec(screen),
+                  self.droidDraftMatches(revision.session) else {
+                return .inputNotReady(String(localized: "Open this proposal’s empty message field in the terminal."))
+            }
+            return nil
+        }
+        switch await sender.send(policy: delivery) {
+        case .deliveredViaPrompt, .deliveredViaAttach, .submittedViaAttach: return true
+        case .outcomeUnknown, .failed:
+            revision.outcomeUnknown = true
+            revision.notice = String(localized: "Check the terminal to see whether your feedback arrived.")
+        default:
+            revision.notice = String(localized: "Check the proposal’s message field in the terminal before sending feedback.")
+        }
+        return false
+    }
+
+    private func draftRefusal(owner: String?, route: ComposerRoute) -> SendResult? {
+        guard tracksDraftSession, route == .chat, owner == nil || owner != draftForeground else { return nil }
+        return .refused(.inputNotReady(draftProgram.draftOwnerGuidance))
+    }
+
     /// Recovery keeps the draft editable, but never queues it for delivery.
     var isConnectionAvailable = true
     /// tmux offers Stop while the Agent is Blocked as well as Working.
@@ -151,6 +239,7 @@ final class AgentComposerStore: ComposerDraftOperations {
 
     private let target: String
     private var agentStatus: AgentStatus
+    private(set) var isWorkingInBackgroundOnly = false
     private var statusRevision: UInt64 = 0
     private let statusUpdates: AsyncStream<ConsoleStore.AgentStatusUpdate>?
     /// Pace and budget for waiting out a fresh Agent's launch on
@@ -174,7 +263,9 @@ final class AgentComposerStore: ComposerDraftOperations {
     @ObservationIgnored private weak var staging: ComposerStagingStore?
     /// Queued image selections waiting for `ComposerStagingStore.begin(_:)`.
     @ObservationIgnored private var queuedImageSelections: [UUID: any ImageSelection] = [:]
-    /// Queued file selections (dropped or pasted videos) waiting for `ComposerStagingStore.begin(_:)`.
+    /// Queued video file selections represented as pills in `imageAttachments`.
+    @ObservationIgnored private var queuedVideoSelections: [UUID: any FileSelection] = [:]
+    /// Queued non-video file selections waiting for `ComposerStagingStore.begin(_:)`.
     @ObservationIgnored private var queuedFileSelections: [any FileSelection] = []
     /// Maps active `ComposerStagingStore` operation ids to attachment ids.
     @ObservationIgnored private var activeImageOperations: [UInt64: UUID] = [:]
@@ -255,6 +346,18 @@ final class AgentComposerStore: ComposerDraftOperations {
         hasPendingImages
     }
 
+    var hasUnsentDraft: Bool {
+        !draft.isEmpty
+            || !imageAttachments.isEmpty
+            || !parkedDrafts.isEmpty
+            || !queuedImageSelections.isEmpty
+            || !queuedVideoSelections.isEmpty
+            || !queuedFileSelections.isEmpty
+            || !activeImageOperations.isEmpty
+            || voice.blocksSend
+            || messages.contains(where: { $0.state == .sending })
+    }
+
     /// The text Send delivers: typed prose plus any ready staged image paths.
     var composedDraft: String {
         Self.composePrompt(draft: draft, imagePaths: readyImagePaths)
@@ -275,14 +378,20 @@ final class AgentComposerStore: ComposerDraftOperations {
             && (!readyImagePaths.isEmpty || draft.contains(where: { !$0.isWhitespace }))
     }
 
-    /// VoiceOver hint for the Send button. Pending images and Voice Input
+    /// VoiceOver hint for the Send button. Pending images/videos and Voice Input
     /// disable Send.
     var sendAccessibilityHint: String {
-        !isConnectionAvailable
-            ? String(localized: "Waiting for the Host connection")
-            : hasPendingImages
-            ? String(localized: "Waiting for image…")
-            : voice.blocksSend
+        if !isConnectionAvailable {
+            return String(localized: "Waiting for the Host connection")
+        }
+        if hasPendingImages {
+            let hasPendingImage = imageAttachments.contains { $0.kind == .image && $0.phase.isPending }
+            if !hasPendingImage, imageAttachments.contains(where: { $0.kind == .video && $0.phase.isPending }) {
+                return String(localized: "Waiting for video…")
+            }
+            return String(localized: "Waiting for image…")
+        }
+        return voice.blocksSend
             ? String(localized: "Waiting for Voice Input…")
             : String(localized: "Delivers the complete draft to the Agent")
     }
@@ -346,24 +455,24 @@ final class AgentComposerStore: ComposerDraftOperations {
 
     /// Voice Input's one insertion, at the caret like a Snippet. Send waited
     /// all along, so the draft it lands in is the one the user is editing.
-    /// On Device's recorder shows its text after the whole draft, so it
+    /// The streaming recorder shows its text after the whole draft, so it
     /// lands there, with the caret after it (ADR 0043). A recording stopped
     /// with Send then sends the draft through the policy its Send was tapped
-    /// with; one stopped with Stop on the device asks for the input's focus,
+    /// with; one stopped with Stop while streaming asks for the input's focus,
     /// so typing carries on.
     private func insertVoiceTextIfReady() {
         guard !isEditorComposing, let landed = voice.takeDraftText() else { return }
         let sendPolicy = voiceSendPolicy
         voiceSendPolicy = nil
         if !landed.text.isEmpty {
-            if voice.isOnDevice {
+            if voice.streams {
                 draftSelection = NSRange(location: (draft as NSString).length, length: 0)
             }
             insertVoiceText(landed.text)
         }
         if landed.sends, let sendPolicy {
             Task { await send(policy: sendPolicy) }
-        } else if voice.isOnDevice, !landed.text.isEmpty {
+        } else if voice.streams, !landed.text.isEmpty {
             voiceFocusRequests += 1
         }
     }
@@ -423,7 +532,7 @@ final class AgentComposerStore: ComposerDraftOperations {
             case let .file(url, cleanupURL):
                 enqueueQueuedFile(URLFileSelection(url: url, cleanupURL: cleanupURL))
             case .oversizedFile:
-                enqueueQueuedFile(FailingFileSelection(error: .sourceTooLarge))
+                enqueueQueuedFile(FailingFileSelection(error: .sourceTooLarge, isVideo: true))
             case .unsupported:
                 continue
             }
@@ -436,6 +545,12 @@ final class AgentComposerStore: ComposerDraftOperations {
         switch imageAttachments[index].phase {
         case .queued:
             queuedImageSelections[id] = nil
+            if let video = queuedVideoSelections.removeValue(forKey: id) {
+                if let cleanupURL = video.cleanupURL {
+                    _ = retainedInboxURLs.withLock { $0.remove(cleanupURL) }
+                }
+                video.discard()
+            }
             let removed = imageAttachments.remove(at: index)
             releaseLocalPreviewIfUnreferenced(removed.preview)
         case .preparing, .uploading:
@@ -460,7 +575,6 @@ final class AgentComposerStore: ComposerDraftOperations {
             releaseLocalPreviewIfUnreferenced(removed.preview)
             if let staging,
                 case .completed(let outcome) = staging.state,
-                outcome.medium == .image,
                 outcome.path == path
             {
                 staging.perform(.dismiss)
@@ -482,9 +596,11 @@ final class AgentComposerStore: ComposerDraftOperations {
     func abandonDroppedImagesForTeardown() {
         isTearingDownImages = true
         queuedImageSelections.removeAll()
+        let abandonedVideos = Array(queuedVideoSelections.values)
+        queuedVideoSelections.removeAll()
         let abandonedFiles = queuedFileSelections
         queuedFileSelections.removeAll()
-        for file in abandonedFiles {
+        for file in abandonedVideos + abandonedFiles {
             if let cleanupURL = file.cleanupURL {
                 _ = retainedInboxURLs.withLock { $0.remove(cleanupURL) }
             }
@@ -512,8 +628,6 @@ final class AgentComposerStore: ComposerDraftOperations {
         draftSelection = NSRange(location: (draft as NSString).length, length: 0)
     }
 
-    /// Starts consuming Console's existing per-Agent status fan-out. This
-    /// does not open a Transport event stream or perform an RPC.
     func open() {
         guard !hasOpened else { return }
         hasOpened = true
@@ -524,8 +638,16 @@ final class AgentComposerStore: ComposerDraftOperations {
                 if let status = update.status {
                     self.agentStatusDidChange(status)
                 }
+                self.workingInBackgroundOnlyDidChange(update.isWorkingInBackgroundOnly)
             }
         }
+    }
+
+    func end() {
+        statusTask?.cancel()
+        statusTask = nil
+        voice.cancel()
+        abandonDroppedImagesForTeardown()
     }
 
     /// The already-open Attach PTY writer owned by Agent detail. Blocked
@@ -539,12 +661,27 @@ final class AgentComposerStore: ComposerDraftOperations {
         noting(await sendDraft(policy: policy), policy: policy)
     }
 
-    /// The command the notice refused as outside the menu, which Send
-    /// Anyway can send now. Any edit ends the notice, so a refused draft is
+    private enum SendAnywayAction {
+        case unknownCommand(String)
+        case unconfirmedInputBox(admittedCommand: String?)
+    }
+
+    /// The refusal Send Anyway can override now: either a command outside
+    /// Chat's menu, or an unconfirmed input-box screen check (overlay /
+    /// unrecognized box). Any edit ends the notice, so a refused draft is
     /// still the text refused; a refused Retry must still be failed. Either
     /// waits for what Send or Retry would.
-    private var commandToSendAnyway: String? {
-        guard let notice, case .unknownCommand(let name) = notice.refusal else { return nil }
+    private var sendAnywayAction: SendAnywayAction? {
+        guard let notice else { return nil }
+        let action: SendAnywayAction
+        switch notice.refusal {
+        case .unknownCommand(let name):
+            action = .unknownCommand(name)
+        case .unconfirmedInputBox:
+            action = .unconfirmedInputBox(admittedCommand: notice.admittedCommand)
+        default:
+            return nil
+        }
         if let id = notice.retried {
             guard isConnectionAvailable,
                 let message = messages.first(where: { $0.id == id }),
@@ -553,24 +690,43 @@ final class AgentComposerStore: ComposerDraftOperations {
         } else if !canSend {
             return nil
         }
-        return name
+        return action
     }
 
-    var canSendAnyway: Bool { commandToSendAnyway != nil }
+    var canSendAnyway: Bool { sendAnywayAction != nil }
 
-    /// Sends a draft, or retries a failed message, refused only for a
-    /// command outside the menu, after the user chose to. The rest of
-    /// `policy` applies as for any Send.
+    /// Sends a draft, or retries a failed message, refused for a command
+    /// outside the menu or an unconfirmed input-box reading, after the user
+    /// chose to. Every other check on `policy` still applies.
     @discardableResult
     func sendAnyway(policy: ComposerDeliveryPolicy) async -> SendResult {
-        guard let name = commandToSendAnyway, let notice, notice.route == policy.route else { return .ignored }
-        let admitting = policy.admitting(unknownCommand: name)
-        if let id = notice.retried { return await retry(id, policy: admitting) }
-        return await send(policy: admitting)
+        guard let action = sendAnywayAction, let notice, notice.route == policy.route else { return .ignored }
+        let admitting: ComposerDeliveryPolicy
+        let admittedCommand: String?
+        switch action {
+        case .unknownCommand(let name):
+            admitting = policy.admitting(unknownCommand: name)
+            admittedCommand = name
+        case .unconfirmedInputBox(let priorCommand):
+            let base = priorCommand.map { policy.admitting(unknownCommand: $0) } ?? policy
+            admitting = base.admittingUnconfirmedInputBox()
+            admittedCommand = priorCommand
+        }
+        let result: SendResult
+        if let id = notice.retried {
+            result = await retry(id, policy: admitting)
+        } else {
+            result = await send(policy: admitting)
+        }
+        if let admittedCommand, case .refused(.unconfirmedInputBox) = result {
+            self.notice?.admittedCommand = admittedCommand
+        }
+        return result
     }
 
     private func sendDraft(policy: ComposerDeliveryPolicy) async -> SendResult {
         guard canSend else { return .ignored }
+        if let refused = draftRefusal(owner: draftOwner, route: policy.route) { return refused }
         let promptText = composedDraft
         if let refusal = policy.validate(promptText) { return .refused(refusal) }
         let message = Message(
@@ -578,6 +734,8 @@ final class AgentComposerStore: ComposerDraftOperations {
             text: promptText,
             route: policy.route,
             stagedImagePaths: readyImagePaths,
+            droidSessionID: draftOwner,
+            shownOwnerAtSend: policy.shownDraftOwner?(),
             draftText: draft,
             stagedImages: imageAttachments,
             agentWasWorkingAtSend: agentStatus == .working,
@@ -590,8 +748,9 @@ final class AgentComposerStore: ComposerDraftOperations {
         imageAttachments = []
         stop.holdAfterSend()
         messages.append(message)
-        if let preflight = policy.preflight, let refusal = await preflight(message.text) {
-            returnToDraft(message.id)
+        var policy = policy
+        if let refusal = await policy.prepare(message.text, for: message.droidSessionID) {
+            returnRefused(message.id, policy: policy)
             return .refused(refusal)
         }
         return await deliver(message.id, policy: policy)
@@ -608,6 +767,7 @@ final class AgentComposerStore: ComposerDraftOperations {
     private func retryMessage(_ id: Message.ID, policy: ComposerDeliveryPolicy) async -> SendResult {
         guard isConnectionAvailable else { return .ignored }
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return .ignored }
+        if let refused = draftRefusal(owner: messages[index].droidSessionID, route: policy.route) { return refused }
         guard case .failed(let reason) = messages[index].state, messages[index].route == policy.route else {
             return .ignored
         }
@@ -616,8 +776,10 @@ final class AgentComposerStore: ComposerDraftOperations {
         messages[index].statusRevisionAtSend = statusRevision
         messages[index].observedWorkingAfterSend = false
         messages[index].tracksAgentProgress = true
+        messages[index].shownOwnerAtSend = policy.shownDraftOwner?()
         messages[index].state = .sending
-        if let preflight = policy.preflight, let refusal = await preflight(messages[index].text) {
+        var policy = policy
+        if let refusal = await policy.prepare(messages[index].text, for: messages[index].droidSessionID) {
             // The message keeps the failure it was retried for; the refusal
             // is the notice, which ends as any notice does. As the message's
             // failure it would outlast a passing hold.
@@ -648,7 +810,7 @@ final class AgentComposerStore: ComposerDraftOperations {
     /// change, as when the Send's own check moved Chat, it stays.
     func conversationDidChange(to conversation: Int) {
         guard let notice, let noted = notice.conversation, noted != conversation,
-            case .inputNotReady = notice.refusal
+            notice.refusal.clearsOnConversationChange
         else { return }
         self.notice = nil
     }
@@ -674,11 +836,40 @@ final class AgentComposerStore: ComposerDraftOperations {
         }
     }
 
+    func returnWithdrawnToDraft(_ id: Message.ID) {
+        guard let index = messages.firstIndex(where: { $0.id == id }), case .delivered = messages[index].state
+        else { return }
+        if messages[index].stagedImages.isEmpty {
+            messages[index].stagedImages = messages[index].stagedImagePaths.map { path in
+                let isVideo = HostFileKind(name: (path as NSString).lastPathComponent) == .video
+                return ComposerImageAttachment(kind: isVideo ? .video : .image, phase: .ready(path: path))
+            }
+        }
+        returnToDraft(id)
+    }
+
+    private func returnRefused(_ id: Message.ID, policy: ComposerDeliveryPolicy) {
+        if let index = messages.firstIndex(where: { $0.id == id }), let owner = messages[index].droidSessionID,
+           messages[index].shownOwnerAtSend == owner, let shown = policy.shownDraftOwner?(), shown != owner {
+            bindChatDraft(to: shown)
+            if draftOwner == shown { messages[index].droidSessionID = shown }
+        }
+        returnToDraft(id)
+    }
+
     /// Removes an echo and puts its text and staged images back in front of
     /// whatever has been added since.
     private func returnToDraft(_ id: Message.ID) {
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
         let removed = messages.remove(at: index)
+        if let owner = removed.droidSessionID, owner != draftOwner {
+            var kept = parkedDrafts[owner] ?? .init(text: "", selection: NSRange(location: 0, length: 0), attachments: [])
+            kept.text = [removed.draftText, kept.text].filter { !$0.isEmpty }.joined(separator: "\n")
+            kept.selection = NSRange(location: (kept.text as NSString).length, length: 0)
+            kept.attachments.insert(contentsOf: removed.stagedImages, at: 0)
+            parkedDrafts[owner] = kept
+            return
+        }
         if !removed.stagedImages.isEmpty {
             imageAttachments.insert(contentsOf: removed.stagedImages, at: 0)
         }
@@ -696,6 +887,14 @@ final class AgentComposerStore: ComposerDraftOperations {
         where messages[index].state == .outcomeUnknown && recorded.contains(messages[index].id) {
             messages[index].state = .delivered(.acknowledged)
             releaseStagedImages(ofMessageAt: index)
+        }
+    }
+
+    func workingInBackgroundOnlyDidChange(_ isBackgroundOnly: Bool) {
+        guard isWorkingInBackgroundOnly != isBackgroundOnly else { return }
+        isWorkingInBackgroundOnly = isBackgroundOnly
+        if isBackgroundOnly {
+            stop.agentStatusChanged(to: .idle, keepWaitingWhileBlocked: offersStopWhileBlocked)
         }
     }
 
@@ -731,7 +930,17 @@ final class AgentComposerStore: ComposerDraftOperations {
 
     private func deliver(_ id: Message.ID, policy: ComposerDeliveryPolicy) async -> SendResult {
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return .ignored }
+        if let refusal = draftRefusal(owner: messages[index].droidSessionID, route: policy.route) {
+            returnToDraft(id)
+            return refusal
+        }
         let text = messages[index].text
+        if let submit = policy.submitChat {
+            guard agentStatus != .blocked else { return deliverWhileBlocked(id, text: text, policy: policy) }
+            let outgoing = policy.outgoingText(text)
+            let outcome = await submit(id, outgoing)
+            return finishChecked(id, outgoing: outgoing, policy: policy, outcome: outcome, success: .deliveredViaPrompt)
+        }
         if let checkedSend {
             return await deliverChecked(id, text: text, policy: policy, using: checkedSend)
         }
@@ -742,8 +951,15 @@ final class AgentComposerStore: ComposerDraftOperations {
         let input = attachInput
         let generation = input?.liveGeneration
         do {
-            _ = try await promptWaitingOutLaunch(
-                AgentPromptParams(target: target, text: outgoing))
+            let params = AgentPromptParams(target: target, text: outgoing)
+            if policy.requiresSinglePrompt {
+                if let refusal = await policy.writeVerification?.refusal() {
+                    returnToDraft(id)
+                    return .refused(refusal)
+                }
+                _ = try await prompt(params)
+            }
+            else { _ = try await promptWaitingOutLaunch(params) }
             guard let acknowledgedIndex = messages.firstIndex(where: { $0.id == id }) else {
                 return .ignored
             }
@@ -764,6 +980,13 @@ final class AgentComposerStore: ComposerDraftOperations {
             if Self.isAgentBlocked(error) {
                 return deliverWhileBlocked(id, text: text, policy: policy)
             }
+            if policy.requiresSinglePrompt {
+                if Self.isAgentNotReady(error) || error is HerdrAPIError {
+                    returnToDraft(id)
+                    return .refused(.inputNotReady(Self.message(for: error)))
+                }
+                return finishChecked(id, outgoing: outgoing, policy: policy, outcome: .outcomeUnknown, success: .deliveredViaPrompt)
+            }
             return fail(id, message: Self.message(for: error))
         }
     }
@@ -775,7 +998,13 @@ final class AgentComposerStore: ComposerDraftOperations {
         guard TerminalTextSafety.containsOnlySafeScalars(outgoing) else {
             return fail(id, message: Self.unsafeTextMessage)
         }
-        let outcome = await checkedSend.send(outgoing, route: policy.route, attach: policy.coreAttach)
+        let outcome = await checkedSend.send(outgoing, route: policy.route, attach: policy.coreAttach, verifying: policy.writeVerification)
+        return finishChecked(id, outgoing: outgoing, policy: policy, outcome: outcome, success: .submittedViaAttach)
+    }
+
+    private func finishChecked(
+        _ id: Message.ID, outgoing: String, policy: ComposerDeliveryPolicy, outcome: CheckedSendOutcome, success: SendResult
+    ) -> SendResult {
         guard let index = messages.firstIndex(where: { $0.id == id }) else { return .ignored }
         switch outcome {
         case .submitted:
@@ -787,9 +1016,9 @@ final class AgentComposerStore: ComposerDraftOperations {
                     self?.markUndelivered(id)
                 }
             }
-            return .submittedViaAttach
+            return success
         case .refused(let refusal):
-            returnToDraft(id)
+            returnRefused(id, policy: policy)
             return .refused(refusal)
         case .failed(let message):
             return fail(id, message: message)
@@ -926,11 +1155,16 @@ final class AgentComposerStore: ComposerDraftOperations {
         String(localized: "The message contains unsafe terminal control characters.")
 
     func imageStagingDidBegin(operationID: UInt64) {
+        imageStagingDidBegin(operationID: operationID, kind: .image)
+    }
+
+    func imageStagingDidBegin(operationID: UInt64, kind: ComposerImageAttachment.MediaKind) {
         if let queuedID = startingQueuedAttachmentID,
             let index = imageAttachments.firstIndex(where: { $0.id == queuedID })
         {
             startingQueuedAttachmentID = nil
             queuedImageSelections[queuedID] = nil
+            queuedVideoSelections[queuedID] = nil
             activeImageOperations[operationID] = queuedID
             imageAttachments[index].phase = .preparing
             return
@@ -938,7 +1172,7 @@ final class AgentComposerStore: ComposerDraftOperations {
         startingQueuedAttachmentID = nil
         let id = UUID()
         activeImageOperations[operationID] = id
-        imageAttachments.append(ComposerImageAttachment(id: id, preview: nil, phase: .preparing))
+        imageAttachments.append(ComposerImageAttachment(id: id, kind: kind, preview: nil, phase: .preparing))
     }
 
     func imageStagingDidPrepare(
@@ -1022,6 +1256,7 @@ final class AgentComposerStore: ComposerDraftOperations {
 
     func stagingDidSettle() {
         startNextQueuedImageIfNeeded()
+        if tracksDraftSession { bindChatDraft(to: draftForeground) }
     }
 
     private func enqueueQueuedSelection(_ selection: any ImageSelection) {
@@ -1034,7 +1269,13 @@ final class AgentComposerStore: ComposerDraftOperations {
         if let cleanupURL = selection.cleanupURL {
             _ = retainedInboxURLs.withLock { $0.insert(cleanupURL) }
         }
-        queuedFileSelections.append(selection)
+        if selection.isVideo {
+            let id = UUID()
+            queuedVideoSelections[id] = selection
+            imageAttachments.append(ComposerImageAttachment(id: id, kind: .video, preview: nil, phase: .queued))
+        } else {
+            queuedFileSelections.append(selection)
+        }
     }
 
     private func startNextQueuedImageIfNeeded() {
@@ -1046,14 +1287,27 @@ final class AgentComposerStore: ComposerDraftOperations {
         case .failed, .backgroundInterrupted, .preparing, .uploading:
             return
         }
-        if let next = imageAttachments.first(where: { $0.phase == .queued }),
-            let selection = queuedImageSelections[next.id]
-        {
-            startingQueuedAttachmentID = next.id
-            if staging.begin(.photo(selection), insertPathIntoComposer: false) == nil {
-                startingQueuedAttachmentID = nil
+        if let next = imageAttachments.first(where: { $0.phase == .queued }) {
+            if let selection = queuedImageSelections[next.id] {
+                startingQueuedAttachmentID = next.id
+                if staging.begin(.photo(selection), insertPathIntoComposer: false) == nil {
+                    startingQueuedAttachmentID = nil
+                }
+                return
             }
-            return
+            if let video = queuedVideoSelections[next.id] {
+                startingQueuedAttachmentID = next.id
+                if let cleanupURL = video.cleanupURL {
+                    _ = retainedInboxURLs.withLock { $0.remove(cleanupURL) }
+                }
+                if staging.begin(.fileSelection(video), insertPathIntoComposer: false) == nil {
+                    startingQueuedAttachmentID = nil
+                    if let cleanupURL = video.cleanupURL {
+                        _ = retainedInboxURLs.withLock { $0.insert(cleanupURL) }
+                    }
+                }
+                return
+            }
         }
         if !queuedFileSelections.isEmpty {
             let nextFile = queuedFileSelections.removeFirst()
@@ -1084,6 +1338,7 @@ final class AgentComposerStore: ComposerDraftOperations {
         guard let preview else { return }
         let url = preview.fileURL
         let stillReferencedInDraft = imageAttachments.contains { $0.preview?.fileURL == url }
+            || parkedDrafts.values.contains { $0.attachments.contains { $0.preview?.fileURL == url } }
         let stillReferencedInMessages = messages.contains { message in
             message.stagedImages.contains { $0.preview?.fileURL == url }
         }
@@ -1112,11 +1367,18 @@ final class AgentComposerStore: ComposerDraftOperations {
         case TransportError.timedOut:
             String(localized: "The Host did not answer. Check the connection and retry.")
         case let error as HerdrAPIError:
-            String(localized: "herdr rejected the message: \(error.message)")
+            String(localized: "Herdr rejected the message: \(error.message)")
         case let error as TransportError:
             error.presentation.message
         default:
             missingAttachMessage
         }
+    }
+}
+
+extension AgentComposerSession {
+    func end() {
+        leaveStaging()
+        composer.end()
     }
 }

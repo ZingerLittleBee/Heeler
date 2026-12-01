@@ -145,10 +145,11 @@ struct ChatMarkdownTests {
                 Shape(.paragraph, "quoted", list: 1, quote: 1),
             ]),
         Vector(
-            name: "Task items stay literal", source: "- [ ] open\n- [x] done",
+            name: "A task's box takes its bullet's place", source: "- [ ] open\n- [x] done\n1. [ ] numbered",
             expected: [
-                Shape(.listItem(marker: "•"), "• [ ] open", list: 1),
-                Shape(.listItem(marker: "•"), "• [x] done", list: 1),
+                Shape(.listItem(marker: "☐"), "☐ open", list: 1),
+                Shape(.listItem(marker: "☑"), "☑ done", list: 1),
+                Shape(.listItem(marker: "1."), "1. [ ] numbered", list: 1),
             ]),
         Vector(
             name: "Nested quotes", source: "> outer\n>\n> > inner\n\nafter",
@@ -664,24 +665,39 @@ struct ChatMarkdownTests {
         #expect(ChatImageLink.paths(in: block.content) == ["/tmp/a.png", "shots/relative.png"])
     }
 
-    @Test("Code that mentions images in statements, and other files' paths, stays plain")
+    @Test("File paths open from prose, code and links, with a line number or anchor or not, without turning words, commands or web links into files")
     func codeBlockWithoutImagePaths() throws {
         let source = """
+            Saved out/report.csv, /tmp/log and ~/out/report. See [the report](out/my%20report), `scripts/Makefile`, Sources/App.swift:12 or `Sources/App.swift:12:5`. Links: [a](src/a.ts#L12), [b](file:///tmp/x/Faqs.tsx#L65-L75), [c](CONTEXT.md:11) and [d](docs/guide.md#install), not [e](tel:123). Not report, `README.md`, `self.view`, 15 KB/s, herdr/tmux, `PreToolUse`, `0.1.24`, `/compact` or https://host/out/file.
+
             ```swift
             let image = UIImage(named: "a.png")
             ```
 
             ```
             cp a.png b.png
+            pwd
             /tmp/report.pdf
             docs/README.md
+            Sources/App.swift:40-52
             ```
             """
-        let blocks = ChatMarkdown.blocks(from: source)
-        #expect(blocks.count == 2)
-        for block in blocks {
-            #expect(block.content == AttributedString(block.text))
+        let blocks = ChatMarkdown.blocks(from: source).map { ChatFileLink.enabling(in: $0.content, enabled: true) }
+        let links = blocks.map { content in
+            content.runs.compactMap { run in
+                run.link.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first?.value }
+                    .map { (String(content[run.range].characters), $0) }
+            }
         }
+        #expect(links.map { $0.map { $0.1 } } == [
+            [
+                "out/report.csv", "/tmp/log", "~/out/report", "out/my report", "scripts/Makefile", "Sources/App.swift", "Sources/App.swift",
+                "src/a.ts", "/tmp/x/Faqs.tsx", "CONTEXT.md", "docs/guide.md",
+            ],
+            [], ["/tmp/report.pdf", "docs/README.md", "Sources/App.swift"],
+        ])
+        #expect(links.flatMap { $0.map { $0.0 } }.filter { $0.contains(":") } == ["Sources/App.swift:12", "Sources/App.swift:12:5", "Sources/App.swift:40-52"])
+        #expect(ChatMarkdown.blocks(from: source).allSatisfy { $0.content.runs.allSatisfy { $0.link?.scheme != "heeler-chat-file" } })
     }
 
     @Test("A code block's image path lines are links only where Chat can open images")

@@ -196,6 +196,9 @@ struct ClaudeToolInput: Sendable, Equatable {
     /// ExitPlanMode call in the same message can carry the plan as it
     /// stood before that Write.
     var planContent: String?
+    /// SendMessage's `to` when its `message` is text; nil for a protocol
+    /// request such as a shutdown, which wakes no teammate to work.
+    var messageRecipient: String?
 }
 
 struct ClaudeTodo: Sendable, Equatable {
@@ -454,6 +457,11 @@ extension ClaudeRecord {
 }
 
 extension ClaudeContentBlock {
+    /// Droid also records messages using these content blocks, inside its own envelope.
+    static func decode<Key: CodingKey>(from container: KeyedDecodingContainer<Key>, forKey key: Key) -> [Self] {
+        RawBlock.blocks(in: container, key)?.map(Self.init) ?? []
+    }
+
     fileprivate init(_ raw: RawBlock) {
         switch raw.type {
         case "text":
@@ -497,12 +505,15 @@ extension ClaudeToolInput {
                 return ChatQuestion(
                     header: question.header, text: text,
                     options: (question.options ?? []).compactMap { option in
-                        option.label.map { ChatQuestion.Option(label: $0, detail: option.description) }
+                        option.label.map {
+                            ChatQuestion.Option(label: $0, detail: option.description, preview: option.preview)
+                        }
                     },
                     isMultiSelect: question.multiSelect ?? false)
             },
             todos: raw.todos?.compactMap(ClaudeTodo.init), skill: raw.skill, arguments: raw.args,
-            teammateName: raw.name, subject: raw.subject, taskID: raw.taskId, status: raw.status, planContent: raw.planContent)
+            teammateName: raw.name, subject: raw.subject, taskID: raw.taskId, status: raw.status, planContent: raw.planContent,
+            messageRecipient: raw.messageRecipient)
     }
 }
 
@@ -811,13 +822,15 @@ private struct RawToolInput: Decodable {
         struct Option: Decodable {
             var label: String?
             var description: String?
+            var preview: String?
 
-            private enum CodingKeys: String, CodingKey { case label, description }
+            private enum CodingKeys: String, CodingKey { case label, description, preview }
 
             init(from decoder: any Decoder) throws {
                 if let c = try? decoder.container(keyedBy: CodingKeys.self) {
                     label = c.lenient(String.self, .label)
                     description = c.lenient(String.self, .description)
+                    preview = c.lenient(String.self, .preview)
                 } else {
                     label = try? decoder.singleValueContainer().decode(String.self)
                 }
@@ -861,10 +874,11 @@ private struct RawToolInput: Decodable {
     var taskId: String?
     var status: String?
     var planContent: String?
+    var messageRecipient: String?
 
     private enum CodingKeys: String, CodingKey {
         case command, description, path, pattern, url, query, prompt, plan, planFilePath
-        case questions, todos, skill, args, content, name, subject, taskId, status
+        case questions, todos, skill, args, content, name, subject, taskId, status, to, message
         case filePath = "file_path"
         case notebookPath = "notebook_path"
         case subagentType = "subagent_type"
@@ -900,6 +914,9 @@ private struct RawToolInput: Decodable {
         status = c.lenient(String.self, .status)
         if filePath?.contains("/.claude/plans/") == true {
             planContent = c.lenient(String.self, .content)
+        }
+        if c.lenient(String.self, .message) != nil {
+            messageRecipient = c.lenient(String.self, .to)
         }
     }
 }

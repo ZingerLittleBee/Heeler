@@ -548,19 +548,26 @@
         @MainActor
         static func makeConsoleStore() -> ConsoleStore {
             let defaults = makeDefaults()
+            // The demo's Hosts have no SSH for gh to run over, so the GitHub
+            // tab starts off and the tab bar keeps its screenshot layout.
+            defaults.set(false, forKey: GitHubSettings.enabledKey)
             return ConsoleStore(
                 snapshotRetryDelay: .seconds(30),
                 pins: PinnedAgentsStore(defaults: defaults),
                 rowLayouts: AgentRowLayoutStore(defaults: defaults),
-                usageSettings: AgentUsageSettings(defaults: defaults)
-            ) { host, subscriptions in
-                EventsSession(
-                    subscriptions: subscriptions,
-                    connect: { try transport(for: host) },
-                    reconnectPolicy: ReconnectPolicy(
-                        initialDelay: .seconds(30), multiplier: 1, maxDelay: .seconds(30)),
-                    keepalive: nil)
-            }
+                dismissedLaunchNotices: ChatLaunchNoticeDismissalStore(defaults: defaults),
+                usageSettings: AgentUsageSettings(defaults: defaults),
+                gitHubSettings: GitHubSettings(defaults: defaults),
+                makeSession: { host, subscriptions in
+                    EventsSession(
+                        subscriptions: subscriptions,
+                        connect: { try transport(for: host) },
+                        reconnectPolicy: ReconnectPolicy(
+                            initialDelay: .seconds(30), multiplier: 1, maxDelay: .seconds(30)),
+                        keepalive: nil)
+                },
+                // The demo's Hosts have no SSH for a preview to dial.
+                connectPortPreview: nil)
         }
 
         private static func snapshot(

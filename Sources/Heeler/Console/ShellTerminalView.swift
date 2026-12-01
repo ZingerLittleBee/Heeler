@@ -32,6 +32,7 @@ struct ShellTerminalView: View {
     var offersTakeOver = true
     var surfaceRetention: TerminalSurfaceRetention?
     var title = String(localized: "Terminal")
+    var hostName: String?
     var backTitle = String(localized: "Back to Agent")
     /// The Pane's id for the More menu's Copy Pane ID. Nil hides the entry.
     var copyablePaneID: String? = nil
@@ -83,6 +84,7 @@ struct ShellTerminalView: View {
     /// Whether the terminal takes the keyboard back once the password sheet
     /// has gone: it had it before, or a password went in and Return is next.
     @State private var passwordReturnsKeyboard = false
+    @Environment(\.portPreviewOpener) private var portPreview
     @Environment(\.themeAppearance) private var themeAppearance
     /// The scene root's window, known before this screen first renders.
     @Environment(\.sceneWindow) private var sceneWindow
@@ -277,7 +279,7 @@ struct ShellTerminalView: View {
         .frame(height: InputChromeLayout.shortcutRowHeight)
         .clipped()
         .alignmentGuide(.top) { $0[.bottom] }
-        .animation(.snappy(duration: 0.24), value: showsShortcutRow)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: showsShortcutRow)
     }
 
     private var inputRow: ShellTerminalInputRow {
@@ -305,6 +307,7 @@ struct ShellTerminalView: View {
 
     var body: some View {
         terminalScreen
+            .portPreviewLinks(portPreview) { hideKeyboard() }
             .id(store.terminalID)
             // Over the output, above the input row; the status dialog, the
             // drawers and the back header stay on top of it.
@@ -365,13 +368,17 @@ struct ShellTerminalView: View {
             // removes its native candidate row, so no intermediate gap is
             // ever exposed. See the Composer's tools dock, which this mirrors.
             .overlay(alignment: .bottom) {
-                ShellTerminalKeysDock(
-                    settings: terminal,
-                    height: keyboardLayout.availableToolsHeight,
-                    control: keyboardControl)
-                .opacity(isKeysDockPresented ? 1 : 0)
-                .allowsHitTesting(isKeysDockPresented)
-                .accessibilityHidden(!isKeysDockPresented)
+                if keyboardPresentation != .hidden {
+                    ShellTerminalKeysDock(
+                        settings: terminal,
+                        height: keyboardLayout.availableToolsHeight,
+                        control: keyboardControl)
+                    .opacity(isKeysDockPresented ? 1 : 0)
+                    .disabled(!isKeysDockPresented)
+                    .allowsHitTesting(isKeysDockPresented)
+                    .accessibilityElement(children: isKeysDockPresented ? .contain : .ignore)
+                    .accessibilityHidden(!isKeysDockPresented)
+                }
             }
             // Keyboard avoidance is owned by `TerminalKeyboardInset`; UIKit's
             // keyboard safe area would resize Ghostty a second time.
@@ -564,14 +571,22 @@ struct ShellTerminalView: View {
     }
 
     private var backHeaderActions: [AgentDetailHeaderAction] {
-        guard workspaceDrawer != nil else { return [] }
-        return [AgentDetailHeaderAction(title: "Terminals", systemImage: "apple.terminal.on.rectangle") {
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
-                // Folded, the menu unfolds the header the panel drops from.
-                isBackHeaderExpanded = true
-                isHeaderDrawerOpen.toggle()
-            }
-        }]
+        var actions: [AgentDetailHeaderAction] = []
+        if workspaceDrawer != nil {
+            actions.append(AgentDetailHeaderAction(id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle") {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
+                    isBackHeaderExpanded = true
+                    isHeaderDrawerOpen.toggle()
+                }
+            })
+        }
+        if let portPreview, portPreview.isOffered {
+            actions.append(AgentDetailHeaderAction(id: "ports", title: "Ports", systemImage: PortPreviewCopy.symbol) {
+                hideKeyboard()
+                portPreview.showPorts()
+            })
+        }
+        return actions
     }
 
     /// `restoresSystemKeyboard` is false when Text follows a fresh surface
@@ -775,15 +790,17 @@ struct ShellTerminalView: View {
         if let presentation = TerminalStatusPresentation(status: store.terminalStatus) {
             switch presentation.kind {
             case .connecting:
-                TerminalStatusDialog(
-                    glyph: .progress,
+                HostLinkStatus(
+                    link: presentation.hostLink,
+                    hostName: hostName,
                     title: presentation.title,
-                    message: presentation.message,
-                    palette: themePalette,
-                    dimsBackground: presentation.dimsBackground)
+                    detail: presentation.message,
+                    theme: terminal.themes.selection(for: themeAppearance),
+                    appearance: themeAppearance,
+                    backdrop: true)
             case .ended:
                 TerminalStatusDialog(
-                    glyph: .symbol("cable.connector.slash"),
+                    systemImage: "cable.connector.slash",
                     title: presentation.title,
                     message: presentation.message,
                     palette: themePalette,
@@ -799,7 +816,7 @@ struct ShellTerminalView: View {
                 }
             case .finished:
                 TerminalStatusDialog(
-                    glyph: .symbol("stop.circle"),
+                    systemImage: "stop.circle",
                     title: presentation.title,
                     message: finishedMessage ?? presentation.message,
                     palette: themePalette,

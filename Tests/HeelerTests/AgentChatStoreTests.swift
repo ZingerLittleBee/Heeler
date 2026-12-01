@@ -1,4 +1,5 @@
 import Foundation
+import HeelerSSH
 import Testing
 
 @testable import Heeler
@@ -17,10 +18,11 @@ struct AgentChatStoreTests {
     }
 
     private static func agent(
-        session: String?, status: AgentStatus = .idle, program: ChatProgram = .claude
+        session: String?, status: AgentStatus = .idle, program: ChatProgram = .claude,
+        terminalID: String = "term-1"
     ) -> Agent {
         Agent(
-            terminalID: "term-1", kind: program.rawValue, title: "", status: status, workspaceID: "w1",
+            terminalID: terminalID, kind: program.rawValue, title: "", status: status, workspaceID: "w1",
             tabID: "t1", paneID: "w1:p1", cwd: cwd, revision: 1,
             agentSession: session.map {
                 AgentSessionInfo(
@@ -106,6 +108,7 @@ struct AgentChatStoreTests {
         ///   - heldStatus: holds a file status the store asks for once armed.
         init(
             session: String?, program: ChatProgram = .claude,
+            terminalID: String = "term-1",
             limits: TranscriptFollower.Limits = TranscriptFollower.Limits(),
             timing: AgentChatStore.Timing = AgentChatStore.Timing(
                 activeInterval: .milliseconds(5), idleInterval: .milliseconds(5)),
@@ -113,10 +116,11 @@ struct AgentChatStoreTests {
             cachedSession: @escaping @Sendable (Agent) async -> AgentSessionInfo? = { _ in nil },
             screen: BlockedScreenIO = .unavailable,
             processInfo: (@Sendable () async throws -> PaneProcessInfo)? = nil,
+            dismissedLaunchNotices: ChatLaunchNoticeDismissalStore = ChatLaunchNoticeDismissalStore(defaults: nil),
             heldStatus: HeldStatus? = nil,
             onRunningBackgroundWorkChanged: (@MainActor @Sendable (Bool) -> Void)? = nil
         ) {
-            let agent = AgentChatStoreTests.agent(session: session, program: program)
+            let agent = AgentChatStoreTests.agent(session: session, program: program, terminalID: terminalID)
             let server = Server(agent)
             let clock = clock
             self.server = server
@@ -140,6 +144,7 @@ struct AgentChatStoreTests {
                     adapter: adapter ?? NumberedChatReducer.adapter(limits: limits, wantsFirstLine: program == .codex),
                     cachedSession: cachedSession, processInfo: processInfo, screen: screen,
                     onRunningBackgroundWorkChanged: onRunningBackgroundWorkChanged),
+                dismissedLaunchNotices: dismissedLaunchNotices,
                 timing: timing, now: { clock.now })
         }
 
@@ -150,6 +155,33 @@ struct AgentChatStoreTests {
 
     private static func ids(_ store: AgentChatStore) -> [String] {
         store.conversation.transcript.entries.map(\.id.rawValue)
+    }
+
+    @Test(arguments: [true, false])
+    func droidKeepsTheDraftWhenTheReportedSessionChanges(isMissing: Bool) async {
+        let fixture = Fixture(session: Self.first, program: .droid)
+        defer { fixture.store.end() }
+        #expect(await fixture.store.confirmSessionBeforeSend() == nil)
+        let reported = Self.agent(session: isMissing ? nil : Self.second, program: .droid)
+        await fixture.server.set(reported)
+
+        let composer = AgentComposerStore(target: "w1:p1") { _ in
+            Issue.record("Sent to an unconfirmed session")
+            return reported
+        }
+        let policy = ComposerDeliveryPolicy.chat(
+            rules: .init(program: .droid, commands: []), activity: { .idle },
+            readScreen: {
+                Issue.record("Read the input box after the session changed")
+                return try ScreenFixture.screen("droid-01-idle")
+            },
+            confirmSession: { await fixture.store.confirmSessionBeforeSend() })
+        composer.replaceDraft(with: "Continue the first conversation")
+        guard case .refused(.inputNotReady) = await composer.send(policy: policy) else {
+            Issue.record("A changed or missing session should refuse the send")
+            return
+        }
+        #expect(composer.draft == "Continue the first conversation")
     }
 
     /// A Claude Code or Codex store following lines 0..<2 of its transcript
@@ -242,7 +274,7 @@ struct AgentChatStoreTests {
 
         #expect(fixture.store.backgroundWork.rows.map(\.id) == ["s1"])
         #expect(!fixture.store.backgroundWork.isLive)
-        #expect(fixture.store.interval == .seconds(4))
+        #expect(fixture.store.interval == .seconds(5))
     }
 
     @Test func savedBackgroundWorkShowsOnlyAfterALiveRead() async throws {
@@ -298,7 +330,7 @@ struct AgentChatStoreTests {
 
     /// Every program that writes a transcript file is read at ADR 0024's
     /// pace: each second while the Agent works or is Blocked and for 15 s
-    /// after a change, every 4 s otherwise. A read that timed out changes
+    /// after a change, every 4 s otherwise. A read that failed changes
     /// neither.
     @Test(arguments: [ChatProgram.claude, .codex, .pi, .omp])
     func fileTranscriptsKeepTheirPace(program: ChatProgram) async throws {
@@ -307,18 +339,18 @@ struct AgentChatStoreTests {
             session: Self.first, program: program,
             timing: AgentChatStore.Timing(activeInterval: .seconds(1), idleInterval: .seconds(4)),
             adapter: adapter)
-        /// One look for the transcript, past any backoff, that times out.
-        func timedOutRead() async {
-            await fixture.files.failNext(.home, with: TransportError.hostFileTimedOut)
+        /// One look for the transcript, past any backoff, that fails.
+        func failedRead() async {
+            await fixture.files.failNext(.home, with: TransportError.channelFailed(detail: "read"))
             fixture.advance(31)
             await fixture.store.step()
-            #expect(fixture.store.conversation.readFailure == .hostFileTimedOut)
+            #expect(fixture.store.conversation.readFailure == .channelFailed(detail: "read"))
         }
 
         for status in [AgentStatus.working, .blocked] {
             fixture.store.agentDidChange(Self.agent(session: Self.first, status: status, program: program))
             for _ in 0..<3 {
-                await timedOutRead()
+                await failedRead()
                 #expect(fixture.store.interval == .seconds(1))
             }
         }
@@ -327,7 +359,7 @@ struct AgentChatStoreTests {
         fixture.advance(16)
         #expect(fixture.store.interval == .seconds(4))
         for _ in 0..<3 {
-            await timedOutRead()
+            await failedRead()
             #expect(fixture.store.interval == .seconds(4))
         }
     }
@@ -372,7 +404,7 @@ struct AgentChatStoreTests {
     }
 
     /// A query past its deadline holds the Host's query lane until its
-    /// watchdog ends it, so each timeout in a row doubles the pause.
+    /// watchdog ends it.
     @Test func aTimedOutQueryBacksOffUntilAReadWorks() async throws {
         let records = InMemoryRecordSource.Store()
         await records.write(NumberedChatReducer.lines(0..<2))
@@ -382,18 +414,28 @@ struct AgentChatStoreTests {
         var intervals = [fixture.store.interval]
 
         for _ in 0..<5 {
+            fixture.advance(31)
             await records.failNext(with: TransportError.hostFileTimedOut)
             await fixture.store.step()
             #expect(fixture.store.conversation.readFailure == .hostFileTimedOut)
             intervals.append(fixture.store.interval)
         }
 
-        #expect(intervals == [2, 4, 8, 16, 30, 30].map { Duration.seconds($0) })
+        #expect(intervals == [2, 5, 10, 20, 30, 30].map { Duration.seconds($0) })
+        #expect(fixture.store.timeoutRetry?.attempts == 5)
+        #expect(fixture.store.timeoutRetry?.isPersistent == true)
 
-        // Another failure is no timeout in a row, nor a read that worked.
+        let calls = await records.calls.count
+        await fixture.store.step()
+        #expect(await records.calls.count == calls)
+        #expect(fixture.store.conversation.readFailure == .hostFileTimedOut)
+
+        // Another failure is no timeout in a row.
+        fixture.store.retry()
         await records.failNext(with: TransportError.hostStoreUnreadable(detail: "OpenCode's database is busy."))
         await fixture.store.step()
-        #expect(fixture.store.interval == .seconds(30))
+        #expect(fixture.store.timeoutRetry == nil)
+        #expect(fixture.store.interval == .seconds(2))
 
         await fixture.store.step()
         #expect(fixture.store.conversation.readFailure == nil)
@@ -480,6 +522,35 @@ struct AgentChatStoreTests {
         #expect(Self.ids(fixture.store) == NumberedChatReducer.ids(0..<3))
     }
 
+    /// The Console can end a Chat on screen and make another in its place.
+    /// Only an appear followed a Chat, so the new one never read and Chat
+    /// stayed loading.
+    @Test func aChatThatReplacedTheOneOnScreenReads() async throws {
+        let viewer = UUID()
+        let replaced = Fixture(session: Self.first)
+        replaced.store.show(viewer)
+        replaced.store.end()
+        let next = Fixture(session: Self.first)
+        defer { next.store.end() }
+        await next.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        #expect(!next.store.isVisible)
+
+        ChatStageEntry.chatDidChange(to: next.store, viewer: viewer, isOnStage: true)
+
+        #expect(next.store.isVisible)
+        try await Self.waitUntil { Self.ids(next.store) == NumberedChatReducer.ids(0..<2) }
+    }
+
+    @Test func aChatThatReplacedOneOffScreenWaitsForAnAppear() {
+        let next = Fixture(session: Self.first)
+        defer { next.store.end() }
+
+        ChatStageEntry.chatDidChange(to: next.store, viewer: UUID(), isOnStage: false)
+        ChatStageEntry.chatDidChange(to: nil, viewer: UUID(), isOnStage: true)
+
+        #expect(!next.store.isVisible)
+    }
+
     /// Antigravity CLI's Stop ends a turn's commands only once a read that
     /// reached the transcript's end began after herdr reported that turn
     /// starting. One begun before can show the turn before, which a prompt
@@ -537,13 +608,28 @@ struct AgentChatStoreTests {
         #expect(await fixture.files.reads.isEmpty)
     }
 
-    @Test(arguments: [ChatProgram.claude, .codex, .grok, .agy])
+    @Test(arguments: [ChatProgram.claude, .codex, .grok])
     func missingSessionExplainsTheMissingIdentityWithoutAnInstallDiagnosis(program: ChatProgram) {
         let reason = ChatUnavailableReason.noSession(program)
         #expect(reason.title == "Waiting for Conversation")
         #expect(reason.explanation.contains("report"))
         #expect(!reason.explanation.lowercased().contains("install"))
         #expect(reason.offersRetry)
+        #expect(!reason.isAwaitingFirstMessage)
+    }
+
+    /// Antigravity CLI reports its conversation only after the first message, so
+    /// before any message it shows the same empty-conversation placeholder as a
+    /// new Claude Code conversation rather than Waiting for Conversation.
+    @Test func missingAntigravitySessionShowsEmptyConversation() {
+        let reason = ChatUnavailableReason.noSession(.agy)
+        #expect(reason.title == ChatUnavailableReason.awaitingFirstMessage(.claude).title)
+        #expect(reason.systemImage == ChatUnavailableReason.awaitingFirstMessage(.claude).systemImage)
+        #expect(reason.explanation.contains("report"))
+        #expect(!reason.explanation.lowercased().contains("install"))
+        #expect(reason.isAwaitingFirstMessage)
+        #expect(reason.isWaiting)
+        #expect(!reason.offersRetry)
     }
 
     @Test(arguments: [true, false])
@@ -633,12 +719,17 @@ struct AgentChatStoreTests {
 
         let conversation = fixture.store.conversation
         #expect(conversation.phase == .locating)
+        #expect(conversation.readFailure != nil)
         #expect(conversation.transcript.entries.isEmpty)
         #expect(
             ChatSurfacePresentation(conversation: conversation, hasPendingEchoes: false, isHostConnected: false)
                 == .awaitingHost)
         #expect(
             ChatSurfacePresentation(conversation: conversation, hasPendingEchoes: false, isHostConnected: true)
+                == .readFailed)
+        #expect(
+            ChatSurfacePresentation(
+                conversation: Self.snapshot(.locating), hasPendingEchoes: false, isHostConnected: true)
                 == .locating)
     }
 
@@ -1120,13 +1211,13 @@ struct AgentChatStoreTests {
         #expect(reason.title == "Conversation Not Identified")
         #expect(
             reason.explanation
-                == "herdr reports a session name that isn't an OpenCode session id, so Chat can't tell which conversation is this Agent's."
+                == "Herdr reports a session name that isn't an OpenCode session id, so Chat can't tell which conversation is this Agent's."
         )
         #expect(!reason.offersRetry)
         for program in [ChatProgram.claude, .codex, .pi, .omp] {
             #expect(
                 ChatUnavailableReason.unidentifiedSession(program).explanation
-                    == "herdr names this Agent's session without an id, which happens after resuming a conversation by name. Chat can't tell which transcript is its own."
+                    == "Herdr names this Agent's session without an id, which happens after resuming a conversation by name. Chat can't tell which transcript is its own."
             )
         }
     }
@@ -1215,11 +1306,15 @@ struct AgentChatStoreTests {
     private static let controlSocket = "/home/dev/.codex/app-server-control/app-server-control.sock"
 
     private static func launched(
-        _ arguments: [String], session: String? = nil, program: ChatProgram = .codex, serverRuns: Bool = true
+        _ arguments: [String], session: String? = nil, program: ChatProgram = .codex, serverRuns: Bool = true,
+        terminalID: String = "term-1",
+        dismissedLaunchNotices: ChatLaunchNoticeDismissalStore = ChatLaunchNoticeDismissalStore(defaults: nil)
     ) async -> (fixture: Fixture, processes: Processes) {
         let processes = Processes(arguments)
         let fixture = Fixture(
-            session: session, program: program, processInfo: { try await processes.readSuspending() })
+            session: session, program: program, terminalID: terminalID,
+            processInfo: { try await processes.readSuspending() },
+            dismissedLaunchNotices: dismissedLaunchNotices)
         if serverRuns { await fixture.files.write("", at: controlSocket) }
         return (fixture, processes)
     }
@@ -1301,11 +1396,156 @@ struct AgentChatStoreTests {
 
         #expect(fixture.store.conversation.phase == .following(path: transcript))
         #expect(fixture.store.launchNotice == .codexSharedServer)
+        #expect(fixture.store.visibleLaunchNotice == .codexSharedServer)
         let lines = ChatBannerLine.lines(
             hostStatus: .connected, conversation: fixture.store.conversation, hasPendingEchoes: false,
-            launchNotice: fixture.store.launchNotice)
+            launchNotice: fixture.store.visibleLaunchNotice)
         #expect(lines == [.launch(.codexSharedServer)])
         #expect(lines.first?.text == "This may be another terminal's conversation.")
+    }
+
+    @Test func dismissingTheLaunchNoticeHidesTheBannerUntilTheNoticeClearsAndReturns() async {
+        let session = "01a10f87-e025-7fb1-8974-8dd09937767a"
+        let transcript = "/home/dev/.codex/sessions/2026/10/06/rollout-2026-10-06T12-45-25-\(session).jsonl"
+        let (fixture, processes) = await Self.launched(["codex", "resume", session], session: session)
+        await fixture.files.write(
+            #"{"type":"session_meta","payload":{"id":"\#(session)"}}"# + "\n" + NumberedChatReducer.lines(0..<2),
+            at: transcript)
+        Self.showWithoutLoop(fixture.store)
+        await fixture.store.step()
+        #expect(fixture.store.visibleLaunchNotice == .codexSharedServer)
+
+        fixture.store.dismissLaunchNotice()
+        #expect(fixture.store.launchNotice == .codexSharedServer)
+        #expect(fixture.store.visibleLaunchNotice == nil)
+        #expect(
+            ChatBannerLine.lines(
+                hostStatus: .connected, conversation: fixture.store.conversation, hasPendingEchoes: false,
+                launchNotice: fixture.store.visibleLaunchNotice
+            ).isEmpty)
+
+        // Dismissed notices stop periodic rechecks and stay hidden across
+        // explicit rechecks while Codex remains on the shared server.
+        fixture.advance(10)
+        await fixture.store.step()
+        #expect(await processes.reads == 1)
+
+        fixture.store.retry()
+        await fixture.store.step()
+        #expect(await processes.reads == 2)
+        #expect(fixture.store.launchNotice == .codexSharedServer)
+        #expect(fixture.store.visibleLaunchNotice == nil)
+
+        // Restarting Codex with --no-daemon clears both the notice and its
+        // dismissal, so a later shared-server launch warns again.
+        await processes.set(["codex", "--no-daemon", "resume", session])
+        fixture.store.agentDidChange(Self.agent(session: session, status: .working, program: .codex))
+        await fixture.store.step()
+        #expect(fixture.store.launchNotice == nil)
+        #expect(fixture.store.visibleLaunchNotice == nil)
+
+        await processes.set(["codex", "resume", session])
+        fixture.store.agentDidChange(Self.agent(session: session, status: .idle, program: .codex))
+        await fixture.store.step()
+        #expect(fixture.store.launchNotice == .codexSharedServer)
+        #expect(fixture.store.visibleLaunchNotice == .codexSharedServer)
+    }
+
+    @Test func aNewAgentIdentityClearsADismissedLaunchNotice() async {
+        let (fixture, _) = await Self.launched(["codex"])
+        Self.showWithoutLoop(fixture.store)
+        await fixture.store.step()
+        #expect(fixture.store.visibleLaunchNotice == .codexSharedServer)
+
+        fixture.store.dismissLaunchNotice()
+        #expect(fixture.store.visibleLaunchNotice == nil)
+
+        let current = Self.agent(session: nil, status: .idle, program: .codex)
+        let replacement = Agent(
+            terminalID: "term-2", kind: current.kind, title: current.title, status: current.status,
+            workspaceID: current.workspaceID, tabID: current.tabID, paneID: current.paneID,
+            cwd: current.cwd, revision: current.revision + 1, agentSession: current.agentSession)
+        fixture.store.agentDidChange(replacement)
+        await fixture.store.step()
+        #expect(fixture.store.visibleLaunchNotice == .codexSharedServer)
+    }
+
+    @Test func dismissingTheLaunchNoticePersistsForTheSameTerminalAndClearsWhenResolved() async {
+        let suiteName = "AgentChatStoreTests.launchNotice.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let firstStore = ChatLaunchNoticeDismissalStore(defaults: defaults)
+        let (first, _) = await Self.launched(["codex"], terminalID: "term-persist", dismissedLaunchNotices: firstStore)
+        Self.showWithoutLoop(first.store)
+        await first.store.step()
+        #expect(first.store.visibleLaunchNotice == .codexSharedServer)
+
+        first.store.dismissLaunchNotice()
+        #expect(first.store.visibleLaunchNotice == nil)
+
+        // Simulating an app restart: a newly loaded store keeps the same
+        // terminal's banner dismissed, while another terminal still warns.
+        let reloaded = ChatLaunchNoticeDismissalStore(defaults: defaults)
+        let (sameTerminal, sameProcesses) = await Self.launched(
+            ["codex"], terminalID: "term-persist", dismissedLaunchNotices: reloaded)
+        Self.showWithoutLoop(sameTerminal.store)
+        await sameTerminal.store.step()
+        #expect(sameTerminal.store.launchNotice == .codexSharedServer)
+        #expect(sameTerminal.store.visibleLaunchNotice == nil)
+
+        let (otherTerminal, _) = await Self.launched(
+            ["codex"], terminalID: "term-other", dismissedLaunchNotices: reloaded)
+        Self.showWithoutLoop(otherTerminal.store)
+        await otherTerminal.store.step()
+        #expect(otherTerminal.store.visibleLaunchNotice == .codexSharedServer)
+
+        // Restarting the dismissed terminal with --no-daemon clears its
+        // persisted record from UserDefaults as well.
+        await sameProcesses.set(["codex", "--no-daemon"])
+        sameTerminal.store.agentDidChange(
+            Self.agent(session: nil, status: .working, program: .codex, terminalID: "term-persist"))
+        await sameTerminal.store.step()
+        #expect(sameTerminal.store.launchNotice == nil)
+        #expect(defaults.object(forKey: ChatLaunchNoticeDismissalStore.defaultsKey) == nil)
+    }
+
+    @Test func launchNoticeDismissalStorePrunesRemovedHostsTerminalsAndCapsEntries() {
+        let suiteName = "AgentChatStoreTests.launchNoticePrune.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let hostA = UUID()
+        let hostB = UUID()
+        let store = ChatLaunchNoticeDismissalStore(defaults: defaults)
+        store.dismiss(.codexSharedServer, hostID: hostA, terminalID: "a-1")
+        store.dismiss(.codexSharedServer, hostID: hostA, terminalID: "a-2")
+        store.dismiss(.codexSharedServer, hostID: hostB, terminalID: "b-1")
+
+        store.retainTerminals(hostID: hostA, terminalIDs: ["a-2"])
+        #expect(store.dismissedNotice(hostID: hostA, terminalID: "a-1") == nil)
+        #expect(store.dismissedNotice(hostID: hostA, terminalID: "a-2") == .codexSharedServer)
+        #expect(store.dismissedNotice(hostID: hostB, terminalID: "b-1") == .codexSharedServer)
+
+        store.retainHosts([hostA])
+        #expect(!store.hasEntries(for: hostB))
+        #expect(store.dismissedNotice(hostID: hostB, terminalID: "b-1") == nil)
+
+        store.removeHost(hostA)
+        #expect(store.isEmpty)
+        #expect(defaults.object(forKey: ChatLaunchNoticeDismissalStore.defaultsKey) == nil)
+
+        for i in 0..<(ChatLaunchNoticeDismissalStore.maxEntries + 5) {
+            store.dismiss(.codexSharedServer, hostID: hostA, terminalID: "term-\(i)")
+        }
+        let reloaded = ChatLaunchNoticeDismissalStore(defaults: defaults)
+        #expect(reloaded.dismissedNotice(hostID: hostA, terminalID: "term-0") == nil)
+        #expect(reloaded.dismissedNotice(hostID: hostA, terminalID: "term-4") == nil)
+        #expect(reloaded.dismissedNotice(hostID: hostA, terminalID: "term-5") == .codexSharedServer)
+        #expect(
+            reloaded.dismissedNotice(
+                hostID: hostA, terminalID: "term-\(ChatLaunchNoticeDismissalStore.maxEntries + 4)")
+                == .codexSharedServer)
     }
 
     @Test(arguments: [
@@ -1632,7 +1872,7 @@ struct AgentChatStoreTests {
             await fixture.files.write(NumberedChatReducer.lines(0..<30), at: Self.path(Self.first))
             await fixture.store.step()
             let shown = Self.ids(fixture.store).count
-            await fixture.files.failNext(.read, path: Self.path(Self.first), with: TransportError.hostFileTimedOut)
+            await fixture.files.failNext(.read, path: Self.path(Self.first), with: TransportError.channelFailed(detail: "read"))
             fixture.store.loadOlder()
             await fixture.store.step()
             guard case .failed = fixture.store.conversation.older else {
@@ -1837,6 +2077,67 @@ struct AgentChatStoreTests {
         await fixture.store.step()
 
         #expect(fixture.store.sendStatuses[id] == .recorded)
+    }
+
+    @Test func aWithdrawnPromptStopsShowingWithItsTurn() async throws {
+        let fixture = Fixture(session: Self.first)
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        let id = UUID()
+        fixture.store.updateSends([Self.sent(id, "hello ", delivered: false)])
+        fixture.store.updateSends([Self.sent(id, "hello ")])
+        await fixture.files.append(NumberedChatReducer.prompt("hello"), to: Self.path(Self.first))
+        await fixture.store.step()
+        let entry = try #require(fixture.store.conversation.transcript.recordedPrompts.last?.entryID)
+
+        fixture.store.withdraw(id)
+        fixture.store.updateSends([])
+
+        #expect(!fixture.store.conversation.transcript.entries.contains { $0.id == entry })
+        #expect(!fixture.store.conversation.transcript.turns.contains { $0.firstEntryID == entry })
+
+        await fixture.files.append(NumberedChatReducer.lines(2..<3), to: Self.path(Self.first))
+        await fixture.store.step()
+
+        #expect(!fixture.store.conversation.transcript.entries.contains { $0.id == entry })
+        #expect(fixture.store.conversation.transcript.entries.contains { $0.id.rawValue == "n-2" })
+    }
+
+    @Test func aPromptWithdrawnBeforeItsRecordIsHiddenOnceRead() async throws {
+        let fixture = Fixture(session: Self.first)
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        let id = UUID()
+        fixture.store.updateSends([Self.sent(id, "hello ", delivered: false)])
+        fixture.store.updateSends([Self.sent(id, "hello ")])
+
+        fixture.store.withdraw(id)
+        fixture.store.updateSends([])
+        await fixture.files.append(NumberedChatReducer.prompt("hello"), to: Self.path(Self.first))
+        await fixture.store.step()
+
+        #expect(fixture.store.conversation.transcript.recordedPrompts.isEmpty)
+        #expect(!fixture.store.conversation.transcript.entries.contains { $0.id.rawValue.hasPrefix("p-") })
+    }
+
+    @Test func aSendAfterAnUnreadWithdrawalTakesItsOwnRecord() async throws {
+        let fixture = Fixture(session: Self.first)
+        await fixture.files.write(NumberedChatReducer.lines(0..<2), at: Self.path(Self.first))
+        await fixture.store.step()
+        let withdrawn = UUID()
+        fixture.store.updateSends([Self.sent(withdrawn, "hello ", delivered: false)])
+        fixture.store.updateSends([Self.sent(withdrawn, "hello ")])
+        fixture.store.withdraw(withdrawn)
+        fixture.store.updateSends([])
+
+        let again = UUID()
+        fixture.store.updateSends([Self.sent(again, "hello ", delivered: false)])
+        fixture.store.updateSends([Self.sent(again, "hello ")])
+        await fixture.files.append(NumberedChatReducer.prompt("hello"), to: Self.path(Self.first))
+        await fixture.store.step()
+
+        #expect(fixture.store.sendStatuses[again] == .recorded)
+        #expect(fixture.store.conversation.transcript.recordedPrompts.map(\.text) == ["hello"])
     }
 
     @Test func onlyAPromptRecordedAfterTheSendCounts() async throws {
@@ -4323,8 +4624,9 @@ struct AgentChatStoreTests {
                         "IsDaemon": .bool(true),
                     ]),
                     "schedule": .object([
-                        "DurationSeconds": .number(30),
+                        "CronExpression": .string("*/5 * * * *"),
                         "Prompt": .string("Check status"),
+                        "IsDaemon": .bool(true),
                     ]),
                 ]),
             AgyToolActivityTests.step(
@@ -4332,7 +4634,7 @@ struct AgentChatStoreTests {
                 content: AgyToolActivityTests.background(rootID, task: 2, "npm run dev")),
             AgyToolActivityTests.step(
                 3, "MODEL", "GENERIC", status: "RUNNING",
-                content: "Timer scheduled for 30s."),
+                content: AgyToolActivityTests.background(rootID, task: 3, "Cron: */5 * * * *, Prompt: Check status")),
             AgyToolActivityTests.step(4, "MODEL", "PLANNER_RESPONSE", content: "Dev server running."),
         ]
         await fixture.files.write(AgyToolActivityTests.jsonl(daemonOnly), at: path)
@@ -4375,6 +4677,74 @@ struct AgentChatStoreTests {
         await fixture.store.step()
         #expect(!fixture.store.hasRunningBackgroundWork)
         #expect(reported == [true, false, true, false])
+    }
+
+    @Test func agyScheduledTimerActivatesBackgroundWorkAndEndsOnFire() async throws {
+        let rootID = "82f562e4-129f-4e43-87dc-be2f661d5635"
+        let path = "/home/dev/.gemini/antigravity-cli/brain/\(rootID)/.system_generated/logs/transcript_full.jsonl"
+        let rule = String(repeating: "\u{2500}", count: 62)
+        let timerScreen = ScreenFixture.synthetic([
+            rule,
+            ">",
+            rule,
+            "  \u{25CF} [01:56:32] 4m timer running",
+            rule,
+            "? for shortcuts       Gemini 3.1 Pro \u{00B7} high \u{00B7} 1 task(s) \u{00B7} /tasks",
+        ])
+        let screenIO = BlockedScreenIO(
+            readScreen: { timerScreen },
+            sendKeys: { _ in },
+            paste: { _ in })
+
+        var reported: [Bool] = []
+        let fixture = Fixture(
+            session: rootID, program: .agy,
+            adapter: ChatTranscriptAdapter.standard(for: .agy),
+            screen: screenIO,
+            onRunningBackgroundWorkChanged: { reported.append($0) })
+        fixture.clock.now = try #require(ISO8601DateFormatter().date(from: "2026-11-07T16:25:00Z"))
+
+        let launchSteps: [JSONValue] = [
+            AgyToolActivityTests.step(
+                0, "USER_EXPLICIT", "USER_INPUT", content: "<USER_REQUEST>\nWait 4m then check\n</USER_REQUEST>"),
+            AgyToolActivityTests.step(
+                1, "MODEL", "PLANNER_RESPONSE",
+                calls: [
+                    "schedule": .object([
+                        "DurationSeconds": .number(240),
+                        "Prompt": .string("Check DockerManager progress"),
+                    ])
+                ]),
+            AgyToolActivityTests.step(
+                2, "MODEL", "GENERIC", status: "RUNNING",
+                content: AgyToolActivityTests.background(
+                    rootID, task: 2, "Timer: 4m, Prompt: Check DockerManager progress")),
+            AgyToolActivityTests.step(3, "MODEL", "PLANNER_RESPONSE", content: "Timer armed for 4m."),
+        ]
+        await fixture.files.write(AgyToolActivityTests.jsonl(launchSteps), at: path)
+
+        await fixture.store.step()
+        #expect(fixture.store.hasRunningBackgroundWork)
+        #expect(reported == [true])
+        #expect(fixture.store.backgroundWork.rows.map(\.item.kind) == [.timer])
+        #expect(fixture.store.backgroundWork.rows.map(\.item.title) == ["Check DockerManager progress"])
+        #expect(fixture.store.backgroundWork.rows.map(\.item.subtitle) == ["4m"])
+
+        // When the timer fires, the row completes and running background work clears.
+        let fireSteps: [JSONValue] = [
+            AgyToolActivityTests.step(
+                4, "SYSTEM", "SYSTEM_MESSAGE",
+                content: "The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n"
+                    + "[Message] timestamp=2026-11-07T16:29:00Z sender=\(rootID)/task-2 priority=MESSAGE_PRIORITY_HIGH content=Check DockerManager progress\n</SYSTEM_MESSAGE>"),
+            AgyToolActivityTests.step(5, "MODEL", "PLANNER_RESPONSE", content: "Checking now."),
+        ]
+        await fixture.files.append(AgyToolActivityTests.jsonl(fireSteps), to: path)
+        fixture.advance(240)
+        await fixture.store.step()
+
+        #expect(!fixture.store.hasRunningBackgroundWork)
+        #expect(reported == [true, false])
+        #expect(fixture.store.backgroundWork.rows.map(\.item.state) == [.completed])
     }
 
     @Test func agyLongRunningBackgroundCommandStaysActiveViaScreenAndTaskLogAndRetiresCleanly() async throws {
@@ -4689,11 +5059,144 @@ struct AgentChatStoreTests {
         #expect(fixture.store.backgroundWork.rows.isEmpty)
     }
 
+    @Test func claudeTeammateLaunchedAboveTheWindowFollowsItsOwnTranscript() async throws {
+        let session = Self.first
+        let path = Self.path(session)
+        let folder = "/home/dev/.claude/projects/-home-dev-proj/\(session)/subagents"
+        let agentID = "aparser-0123456789abcdef"
+        let mate = "\(folder)/agent-\(agentID).jsonl"
+        var adapter = try #require(ChatTranscriptAdapter.standard(for: .claude))
+        adapter.limits.tailWindow = 4096
+        let fixture = Fixture(session: session, program: .claude, adapter: adapter)
+        // The files' modification clock starts at 1_780_000_000.
+        fixture.clock.now = Date(timeIntervalSince1970: 1_780_000_060)
+
+        var lead = [
+            #"{"type":"user","uuid":"u1","timestamp":"2026-05-28T20:00:00.000Z","message":{"role":"user","content":"Split the work"}}"#,
+            #"{"type":"assistant","uuid":"a1","parentUuid":"u1","timestamp":"2026-05-28T20:00:05.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_mate","name":"Agent","input":{"description":"Review the parser","name":"parser","prompt":"Review it."}}]}}"#,
+            #"{"type":"user","uuid":"r1","parentUuid":"a1","timestamp":"2026-05-28T20:00:05.200Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_mate","content":"Spawned successfully."}]},"toolUseResult":{"status":"teammate_spawned","agentId":"\#(agentID)","name":"parser"}}"#,
+        ]
+        // Enough after the spawn that the window starts below it.
+        for index in 0..<12 {
+            let parent = index == 0 ? "r1" : "f\(index - 1)"
+            lead.append(
+                #"{"type":"assistant","uuid":"f\#(index)","parentUuid":"\#(parent)","timestamp":"2026-05-28T20:1\#(index % 10):00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"\#(String(repeating: "Still waiting on the parser. ", count: 16))"}]}}"#)
+        }
+        await fixture.files.write(lead.joined(separator: "\n") + "\n", at: path)
+        await fixture.files.write(
+            #"{"agentType":"parser","description":"Review the parser","name":"parser","taskKind":"in_process_teammate"}"#,
+            at: "\(folder)/agent-\(agentID).meta.json")
+        await fixture.files.write(
+            [
+                #"{"type":"user","timestamp":"2026-05-28T20:00:06.000Z","message":{"role":"user","content":"<teammate-message teammate_id=\"team-lead\">Review it.</teammate-message>"}}"#,
+                #"{"type":"assistant","timestamp":"2026-05-28T20:00:10.000Z","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]}}"#,
+            ].joined(separator: "\n") + "\n", at: mate)
+
+        // The first read finds it on the Host; the next shows its row.
+        await fixture.store.step()
+        await fixture.store.step()
+        let found = try #require(fixture.store.backgroundWork.rows.first)
+        #expect(fixture.store.backgroundWork.rows.count == 1)
+        #expect(found.item.id == "teammate:\(agentID)")
+        #expect(found.item.title == "Review the parser")
+        #expect(found.item.subtitle == "parser")
+        #expect(found.item.state == .running)
+        #expect(found.item.launchedAt == ClaudeTranscriptProjection.date("2026-05-28T20:00:06.000Z"))
+
+        // Its own transcript says its turn ended, before the lead's does.
+        await fixture.files.append(
+            #"{"type":"assistant","timestamp":"2026-05-28T20:21:00.000Z","message":{"role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"Reviewed."}]}}"#
+                + "\n", to: mate)
+        fixture.advance(11)
+        await fixture.store.step()
+        #expect(fixture.store.backgroundWork.rows.first?.item.state == .completed)
+        #expect(
+            fixture.store.backgroundWork.rows.first?.item.endedAt
+                == ClaudeTranscriptProjection.date("2026-05-28T20:21:00.000Z"))
+
+        // Another teammate's message, which the lead never records, starts
+        // its next turn.
+        await fixture.files.append(
+            #"{"type":"user","timestamp":"2026-05-28T20:25:00.000Z","message":{"role":"user","content":"<teammate-message teammate_id=\"lexer\">Check the tokens too.</teammate-message>"}}"#
+                + "\n", to: mate)
+        fixture.advance(31)
+        await fixture.store.step()
+        #expect(fixture.store.backgroundWork.rows.first?.item.state == .running)
+        #expect(
+            fixture.store.backgroundWork.rows.first?.item.launchedAt
+                == ClaudeTranscriptProjection.date("2026-05-28T20:25:00.000Z"))
+
+        // One whose transcript stopped changing long ago mid-turn, as when
+        // its Claude Code was stopped, is not listed.
+        let stoppedID = "alexer-0123456789abcdef"
+        await fixture.files.write(
+            #"{"description":"Check the lexer","name":"lexer","taskKind":"in_process_teammate"}"#,
+            at: "\(folder)/agent-\(stoppedID).meta.json")
+        await fixture.files.write(
+            #"{"type":"user","timestamp":"2026-05-28T20:01:00.000Z","message":{"role":"user","content":"<teammate-message teammate_id=\"team-lead\">Check it.</teammate-message>"}}"#
+                + "\n", at: "\(folder)/agent-\(stoppedID).jsonl")
+        fixture.advance(3_600)
+        await fixture.store.step()
+        await fixture.store.step()
+        #expect(fixture.store.backgroundWork.rows.map(\.item.id) == ["teammate:\(agentID)"])
+    }
+
+    @Test func claudePrefetchContinuesWatchingBackgroundCommandWhileHiddenAndStopsOnceDone() async throws {
+        let session = Self.first
+        let path = Self.path(session)
+        let taskID = "b1234abcd"
+        let outputPath = "/tmp/claude-501/-home-dev-proj/\(session)/tasks/\(taskID).output"
+        var reported: [Bool] = []
+        let fixture = Fixture(
+            session: session, program: .claude,
+            timing: AgentChatStore.Timing(activeInterval: .milliseconds(10), idleInterval: .milliseconds(10)),
+            adapter: ChatTranscriptAdapter.standard(for: .claude),
+            onRunningBackgroundWorkChanged: { reported.append($0) })
+        // Launch timestamp is 4h before `now` (past the 3h transcript silence limit),
+        // while the command's output file was just written at `VirtualHostFiles`'s clock (~1_780_000_000).
+        fixture.clock.now = Date(timeIntervalSince1970: 1_780_000_060)
+
+        let initial = [
+            #"{"type":"user","uuid":"u1","timestamp":"2026-05-27T14:00:00.000Z","message":{"role":"user","content":"Watch the release run"}}"#,
+            #"{"type":"assistant","uuid":"a1","parentUuid":"u1","timestamp":"2026-05-27T14:00:01.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_bg1","name":"Bash","input":{"command":"gh run watch 45026501363","description":"Wait for the release run","run_in_background":true}}]}}"#,
+            #"{"type":"user","uuid":"r1","parentUuid":"a1","timestamp":"2026-05-27T14:00:02.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bg1","content":"Command running in background with ID: \#(taskID). Output is being written to: \#(outputPath)"}]},"toolUseResult":{"backgroundTaskId":"\#(taskID)"}}"#,
+            #"{"type":"assistant","uuid":"a2","parentUuid":"r1","timestamp":"2026-05-27T14:00:03.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Watching the release run in the background."}]}}"#,
+        ].joined(separator: "\n") + "\n"
+        await fixture.files.write(initial, at: path)
+        await fixture.files.write("still running...\n", at: outputPath)
+
+        #expect(await fixture.store.prefetch())
+        #expect(!fixture.store.isVisible)
+        #expect(fixture.store.hasRunningBackgroundWork)
+        #expect(fixture.store.backgroundWork.rows.map(\.isStale) == [false])
+        #expect(reported == [true])
+
+        // Without opening Chat or receiving any further Host event, the hidden
+        // watch loop notices the `<task-notification>` completion and stops polling.
+        let completion =
+            #"{"type":"user","uuid":"n1","parentUuid":"a2","timestamp":"2026-05-27T18:14:25.000Z","message":{"role":"user","content":"<task-notification>\n<task-id>\#(taskID)</task-id>\n<tool-use-id>toolu_bg1</tool-use-id>\n<output-file>\#(outputPath)</output-file>\n<status>completed</status>\n<summary>Background command \"Wait for the release run\" completed (exit code 0)</summary>\n</task-notification>"}}"#
+            + "\n"
+        await fixture.files.append(completion, to: path)
+
+        try await Self.waitUntil { !fixture.store.hasRunningBackgroundWork }
+        #expect(reported == [true, false])
+        try await Task.sleep(for: .milliseconds(25))
+        let readsAfterCompletion = await fixture.files.reads.count
+        await fixture.files.append(
+            #"{"type":"user","uuid":"u2","parentUuid":"n1","timestamp":"2026-05-27T18:14:30.000Z","message":{"role":"user","content":"Follow up"}}"#
+                + "\n",
+            to: path)
+        try await Task.sleep(for: .milliseconds(35))
+        #expect(
+            await fixture.files.reads.count == readsAfterCompletion,
+            "hidden watch loop stops once Claude Code background work finishes")
+    }
+
     @Test func prefetchPrewarmsTimelineAndEndResetsIt() async throws {
         let fixture = Fixture(session: Self.first)
         await fixture.files.write(NumberedChatReducer.lines(0..<4), at: Self.path(Self.first))
 
-        let prefetched = await fixture.store.prefetch()
+        let prefetched = await fixture.store.prefetch(warmTimeline: true)
 
         #expect(prefetched)
         #expect(fixture.store.timeline.state.isReady)
@@ -4721,6 +5224,390 @@ struct AgentChatStoreTests {
 
         #expect(fixture.store.conversation.phase == .following(path: Self.path(Self.first)))
         #expect(fixture.store.conversation.transcript.entries.count == 2)
+    }
+
+    @Test func aLocatingReadFailureShowsRetryBannerWithoutLocatingSpinnerOrFalseEmptyState() {
+        let failure = TransportError.hostFileUnreadable(status: 4)
+        var locating = Self.snapshot(.locating)
+        locating.readFailure = failure
+        #expect(
+            ChatBannerLine.lines(hostStatus: .connected, conversation: locating, hasPendingEchoes: false)
+                == [.readFailure(failure)])
+        let locatingSurface = ChatSurfacePresentation(
+            conversation: locating, hasPendingEchoes: false, isHostConnected: true)
+        #expect(locatingSurface == .readFailed)
+        #expect(locatingSurface != .locating)
+        #expect(locatingSurface != .empty)
+
+        var followingFailedEmpty = Self.snapshot(.following(path: "/p.jsonl"))
+        followingFailedEmpty.readFailure = failure
+        #expect(
+            ChatSurfacePresentation(
+                conversation: followingFailedEmpty, hasPendingEchoes: false, isHostConnected: true)
+                == .readFailed)
+
+        var codexWaiting = Self.snapshot(.unavailable(.noSession(.codex)))
+        codexWaiting.readFailure = failure
+        #expect(
+            ChatSurfacePresentation(
+                conversation: codexWaiting, hasPendingEchoes: false, isHostConnected: true, checkingLaunch: true)
+                == .unavailable(.noSession(.codex)))
+
+        let cleanLocating = Self.snapshot(.locating)
+        #expect(
+            ChatSurfacePresentation(conversation: cleanLocating, hasPendingEchoes: false, isHostConnected: true)
+                == .locating)
+        let cleanFollowingEmpty = Self.snapshot(.following(path: "/p.jsonl"))
+        #expect(
+            ChatSurfacePresentation(
+                conversation: cleanFollowingEmpty, hasPendingEchoes: false, isHostConnected: true)
+                == .empty)
+    }
+
+    @Test func aTimedOutReadTakesTheConversationsPlaceOrABannerOverSavedMessages() {
+        for phase: ChatConversationSnapshot.Phase in [.locating, .following(path: "/p.jsonl")] {
+            var empty = Self.snapshot(phase)
+            empty.readFailure = .hostFileTimedOut
+            #expect(
+                ChatSurfacePresentation(conversation: empty, hasPendingEchoes: false, isHostConnected: true)
+                    == .readTimedOut)
+            #expect(ChatBannerLine.lines(hostStatus: .connected, conversation: empty, hasPendingEchoes: false).isEmpty)
+
+            var saved = Self.snapshot(phase, entries: [Self.savedEntry])
+            saved.readFailure = .hostFileTimedOut
+            #expect(
+                ChatSurfacePresentation(conversation: saved, hasPendingEchoes: false, isHostConnected: true)
+                    == .timeline)
+            let lines = ChatBannerLine.lines(hostStatus: .connected, conversation: saved, hasPendingEchoes: false)
+            #expect(lines == [.readTimedOut(showingSavedMessages: true)])
+            #expect(lines.map(\.text) == ["The Host is slow to answer. Showing saved messages."])
+        }
+
+        var codexWaiting = Self.snapshot(.unavailable(.noSession(.codex)))
+        codexWaiting.readFailure = .hostFileTimedOut
+        #expect(
+            ChatSurfacePresentation(
+                conversation: codexWaiting, hasPendingEchoes: false, isHostConnected: true, checkingLaunch: true)
+                == .unavailable(.noSession(.codex)))
+        #expect(
+            ChatBannerLine.lines(hostStatus: .connected, conversation: codexWaiting, hasPendingEchoes: false)
+                == [.readTimedOut(showingSavedMessages: false)])
+    }
+
+    @Test func rebuiltRexChatPoliciesKeepDraftsAndAttachmentsWithTheirConversation() async throws {
+        actor HostEvidence {
+            var session: ChatSessionEvidence = .unavailable(.noConversationYet(.claude))
+            var writes: [String] = []
+            func record(_ text: String) { writes.append(text) }
+            func bind(_ id: String) { session = .bound(sessionID: id, transcriptRoot: nil, directory: nil) }
+        }
+        let evidence = HostEvidence()
+        let files = VirtualHostFiles()
+        let agent = Self.agent(session: nil, program: .claude)
+        func makeChat(_ scope: String) -> AgentChatStore {
+            let source = AgentChatSource(hostID: Self.host, socketLocation: .defaultSession, files: files.hostFiles(),
+                agentInfo: { agent }, cache: VolatileChatTranscriptCache(), adapter: NumberedChatReducer.adapter(),
+                sessionEvidence: { await evidence.session }, requiresIndependentInputSession: true, coreScope: scope)
+            return AgentChatStore(agentID: .init(hostID: Self.host, paneID: agent.paneID), agent: agent, program: .claude, source: source)
+        }
+        let chat = makeChat("rex:first-server")
+        defer { chat.end() }
+        let composer = AgentComposerStore(target: agent.paneID) { input in
+            await evidence.record(input.text)
+            return agent
+        }
+        func policy(_ store: AgentChatStore) -> ComposerDeliveryPolicy {
+            var policy = ComposerDeliveryPolicy.chat(rules: .init(program: .claude, commands: []), activity: { .idle },
+                readScreen: { try ScreenFixture.screen("claude-01-ready") },
+                confirmSession: { await store.confirmSessionBeforeSend(for: composer) })
+            policy.sessionWrite = store.composerWriteCheck(for: composer)
+            policy.verify = nil
+            return policy
+        }
+        func refresh(_ chat: AgentChatStore) async {
+            chat.sessionEvidenceMayHaveChanged()
+            await chat.step()
+        }
+        await refresh(chat)
+        composer.bindChatDraft(to: chat.composerSessionID, program: .claude)
+        composer.replaceDraft(with: "first message before the host has a session")
+        #expect(await composer.send(policy: policy(chat)) == .deliveredViaPrompt)
+        await evidence.bind(Self.first)
+        await refresh(chat)
+        let firstOwner = try #require(chat.composerSessionID)
+        composer.bindChatDraft(to: firstOwner, program: .claude)
+        let text = "keep this in A"
+        let attachment = "/private/tmp/heeler-lab-draft/A.png"
+        composer.replaceDraft(with: text)
+        composer.imageStagingDidBegin(operationID: 1)
+        composer.imageStagingDidComplete(operationID: 1, path: attachment, preview: nil)
+        await evidence.bind(Self.second)
+        await refresh(chat)
+        let secondOwner = try #require(chat.composerSessionID)
+        try #require(secondOwner != firstOwner)
+        // SwiftUI may calculate B's policy before its change handler parks A.
+        for _ in 0..<2 {
+            guard case .refused = await composer.send(policy: policy(chat)) else {
+                Issue.record("A rebuilt policy submitted another conversation's draft")
+                return
+            }
+            #expect(composer.draft == text && composer.readyImagePaths == [attachment])
+        }
+        composer.bindChatDraft(to: secondOwner, program: .claude)
+        #expect(composer.draft.isEmpty && composer.readyImagePaths.isEmpty)
+        #expect(await composer.send(policy: policy(chat)) == .ignored)
+        composer.replaceDraft(with: "only B")
+        #expect(await composer.send(policy: policy(chat)) == .deliveredViaPrompt)
+        composer.replaceDraft(with: "another draft for B")
+        await evidence.bind(Self.first)
+        await refresh(chat)
+        composer.bindChatDraft(to: chat.composerSessionID, program: .claude)
+        #expect(composer.draft == text && composer.readyImagePaths == [attachment])
+        let otherServer = makeChat("rex:another-server")
+        defer { otherServer.end() }
+        await refresh(otherServer)
+        guard case .refused = await composer.send(policy: policy(otherServer)) else {
+            Issue.record("A new server at the same socket inherited the old draft")
+            return
+        }
+        composer.bindChatDraft(to: otherServer.composerSessionID, program: .claude)
+        #expect(composer.draft.isEmpty && composer.readyImagePaths.isEmpty)
+        composer.replaceDraft(with: "explicit terminal input")
+        #expect(await composer.send(policy: .terminal) == .deliveredViaPrompt)
+        composer.bindChatDraft(to: secondOwner, program: .claude)
+        #expect(composer.draft == "another draft for B")
+        let writes = await evidence.writes
+        #expect(writes == ["first message before the host has a session ", "only B ", "explicit terminal input"])
+    }
+
+    @Test(arguments: [ChatProgram.droid, .devin])
+    func rexDroidAndDevinDraftsUseTheRestoredServerIdentity(_ program: ChatProgram) async throws {
+        let agent = Self.agent(session: nil, program: program)
+        let host = Self.host
+        let session = program == .devin ? "aabbccdd" : Self.first
+        let firstScope = ChatCacheKey.rexScope(coreID: "first")
+        let replacementScope = ChatCacheKey.rexScope(coreID: "replacement")
+        func target(_ scope: String?, pid: String) -> DroidDialogTarget {
+            .init(scope: (scope ?? "herdr") + "/pane/" + pid, pid: pid, start: "birth-" + pid,
+                  directory: Self.cwd, sessionID: session, transcriptFolder: "/home/lab/account/devin/cli",
+                  rexServerScope: scope)
+        }
+        func store(_ target: DroidDialogTarget) -> AgentChatStore {
+            var screen = BlockedScreenIO.unavailable
+            screen.droidTarget = { target }
+            let source = AgentChatSource(hostID: host, socketLocation: .defaultSession, files: VirtualHostFiles().hostFiles(),
+                agentInfo: { agent }, cache: VolatileChatTranscriptCache(), adapter: NumberedChatReducer.adapter(),
+                screen: screen, sessionEvidence: { .bound(sessionID: session, transcriptRoot: nil, directory: nil) },
+                requiresIndependentInputSession: true, coreScope: target.rexServerScope)
+            return AgentChatStore(agentID: .init(hostID: host, paneID: agent.paneID), agent: agent, program: program, source: source)
+        }
+        func strongPreflight(_ target: DroidDialogTarget, owner: String) async -> ComposerRefusal? {
+            var policy = ComposerDeliveryPolicy.terminal
+            policy.checkedProgram = program
+            policy.requiresSinglePrompt = true
+            policy.droidTarget = { target }
+            policy.displayedDroidTarget = { target }
+            policy.droidScreen = BlockedScreenIO.unavailable.readScreen
+            return await policy.prepare("approval feedback", for: owner)
+        }
+        let first = target(firstScope, pid: "11")
+        let restored = target(firstScope, pid: "22")
+        let replacement = target(replacementScope, pid: "11")
+        let herdr = target(nil, pid: "11")
+        #expect(herdr.draftID(for: program) == (program == .devin ? "/home/lab/account/devin/cli#" + session : session))
+        let original = store(first), after = store(restored), other = store(replacement)
+        defer { original.end(); after.end(); other.end() }
+        for chat in [original, after, other] { await chat.step() }
+        let owner = try #require(original.composerSessionID)
+        try #require(after.composerSessionID == owner && other.composerSessionID != owner)
+        #expect(await strongPreflight(restored, owner: owner) == nil)
+        #expect(await strongPreflight(replacement, owner: owner) != nil)
+        let composer = AgentComposerStore(target: agent.paneID) { _ in throw TransportError.cancelled }
+        composer.bindChatDraft(to: owner, program: program)
+        composer.replaceDraft(with: "Original server's draft")
+        let admits = try #require(original.composerWriteCheck(for: composer))
+        #expect(await admits(first))
+        #expect(await !admits(restored))
+        #expect(await !admits(replacement))
+        var wrongSession = first
+        wrongSession.sessionID = "another-conversation"
+        #expect(await !admits(wrongSession))
+        composer.imageStagingDidBegin(operationID: 1)
+        composer.imageStagingDidComplete(operationID: 1, path: "/tmp/heeler-lab-draft/A.png", preview: nil)
+        composer.bindChatDraft(to: other.composerSessionID, program: program)
+        #expect(composer.draft.isEmpty && composer.readyImagePaths.isEmpty)
+        composer.bindChatDraft(to: after.composerSessionID, program: program)
+        #expect(composer.draft == "Original server's draft" && composer.readyImagePaths == ["/tmp/heeler-lab-draft/A.png"])
+    }
+
+    @Test func aRexChatStopRequiresTheSameIndependentlyBoundOpenTurn() async throws {
+        actor Evidence {
+            var answer: ChatSessionEvidence
+            init(_ answer: ChatSessionEvidence) { self.answer = answer }
+            func set(_ answer: ChatSessionEvidence) { self.answer = answer }
+        }
+        let path = Self.piPath(.pi)
+        let bound = ChatSessionEvidence.bound(sessionID: path, transcriptRoot: nil, directory: Self.cwd)
+        let evidence = Evidence(bound)
+        let agent = Self.piAgent(.pi, status: .working)
+        let files = VirtualHostFiles()
+        let source = AgentChatSource(hostID: Self.host, socketLocation: .defaultSession, files: files.hostFiles(),
+            agentInfo: { agent }, cache: VolatileChatTranscriptCache(), adapter: try #require(ChatTranscriptAdapter.standard(for: .pi)),
+            sessionEvidence: { await evidence.answer }, requiresIndependentInputSession: true)
+        let store = AgentChatStore(agentID: .init(hostID: Self.host, paneID: agent.paneID), agent: agent, program: .pi, source: source)
+        defer { store.end() }
+        let first = Self.piHeader + "\n" + Self.ompMessage("u1", parent: nil, role: "user", "first turn")
+        await files.write(first, at: path)
+        await store.step()
+        let input = try #require(store.composerSessionInputCheck)
+        try #require(await input())
+        let old = store.rexStopVerification()
+        try #require(await old())
+
+        let next = first + Self.ompMessage("u2", parent: "u1", role: "user", "second turn")
+        await files.write(next, at: path)
+        #expect(!(await old()))
+        let second = store.rexStopVerification()
+        try #require(await second())
+        await evidence.set(.picked(sessionID: path, transcriptRoot: nil))
+        #expect(!(await second()))
+        #expect(await input())
+        #expect(await store.confirmSessionBeforeSend() == nil)
+        await evidence.set(.unavailable(.multipleSessions(.pi)))
+        #expect(!(await second()))
+        await evidence.set(.bound(sessionID: Self.second, transcriptRoot: nil, directory: Self.cwd))
+        #expect(!(await second()))
+    }
+
+    @Test func aProcessBoundSessionCheckFailureRecoversAutomaticallyWithoutManualRetry() async throws {
+        actor EvidenceBox {
+            var failure: TransportError? = .hostFileUnreadable(status: 3)
+            var reads = 0
+            let sessionID: String
+
+            init(sessionID: String) {
+                self.sessionID = sessionID
+            }
+
+            func setFailure(_ next: TransportError?) {
+                failure = next
+            }
+
+            func check() throws -> ChatSessionEvidence {
+                reads += 1
+                if let failure { throw failure }
+                return .bound(sessionID: sessionID, transcriptRoot: "/home/dev/.claude", directory: "/home/dev/proj")
+            }
+        }
+
+        let files = VirtualHostFiles()
+        await files.write(NumberedChatReducer.lines(0..<3), at: Self.path(Self.first))
+        let clock = Clock()
+        let evidence = EvidenceBox(sessionID: Self.first)
+        let agent = Self.agent(session: nil, program: .claude)
+        let store = AgentChatStore(
+            agentID: ConsoleAgent.ID(hostID: Self.host, paneID: agent.paneID),
+            agent: agent,
+            program: .claude,
+            source: AgentChatSource(
+                hostID: Self.host,
+                socketLocation: .defaultSession,
+                files: files.hostFiles(),
+                agentInfo: { agent },
+                cache: VolatileChatTranscriptCache(),
+                adapter: NumberedChatReducer.adapter(),
+                sessionEvidence: { try await evidence.check() },
+                coreScope: "core-1"),
+            timing: AgentChatStore.Timing(
+                activeInterval: .milliseconds(5), idleInterval: .milliseconds(5), sessionRecheck: 5),
+            now: { clock.now })
+
+        await store.step()
+        #expect(store.conversation.readFailure == .hostFileUnreadable(status: 3))
+        #expect(await evidence.reads == 1)
+
+        // Before `sessionRecheck` elapses, no tight-loop recheck runs.
+        clock.now = clock.now.addingTimeInterval(2)
+        await store.step()
+        #expect(await evidence.reads == 1)
+
+        // Once permissions / SFTP recover (`chmod 644`), the next periodic recheck clears
+        // `readFailure` and opens the conversation without requiring manual `Retry`.
+        await evidence.setFailure(nil)
+        clock.now = clock.now.addingTimeInterval(4)
+        await store.step()
+
+        #expect(await evidence.reads == 2)
+        #expect(store.conversation.readFailure == nil)
+        #expect(store.conversation.phase == .following(path: Self.path(Self.first)))
+        #expect(Self.ids(store) == NumberedChatReducer.ids(0..<3))
+    }
+
+    @Test func sessionFileClientPoolRetiresCondemnedClientOnConcurrentTimeoutAndStatus4() async throws {
+        func failure(_ error: any Error) -> (TransportError, Bool)? {
+            HeelerSSHTransport.hostFileFailure(for: error).map { ($0.error, $0.retiresChannel) }
+        }
+        #expect(failure(AsyncDeadlineError.timedOut)! == (.hostFileTimedOut, true))
+        #expect(failure(SSHError.sftpFailure(status: 4))! == (.hostFileUnreadable(status: 4), true))
+        #expect(failure(SSHError.sftpFailure(status: 5))! == (.hostFileUnreadable(status: 5), true))
+        #expect(failure(SSHError.sftpFailure(status: 2))! == (.hostFileUnreadable(status: 2), false))
+        #expect(failure(SSHError.sftpFailure(status: 3))! == (.hostFileUnreadable(status: 3), false))
+
+        let admission = SSHChannelAdmission()
+        let lease1 = try await admission.acquire(.ordinarySession, priority: .interactive)
+        let lease2 = try await admission.acquire(.ordinarySession, priority: .interactive)
+        var pool = SessionFileClientPool<Int>()
+
+        let installed1 = pool.install(client: 101, lease: lease1)
+        let acquiredA = pool.acquireCurrent()
+        let acquiredB = pool.acquireCurrent()
+        let readerA = try #require(acquiredA)
+        let readerB = try #require(acquiredB)
+        #expect(readerA.id == installed1 && readerA.client == 101)
+        #expect(readerB.id == installed1 && readerB.client == 101)
+
+        // Reader A times out while Reader B (`chat.prefetch`) is still in flight (`readsInFlight == 2`):
+        // client 101 is condemned immediately so `Retry` opens a fresh client, while lease1 stays held
+        // until both in-flight operations exit.
+        #expect(pool.condemn(id: readerA.id) == nil)
+        #expect(pool.currentID == nil)
+        #expect(pool.acquireCurrent() == nil)
+
+        // Immediate `Retry` installs and acquires fresh client 102 before Reader A/B finish unwinding.
+        let installed2 = pool.install(client: 102, lease: lease2)
+        let acquiredRetry = pool.acquireCurrent()
+        let retryReader = try #require(acquiredRetry)
+        #expect(retryReader.id == installed2 && retryReader.client == 102)
+
+        // Reader A unwinds cancellation; Reader B is still running on condemned client 101.
+        #expect(pool.finishRead(id: readerA.id, retiresChannel: false).retired == nil)
+        #expect(pool.entryCount == 2)
+
+        // Reader B finishes -> condemned client 101 is finally returned for close + lease release.
+        let retired1 = pool.finishRead(id: readerB.id, retiresChannel: false).retired
+        #expect(retired1?.client == 101)
+        await retired1?.lease.release()
+        #expect(pool.entryCount == 1)
+        #expect(pool.currentID == installed2)
+
+        // Benign file-level status (`status 3`, `retiresChannel: false`) preserves client 102.
+        let benignOutcome = pool.finishRead(id: retryReader.id, retiresChannel: false)
+        #expect(benignOutcome.retired == nil)
+        #expect(benignOutcome.becameIdleCurrentID == installed2)
+        #expect(pool.isCurrentIdle(installed2))
+
+        // Generic `SSH_FX_FAILURE` (`status 4`, `retiresChannel: true`) under concurrency retires 102.
+        let acquiredC = pool.acquireCurrent()
+        let acquiredD = pool.acquireCurrent()
+        let readerC = try #require(acquiredC)
+        let readerD = try #require(acquiredD)
+        #expect(pool.finishRead(id: readerC.id, retiresChannel: true).retired == nil)
+        #expect(pool.currentID == nil)
+        #expect(pool.acquireCurrent() == nil)
+        let retired2 = pool.finishRead(id: readerD.id, retiresChannel: false).retired
+        #expect(retired2?.client == 102)
+        await retired2?.lease.release()
+        #expect(pool.entryCount == 0)
     }
 
     private static func savedIDs(_ cache: VolatileChatTranscriptCache, _ key: ChatCacheKey) async -> [String] {

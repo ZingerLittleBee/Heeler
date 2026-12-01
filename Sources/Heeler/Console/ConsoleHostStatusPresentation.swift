@@ -13,8 +13,6 @@ struct ConsoleHostStatusPresentation: Equatable, Identifiable {
         case critical
     }
 
-    /// The condition `status` words, kept apart from its copy so a summary
-    /// counts Hosts per condition in whole localized phrases.
     enum Condition: Equatable {
         case paused
         case connecting
@@ -24,7 +22,6 @@ struct ConsoleHostStatusPresentation: Equatable, Identifiable {
         case loadingAgents
         case loadingTerminals
 
-        /// A few words for a compact row.
         var title: String {
             switch self {
             case .paused: String(localized: "Paused")
@@ -37,7 +34,6 @@ struct ConsoleHostStatusPresentation: Equatable, Identifiable {
             }
         }
 
-        /// "3 reconnecting": how many Hosts share the condition.
         func countText(_ count: Int) -> String {
             switch self {
             case .paused: String(localized: "\(count) paused")

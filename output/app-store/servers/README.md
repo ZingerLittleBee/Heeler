@@ -1,6 +1,6 @@
 # Servers App Store screenshot
 
-`compose_servers.py` renders "Herdr, tmux or Rex." as the second image of all
+`compose_servers.py` renders "Herdr, Tmux or Rex." as the second image of all
 three screenshot slots:
 
 | Slot | Export | Size |
@@ -10,16 +10,18 @@ three screenshot slots:
 | iPhone Duo | `../iphone-duo/exports/01a-herdr-tmux-rex.png` | 2853 × 2007 |
 
 Each image pairs the Hosts list's row for one machine, which carries a tag per
-Server, with that Host's Servers section, where Herdr TUI, herdr-core, tmux and
+Server, with that Host's Servers section, where Herdr TUI, Herdr Core, Tmux and
 Rex each have a switch. Pieces are cropped and scaled, never repainted.
 
 ## Sources
 
-`sources/` holds two unedited captures per device, taken on 2026-11-20 from the
-iPhone 17 Pro Max and iPad Pro 13-inch (M5) simulators, running a development
-build of 0.1.21.
+`sources/` holds two unedited captures per device, taken on 2026-11-29 from the
+iPhone 17 Pro Max and iPad Pro 13-inch (M5) simulators on iOS 27.0, running a
+development build of main after 0.1.25. The iPad captures are portrait, from a
+window, where both pages are sheets.
 
-- `*-hosts.png` shows the Hosts list.
+- `*-hosts.png` shows the Hosts list with Studio Mac and Build Server. The
+  image keeps Studio Mac's row.
 - `*-host.png` shows the Host page of Studio Mac.
 
 The iPhone Duo image is composed from the iPhone captures. Folded, the Duo lays

@@ -14,6 +14,9 @@ struct HostCapabilities: Equatable, Sendable {
     let startsAgents: Bool
     let startsTerminals: Bool
     let renameAgent: Bool
+    /// Renaming a conversation through its harness has a separate input path.
+    var renamesConversationTitles = false
+    var renamesExistingTabs = false
     /// Read through `renameWorkspace(id:)`, which answers per Workspace.
     let renamesWorkspaces: Bool
     let worktrees: Bool
@@ -26,21 +29,28 @@ struct HostCapabilities: Equatable, Sendable {
     /// One client at a time holds a terminal, so another may take it over. A
     /// herdr-core Terminal has no such thing: every viewer may type (ADR 0031).
     var takeOver = true
+    /// An off-screen terminal attach can stay connected without holding the
+    /// remote pane's size away from other clients (ADR 0017). Herdr TUI direct
+    /// attach holds the server's resize lock until the client disconnects, so
+    /// leaving detaches at once instead of retaining an idle attach.
+    var retainsHiddenTerminals = true
     /// The Composer's Stop, which shows in Send's place.
     var composerStop = true
     var desktopAppNaming: HerdrAppNaming?
     /// The programs Chat opens for; nil for every one it can read.
     var chatPrograms: Set<ChatProgram>?
+    var readOnlyChatPrograms: Set<ChatProgram> = []
+    var requiresBoundAntigravity = false
     /// A core on a native Windows machine. Its Terminals start in directories of that
     /// machine's form, and Send, staging and Chat each read it for their own rule.
     var isNativeWindowsCore = false
+    var offersAmpPlugin = false
+    var offersDroidChatHook = false
     /// Changes, Skills and Grok Build's status edit run POSIX scripts on the Host.
     /// A native Windows core Host offers none of them, rather than failing once
     /// opened; a native Windows Herdr TUI Host keeps what it has always shown.
     var hostScripts = true
-    /// An Agent's row reads its Changes totals. A Rex Host runs nothing on the
-    /// machine for them (ADR 0056); every other kind's rows read them, offered
-    /// in the detail or not.
+    /// An Agent's row reads its Changes totals.
     var rowsReadChanges = true
     /// A terminal has one stream per client, so it shows in one window at a
     /// time: its Agent's row offers no window of its own, as a Terminals row
@@ -50,20 +60,31 @@ struct HostCapabilities: Equatable, Sendable {
     /// 0056).
     var terminalsShowInOneWindow = false
 
+    /// A Rex Host can read Skills and Changes and create a linked checkout over its POSIX SSH connection.
+    var rexAPIRevision: Int?
+    var rexAgentLaunchUnavailable: String?
+    var rexProjects = false
+    var readsProjects: Bool { hostScripts || rexProjects }
+    var createsWorktrees: Bool { worktrees || (rexProjects && startsAgents) }
+
     /// Whether an Agent in this directory offers Changes, wherever it does.
     func offersChanges(directory: String?) -> Bool {
-        hostScripts && directory != nil
+        readsProjects && directory != nil
     }
 
     /// Whether an Agent in this directory offers Files: a path SFTP can
     /// list. A native Windows machine's directories wait for a test there.
     func offersFiles(directory: String?) -> Bool {
-        guard let directory, !isNativeWindowsCore else { return false }
+        guard let directory else { return false }
+        if offersWindowsFiles {
+            return RemoteFilePath.isAcceptable(RemoteFilePath.windowsForSFTP(directory))
+        }
+        guard !isNativeWindowsTUI else { return false }
         return RemoteFilePath.isAcceptable(directory)
     }
 
     func offersChat(for program: ChatProgram) -> Bool {
-        chat && chatPrograms?.contains(program) != false
+        chat && (program != .amp || offersAmpPlugin) && (readOnlyChatPrograms.contains(program) || chatPrograms?.contains(program) != false)
     }
 
     func renameWorkspace(id: String) -> Bool {
@@ -75,14 +96,19 @@ struct HostCapabilities: Equatable, Sendable {
     /// A Host that names a Workspace it creates, such as a tmux session, and
     /// does not also name Tabs. Existing memberwise callers leave it off.
     var namesCreatedWorkspaces = false
-    /// A Pane's id is the server's own, the one its command line takes for the
-    /// Pane (`herdr pane read`, `tmux send-keys -t`), so a row offers to copy
-    /// it. A herdr-core Terminal's address and the id Heeler writes for a Rex
-    /// block (ADR 0050) are not offered: nothing on the machine takes them.
+    /// A row offers to copy the id `copyablePaneID(_:)` gives, the one the
+    /// server's command line takes for the Pane (`herdr pane read`,
+    /// `tmux send-keys -t`, `rex capture -b`).
     var copiesPaneID = false
+    var copiesRexBlockIDs = false
+
+    func copyablePaneID(_ paneID: String) -> String? {
+        guard copiesPaneID else { return nil }
+        guard copiesRexBlockIDs else { return paneID }
+        return RexPaneAddress(paneID: paneID)?.blockID
+    }
     /// Move to Workspace: a Pane moves into a new Tab of another Workspace,
-    /// or into a Workspace of its own, with what runs in it. Only Herdr TUI
-    /// serves it (`pane.move`).
+    /// or into a Workspace of its own, with what runs in it.
     var movesPanes = false
 
     /// What New Terminal asks for beside a Terminal in this directory. Nil on a
@@ -93,9 +119,15 @@ struct HostCapabilities: Equatable, Sendable {
         return ShellTerminalCreationRequest(workspaceID: workspaceID, cwd: cwd)
     }
 
+    /// A Host whose directories, as it reports them, may be a native Windows
+    /// machine's: a Rex Host's, on whichever system its server runs.
+    var startsInWindowsDirectories = false
+    var offersWindowsFiles = false
+    var isNativeWindowsTUI = false
+
     /// Whether a Terminal here can start in this directory.
     func startsIn(_ directory: String) -> Bool {
-        RemoteHostPath.isStartDirectory(directory, allowingWindows: isNativeWindowsCore)
+        RemoteHostPath.isStartDirectory(directory, allowingWindows: isNativeWindowsCore || startsInWindowsDirectories)
     }
 
     /// What a window may do with this Host's terminals. Windows only take
@@ -125,54 +157,74 @@ extension HostCapabilities {
         coreLinuxChatPrograms: Set<ChatProgram> = confirmedLinuxCoreChatPrograms,
         coreMacOSChatPrograms: Set<ChatProgram> = confirmedMacOSCoreChatPrograms,
         coreWindowsChatPrograms: Set<ChatProgram> = confirmedWindowsCoreChatPrograms,
-        isLocatingCore: Bool = false
+        isLocatingCore: Bool = false, rexAcceptsCommand: Bool = false, rexAPIRevision: Int? = nil
     ) {
-        // A Rex Host starts and closes no Agent, Terminal or Tab, renames
-        // nothing, has no Worktrees, Host scripts or layout, and is never
-        // taken over (ADR 0049), so it stays out of New Agent and New
-        // Terminal. Its Terminals and Agents open and take input (ADRs 0051 to
-        // 0054). Its Agents offer Composer Send and Stop, and Chat for
-        // `rexChatPrograms` once the server has named Linux or macOS, read and
-        // typed over the Host's own connection (ADRs 0055 and 0056). Named
-        // so, it also stages images and files over SFTP for them, as a tmux
-        // Host does.
+        // Rex lists and opens terminals on every supported kernel. POSIX project
+        // reads and launches depend on the SSH account; Chat uses each kernel's
+        // confirmed harnesses and its own foreground checks (ADRs 0049–0056).
         guard serverKind != .rex else {
             let rexChatPrograms: Set<ChatProgram>? =
                 switch coreKernel {
                 case HerdrCoreLocator.linuxKernel, HerdrCoreLocator.macOSKernel: Self.rexChatPrograms
+                case HerdrCoreLocator.windowsKernel: Self.rexWindowsChatPrograms
                 default: nil
                 }
+            let posix = coreKernel == HerdrCoreLocator.macOSKernel || coreKernel == HerdrCoreLocator.linuxKernel
+            let hasKnownKernel = rexChatPrograms != nil
+            let canCloseTab = (rexAPIRevision ?? 0) >= RexControlProtocol.undoableCloseMinimumRevision
+            let canMovePanes = (rexAPIRevision ?? 0) >= RexControlProtocol.transferWindowMinimumRevision
             self.init(
-                startsAgents: false, startsTerminals: false, renameAgent: false, renamesWorkspaces: false,
-                worktrees: false, uploads: rexChatPrograms != nil, composerSend: true, chat: rexChatPrograms != nil,
-                tabNames: false, closeTab: false, syncLayoutFromPlugin: false, takeOver: false,
+                startsAgents: hasKnownKernel && rexAcceptsCommand, startsTerminals: true, renameAgent: hasKnownKernel, renamesWorkspaces: hasKnownKernel,
+                worktrees: posix, uploads: hasKnownKernel, composerSend: true, chat: hasKnownKernel,
+                tabNames: hasKnownKernel, closeTab: canCloseTab, syncLayoutFromPlugin: false, takeOver: false,
                 composerStop: true, chatPrograms: rexChatPrograms ?? [], hostScripts: false,
-                rowsReadChanges: false, terminalsShowInOneWindow: true)
+                rowsReadChanges: posix, terminalsShowInOneWindow: true, namesCreatedWorkspaces: true,
+                copiesPaneID: true, copiesRexBlockIDs: true, movesPanes: canMovePanes,
+                startsInWindowsDirectories: true)
+            renamesExistingTabs = hasKnownKernel
+            renamesConversationTitles = posix
+            offersWindowsFiles = coreKernel == HerdrCoreLocator.windowsKernel
+            if posix {
+                offersAmpPlugin = true
+                requiresBoundAntigravity = true
+            }
+            self.rexAPIRevision = rexAPIRevision
+            rexProjects = posix
+            if !startsAgents {
+                if hasKnownKernel && rexAPIRevision != nil {
+                    rexAgentLaunchUnavailable = String(localized: "This Rex server has not confirmed support for launching commands. You can start the Agent in Terminal.")
+                } else {
+                    rexAgentLaunchUnavailable = String(localized: "Connect to the Rex server so Heeler can check whether it can start Agents.")
+                }
+            }
+            offersDroidChatHook = rexChatPrograms?.contains(.droid) == true && coreKernel != HerdrCoreLocator.windowsKernel
             return
         }
-        // A tmux Host starts Agents and Terminals, renames a Workspace, closes
-        // a Pane or a Tab, opens a Worktree, stages images and files over SFTP,
-        // runs POSIX Host scripts for Changes, Skills, and harness edits, and
-        // offers Composer Send, Stop, and Chat for confirmed POSIX programs once
-        // a probe has named Linux or macOS. It does not rename an Agent, take
-        // over a Terminal, or name Tabs.
         guard serverKind != .tmux else {
             let tmuxChatPrograms: Set<ChatProgram>? =
                 switch coreKernel {
-                case HerdrCoreLocator.linuxKernel: coreLinuxChatPrograms
-                case HerdrCoreLocator.macOSKernel: coreMacOSChatPrograms
+                case HerdrCoreLocator.linuxKernel, HerdrCoreLocator.macOSKernel: Self.tmuxChatPrograms
                 default: nil
                 }
             self.init(
-                startsAgents: true, startsTerminals: true, renameAgent: false, renamesWorkspaces: true,
+                startsAgents: true, startsTerminals: true, renameAgent: true, renamesWorkspaces: true,
                 worktrees: true, uploads: true, composerSend: true, chat: tmuxChatPrograms != nil,
-                tabNames: false, closeTab: true, syncLayoutFromPlugin: false, takeOver: false,
-                composerStop: true, chatPrograms: tmuxChatPrograms, hostScripts: true,
-                namesCreatedWorkspaces: true, copiesPaneID: true)
+                tabNames: true, closeTab: true, syncLayoutFromPlugin: false, takeOver: false,
+                composerStop: true, chatPrograms: tmuxChatPrograms,
+                offersAmpPlugin: tmuxChatPrograms?.contains(.amp) == true,
+                hostScripts: true,
+                namesCreatedWorkspaces: true, copiesPaneID: true, movesPanes: true)
+            renamesExistingTabs = true
+            renamesConversationTitles = true
+            offersDroidChatHook = tmuxChatPrograms?.contains(.droid) == true
             return
         }
         let offered = serverKind == .herdrTUI
-        let coreOnPosix = serverKind == .herdrCore && platform == .posix
+        let tuiOnWindows = offered && platform == .nativeWindows
+        let coreOnWindows =
+            serverKind == .herdrCore
+            && (platform == .nativeWindows || coreKernel == HerdrCoreLocator.windowsKernel)
+        let coreOnPosix = serverKind == .herdrCore && platform == .posix && !coreOnWindows
         let coreChatPrograms: Set<ChatProgram>? =
             switch coreKernel {
             case HerdrCoreLocator.linuxKernel where coreOnPosix: coreLinuxChatPrograms
@@ -180,16 +232,13 @@ extension HostCapabilities {
             default: nil
             }
         let coreChat = coreChatPrograms != nil
-        let coreOnWindows =
-            serverKind == .herdrCore
-            && (platform == .nativeWindows || coreKernel == HerdrCoreLocator.windowsKernel)
         let windowsChatPrograms = coreOnWindows ? coreWindowsChatPrograms.intersection(Self.windowsCoreChatCandidates) : []
         let coreStillUnknown =
             serverKind == .herdrCore && isLocatingCore && platform == nil && coreKernel == nil
         let starts = !coreStillUnknown
         self.init(
             startsAgents: starts, startsTerminals: starts,
-            renameAgent: offered, renamesWorkspaces: offered, worktrees: offered || coreOnPosix,
+            renameAgent: offered || serverKind == .herdrCore, renamesWorkspaces: offered, worktrees: offered || coreOnPosix,
             uploads: offered || coreOnPosix || coreOnWindows,
             composerSend: offered || coreOnPosix || coreOnWindows,
             chat: offered || coreChat || !windowsChatPrograms.isEmpty,
@@ -197,11 +246,22 @@ extension HostCapabilities {
             syncLayoutFromPlugin: offered, takeOver: offered,
             composerStop: offered || coreOnPosix || coreOnWindows,
             desktopAppNaming: coreOnPosix ? desktopAppNaming : nil,
-            chatPrograms: coreChatPrograms ?? (coreOnWindows ? windowsChatPrograms : nil),
+            chatPrograms: coreChatPrograms
+                ?? (coreOnWindows
+                    ? windowsChatPrograms
+                    : (tuiOnWindows ? AgentChatAvailability.nativeWindowsFilePrograms : nil)),
             isNativeWindowsCore: coreOnWindows,
-            hostScripts: !coreOnWindows,
-            copiesPaneID: offered,
-            movesPanes: offered)
+            offersAmpPlugin: (offered && platform == .posix) || (coreOnPosix && coreChatPrograms?.contains(.amp) == true),
+            hostScripts: !coreOnWindows && !tuiOnWindows,
+            rowsReadChanges: !tuiOnWindows,
+            copiesPaneID: offered || serverKind == .herdrCore,
+            movesPanes: offered || serverKind == .herdrCore,
+            startsInWindowsDirectories: tuiOnWindows)
+        offersWindowsFiles = coreOnWindows
+        isNativeWindowsTUI = tuiOnWindows
+        retainsHiddenTerminals = !offered
+        offersDroidChatHook = coreChatPrograms?.contains(.droid) == true
+        renamesConversationTitles = offered || serverKind == .herdrCore
     }
 
     /// What Chat on a native Windows core Host can ever open (ADR 0034). Codex and
@@ -220,51 +280,35 @@ extension HostCapabilities {
     /// box under the profile's band (`π-hwa > `).
     static let confirmedWindowsCoreChatPrograms: Set<ChatProgram> = [.claude, .grok, .pi, .omp]
 
-    /// The programs whose Chat a Linux core Host opens, each once the owner's check of
-    /// it passed and was recorded (ADR 0034). On hc-lab: Claude Code 2.1.288 and 2.1.316
-    /// against a mock API (2026-11-02), and, on herdr-core 0.1.13 (2026-11-03), Codex
-    /// 0.165.0 started with `--no-daemon` and Grok Build 1.0.70 signed in, and Pi 1.4.0
-    /// and Oh My Pi 18.13.3 on an API-key provider. OpenCode stays off, since this list
-    /// turns a program on for every release: 2.2.2 passed, but on the recheck
-    /// (2026-11-04) a 1.19.5 Agent's last turn never ended in Chat, and every Send from
-    /// Chat found no input box on screen. Antigravity CLI 1.5.3 passed in core
-    /// Terminals on a boxd VM, not hc-lab, with Ubuntu 24.04.5 and herdr-core 0.1.18
-    /// (2026-11-09), started with colors and with `NO_COLOR`: each bound from the
-    /// presence lock read through `/proc/<pid>/fd`, sent from Chat and answered its
-    /// trust prompt, permissions and questions from cards, and both followed `/clear`.
-    static let confirmedLinuxCoreChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy]
+    static let confirmedLinuxCoreChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .devin, .opencode, .amp]
 
-    /// The programs whose Chat a macOS core Host opens, each once the owner's signed-in
-    /// check of it on a Mac passed and was recorded (ADR 0034). OpenCode 2.0 from New
-    /// Agent reached only candidates there and 2.1 or later was not run, so it stays off.
-    /// Antigravity CLI 1.5.3 passed the owner's check in a core Terminal on 2026-11-08
-    /// (macOS 27.0.1, herdr-core 0.1.18), started with colors and with `NO_COLOR`: each
-    /// bound from its presence lock, sent from Chat and answered its trust prompt,
-    /// permissions and questions from cards, and the colored one followed `/clear`.
-    static let confirmedMacOSCoreChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy]
+    static let tmuxChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .devin, .opencode, .amp]
 
-    /// The programs a Rex Host's Chat opens for (ADRs 0034 and 0056,
-    /// rex-compatibility.md): Claude Code and Codex, each bound from its own process
-    /// and files with nothing installed, and Pi and Oh My Pi, bound through Heeler's
-    /// extension, which Chat offers to add where the Agent's extension folder lacks
-    /// it. Rex 0.1.0-preview.14 on macOS confirmed nothing for Grok Build or agy, and
-    /// OpenCode binds only with Heeler's plugin, so none of those is offered.
-    static let rexChatPrograms: Set<ChatProgram> = [.claude, .codex, .pi, .omp]
+    static let confirmedMacOSCoreChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .devin, .opencode, .amp]
+
+    /// Programs with a foreground conversation binding on both POSIX Rex Hosts.
+    /// Grok Build 1.0.92 records both the foreground PID and its platform-specific
+    /// process start in the local account registry (rex-chat-parity.md).
+    static let rexChatPrograms: Set<ChatProgram> = [.claude, .codex, .grok, .pi, .omp, .agy, .droid, .devin, .opencode, .amp]
+
+    static let rexWindowsChatPrograms: Set<ChatProgram> = [.claude, .grok, .pi, .omp]
 
     /// The programs a macOS core Host binds exactly, each from reads the macOS
     /// recordings saw it through (ADR 0034, `host-evidence/macos`, and for Antigravity
     /// CLI the reader's own open-file read in `host-evidence/agy`). Taking one out
     /// leaves it to the candidate list on macOS, and changes nothing on Linux.
-    static let macOSExactCoreChatPrograms = Set(ChatProgram.allCases)
+    static let macOSExactCoreChatPrograms = Set(ChatProgram.allCases).subtracting([.amp])
 }
 
 extension Host {
     var capabilities: HostCapabilities { HostCapabilities(serverKind: serverKind) }
 
     /// For a directory the Host reported, which says its own platform: a core
-    /// Host's is a Windows path only on native Windows.
+    /// or Rex Host's is a Windows path only on native Windows.
     func reportedDirectoryStartsTerminals(_ directory: String) -> Bool {
-        RemoteHostPath.isStartDirectory(directory, allowingWindows: serverKind == .herdrCore)
+        RemoteHostPath.isStartDirectory(
+            directory,
+            allowingWindows: serverKind == .herdrCore || serverKind == .rex || serverKind == .herdrTUI)
     }
 }
 
@@ -320,6 +364,10 @@ struct AgentDetailMenuOffers: Equatable, Sendable {
 }
 
 extension Collection<Host> {
+    func newAgentDestinations(capabilities: (Host) -> HostCapabilities) -> [Host] {
+        filter { $0.serverKind == .rex || capabilities($0).startsAgents }
+    }
+
     /// The Hosts a list's New button can start something on: Agents, or
     /// Terminals on the Terminals tab. With none, it is not offered. What a
     /// connection has learned of a Host comes through `capabilities`.
@@ -337,6 +385,7 @@ extension Collection<Host> {
     func offersNewItem(
         listsTerminals: Bool, capabilities: (Host) -> HostCapabilities
     ) -> Bool {
-        isEmpty || !offeringNewItem(listsTerminals: listsTerminals, capabilities: capabilities).isEmpty
+        if listsTerminals { return isEmpty || contains { capabilities($0).startsTerminals } }
+        return isEmpty || !newAgentDestinations(capabilities: capabilities).isEmpty
     }
 }

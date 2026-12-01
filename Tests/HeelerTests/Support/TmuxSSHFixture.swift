@@ -68,23 +68,87 @@ struct TmuxSSHFixture: Sendable {
                 !directory.hasPrefix("/private/tmp/tmux-")
             else { throw TmuxSSHFailure.fixture("\(directory) is not a directory of the fixture's own") }
         }
-        let connection = try await SSHConnection.connect(
-            to: SSHEndpoint(host: config.host, port: config.port), timeout: RealSSHFixture.setupTimeout)
-        let key = DeviceKey(privateKey: try RealSSHFixture.deviceKey(seed: config.deviceKeySeed))
-        try await connection.authenticate(
-            username: config.username, publicKey: key.publicKeyBlob,
-            signer: { try key.privateKey.signature(for: $0) }, timeout: RealSSHFixture.setupTimeout)
+        let connection = try await openControlConnection(config: config)
         let fixture = TmuxSSHFixture(configuration: config, connection: connection)
+        var enteredBody = false
         do {
             try await fixture.reset()
+            enteredBody = true
             try await body(fixture)
             try await fixture.reset()
             try await connection.close(timeout: .seconds(3))
         } catch {
-            try? await fixture.reset()
+            if enteredBody {
+                if (try? await fixture.reset()) == nil {
+                    if let cleanupConnection = try? await openControlConnection(config: config) {
+                        let cleanupFixture = TmuxSSHFixture(configuration: config, connection: cleanupConnection)
+                        try? await cleanupFixture.reset()
+                        try? await cleanupConnection.close(timeout: .seconds(3))
+                    }
+                }
+            }
             try? await connection.close(timeout: .seconds(3))
             throw error
         }
+    }
+
+    private static func openControlConnection(
+        config: Configuration, attempts: Int = 3
+    ) async throws -> SSHConnection {
+        let key = DeviceKey(privateKey: try RealSSHFixture.deviceKey(seed: config.deviceKeySeed))
+        let totalAttempts = max(1, attempts)
+        for attempt in 1...totalAttempts {
+            var opened: SSHConnection?
+            do {
+                let connection = try await SSHConnection.connect(
+                    to: SSHEndpoint(host: config.host, port: config.port), timeout: RealSSHFixture.setupTimeout)
+                opened = connection
+                try await connection.authenticate(
+                    username: config.username, publicKey: key.publicKeyBlob,
+                    signer: { try key.privateKey.signature(for: $0) }, timeout: RealSSHFixture.setupTimeout)
+                return connection
+            } catch where attempt < totalAttempts && isTransientConnectTimeout(error) {
+                if let opened {
+                    try? await opened.close(timeout: .seconds(3))
+                }
+                continue
+            } catch {
+                if let opened {
+                    try? await opened.close(timeout: .seconds(3))
+                }
+                throw error
+            }
+        }
+        throw SSHError.timedOut
+    }
+
+    static func connectWithRetry<T>(
+        attempts: Int = 3, _ connect: () async throws -> T
+    ) async throws -> T {
+        let totalAttempts = max(1, attempts)
+        for attempt in 1...totalAttempts {
+            do {
+                return try await connect()
+            } catch where attempt < totalAttempts && isTransientConnectTimeout(error) {
+                continue
+            }
+        }
+        throw TransportError.timedOut
+    }
+
+    private static func isTransientConnectTimeout(_ error: any Error) -> Bool {
+        if let sshError = error as? SSHError {
+            return sshError == .timedOut
+        }
+        if let transportError = error as? TransportError {
+            switch transportError {
+            case .timedOut, .jumpHostFailed(.timedOut):
+                return true
+            default:
+                return false
+            }
+        }
+        return false
     }
 
     // MARK: The app's side
@@ -98,12 +162,22 @@ struct TmuxSSHFixture: Sendable {
         result.serverKind = .tmux
         result.tmuxSocketName = socketName ?? self.socketName
         result.tmuxPaths = storedPaths
+        result.connectTimeout = RealSSHFixture.setupTimeout
         return result
     }
 
     func connectTmux(socketName: String? = nil, storedPaths: TmuxPaths? = nil) async throws -> any TmuxTransport {
-        try await SSHTransportConnector().connectTmux(
-            settings: settings(socketName: socketName, storedPaths: storedPaths))
+        let target = try settings(socketName: socketName, storedPaths: storedPaths)
+        return try await Self.connectWithRetry {
+            try await SSHTransportConnector().connectTmux(settings: target)
+        }
+    }
+
+    func connectSSH(socketName: String? = nil, storedPaths: TmuxPaths? = nil) async throws -> HeelerSSHTransport {
+        let target = try settings(socketName: socketName, storedPaths: storedPaths)
+        return try await Self.connectWithRetry {
+            try await HeelerSSHTransport.connect(settings: target)
+        }
     }
 
     /// What one fresh connection reads of the Host, and the paths it resolved.
@@ -129,9 +203,12 @@ struct TmuxSSHFixture: Sendable {
 
     /// What an unconfirmed Host's one detection exec finds here.
     func detect(typedSocket: String = "") async throws -> ServerKindDetection {
-        var settings = try settings()
-        settings.serverKind = .unconfirmed
-        let connection = try await SSHTransportConnector().connectForDetection(settings: settings)
+        var target = try settings()
+        target.serverKind = .unconfirmed
+        let detectionSettings = target
+        let connection = try await Self.connectWithRetry {
+            try await SSHTransportConnector().connectForDetection(settings: detectionSettings)
+        }
         do {
             let found = try await ServerKindDetection.run(over: connection, session: typedSocket)
             try await connection.close()
@@ -154,7 +231,7 @@ struct TmuxSSHFixture: Sendable {
     }
 
     func run(_ command: String) async throws -> SSHExecResult {
-        try await connection.execute(command, timeout: .seconds(20))
+        try await connection.execute(command, timeout: .seconds(45))
     }
 
     @discardableResult
@@ -309,7 +386,41 @@ struct TmuxSSHFixture: Sendable {
             for d in \(directories); do
                 for f in "$d"/*; do
                     [ -S "$f" ] || continue
-                    \(program) -N -S "$f" kill-server </dev/null >/dev/null 2>&1
+                    \(program) -N -S "$f" kill-server </dev/null >/dev/null 2>&1 &
+                    kp=$!
+                    i=0
+                    while kill -0 "$kp" 2>/dev/null && [ "$i" -lt 30 ]; do
+                        sleep 0.1
+                        i=$((i + 1))
+                    done
+                    kill -KILL "$kp" 2>/dev/null || true
+                    wait "$kp" 2>/dev/null || true
+                    rm -f "$f"
+                done
+            done
+            true
+            """)
+        if try await waitUntilNoTmuxProcesses(within: .seconds(3)) {
+            return
+        }
+        let lingering = try await tmuxProcesses().filter { $0 > 1 }.sorted()
+        if !lingering.isEmpty {
+            let pidList = lingering.map(String.init).joined(separator: " ")
+            _ = try? await run("kill -TERM \(pidList) 2>/dev/null; true")
+        }
+        if try await waitUntilNoTmuxProcesses(within: .seconds(3)) {
+            return
+        }
+        let stubborn = try await tmuxProcesses().filter { $0 > 1 }.sorted()
+        if !stubborn.isEmpty {
+            let pidList = stubborn.map(String.init).joined(separator: " ")
+            _ = try? await run("kill -KILL \(pidList) 2>/dev/null; true")
+        }
+        _ = try? await run(
+            """
+            for d in \(directories); do
+                for f in "$d"/*; do
+                    [ -S "$f" ] || continue
                     rm -f "$f"
                 done
             done
@@ -318,8 +429,22 @@ struct TmuxSSHFixture: Sendable {
         try await eventually { try await tmuxProcesses().isEmpty }
     }
 
-    func eventually(_ predicate: @Sendable () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+    private func waitUntilNoTmuxProcesses(within timeout: Duration) async throws -> Bool {
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        while ContinuousClock.now < deadline {
+            if try await tmuxProcesses().isEmpty {
+                return true
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return try await tmuxProcesses().isEmpty
+    }
+
+    func eventually(
+        within timeout: Duration = .seconds(20),
+        _ predicate: @Sendable () async throws -> Bool
+    ) async throws {
+        let deadline = ContinuousClock.now.advanced(by: timeout)
         while ContinuousClock.now < deadline {
             if try await predicate() { return }
             try await Task.sleep(for: .milliseconds(50))

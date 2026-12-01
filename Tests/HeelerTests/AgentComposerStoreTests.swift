@@ -288,7 +288,7 @@ struct AgentComposerStoreTests {
         #expect(result == .failed)
         #expect(
             store.messages.map(\.state)
-                == [.failed("herdr rejected the message: agent w15:p1 is not an active named agent")]
+                == [.failed("Herdr rejected the message: agent w15:p1 is not an active named agent")]
         )
         #expect(await transport.agentPromptParams.count > 1)
         #expect(store.messages.first?.text == "Stuck launch")
@@ -315,7 +315,7 @@ struct AgentComposerStoreTests {
         #expect(result == .failed)
         #expect(
             store.messages.map(\.state)
-                == [.failed("herdr rejected the message: agent target w15:p1 not found")])
+                == [.failed("Herdr rejected the message: agent target w15:p1 not found")])
         #expect(await transport.agentPromptParams.count == 1)
     }
 
@@ -482,7 +482,7 @@ struct AgentComposerStoreTests {
                 == .failed("The message could not be sent. Check the connection and retry.")
         )
         if case .failed(let detail) = message.state {
-            #expect(!detail.contains("herdr rejected"))
+            #expect(!detail.contains("Herdr rejected"))
         }
         #expect(
             await transport.agentPromptParams == [
@@ -1251,22 +1251,27 @@ struct AgentComposerStoreTests {
             inboxRoot: inboxDir)
         session.pasteClipboard(.file(selection))
 
-        try await waitUntil("pasted video should stage as a file", timeout: .seconds(5)) {
-            if case .completed(let outcome) = session.staging.state {
-                return outcome.medium == .file
-            }
-            return false
+        try await waitUntil("pasted video should stage as a video pill", timeout: .seconds(5)) {
+            store.readyImagePaths == ["/tmp/heeler-stage/RPReplay_Final.mp4"]
         }
 
         #expect(stagedImageCount.value == 0)
-        #expect(store.imageAttachments.isEmpty)
+        #expect(store.imageAttachments.count == 1)
+        #expect(store.imageAttachments.first?.kind == .video)
+        let previewURL = try #require(store.imageAttachments.first?.preview?.fileURL)
+        #expect(FileManager.default.fileExists(atPath: previewURL.path))
         let staged = recordedFiles.values
         #expect(staged.count == 1)
         #expect(staged.first?.fileExtension == "mp4")
         #expect(staged.first?.remoteFilename == "RPReplay_Final.mp4")
-        #expect(store.draft == "/tmp/heeler-stage/RPReplay_Final.mp4 ")
+        #expect(store.draft.isEmpty)
+        #expect(store.composedDraft == "/tmp/heeler-stage/RPReplay_Final.mp4 ")
         let inboxRemnants = try? FileManager.default.contentsOfDirectory(at: inboxDir, includingPropertiesForKeys: nil)
         #expect(inboxRemnants?.isEmpty != false)
+
+        // Removing the video pill deletes the retained local file.
+        store.removeImageAttachment(id: try #require(store.imageAttachments.first?.id))
+        #expect(!FileManager.default.fileExists(atPath: previewURL.path))
     }
 
     @Test func unreadableClipboardVideoSurfacesClipboardErrorWithoutStagingImage() async throws {
@@ -1337,16 +1342,14 @@ struct AgentComposerStoreTests {
 
         store.acceptDrop([.text("check this"), droppedItem])
 
-        try await waitUntil("dropped video should stage as a file", timeout: .seconds(5)) {
-            if case .completed(let outcome) = session.staging.state {
-                return outcome.medium == .file
-            }
-            return false
+        try await waitUntil("dropped video should stage as a video pill", timeout: .seconds(5)) {
+            store.readyImagePaths == ["/tmp/heeler-stage/screen_recording.mov"]
         }
 
-        #expect(store.imageAttachments.isEmpty)
+        #expect(store.imageAttachments.map(\.kind) == [.video])
         #expect(recordedFiles.values.map(\.remoteFilename) == ["screen_recording.mov"])
-        #expect(store.draft == "check this /tmp/heeler-stage/screen_recording.mov ")
+        #expect(store.draft == "check this")
+        #expect(store.composedDraft == "check this /tmp/heeler-stage/screen_recording.mov ")
         #expect(!FileManager.default.fileExists(atPath: cleanupURL.path))
     }
 
@@ -1409,10 +1412,66 @@ struct AgentComposerStoreTests {
         store.acceptDrop([.image(jpeg, suggestedName: "frame.jpg"), droppedVideo])
 
         try await waitUntil("both dropped image and video should finish staging", timeout: .seconds(5)) {
-            store.readyImagePaths == ["/tmp/heeler-stage/image.jpg"]
-                && store.draft == "/tmp/heeler-stage/clip.mp4 "
+            store.readyImagePaths == ["/tmp/heeler-stage/image.jpg", "/tmp/heeler-stage/clip.mp4"]
         }
-        #expect(store.composedDraft == "/tmp/heeler-stage/clip.mp4 /tmp/heeler-stage/image.jpg ")
+        #expect(store.imageAttachments.map(\.kind) == [.image, .video])
+        #expect(store.draft.isEmpty)
+        #expect(store.composedDraft == "/tmp/heeler-stage/image.jpg /tmp/heeler-stage/clip.mp4 ")
+    }
+
+    @Test func pickingVideosAndPhotosFromPhotosPickerStagesVideosAsFilesAndPhotosAsPills() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("composer-picked-media-\(UUID().uuidString)", isDirectory: true)
+        let sourceDir = root.appendingPathComponent("source", isDirectory: true)
+        let preparedDir = root.appendingPathComponent("prepared", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let firstVideo = sourceDir.appendingPathComponent("first_clip.mov")
+        let secondVideo = sourceDir.appendingPathComponent("second_clip.mp4")
+        try Data([0x00, 0x00, 0x00, 0x14, 0x66, 0x74, 0x79, 0x70]).write(to: firstVideo)
+        try Data([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]).write(to: secondVideo)
+        let jpeg = try Self.tinyJPEGData()
+
+        let recordedFiles = LockedArray<String>()
+        let store = Self.draftOnlyStore()
+        let session = AgentComposerSession(
+            composer: store,
+            stageImage: { _, _ in try StagedImage(path: "/tmp/heeler-stage/image.jpg") },
+            stageFile: { file, _ in
+                recordedFiles.append(file.remoteFilename)
+                return try StagedFile(path: "/tmp/heeler-stage/\(file.remoteFilename)")
+            },
+            filePreparer: FilePreparer(directory: preparedDir))
+
+        // First: pick two videos in one Photos selection.
+        session.enqueuePickedMedia([
+            .file(URLFileSelection(url: firstVideo)),
+            .file(URLFileSelection(url: secondVideo)),
+        ])
+
+        try await waitUntil("both picked videos should stage in order", timeout: .seconds(5)) {
+            store.readyImagePaths == ["/tmp/heeler-stage/first_clip.mov", "/tmp/heeler-stage/second_clip.mp4"]
+        }
+        #expect(recordedFiles.values == ["first_clip.mov", "second_clip.mp4"])
+        #expect(store.imageAttachments.map(\.kind) == [.video, .video])
+        #expect(store.draft.isEmpty)
+        #expect(store.composedDraft == "/tmp/heeler-stage/first_clip.mov /tmp/heeler-stage/second_clip.mp4 ")
+
+        // Remove the two video pills, then test mixed photo + video selection.
+        for attachment in store.imageAttachments {
+            store.removeImageAttachment(id: attachment.id)
+        }
+        session.enqueuePickedMedia([
+            .image(DataImageSelection(data: jpeg)),
+            .file(URLFileSelection(url: firstVideo)),
+        ])
+
+        try await waitUntil("mixed photo and video selection should stage both", timeout: .seconds(5)) {
+            store.readyImagePaths == ["/tmp/heeler-stage/image.jpg", "/tmp/heeler-stage/first_clip.mov"]
+        }
+        #expect(store.imageAttachments.map(\.kind) == [.image, .video])
+        #expect(store.composedDraft == "/tmp/heeler-stage/image.jpg /tmp/heeler-stage/first_clip.mov ")
     }
 
     @Test func targetedHighlightIsStrongerThanIdle() {

@@ -134,6 +134,17 @@ enum AgentQuickKey: Hashable {
 /// so the IME session — and its candidate row on return — survives the switch.
 /// Shared with the Composer, whose tools mode pioneered the arrangement.
 final class TerminalSuppressedSoftKeyboardView: UIView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isAccessibilityElement = false
+        accessibilityElementsHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is unavailable")
+    }
+
     override var intrinsicContentSize: CGSize {
         CGSize(width: UIView.noIntrinsicMetric, height: 0)
     }

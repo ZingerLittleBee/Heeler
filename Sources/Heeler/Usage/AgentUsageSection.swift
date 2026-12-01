@@ -22,7 +22,7 @@ struct AgentUsageContent: View {
         case .unsupportedPlatform:
             Text("Not supported on Windows").foregroundStyle(.secondary)
         case .runtimeMissing:
-            Text("Use any Agent on this computer once, or restart herdr, then refresh Usage.")
+            Text("Use any Agent on this computer once, or restart Herdr, then refresh Usage.")
                 .foregroundStyle(.secondary)
         case .updateRequired:
             Text("Update Heeler to read this Host's Usage format.")
@@ -284,23 +284,25 @@ struct AgentUsageLimitRow: View {
     }
 }
 
-/// One Host's consent to read Claude Code's plan limits. While it is off,
-/// the row says so in place of the windows.
-struct ClaudeUsageLimitsToggle: View {
-    @Bindable var store: AgentUsageStore
+struct AgentUsageLimitsToggle: View {
+    let program: String
+    @Binding var isOn: Bool
 
     var body: some View {
-        Toggle(isOn: $store.claudeLimitsEnabled) {
-            Text("Claude Code limits")
-            if !store.claudeLimitsEnabled {
-                Text("Usage Limits are off.")
-            }
+        Toggle(title, isOn: $isOn)
+            .accessibilityIdentifier("usage.\(program)-limits")
+    }
+
+    private var title: String {
+        switch program {
+        case "claude": String(localized: "Claude Code limits")
+        case "codex": String(localized: "Codex limits")
+        default: String(localized: "Antigravity limits")
         }
-        .accessibilityIdentifier("usage.claude-limits")
     }
 }
 
-/// What turning Claude Code limits on does, shown beside the toggle.
+/// What turning Claude Code limits on does, shown beside the switch.
 struct ClaudeUsageLimitsNote: View {
     /// A herdr-core Host has no plugin: its Host Helper asks.
     var readsOverHostHelper = false
@@ -309,45 +311,10 @@ struct ClaudeUsageLimitsNote: View {
         Text(readsOverHostHelper
             ? String(localized: "The Host Helper asks Claude Code on this computer for your plan limits. Neither the Helper nor Heeler handles your sign-in. This automated use is not officially supported.")
             : String(localized: "The plugin asks Claude Code on this computer for your plan limits. Neither the plugin nor Heeler handles your sign-in. This automated use is not officially supported."))
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// One Host's preference to read Codex's plan limits. Enabled by default;
-/// while it is off, the row says so in place of the windows.
-struct CodexUsageLimitsToggle: View {
-    @Bindable var store: AgentUsageStore
-
-    var body: some View {
-        Toggle(isOn: $store.codexLimitsEnabled) {
-            Text("Codex limits")
-            if !store.codexLimitsEnabled {
-                Text("Usage Limits are off.")
-            }
-        }
-        .accessibilityIdentifier("usage.codex-limits")
-    }
-}
-
-/// One Host's preference to read Antigravity's plan limits. Enabled by default;
-/// while it is off, the row says so in place of the windows.
-struct AgyUsageLimitsToggle: View {
-    @Bindable var store: AgentUsageStore
-
-    var body: some View {
-        Toggle(isOn: $store.agyLimitsEnabled) {
-            Text("Antigravity limits")
-            if !store.agyLimitsEnabled {
-                Text("Usage Limits are off.")
-            }
-        }
-        .accessibilityIdentifier("usage.agy-limits")
-    }
-}
-
-/// How Antigravity limits are read, shown beside the toggle.
+/// How Antigravity limits are read, shown beside the switch.
 struct AgyUsageLimitsNote: View {
     /// A herdr-core or tmux Host has no plugin: its Host Helper asks.
     var readsOverHostHelper = false
@@ -356,8 +323,5 @@ struct AgyUsageLimitsNote: View {
         Text(readsOverHostHelper
             ? String(localized: "The Host Helper asks Antigravity on this computer for your plan limits. Neither the Helper nor Heeler handles your sign-in.")
             : String(localized: "The plugin asks Antigravity on this computer for your plan limits. Neither the plugin nor Heeler handles your sign-in."))
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }

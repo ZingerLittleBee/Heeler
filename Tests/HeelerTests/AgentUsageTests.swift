@@ -174,7 +174,7 @@ struct AgentUsageStoreTests {
             (.init(pluginRoot: "/plugins/heeler", version: "0.7.0", isEnabled: false),
              .requirement("Enable the Heeler plugin on this Host to read Usage.")),
             (.init(version: "0.7.0"),
-             .requirement("herdr did not report where the Heeler plugin is installed. Update herdr on this Host to read Usage.")),
+             .requirement("Herdr did not report where the Heeler plugin is installed. Update Herdr on this Host to read Usage.")),
         ]
         for (plugin, expected) in cases {
             let transport = ScriptedTransport()
@@ -363,14 +363,11 @@ struct AgentUsageStoreTests {
         var results: [Result<AgentUsageStore.State, any Error>] = [
             .success(.available(report)), .failure(TransportError.timedOut),
         ]
-        let name = "claude-opt-in-failure-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
-        let store = AgentUsageStore(hostID: UUID(), defaults: defaults) { _, _ in
+        let store = AgentUsageStore(hostID: UUID()) { _, _ in
             try results.removeFirst().get()
         }
         await store.refresh()
-        store.claudeLimitsEnabled = true
+        store.limits.claude = true
         guard case .available(let reading) = store.state else { Issue.record("Missing snapshot"); return }
         #expect(reading.programs?.first { $0.program == "claude" }?.usageLimits.reason == "notReadYet")
         await store.pullToRefresh()
@@ -559,11 +556,8 @@ struct ClaudeAccountsReportTests {
     }
 
     @Test func aDeviceThatOptedOutSeesNoAccountsLimits() async throws {
-        let name = "claude-accounts-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
         let report = try ClaudeUsageFixture.report()
-        let store = AgentUsageStore(hostID: UUID(), defaults: defaults) { _, _ in .available(report) }
+        let store = AgentUsageStore(hostID: UUID()) { _, _ in .available(report) }
         await store.refresh()
         guard case .available(let shown) = store.state else { Issue.record("Missing report"); return }
         #expect(shown.claudeProgram?.accounts?.compactMap(\.usageLimits?.state) == ["disabled", "disabled"])
@@ -691,24 +685,21 @@ enum AgentUsageFixture {
 @Suite("Claude usage preference", .timeLimit(.minutes(1)))
 struct ClaudeUsagePreferenceTests {
     @Test func disablingImmediatelyHidesCachedLimitsAndRejectsAnInFlightOptedInResponse() async throws {
-        let name = "claude-cancel-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
         let hostID = UUID()
         let transport = ScriptedTransport()
         let report = try ClaudeUsageFixture.report()
         await transport.setHeelerPlugin(.success(.init(pluginRoot: "/plugins/heeler", version: "0.7.0")))
         await transport.setAgentUsage(.success(report))
         let store = AgentUsageStore(hostID: hostID,
-            transports: ScriptedTransportProvider(transports: [hostID: transport]), defaults: defaults)
-        store.claudeLimitsEnabled = true
+            transports: ScriptedTransportProvider(transports: [hostID: transport]))
+        store.limits.claude = true
         await store.refresh()
         let gate = ScriptedTransportCallGate()
         await transport.setAgentUsage(.success(try AgentUsageFixture.costReport(cost: 9.99, unpriced: 0)))
         await transport.gateNextAgentUsageRead(gate)
         let refresh = Task { await store.refresh() }
         await gate.waitForEntry()
-        store.claudeLimitsEnabled = false
+        store.limits.claude = false
         guard case .available(let hidden) = store.state else {
             await gate.open()
             await refresh.value
@@ -729,8 +720,8 @@ struct ClaudeUsagePreferenceTests {
         #expect(afterRefresh.programs?.first?.usageLimits.state == "disabled")
     }
 
-    @Test func removingAHostForgetsItsClaudeLimitsConsent() throws {
-        let name = "claude-consent-\(UUID())"
+    @Test func removingAHostForgetsItsUsageChoices() throws {
+        let name = "usage-choices-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let removed = Host(name: "Removed", address: "removed.invalid", username: "u")
@@ -738,38 +729,59 @@ struct ClaudeUsagePreferenceTests {
         let catalog = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         try catalog.add(removed)
         try catalog.add(kept)
-        for host in [removed, kept] {
-            AgentUsageStore(hostID: host.id, defaults: defaults) { _, _ in .idle }.claudeLimitsEnabled = true
-        }
+        let changed = AgentUsageHostChoice(readsUsage: false, limits: AgentUsageLimitsChoice(claude: true))
+        AgentUsageSettings(defaults: defaults).setChoice(changed, for: [removed.id, kept.id])
         try catalog.remove(removed.id)
-        #expect(defaults.object(forKey: AgentUsageStore.claudeLimitsPreferenceKey(for: removed.id)) == nil)
-        #expect(defaults.bool(forKey: AgentUsageStore.claudeLimitsPreferenceKey(for: kept.id)))
+        #expect(AgentUsageSettings.choice(for: [removed.id], in: defaults) == AgentUsageHostChoice())
+        #expect(AgentUsageSettings.choice(for: [kept.id], in: defaults) == changed)
     }
 
-    @Test func thePerHostTogglePersistsOnThisDeviceAndReachesTransport() async throws {
-        let name = "claude-usage-\(UUID())"
+    @Test func aHostsChoiceIsSavedOnThisDeviceForEachOfItsServers() throws {
+        let name = "usage-choices-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
+        let server = UUID()
+        let sibling = UUID()
+        let other = UUID()
+        let settings = AgentUsageSettings(defaults: defaults)
+        #expect(settings.choice(for: [server, sibling]) == AgentUsageHostChoice())
+        let changed = AgentUsageHostChoice(
+            readsUsage: false, limits: AgentUsageLimitsChoice(claude: true, codex: false, agy: false))
+        settings.setChoice(changed, for: [server, sibling])
+        #expect(settings.choice(for: [server, sibling]) == changed)
+        let reopened = AgentUsageSettings(defaults: defaults)
+        #expect(reopened.choice(for: [sibling]) == changed)
+        #expect(AgentUsageSettings.choice(for: [server], in: defaults) == changed)
+        #expect(reopened.choice(for: [other]) == AgentUsageHostChoice())
+    }
+
+    @Test func aHostIsOnWhereAnyOfItsServersWasLeftOn() throws {
+        let name = "usage-choices-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let consented = UUID()
+        let declined = UUID()
+        defaults.set(true, forKey: "usage.claude-limits.\(consented.uuidString)")
+        defaults.set(false, forKey: "usage.claude-limits.\(declined.uuidString)")
+        defaults.set(false, forKey: "usage.codex-limits.\(declined.uuidString)")
+        let expected = AgentUsageHostChoice(limits: AgentUsageLimitsChoice(claude: true, codex: false))
+        #expect(AgentUsageSettings(defaults: defaults).choice(for: [consented, declined]) == expected)
+        #expect(AgentUsageSettings.choice(for: [declined, consented], in: defaults) == expected)
+    }
+
+    @Test func theStoresLimitsReachTheTransport() async throws {
         let hostID = UUID()
-        let otherID = UUID()
         let transport = ScriptedTransport()
         await transport.setHeelerPlugin(.success(.init(pluginRoot: "/plugins/heeler", version: "0.7.0")))
         await transport.setAgentUsage(.success(try ClaudeUsageFixture.report()))
-        let provider = ScriptedTransportProvider(transports: [hostID: transport, otherID: transport])
-        let store = AgentUsageStore(hostID: hostID, transports: provider, defaults: defaults)
-        #expect(!store.claudeLimitsEnabled)
+        let provider = ScriptedTransportProvider(transports: [hostID: transport])
+        let store = AgentUsageStore(hostID: hostID, transports: provider)
         await store.refresh()
-        store.claudeLimitsEnabled = true
+        store.limits.claude = true
         await store.refresh()
-        let reopened = AgentUsageStore(hostID: hostID, transports: provider, defaults: defaults)
-        #expect(reopened.claudeLimitsEnabled)
-        await reopened.refresh()
-        let other = AgentUsageStore(hostID: otherID, transports: provider, defaults: defaults)
-        #expect(!other.claudeLimitsEnabled)
-        await other.refresh()
-        #expect(await transport.agentUsageClaudeLimits == [false, true, true, false])
-        reopened.claudeLimitsEnabled = false
-        #expect(!AgentUsageStore(hostID: hostID, transports: provider, defaults: defaults).claudeLimitsEnabled)
+        let consented = AgentUsageStore(hostID: hostID, transports: provider, limits: AgentUsageLimitsChoice(claude: true))
+        await consented.refresh()
+        #expect(await transport.agentUsageClaudeLimits == [false, true, true])
     }
 }
 
@@ -946,9 +958,10 @@ struct AntigravityUsageTests {
         await transport.setHeelerPlugin(.success(.init(pluginRoot: "/plugins/heeler", version: "0.10.0")))
         await transport.setAgentUsage(.success(report))
         let provider = ScriptedTransportProvider(transports: [hostID: transport])
-        let store = AgentUsageStore(hostID: hostID, transports: provider, defaults: defaults)
+        let store = AgentUsageStore(hostID: hostID, transports: provider)
 
-        #expect(store.agyLimitsEnabled == true)
+        #expect(AgentUsageSettings.choice(for: [hostID], in: defaults).limits.agy)
+        #expect(store.limits.agy)
         await store.refresh()
         #expect(await transport.agentUsageAgyLimits == [true])
         if case .available(let shown) = store.state {
@@ -958,11 +971,11 @@ struct AntigravityUsageTests {
         }
 
         // Turning off hides cached windows immediately and re-queries with agyLimits = false.
-        store.agyLimitsEnabled = false
+        store.limits.agy = false
         if case .available(let hidden) = store.state {
             #expect(hidden.agyProgram?.usageLimits.state == "disabled")
             #expect(hidden.agyProgram?.accounts?.compactMap(\.usageLimits?.state) == ["disabled", "disabled"])
-            #expect(AgentUsageLimitsCard.cards(for: hidden).filter { $0.program == "agy" } == [.agyToggle])
+            #expect(AgentUsageLimitsCard.readings(for: hidden).filter { $0.program == "agy" }.map(\.isOff) == [true])
         } else {
             Issue.record("Expected hidden report")
         }
@@ -971,7 +984,7 @@ struct AntigravityUsageTests {
         #expect(await transport.agentUsageAgyLimits == [true, false])
 
         // Turning back on shows "Reading" for the Default Account while added Accounts keep singleSignIn.
-        store.agyLimitsEnabled = true
+        store.limits.agy = true
         if case .available(let reading) = store.state {
             #expect(reading.agyProgram?.usageLimits.state == "unavailable")
             #expect(reading.agyProgram?.usageLimits.reason == "notReadYet")
@@ -982,25 +995,22 @@ struct AntigravityUsageTests {
         }
 
         // Removing the Host clears its Antigravity preference so a new Host starts enabled.
-        store.agyLimitsEnabled = false
-        #expect(AgentUsageStore.isAgyLimitsEnabled(in: defaults, for: hostID) == false)
+        AgentUsageSettings(defaults: defaults).setChoice(
+            AgentUsageHostChoice(limits: AgentUsageLimitsChoice(agy: false)), for: [hostID])
+        #expect(!AgentUsageSettings.choice(for: [hostID], in: defaults).limits.agy)
         let catalog = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         try catalog.add(Host(id: hostID, name: "Mac", address: "mac.local", username: "u"))
         try catalog.remove(hostID)
-        #expect(AgentUsageStore.isAgyLimitsEnabled(in: defaults, for: hostID) == true)
+        #expect(AgentUsageSettings.choice(for: [hostID], in: defaults).limits.agy)
     }
 
     @Test func pluginsOlderThan0100NeverReceiveNoAgyLimitsFlag() async throws {
-        let suite = "AntigravityOldPlugin.\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
         let hostID = UUID()
-        defaults.set(false, forKey: AgentUsageStore.agyLimitsPreferenceKey(for: hostID))
         let transport = ScriptedTransport()
         await transport.setHeelerPlugin(.success(.init(pluginRoot: "/plugins/heeler", version: "0.9.0")))
         await transport.setAgentUsage(.success(try AgentUsageFixture.codexAccountsReport()))
         let provider = ScriptedTransportProvider(transports: [hostID: transport])
-        let store = AgentUsageStore(hostID: hostID, transports: provider, defaults: defaults)
+        let store = AgentUsageStore(hostID: hostID, transports: provider, limits: AgentUsageLimitsChoice(agy: false))
 
         await store.refresh()
         #expect(await transport.agentUsageAgyLimits == [true])
@@ -1020,9 +1030,10 @@ struct CodexUsagePreferenceTests {
         await transport.setHeelerPlugin(.success(.init(pluginRoot: "/plugins/heeler", version: "0.10.0")))
         await transport.setAgentUsage(.success(report))
         let provider = ScriptedTransportProvider(transports: [hostID: transport])
-        let store = AgentUsageStore(hostID: hostID, transports: provider, defaults: defaults)
+        let store = AgentUsageStore(hostID: hostID, transports: provider)
 
-        #expect(store.codexLimitsEnabled == true)
+        #expect(AgentUsageSettings.choice(for: [hostID], in: defaults).limits.codex)
+        #expect(store.limits.codex)
         await store.refresh()
         #expect(await transport.agentUsageCodexLimits == [true])
 
@@ -1033,7 +1044,7 @@ struct CodexUsagePreferenceTests {
         await transport.gateNextAgentUsageRead(gate)
         let inFlight = Task { await store.refresh() }
         await gate.waitForEntry()
-        store.codexLimitsEnabled = false
+        store.limits.codex = false
         guard case .available(let hidden) = store.state else {
             await gate.open()
             await inFlight.value
@@ -1043,7 +1054,7 @@ struct CodexUsagePreferenceTests {
         #expect(hidden.codexProgram?.usageLimits.state == "disabled")
         #expect(hidden.codexProgram?.accounts?.compactMap(\.usageLimits?.state) == ["disabled", "disabled"])
         #expect(hidden.codexProgram?.tokenUsage == report.codexProgram?.tokenUsage)
-        #expect(AgentUsageLimitsCard.cards(for: hidden).filter { $0.program == "codex" } == [.codexToggle])
+        #expect(AgentUsageLimitsCard.readings(for: hidden).filter { $0.program == "codex" }.map(\.isOff) == [true])
         let hiddenScope = AgentUsageScope(readings: [
             .init(id: hostID, name: "Mac", state: .available(hidden), refreshFailure: nil,
                 isRetryingRefresh: false, isConnected: true)
@@ -1060,7 +1071,7 @@ struct CodexUsagePreferenceTests {
         #expect(await transport.agentUsageCodexLimits == [true, true, false])
 
         // Turning back on shows "Reading" for all readable Codex Accounts, then failure or live data.
-        store.codexLimitsEnabled = true
+        store.limits.codex = true
         if case .available(let reading) = store.state {
             #expect(reading.codexProgram?.usageLimits.state == "unavailable")
             #expect(reading.codexProgram?.usageLimits.reason == "notReadYet")
@@ -1079,11 +1090,12 @@ struct CodexUsagePreferenceTests {
         }
 
         // Removing the Host clears its Codex preference so a new Host starts enabled.
-        store.codexLimitsEnabled = false
-        #expect(AgentUsageStore.isCodexLimitsEnabled(in: defaults, for: hostID) == false)
+        AgentUsageSettings(defaults: defaults).setChoice(
+            AgentUsageHostChoice(limits: AgentUsageLimitsChoice(codex: false)), for: [hostID])
+        #expect(!AgentUsageSettings.choice(for: [hostID], in: defaults).limits.codex)
         let catalog = HostStore(defaults: defaults, secrets: InMemorySecretStore())
         try catalog.add(Host(id: hostID, name: "Mac", address: "mac.local", username: "u"))
         try catalog.remove(hostID)
-        #expect(AgentUsageStore.isCodexLimitsEnabled(in: defaults, for: hostID) == true)
+        #expect(AgentUsageSettings.choice(for: [hostID], in: defaults).limits.codex)
     }
 }

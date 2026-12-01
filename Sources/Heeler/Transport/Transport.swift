@@ -2,7 +2,7 @@ import Foundation
 
 /// The app-side abstraction that executes herdr API requests over SSH.
 /// UI code talks to Transport, never to SSH primitives (ADR 0011).
-protocol Transport: HostServices, HostNotificationFiles {
+protocol Transport: HostServices, HostNotificationFiles, AmpChatHost {
     /// The catalog route this connection reached (ADR 0022); nil where the
     /// transport does not know one.
     var routeID: UUID? { get }
@@ -249,10 +249,18 @@ protocol Transport: HostServices, HostNotificationFiles {
     /// Tears the connection down explicitly, ending every channel it
     /// carries. Terminal: a closed Transport is not reusable.
     func close() async throws
+
+    /// Tears down an unresponsive or superseded connection without waiting
+    /// for graceful protocol shutdown over a dead link.
+    func abandon() async
 }
 
 extension Transport {
     var routeID: UUID? { nil }
+
+    func abandon() async {
+        try? await close()
+    }
 
     func ping(timeout: Duration) async throws -> ServerInfo {
         try await ping()
@@ -415,7 +423,7 @@ enum SupportedAgentKind: String, CaseIterable, Identifiable, Sendable, Equatable
 struct AgentLaunchRequest: Sendable, Equatable {
     let kind: String
     let name: String
-    let arguments: [String]
+    var arguments: [String]
     let workspaceID: String?
     /// Working directory for the fresh tab, carried when the launch starts
     /// from another agent's screen and should land in the same place. Nil
@@ -459,6 +467,15 @@ struct AgentTemplate: Sendable, Hashable, Identifiable {
 /// How a Terminal's program ended for good. A nil `code`: no exit, as after a kill.
 struct ProgramExit: Sendable, Equatable {
     let code: Int?
+}
+
+/// A launch whose program ended before the launch finished: before Heeler
+/// finished setting up what it started (on tmux, the window closed with its
+/// program, and the session with it, before the session was marked), or
+/// before the program showed running. tmux keeps no exit code, so `exit` has
+/// none there.
+struct ProgramEndedAtLaunch: Error, Equatable {
+    let exit: ProgramExit
 }
 
 /// A Template launch on a herdr-core Host. Its name goes out as the core's
@@ -576,10 +593,12 @@ typealias ModelContextWindowResolver = @Sendable (String) async throws -> Int?
 struct WorktreeSpec: Sendable, Equatable {
     let branch: String?
     let base: String?
+    let sourceDirectory: String?
 
-    init(branch: String? = nil, base: String? = nil) {
+    init(branch: String? = nil, base: String? = nil, sourceDirectory: String? = nil) {
         self.branch = branch
         self.base = base
+        self.sourceDirectory = sourceDirectory
     }
 }
 
@@ -717,6 +736,50 @@ enum RemoteHostPath {
 
     /// A folder label that recognizes the Host's separators rather than the
     /// local device's POSIX path conventions. Roots keep their useful name.
+    static func middleTruncated(_ path: String, limit: Int = 26) -> String {
+        guard path.count > limit else { return path }
+        let separator: Character = windowsRoot(of: path)?.separator ?? "/"
+        var components = path.split(separator: separator, omittingEmptySubsequences: false).map(String.init)
+        guard components.count > 2, let last = components.popLast() else {
+            return "…" + path.suffix(max(limit - 1, 1))
+        }
+        let ellipsis = "\(separator)…\(separator)"
+        var head = [components.removeFirst()]
+        if head == [""], !components.isEmpty { head.append(components.removeFirst()) }
+        var tail = [last]
+        func joined(_ head: [String], _ tail: [String]) -> String {
+            head.joined(separator: String(separator)) + ellipsis + tail.joined(separator: String(separator))
+        }
+        guard joined(head, tail).count <= limit else {
+            let lastOnly = "…\(separator)" + last
+            return lastOnly.count <= limit ? lastOnly : "…" + path.suffix(max(limit - 1, 1))
+        }
+        while !components.isEmpty {
+            let withTail = joined(head, [components.last ?? ""] + tail)
+            let withHead = joined(head + [components.first ?? ""], tail)
+            if tail.count <= head.count || withHead.count > limit, withTail.count <= limit {
+                tail.insert(components.removeLast(), at: 0)
+            } else if withHead.count <= limit {
+                head.append(components.removeFirst())
+            } else {
+                break
+            }
+        }
+        if components.isEmpty { return path }
+        return joined(head, tail)
+    }
+
+    static func abbreviatingHome(_ path: String, home: String?) -> String {
+        guard var home, !home.isEmpty else { return path }
+        while home.count > 1, let last = home.last, last == "/" || last == "\\" { home.removeLast() }
+        guard home.count > 1 else { return path }
+        if path == home { return "~" }
+        guard path.hasPrefix(home), let next = path.dropFirst(home.count).first, next == "/" || next == "\\" else {
+            return path
+        }
+        return "~" + path.dropFirst(home.count)
+    }
+
     static func lastComponent(of path: String) -> String {
         let root = windowsRoot(of: path)
         let rootEnd = root?.end ?? (path.hasPrefix("/") ? path.index(after: path.startIndex) : path.startIndex)

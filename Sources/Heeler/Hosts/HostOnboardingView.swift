@@ -136,9 +136,12 @@ struct HostOnboardingView: View {
             integrationSection
 
             preflightSection
+            if let console = harnessEdits, store.host.serverKind == .rex {
+                rexFeatures(console)
+            }
             HerdrCoreStartSection(store: store)
             if let coreEnvironmentNotice {
-                HerdrCoreEnvironmentSection(notice: coreEnvironmentNotice)
+                HerdrCoreEnvironmentSection(notice: coreEnvironmentNotice, serverKind: store.host.serverKind)
             }
             if let harnessEdits {
                 HarnessConfigEditsSection(console: harnessEdits, hostID: store.host.id)
@@ -228,10 +231,55 @@ struct HostOnboardingView: View {
         .onChange(of: HostOnboardingCoreFollow.reading(connectionStatus)) { _, reading in
             let action = HostOnboardingCoreFollow.action(
                 afterConsoleReads: reading, serverKind: store.host.serverKind, phase: store.phase,
-                coreStart: store.coreStart, reportPassed: store.report == .allPassed,
+                coreStart: store.tmuxStart == .running ? .running : store.coreStart,
+                reportPassed: store.report == .allPassed,
                 offersStart: store.coreStartOffer != nil || store.isWaitingForTmuxServer)
             if action == .runChecks { Task { await store.runChecks() } }
         }
+    }
+
+    @ViewBuilder
+    private func rexFeatures(_ console: ConsoleStore) -> some View {
+        let capabilities = console.capabilities(for: store.host)
+        Section("Available on This Rex Server") {
+            if let kernel = console.hostCoreKernels[store.host.id] {
+                LabeledContent("Host System", value: kernel == HerdrCoreLocator.macOSKernel ? "macOS" : kernel)
+                if let revision = capabilities.rexAPIRevision {
+                    LabeledContent("Negotiated API Revision", value: String(revision))
+                }
+                if capabilities.startsAgents {
+                    Text("New Agent can use a Workspace, a launch preset or a new Git worktree.")
+                }
+                if capabilities.readsProjects {
+                    Text("Open Files and Changes from an Agent. Open Skills from its keyboard.")
+                }
+                let names = ChatProgram.allCases.filter {
+                    capabilities.offersChat(for: $0) && !capabilities.readOnlyChatPrograms.contains($0)
+                        && !($0 == .agy && capabilities.requiresBoundAntigravity)
+                }
+                    .compactMap { SupportedAgentKind(rawValue: $0.rawValue)?.displayName }
+                if !names.isEmpty {
+                    LabeledContent("Native Chat", value: names.formatted(.list(type: .and)))
+                }
+                if capabilities.requiresBoundAntigravity {
+                    Text("Antigravity opens Chat after its first conversation is recorded. Use its terminal for the first message, commands and approval dialogs.")
+                }
+                let readOnly = ChatProgram.allCases.filter(capabilities.readOnlyChatPrograms.contains)
+                    .compactMap { SupportedAgentKind(rawValue: $0.rawValue)?.displayName }
+                if !readOnly.isEmpty {
+                    LabeledContent("Read-Only Chat", value: readOnly.formatted(.list(type: .and)))
+                }
+                Text("Use the terminal for other programs and unverified prompts. Manage splits and move blocks in Rex on the Host.")
+                    .foregroundStyle(.secondary)
+                if RexBannerRecipient.isSupported(on: store.host, kernel: kernel) {
+                    Text("To see Agent banners while Heeler is open, use Settings → Notifications.")
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text("Connect to see the actions and Chat programs available on this Host.")
+            }
+        }
+        .accessibilityIdentifier("hosts.rex.features")
     }
 
     /// The checklist of a Host whose kind is confirmed, over the version the
@@ -252,8 +300,8 @@ struct HostOnboardingView: View {
                 // newer than this build is usable, just not fully known.
                 Text(
                     info.exceedsGeneratedProtocol
-                        ? String(localized: "herdr \(info.version) · protocol \(info.protocolVersion) — newer than this app was built against, so features added after protocol \(HeelerSSHTransport.generatedProtocolVersion) may be unavailable.")
-                        : String(localized: "herdr \(info.version) · protocol \(info.protocolVersion)"))
+                        ? String(localized: "Herdr \(info.version) · protocol \(info.protocolVersion) — newer than this app was built against, so features added after protocol \(HeelerSSHTransport.generatedProtocolVersion) may be unavailable.")
+                        : String(localized: "Herdr \(info.version) · protocol \(info.protocolVersion)"))
             } else if store.serverKindSummary != store.host.serverKind.displayName {
                 // A core's or tmux's version, once the checks have read it.
                 Text(store.serverKindSummary)
@@ -329,8 +377,8 @@ struct HostOnboardingView: View {
     @ViewBuilder
     private var herdrEndpointRows: some View {
         if let herdrEndpoint = store.host.herdrEndpoint {
-            LabeledContent("herdr Socket", value: herdrEndpoint.socketPath)
-            LabeledContent("herdr Launcher", value: herdrEndpoint.executablePath)
+            LabeledContent("Herdr Socket", value: herdrEndpoint.socketPath)
+            LabeledContent("Herdr Launcher", value: herdrEndpoint.executablePath)
         }
     }
 
@@ -378,7 +426,7 @@ struct HostOnboardingView: View {
                     Button("Run Checks Again") {
                         Task { await store.runChecks() }
                     }
-                    .disabled(store.pluginAction == .running || store.coreStart == .running)
+                    .disabled(store.pluginAction == .running || store.coreStart == .running || store.tmuxStart == .running)
                 }
             }
             .font(.subheadline)

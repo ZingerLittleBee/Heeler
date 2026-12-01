@@ -66,6 +66,8 @@ struct StartAgentStoreTests {
         accountVariable: @escaping (Host.ID, SupportedAgentKind) async throws -> String? = { _, kind in
             kind.configDirectoryVariable
         },
+        generateWorktreeBranch: @escaping () -> String = { GitBranchName.generatedWorktreeBranch() },
+        capabilities: @escaping (Host) -> HostCapabilities = \.capabilities,
         recorder: StartRecorder
     ) -> StartAgentStore {
         StartAgentStore(
@@ -79,8 +81,10 @@ struct StartAgentStoreTests {
             awaitAgentVisible: awaitAgentVisible,
             origin: origin,
             recents: recents ?? makeRecents(),
+            capabilities: capabilities,
             presets: { presets },
-            accountVariable: accountVariable)
+            accountVariable: accountVariable,
+            generateWorktreeBranch: generateWorktreeBranch)
     }
 
     /// The `.started` state a default-recorder submit lands in: the recorder's
@@ -170,6 +174,26 @@ struct StartAgentStoreTests {
         // no directory: switching targets still works.
         store.selectNewWorkspace()
         #expect(store.launchTarget == .newWorkspace)
+    }
+
+    /// Opening the form picks a Host without remembering it; a pick someone
+    /// makes is remembered. Remembering the default wrote the defaults each
+    /// time the Console built the form again, which on iOS 27.3 invalidated
+    /// the Console and built the form again, without end.
+    @Test func remembersOnlyAHostSomeonePicks() throws {
+        let name = "recent-launch-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        let recents = RecentLaunchStore(defaults: defaults)
+        let only = Host.fixture()
+
+        let opened = makeStore(hosts: [only], recents: recents, recorder: StartRecorder())
+        #expect(opened.selectedHostID == only.id)
+        #expect(defaults.object(forKey: "recent-host-ids") == nil)
+
+        opened.selectedHostID = nil
+        opened.selectedHostID = only.id
+        #expect(recents.preferredHostID(in: [only]) == only.id)
     }
 
     @Test func nameOnlyNewWorkspaceFallsBackToHomeDirectory() async {
@@ -586,7 +610,7 @@ struct StartAgentStoreTests {
 
         await store.submit()
 
-        #expect(store.state == .failed("herdr rejected the command: no such directory"))
+        #expect(store.state == .failed("Herdr rejected the command: no such directory"))
         let next = makeStore(
             hosts: [host],
             workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
@@ -887,8 +911,8 @@ struct StartAgentStoreTests {
         #expect(
             store.state
                 == .failed(
-                    "herdr rejected the command: unsupported interactive agent kind muse. "
-                        + "Update herdr on this Host to v0.9.0 or later for Muse support, "
+                    "Herdr rejected the command: unsupported interactive agent kind muse. "
+                        + "Update Herdr on this Host to v0.9.0 or later for Muse support, "
                         + "or choose another supported Agent."))
         #expect(recorder.params.map(\.kind) == ["muse"])
     }
@@ -918,7 +942,7 @@ struct StartAgentStoreTests {
             store.state
                 == .failed(
                     "The Host's shell didn't accept a launch command this long within 10 seconds. "
-                        + "On a Mac, herdr accepts at most 1,024 bytes until the shell's line "
+                        + "On a Mac, Herdr accepts at most 1,024 bytes until the shell's line "
                         + "editor starts, and some shells, such as dash, never start one. "
                         + "Shorten the arguments and try again."))
     }
@@ -943,7 +967,7 @@ struct StartAgentStoreTests {
         #expect(
             first.state
                 == .failed(
-                    "herdr rejected the command: agent target pane w1:pA is not an available shell"
+                    "Herdr rejected the command: agent target pane w1:pA is not an available shell"
                 ))
 
         let capacity = StartRecorder()
@@ -955,7 +979,7 @@ struct StartAgentStoreTests {
         await second.submit()
         #expect(
             second.state
-                == .failed("herdr rejected the command: could not determine canonical input capacity"))
+                == .failed("Herdr rejected the command: could not determine canonical input capacity"))
     }
 
     @Test func submitKeepsGenericCopyForUnrelatedAgentStartErrors() async {
@@ -971,7 +995,7 @@ struct StartAgentStoreTests {
 
         await store.submit()
 
-        #expect(store.state == .failed("herdr rejected the command: no such workspace"))
+        #expect(store.state == .failed("Herdr rejected the command: no such workspace"))
     }
 
     @Test func submitKeepsGenericCopyWhenNonMuseKindIsUnsupported() async {
@@ -991,7 +1015,7 @@ struct StartAgentStoreTests {
 
         #expect(
             store.state
-                == .failed("herdr rejected the command: unsupported interactive agent kind qwen"))
+                == .failed("Herdr rejected the command: unsupported interactive agent kind qwen"))
         #expect(recorder.params.map(\.kind) == ["qwen"])
     }
 
@@ -1022,8 +1046,8 @@ struct StartAgentStoreTests {
         #expect(
             store.state
                 == .failed(
-                    "herdr rejected the command: unsupported interactive agent kind muse. "
-                        + "Update herdr on this Host to v0.9.0 or later for Muse support, "
+                    "Herdr rejected the command: unsupported interactive agent kind muse. "
+                        + "Update Herdr on this Host to v0.9.0 or later for Muse support, "
                         + "or choose another supported Agent."))
         #expect(recorder.params.map(\.kind) == ["muse"])
     }
@@ -1217,7 +1241,41 @@ struct StartAgentStoreTests {
         #expect(recorder.worktrees == [WorktreeSpec(branch: "task/fix-97", base: "origin/main")])
     }
 
-    @Test func worktreeSubmitWithEmptyFieldsUsesHerdrsDefaults() async {
+    @Test func enablingWorktreePreFillsGeneratedBranchAndRegenerateRollsANewOne() async {
+        let host = Host.fixture()
+        let recorder = StartRecorder()
+        var rolls = [
+            GitBranchName.generatedWorktreeBranch(seed: 0),
+            GitBranchName.generatedWorktreeBranch(seed: 0),
+            GitBranchName.generatedWorktreeBranch(seed: 9),
+        ]
+        let store = makeStore(
+            hosts: [host],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
+            generateWorktreeBranch: { rolls.removeFirst() },
+            recorder: recorder)
+        store.name = "reviewer"
+        await store.discoverAgents()
+
+        store.startsInNewWorktree = true
+        #expect(store.worktreeBranch == "brave-river-0000")
+
+        // Regenerate skips an immediate repeat and lands on the next roll.
+        store.regenerateWorktreeBranch()
+        #expect(store.worktreeBranch == "calm-cloud-0009")
+
+        // Toggling off and back on preserves a non-empty branch.
+        store.worktreeBranch = "feature/custom"
+        store.startsInNewWorktree = false
+        store.startsInNewWorktree = true
+        #expect(store.worktreeBranch == "feature/custom")
+
+        await store.submit()
+        #expect(store.state == started(on: host))
+        #expect(recorder.worktrees == [WorktreeSpec(branch: "feature/custom", base: nil)])
+    }
+
+    @Test func worktreeSubmitWithClearedBranchUsesHerdrsDefaults() async {
         let host = Host.fixture()
         let recorder = StartRecorder()
         let store = makeStore(
@@ -1226,6 +1284,10 @@ struct StartAgentStoreTests {
             recorder: recorder)
         store.name = "reviewer"
         store.startsInNewWorktree = true
+        #expect(!store.worktreeBranch.isEmpty)
+        #expect(!store.worktreeBranch.contains("/"))
+        #expect(GitBranchName.validationError(store.worktreeBranch) == nil)
+        store.worktreeBranch = ""
         await store.discoverAgents()
 
         await store.submit()
@@ -1290,7 +1352,7 @@ struct StartAgentStoreTests {
 
         store.launchTarget = .newWorkspace
 
-        #expect(!store.offersWorktree)
+        #expect(!store.canStartInNewWorktree)
         #expect(store.startsInNewWorktree == false)
         #expect(store.worktreeBranch.isEmpty)
         #expect(store.worktreeBase.isEmpty)
@@ -1437,7 +1499,7 @@ struct StartAgentStoreTests {
 
         await store.submit()
 
-        #expect(store.state == .failed("herdr rejected the command: no such workspace"))
+        #expect(store.state == .failed("Herdr rejected the command: no such workspace"))
     }
 
     @Test func submitIsANoOpWithoutAHostOrDetectedAgent() async {
@@ -1486,34 +1548,30 @@ struct StartAgentStoreTests {
                 == ["CLAUDE_CONFIG_DIR": "/home/you/.claude-work", "ANTHROPIC_LOG": "debug"])
     }
 
-    /// Picking another harness leaves the preset; the Preset picker offers
-    /// only the selected harness's presets, while the Agent picker's preset
-    /// choices jump to their harness.
     @Test func choosingAnotherHarnessLeavesThePresetAndScopesPresetChoices() async {
         let agyPreset = LaunchPreset(
             name: "agy", kind: .antigravity, arguments: "--dangerously-skip-permissions")
+        let claudeOther = LaunchPreset(name: "Personal", kind: .claude, arguments: "--model sonnet")
         let recorder = StartRecorder()
         let store = makeStore(
             hosts: [Host.fixture()], workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Existing")] },
-            agentKinds: { _ in [.claude, .antigravity] }, presets: [Self.work, agyPreset, Self.yolo], recorder: recorder)
+            agentKinds: { _ in [.claude, .antigravity] },
+            presets: [Self.work, claudeOther, agyPreset, Self.yolo], recorder: recorder)
         await store.discoverAgents()
         #expect(store.selectedAgentKind == .claude)
-        #expect(store.availablePresets.map(\.name) == ["Work", "agy"])
-        #expect(store.selectedAgentPresets.map(\.name) == ["Work"])
+        #expect(store.selectedPresetID == nil)
+        #expect(store.availablePresets.map(\.name) == ["Work", "Personal", "agy"])
+        #expect(store.selectedAgentPresets.map(\.name) == ["Work", "Personal"])
 
-        // Picking another harness's preset from the Agent menu jumps to its
-        // harness and scopes Preset to that harness alone.
         store.selectedAgent = .preset(agyPreset.id)
         #expect(store.selectedAgentKind == .antigravity)
         #expect(store.selectedAgent == .kind(.antigravity))
         #expect(store.selectedPresetID == agyPreset.id)
         #expect(store.selectedAgentPresets.map(\.name) == ["agy"])
 
-        // Switching back to Claude Code clears agy's preset and hides agy from
-        // Claude Code's Preset list; uninstalled presets cannot be selected.
         store.selectedAgent = .kind(.claude)
         #expect(store.selectedPresetID == nil)
-        #expect(store.selectedAgentPresets.map(\.name) == ["Work"])
+        #expect(store.selectedAgentPresets.map(\.name) == ["Work", "Personal"])
         store.selectedAgent = .preset(Self.yolo.id)
         #expect(store.selectedPresetID == nil)
         #expect(store.selectedAgentKind == .claude)
@@ -1622,7 +1680,48 @@ struct StartAgentStoreTests {
         store.selectedHostConnection = m3ProChoice.id
         #expect(store.selectedHostID == m3ProCore.id)
         #expect(store.offersServerChoice)
-        #expect(store.serversForSelectedHost.map(LaunchHostChoice.serverLabel) == ["herdr-core", "Herdr TUI"])
+        #expect(store.serversForSelectedHost.map(LaunchHostChoice.serverLabel) == ["Herdr Core", "Herdr TUI"])
+    }
+
+    @Test func rexStaysInTheServerPickerUntilItsLaunchSupportIsKnown() async throws {
+        let hosts = [ServerKind.herdrTUI, .herdrCore, .tmux, .rex].map {
+            Host(name: "Studio", address: "studio.example", username: "dev", serverKind: $0)
+        }
+        let rex = try #require(hosts.last)
+        var rexCapabilities = rex.capabilities
+        let capabilities: (Host) -> HostCapabilities = { $0.id == rex.id ? rexCapabilities : $0.capabilities }
+        let recorder = StartRecorder()
+        var probes: [Host.ID] = []
+        let available = { hosts.newAgentDestinations(capabilities: capabilities) }
+        let store = makeStore(hosts: Array(available().prefix(3)), workspaces: { _ in [.init(id: "w", label: "Project")] },
+                              agentKinds: { id in
+                                  probes.append(id)
+                                  return [.claude]
+                              }, capabilities: capabilities, recorder: recorder)
+        store.updateHosts(available())
+        #expect(store.serversForSelectedHost.map(LaunchHostChoice.serverLabel) == ["Herdr TUI", "Herdr Core", "Tmux", "Rex"])
+        store.selectedHostID = rex.id
+        store.name = "heeler-lab-picker"
+        for blocked in [rex.capabilities,
+                        HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.windowsKernel, rexAPIRevision: 19),
+                        HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.macOSKernel, rexAPIRevision: 19)] {
+            rexCapabilities = blocked
+            #expect(store.launchUnavailableMessage != nil)
+            await store.discoverAgents()
+            await store.submit()
+            #expect(!store.canSubmit && probes.isEmpty && recorder.hostIDs.isEmpty)
+        }
+        rexCapabilities = HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.windowsKernel, rexAcceptsCommand: true)
+        #expect(store.launchUnavailableMessage == nil && store.offersWorkspaceAndTabNames)
+        rexCapabilities = HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.macOSKernel, rexAcceptsCommand: true)
+        #expect(store.launchUnavailableMessage == nil && store.offersWorkspaceAndTabNames)
+        await store.discoverAgents()
+        try #require(store.canSubmit)
+        await store.submit()
+        #expect(probes == [rex.id] && recorder.hostIDs == [rex.id])
+        #expect(recorder.params.first?.name == "heeler-lab-picker")
+        store.updateHosts(Array(hosts.dropLast()))
+        #expect(store.selectedHostID == nil && !store.canSubmit)
     }
 
     @Test func singleHostWithSeveralServersPreSelectsTheHostAndOffersServerChoice() {
@@ -1696,5 +1795,126 @@ struct StartAgentStoreTests {
 
         let withWin = makeStore(hosts: [win, m3], recents: recents, recorder: StartRecorder())
         #expect(withWin.selectedHostID == m3.id)
+    }
+
+    @Test func remembersTheLastBrowsedDirectoryPerHostAcrossServersAndReopenings() throws {
+        let m3Rex = Host(name: "m3", address: "m3.example", username: "dev", serverKind: .rex)
+        let m3TUI = Host(name: "m3", address: "m3.example", username: "dev", serverKind: .herdrTUI)
+        let linux = Host(name: "linux", address: "linux.example", username: "dev", serverKind: .herdrTUI)
+        let recents = makeRecents()
+
+        let first = makeStore(hosts: [m3Rex, m3TUI, linux], recents: recents, recorder: StartRecorder())
+        first.selectedHostID = m3Rex.id
+        #expect(first.initialBrowseDirectory == nil)
+
+        first.applyBrowsedDirectory("/Users/dev/Documents/Heeler")
+        #expect(first.initialBrowseDirectory == "/Users/dev/Documents/Heeler")
+
+        first.selectedHostID = m3TUI.id
+        #expect(first.newWorkspaceDirectory.isEmpty)
+        #expect(first.initialBrowseDirectory == "/Users/dev/Documents/Heeler")
+
+        first.selectedHostID = linux.id
+        #expect(first.initialBrowseDirectory == nil)
+        first.applyBrowsedDirectory("/srv/work")
+        #expect(first.initialBrowseDirectory == "/srv/work")
+
+        let reopened = makeStore(hosts: [m3Rex, m3TUI, linux], recents: recents, recorder: StartRecorder())
+        #expect(reopened.selectedHostID == linux.id)
+        #expect(reopened.initialBrowseDirectory == "/srv/work")
+        reopened.selectedHostID = m3Rex.id
+        #expect(reopened.initialBrowseDirectory == "/Users/dev/Documents/Heeler")
+    }
+
+    @Test func remembersAndAutoSelectsThePresetPerAgentKind() async throws {
+        let host = Host.fixture(name: "m3", address: "m3.example")
+        let otherHost = Host.fixture(name: "linux", address: "linux.example")
+        let agyWork = LaunchPreset(name: "agy-work", kind: .antigravity, arguments: "--yolo")
+        let agyFast = LaunchPreset(name: "agy-fast", kind: .antigravity, arguments: "--fast")
+        let templates = [AgentTemplate(name: "deploy", description: "Deploy")]
+        let suite = "preset-recents-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let recents = RecentLaunchStore(defaults: defaults)
+
+        let first = StartAgentStore(
+            hosts: [host, otherHost],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
+            existingAgentNames: { _ in [] },
+            discoverAgentKinds: { _ in [.claude, .antigravity] },
+            discoverTemplates: { _ in templates },
+            remoteHome: { _ in "/home/you" },
+            start: { _, _, _ in Agent(.fixture(paneID: "w1:pnew", status: .working)) },
+            awaitAgentVisible: { _ in },
+            recents: recents,
+            presets: { [Self.work, agyWork, agyFast] })
+        first.selectedHostID = host.id
+        await first.discoverAgents()
+        #expect(first.selectedAgentKind == .claude)
+        #expect(first.selectedPresetID == Self.work.id)
+        #expect(defaults.object(forKey: "recent-preset-by-agent-kind") == nil)
+
+        first.selectedAgent = .kind(.antigravity)
+        #expect(first.selectedPresetID == nil)
+        first.selectedAgent = .preset(agyWork.id)
+        #expect(first.selectedAgentKind == .antigravity)
+        #expect(first.selectedPresetID == agyWork.id)
+
+        first.selectedAgent = .kind(.claude)
+        #expect(first.selectedPresetID == Self.work.id)
+        first.selectedAgent = .kind(.antigravity)
+        #expect(first.selectedPresetID == agyWork.id)
+
+        first.selectedAgent = .template(templates[0])
+        #expect(first.selectedPresetID == nil)
+        first.selectedAgent = .kind(.antigravity)
+        #expect(first.selectedPresetID == agyWork.id)
+
+        await first.submit()
+
+        let reopened = makeStore(
+            hosts: [host, otherHost],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
+            agentKinds: { _ in [.claude, .antigravity] },
+            recents: recents,
+            presets: [Self.work, agyWork, agyFast],
+            recorder: StartRecorder())
+        await reopened.discoverAgents()
+        #expect(reopened.selectedAgentKind == .antigravity)
+        #expect(reopened.selectedPresetID == agyWork.id)
+
+        reopened.selectedHostID = otherHost.id
+        await reopened.discoverAgents()
+        #expect(reopened.selectedAgentKind == .antigravity)
+        #expect(reopened.selectedPresetID == agyWork.id)
+
+        reopened.selectedPresetID = nil
+        reopened.selectedAgent = .kind(.claude)
+        #expect(reopened.selectedPresetID == Self.work.id)
+        reopened.selectedPresetID = nil
+
+        let afterNone = makeStore(
+            hosts: [host],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
+            agentKinds: { _ in [.claude, .antigravity] },
+            recents: recents,
+            presets: [Self.work, agyWork, agyFast],
+            recorder: StartRecorder())
+        await afterNone.discoverAgents()
+        #expect(afterNone.selectedAgentKind == .antigravity)
+        #expect(afterNone.selectedPresetID == nil)
+        afterNone.selectedAgent = .kind(.claude)
+        #expect(afterNone.selectedPresetID == nil)
+
+        let afterDelete = makeStore(
+            hosts: [host],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
+            agentKinds: { _ in [.antigravity] },
+            recents: recents,
+            presets: [agyFast],
+            recorder: StartRecorder())
+        await afterDelete.discoverAgents()
+        #expect(afterDelete.selectedAgentKind == .antigravity)
+        #expect(afterDelete.selectedPresetID == nil)
     }
 }

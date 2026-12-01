@@ -72,6 +72,10 @@ final class StartAgentStore {
     private enum Launch {
         case kind(SupportedAgentKind, arguments: [String], name: String)
         case template(AgentTemplate, name: String?)
+
+        var kind: SupportedAgentKind? {
+            if case .kind(let kind, _, _) = self { kind } else { nil }
+        }
     }
 
     /// Context inherited when the flow opens from an agent's own screen: the
@@ -82,6 +86,49 @@ final class StartAgentStore {
         let hostID: Host.ID
         let workspaceID: String
         let cwd: String
+    }
+
+    /// New Agent from Send to Agent on a pull request or an issue (ADR 0065):
+    /// where the form opens, and how its Worktree follows the item while the
+    /// chosen Workspace is a checkout of the item's repository. The message
+    /// goes to the new Agent's Composer from the sheet, not from here.
+    struct GitHubLaunch {
+        /// A checkout of the item's repository that one of the Host's Agents
+        /// works in, from Send to Agent's checkout read.
+        struct Checkout: Equatable, Sendable {
+            let hostID: Host.ID
+            let workspaceID: String
+            /// The Agent that works in it, as its row names it.
+            let agentName: String
+            /// git's top level, where the starting commit is fetched.
+            let topLevel: String
+            /// The remote that names the item's repository.
+            let remote: String
+            /// Each branch checked out in one of the repository's
+            /// Worktrees, this checkout among them, with that Worktree's
+            /// directory as the Agent's row shows one.
+            let checkedOut: [String: String]
+        }
+
+        /// `owner/name`.
+        let repository: String
+        /// The Host's name, for the Workspace footer.
+        let hostName: String
+        /// The Server the form opens on.
+        let hostID: Host.ID?
+        /// The Workspace the form opens on; nil leaves the form's own choice.
+        let workspaceID: String?
+        /// What a Worktree starts from; nil leaves the Worktree to the
+        /// form's own rules, as for an issue whose repository's default
+        /// branch is unknown.
+        let source: GitHubWorktreeStart.Source?
+        /// The repository's default branch, when the detail read it.
+        let defaultBranch: String?
+        /// Every checkout of the repository the Host's Agents work in.
+        let checkouts: [Checkout]
+        /// Fetches the starting commit on a Server
+        /// (`GitHubStore.worktreeStart`).
+        let worktreeStart: (GitHubWorktreeStart, Host.ID) async throws -> String
     }
 
     /// Where a Console-originated launch should create the Agent (#230).
@@ -121,29 +168,44 @@ final class StartAgentStore {
     }
 
     /// The Servers the user can dispatch to, grouped into `hostChoices`.
-    let hosts: [Host]
+    private(set) var hosts: [Host]
     /// Each Host once, by its name alone, holding the Servers it offers here.
-    let hostChoices: [LaunchHostChoice]
+    var hostChoices: [LaunchHostChoice] { LaunchHostChoice.grouped(hosts) }
 
     /// Non-nil when the flow was opened from an agent rather than the
     /// Console: Host, workspace, and working directory are already decided,
     /// so the form collapses to the agent fields.
     let origin: LaunchOrigin?
 
+    /// Non-nil when the flow was opened from a pull request or an issue.
+    let gitHubLaunch: GitHubLaunch?
+
+    /// Whether a change of `selectedHostID` is someone's pick, to remember.
+    /// The pick `init` makes is a default: remembered, it would write the
+    /// defaults each time a sheet's parent builds the form again, and on
+    /// iOS 27.3 that write invalidates the parent's `@AppStorage`, which
+    /// builds the form again, without end.
+    @ObservationIgnored private var remembersHostPicks = false
+    @ObservationIgnored private var isApplyingAutomaticPreset = false
+
     var selectedHostID: Host.ID? {
         didSet {
             // A workspace belongs to one Host; switching Hosts drops a stale
             // pick so it can never target the wrong session.
             if selectedHostID != oldValue {
-                if origin == nil, let selectedHostID, hosts.contains(where: { $0.id == selectedHostID }) {
+                if remembersHostPicks, origin == nil, let selectedHostID,
+                    hosts.contains(where: { $0.id == selectedHostID })
+                {
                     recents.rememberHost(selectedHostID)
                 }
                 pickedWorkspaceID = nil
                 availableAgentKinds = []
-                selectedAgentKind = nil
+                withAutomaticPreset {
+                    selectedAgentKind = nil
+                    selectedPresetID = nil
+                }
                 availableTemplates = []
                 selectedTemplate = nil
-                selectedPresetID = nil
                 agentDiscoveryState = .idle
                 launchTarget = .existingWorkspace
                 newWorkspaceDirectory = ""
@@ -179,6 +241,21 @@ final class StartAgentStore {
                 return
             }
             selectHost(newValue)
+        }
+    }
+
+    var launchUnavailableMessage: String? { selectedHost.flatMap { capabilities($0).rexAgentLaunchUnavailable } }
+
+    var discoveryHostID: Host.ID? {
+        guard let selectedHost, capabilities(selectedHost).rexAgentLaunchUnavailable == nil else { return nil }
+        return selectedHost.id
+    }
+
+    func updateHosts(_ next: [Host]) {
+        guard next != hosts else { return }
+        hosts = next
+        if let selectedHostID, !next.contains(where: { $0.id == selectedHostID }) {
+            self.selectedHostID = nil
         }
     }
 
@@ -228,30 +305,65 @@ final class StartAgentStore {
     var name: String = ""
     /// The canonical kind selected from the Host availability probe. Each
     /// probe defaults it to the kind last started, when this Host has it,
-    /// else the Host's first.
+    /// else the Host's first. Switching harnesses restores that harness's
+    /// remembered Launch Preset when available.
     var selectedAgentKind: SupportedAgentKind? {
         didSet {
             if selectedAgentKind != nil { selectedTemplate = nil }
-            // Another harness leaves the preset behind.
-            if selectedPresetID != nil,
-                selectedPreset == nil || selectedPreset?.kind != selectedAgentKind
-            {
-                selectedPresetID = nil
+            guard selectedAgentKind != oldValue else { return }
+            if let selectedPreset, selectedPreset.kind == selectedAgentKind {
+                return
             }
+            applyRememberedPreset(for: selectedAgentKind)
         }
     }
     /// The Launch Preset the Agent starts from (#622); nil starts the
-    /// harness as the form describes it. Picking one picks its harness.
+    /// harness as the form describes it. Picking one picks its harness and
+    /// remembers the choice for that harness.
     var selectedPresetID: LaunchPreset.ID? {
         didSet {
-            guard selectedPresetID != nil else { return }
+            guard !isApplyingAutomaticPreset else { return }
+            if selectedPresetID == nil {
+                if oldValue != nil, let selectedAgentKind {
+                    recents.rememberPreset(nil, for: selectedAgentKind)
+                }
+                return
+            }
             guard let selectedPreset else {
-                selectedPresetID = nil
+                withAutomaticPreset { selectedPresetID = nil }
                 return
             }
             if selectedAgentKind != selectedPreset.kind {
                 selectedAgentKind = selectedPreset.kind
             }
+            recents.rememberPreset(selectedPreset.id, for: selectedPreset.kind)
+        }
+    }
+
+    private func withAutomaticPreset(_ body: () -> Void) {
+        let previous = isApplyingAutomaticPreset
+        isApplyingAutomaticPreset = true
+        defer { isApplyingAutomaticPreset = previous }
+        body()
+    }
+
+    private func applyRememberedPreset(for kind: SupportedAgentKind?) {
+        let chosen: LaunchPreset.ID?
+        if let kind {
+            let matching = availablePresets.filter { $0.kind == kind }
+            switch recents.presetChoice(for: kind) {
+            case .preset(let id) where matching.contains(where: { $0.id == id }):
+                chosen = id
+            case .noPreset:
+                chosen = nil
+            case .preset, nil:
+                chosen = matching.count == 1 ? matching[0].id : nil
+            }
+        } else {
+            chosen = nil
+        }
+        withAutomaticPreset {
+            selectedPresetID = chosen
         }
     }
     /// The Template selected in place of a kind.
@@ -296,11 +408,23 @@ final class StartAgentStore {
     /// Remote directory for a New Workspace launch. Optional: empty resolves
     /// to the Host's home directory at submit. Trimmed before use.
     var newWorkspaceDirectory: String = ""
+    var initialBrowseDirectory: String? {
+        if let current = Self.nonEmptyTrimmed(newWorkspaceDirectory), RemoteHostPath.isAbsolute(current) {
+            return current
+        }
+        guard let connection = selectedHostConnection else { return nil }
+        return recents.directory(for: connection)
+    }
+
     /// Selecting a directory switches the draft destination without starting
-    /// an Agent. Dismissing the browser never changes the current selection.
+    /// an Agent, and remembers the path for this Host. Dismissing the browser
+    /// never changes the current selection.
     func applyBrowsedDirectory(_ path: String) {
         guard offersNewWorkspace, RemoteHostPath.isAbsolute(path) else { return }
         newWorkspaceDirectory = path
+        if let connection = selectedHostConnection {
+            recents.rememberDirectory(path, for: connection)
+        }
         selectNewWorkspace()
     }
 
@@ -327,15 +451,38 @@ final class StartAgentStore {
     var tabLabel: String = ""
     /// Whether the launch targets a fresh git worktree of the selected
     /// workspace's repository instead of the workspace itself (#97).
-    var startsInNewWorktree = false
-    /// Optional branch for the new worktree; empty uses herdr's generated
-    /// `worktree/<name>` branch. Validated client-side because herdr folds
-    /// every git failure into one raw-stderr error code.
+    /// Turning it on populates an empty branch with a generated
+    /// `<adjective>-<noun>-<4hex>` name.
+    var startsInNewWorktree = false {
+        didSet {
+            if startsInNewWorktree, !oldValue, offersWorktree,
+                Self.nonEmptyTrimmed(worktreeBranch) == nil
+            {
+                worktreeBranch = suggestedGitHubBranch ?? generateWorktreeBranch()
+            }
+        }
+    }
+    /// Branch for the new worktree, pre-filled with a generated
+    /// `<adjective>-<noun>-<4hex>` name when enabled; empty on Herdr TUI still
+    /// falls back to herdr's server-generated branch. Validated client-side
+    /// because herdr folds every git failure into one raw-stderr error code.
     var worktreeBranch: String = ""
     /// Optional base commit-ish for the new branch; empty branches off HEAD.
     /// Not validated: any rev syntax is legal here, so the server's message
     /// passthrough is the honest feedback.
     var worktreeBase: String = ""
+
+    /// Replaces the worktree branch with a fresh random
+    /// `<adjective>-<noun>-<4hex>` name, avoiding repeating the current value
+    /// when the generator produces another.
+    func regenerateWorktreeBranch() {
+        let previous = Self.nonEmptyTrimmed(worktreeBranch)
+        var candidate = generateWorktreeBranch()
+        if let previous, candidate == previous {
+            candidate = generateWorktreeBranch()
+        }
+        worktreeBranch = candidate
+    }
 
     private(set) var state: State = .editing
     private(set) var agentDiscoveryState: AgentDiscoveryState = .idle
@@ -360,6 +507,7 @@ final class StartAgentStore {
     /// Whether a connected Host serves Worktrees, which a herdr-core Host's
     /// platform decides.
     private let offersConnectedWorktrees: (Host.ID) -> Bool
+    private let capabilities: (Host) -> HostCapabilities
     /// Dispatches the assembled request through the matching Transport
     /// launch variant.
     private let start: (AgentLaunchRequest, LaunchDestination, Host.ID) async throws -> Agent
@@ -377,6 +525,8 @@ final class StartAgentStore {
     /// The variable a harness's Accounts set on a Host (its Accounts'
     /// `variable`, else the harness's own); nil when neither is known.
     private let accountVariable: (Host.ID, SupportedAgentKind) async throws -> String?
+    /// Generates a random default worktree branch matching herdr TUI.
+    private let generateWorktreeBranch: () -> String
     /// In-flight guard flipped synchronously before the first await, so a
     /// double-tap cannot dispatch the same command twice through the window
     /// before `state == .starting` disables the button.
@@ -397,22 +547,27 @@ final class StartAgentStore {
         isAgentListed: @escaping (ConsoleAgent.ID) -> Bool = { _ in true },
         programExit: @escaping (ConsoleAgent.ID) -> ProgramExit? = { _ in nil },
         origin: LaunchOrigin? = nil,
+        gitHubLaunch: GitHubLaunch? = nil,
         recents: RecentLaunchStore = RecentLaunchStore(),
         offersDesktopAppNames: @escaping (Host.ID) -> Bool = { _ in false },
         offersConnectedWorktrees: @escaping (Host.ID) -> Bool = { _ in false },
+        capabilities: @escaping (Host) -> HostCapabilities = \.capabilities,
         presets: @escaping () -> [LaunchPreset] = { [] },
         accountVariable: @escaping (Host.ID, SupportedAgentKind) async throws -> String? = { _, kind in
             kind.configDirectoryVariable
-        }
+        },
+        generateWorktreeBranch: @escaping () -> String = { GitBranchName.generatedWorktreeBranch() }
     ) {
         self.offersDesktopAppNames = offersDesktopAppNames
         self.offersConnectedWorktrees = offersConnectedWorktrees
         self.presetsProvider = presets
         self.accountVariable = accountVariable
+        self.generateWorktreeBranch = generateWorktreeBranch
         let hostChoices = LaunchHostChoice.grouped(hosts)
         self.hosts = hosts
-        self.hostChoices = hostChoices
+        self.capabilities = capabilities
         self.origin = origin
+        self.gitHubLaunch = gitHubLaunch
         self.workspacesProvider = workspaces
         self.existingAgentNames = existingAgentNames
         self.discoverAgentKinds = discoverAgentKinds
@@ -424,37 +579,145 @@ final class StartAgentStore {
         self.isAgentListed = isAgentListed
         self.programExit = programExit
         self.recents = recents
-        // Origin wins; else the Server last chosen here; else the one Host's
-        // first Server when there is only one Host.
+        // Origin wins; else the item's Server; else the Server last chosen
+        // here; else the one Host's first Server when there is only one Host.
         self.selectedHostID =
             origin?.hostID
+            ?? gitHubLaunch?.hostID
             ?? recents.preferredHostID(in: hosts)
             ?? (hostChoices.count == 1 ? hostChoices.first?.servers.first?.id : nil)
+        pickedWorkspaceID = gitHubLaunch?.workspaceID
+        remembersHostPicks = true
+    }
+
+    // MARK: From a pull request or an issue
+
+    /// The checkout of the item's repository that the chosen Workspace is,
+    /// while the Agent starts in an existing Workspace.
+    var gitHubCheckout: GitHubLaunch.Checkout? {
+        guard let gitHubLaunch, origin == nil, launchTarget == .existingWorkspace,
+            let selectedHostID, let selectedWorkspaceID
+        else { return nil }
+        return gitHubLaunch.checkouts.first { $0.hostID == selectedHostID && $0.workspaceID == selectedWorkspaceID }
+    }
+
+    /// The Worktree follows the item: its branch, what it starts from, and
+    /// what the footer says. Only in a checkout of the item's repository.
+    var followsGitHubItem: Bool {
+        offersWorktree && gitHubWorktreeSource != nil
+    }
+
+    private var gitHubWorktreeSource: GitHubWorktreeStart.Source? {
+        guard gitHubCheckout != nil else { return nil }
+        return gitHubLaunch?.source
+    }
+
+    /// The directory on the Host where a checkout of the repository has
+    /// `branch` checked out, where git would refuse it a second time.
+    private func gitHubHolder(of branch: String) -> String? {
+        gitHubLaunch?.checkouts.lazy.compactMap { $0.checkedOut[branch] }.first
+    }
+
+    /// The pull request's branch, which a Worktree can check out at the pull
+    /// request's commits. A fork's branch named as the repository's default
+    /// one is not: on the Host that name is the user's own branch.
+    private var gitHubPullRequestBranch: String? {
+        guard case .pullRequest(_, let head, let isCrossRepository) = gitHubWorktreeSource, !head.isEmpty,
+            !(isCrossRepository && head == gitHubLaunch?.defaultBranch)
+        else { return nil }
+        return head
+    }
+
+    /// A pull request's own branch while no checkout on the Host holds it,
+    /// else a generated one; nil when the Worktree does not follow the item.
+    private var suggestedGitHubBranch: String? {
+        guard followsGitHubItem else { return nil }
+        if let head = gitHubPullRequestBranch, gitHubHolder(of: head) == nil {
+            return head
+        }
+        return generateWorktreeBranch()
+    }
+
+    /// The Workspace footer when opened from an item: which Agent's
+    /// checkout of the repository it is, or that the Host has none.
+    var gitHubWorkspaceNote: String? {
+        guard let gitHubLaunch, origin == nil, launchTarget == .existingWorkspace else { return nil }
+        if let checkout = gitHubCheckout {
+            return String(localized: "The checkout of \(gitHubLaunch.repository) that \(checkout.agentName) works in.")
+        }
+        guard gitHubLaunch.checkouts.isEmpty else { return nil }
+        return String(localized: "No Agent on \(gitHubLaunch.hostName) works in \(gitHubLaunch.repository) yet. Choose a folder.")
+    }
+
+    /// The Worktree footer while it follows the item and the branch is
+    /// usable; `worktreeBranchErrorMessage` says what is wrong otherwise.
+    var gitHubWorktreeNote: String? {
+        guard followsGitHubItem, let gitHubLaunch, let source = gitHubWorktreeSource else { return nil }
+        guard startsInNewWorktree else {
+            return String(localized: "Run the Agent in a clean checkout instead of the one above.")
+        }
+        let repository = gitHubLaunch.repository
+        let branch = worktreeBranch.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch source {
+        case .pullRequest(_, let head, _):
+            if branch == gitHubPullRequestBranch {
+                return String(localized: "A fresh checkout of \(repository) on this pull request's branch.")
+            }
+            // The new branch starts from the commits fetched at Start, never
+            // from a local branch of the same name, which may have diverged.
+            if let holder = gitHubHolder(of: head) {
+                return String(localized: "\(head) is checked out in \(holder), so the worktree gets a new branch that starts from the pull request's latest commits.")
+            }
+            return String(localized: "A fresh checkout of \(repository) on a new branch that starts from the pull request's latest commits.")
+        case .defaultBranch(let name):
+            return String(localized: "A fresh checkout of \(repository) on a new branch that starts from \(name).")
+        }
+    }
+
+    /// The Agent footer when opened from an item.
+    var gitHubAgentNote: String? {
+        guard gitHubLaunch != nil else { return nil }
+        return String(localized: "The message goes into the new Agent's Composer once it starts. Nothing is sent until you send it.")
+    }
+
+    /// What `submit()` fetches before it makes a Worktree that follows the
+    /// item.
+    private var pendingGitHubWorktreeStart: GitHubWorktreeStart? {
+        guard followsGitHubItem, startsInNewWorktree, let checkout = gitHubCheckout,
+            let source = gitHubWorktreeSource, let branch = Self.nonEmptyTrimmed(worktreeBranch)
+        else { return nil }
+        return GitHubWorktreeStart(
+            directory: checkout.topLevel, remote: checkout.remote, source: source, branch: branch,
+            isPullRequestBranch: branch == gitHubPullRequestBranch)
     }
 
     /// Whether the fresh-worktree variant is offered. An origin launch is
     /// defined by landing in the origin agent's directory, and a worktree
     /// launch lands in a brand-new checkout instead — the two cannot both
     /// hold, so the origin flow drops the option rather than silently
-    /// ignoring the requested directory. New Workspace likewise has no
-    /// source Workspace to branch from.
+    /// ignoring the requested directory.
     var offersWorktree: Bool {
-        origin == nil && launchTarget == .existingWorkspace
+        origin == nil
             && (selectedHost?.capabilities.worktrees != false
                 || selectedHostID.map(offersConnectedWorktrees) == true)
     }
 
-    /// A herdr-core Host, and a tmux Host, have no generated branch: Heeler makes
-    /// the Worktree on the branch the user names, from the Workspace's HEAD
-    /// (ADR 0032, ADR 0045).
-    var worktreeNeedsBranch: Bool {
-        selectedHost?.serverKind == .herdrCore || selectedHost?.serverKind == .tmux
+    var canStartInNewWorktree: Bool {
+        switch launchTarget {
+        case .existingWorkspace: selectedWorkspaceID != nil
+        case .newWorkspace: worktreeSourceDirectory != nil
+        }
+    }
+
+    private var worktreeSourceDirectory: String? {
+        guard launchTarget == .newWorkspace else { return nil }
+        return Self.nonEmptyTrimmed(newWorkspaceDirectory)
     }
 
     /// Whether the form asks for Workspace and tab names. Its Agent name is
     /// independent of them.
     var offersWorkspaceAndTabNames: Bool {
-        selectedHost?.capabilities.tabNames != false
+        selectedHost.map { capabilities($0).tabNames } != false
     }
 
     /// Whether New Workspace asks for a name. A herdr-core Host has none of its
@@ -466,7 +729,7 @@ final class StartAgentStore {
     /// A herdr-core Host, and a tmux Host, find Agents through the user's
     /// interactive shell (ADR 0032), not the Host's PATH.
     var discoversThroughUserShell: Bool {
-        selectedHost?.serverKind == .herdrCore || selectedHost?.serverKind == .tmux
+        selectedHost?.serverKind == .herdrCore || selectedHost?.serverKind == .tmux || selectedHost?.serverKind == .rex
     }
 
     private var selectedHost: Host? {
@@ -552,23 +815,27 @@ final class StartAgentStore {
     var worktreeBranchErrorMessage: String? {
         guard startsInNewWorktree else { return nil }
         let branch = worktreeBranch.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Following an item, the branch is the user's to name: there is no
+        // generated one to fall back to, and one checked out on the Host
+        // cannot be checked out again.
+        if followsGitHubItem {
+            if let problem = GitBranchName.validationError(branch) { return problem }
+            if let holder = gitHubHolder(of: branch) {
+                return String(localized: "\(branch) is already checked out in \(holder).")
+            }
+            return nil
+        }
         guard !branch.isEmpty else { return nil }
         return GitBranchName.validationError(branch)
     }
 
     /// Whether the form is complete enough to dispatch.
     var canSubmit: Bool {
-        selectedHostID != nil && hasLaunchTarget
+        discoveryHostID != nil && hasLaunchTarget
             && nameErrorMessage == nil
             && hasCompleteAgentChoice
             && worktreeBranchErrorMessage == nil
-            && !isMissingNeededBranch
             && state != .starting
-    }
-
-    private var isMissingNeededBranch: Bool {
-        offersWorktree && startsInNewWorktree && worktreeNeedsBranch
-            && Self.nonEmptyTrimmed(worktreeBranch) == nil
     }
 
     /// A Template goes through no shell, so it stays open when discovery failed.
@@ -613,11 +880,13 @@ final class StartAgentStore {
 
     func discoverAgents() async {
         availableAgentKinds = []
-        selectedAgentKind = nil
-        selectedPresetID = nil
+        withAutomaticPreset {
+            selectedAgentKind = nil
+            selectedPresetID = nil
+        }
         availableTemplates = []
         selectedTemplate = nil
-        guard let hostID = selectedHostID else {
+        guard let hostID = discoveryHostID else {
             agentDiscoveryState = .idle
             return
         }
@@ -625,11 +894,11 @@ final class StartAgentStore {
         // Heeler's own list does not depend on this one, so an ask that fails
         // leaves the form with Heeler's agents.
         let templates = (try? await discoverTemplates(hostID)) ?? []
-        guard selectedHostID == hostID else { return }
+        guard !Task.isCancelled, discoveryHostID == hostID else { return }
         availableTemplates = templates
         do {
             let kinds = try await discoverAgentKinds(hostID)
-            guard selectedHostID == hostID else { return }
+            guard !Task.isCancelled, discoveryHostID == hostID else { return }
             availableAgentKinds = kinds
             if let remembered = recents.agentKind, kinds.contains(remembered) {
                 selectedAgentKind = remembered
@@ -639,10 +908,10 @@ final class StartAgentStore {
             if kinds.isEmpty { selectedTemplate = templates.first }
             agentDiscoveryState = .loaded
         } catch is CancellationError {
-            guard selectedHostID == hostID else { return }
+            guard !Task.isCancelled, discoveryHostID == hostID else { return }
             agentDiscoveryState = .idle
         } catch {
-            guard selectedHostID == hostID else { return }
+            guard !Task.isCancelled, discoveryHostID == hostID else { return }
             selectedTemplate = templates.first
             agentDiscoveryState = .failed(Self.discoveryMessage(for: error))
         }
@@ -654,10 +923,9 @@ final class StartAgentStore {
     func submit() async {
         guard
             !isStarting,
-            let hostID = selectedHostID,
+            let hostID = discoveryHostID,
             let launch = pendingLaunch,
             worktreeBranchErrorMessage == nil,
-            !isMissingNeededBranch,
             nameErrorMessage == nil
         else { return }
         let preset = selectedPreset
@@ -694,11 +962,12 @@ final class StartAgentStore {
                 return
             }
         }
-        guard let destination = launchDestination else { return }
+        guard let formDestination = launchDestination else { return }
         // A preset may await the Host below while the form stays editable:
         // what the launch is sent to is fixed here, and a form changed
         // meanwhile is not launched.
-        let target = SubmittedTarget(destination: destination, workspaceID: selectedWorkspaceID, tabLabel: tabLabel)
+        let target = SubmittedTarget(destination: formDestination, workspaceID: selectedWorkspaceID, tabLabel: tabLabel)
+        let worktreeStart = pendingGitHubWorktreeStart
         state = .starting
         var launchArguments: [String] = []
         if case .kind(_, let arguments, _) = launch { launchArguments = arguments }
@@ -732,9 +1001,46 @@ final class StartAgentStore {
                 return
             }
         }
+        // Following an item, the Worktree starts from the commit fetched now,
+        // and the form must still say what was submitted once it arrives.
+        var destination = formDestination
+        if let worktreeStart, let gitHubLaunch, case .newWorktree(let spec) = formDestination {
+            do {
+                let commit = try await gitHubLaunch.worktreeStart(worktreeStart, hostID)
+                guard selectedHostID == hostID, pendingGitHubWorktreeStart == worktreeStart,
+                    launchDestination.map({
+                        SubmittedTarget(destination: $0, workspaceID: selectedWorkspaceID, tabLabel: tabLabel)
+                    }) == target
+                else {
+                    state = .editing
+                    return
+                }
+                destination = .newWorktree(
+                    WorktreeSpec(branch: spec.branch, base: commit, sourceDirectory: spec.sourceDirectory))
+            } catch let failure as GitHubWorktreeStartFailure {
+                state = .failed(failure.message)
+                return
+            } catch {
+                state = .failed(
+                    GitHubWorktreeStartFailure.unreachable(Self.ownWords(of: error) ?? String(describing: error)).message)
+                return
+            }
+        }
+        if case .newWorktree(let spec) = destination,
+            spec.branch == nil,
+            selectedHost?.serverKind != .herdrTUI
+        {
+            destination = .newWorktree(
+                WorktreeSpec(
+                    branch: "worktree/" + generateWorktreeBranch(),
+                    base: spec.base,
+                    sourceDirectory: spec.sourceDirectory))
+        }
         let workspaceID: String?
         switch destination {
         case .newWorkspace:
+            workspaceID = nil
+        case .newWorktree(let spec) where spec.sourceDirectory != nil:
             workspaceID = nil
         case .existingWorkspace, .newWorktree:
             workspaceID = target.workspaceID
@@ -767,34 +1073,34 @@ final class StartAgentStore {
             if origin == nil {
                 recents.rememberHost(hostID)
             }
-            if case .newWorkspace = destination {
-                recents.rememberWorkspace(agent.workspaceID, for: hostID)
-            } else if let workspaceID {
-                recents.rememberWorkspace(workspaceID, for: hostID)
+            recents.rememberWorkspace(workspaceID ?? agent.workspaceID, for: hostID)
+            if case .kind(let kind, _, _) = launch {
+                recents.rememberAgentKind(kind)
+                if let preset {
+                    recents.rememberPreset(preset.id, for: kind)
+                } else if availablePresets.contains(where: { $0.kind == kind }) {
+                    recents.rememberPreset(nil, for: kind)
+                }
             }
-            if case .kind(let kind, _, _) = launch { recents.rememberAgentKind(kind) }
             let startedID = ConsoleAgent.ID(hostID: hostID, paneID: agent.paneID)
             // The wait is bounded; on timeout the owner still navigates and
             // the row catches up with the next resync.
             await awaitAgentVisible(startedID)
-            switch launch {
-            case .template(let template, _):
-                if let exit = programExit(startedID) {
-                    state = .failed(Self.message(forTemplate: template.name, endedWith: exit))
-                } else {
-                    state = isAgentListed(startedID) ? .started(startedID) : .startedAsTerminal
+            if let exit = programExit(startedID) {
+                // The words of an end before the launch returned, which only
+                // the Host's timing tells apart from this one.
+                var ended: any Error = ProgramEndedAtLaunch(exit: exit)
+                if case .newWorktree = destination {
+                    ended = WorktreeAgentStartFailure(checkoutPath: agent.cwd, underlying: ended)
                 }
-            case .kind(let kind, _, _):
-                if let exit = programExit(startedID) {
-                    state = .failed(Self.message(forKind: kind, endedWith: exit))
-                } else {
-                    state = .started(startedID)
-                }
+                state = .failed(Self.message(for: ended, launched: launch))
+            } else if case .template = launch {
+                state = isAgentListed(startedID) ? .started(startedID) : .startedAsTerminal
+            } else {
+                state = .started(startedID)
             }
         } catch {
-            var kind: SupportedAgentKind?
-            if case .kind(let launched, _, _) = launch { kind = launched }
-            state = .failed(Self.message(for: error, launchedKind: kind))
+            state = .failed(Self.message(for: error, launched: launch))
         }
     }
 
@@ -820,12 +1126,19 @@ final class StartAgentStore {
                 return .newWorktree(
                     WorktreeSpec(
                         branch: Self.nonEmptyTrimmed(worktreeBranch),
-                        base: worktreeNeedsBranch ? nil : Self.nonEmptyTrimmed(worktreeBase)))
+                        base: followsGitHubItem ? nil : Self.nonEmptyTrimmed(worktreeBase)))
             }
             return .existingWorkspace
         case .newWorkspace:
             guard let directory = Self.nonEmptyTrimmed(newWorkspaceDirectory) else {
                 return nil
+            }
+            if offersWorktree && startsInNewWorktree, let source = worktreeSourceDirectory {
+                return .newWorktree(
+                    WorktreeSpec(
+                        branch: Self.nonEmptyTrimmed(worktreeBranch),
+                        base: followsGitHubItem ? nil : Self.nonEmptyTrimmed(worktreeBase),
+                        sourceDirectory: source))
             }
             return .newWorkspace(
                 NewWorkspaceSpec(
@@ -1006,11 +1319,23 @@ final class StartAgentStore {
             String(localized: "Agent detection timed out.")
         case TransportError.hostFeatureUnavailable(let feature):
             feature
-        case TransportError.malformedResponse(let detail):
-            detail
         default:
-            TransportError.herdrCoreLinkMessage(for: error)
-                ?? String(localized: "Detecting Agents failed: \(String(describing: error))")
+            ownWords(of: error) ?? String(localized: "Detecting Agents failed: \(String(describing: error))")
+        }
+    }
+
+    /// An error's own words, when it has some: what tmux or a core said when
+    /// it refused, or a TransportError's presentation. Nil for an error only
+    /// its description names.
+    private static func ownWords(of error: any Error) -> String? {
+        switch error {
+        case TransportError.malformedResponse(let detail):
+            // Its presentation names herdr, which a tmux refusal is not.
+            detail
+        case let transportError as TransportError:
+            transportError.presentation.message
+        default:
+            nil
         }
     }
 
@@ -1023,7 +1348,7 @@ final class StartAgentStore {
         case TransportError.timedOut:
             String(localized: "Resolving the Host's home directory timed out.")
         default:
-            String(localized: "Could not determine the Host's home directory: \(String(describing: error))")
+            String(localized: "Could not determine the Host's home directory: \(ownWords(of: error) ?? String(describing: error))")
         }
     }
 
@@ -1056,9 +1381,14 @@ final class StartAgentStore {
         }
     }
 
-    private static func message(
-        for error: any Error, launchedKind: SupportedAgentKind?
-    ) -> String {
+    private static func message(for launch: Launch, endedWith exit: ProgramExit) -> String {
+        switch launch {
+        case .kind(let kind, _, _): message(forKind: kind, endedWith: exit)
+        case .template(let template, _): message(forTemplate: template.name, endedWith: exit)
+        }
+    }
+
+    private static func message(for error: any Error, launched launch: Launch) -> String {
         switch error {
         case TransportError.sshUnreachable:
             String(localized: "The Host is not connected.")
@@ -1074,8 +1404,10 @@ final class StartAgentStore {
             worktree.message
         case let template as HerdrCoreTemplateError:
             template.message
+        case let ended as ProgramEndedAtLaunch:
+            message(for: launch, endedWith: ended.exit)
         case let failure as WorktreeAgentStartFailure:
-            String(localized: "The worktree is ready at \(failure.checkoutPath), but the Agent did not start. \(message(for: failure.underlying, launchedKind: launchedKind))")
+            String(localized: "The worktree is ready at \(failure.checkoutPath), but the Agent did not start. \(message(for: failure.underlying, launched: launch))")
         case let apiError as HerdrAPIError where apiError.code == "not_git_worktree":
             // The one dedicated worktree.create error code (#97); everything
             // else collapses into worktree_create_failed with raw git stderr,
@@ -1084,21 +1416,20 @@ final class StartAgentStore {
         case let apiError as HerdrAPIError where apiError.code == "worktree_create_failed":
             String(localized: "Creating the worktree failed: \(apiError.message)")
         case let apiError as HerdrAPIError
-            where apiError.code == "unsupported_agent_kind" && launchedKind == .muse:
+            where apiError.code == "unsupported_agent_kind" && launch.kind == .muse:
             // Kind captured at submit, not the picker after await. Discovery
             // does not prove herdr supports Muse (#289); keep the server
             // reason and tell the user how to recover.
-            String(localized: "herdr rejected the command: \(apiError.message). Update herdr on this Host to v0.9.0 or later for Muse support, or choose another supported Agent.")
+            String(localized: "Herdr rejected the command: \(apiError.message). Update Herdr on this Host to v0.9.0 or later for Muse support, or choose another supported Agent.")
         case let apiError as HerdrAPIError where apiError.isCanonicalModeRefusal:
             // The Transport resends this refusal for its whole shell-readiness
             // wait, so it lands here only once that wait ran out; "10 seconds"
             // mirrors `HeelerSSHTransport.shellReadinessBudget`.
-            String(localized: "The Host's shell didn't accept a launch command this long within 10 seconds. On a Mac, herdr accepts at most 1,024 bytes until the shell's line editor starts, and some shells, such as dash, never start one. Shorten the arguments and try again.")
+            String(localized: "The Host's shell didn't accept a launch command this long within 10 seconds. On a Mac, Herdr accepts at most 1,024 bytes until the shell's line editor starts, and some shells, such as dash, never start one. Shorten the arguments and try again.")
         case let apiError as HerdrAPIError:
-            String(localized: "herdr rejected the command: \(apiError.message)")
+            String(localized: "Herdr rejected the command: \(apiError.message)")
         default:
-            TransportError.herdrCoreLinkMessage(for: error)
-                ?? String(localized: "Starting the agent failed: \(String(describing: error))")
+            ownWords(of: error) ?? String(localized: "Starting the agent failed: \(String(describing: error))")
         }
     }
 }

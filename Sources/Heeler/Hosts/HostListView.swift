@@ -82,6 +82,7 @@ struct HostRemovalDependencies: Sendable {
     /// trusted host key and the Workspace New Agent last picked there. Runs
     /// after `didRemoveHost`.
     var forgetHostRecords: @MainActor @Sendable (Host.ID) async -> Void = { _ in }
+    var forgetHostDirectory: @MainActor @Sendable (HostMachine.Connection) -> Void = { _ in }
     /// Gives the second record the host keys trusted for the first: the record
     /// that holds a Host once its last Server is turned off (ADR 0047).
     var copyHostKeyTrust: @MainActor @Sendable (_ from: Host.ID, _ to: Host.ID) async -> Void = { _, _ in }
@@ -118,10 +119,14 @@ extension HostRemovalDependencies {
             didRemoveHost: { [weak liveActivities] id in
                 liveActivities?.forgetHost(id)
             },
-            forgetHostRecords: { id in
+            forgetHostRecords: { [weak console] id in
                 await knownHosts.forgetHost(id)
                 recentLaunches.forgetWorkspace(for: id)
                 recentLaunches.forgetHost(id)
+                await console?.forgetRemovedHost(id)
+            },
+            forgetHostDirectory: { connection in
+                recentLaunches.forgetDirectory(for: connection)
             },
             copyHostKeyTrust: { source, record in
                 await knownHosts.copyTrust(from: source, to: record)
@@ -249,6 +254,12 @@ final class HostRemovalStore {
             dependencies.didRemoveHost(host.id)
             await dependencies.forgetHostRecords(host.id)
         }
+        if request.turnsOffServer == nil {
+            for connection in Set(hosts.map(HostMachine.Connection.init))
+            where !store.hosts.contains(where: { HostMachine.Connection($0) == connection }) {
+                dependencies.forgetHostDirectory(connection)
+            }
+        }
     }
 
     func dismissError() {
@@ -264,7 +275,7 @@ struct HostListView: View {
     private let initialHostID: Host.ID?
     /// Opens `initialHostID`'s Host Helper sheet over its detail.
     private let opensHostHelper: Bool
-    private let usageStore: ((Host.ID) -> AgentUsageStore)?
+    private let usageStore: ((Host.ID) -> AgentUsageStore?)?
     /// Shows a Host on the Usage tab.
     private let openUsage: ((Host.ID) -> Void)?
     private let connectionStatuses: [Host.ID: EventsSessionStatus]
@@ -292,6 +303,8 @@ struct HostListView: View {
     /// Closes the list where it is presented as a sheet, as on iPad; nil
     /// where it is a tab.
     private let onDone: (@MainActor () -> Void)?
+    /// Settings, pushed from a gear, where it has no tab of its own.
+    private let settings: HostListSettingsLink?
     @State private var removal: HostRemovalStore
     /// What each Host was last found to run.
     private let discoveries: HostServerDiscoveryStore
@@ -324,7 +337,7 @@ struct HostListView: View {
         store: HostStore,
         initialHostID: Host.ID? = nil,
         opensHostHelper: Bool = false,
-        usageStore: ((Host.ID) -> AgentUsageStore)? = nil,
+        usageStore: ((Host.ID) -> AgentUsageStore?)? = nil,
         openUsage: ((Host.ID) -> Void)? = nil,
         showsSetupGuide: Bool = false,
         connectionStatuses: [Host.ID: EventsSessionStatus] = [:],
@@ -340,6 +353,7 @@ struct HostListView: View {
         stopConnecting: (@MainActor @Sendable (Host.ID) async -> Void)? = nil,
         origin: HostListOrigin? = nil,
         discoveries: HostServerDiscoveryStore = .shared,
+        settings: HostListSettingsLink? = nil,
         onDone: (@MainActor () -> Void)? = nil
     ) {
         self.store = store
@@ -362,10 +376,13 @@ struct HostListView: View {
         self.stopConnecting = stopConnecting
         self.origin = origin
         self.onDone = onDone
+        self.settings = settings
         // On the stack from the first frame, so the requested detail never
         // renders with the list's back button first.
         _path = State(
-            initialValue: Self.requestedPath(initialHostID, opensHostHelper: opensHostHelper, in: store))
+            initialValue: settings?.isShownInitially == true
+                ? [.settings]
+                : Self.requestedPath(initialHostID, opensHostHelper: opensHostHelper, in: store))
         _removal = State(initialValue: HostRemovalStore(store: store))
         _collapsedGroups = State(initialValue: HostHealthGroup.collapsed(in: .standard))
     }
@@ -373,21 +390,21 @@ struct HostListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if store.catalogLoadError != nil {
+                if store.isCatalogUnavailable {
                     ContentUnavailableView {
                         Label("Hosts Unavailable", systemImage: "externaldrive.badge.exclamationmark")
                     } description: {
                         Text(
-                            String(localized: "The saved Host catalog could not be read. Its original data was preserved; reinstalling or adding a Host would risk losing it."))
+                            store.isAwaitingProtectedData
+                                ? String(localized: "Unlock this device to load your saved Hosts.")
+                                : String(localized: "The saved Host catalog could not be read. Its original data was preserved; reinstalling or adding a Host would risk losing it."))
                     }
-                } else if store.hosts.isEmpty, store.coreCatalogLoadError == nil {
+                } else if store.hosts.isEmpty, unreadableKindCatalogMessages.isEmpty {
                     ContentUnavailableView {
                         Label("No Hosts", systemImage: "server.rack")
                     } description: {
-                        Text("Add a machine that runs herdr, tmux or Rex to get started.")
+                        Text("Add a machine that runs Herdr, Tmux or Rex to get started.")
                     } actions: {
-                        // Scan to Pair is the primary add-Host action; the
-                        // manual form is the fallback (ADR 0007).
                         Button("Scan to Pair", systemImage: "qrcode.viewfinder") {
                             isScanningToPair = true
                         }
@@ -397,16 +414,16 @@ struct HostListView: View {
                     }
                 } else {
                     List {
-                        if store.coreCatalogLoadError != nil {
+                        if !unreadableKindCatalogMessages.isEmpty {
                             Section {
-                                Label {
-                                    Text(
-                                        String(localized: "The saved herdr-core Hosts could not be read. Their original data was preserved, and no herdr-core Host can be added.")
-                                    )
-                                    .font(.footnote)
-                                } icon: {
-                                    Image(systemName: "externaldrive.badge.exclamationmark")
-                                        .foregroundStyle(.orange)
+                                ForEach(unreadableKindCatalogMessages, id: \.self) { message in
+                                    Label {
+                                        Text(message)
+                                            .font(.footnote)
+                                    } icon: {
+                                        Image(systemName: "externaldrive.badge.exclamationmark")
+                                            .foregroundStyle(.orange)
+                                    }
                                 }
                             }
                         }
@@ -448,11 +465,23 @@ struct HostListView: View {
                     Button("Scan to Pair", systemImage: "qrcode.viewfinder") {
                         isScanningToPair = true
                     }
-                    .disabled(store.catalogLoadError != nil)
+                    .disabled(store.isCatalogUnavailable)
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Add Host", systemImage: "plus") { isAddingHost = true }
-                        .disabled(store.catalogLoadError != nil)
+                        .disabled(store.isCatalogUnavailable)
+                }
+                if settings != nil {
+                    // An app option, so it does not share the Hosts actions' glass.
+                    if #available(iOS 26.0, *) {
+                        ToolbarSpacer(.fixed, placement: .primaryAction)
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(ConsoleTab.settings.title, systemImage: "gearshape") {
+                            path = [.settings]
+                        }
+                        .accessibilityIdentifier("hosts.settings")
+                    }
                 }
             }
             .navigationDestination(for: HostDetailDestination.self) { route in
@@ -524,6 +553,9 @@ struct HostListView: View {
                 let requested = Self.requestedPath(id, opensHostHelper: opensHostHelper, in: store)
                 if !requested.isEmpty { path = requested }
             }
+            .onChange(of: path.contains(.settings), initial: true) { _, isShown in
+                settings?.onShownChange(isShown)
+            }
             .onChange(of: store.hosts.map(\.id)) { _, records in
                 // A Server turned off from its own page has no page left.
                 path.removeAll { route in
@@ -569,6 +601,8 @@ struct HostListView: View {
             } else {
                 ContentUnavailableView("Host removed", systemImage: "server.rack")
             }
+        case .settings:
+            settings?.page()
         }
     }
 
@@ -765,6 +799,23 @@ struct HostListView: View {
         path += Self.requestedPath(id, opensHostHelper: false, in: store, isRequested: false)
     }
 
+    private var unreadableKindCatalogMessages: [String] {
+        var messages: [String] = []
+        if store.coreCatalogLoadError != nil {
+            messages.append(
+                String(localized: "The saved Herdr Core Hosts could not be read. Their original data was preserved, and no Herdr Core Host can be added."))
+        }
+        if store.tmuxCatalogLoadError != nil {
+            messages.append(
+                String(localized: "The saved Tmux Hosts could not be read. Their original data was preserved, and no Tmux Host can be added."))
+        }
+        if store.rexCatalogLoadError != nil {
+            messages.append(
+                String(localized: "The saved Rex Hosts could not be read. Their original data was preserved, and no Rex Host can be added."))
+        }
+        return messages
+    }
+
     private func retryAction(
         for id: Host.ID
     ) -> (@MainActor @Sendable () async -> Void)? {
@@ -783,6 +834,20 @@ enum HostDetailDestination: Hashable {
     /// One Server's page, by its record, over its Host's detail.
     /// `opensHostHelper` opens the Host Helper sheet over it on arrival.
     case server(Host.ID, opensHostHelper: Bool = false)
+    /// Settings, where it has no tab of its own (ADR 0065).
+    case settings
+}
+
+/// Settings as the Hosts list pushes it, when both GitHub and Usage take a
+/// tab and Settings leaves the tab bar (ADR 0065).
+struct HostListSettingsLink {
+    /// The Settings page, without a navigation stack of its own.
+    let page: @MainActor () -> AnyView
+    /// Opens the list with Settings already pushed, as when Settings was the
+    /// screen on show when it moved here.
+    let isShownInitially: Bool
+    /// Hears whether Settings is on the list's stack.
+    let onShownChange: @MainActor (Bool) -> Void
 }
 
 /// The confirmation before a Host goes or a Server is turned off, and the
@@ -1089,14 +1154,9 @@ private struct HostRetryButton: View {
                     if isBusy { ProgressView().controlSize(.small) }
                 }
                 .frame(width: discSize, height: discSize)
-                // Gray on gray: the stopped Host's red reason stays the one
-                // color in the row.
                 .background(Self.disc, in: Circle())
-                // Generous hit target without inflating compact row height.
-                .frame(width: max(36, discSize), height: max(36, discSize))
+                .frame(width: max(44, discSize), height: max(44, discSize))
                 .contentShape(Rectangle())
-                .padding(.vertical, -4)
-                .padding(.horizontal, -2)
         }
         .buttonStyle(.borderless)
         .accessibilityLabel("Retry")

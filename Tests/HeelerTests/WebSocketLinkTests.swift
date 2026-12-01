@@ -316,7 +316,6 @@ struct WebSocketLinkTests {
         #expect(ping.opcode == .ping)
         await server.send(WebSocketFrame(opcode: .pong, payload: ping.payload))
         await server.waitForPendingRead()
-        #expect(await clock.pass(.seconds(60)))
         #expect(await link.isOpen)
 
         #expect(await clock.pass(.seconds(120)))

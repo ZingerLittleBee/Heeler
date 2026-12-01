@@ -27,7 +27,7 @@ final class TmuxChatAttach: Sendable {
             let failure =
                 error
                 ?? TransportError.malformedResponse(
-                    String(localized: "tmux: The control client ended before it painted."))
+                    String(localized: "Tmux: The control client ended before it painted."))
             endResult = .failure(failure)
             let waiter = self.waiter
             self.waiter = nil
@@ -60,7 +60,7 @@ final class TmuxChatAttach: Sendable {
     static func open(session: TerminalAttachSession) async throws -> TmuxChatAttach {
         guard let tmuxSend = session.tmuxSend else {
             await session.end()
-            throw TransportError.malformedResponse(String(localized: "tmux: The Attach has no send queue."))
+            throw TransportError.malformedResponse(String(localized: "Tmux: The Attach has no send queue."))
         }
         let gate = FirstPaintGate()
         let output = session.output
@@ -148,6 +148,7 @@ final class TmuxChatTyping: CheckedChatTyping {
 
     var blockedScreen: BlockedScreenIO {
         var screen = BlockedScreenIO.unavailable
+        screen.checksTrustWithStaleWorkingReport = true
         screen.readScreen = { [weak self] in
             guard let self else { throw TransportError.cancelled }
             return try await self.readScreen()
@@ -195,7 +196,7 @@ final class TmuxChatTyping: CheckedChatTyping {
 
     func press(
         _ keys: [String], heldSinceScreenRead: Bool = false,
-        whileShowing stillShows: (@Sendable (ANSIScreen) -> Bool)? = nil
+        whileShowing stillShows: (@Sendable (ANSIScreen) async -> Bool)? = nil
     ) async throws {
         var steps: [TmuxInput] = []
         for key in keys {
@@ -225,6 +226,8 @@ final class TmuxChatTyping: CheckedChatTyping {
                     outcome = await attach.tmuxSend.sendKey(key.name, clock.sleep)
                 case .paste(let text):
                     outcome = await attach.tmuxSend.paste(text, clock.sleep)
+                case .reports:
+                    continue
                 }
                 switch outcome {
                 case .left:
@@ -247,7 +250,7 @@ final class TmuxChatTyping: CheckedChatTyping {
 
     func paste(
         _ text: String, heldSinceScreenRead: Bool = false,
-        whileShowing stillShows: (@Sendable (ANSIScreen) -> Bool)? = nil
+        whileShowing stillShows: (@Sendable (ANSIScreen) async -> Bool)? = nil
     ) async throws {
         let attach = try await attachToType(heldSinceScreenRead: heldSinceScreenRead, stillShows: stillShows)
         do {
@@ -276,12 +279,15 @@ final class TmuxChatTyping: CheckedChatTyping {
         case .unknown:
             return
         }
-        guard let projection, projection.admits(corePin) else { return }
+        // Devin has no tmux status hook to retire a synthetic Working report.
+        // Its screen and pending SQLite call already tell Chat when the prompt ends.
+        guard let projection, projection.admits(corePin),
+              projection.agentsByPane[paneID]?.agent.kind != ChatProgram.devin.rawValue else { return }
         _ = await projection.recordHeelerAnswer(declines: declines, on: paneID)
     }
 
     private func attachToType(
-        heldSinceScreenRead: Bool, stillShows: (@Sendable (ANSIScreen) -> Bool)?
+        heldSinceScreenRead: Bool, stillShows: (@Sendable (ANSIScreen) async -> Bool)?
     ) async throws -> TmuxChatAttach {
         let projection = try liveProjection()
         let holder = try await checkHolder(in: projection, heldSinceScreenRead: heldSinceScreenRead)
@@ -306,7 +312,7 @@ final class TmuxChatTyping: CheckedChatTyping {
                 } catch {
                     throw Refusal(message: Self.noAnswer)
                 }
-                guard stillShows(currentScreen) else {
+                guard await stillShows(currentScreen) else {
                     throw Refusal(message: BlockedCardStore.changedMessage)
                 }
             }
@@ -389,7 +395,9 @@ final class TmuxChatTyping: CheckedChatTyping {
         guard let bytes = HerdrCoreChatTyping.bytes(forKeyNamed: name, modes: modes) else {
             return nil
         }
-        let inputs = TmuxKeyReader.read(bytes)
+        let inputs = TmuxKeyReader.read(bytes).filter {
+            if case .reports = $0 { false } else { true }
+        }
         return inputs.isEmpty ? nil : inputs
     }
 

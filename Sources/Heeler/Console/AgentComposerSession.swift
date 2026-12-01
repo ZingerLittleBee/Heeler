@@ -93,6 +93,21 @@ final class AgentComposerSession {
         }
     }
 
+    /// Enqueues photos and videos picked from the Photos library in selection
+    /// order: photos and videos both appear as Composer pills above the input,
+    /// with photos staging through `ImagePreparer` and videos through `FilePreparer`.
+    func enqueuePickedMedia(_ items: [PickedMedia]) {
+        guard !items.isEmpty else { return }
+        for item in items {
+            switch item {
+            case .image(let selection):
+                composer.enqueueImages([selection])
+            case .file(let selection):
+                composer.enqueueFile(selection)
+            }
+        }
+    }
+
     func detailDidAppear(_ key: UUID) {
         presence.insert(key)
     }

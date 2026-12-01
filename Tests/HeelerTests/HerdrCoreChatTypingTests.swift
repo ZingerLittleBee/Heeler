@@ -30,15 +30,17 @@ struct HerdrCoreChatTypingTests {
         return Data(captured.replacingOccurrences(of: end, with: modes + end).utf8)
     }
 
-    /// A question Heeler can't name, so its card has only the key pad. No core paint
-    /// of it was captured: this wraps the capture's rows in the end of a paint, which
-    /// `HerdrCoreFirstPaintTests` shows reads as the capture does.
+    /// A question Heeler can't name, so its card has only the key pad: one with
+    /// previews, the box that holds them drawn with a corner Heeler doesn't read. No
+    /// core paint of it was captured: this wraps the capture's rows in the end of a
+    /// paint, which `HerdrCoreFirstPaintTests` shows reads as the capture does.
     private static func previewsPaint(
         asking question: String = "Which layout?", previewing preview: String = "header"
     ) throws -> Data {
         let captured = try ScreenFixture.text("claude-42-c8-phone-question-previews")
         let drawn =
             captured
+            .replacingOccurrences(of: "┌", with: "╭")
             .replacingOccurrences(of: "Which layout?", with: question)
             .replacingOccurrences(of: "header", with: preview)
         return Data((drawn + "\u{1B}[1;1H\u{1B}[?9001l").utf8)
@@ -98,6 +100,7 @@ struct HerdrCoreChatTypingTests {
             await scripted.setAttachPaint(try HerdrCoreChatTypingTests.paint(screen, modes: modes))
             let clock = clock
             let console = ConsoleStore(
+                prefetchesProcessBoundChats: false,
                 makeSession: { _, subscriptions in
                     EventsSession(
                         subscriptions: subscriptions,
@@ -516,9 +519,12 @@ struct HerdrCoreChatTypingTests {
     @Test func aScreenThatNeverPaintsKeepsTheDraftAndSendsNothing() async throws {
         let fixture = try await Fixture()
         await fixture.scripted.setAttachPaint(nil)
+        await fixture.scripted.holdAttachReplies()
 
         let sending = fixture.startSend()
         await fixture.scripted.waitForMethod("terminal.attach")
+        fixture.clock.advance(.seconds(1))
+        await fixture.scripted.releaseAttachReplies()
         await fixture.clock.untilParked(for: HerdrCoreComposerSend.stepTimeout)
         fixture.clock.advance(HerdrCoreComposerSend.stepTimeout)
 
@@ -1443,9 +1449,9 @@ private actor NoteDialogPane {
         self.anotherDialog = anotherDialog
     }
 
-    func type(_ typing: BlockedScreenIO.Typing, whileShowing check: @Sendable (ANSIScreen) -> Bool) {
-        answersOnItsDialog.append(check(screen))
-        answersOnAnotherDialog.append(check(anotherDialog))
+    func type(_ typing: BlockedScreenIO.Typing, whileShowing check: @Sendable (ANSIScreen) async -> Bool) async {
+        answersOnItsDialog.append(await check(screen))
+        answersOnAnotherDialog.append(await check(anotherDialog))
         switch typing {
         case .paste(let text):
             typed.append("paste \(text)")

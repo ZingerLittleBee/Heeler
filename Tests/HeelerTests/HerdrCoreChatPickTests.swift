@@ -170,6 +170,7 @@ struct HerdrCoreChatPickTests {
             timing.queryActiveInterval = .milliseconds(20)
             let clock = clock
             store = ConsoleStore(
+                prefetchesProcessBoundChats: false,
                 chatCache: VolatileChatTranscriptCache(),
                 makeSession: { _, subscriptions in
                     EventsSession(

@@ -351,9 +351,11 @@ struct TerminalAttachTests {
         source.gate.yield(second)
         source.gate.finish()
 
-        #expect(try await iterator.next() == first)
-        #expect(try await iterator.next() == second)
-        #expect(try await iterator.next() == nil)
+        var drained = Data()
+        while let chunk = try await iterator.next() {
+            drained.append(chunk)
+        }
+        #expect(drained == first + second)
     }
 
     /// How an Attach output consumer finished, flattened so one `#expect`
@@ -1194,6 +1196,33 @@ struct TerminalAttachTests {
         center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
         center.post(name: UIResponder.keyboardDidShowNotification, object: nil)
         #expect(inset.height == 0)
+        #expect(inset.isConfirmingDismissal)
+    }
+
+    /// Back from the Notification Center, an iPhone kept a frame covering the
+    /// bottom of the window with no keyboard on screen and nothing after it.
+    /// The scene's activation settles the inset against the window.
+    @MainActor
+    @Test func activationDismissesAHeightTheWindowShowsNoKeyboardFor() async throws {
+        let center = NotificationCenter()
+        let clock = ManualClock()
+        let phone = CGRect(x: 0, y: 0, width: 402, height: 874)
+        let inset = Self.makeInset(
+            center: center, clock: clock,
+            measure: {
+                TerminalKeyboardInset.insetHeight(
+                    covered: phone.intersection($0).height, bottomSafeArea: 34)
+            },
+            measureWindowKeyboard: { 0 })
+
+        try await Self.present(
+            CGRect(x: 0, y: 781, width: 402, height: 328), on: center, clock: clock)
+        try #require(await Self.eventually { inset.height == 59 })
+        #expect(inset.keyboardRideTarget > 0)
+
+        center.post(name: UIScene.didActivateNotification, object: nil)
+        #expect(inset.height == 0)
+        #expect(inset.keyboardRideTarget == 0)
         #expect(inset.isConfirmingDismissal)
     }
 
@@ -2245,9 +2274,11 @@ struct TerminalAttachTests {
             HeelerSSHTransport.attachFailure(error, attachCommand: "herdr agent attach")
                 == .attachExited(status: 1, output: expected))
         var iterator = source.output.makeAsyncIterator()
-        #expect(try await iterator.next() == frame)
-        #expect(try await iterator.next() == farewell)
-        #expect(try await iterator.next() == nil)
+        var drained = Data()
+        while let chunk = try await iterator.next() {
+            drained.append(chunk)
+        }
+        #expect(drained == frame + farewell)
     }
 
     /// A command that dies before the handshake is quoted from the startup

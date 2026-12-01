@@ -30,11 +30,12 @@ const TMUX_STATUS_OPTION = "@heeler-status";
 const TMUX_SESSION_OPTION = "@heeler-session";
 const TMUX_TIMEOUT_MS = 2000;
 /** Beside this extension's own folder: where a Rex terminal's session goes, one file per process (ADR 0056). */
+// Rex session report format v2: a block can report without REX_SESSION.
 const REX_SESSION_FOLDER = "heeler-session";
 /** A folder nothing tidied for long is still looked through only this far. */
 const REX_SWEEP_LIMIT = 256;
 /** Programs known to report done, so their idle ends no turn (tmux-heeler-status-v1.json). */
-export const DONE_REPORTERS = new Set(["claude-code", "codex", "pi", "omp", "grok-build"]);
+export const DONE_REPORTERS = new Set(["claude-code", "codex", "pi", "omp", "grok-build", "droid", "antigravity"]);
 
 /** The start time in a Linux `/proc/<pid>/stat`, in clock ticks since boot. */
 export function startTimeFromStat(stat) {
@@ -325,7 +326,8 @@ function storedTmux(env, socket) {
     const file = join(data, "heeler", "host-helper", "tmux", basename(socket), "paths.json");
     const { executable, socket: stored } = JSON.parse(readFileSync(file, "utf8"));
     if (typeof executable !== "string" || !isAbsolute(executable) || typeof stored !== "string") return null;
-    return realpathSync(stored) === realpathSync(socket) ? executable : null;
+    const resolveSocketPath = (p) => join(realpathSync(dirname(p)), basename(p));
+    return resolveSocketPath(stored) === resolveSocketPath(socket) ? executable : null;
   } catch {
     return null;
   }
@@ -403,15 +405,17 @@ function writeToPane(target, change, notWritten = () => {}) {
 /** Inside a tmux Pane: the status, whatever Pi's release, and the session (ADR 0046). */
 async function reportToTmux(program, target) {
   const app = (await piVersion()) ? "pi" : "omp";
-  reportStatus(
-    program,
-    (state, message) =>
-      writeToPane(target, (status) => {
-        const next = continueHeelerStatus(status, { state, app, msg: statusMessage(message) });
-        return next === status ? [] : [[TMUX_STATUS_OPTION, next]];
-      }),
-    { sessionChanges: true },
-  );
+  if (app === "pi") {
+    reportStatus(
+      program,
+      (state, message) =>
+        writeToPane(target, (status) => {
+          const next = continueHeelerStatus(status, { state, app, msg: statusMessage(message) });
+          return next === status ? [] : [[TMUX_STATUS_OPTION, next]];
+        }),
+      { sessionChanges: true },
+    );
+  }
 
   let reported;
   const reportSession = (_event, context) => {
@@ -445,13 +449,13 @@ async function reportToTmux(program, target) {
 /**
  * Where this process's session goes inside a Rex terminal, or null outside one:
  * `<agent directory>/heeler-session/<pid>.json`, beside the `extensions` folder
- * this file was loaded from, which is where Chat reads it. Rex gives every
- * program in a terminal `REX_SESSION` and `REX_BLOCK` (rex-compatibility.md). A
+ * this file was loaded from, which is where Chat reads it. Rex identifies the
+ * block with `REX_BLOCK`. Some releases omit `REX_SESSION`. A
  * tmux inside the terminal hands them on to its Panes, whose programs are not
  * the terminal's own, so `TMUX` leaves this inert.
  */
 export function rexSessionFile(env, extension = import.meta.url) {
-  if (!env.REX_SESSION || !env.REX_BLOCK || env.TMUX) return null;
+  if (!env.REX_BLOCK || env.TMUX) return null;
   try {
     const folder = dirname(fileURLToPath(extension));
     return basename(folder) === "extensions" ? join(dirname(folder), REX_SESSION_FOLDER, `${process.pid}.json`) : null;

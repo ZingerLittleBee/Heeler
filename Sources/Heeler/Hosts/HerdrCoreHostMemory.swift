@@ -11,10 +11,12 @@ import Foundation
 /// A tmux Host keeps its server instance here as its core id (ADR 0045): pane
 /// ids belong to one run of the server as addresses belong to one core, and so
 /// do its Panes' turns and seen marks (ADR 0046), which go with the instance.
-/// A Rex Host keeps its server instance and its terminals' turns and seen
+/// A Rex Host keeps its server's core and its terminals' turns and seen
 /// marks the same way (ADR 0054), and the conversation the user picked for a
 /// terminal's Agent, which a tmux Host keeps on the Pane: nothing is written
-/// on a Rex Host, so the pick stays on this device.
+/// on a Rex Host, so the pick stays on this device. A restarted Rex server
+/// that restored its sessions keeps its core, so with the core goes what says
+/// so: the instance, files and sessions it last listed (ADR 0050).
 @MainActor
 final class HerdrCoreHostMemory {
     /// A Rex terminal's pick (ADR 0034): the `heeler.chat` value, with the
@@ -45,6 +47,8 @@ final class HerdrCoreHostMemory {
         var rexTurns: [String: RexTurnState] = [:]
         /// A Rex Host's picks, by pane id.
         var rexChatPicks: [String: RexChatPick] = [:]
+        /// A Rex Host's server as last listed, of the core above.
+        var rexServer: RexServerLineage?
 
         init(coreID: String? = nil) {
             self.coreID = coreID
@@ -60,19 +64,22 @@ final class HerdrCoreHostMemory {
             tmuxTurns = try fields.decodeIfPresent([String: TmuxTurnState].self, forKey: .tmuxTurns) ?? [:]
             rexTurns = try fields.decodeIfPresent([String: RexTurnState].self, forKey: .rexTurns) ?? [:]
             rexChatPicks = try fields.decodeIfPresent([String: RexChatPick].self, forKey: .rexChatPicks) ?? [:]
+            rexServer = try fields.decodeIfPresent(RexServerLineage.self, forKey: .rexServer)
         }
     }
 
     private static let defaultsKey = "herdr-core.host-memory"
+    static let defaultSaveDebounce: Duration = .milliseconds(500)
 
     private let defaults: UserDefaults?
+    private let saveDebounce: Duration
     private var entries: [Host.ID: Entry]
+    private var isDirty = false
+    private var saveTask: Task<Void, Never>?
 
-    /// With no `defaults` it lasts as long as the object: demo mode and tests
-    /// build Console stores in the app's own container, and their `setHosts`
-    /// would otherwise clear the real one.
-    init(defaults: UserDefaults? = nil) {
+    init(defaults: UserDefaults? = nil, saveDebounce: Duration = .zero) {
         self.defaults = defaults
+        self.saveDebounce = saveDebounce
         entries =
             defaults?.data(forKey: Self.defaultsKey)
             .flatMap { try? JSONDecoder().decode([Host.ID: Entry].self, from: $0) } ?? [:]
@@ -87,7 +94,7 @@ final class HerdrCoreHostMemory {
     }
 
     /// What a locator last found, which outlives the core it found.
-    func noteKernel(_ kernel: String, for hostID: Host.ID) {
+    func noteKernel(_ kernel: String?, for hostID: Host.ID) {
         var entry = entries[hostID] ?? Entry()
         guard entry.kernel != kernel else { return }
         entry.kernel = kernel
@@ -115,6 +122,17 @@ final class HerdrCoreHostMemory {
         save()
     }
 
+    func updateTurnStates(
+        for hostID: Host.ID, _ change: (inout [String: HerdrCoreTurnState]) -> Void
+    ) {
+        var entry = entries[hostID] ?? Entry()
+        let before = entry.turns
+        change(&entry.turns)
+        guard entry.turns != before else { return }
+        entries[hostID] = entry
+        save()
+    }
+
     func tmuxTurnStates(for hostID: Host.ID) -> [String: TmuxTurnState] {
         entries[hostID]?.tmuxTurns ?? [:]
     }
@@ -127,6 +145,17 @@ final class HerdrCoreHostMemory {
         change(&state)
         guard entry.tmuxTurns[paneID] != state else { return }
         entry.tmuxTurns[paneID] = state
+        entries[hostID] = entry
+        save()
+    }
+
+    func updateTmuxTurnStates(
+        for hostID: Host.ID, _ change: (inout [String: TmuxTurnState]) -> Void
+    ) {
+        var entry = entries[hostID] ?? Entry()
+        let before = entry.tmuxTurns
+        change(&entry.tmuxTurns)
+        guard entry.tmuxTurns != before else { return }
         entries[hostID] = entry
         save()
     }
@@ -158,6 +187,17 @@ final class HerdrCoreHostMemory {
         save()
     }
 
+    func updateRexTurnStates(
+        for hostID: Host.ID, _ change: (inout [String: RexTurnState]) -> Void
+    ) {
+        var entry = entries[hostID] ?? Entry()
+        let before = entry.rexTurns
+        change(&entry.rexTurns)
+        guard entry.rexTurns != before else { return }
+        entries[hostID] = entry
+        save()
+    }
+
     /// The terminals a Rex server lists: any other's turns and pick are
     /// forgotten.
     func retainRexPanes(_ paneIDs: Set<String>, for hostID: Host.ID) {
@@ -180,6 +220,23 @@ final class HerdrCoreHostMemory {
         var entry = entries[hostID] ?? Entry()
         guard entry.rexChatPicks[paneID] != pick else { return }
         entry.rexChatPicks[paneID] = pick
+        entries[hostID] = entry
+        save()
+    }
+
+    /// The Rex server this device last followed on the Host, for the next
+    /// run's first connection to tell whether a new instance continues it.
+    func rexServerLineage(for hostID: Host.ID) -> RexServerLineage? {
+        guard let entry = entries[hostID], let lineage = entry.rexServer, lineage.coreID == entry.coreID else {
+            return nil
+        }
+        return lineage
+    }
+
+    /// Notes the Rex server a listing came from, for its own core only.
+    func noteRexServerLineage(_ lineage: RexServerLineage, for hostID: Host.ID) {
+        guard var entry = entries[hostID], entry.coreID == lineage.coreID, entry.rexServer != lineage else { return }
+        entry.rexServer = lineage
         entries[hostID] = entry
         save()
     }
@@ -233,7 +290,33 @@ final class HerdrCoreHostMemory {
         save()
     }
 
+    func flush() {
+        saveTask?.cancel()
+        saveTask = nil
+        guard isDirty else { return }
+        writeNow()
+    }
+
     private func save() {
+        guard defaults != nil else { return }
+        isDirty = true
+        guard saveDebounce > .zero else {
+            writeNow()
+            return
+        }
+        guard saveTask == nil else { return }
+        let delay = saveDebounce
+        saveTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.saveTask = nil
+            guard self.isDirty else { return }
+            self.writeNow()
+        }
+    }
+
+    private func writeNow() {
+        isDirty = false
         guard let defaults, let data = try? JSONEncoder().encode(entries) else { return }
         defaults.set(data, forKey: Self.defaultsKey)
     }

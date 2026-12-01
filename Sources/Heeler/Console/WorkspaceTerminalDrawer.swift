@@ -55,6 +55,10 @@ struct WorkspaceTerminalDrawer: View {
     @State private var isLifted = false
     @State private var liftTravel: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .subheadline) private var scaledPanelWidth: CGFloat = WorkspaceTerminalDrawer.panelWidth
+    @ScaledMetric(relativeTo: .subheadline) private var scaledRowHeight: CGFloat = WorkspaceTerminalDrawer.rowHeight
+    @ScaledMetric(relativeTo: .footnote) private var scaledHeaderHeight: CGFloat = 44
+    @ScaledMetric(relativeTo: .subheadline) private var scaledFooterHeight: CGFloat = WorkspaceTerminalDrawer.footerHeight
 
     /// Tab order, then Pane order within the Tab: the same order the Console's
     /// Terminals list shows for this Workspace.
@@ -177,21 +181,28 @@ struct WorkspaceTerminalDrawer: View {
                         .contentShape(.rect)
                         .onTapGesture { setExpanded(false) }
                         .accessibilityHidden(true)
-                    let panelHeight = Self.panelHeight(
-                        count: terminals.count, hasFooter: onNewTerminal != nil)
+                    let rows = min(max(terminals.count, 1), Self.visibleRowLimit)
+                    let headerHeight = max(44, scaledHeaderHeight)
+                    let rowHeight = max(Self.rowHeight, scaledRowHeight)
+                    let footerHeight = max(Self.footerHeight, scaledFooterHeight)
+                    let desiredHeight = headerHeight + CGFloat(rows) * rowHeight
+                        + CGFloat(rows - 1) * Self.rowSpacing + Self.panelBottomInset
+                        + (onNewTerminal != nil ? footerHeight : 0)
+                    let panelHeight = min(desiredHeight, max(0, height - 8))
+                    let panelWidth = min(max(Self.panelWidth, scaledPanelWidth), max(Self.panelWidth, geometry.size.width - 24))
                     let top = headerExpansion == nil
                         ? Self.panelTop(
                             handleTop: handleTop, panelHeight: panelHeight, height: height)
                         : min(
                             max(headerPanelTop - geometry.frame(in: .global).minY, 0),
                             max(0, height - panelHeight))
-                    panel(height: panelHeight)
+                    panel(width: panelWidth, height: panelHeight, headerHeight: headerHeight, footerHeight: footerHeight)
                         .offset(y: top)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 } else if headerExpansion == nil {
                     handle(top: handleTop, height: height)
                         .offset(y: handleTop)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -256,27 +267,28 @@ struct WorkspaceTerminalDrawer: View {
             }
     }
 
-    private func panel(height: CGFloat) -> some View {
+    private func panel(width: CGFloat, height: CGFloat, headerHeight: CGFloat, footerHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Text("Workspace")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(palette.foreground.opacity(0.7))
+                    .lineLimit(1)
                 Spacer(minLength: 0)
                 Button {
                     setExpanded(false)
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 32, height: 32)
+                        .frame(width: 44, height: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Hide Workspace terminals")
             }
             .padding(.leading, 14)
-            .padding(.trailing, 4)
-            .frame(height: Self.headerHeight)
+            .padding(.trailing, 2)
+            .frame(minHeight: headerHeight)
             ScrollView(.vertical) {
                 VStack(spacing: Self.rowSpacing) {
                     ForEach(orderedTerminals) { @Sendable item in
@@ -288,10 +300,10 @@ struct WorkspaceTerminalDrawer: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             if let onNewTerminal {
-                newTerminalFooter(onNewTerminal)
+                newTerminalFooter(onNewTerminal, minHeight: footerHeight)
             }
         }
-        .frame(width: Self.panelWidth, height: height)
+        .frame(width: width, height: height)
         .background {
             TerminalEdgeTabBackground(
                 palette: palette, fillOpacity: TerminalEdgeTabBackground.panelFillOpacity)
@@ -340,7 +352,8 @@ struct WorkspaceTerminalDrawer: View {
                 }
             }
             .padding(.horizontal, 10)
-            .frame(height: Self.rowHeight)
+            .padding(.vertical, 6)
+            .frame(minHeight: Self.rowHeight)
             .background(
                 palette.foreground.opacity(selected ? 0.16 : 0),
                 in: .rect(cornerRadius: 9))
@@ -356,9 +369,7 @@ struct WorkspaceTerminalDrawer: View {
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
-    /// Pinned below the scrolling rows so it is reachable however many
-    /// terminals the Workspace holds.
-    private func newTerminalFooter(_ onNewTerminal: @escaping () -> Void) -> some View {
+    private func newTerminalFooter(_ onNewTerminal: @escaping () -> Void, minHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
             Rectangle()
                 .fill(palette.foreground.opacity(0.14))
@@ -383,10 +394,12 @@ struct WorkspaceTerminalDrawer: View {
                     .accessibilityHidden(true)
                     Text("New Terminal")
                         .font(.subheadline)
+                        .lineLimit(1)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: minHeight)
                 .contentShape(.rect(cornerRadius: 9))
             }
             .buttonStyle(.plain)
@@ -396,10 +409,7 @@ struct WorkspaceTerminalDrawer: View {
             .accessibilityLabel("New Terminal")
             .accessibilityHint("Opens a new shell tab in this Workspace")
         }
-        .frame(height: Self.footerHeight)
         .padding(.bottom, Self.panelBottomInset)
-        // The footer sits inside the panel height; give back the inset the
-        // rows already paid for so the total still matches `panelHeight`.
         .padding(.top, -Self.panelBottomInset)
     }
 

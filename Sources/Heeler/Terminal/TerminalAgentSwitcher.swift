@@ -15,6 +15,66 @@ struct TerminalAgentSwitcherItem: Equatable, Sendable {
 }
 
 extension TerminalAgentSwitcherItem {
+    @MainActor
+    private struct TitleCacheKey: Equatable {
+        let layout: AgentRowLayout
+        let hostName: String
+        let backend: AgentBackend?
+        let hostUsername: String?
+        let workspaceLabel: String?
+        let tabLabel: String?
+        let paneLabel: String?
+        let tabPosition: Int?
+        let workspaceTabCount: Int
+        let repoName: String?
+        let kind: String
+        let name: String?
+        let title: String
+        let paneTitle: String?
+        let terminalTitle: String?
+        let terminalTitleStripped: String?
+        let cwd: String
+        let tokens: [String: String]?
+        let status: AgentStatus?
+    }
+
+    @MainActor
+    private struct ResolvedEntry: Equatable {
+        let id: ConsoleAgent.ID
+        let title: String
+        let namesAgent: Bool
+        let program: String
+    }
+
+    @MainActor
+    private struct ItemsCacheKey: Equatable {
+        let pinsID: ObjectIdentifier
+        let pinsRevision: UInt64
+        let agents: [ConsoleAgent]
+        let hostFilter: Set<Host.ID>
+        let shownID: ConsoleAgent.ID?
+        let layoutsByHost: [Host.ID: AgentRowLayout]
+    }
+
+    @MainActor private static var cachedTitleKeyByAgent: [ConsoleAgent.ID: TitleCacheKey] = [:]
+    @MainActor private static var cachedShownByAgent: [ConsoleAgent.ID: AgentTitleQualifier.Shown] = [:]
+    @MainActor private static var cachedResolved: [ResolvedEntry] = []
+    @MainActor private static var cachedQualifiers: [ConsoleAgent.ID: String] = [:]
+    @MainActor private static var cachedItems: (key: ItemsCacheKey, items: [TerminalAgentSwitcherItem])?
+
+    @MainActor
+    private static func layoutReadsStatus(_ layout: AgentRowLayout) -> Bool {
+        let firstRows = layout.rows.prefix(1) + layout.rowsByAgent.values.compactMap(\.first)
+        return firstRows.contains { row in
+            row.contains { field in
+                switch field.token {
+                case .status, .stateText, .stateIcon, .statusBadge: true
+                default: false
+                }
+            }
+        }
+    }
+
     /// Maps a Console row through the same pin store the list uses, so a pin
     /// made on either surface shows up on the other.
     @MainActor
@@ -32,19 +92,169 @@ extension TerminalAgentSwitcherItem {
 
     /// The strip's chips, in the Console's order. A chip shows only Row 1,
     /// so chips whose Row 1 reads the same carry their program's name.
+    ///
+    /// `hostFilter` is the lists' Host filter: the strip offers the Agents
+    /// on the Hosts the lists show, and empty offers every Host's. Neither
+    /// the Agents list's status filter nor its search narrows the strip. The
+    /// Agent on screen, `shownID`, keeps its chip on a Host outside the
+    /// filter (a notification opens one there), so the strip always marks
+    /// where the user is.
     @MainActor
     static func items(
-        for agents: [ConsoleAgent], pins: PinnedAgentsStore,
+        for agents: [ConsoleAgent], onHosts hostFilter: Set<Host.ID> = [],
+        showing shownID: ConsoleAgent.ID? = nil, pins: PinnedAgentsStore,
         layout: (Host.ID) -> AgentRowLayout
     ) -> [TerminalAgentSwitcherItem] {
-        let qualifiers = AgentTitleQualifier.qualifiers(for: agents) { agent in
-            let card = AgentCardPresentation(agent: agent, layout: layout(agent.hostID))
-            return .init(title: card.switcherTitle, namesAgent: card.namesAgent(inFirst: 1))
+        let pinsRevision = pins.revision
+        var layoutsByHost: [Host.ID: AgentRowLayout] = [:]
+        for agent in agents where layoutsByHost[agent.hostID] == nil {
+            layoutsByHost[agent.hostID] = layout(agent.hostID)
         }
-        return agents.map {
+        let cacheKey = ItemsCacheKey(
+            pinsID: ObjectIdentifier(pins),
+            pinsRevision: pinsRevision,
+            agents: agents,
+            hostFilter: hostFilter,
+            shownID: shownID,
+            layoutsByHost: layoutsByHost)
+        if let cached = cachedItems, cached.key == cacheKey {
+            return cached.items
+        }
+
+        let visibleAgents = hostFilter.isEmpty
+            ? agents
+            : agents.filter { hostFilter.contains($0.hostID) || $0.id == shownID }
+        var readsStatusByHost: [Host.ID: Bool] = [:]
+        var resolved: [ResolvedEntry] = []
+        resolved.reserveCapacity(visibleAgents.count)
+
+        for agent in visibleAgents {
+            let hostLayout = layoutsByHost[agent.hostID] ?? layout(agent.hostID)
+            let readsStatus = readsStatusByHost[agent.hostID] ?? {
+                let value = layoutReadsStatus(hostLayout)
+                readsStatusByHost[agent.hostID] = value
+                return value
+            }()
+            let titleKey = TitleCacheKey(
+                layout: hostLayout,
+                hostName: agent.hostName,
+                backend: agent.backend,
+                hostUsername: agent.hostUsername,
+                workspaceLabel: agent.workspaceLabel,
+                tabLabel: agent.tabLabel,
+                paneLabel: agent.paneLabel,
+                tabPosition: agent.tabPosition,
+                workspaceTabCount: agent.workspaceTabCount,
+                repoName: agent.repoName,
+                kind: agent.agent.kind,
+                name: agent.agent.name,
+                title: agent.agent.title,
+                paneTitle: agent.agent.paneTitle,
+                terminalTitle: agent.agent.terminalTitle,
+                terminalTitleStripped: agent.agent.terminalTitleStripped,
+                cwd: agent.agent.cwd,
+                tokens: agent.agent.tokens,
+                status: readsStatus ? agent.agent.status : nil)
+            let shown: AgentTitleQualifier.Shown
+            if cachedTitleKeyByAgent[agent.id] == titleKey,
+                let cached = cachedShownByAgent[agent.id]
+            {
+                shown = cached
+            } else {
+                let card = AgentCardPresentation(agent: agent, layout: hostLayout)
+                shown = .init(title: card.switcherTitle, namesAgent: card.namesAgent(inFirst: 1))
+                cachedTitleKeyByAgent[agent.id] = titleKey
+                cachedShownByAgent[agent.id] = shown
+            }
+            resolved.append(
+                ResolvedEntry(
+                    id: agent.id,
+                    title: shown.title,
+                    namesAgent: shown.namesAgent,
+                    program: AgentNotificationIdentity.kindLabel(agent.agent.kind)))
+        }
+
+        if cachedTitleKeyByAgent.count > visibleAgents.count * 2 + 16 {
+            let live = Set(visibleAgents.map(\.id))
+            cachedTitleKeyByAgent = cachedTitleKeyByAgent.filter { live.contains($0.key) }
+            cachedShownByAgent = cachedShownByAgent.filter { live.contains($0.key) }
+        }
+
+        let qualifiers: [ConsoleAgent.ID: String]
+        if resolved == cachedResolved {
+            qualifiers = cachedQualifiers
+        } else {
+            let programsByTitle = Dictionary(grouping: resolved, by: \.title)
+                .mapValues { Set($0.map(\.program)) }
+            var computed: [ConsoleAgent.ID: String] = [:]
+            for entry in resolved where !entry.namesAgent {
+                guard let programs = programsByTitle[entry.title], programs.count > 1 else { continue }
+                computed[entry.id] = entry.program
+            }
+            cachedResolved = resolved
+            cachedQualifiers = computed
+            qualifiers = computed
+        }
+
+        let built = zip(visibleAgents, resolved).map { agent, entry in
             TerminalAgentSwitcherItem(
-                agent: $0, pins: pins, layout: layout($0.hostID), qualifier: qualifiers[$0.id])
+                id: agent.id,
+                title: entry.title,
+                status: agent.agent.status,
+                isPinned: pins.isPinned(hostID: agent.hostID, paneID: agent.agent.paneID),
+                qualifier: qualifiers[agent.id])
         }
+        cachedItems = (cacheKey, built)
+        return built
+    }
+}
+
+/// Pure update-diffing rules for `TerminalAgentSwitcherBar` and `TerminalAgentChip`.
+enum TerminalAgentSwitcherUpdateDiff {
+    struct ChipPatch: Equatable, Sendable {
+        let updatesTitle: Bool
+        let updatesSelection: Bool
+        let updatesQualifier: Bool
+        let updatesPin: Bool
+        let updatesStatus: Bool
+        let updatesAccessibilityLabel: Bool
+        let updatesAccessibilityValue: Bool
+    }
+
+    static func shouldSkipScheduledUpdate(
+        hasChips: Bool,
+        hasPendingUpdate: Bool,
+        currentItems: [TerminalAgentSwitcherItem],
+        currentSelectedID: ConsoleAgent.ID?,
+        nextItems: [TerminalAgentSwitcherItem],
+        nextSelectedID: ConsoleAgent.ID?
+    ) -> Bool {
+        hasChips && !hasPendingUpdate && currentItems == nextItems && currentSelectedID == nextSelectedID
+    }
+
+    static func chipPatch(
+        from previousItem: TerminalAgentSwitcherItem?,
+        previousSelected: Bool?,
+        to item: TerminalAgentSwitcherItem,
+        selected: Bool
+    ) -> ChipPatch? {
+        if previousItem == item, previousSelected == selected {
+            return nil
+        }
+        return ChipPatch(
+            updatesTitle: previousItem?.title != item.title,
+            updatesSelection: previousSelected != selected,
+            updatesQualifier: previousItem == nil || previousItem?.qualifier != item.qualifier,
+            updatesPin: previousItem == nil || previousItem?.isPinned != item.isPinned,
+            updatesStatus: previousItem?.status != item.status,
+            updatesAccessibilityLabel:
+                previousItem == nil
+                || previousItem?.title != item.title
+                || previousItem?.qualifier != item.qualifier,
+            updatesAccessibilityValue:
+                previousItem == nil
+                || previousItem?.status != item.status
+                || previousItem?.isPinned != item.isPinned)
     }
 }
 
@@ -173,6 +383,23 @@ final class TerminalKeyboardHandoff {
     }
 }
 
+/// Where a window's Agent strip is scrolled to, carried across the Agent
+/// surface teardown a switch forces. The strip that comes back starts where
+/// the last one stood, so a chip that was fully on screen stays where the
+/// user tapped it instead of landing against the strip's edge. Not
+/// observable, like `TerminalKeyboardHandoff`: a strip reads it once, as it
+/// is made.
+@MainActor
+final class TerminalAgentSwitcherScroll {
+    var offset: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    /// The window's strip position, for each strip made in it. Nil outside
+    /// the Console, where a strip starts at its first chip.
+    @Entry var agentSwitcherScroll: TerminalAgentSwitcherScroll? = nil
+}
+
 /// The switcher row: a horizontally scrolling strip of Agent chips, resting
 /// on the terminal's bottom edge so switching Agents never costs a trip back
 /// to the Console.
@@ -185,11 +412,17 @@ final class TerminalKeyboardHandoff {
 final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
     UIContextMenuInteractionDelegate
 {
-    /// Short on purpose: every point it takes is one the terminal loses.
     static let preferredHeight: CGFloat = 40
-    /// Critically damped slide for a pin reorder: long enough to read, short
-    /// enough that a second pin does not pile up behind it.
     private static let reorderDuration: TimeInterval = 0.35
+
+    static func preferredHeight(for traits: UITraitCollection) -> CGFloat {
+        let chipHeight = TerminalAgentChip.scaledHeight(for: traits)
+        return max(preferredHeight, chipHeight + 12)
+    }
+
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: UIView.noIntrinsicMetric, height: Self.preferredHeight(for: traitCollection))
+    }
 
     var onSelect: (@MainActor (ConsoleAgent.ID) -> Void)?
     var onTogglePin: (@MainActor (ConsoleAgent.ID) -> Void)?
@@ -209,9 +442,20 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
 
     private let scrollView = StripScrollView()
     private let row = UIStackView()
+    private let fadeMaskLayer = CAGradientLayer()
     private var items: [TerminalAgentSwitcherItem] = []
     private var selectedID: ConsoleAgent.ID?
     private var scrollsToSelectionOnLayout = false
+    /// Where the window's last strip stood, which this one starts from. Kept
+    /// through every layout pass until the user scrolls or the selection
+    /// changes here: the strip is measured over several passes, and an early
+    /// one clamps the offset against a content width still short of its chips.
+    private var restoredOffset: CGFloat?
+    /// Told where this strip stands, for the next one; see
+    /// `TerminalAgentSwitcherScroll`.
+    var scroll: TerminalAgentSwitcherScroll? {
+        didSet { restoredOffset = scroll?.offset }
+    }
     private var pendingUpdate: (items: [TerminalAgentSwitcherItem], selectedID: ConsoleAgent.ID?)?
 
     override init(frame: CGRect) {
@@ -236,6 +480,16 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
             update(items: items, selectedID: selectedID)
             return
         }
+        if TerminalAgentSwitcherUpdateDiff.shouldSkipScheduledUpdate(
+            hasChips: !chips.isEmpty,
+            hasPendingUpdate: pendingUpdate != nil,
+            currentItems: self.items,
+            currentSelectedID: self.selectedID,
+            nextItems: items,
+            nextSelectedID: selectedID)
+        {
+            return
+        }
         let isScheduled = pendingUpdate != nil
         pendingUpdate = (items, selectedID)
         guard !isScheduled else { return }
@@ -251,6 +505,11 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
         let span = PerfTrace.begin("switcher.update")
         defer { PerfTrace.end(span) }
         let selectionChanged = selectedID != self.selectedID
+        // A strip that stays through a switch already stands where the user
+        // left it.
+        if selectionChanged, self.selectedID != nil {
+            restoredOffset = nil
+        }
         let previousIDs = chips.map(\.id)
         let previousPinByID = Dictionary(
             self.items.map { ($0.id, $0.isPinned) }, uniquingKeysWith: { first, _ in first })
@@ -268,8 +527,9 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
         let stale = Array(reusable.values)
         chips = ordered
 
+        let orderChanged = ordered.map(\.id) != previousIDs
         let layoutChanged =
-            ordered.map(\.id) != previousIDs
+            orderChanged
             || items.contains { previousPinByID[$0.id] != $0.isPinned }
         // Same membership only: an added chip still has a zero frame, and
         // inserting it inside the animation is the documented grow-in.
@@ -285,7 +545,9 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
             for (item, chip) in zip(items, ordered) {
                 chip.apply(item, selected: item.id == selectedID)
             }
-            self.syncArrangedSubviews(ordered, removing: stale)
+            if !stale.isEmpty || orderChanged {
+                self.syncArrangedSubviews(ordered, removing: stale)
+            }
             // A reorder moves chips inside a row whose width stays the same,
             // so nothing lays the strip out again on its own, and the open
             // Agent's chip can slide off screen: an Agent restarted in its
@@ -353,12 +615,15 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
 
     /// An Agent switch builds a whole new terminal, so the strip that comes
     /// back starts at offset zero — with the chip the user just picked off
-    /// screen if the list is long. The strip is measured over several passes
-    /// (no width at all on the first update, chip widths later still), so
-    /// rather than firing once, it keeps the open Agent in view on every
-    /// layout until the user scrolls it themselves.
+    /// screen if the list is long. It starts from where the window's last
+    /// strip stood instead (`restoredOffset`), and moves only when the open
+    /// Agent's chip is not fully in view there. The strip is measured over
+    /// several passes (no width at all on the first update, chip widths
+    /// later still), so rather than firing once, it keeps the open Agent in
+    /// view on every layout until the user scrolls it themselves.
     override func layoutSubviews() {
         super.layoutSubviews()
+        defer { updateEdgeFadeMask() }
         guard scrollsToSelectionOnLayout,
               let selectedID,
               let chip = chips.first(where: { $0.id == selectedID })
@@ -376,19 +641,28 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
         guard visibleWidth > 0, contentWidth > 0, chipFrame.width > 0 else { return }
 
         // Scrolled by hand rather than with `scrollRectToVisible`: that one is
-        // a no-op mid-layout, which is exactly when the strip needs it. Move
-        // the least that brings the chip and its gutter fully into view, so a
-        // chip already on screen does not shift under the user.
+        // a no-op mid-layout, which is exactly when the strip needs it. A
+        // chip wholly in view stays where it is, with or without its gutter,
+        // so it does not shift under the user; one that is cut off moves the
+        // least that brings it and its gutter into view.
         let leading = chipFrame.minX - TerminalAgentChip.spacing
         let trailing = chipFrame.maxX + TerminalAgentChip.spacing
-        var offsetX = scrollView.contentOffset.x
-        if trailing > offsetX + visibleWidth {
+        // Where the last strip stood is first held to what this one can
+        // show: its chips may be fewer, and a chip in view at the nearest
+        // offset this strip reaches must not move either.
+        let maxOffsetX = max(contentWidth - visibleWidth, 0)
+        var offsetX = min(max(restoredOffset ?? scrollView.contentOffset.x, 0), maxOffsetX)
+        if chipFrame.maxX > offsetX + visibleWidth {
             offsetX = trailing - visibleWidth
         }
-        if leading < offsetX {
+        if chipFrame.minX < offsetX {
             offsetX = leading
         }
-        offsetX = min(max(offsetX, 0), max(contentWidth - visibleWidth, 0))
+        offsetX = min(max(offsetX, 0), maxOffsetX)
+        // A strip already taken off screen is no longer where the user is.
+        if window != nil {
+            scroll?.offset = offsetX
+        }
         guard offsetX != scrollView.contentOffset.x else { return }
         scrollView.contentOffset.x = offsetX
     }
@@ -406,6 +680,7 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
     /// view; the next switch arms it again.
     func scrollViewWillBeginDragging(_: UIScrollView) {
         scrollsToSelectionOnLayout = false
+        restoredOffset = nil
     }
 
     /// A scroll position the user did not ask for — UIKit clamping the strip
@@ -413,9 +688,18 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
     /// for that, so this is the only signal that the open Agent may have slid
     /// off screen.
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        updateEdgeFadeMask()
         guard scrollsToSelectionOnLayout,
               !scrollView.isDragging, !scrollView.isDecelerating
-        else { return }
+        else {
+            // Where the user put the strip, for the next one to start from.
+            // A strip not yet laid out still reads zero, which is nobody's
+            // choice.
+            if !scrollsToSelectionOnLayout, restoredOffset == nil, window != nil {
+                scroll?.offset = scrollView.contentOffset.x
+            }
+            return
+        }
         setNeedsLayout()
     }
 
@@ -470,14 +754,14 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
     }
 
     private func configureScrollView() {
+        fadeMaskLayer.startPoint = CGPoint(x: 0, y: 0.5)
+        fadeMaskLayer.endPoint = CGPoint(x: 1, y: 0.5)
+
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.alwaysBounceHorizontal = true
         scrollView.contentInsetAdjustmentBehavior = .never
         scrollView.delegate = self
-        // The strip is measured over several passes and its content width is
-        // published last, so that is when the open Agent's position is finally
-        // worth reading.
         scrollView.onContentWidthChange = { [weak self] in self?.setNeedsLayout() }
         addSubview(scrollView)
 
@@ -499,6 +783,50 @@ final class TerminalAgentSwitcherBar: UIView, UIScrollViewDelegate,
             row.centerYAnchor.constraint(equalTo: scrollView.frameLayoutGuide.centerYAnchor),
             row.heightAnchor.constraint(lessThanOrEqualTo: scrollView.frameLayoutGuide.heightAnchor),
         ])
+
+        addInteraction(UILargeContentViewerInteraction())
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
+            self.invalidateIntrinsicContentSize()
+            self.setNeedsLayout()
+        }
+    }
+
+    private func updateEdgeFadeMask() {
+        let width = bounds.width
+        guard width > 0 else {
+            if layer.mask != nil {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                layer.mask = nil
+                CATransaction.commit()
+            }
+            return
+        }
+        let scrolled = max(0, scrollView.contentOffset.x)
+        let fadeStrength = min(1, scrolled / 12)
+        guard fadeStrength > 0.01 else {
+            if layer.mask != nil {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                layer.mask = nil
+                CATransaction.commit()
+            }
+            return
+        }
+        let fadeFraction = min(16 / width, 0.25)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fadeMaskLayer.frame = bounds
+        fadeMaskLayer.colors = [
+            UIColor.black.withAlphaComponent(1 - fadeStrength).cgColor,
+            UIColor.black.cgColor,
+            UIColor.black.cgColor,
+        ]
+        fadeMaskLayer.locations = [0, NSNumber(value: Double(fadeFraction)), 1]
+        if layer.mask !== fadeMaskLayer {
+            layer.mask = fadeMaskLayer
+        }
+        CATransaction.commit()
     }
 }
 
@@ -520,31 +848,60 @@ private final class StripScrollView: UIScrollView {
 /// the Agent on screen. A pin glyph marks a pinned Agent.
 final class TerminalAgentChip: UIControl {
     static let spacing: CGFloat = 6
-    private static let height: CGFloat = 28
-    private static let maximumWidth: CGFloat = 148
+    private static let baseHeight: CGFloat = 28
+    private static let maximumScaledHeight: CGFloat = 32
+    private static let baseMaximumWidth: CGFloat = 148
+    private static let maximumScaledWidth: CGFloat = 164
+    private static let baseFontPointSize: CGFloat = 13
+    private static let maximumFontPointSize: CGFloat = 15
+    private static let basePinFontPointSize: CGFloat = 11
+    private static let maximumPinFontPointSize: CGFloat = 13
     private static let qualifierSpacing: CGFloat = 4
     private static let dotSize: CGFloat = 8
     private static let pulseKey = "herdr.agentChip.pulse"
 
+    static func scaledFont(for traits: UITraitCollection) -> UIFont {
+        UIFontMetrics(forTextStyle: .footnote).scaledFont(
+            for: .systemFont(ofSize: baseFontPointSize),
+            maximumPointSize: maximumFontPointSize,
+            compatibleWith: traits)
+    }
+
+    static func scaledPinFont(for traits: UITraitCollection) -> UIFont {
+        UIFontMetrics(forTextStyle: .caption2).scaledFont(
+            for: .systemFont(ofSize: basePinFontPointSize),
+            maximumPointSize: maximumPinFontPointSize,
+            compatibleWith: traits)
+    }
+
+    static func scaledHeight(for traits: UITraitCollection) -> CGFloat {
+        let metrics = UIFontMetrics(forTextStyle: .footnote)
+        let scaled = metrics.scaledValue(for: baseHeight, compatibleWith: traits)
+        return min(ceil(max(baseHeight, scaled)), maximumScaledHeight)
+    }
+
+    static func scaledMaximumWidth(for traits: UITraitCollection) -> CGFloat {
+        let metrics = UIFontMetrics(forTextStyle: .footnote)
+        let scaled = metrics.scaledValue(for: baseMaximumWidth, compatibleWith: traits)
+        return min(ceil(max(baseMaximumWidth, scaled)), maximumScaledWidth)
+    }
+
     let id: ConsoleAgent.ID
     var title: String? { label.text }
-    /// The program name shown after the title, nil when the title stands
-    /// alone.
     var qualifier: String? { qualifierLabel.isHidden ? nil : qualifierText }
-    /// Whether the Working dot is animating. Reads the layer, so it also
-    /// answers "did leaving the window strip the animation?".
     var isPulsing: Bool { dot.layer.animation(forKey: Self.pulseKey) != nil }
-    /// The small pin glyph on a pinned chip. Hidden when the Agent is not
-    /// pinned, so an unpinned chip stays a dot and a label.
     var showsPinIndicator: Bool { !pinView.isHidden }
 
     private let dot = UIView()
     private let label = UILabel()
     private let qualifierLabel = UILabel()
     private var qualifierText: String?
+    private var heightConstraint: NSLayoutConstraint?
     private var widthLimit: NSLayoutConstraint?
     private let pinView = UIImageView()
     private var isWorking = false
+    private var appliedItem: TerminalAgentSwitcherItem?
+    private var appliedSelected: Bool?
 
     override var isHighlighted: Bool {
         didSet { alpha = isHighlighted ? 0.5 : 1 }
@@ -570,62 +927,83 @@ final class TerminalAgentChip: UIControl {
     }
 
     func apply(_ item: TerminalAgentSwitcherItem, selected: Bool) {
-        isSelected = selected
-        label.text = item.title
-        label.textColor = selected ? .label : .secondaryLabel
-        qualifierText = item.qualifier
-        qualifierLabel.text = item.qualifier.map { "· \($0)" }
-        qualifierLabel.textColor = label.textColor
-        // UIStackView balances arranged-subview hidden flips made inside
-        // animation blocks with an internal counter; assigning the value the
-        // view already has unbalances it, after which the opposite
-        // assignment stops taking effect and the glyph sticks. Write only
-        // real changes.
-        if pinView.isHidden != !item.isPinned {
-            pinView.isHidden = !item.isPinned
-        }
-        if qualifierLabel.isHidden != (item.qualifier == nil) {
-            qualifierLabel.isHidden = item.qualifier == nil
-        }
-        // The program name adds to the chip rather than taking from the
-        // title, which keeps the room an unqualified chip gives it.
-        widthLimit?.constant = Self.maximumWidth
-            + (item.qualifier == nil
-                ? 0 : qualifierLabel.intrinsicContentSize.width + Self.qualifierSpacing)
-        dot.backgroundColor = item.status.inkUIColor
-        backgroundColor = selected ? ThemeVeil.selection : .clear
-        isWorking = item.status == .working
-        updatePulse()
+        guard let patch = TerminalAgentSwitcherUpdateDiff.chipPatch(
+            from: appliedItem,
+            previousSelected: appliedSelected,
+            to: item,
+            selected: selected)
+        else { return }
+        appliedItem = item
+        appliedSelected = selected
 
-        accessibilityLabel = item.qualifier.map { "\(item.title), \($0)" } ?? item.title
-        let value = [item.isPinned ? String(localized: "Pinned") : nil, item.status.displayTitle].compactMap { $0 }
-        accessibilityValue = value.isEmpty ? nil : value.joined(separator: ", ")
-        accessibilityTraits = selected ? [.button, .selected] : .button
-        accessibilityHint = selected ? nil : String(localized: "Switches to that Agent")
+        isSelected = selected
+        if patch.updatesTitle {
+            label.text = item.title
+        }
+        if patch.updatesSelection {
+            label.textColor = selected ? .label : .secondaryLabel
+            qualifierLabel.textColor = label.textColor
+            backgroundColor = selected ? ThemeVeil.selection : .clear
+            accessibilityTraits = selected ? [.button, .selected] : .button
+            accessibilityHint = selected ? nil : String(localized: "Switches to that Agent")
+        }
+        if patch.updatesQualifier {
+            qualifierText = item.qualifier
+            qualifierLabel.text = item.qualifier.map { "· \($0)" }
+            qualifierLabel.textColor = label.textColor
+            // UIStackView balances arranged-subview hidden flips made inside
+            // animation blocks with an internal counter; assigning the value the
+            // view already has unbalances it, after which the opposite
+            // assignment stops taking effect and the glyph sticks. Write only
+            // real changes.
+            if qualifierLabel.isHidden != (item.qualifier == nil) {
+                qualifierLabel.isHidden = item.qualifier == nil
+            }
+            updateWidthLimit()
+        }
+        if patch.updatesPin {
+            if pinView.isHidden != !item.isPinned {
+                pinView.isHidden = !item.isPinned
+            }
+            largeContentImage = item.isPinned ? UIImage(systemName: "pin.fill") : nil
+        }
+        if patch.updatesStatus {
+            dot.backgroundColor = item.status.inkUIColor
+            isWorking = item.status == .working
+            updatePulse()
+        }
+        if patch.updatesAccessibilityLabel {
+            accessibilityLabel = item.qualifier.map { "\(item.title), \($0)" } ?? item.title
+            largeContentTitle = item.qualifier.map { "\(item.title) · \($0)" } ?? item.title
+        }
+        if patch.updatesAccessibilityValue {
+            let value = [item.isPinned ? String(localized: "Pinned") : nil, item.status.displayTitle].compactMap { $0 }
+            accessibilityValue = value.isEmpty ? nil : value.joined(separator: ", ")
+        }
     }
 
     private func configureContent() {
         translatesAutoresizingMaskIntoConstraints = false
-        layer.cornerRadius = Self.height / 2
         layer.cornerCurve = .continuous
         isAccessibilityElement = true
+        showsLargeContentViewer = true
+        scalesLargeContentImage = true
 
         dot.translatesAutoresizingMaskIntoConstraints = false
         dot.layer.cornerRadius = Self.dotSize / 2
 
+        let initialFont = Self.scaledFont(for: traitCollection)
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.font = .preferredFont(forTextStyle: .footnote)
+        label.font = initialFont
+        label.adjustsFontForContentSizeCategory = true
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        // The title truncates first: the program name is what tells two
-        // same-titled chips apart.
-        qualifierLabel.font = label.font
+        qualifierLabel.font = initialFont
+        qualifierLabel.adjustsFontForContentSizeCategory = true
         qualifierLabel.isHidden = true
         qualifierLabel.setContentHuggingPriority(.required, for: .horizontal)
         qualifierLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        // Nested so the name sits a word space from the title, closer than
-        // the dot and pin glyph sit.
         let titleRow = UIStackView(arrangedSubviews: [label, qualifierLabel])
         titleRow.axis = .horizontal
         titleRow.alignment = .firstBaseline
@@ -633,8 +1011,7 @@ final class TerminalAgentChip: UIControl {
 
         pinView.translatesAutoresizingMaskIntoConstraints = false
         pinView.image = UIImage(systemName: "pin.fill")
-        pinView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(
-            font: .preferredFont(forTextStyle: .caption2))
+        pinView.adjustsImageSizeForAccessibilityContentSizeCategory = false
         pinView.tintColor = .secondaryLabel
         pinView.isHidden = true
         pinView.setContentHuggingPriority(.required, for: .horizontal)
@@ -648,11 +1025,13 @@ final class TerminalAgentChip: UIControl {
         content.isUserInteractionEnabled = false
         addSubview(content)
 
-        let width = widthAnchor.constraint(lessThanOrEqualToConstant: Self.maximumWidth)
+        let height = heightAnchor.constraint(equalToConstant: Self.baseHeight)
+        heightConstraint = height
+        let width = widthAnchor.constraint(lessThanOrEqualToConstant: Self.baseMaximumWidth)
         width.priority = .required
         widthLimit = width
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: Self.height),
+            height,
             width,
             dot.widthAnchor.constraint(equalToConstant: Self.dotSize),
             dot.heightAnchor.constraint(equalToConstant: Self.dotSize),
@@ -660,6 +1039,31 @@ final class TerminalAgentChip: UIControl {
             content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             content.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+
+        updateDynamicTypeMetrics()
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
+            self.updateDynamicTypeMetrics()
+        }
+    }
+
+    private func updateDynamicTypeMetrics() {
+        let font = Self.scaledFont(for: traitCollection)
+        label.font = font
+        qualifierLabel.font = font
+        let chipHeight = Self.scaledHeight(for: traitCollection)
+        heightConstraint?.constant = chipHeight
+        layer.cornerRadius = chipHeight / 2
+        pinView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(
+            font: Self.scaledPinFont(for: traitCollection))
+        updateWidthLimit()
+        invalidateIntrinsicContentSize()
+    }
+
+    private func updateWidthLimit() {
+        let baseWidth = Self.scaledMaximumWidth(for: traitCollection)
+        widthLimit?.constant = baseWidth
+            + (qualifierText == nil
+                ? 0 : qualifierLabel.intrinsicContentSize.width + Self.qualifierSpacing)
     }
 
     /// Working is the one status worth animating: a still dot cannot tell a
@@ -708,17 +1112,22 @@ struct TerminalAgentSwitcherRow: View {
     private static let glyphSlotSize: CGFloat = 18
     private static let groupedGlyphOffset: CGFloat = 2
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.agentSwitcherScroll) private var scroll
 
     private var hairline: CGFloat { 1 / max(displayScale, 1) }
 
+    private var rowHeight: CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        return TerminalAgentSwitcherBar.preferredHeight(for: traits)
+    }
+
     var body: some View {
         HStack(spacing: 0) {
-            StripRepresentable(switcher: switcher)
-            // Fences the pinned button off from the strip, so the chips read
-            // as a list that ends rather than as one the button belongs to.
+            StripRepresentable(switcher: switcher, scroll: scroll)
             Rectangle()
                 .fill(Color(uiColor: .separator))
-                .frame(width: hairline, height: 20)
+                .frame(width: hairline, height: min(rowHeight - 16, max(20, rowHeight * 0.5)))
             if let modeControl {
                 modeControlView(modeControl)
             }
@@ -741,7 +1150,7 @@ struct TerminalAgentSwitcherRow: View {
                 action: toggleKeyboard)
             .padding(.trailing, 8)
         }
-        .frame(height: TerminalAgentSwitcherBar.preferredHeight)
+        .frame(height: rowHeight)
         .background(alignment: .top) {
             Rectangle()
                 .fill(Color(uiColor: .separator))
@@ -773,19 +1182,20 @@ struct TerminalAgentSwitcherRow: View {
         accessibilityHint: String? = nil,
         action: @escaping () -> Void
     ) -> some View {
+        let targetHeight = max(44, rowHeight)
         let button = Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: pointSize))
                 .foregroundStyle(Color(uiColor: .label))
                 .frame(width: Self.glyphSlotSize, height: Self.glyphSlotSize)
                 .offset(x: horizontalOffset)
-                .frame(width: 44, height: TerminalAgentSwitcherBar.preferredHeight)
+                .frame(width: 44, height: rowHeight)
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(.plain)
-        .frame(width: 44, height: 44)
+        .frame(width: 44, height: targetHeight)
         .contentShape(Rectangle())
-        .padding(.vertical, (TerminalAgentSwitcherBar.preferredHeight - 44) / 2)
+        .padding(.vertical, (rowHeight - targetHeight) / 2)
         .accessibilityLabel(accessibilityLabel)
 
         if let accessibilityHint {
@@ -797,27 +1207,32 @@ struct TerminalAgentSwitcherRow: View {
 
     private struct StripRepresentable: UIViewRepresentable {
         let switcher: TerminalAgentSwitcher
+        let scroll: TerminalAgentSwitcherScroll?
 
-        func makeUIView(context _: Context) -> TerminalAgentSwitcherBar {
-            TerminalAgentSwitcherBar()
+        func makeUIView(context: Context) -> TerminalAgentSwitcherBar {
+            let bar = TerminalAgentSwitcherBar()
+            bar.scroll = scroll
+            bar.traitOverrides.preferredContentSizeCategory = UIContentSizeCategory(context.environment.dynamicTypeSize)
+            return bar
         }
 
-        /// The strip is a scroll view whose content is as wide as its chips,
-        /// so measured by its own constraints it asks for the entire list.
-        /// SwiftUI would lay the row out against that and push the pinned
-        /// toggle off the screen. The strip takes the width it is offered; the
-        /// chips scroll inside it, which is the whole point of a strip.
         func sizeThatFits(
             _ proposal: ProposedViewSize,
             uiView _: TerminalAgentSwitcherBar,
-            context _: Context
+            context: Context
         ) -> CGSize? {
-            CGSize(
+            let traits = UITraitCollection(
+                preferredContentSizeCategory: UIContentSizeCategory(context.environment.dynamicTypeSize))
+            return CGSize(
                 width: proposal.width ?? 0,
-                height: TerminalAgentSwitcherBar.preferredHeight)
+                height: TerminalAgentSwitcherBar.preferredHeight(for: traits))
         }
 
-        func updateUIView(_ bar: TerminalAgentSwitcherBar, context _: Context) {
+        func updateUIView(_ bar: TerminalAgentSwitcherBar, context: Context) {
+            let category = UIContentSizeCategory(context.environment.dynamicTypeSize)
+            if bar.traitOverrides.preferredContentSizeCategory != category {
+                bar.traitOverrides.preferredContentSizeCategory = category
+            }
             bar.onSelect = switcher.onSelect
             bar.onTogglePin = switcher.onTogglePin
             bar.scheduleUpdate(items: switcher.items, selectedID: switcher.selectedID)

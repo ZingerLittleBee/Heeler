@@ -3,6 +3,7 @@ import Foundation
 /// Why Chat cannot show a conversation from the Host. Each case has its own
 /// explanation; none of them is an error the user caused.
 enum ChatUnavailableReason: Equatable, Sendable {
+    case amp(AmpChatProblem)
     /// herdr has reported no session ID for the Agent. This does not establish
     /// whether the program's integration is installed.
     case noSession(ChatProgram)
@@ -35,6 +36,10 @@ enum ChatUnavailableReason: Equatable, Sendable {
     /// Nothing on the Host shows which conversation a herdr-core Agent is in,
     /// and Chat never guesses (ADR 0034).
     case cannotTellSession(ChatProgram)
+    /// The Agent's process holds more than one conversation (for example after
+    /// `/new` in Codex or Grok Build), so Chat can't tell which one is on
+    /// screen (ADR 0034). `offersPick` is false on Windows, which has no picker.
+    case multipleSessions(ChatProgram, offersPick: Bool = true)
     /// The same on a native Windows Host, which has no Host Helper to offer.
     case cannotTellSessionOnWindows(ChatProgram)
     /// The same for a Pi or Oh My Pi that hasn't loaded Heeler's extension, which is
@@ -52,9 +57,10 @@ enum ChatUnavailableReason: Equatable, Sendable {
     /// The Agent's process carries a variable that stops the program keeping
     /// a Transcript, so there is no file to wait for (ADR 0034).
     case transcriptOff(ChatTranscriptOffVariable, coreCarriesIt: Bool)
-    /// A herdr-core Codex on the shared daemon, whose windows' sessions look alike
-    /// from outside. Only reopening it with `--no-daemon` offers Chat (ADR 0034).
+    /// A Codex on the shared daemon, whose windows' sessions look alike from
+    /// outside. Only reopening it with `--no-daemon` offers Chat (ADR 0034, ADR 0068).
     case codexSharedDaemon
+    case codexReportedElsewhere
     /// A herdr-core program that shows no conversation yet and makes one with its
     /// first message: Antigravity CLI before its first prompt (ADR 0034). There is
     /// nothing to choose, and a Send starts it.
@@ -64,14 +70,19 @@ enum ChatUnavailableReason: Equatable, Sendable {
     /// over saved messages, which stay in memory until the program shows
     /// the conversation again.
     var hidesConversation: Bool {
-        if case .startScreen = self { true } else { false }
+        switch self {
+        case .startScreen, .amp, .codexReportedElsewhere: true
+        default: false
+        }
     }
 
     /// Nothing exact names the conversation on a POSIX core Host, which is where a
     /// pick can stand in for it (ADR 0034).
     var leavesItToAPick: Bool {
         switch self {
+        case .cannotTellSession(.droid): false
         case .cannotTellSession, .extensionNotLoaded: true
+        case .multipleSessions(_, let offersPick): offersPick
         default: false
         }
     }
@@ -95,7 +106,7 @@ extension ChatProgram {
     var writesNewConversationWithFirstReply: Bool {
         switch self {
         case .pi, .omp: true
-        case .claude, .codex, .grok, .opencode, .agy: false
+        case .claude, .codex, .grok, .opencode, .agy, .droid, .devin, .amp: false
         }
     }
 
@@ -104,7 +115,7 @@ extension ChatProgram {
     var namesItsSessionThroughHeelersExtension: Bool {
         switch self {
         case .pi, .omp: true
-        case .claude, .codex, .grok, .opencode, .agy: false
+        case .claude, .codex, .grok, .opencode, .agy, .droid, .devin, .amp: false
         }
     }
 }
@@ -222,12 +233,13 @@ struct ChatConversationSnapshot: Equatable, Sendable {
     /// The live window starts at the source's first record, so nothing it holds is
     /// before what was read.
     var readsFromStart = false
+    var windowStart: UInt64?
     /// Bumped when offsets read before may now locate other records: the
     /// file was rewritten, replaced or moved, or is shorter than the saved
     /// document read it to.
     var layoutGeneration = 0
-    /// Bumped whenever anything above changes.
     var revision = 0
+    var entriesVersion: UInt64 = 0
 }
 
 /// What a reducer is built from: the file it reads and, for a program whose
@@ -240,8 +252,7 @@ struct ChatReducerSeed: Sendable {
 
 /// How Chat reads one program's transcript.
 struct ChatTranscriptAdapter: Sendable {
-    /// Bumped when the program's normalization changes, so entries cached
-    /// by an older build are dropped instead of mixed with new ones.
+    /// Bumped when the program's normalization changes.
     var revision: Int
     /// The framing limits for this program's lines.
     var limits = TranscriptFollower.Limits()
@@ -270,7 +281,7 @@ struct ChatTranscriptAdapter: Sendable {
     /// store by query rather than from a transcript file (ADR 0025); it
     /// returns nil for a session id the store cannot be asked about. Nil
     /// for a program whose transcript file the engine finds and follows.
-    var makeRecordSource: (@Sendable (_ sessionID: String) -> (any ChatTranscriptSource)?)? = nil
+    var makeRecordSource: (@Sendable (_ sessionID: String, _ transcriptRoot: String?) -> (any ChatTranscriptSource)?)? = nil
 
     /// Whether the conversation is read by query, so there is no file to
     /// look for.
@@ -286,6 +297,9 @@ struct ChatTranscriptAdapter: Sendable {
     /// The program's log of the prompts it submits, which names the
     /// session that took each one.
     var sendWitness: ChatSendWitness? = nil
+    /// Converts older entries when the saved document contains all the source
+    /// information required by the current revision.
+    var migrateCache: (@Sendable (ChatCacheDocument) -> ChatCacheDocument?)? = nil
 }
 
 /// One conversation's transcript on its Host: finds the file and follows
@@ -319,6 +333,21 @@ actor ChatConversationEngine {
         /// that has run for hours from reading as quiet.
         var commandOutputsPerCall = 4
         var commandOutputCheckInterval: TimeInterval = 30
+        /// How often `<session>/subagents/` is listed for teammates, and how
+        /// many new meta files one call reads.
+        var teammateListInterval: TimeInterval = 60
+        var teammateMetasPerCall = 8
+        /// How many teammate transcripts one call stats, least recently
+        /// looked at first, how long one waits before it is looked at again,
+        /// a running one sooner, and how much of a changed one's end is read.
+        var teammatesPerCall = 4
+        var runningTeammateCheckInterval: TimeInterval = 10
+        var idleTeammateCheckInterval: TimeInterval = 30
+        var teammateTailBytes = 64 << 10
+        /// A teammate whose launch is not loaded joins the list only when
+        /// its transcript changed this recently: one whose Claude Code
+        /// stopped mid-turn leaves a transcript that never ends.
+        var foundTeammateQuiet: TimeInterval = 30 * 60
         /// Waits after a failed look at a journal, one per failure; the
         /// last repeats.
         var backoff: [TimeInterval] = [2, 4, 8, 16, 30]
@@ -364,6 +393,24 @@ actor ChatConversationEngine {
         var isUnreadable = false
         /// When the Host last wrote the file, as of the last look.
         var lastSeenAt: Date?
+    }
+
+    /// One Claude Code teammate under `<session>/subagents/`, followed in
+    /// its own transcript.
+    private struct FollowedTeammate {
+        let name: String
+        let title: String?
+        /// When its meta file was written, as it was spawned.
+        let spawnedAt: Date?
+        let path: String
+        var size: UInt64?
+        var turn: ClaudeTeammateTurn?
+        /// When the Host last wrote its transcript, as of the last look.
+        var lastSeenAt: Date?
+        var lastLook = 0
+        var failures = 0
+        var nextLook: Date?
+        var isUnreadable = false
     }
 
     /// One request for older history, across the calls that read its pages.
@@ -415,6 +462,7 @@ actor ChatConversationEngine {
     private var context = ChatProjectionContext()
     private var needsProjection = false
     private var snapshot = ChatConversationSnapshot()
+    private var nextEntriesVersion: UInt64 = 0
     private var lastSave: (revision: Int, date: Date)?
     private let workflowLimits: WorkflowLimits
     /// Journals by the Workflow's id, for the Workflows the transcript
@@ -425,6 +473,16 @@ actor ChatConversationEngine {
     private var workflowRunEndCalls = 0
     private var commandOutputs: [String: FollowedCommandOutput] = [:]
     private var commandOutputCalls = 0
+    /// The `subagents/` folder the teammates below are in.
+    private var teammateFolder: String?
+    /// Teammates by agent id, and the named agents whose meta names none.
+    private var teammates: [String: FollowedTeammate] = [:]
+    private var notTeammates: Set<String> = []
+    private var teammatesListedAt: Date?
+    private var teammateCalls = 0
+    /// Teammates the Host showed running that no loaded record launched,
+    /// by agent id, carried into every projection like saved work.
+    private var foundTeammates: [String: ChatBackgroundWorkItem] = [:]
     private let agyBackgroundWorkLimits: AgyBackgroundWorkFollower.Limits
     private var agyBackgroundWork = AgyBackgroundWorkFollower()
     private struct FollowedSwarmWorker {
@@ -480,7 +538,7 @@ actor ChatConversationEngine {
     }
 
     /// Shows what the device kept from an earlier visit, before the Host
-    /// answers. A document from another adapter revision is discarded. One
+    /// answers. A document the current adapter cannot read is discarded. One
     /// worded in another language still shows, since a Saved Chat's
     /// messages live only here, but never joins live rows (`joinedCache`),
     /// so the next save words it anew.
@@ -498,17 +556,20 @@ actor ChatConversationEngine {
 
     func restore() async -> ChatConversationSnapshot {
         switch await cache.load(cacheKey) {
-        case .hit(let document) where document.adapterRevision == adapter.revision:
+        case .hit(let saved):
+            guard let document = saved.adapterRevision == adapter.revision ? saved : adapter.migrateCache?(saved),
+                  document.adapterRevision == adapter.revision else {
+                await cache.remove(cacheKey)
+                break
+            }
             cached = document
-            update {
+            update(mayChangeEntries: true) {
                 $0.transcript = Self.restoredTranscript(from: document)
                 $0.readOffset = document.coverageEnd
                 $0.isFromCache = !document.entries.isEmpty
                 $0.olderAwaitsUser = document.olderAwaitsUser ?? false
                 $0.older = document.reachedStart ? .reachedStart : .available
             }
-        case .hit:
-            await cache.remove(cacheKey)
         case .miss, .unavailable:
             break
         }
@@ -530,7 +591,7 @@ actor ChatConversationEngine {
         setContext(context)
         do {
             if let makeRecordSource = adapter.makeRecordSource {
-                if let source = makeRecordSource(reference.sessionID) {
+                if let source = makeRecordSource(reference.sessionID, transcriptRoot) {
                     try await follow(source)
                 } else {
                     stop(.unidentifiedSession(reference.program))
@@ -817,7 +878,10 @@ actor ChatConversationEngine {
             coverageStart: coverageStart, coverageEnd: source.readOffset,
             reachedStart: (joined?.reachedStart ?? (windowStart == 0)) || olderUnreadable,
             title: transcript.title, entries: entries, savedAt: date,
-            backgroundWork: transcript.listedBackgroundWork,
+            // A teammate found on the Host is looked for there again.
+            backgroundWork: transcript.savedBackgroundWork.filter { item in
+                item.taskID.flatMap { foundTeammates[$0] }?.id != item.id
+            },
             latestPromptOffset: transcript.latestPromptOffset, turns: transcript.turns,
             precedingTurnEnd: transcript.precedingTurnEnd, model: transcript.model,
             effort: transcript.effort, permissionMode: transcript.permissionMode,
@@ -1068,6 +1132,164 @@ actor ChatConversationEngine {
             commandOutputs[id] = followed
         }
         return claudeCommandOutputEvidence
+    }
+
+    /// Follows the session's teammates in their own transcripts under
+    /// `<session>/subagents/`, which say when a turn ends before the lead's
+    /// transcript does, and when another teammate's message starts one,
+    /// which it never records. Lists the folder now and then, reads a new
+    /// teammate's meta once, and stats a few transcripts a call, reading the
+    /// end of one that grew. A teammate the Host shows running that no
+    /// loaded record launched joins the transcript's Background Work.
+    func followClaudeTeammates() async -> [String: ChatBackgroundWorkEvidence] {
+        guard reference.program == .claude else { return [:] }
+        guard case .following(let path) = snapshot.phase, !snapshot.isFromCache, snapshot.readFailure == nil,
+            let folder = ClaudeTranscriptLocation.subagentsDirectory(transcriptPath: path)
+        else { return claudeTeammateEvidence }
+        if folder != teammateFolder {
+            teammateFolder = folder
+            teammates = [:]
+            notTeammates = []
+            teammatesListedAt = nil
+            foundTeammates = [:]
+        }
+        let date = now()
+        if teammatesListedAt.map({ date.timeIntervalSince($0) >= workflowLimits.teammateListInterval }) ?? true {
+            do {
+                try await listTeammates(in: folder, at: date)
+            } catch {
+                if Self.isCancellation(error) { return claudeTeammateEvidence }
+                teammatesListedAt = date
+            }
+        }
+        teammateCalls += 1
+        let due = teammates
+            .filter { !$0.value.isUnreadable && ($0.value.nextLook.map { date >= $0 } ?? true) }
+            .sorted { ($0.value.lastLook, $0.key) < ($1.value.lastLook, $1.key) }
+            .prefix(workflowLimits.teammatesPerCall)
+        for (id, var followed) in due {
+            followed.lastLook = teammateCalls
+            do {
+                if let status = try await files.status(followed.path), let size = status.size {
+                    followed.failures = 0
+                    if size != followed.size {
+                        let tail = UInt64(workflowLimits.teammateTailBytes)
+                        let start = size > tail ? size - tail : 0
+                        let slice = try await files.read(
+                            RemoteFileRange(path: followed.path, offset: start, maxBytes: Int(size - start)))
+                        followed.size = size
+                        if let turn = ClaudeTeammateTurn.latest(in: slice.data, startsAtFileStart: start == 0) {
+                            // A tail that missed the prompt keeps the start an
+                            // earlier look read.
+                            let keepsStart =
+                                if case .running(nil) = turn, case .running(_?)? = followed.turn { true } else { false }
+                            if !keepsStart { followed.turn = turn }
+                        }
+                    }
+                    let writtenAt = status.modificationTime.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+                    followed.lastSeenAt = [followed.lastSeenAt, writtenAt].compactMap(\.self).max()
+                    let isRunning = if case .running? = followed.turn { true } else { false }
+                    followed.nextLook = date.addingTimeInterval(
+                        isRunning
+                            ? workflowLimits.runningTeammateCheckInterval : workflowLimits.idleTeammateCheckInterval)
+                } else {
+                    backOff(&followed.failures, &followed.nextLook, at: date)
+                }
+            } catch {
+                if Self.isCancellation(error) { return claudeTeammateEvidence }
+                if case .hostFileUnreadable? = error as? TransportError {
+                    followed.isUnreadable = true
+                } else {
+                    backOff(&followed.failures, &followed.nextLook, at: date)
+                }
+            }
+            teammates[id] = followed
+        }
+        addFoundTeammates(at: date)
+        return claudeTeammateEvidence
+    }
+
+    /// Lists `folder` for named agents' meta files and reads a few new ones
+    /// a call, keeping the teammates. The folder is listed again once every
+    /// meta it names has been read and the interval has passed.
+    private func listTeammates(in folder: String, at date: Date) async throws {
+        guard
+            let listing = try await files.list(
+                RemoteFileListingRequest(directory: folder, kinds: [.regular], nameSuffixes: [".meta.json"]))
+        else {
+            teammatesListedAt = date
+            return
+        }
+        var unread = 0
+        for entry in listing.entries {
+            guard let agentID = ClaudeTeammateFiles.agentID(metaFileName: entry.name),
+                teammates[agentID] == nil, !notTeammates.contains(agentID)
+            else { continue }
+            guard unread < workflowLimits.teammateMetasPerCall else {
+                unread += 1
+                continue
+            }
+            unread += 1
+            let slice = try await files.read(
+                RemoteFileRange(path: RemoteFilePath.join(folder, entry.name), offset: 0, maxBytes: 16 << 10))
+            guard let meta = ClaudeTeammateFiles.teammate(meta: slice.data) else {
+                notTeammates.insert(agentID)
+                continue
+            }
+            teammates[agentID] = FollowedTeammate(
+                name: meta.name, title: meta.description,
+                spawnedAt: entry.status.modificationTime.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+                path: RemoteFilePath.join(folder, "agent-\(agentID).jsonl"))
+        }
+        if unread <= workflowLimits.teammateMetasPerCall { teammatesListedAt = date }
+    }
+
+    /// Adds each teammate the Host shows running that the transcript has no
+    /// row for: its launch is above the window, and no saved conversation
+    /// carried it. A conversation read from its start launched all of its.
+    private func addFoundTeammates(at date: Date) {
+        guard let source, (source.windowStart ?? source.readOffset) > 0 else { return }
+        let known = Set(snapshot.transcript.backgroundWork.compactMap { $0.kind == .teammate ? $0.taskID : nil })
+        var found: [ChatBackgroundWorkItem] = []
+        for (agentID, followed) in teammates.sorted(by: { $0.key < $1.key })
+        where foundTeammates[agentID] == nil && !known.contains(agentID) {
+            guard case .running(let since)? = followed.turn, let seenAt = followed.lastSeenAt,
+                date.timeIntervalSince(seenAt) <= workflowLimits.foundTeammateQuiet
+            else { continue }
+            var item = ChatBackgroundWorkItem(
+                id: "teammate:\(agentID)", kind: .teammate,
+                title: followed.title ?? String(localized: "Teammate @\(followed.name)"), subtitle: followed.name,
+                launchOffset: 0, launchedAt: since ?? followed.spawnedAt)
+            item.taskID = agentID
+            foundTeammates[agentID] = item
+            found.append(item)
+        }
+        guard !found.isEmpty else { return }
+        let windowStart = source.windowStart ?? source.readOffset
+        update { $0.transcript.carryBackgroundWork(found, launchedBefore: windowStart, latestPromptOffset: nil) }
+    }
+
+    /// What each teammate's own transcript shows, for its row: when it
+    /// last wrote, and that its latest turn ended or that one runs.
+    private var claudeTeammateEvidence: [String: ChatBackgroundWorkEvidence] {
+        var rows: [String: String] = [:]
+        for item in snapshot.transcript.backgroundWork where item.kind == .teammate {
+            if let agentID = item.taskID { rows[agentID] = item.id }
+        }
+        var evidence: [String: ChatBackgroundWorkEvidence] = [:]
+        for (agentID, followed) in teammates {
+            guard let id = rows[agentID], let turn = followed.turn else { continue }
+            var entry = ChatBackgroundWorkEvidence(lastSeenAt: followed.lastSeenAt)
+            switch turn {
+            case .running(let since):
+                entry.resumedAt = since
+            case .ended(let at, let state):
+                entry.endedState = state
+                entry.endedAt = at
+            }
+            evidence[id] = entry
+        }
+        return evidence
     }
 
     private var claudeCommandOutputEvidence: [String: ChatBackgroundWorkEvidence] {
@@ -1363,6 +1585,9 @@ actor ChatConversationEngine {
                 let name = reference.program == .omp ? "Oh My Pi" : "Pi"
                 return .unavailable(.unsupportedFormat(String(localized: "\(name) session version \(version)")))
             }
+        case .droid:
+            return .found(try await DroidTranscriptLocator(files: files).locate(
+                sessionID: reference.sessionID, directories: directories, reportedFolder: transcriptRoot))
         case .grok:
             switch try await GrokTranscriptLocator(files: files).locate(
                 sessionID: reference.sessionID, directories: directories, configRoot: transcriptRoot)
@@ -1393,7 +1618,7 @@ actor ChatConversationEngine {
             case .failure(.notFound):
                 return .unavailable(.notFound(searchedAll: true))
             }
-        case .opencode:
+        case .opencode, .devin, .amp:
             // Its store is read by query, so `open` never looks for a file.
             return .unavailable(.unsupportedSession)
         }
@@ -1524,7 +1749,7 @@ actor ChatConversationEngine {
         olderSearch = nil
         needsProjection = false
         let restored = Self.restoredTranscript(from: cached)
-        update {
+        update(mayChangeEntries: true) {
             $0.transcript = restored
             $0.phase = .following(path: path)
             $0.readFailure = nil
@@ -1532,6 +1757,7 @@ actor ChatConversationEngine {
             $0.olderAwaitsUser = cached.olderAwaitsUser ?? false
             $0.older = cached.reachedStart ? .reachedStart : .available
             $0.readOffset = cached.coverageEnd
+            $0.windowStart = cached.coverageStart
             if movedLayout { $0.layoutGeneration += 1 }
         }
         lastSave = (snapshot.revision, now())
@@ -1556,8 +1782,15 @@ actor ChatConversationEngine {
     private func start(
         _ source: any ChatTranscriptSource, lines: [ChatLine], hydratingFromCache: Bool = false
     ) async throws {
+        let firstLine = try await firstLine(for: source)
+        if reference.program == .droid {
+            let header = firstLine ?? lines.first
+            guard let header, header.offset == 0, DroidTranscriptLocator.sessionID(inHead: header.data) == reference.sessionID else {
+                throw ChatSourceUnavailable(reason: .mismatched)
+            }
+        }
         var reducer = adapter.makeReducer(
-            ChatReducerSeed(path: source.path, firstLine: try await firstLine(for: source)))
+            ChatReducerSeed(path: source.path, firstLine: firstLine))
         reducer.append(lines)
         if let format = reducer.unsupportedFormat {
             stop(.unsupportedFormat(format))
@@ -1684,6 +1917,10 @@ actor ChatConversationEngine {
                 at: 0)
             reachedStart = true
         }
+        if !foundTeammates.isEmpty {
+            transcript.carryBackgroundWork(
+                foundTeammates.values.sorted { $0.id < $1.id }, launchedBefore: windowStart, latestPromptOffset: nil)
+        }
         if let directory = transcript.links.relocatedCwd { relocatedDirectory = directory }
         let older: ChatOlderHistory =
             switch (reachedStart, snapshot.older) {
@@ -1692,10 +1929,11 @@ actor ChatConversationEngine {
             case (false, .loading) where olderSearch != nil: .loading
             case (false, _): .available
             }
-        update {
+        update(mayChangeEntries: true) {
             $0.transcript = transcript
             $0.older = older
             $0.readOffset = source.readOffset
+            $0.windowStart = windowStart
         }
     }
 
@@ -1711,10 +1949,19 @@ actor ChatConversationEngine {
         error is CancellationError || error as? TransportError == .cancelled
     }
 
-    private func update(_ change: (inout ChatConversationSnapshot) -> Void) {
+    private func update(mayChangeEntries: Bool = false, _ change: (inout ChatConversationSnapshot) -> Void) {
         var next = snapshot
         change(&next)
-        guard next != snapshot else { return }
+        if mayChangeEntries {
+            if next.transcript.entries != snapshot.transcript.entries {
+                nextEntriesVersion &+= 1
+                next.entriesVersion = nextEntriesVersion
+            } else if next == snapshot {
+                return
+            }
+        } else if next == snapshot {
+            return
+        }
         next.revision = snapshot.revision + 1
         snapshot = next
     }

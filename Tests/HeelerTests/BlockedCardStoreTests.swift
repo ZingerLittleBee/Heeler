@@ -1,5 +1,7 @@
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 
 @testable import Heeler
 
@@ -8,6 +10,29 @@ import Testing
 @MainActor
 @Suite("Blocked card store", .timeLimit(.minutes(1)))
 struct BlockedCardStoreTests {
+    @Test func tmuxChecksFirstTrustAgainstTheForegroundAfterAWorkingReport() async throws {
+        let screen = try ScreenFixture.screen("droid-trust")
+        let path = try #require(DroidDialog.parse(screen).dialog?.subject.workspacePath)
+        for directory in [path, "/another/project"] {
+            var io = BlockedScreenIO.unavailable
+            io.checksTrustWithStaleWorkingReport = true
+            io.readScreen = { screen }
+            io.droidTarget = {
+                DroidDialogTarget(scope: "server/%0", pid: "41", start: "birth",
+                                  directory: directory, sessionID: nil, transcriptFolder: nil)
+            }
+            let store = BlockedCardStore(program: .droid, io: io)
+            store.update(activity: .working)
+            store.update(awaitingSession: true)
+            await store.refresh()
+            if case .card(let card) = store.content {
+                #expect(directory == path && card.dialog.kind == .droidWorkspaceTrust)
+            } else {
+                #expect(directory != path)
+            }
+        }
+    }
+
     @Test func aBlockedAgentsDialogShowsAsACardWithItsRequest() async throws {
         let pane = FakePane(try ScreenFixture.screen("claude-02-c1-bash-blocked"))
         let store = Self.store(.claude, pane: pane)
@@ -23,6 +48,164 @@ struct BlockedCardStoreTests {
         #expect(card.dialog.kind == .claudeBash)
         #expect(card.request?.callID == "toolu_1")
         #expect(store.progress == .ready)
+    }
+
+    @Test func aRexAnswerRequiresTheSameUniqueOpenCallAtTheTapAndInTheInputLane() async throws {
+        let screen = try ScreenFixture.screen("claude-02-c1-bash-blocked")
+        let pane = FakePane(screen)
+        let first = Self.bash("toolu_first", "touch c1.txt")
+        let next = Self.bash("toolu_next", "touch c1.txt")
+        var live = [first]
+        let store = Self.store(.claude, pane: pane)
+        store.captureSessionCheck = { ("session", { true }) }
+        store.readRexRequests = { live }
+        store.update(activity: .blocked)
+        store.update(transcript: Self.transcript(pending: [first]))
+        await store.refresh()
+        guard case .card(let firstCard) = store.content else {
+            Issue.record("The first pending tool call should have a card.")
+            return
+        }
+        let firstGeneration = store.dialogGeneration
+
+        // The Host has already recorded the next call. The list on screen still shows the first one.
+        live = [next]
+        await store.perform(.choose(ordinal: 1), shownCard: firstCard)
+        #expect(await pane.keys.isEmpty)
+        store.update(transcript: Self.transcript(pending: [next], resolved: [first]))
+        await store.refresh()
+        guard case .card(let nextCard) = store.content else {
+            Issue.record("The second open call should have its own card.")
+            return
+        }
+        #expect(nextCard.dialog.fingerprint == firstCard.dialog.fingerprint)
+        #expect(store.dialogGeneration != firstGeneration)
+        await store.perform(.choose(ordinal: 1), shownCard: firstCard)
+        await store.perform(.choose(ordinal: 1))
+        #expect(await pane.keys.isEmpty)
+
+        live = [first, next]
+        await store.perform(.choose(ordinal: 1), shownCard: nextCard)
+        store.update(transcript: Self.transcript(pending: live))
+        await store.refresh()
+        #expect(store.content == .unreadable)
+        #expect(store.unreadableNote != nil)
+        await store.press(number: 1)
+        await store.sendKeys(["enter"])
+        #expect(await pane.keys.isEmpty)
+
+        live = [next]
+        store.update(transcript: Self.transcript(pending: live))
+        await store.refresh()
+        await pane.react(to: ["1"], with: try ScreenFixture.screen("claude-29-c3-after-immediate"))
+        await store.perform(.choose(ordinal: 1), shownCard: nextCard)
+        #expect(await pane.keys == [["1"]])
+    }
+
+    @Test func aRexCodexLiteralExecApprovalRequiresTheWholeCommand() async throws {
+        let pane = FakePane(try ScreenFixture.screen("codex-01-x1-exec"))
+        let store = Self.store(.codex, pane: pane)
+        var request = ChatPendingRequest(
+            entryID: ChatEntryID("command"), callID: "call", kind: .command,
+            toolName: "exec_command", summary: "touch x1.txt.bak")
+        store.captureSessionCheck = { ("session", { true }) }
+        store.readRexRequests = { [request] }
+        store.update(activity: .blocked)
+        store.update(transcript: Self.transcript(pending: [request]))
+        await store.refresh()
+        #expect(store.content == .unreadable)
+        await store.press(number: 1)
+        #expect(await pane.keys.isEmpty)
+
+        request.summary = "touch x1.txt"
+        store.update(transcript: Self.transcript(pending: [request]))
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected the literal command with its recorded call.")
+            return
+        }
+        #expect(card.request == request)
+    }
+
+    @Test func aRexQuestionFormChecksItsRecordedCallBeforeEveryPageAndField() async throws {
+        let tui = FakeQuestionTUI(.codex, QuestionFormTests.codexQuestions)
+        let io = BlockedScreenIO(readScreen: { await tui.read() }, sendKeys: { await tui.send($0) }, paste: { await tui.paste($0) })
+        let store = BlockedCardStore(program: .codex, io: io, clock: ManualClock().clock)
+        let original = QuestionFormTests.codexRequest
+        var replacement = original
+        replacement.callID = "call_next"
+        replacement.entryID = ChatEntryID("call_next")
+        var reads = 0
+        store.captureSessionCheck = { ("session", { true }) }
+        store.readRexRequests = {
+            reads += 1
+            return reads == 1 ? [original] : [replacement]
+        }
+        store.update(transcript: Self.transcript(pending: [original]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("The question should have a card.")
+            return
+        }
+        _ = try #require(QuestionForm(card: card))
+        let answers: [QuestionFormAnswer] = [.option(1), .text("Medium please")]
+        await store.submit(answers)
+        #expect(await tui.keys.isEmpty)
+        await store.submit(answers, shownCard: card)
+        #expect(await tui.keys == [["2"]])
+        #expect(await tui.pastes.isEmpty)
+        #expect(await tui.state != .submitted)
+    }
+
+    @Test func aRexAnswerWithALostReceiptCannotBeRepeatedByADoubleTapOrEscape() async throws {
+        let pane = FakePane(try ScreenFixture.screen("claude-02-c1-bash-blocked"))
+        let request = Self.bash("toolu_lost", "touch c1.txt")
+        let io = BlockedScreenIO(readScreen: { try await pane.read() }, sendKeys: { _ in }, paste: { _ in },
+            typeWhileShowing: { typing, verify in
+                guard try await verify(pane.read()), case .keys(let keys) = typing else { throw TransportError.cancelled }
+                await pane.send(keys)
+                throw TransportError.coreMutationOutcomeUnknown
+            })
+        let store = BlockedCardStore(program: .claude, io: io, clock: ManualClock().clock)
+        var session = "first"
+        store.captureSessionCheck = { (session, { true }) }
+        store.readRexRequests = { [request] }
+        store.update(activity: .blocked)
+        store.update(transcript: Self.transcript(pending: [request]))
+        await store.refresh()
+        guard case .card(let displayed) = store.content else {
+            Issue.record("The pending tool call should have a card.")
+            return
+        }
+
+        async let tap: Void = store.perform(.choose(ordinal: 1), shownCard: displayed)
+        await store.perform(.choose(ordinal: 1), shownCard: displayed)
+        await tap
+        #expect(store.progress == .unconfirmed)
+        await store.perform(.dismiss, shownCard: displayed)
+        await store.sendKeys(["esc"])
+        // A transient status change or screen reread must not re-arm the same call.
+        store.update(activity: .working)
+        store.update(activity: .blocked)
+        await store.refresh()
+        #expect(store.content == .unreadable)
+        await store.perform(.choose(ordinal: 1), shownCard: displayed)
+        #expect(await pane.keys == [["1"]])
+
+        // Another conversation may reuse an id. Returning to the first keeps its lost receipt held.
+        session = "second"
+        store.displayedInputSessionChanged()
+        await store.refresh()
+        guard case .card = store.content else {
+            Issue.record("A separate conversation owns its own call identifiers.")
+            return
+        }
+        session = "first"
+        store.displayedInputSessionChanged()
+        await store.refresh()
+        #expect(store.content == .unreadable)
+        #expect(await pane.keys == [["1"]])
     }
 
     @Test func anOptionWaitsOutTheGraceThenSendsItsDigitOnce() async throws {
@@ -487,34 +670,52 @@ struct BlockedCardStoreTests {
 
         await pane.show(try ScreenFixture.screen("claude-42-c8-phone-question-previews"))
         await relaunched.refresh()
-        guard case .generic = relaunched.content else {
-            Issue.record("Expected the generic card, got \(relaunched.content)")
+        guard case .card(let previews) = relaunched.content else {
+            Issue.record("Expected the question's card, got \(relaunched.content)")
             return
         }
+        #expect(previews.dialog.subject.showsPreviews)
 
-        // The call's result ends it.
+        // The dialog leaving the screen ends it, as its call's result says.
         relaunched.update(transcript: Self.transcript(resolved: [Self.question("toolu_q")]))
+        await pane.show(try ScreenFixture.screen("claude-01-ready"))
+        await relaunched.refresh()
         #expect(relaunched.content == .none)
     }
 
-    @Test func anIdleAgentWithoutAnOpenQuestionIsNotRead() async throws {
-        let pane = FakePane(try ScreenFixture.screen("claude-14-c4-review"))
+    /// herdr 0.9.5 reports Claude Code 2.1.330 idle on a question with
+    /// previews once its footer wraps, and Claude Code 2.1.330 writes a
+    /// call only once it is answered, so no open call says to read.
+    @Test func anIdleClaudeIsReadOnceAndOnWhileADialogShows() async throws {
+        let pane = FakePane(try ScreenFixture.screen("claude-01-ready"))
         let store = Self.store(.claude, pane: pane)
-        store.update(transcript: Self.transcript(pending: [Self.bash("toolu_1", "touch c1.txt")]))
         store.update(activity: .idle)
 
         await store.refresh()
+        await store.refresh()
 
         #expect(store.content == .none)
-        #expect(await pane.reads == 0)
+        #expect(await pane.reads == 1)
 
-        // Only Claude's idle questions read: herdr reports the others.
+        let asking = FakePane(try ScreenFixture.screen("claude-42-c8-phone-question-previews"))
+        let shown = Self.store(.claude, pane: asking)
+        shown.update(activity: .idle)
+        await shown.refresh()
+        await shown.refresh()
+        guard case .card(let card) = shown.content else {
+            Issue.record("Expected the question's card, got \(shown.content)")
+            return
+        }
+        #expect(card.dialog.subject.showsPreviews)
+        #expect(await asking.reads == 2)
+
+        // Only Claude's idle screen reads: herdr reports the others.
         let codex = Self.store(.codex, pane: pane)
         codex.update(transcript: Self.transcript(pending: [Self.question("toolu_q")]))
         codex.update(activity: .idle)
         await codex.refresh()
         #expect(codex.content == .none)
-        #expect(await pane.reads == 0)
+        #expect(await pane.reads == 1)
     }
 
     /// herdr 0.9.5 reports Codex's trust screen Idle once its question
@@ -804,6 +1005,301 @@ struct BlockedCardStoreTests {
         #expect(await tui.answers == ["pear", "small"])
         #expect(await tui.state == .submitted)
         #expect(store.content == .none)
+    }
+
+    @Test func anOMPHTMLFormDismissSendsEscWaitsForFocusReleaseThenSendsSecondEsc() async throws {
+        let initial = try ScreenFixture.screen("omp-38-html-form-radio-a-dialog")
+        let afterEsc1 = try ScreenFixture.screen("omp-38-html-form-radio-c-after-esc")
+        let cancelled = try ScreenFixture.screen("omp-38-html-form-radio-h-cancelled")
+        let pane = FakePane(initial)
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { try await pane.read() },
+                sendKeys: { keys in
+                    let count = await pane.keys.count
+                    await pane.send(keys)
+                    if keys == ["esc"] {
+                        await pane.show(count == 0 ? afterEsc1 : cancelled)
+                    }
+                },
+                paste: { await pane.paste($0) }),
+            clock: ManualClock().clock)
+        let request = Self.ompAsk(
+            "call_ask_1",
+            [FakeQuestionTUI.Question(header: "", text: "Teste: qual opção você escolhe?", options: ["Opção A", "Opção B", "Opção C"])])
+        store.update(transcript: Self.transcript(pending: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected an answerable OMP HTML form card, got \(store.content)")
+            return
+        }
+        #expect(card.dialog.kind == .ompQuestion)
+        #expect(card.dialog.subject.escReleasesFocus)
+        #expect(card.request?.callID == "call_ask_1")
+
+        await store.perform(.dismiss)
+
+        #expect(await pane.keys == [["esc"], ["esc"]])
+        #expect(store.progress == .ready)
+        #expect(store.notice == nil)
+        #expect(store.content == .none)
+    }
+
+    @Test func anOMPHTMLFormSelectClosesOpenOverlayStepsRightAndSubmits() async throws {
+        let open = try ScreenFixture.screen("omp-43-html-form-select-c-open")
+        let closed = try ScreenFixture.screen("omp-43-html-form-select-a-closed")
+        let stepped = try ScreenFixture.screen("omp-43-html-form-select-d-after-right")
+        let done = try ScreenFixture.screen("omp-38-html-form-radio-h-cancelled")
+        let pane = FakePane(open)
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { try await pane.read() },
+                sendKeys: { keys in
+                    await pane.send(keys)
+                    if keys == ["esc"] {
+                        await pane.show(closed)
+                    } else if keys == ["right"] {
+                        await pane.show(stepped)
+                    } else if keys == ["enter"] {
+                        await pane.show(done)
+                    }
+                },
+                paste: { await pane.paste($0) }),
+            clock: ManualClock().clock)
+        let request = Self.ompAsk(
+            "call_sel_1",
+            [
+                FakeQuestionTUI.Question(
+                    header: "Region", text: "Deployment region",
+                    options: ["US East", "EU West", "Asia Pacific", "US West"])
+            ])
+        store.update(transcript: Self.transcript(pending: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected an OMP select card, got \(store.content)")
+            return
+        }
+        #expect(card.dialog.focus.dropdownOpen)
+        #expect(card.request?.callID == "call_sel_1")
+
+        await store.perform(.choose(ordinal: 2))
+
+        #expect(await pane.keys == [["esc"], ["right"], ["enter"]])
+        #expect(store.progress == .ready)
+        #expect(store.notice == nil)
+        #expect(store.content == .none)
+    }
+
+    @Test func anOMPHTMLFormTextareaPastesMultilineTextAndSubmits() async throws {
+        let empty = try ScreenFixture.screen("omp-46-html-form-textarea-a-empty")
+        let filled = try ScreenFixture.screen("omp-46-html-form-textarea-c-multiline")
+        let done = try ScreenFixture.screen("omp-38-html-form-radio-h-cancelled")
+        let pane = FakePane(empty)
+        let store = BlockedCardStore(
+            program: .omp,
+            io: BlockedScreenIO(
+                readScreen: { try await pane.read() },
+                sendKeys: { keys in
+                    await pane.send(keys)
+                    if keys == ["enter"] {
+                        await pane.show(done)
+                    }
+                },
+                paste: { text in
+                    await pane.paste(text)
+                    await pane.show(filled)
+                }),
+            clock: ManualClock().clock)
+        let request = Self.ompAsk(
+            "call_ta_1",
+            [FakeQuestionTUI.Question(header: "Notes", text: "Release notes", options: [])])
+        store.update(transcript: Self.transcript(pending: [request]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected an OMP textarea card, got \(store.content)")
+            return
+        }
+        #expect(
+            card.dialog.subject.ompFieldKind
+                == .text(isMultiline: true, isNumber: false, isRequired: true, rangeHint: nil, error: nil))
+
+        await store.perform(.respond(ordinal: 1, text: "First line\r\nSecond line\r\nThird line"))
+
+        #expect(await pane.pastes == ["First line\nSecond line\nThird line"])
+        #expect(await pane.keys == [["enter"]])
+        #expect(store.progress == .ready)
+        #expect(store.notice == nil)
+        #expect(store.content == .none)
+    }
+
+    private static let ompFeaturesAsk = ompAsk(
+        "call_note_cb",
+        [
+            FakeQuestionTUI.Question(
+                header: "features", text: "Which features do you want?",
+                options: ["Auth & SSO", "Audit logs", "Webhooks"], isMultiSelect: true)
+        ])
+
+    @Test func anOMPOptionNoteOpensAndSavesFromTheCardWithoutAnswering() async throws {
+        let noted = try ScreenFixture.screen("omp-49-html-form-note-d-checkbox-noted")
+        let pane = FakePane(noted)
+        await pane.react(to: ["n"], with: try ScreenFixture.screen("omp-49-html-form-note-e-checkbox-edit-open"))
+        await pane.react(to: ["ctrl+u"], with: try ScreenFixture.screen("omp-49-html-form-note-c-checkbox-open"))
+        let edited = try ScreenFixture.text("omp-49-html-form-note-e-checkbox-edit-open")
+            .replacingOccurrences(of: "audit draft", with: "audit only ")
+        await pane.react(toPaste: "audit only", with: ANSIScreenDecoder.decode(edited))
+        await pane.react(to: ["enter"], with: noted)
+        let recorded = RecordedAnswers()
+        let store = Self.store(.omp, pane: pane) { await recorded.append($0) }
+        store.update(transcript: Self.transcript(pending: [Self.ompFeaturesAsk]))
+        store.update(activity: .blocked)
+        await store.refresh()
+        guard case .card(let card) = store.content else {
+            Issue.record("Expected an OMP checkbox card, got \(store.content)")
+            return
+        }
+        #expect(card.dialog.focus.notedOrdinals == [2])
+
+        await store.perform(.openNote(ordinal: 2), shownCard: card)
+        guard case .card(let opened) = store.content else {
+            Issue.record("Expected the card to stay with the note open, got \(store.content)")
+            return
+        }
+        #expect(opened.dialog.focus.notesText == "audit draft")
+        #expect(opened.dialog.focus.checked == [2])
+
+        await store.perform(.amend(ordinal: 2, note: "audit only"), shownCard: opened)
+        guard case .card(let saved) = store.content else {
+            Issue.record("Expected the form to stay blocked after the note, got \(store.content)")
+            return
+        }
+        #expect(saved.dialog.focus.notesText == nil)
+        #expect(saved.dialog.focus.checked == [2])
+        #expect(store.notice == nil)
+        #expect(await pane.keys == [["n"], ["ctrl+u"], ["enter"]])
+        #expect(await pane.pastes == ["audit only"])
+        // Neither step answers the ask, so nothing marks the Agent working.
+        #expect(await recorded.kinds.allSatisfy { $0 == .unknown })
+    }
+
+    /// Cards drawn in a window, one at a time, since each takes the key
+    /// window. Their accessibility tree needs the Simulator's accessibility
+    /// on, as `scripts/run-app-simulator-tests.py` sets it.
+    @MainActor
+    @Suite(.serialized)
+    struct RenderedOMPCards {
+        /// `store`'s card in a key window of its own, read through its
+        /// accessibility elements.
+        @MainActor
+        private final class Rendered {
+            let window: UIWindow
+            let previous: UIWindow?
+
+            init(_ store: BlockedCardStore) throws {
+                let scene = try #require(
+                    UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+                previous = scene.keyWindow
+                window = UIWindow(windowScene: scene)
+                window.rootViewController = UIHostingController(
+                    rootView: BlockedCardView(store: store, maxHeight: 430, openTerminal: {}).padding())
+                window.makeKeyAndVisible()
+            }
+
+            func close() {
+                window.isHidden = true
+                previous?.makeKeyAndVisible()
+            }
+
+            /// Elements by label; a field holding text, by `value: <text>`.
+            func elements() async throws -> [String: CGRect] {
+                try await Task.sleep(for: .milliseconds(300))
+                window.layoutIfNeeded()
+                var found: [String: CGRect] = [:]
+                func visit(_ element: NSObject) {
+                    if element.isAccessibilityElement,
+                        let key = element.accessibilityLabel ?? element.accessibilityValue.map({ "value: \($0)" }),
+                        found[key] == nil
+                    {
+                        found[key] = element.accessibilityFrame
+                    }
+                    for child in element.accessibilityElements ?? [] {
+                        if let child = child as? NSObject { visit(child) }
+                    }
+                    (element as? UIView)?.subviews.forEach(visit)
+                }
+                visit(window)
+                return found
+            }
+        }
+
+        /// What Stop does sits above Stop, under the field and its button, as it
+        /// does under the options of a choice.
+        @Test func anOMPTextFieldCardExplainsStopBelowTheField() async throws {
+            let pane = FakePane(try ScreenFixture.screen("omp-46-html-form-textarea-a-empty"))
+            let store = BlockedCardStore(
+                program: .omp,
+                io: BlockedScreenIO(readScreen: { try await pane.read() }, sendKeys: { _ in }, paste: { _ in }),
+                clock: ManualClock().clock)
+            let request = BlockedCardStoreTests.ompAsk(
+                "call_ta_2",
+                [FakeQuestionTUI.Question(header: "Notes", text: "Release notes", options: [])])
+            store.update(transcript: BlockedCardStoreTests.transcript(pending: [request]))
+            store.update(activity: .blocked)
+            await store.refresh()
+            guard case .card = store.content else {
+                Issue.record("Expected an OMP textarea card, got \(store.content)")
+                return
+            }
+
+            let rendered = try Rendered(store)
+            defer { rendered.close() }
+            let frames = try await rendered.elements()
+            // The field's button, under the field.
+            let submit = try #require(frames["Submit"])
+            let hint = try #require(frames["Stop cancels the question and ends Oh My Pi's turn."])
+            let stop = try #require(frames["Stop"])
+            #expect(submit.maxY <= hint.minY)
+            #expect(hint.maxY <= stop.minY)
+        }
+
+        @Test func anOMPChoiceCardOffersANoteOnEachOptionAndEditsASavedOne() async throws {
+            let pane = FakePane(try ScreenFixture.screen("omp-49-html-form-note-d-checkbox-noted"))
+            let store = BlockedCardStoreTests.store(.omp, pane: pane)
+            store.update(transcript: BlockedCardStoreTests.transcript(pending: [BlockedCardStoreTests.ompFeaturesAsk]))
+            store.update(activity: .blocked)
+            await store.refresh()
+            guard case .card = store.content else {
+                Issue.record("Expected an OMP checkbox card, got \(store.content)")
+                return
+            }
+
+            let rendered = try Rendered(store)
+            defer { rendered.close() }
+            let closed = try await rendered.elements()
+            let audit = try #require(closed["Audit logs"])
+            let edit = try #require(closed["Edit Note for Audit logs"])
+            let add = try #require(closed["Add Note for Auth & SSO"])
+            #expect(closed["Add Note for Webhooks"] != nil)
+            #expect(closed["Add Note for Audit logs"] == nil)
+            // Beside its option, not over it.
+            #expect(audit.maxX <= edit.minX)
+            #expect(abs(audit.midY - edit.midY) < 2)
+            #expect(add.maxY <= edit.minY)
+
+            // The opened note brings its saved text into the card's field.
+            await pane.show(try ScreenFixture.screen("omp-49-html-form-note-e-checkbox-edit-open"))
+            await store.refresh()
+            let open = try await rendered.elements()
+            #expect(open["value: audit draft"] != nil)
+            #expect(open["Save Note"] != nil)
+            #expect(open["Keep"] != nil)
+            #expect(open["Edit Note for Audit logs"] == nil)
+        }
     }
 
     @Test func aGuardedQuestionSendsNoKeysAndSaysWhy() async throws {
@@ -1458,8 +1954,8 @@ struct BlockedCardStoreTests {
         #expect(store.content == .unreadable)
         #expect(
             store.unreadableNote
-                == "OpenCode stopped with an error: Provider error: connection refused. herdr holds Chat's messages "
-                + "while it reports Blocked, so continue in the terminal.")
+                == "OpenCode stopped with an error: Provider error: connection refused. Chat sends no messages "
+                + "while OpenCode reports Blocked, so continue in the terminal.")
 
         // A step's error, before the row that ends the turn.
         var open = Self.failedTurn("Rate limit reached.\n  Retry later.")
@@ -1468,8 +1964,8 @@ struct BlockedCardStoreTests {
         await store.refresh()
         #expect(
             store.unreadableNote
-                == "OpenCode stopped with an error: Rate limit reached. Retry later. herdr holds Chat's messages "
-                + "while it reports Blocked, so continue in the terminal.")
+                == "OpenCode stopped with an error: Rate limit reached. Retry later. Chat sends no messages "
+                + "while OpenCode reports Blocked, so continue in the terminal.")
 
         // A question or an exclamation ends the sentence by itself, as
         // OpenCode 2.0.32 words a refused connection, and so does a
@@ -1483,7 +1979,7 @@ struct BlockedCardStoreTests {
             await store.refresh()
             #expect(
                 store.unreadableNote
-                    == "OpenCode stopped with an error: \(failure) herdr holds Chat's messages while it reports "
+                    == "OpenCode stopped with an error: \(failure) Chat sends no messages while OpenCode reports "
                     + "Blocked, so continue in the terminal.")
         }
 
@@ -1492,8 +1988,8 @@ struct BlockedCardStoreTests {
         await store.refresh()
         #expect(
             store.unreadableNote
-                == "OpenCode stopped with an error: \(String(repeating: "x", count: 200))… herdr holds Chat's "
-                + "messages while it reports Blocked, so continue in the terminal.")
+                == "OpenCode stopped with an error: \(String(repeating: "x", count: 200))… Chat sends no "
+                + "messages while OpenCode reports Blocked, so continue in the terminal.")
 
         // The next turn opened, and has shown no error.
         var next = Self.failedTurn("Provider error: connection refused")
@@ -2497,7 +2993,9 @@ struct BlockedCardStoreTests {
         #expect(await pane.reads == 1)
     }
 
-    /// Only Working to idle is a turn's end, and only agy is read there.
+    /// Only Working to idle is agy's turn end. Claude is read whenever it
+    /// turns idle (`anIdleClaudeIsReadOnceAndOnWhileADialogShows`), and no
+    /// other program is.
     @Test func noOtherChangeReadsAtATurnEnd() async throws {
         let edit = try ScreenFixture.screen("agy-47-perm-file-edit-default-120x40")
         let answered = FakePane(edit)
@@ -2513,12 +3011,12 @@ struct BlockedCardStoreTests {
         await unknownToIdle.refresh()
         #expect(await started.reads == 0)
 
-        let claude = FakePane(try ScreenFixture.screen("claude-02-c1-bash-blocked"))
-        let claudeStore = Self.store(.claude, pane: claude)
-        claudeStore.update(activity: .working)
-        claudeStore.update(activity: .idle)
-        await claudeStore.refresh()
-        #expect(await claude.reads == 0)
+        let codex = FakePane(edit)
+        let codexStore = Self.store(.codex, pane: codex)
+        codexStore.update(activity: .working)
+        codexStore.update(activity: .idle)
+        await codexStore.refresh()
+        #expect(await codex.reads == 0)
     }
 
     // MARK: Helpers
@@ -2614,6 +3112,19 @@ struct BlockedCardStoreTests {
             BlockedDialogParser.parse(try ScreenFixture.screen("codex-04-x3-q1"), program: .codex).dialog)
         let pageOnePlan = try DialogActionPlanner.plan(.choose(ordinal: 1), for: codexPageOne)
         #expect(BlockedCardStore.answerKind(.choose(ordinal: 1), on: codexPageOne, plan: pageOnePlan) == .unknown)
+
+        // Saving an Oh My Pi option note leaves the form open, still blocked.
+        let ompNoteOpen = try #require(
+            BlockedDialogParser.parse(try ScreenFixture.screen("omp-47-html-form-note-a-open"), program: .omp).dialog)
+        let saveNote = DialogAction.amend(ordinal: 1, note: "Start with the parser")
+        let saveNotePlan = try DialogActionPlanner.plan(saveNote, for: ompNoteOpen)
+        #expect(BlockedCardStore.answerKind(saveNote, on: ompNoteOpen, plan: saveNotePlan) == .unknown)
+        let ompNoteTyped = try #require(
+            BlockedDialogParser.parse(try ScreenFixture.screen("omp-47-html-form-note-b-typed"), program: .omp).dialog)
+        let keepTypedPlan = try DialogActionPlanner.plan(.choose(ordinal: 1), for: ompNoteTyped)
+        #expect(BlockedCardStore.answerKind(.choose(ordinal: 1), on: ompNoteTyped, plan: keepTypedPlan) == .unknown)
+        let stopFromNotePlan = try DialogActionPlanner.plan(.dismiss, for: ompNoteOpen)
+        #expect(BlockedCardStore.answerKind(.dismiss, on: ompNoteOpen, plan: stopFromNotePlan) == .decline)
 
         // 2. Generic dialog options: permission role, request match, fallback labels, and unknown.
         let genericRows = Self.genericClaudeRows(
@@ -2813,7 +3324,7 @@ struct BlockedCardStoreTests {
                 typeWhileShowing: { typing, stillShows in
                     // Simulate herdr-core / tmux / Rex re-reading the screen a
                     // second later when the countdown has ticked again.
-                    guard stillShows(try await pane.read()) else {
+                    guard try await stillShows(pane.read()) else {
                         throw HerdrCoreChatTyping.Refusal(message: changedMessage)
                     }
                     switch typing {
@@ -2888,6 +3399,57 @@ struct BlockedCardStoreTests {
         #expect(await notePane.pastes == [note])
         #expect(noteStore.notice == nil)
         #expect(noteStore.progress == .ready)
+    }
+
+    @Test func supersededIdleGatedCallStopsReadingAndCleanIdleWatchBacksOff() async throws {
+        let pane = FakePane(ScreenFixture.synthetic(["  > "]))
+        let clock = ManualClock()
+        let parkedClock = BlockedCardClock(
+            now: clock.clock.now,
+            sleep: clock.parkedSleep(for:))
+        let store = BlockedCardStore(
+            program: .agy,
+            io: BlockedScreenIO(
+                readScreen: { try await pane.read() },
+                sendKeys: { await pane.send($0) },
+                paste: { await pane.paste($0) }),
+            clock: parkedClock)
+
+        let staleEdit = Self.agyCall("agy:1:tool:0", "edit_file", .fileEdit, "Edit A.swift")
+        let supersededTranscript = ChatTranscript(
+            entries: [
+                ChatEntry(
+                    id: staleEdit.entryID, sourceOffset: 0,
+                    content: .tool(
+                        ChatToolActivity(
+                            kind: .fileEdit, name: "edit_file", title: "Edit A.swift",
+                            status: .awaitingApproval, callID: staleEdit.callID))),
+                ChatEntry(
+                    id: ChatEntryID("agy:2:user"), sourceOffset: 1,
+                    content: .user(ChatUserMessage(text: "Move on to B.swift"))),
+            ],
+            pendingRequests: [staleEdit])
+        store.update(transcript: supersededTranscript)
+        store.update(activity: .idle)
+        await store.refresh()
+        #expect(await pane.reads == 0)
+
+        // An open gated call in the latest turn watches and backs off 1s -> 2s -> 5s when clean.
+        let currentEdit = Self.agyCall("agy:3:tool:0", "edit_file", .fileEdit, "Edit B.swift")
+        store.update(transcript: Self.agyTranscript(open: [currentEdit], status: .awaitingApproval))
+        store.show()
+        defer { store.end() }
+
+        await clock.untilParked(for: .seconds(1))
+        #expect(await pane.reads == 1)
+
+        clock.advance(.seconds(1))
+        await clock.untilParked(for: .seconds(2))
+        #expect(await pane.reads == 2)
+
+        clock.advance(.seconds(2))
+        await clock.untilParked(for: .seconds(5))
+        #expect(await pane.reads == 3)
     }
 }
 

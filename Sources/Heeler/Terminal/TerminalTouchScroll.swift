@@ -156,10 +156,16 @@ struct TerminalModeTracker: Equatable {
             isIgnored = true
         }
 
-        /// Closes the parameter list at the final byte. `CSI > u` has no
-        /// parameters at all, which `CSI > 0 u` does.
         mutating func finish() {
             if hasParameterBytes { appendCurrent() }
+        }
+
+        mutating func reset() {
+            marker = nil
+            isIgnored = false
+            parameters.removeAll(keepingCapacity: true)
+            hasParameterBytes = false
+            current = 0
         }
 
         private mutating func appendCurrent() {
@@ -237,8 +243,20 @@ struct TerminalModeTracker: Equatable {
     }
 
     mutating func receive(_ data: Data) {
-        for byte in data {
-            advance(byte)
+        data.withUnsafeBytes { rawBuffer in
+            let bytes = rawBuffer.bindMemory(to: UInt8.self)
+            var index = 0
+            let count = bytes.count
+            while index < count {
+                if parseState == .ground {
+                    while index < count, bytes[index] != 0x1B {
+                        index += 1
+                    }
+                    if index >= count { break }
+                }
+                advance(bytes[index])
+                index += 1
+            }
         }
     }
 
@@ -352,10 +370,9 @@ struct TerminalModeTracker: Equatable {
         bracketedPasteSetting = false
     }
 
-    /// Whatever state comes next, a sequence in progress is over.
     private mutating func enter(_ state: ParseState) {
         parseState = state
-        sequence = ControlSequence()
+        sequence.reset()
     }
 
     private mutating func dispatchSequence(final: UInt8) {

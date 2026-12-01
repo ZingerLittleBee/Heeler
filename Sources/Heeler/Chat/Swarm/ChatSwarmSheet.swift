@@ -129,6 +129,7 @@ struct ChatSwarmSheet: View {
     @State private var showsKilledMembers = false
     @State private var path: [Destination] = []
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         chat: AgentChatStore,
@@ -187,7 +188,7 @@ struct ChatSwarmSheet: View {
         }
         .onChange(of: path.isEmpty) { _, isEmpty in
             if !isEmpty, sheetDetent != .large {
-                withAnimation(.snappy(duration: 0.25)) {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
                     sheetDetent = .large
                 }
             }
@@ -374,7 +375,7 @@ struct ChatSwarmSheet: View {
 
     private func openPost(_ seq: Int) {
         if sheetDetent != .large {
-            withAnimation(.snappy(duration: 0.25)) {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
                 sheetDetent = .large
             }
         }
@@ -383,7 +384,7 @@ struct ChatSwarmSheet: View {
 
     private func openWorker(_ memberName: String) {
         if sheetDetent != .large {
-            withAnimation(.snappy(duration: 0.25)) {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
                 sheetDetent = .large
             }
         }
@@ -448,7 +449,7 @@ struct ChatSwarmSheet: View {
     private func stoppedMembers(_ killed: [AgySwarmSnapshot.Member]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.snappy(duration: 0.2)) {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
                     showsKilledMembers.toggle()
                 }
             } label: {
@@ -1607,9 +1608,7 @@ struct ChatSwarmWorkerDetailView: View {
     }
 
     private var assignmentPost: AgySwarmSnapshot.BoardMessage? {
-        chat.agySwarm?.boardPosts.first { post in
-            post.isBrief && post.mentions.contains { $0.caseInsensitiveCompare(memberName) == .orderedSame }
-        }
+        chat.agySwarm?.assignmentPost(for: memberName)
     }
 
     var body: some View {

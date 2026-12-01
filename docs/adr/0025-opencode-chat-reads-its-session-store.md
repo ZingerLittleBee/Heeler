@@ -177,8 +177,9 @@ The query shows nothing it cannot account for:
   link, fails as a timed-out read without reconnecting and keeps its channel
   until the watchdog has ended it; a query waiting behind it times out
   without opening a channel.
-- Each consecutive timeout doubles the poll interval, up to 30 seconds, until
-  a read succeeds.
+- After a timeout Chat waits 5, 10, 20, then 30 seconds before each next
+  read, as for every Chat read (ADR 0024), until a read succeeds or the user
+  taps Retry Now.
 - The Console does not prefetch OpenCode conversations after a connect or a
   status change, as it does transcripts (ADR 0024): every status change of
   every OpenCode Agent would cost an exec while nobody looks.

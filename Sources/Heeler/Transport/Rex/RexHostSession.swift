@@ -11,6 +11,9 @@ enum RexHostSessionUpdate: Sendable, Equatable {
     /// Every terminal the server lists: once after each `server`, and again
     /// each time something changed (ADR 0050).
     case inventory(RexInventory)
+    /// All inventories from this refresh precede it on the same stream.
+    case inventoryRefreshFinished(UUID)
+    case connectionHealthChanged
 }
 
 /// What a Rex Host's live connection is, for whatever runs on it.
@@ -20,6 +23,11 @@ struct RexConnection: Sendable {
     /// Advances with each new SSH connection.
     let generation: UInt64
     let server: RexServerStatus
+}
+
+enum RexWindowTransferDestination: Sendable, Equatable {
+    case session(String)
+    case newSession(label: String?)
 }
 
 /// Owns a Rex Host's connection (ADRs 0049 and 0050), as `TmuxHostSession`
@@ -65,6 +73,10 @@ actor RexHostSession {
     private nonisolated let latencyBox = Mutex<Duration?>(nil)
     nonisolated var currentRouteID: UUID? { routeIDBox.withLock { $0 } }
     private nonisolated let routeIDBox = Mutex<UUID?>(nil)
+    nonisolated var currentAPIRevision: Int? { apiRevisionBox.withLock { $0 } }
+    private nonisolated let apiRevisionBox = Mutex<Int?>(nil)
+    nonisolated var isCheckingConnection: Bool { checkingConnectionBox.withLock { $0 } }
+    private nonisolated let checkingConnectionBox = Mutex(false)
     /// Advances with each new SSH connection.
     nonisolated var currentConnectionGeneration: UInt64 { generationBox.withLock { $0 } }
     private nonisolated let generationBox = Mutex<UInt64>(0)
@@ -85,24 +97,32 @@ actor RexHostSession {
     private var socket: RexSocket?
     private var transport: (any RexTransport)?
     private var link: RexControlLink?
+    private var inventoryFollower: RexInventoryFollower?
     /// A link dropped without a close frame, whose client the server may
     /// still keep for the next hello to take back.
     private var resumable: RexControlLink?
     /// A stalled read or a failed revalidation leaves the SSH connection in
     /// doubt, so the next attempt dials.
     private var transportSuspect = false
+    private var skipNextReconnectDelay = false
     private var hasEstablishedConnection = false
     private var liveServer: RexServerStatus?
     private var activationGeneration: UInt64 = 0
     private var runTask: Task<Void, Never>?
     private var waitSleep: Task<Void, any Error>?
     private var lifecycleTransition: Task<Void, Never>?
+    private var connectionProbe: (
+        id: UUID, link: RexControlLink, deadline: ContinuousClock.Instant, task: Task<Void, Never>
+    )?
     /// Which follow may publish, so a late inventory from one that stopped is
     /// dropped, and what the last one published and on which server
     /// instance, whose details the next one on the same instance starts from.
+    /// `lineage` is the last server and the sessions it listed, which say
+    /// whether the next instance restored them.
     private final class Follows: Sendable {
         let run = Mutex<UInt64>(0)
         let lastInventory = Mutex<(instanceID: String, inventory: RexInventory)?>(nil)
+        let lineage = Mutex<RexServerLineage?>(nil)
 
         func stopAll() {
             run.withLock { $0 &+= 1 }
@@ -133,6 +153,9 @@ actor RexHostSession {
     private var clientEpoch: UInt64 = 0
     /// The client epoch each session was attached in with `session.attach`.
     private var attachedSessions: [String: UInt64] = [:]
+    /// New Workspace's blocks whose session could not be attached, so their
+    /// give back waits for the session's next attach on the same client.
+    private var unreturnedCreatedBlocks: [RexPaneAddress: UInt64] = [:]
     /// The control client asked for a data channel. An SSH connection that
     /// died half-open can leave its data links open on the server, which then
     /// refuses that client another link to the same block until it notices,
@@ -241,21 +264,66 @@ actor RexHostSession {
         await enqueueLifecycleTransition { await self.restart() }
     }
 
-    /// Asks the server that was answering, on a foreground return. A link that
-    /// stays silent for `revalidateDeadline` before the answer, or brings no
-    /// answer in half a minute however much else arrives, is dropped for a
-    /// new one at once. The answer may queue behind a redraw's pages, which
-    /// keep the link from going silent.
-    func revalidate() async {
+    /// Bounded probe deadline after an OS network path change.
+    static let networkChangeProbeTimeout: Duration = .seconds(3)
+
+    /// Asks the server that was answering, on a foreground return or network
+    /// change. A link that stays silent for `silence` before the answer, or
+    /// brings no answer in half a minute however much else arrives, is dropped
+    /// for a new one at once. The answer may queue behind a redraw's pages,
+    /// which keep the link from going silent.
+    func revalidate(timeout: Duration? = nil) async {
         guard phase == .active, liveServer != nil, let link else { return }
-        let deadline = RexDeliveryDeadline(silence: revalidateDeadline, limit: max(revalidateDeadline, .seconds(30)))
-        Task { [weak self] in
+        let policy = KeepalivePolicy.default
+        let silence = timeout ?? revalidateDeadline
+        let silentBy = ContinuousClock.now.advanced(by: silence)
+        if let probe = connectionProbe, probe.link === link {
+            guard timeout != nil, probe.deadline > silentBy else { return }
+            probe.task.cancel()
+        }
+        let deadline = RexDeliveryDeadline(silence: silence, limit: max(silence, policy.timeout))
+        let id = UUID()
+        let generation = activationGeneration
+        let task = Task {
+            defer { if connectionProbe?.id == id { connectionProbe = nil } }
+            let warning = Task {
+                do { try await Task.sleep(for: policy.warningDelay) } catch { return }
+                guard probeIsCurrent(id, on: link, generation: generation) else { return }
+                setCheckingConnection(true)
+            }
+            defer { warning.cancel() }
+            let started = ContinuousClock.now
             do {
                 _ = try await link.call("server.status", payload: JSONValue?.none, waiting: deadline)
+                guard probeIsCurrent(id, on: link, generation: generation) else { return }
+                latencyBox.withLock { $0 = started.duration(to: .now) }
+                latencyContinuation.yield()
+                setCheckingConnection(false)
+            } catch is CancellationError {
+                return
             } catch {
-                await self?.dropInDoubt(link)
+                guard activationIsCurrent(generation), self.link === link else { return }
+                skipNextReconnectDelay = true
+                await dropInDoubt(link)
             }
         }
+        connectionProbe = (id, link, silentBy, task)
+    }
+
+    private func probeIsCurrent(_ id: UUID, on link: RexControlLink, generation: UInt64) -> Bool {
+        connectionProbe?.id == id && activationIsCurrent(generation) && liveServer != nil && self.link === link
+    }
+
+    private func cancelConnectionProbe() {
+        connectionProbe?.task.cancel()
+        connectionProbe = nil
+    }
+
+    private func setCheckingConnection(_ checking: Bool) {
+        guard isCheckingConnection != checking else { return }
+        checkingConnectionBox.withLock { $0 = checking }
+        if checking { latencyBox.withLock { $0 = nil } }
+        updatesContinuation.yield(.connectionHealthChanged)
     }
 
     /// Takes the connection down until `resume()`.
@@ -300,7 +368,7 @@ actor RexHostSession {
         activationGeneration &+= 1
         let generation = activationGeneration
         yieldStatus(.connecting)
-        await windDown(leaving: false)
+        await windDown(leaving: false, abandon: true)
         guard phase == .active, activationGeneration == generation else { return }
         runTask = Task { await self.run(generation: generation) }
     }
@@ -339,11 +407,14 @@ actor RexHostSession {
     }
 
     private func yieldStatus(_ status: EventsSessionStatus) {
+        checkingConnectionBox.withLock { $0 = false }
         if status != .connected {
+            cancelConnectionProbe()
             follows.stopAll()
             liveServer = nil
             latencyBox.withLock { $0 = nil }
             routeIDBox.withLock { $0 = nil }
+            apiRevisionBox.withLock { $0 = nil }
         }
         updatesContinuation.yield(.status(status))
     }
@@ -370,13 +441,15 @@ actor RexHostSession {
                 let (transport, link) = try await ensureLink(for: generation)
                 let started = ContinuousClock.now
                 let status = try await link.call("server.status")
-                let server = try RexServerStatus(reading: try status.result(JSONValue.self))
+                let server = try await identify(
+                    RexServerStatus(reading: try status.result(JSONValue.self)), on: link)
                 guard activationIsCurrent(generation) else { break }
                 await settleTerminals(on: link, server: server)
                 guard activationIsCurrent(generation) else { break }
-                announce(server, latency: started.duration(to: .now), routeID: transport.routeID)
+                announce(server, apiRevision: link.apiRevision, latency: started.duration(to: .now), routeID: transport.routeID)
                 let followed = ContinuousClock.now
                 let follow = await follow(link, server: server)
+                cancelConnectionProbe()
                 guard activationIsCurrent(generation) else { break }
                 // A follow that read the inventory and lasted was healthy: its
                 // end is news, and the next link is tried at once.
@@ -386,6 +459,7 @@ actor RexHostSession {
                 }
                 failure = await settle(link, after: follow.ending)
             } catch {
+                cancelConnectionProbe()
                 guard activationIsCurrent(generation) else { break }
                 failure = await settleFailedAttempt(error)
             }
@@ -396,15 +470,67 @@ actor RexHostSession {
                 return
             }
             attempt += 1
-            let delay = retryAtOnce ? Duration.zero : reconnectPolicy.delay(beforeAttempt: attempt)
+            let delay: Duration
+            if skipNextReconnectDelay {
+                skipNextReconnectDelay = false
+                delay = .zero
+            } else if retryAtOnce {
+                delay = .zero
+            } else {
+                delay = reconnectPolicy.delay(beforeAttempt: attempt)
+            }
             yieldStatus(.reconnecting(attempt: attempt, delay: delay, failure: failure))
             if delay > .zero { try? await wait(delay) }
         }
     }
 
-    private func announce(_ server: RexServerStatus, latency: Duration, routeID: UUID?) {
+    /// What this device knew of the Host's server before this session, from
+    /// an earlier run, for the first instance to continue. A session that
+    /// already followed one keeps its own.
+    nonisolated func seedLineage(_ lineage: RexServerLineage?) {
+        follows.lineage.withLock { if $0 == nil { $0 = lineage } }
+    }
+
+    /// The server `answered` is (ADR 0050). The instance the last link
+    /// reached continues its core. Another instance continues it only when
+    /// it sees the same files and lists one of the sessions the last one
+    /// listed, as a server restored from its saved sessions does; it is asked
+    /// for its list only then. Any other is another server, with a core of
+    /// its own.
+    private func identify(_ answered: RexServerStatus, on link: RexControlLink) async throws -> RexServerStatus {
+        var server = answered
+        var listed: [String] = []
+        if let last = follows.lineage.withLock({ $0 }) {
+            if last.instanceID == answered.instanceID {
+                server = answered.continuing(last.coreID)
+                listed = last.sessionIDs
+            } else if last.mayContinue(in: answered) {
+                let ids = try await listedSessionIDs(on: link)
+                if last.isContinued(byListing: ids) {
+                    server = answered.continuing(last.coreID)
+                    listed = ids
+                }
+            }
+        }
+        follows.lineage.withLock { $0 = RexServerLineage(server, sessionIDs: listed) }
+        return server
+    }
+
+    /// The ids `session.list` names. A server that refuses the list, or
+    /// answers in a way Heeler cannot read, says nothing of what it restored.
+    private func listedSessionIDs(on link: RexControlLink) async throws -> [String] {
+        do {
+            let response = try await link.call("session.list")
+            return RexInventoryWire.sessions(try response.result(JSONValue.self))?.map(\.id) ?? []
+        } catch RexControlError.server(_), RexControlError.unreadableResult(_) {
+            return []
+        }
+    }
+
+    private func announce(_ server: RexServerStatus, apiRevision: Int, latency: Duration, routeID: UUID?) {
         latencyBox.withLock { $0 = latency }
         routeIDBox.withLock { $0 = routeID }
+        apiRevisionBox.withLock { $0 = apiRevision }
         let previous = liveServer
         liveServer = server
         if previous == nil { updatesContinuation.yield(.status(.connected)) }
@@ -439,10 +565,25 @@ actor RexHostSession {
         ) { [updatesContinuation, follows] inventory in
             guard follows.run.withLock({ $0 == run }) else { return }
             follows.lastInventory.withLock { $0 = (server.instanceID, inventory) }
+            follows.lineage.withLock { $0 = RexServerLineage(server, sessionIDs: inventory.sessions.map(\.id)) }
             updatesContinuation.yield(.inventory(inventory))
         }
+        inventoryFollower = follower
         let ending = await follower.run()
+        if inventoryFollower === follower { inventoryFollower = nil }
         return (ending, await follower.hasPublished)
+    }
+
+    /// Refresh only the current follow. An offline Host has nothing to reread.
+    func refreshInventory(_ id: UUID) async {
+        let finished: @Sendable () -> Void = { [updatesContinuation] in
+            updatesContinuation.yield(.inventoryRefreshFinished(id))
+        }
+        guard liveServer != nil, let inventoryFollower else {
+            finished()
+            return
+        }
+        await inventoryFollower.refresh(then: finished)
     }
 
     /// Leaves `link` ready for the next attempt to resume or replace, and says
@@ -515,7 +656,7 @@ actor RexHostSession {
             link = nil
             // A link kept to resume is dropped, so closing sends no close frame.
             if let resumable { await resumable.disconnect() }
-            await transport.close()
+            await transport.abandon()
         }
         let previous = clientOpenedDataLinks ? nil : resumable
         resumable = nil
@@ -562,9 +703,11 @@ actor RexHostSession {
     /// be resumed. The run task is cancelled but not awaited, since a stalled
     /// SSH operation may ignore cancellation; generation checks make any late
     /// result harmless.
-    private func windDown(leaving: Bool) async {
+    private func windDown(leaving: Bool, abandon: Bool = false) async {
         waitSleep?.cancel()
         waitSleep = nil
+        cancelConnectionProbe()
+        skipNextReconnectDelay = false
         let task = runTask
         runTask = nil
         task?.cancel()
@@ -582,7 +725,11 @@ actor RexHostSession {
                 if await control.isOpen { await control.disconnect() }
                 resumable = control
             }
-            await transport.close()
+            if abandon {
+                await transport.abandon()
+            } else {
+                await transport.close()
+            }
         } else if leaving {
             resumable = nil
         }
@@ -694,9 +841,273 @@ actor RexHostSession {
             })
     }
 
+    /// New Terminal's write (ADR 0049's update of 2026-11-25): a shell block
+    /// in a new window of `placement`'s session, or in a new session, on the
+    /// live control link. It never waits for a server, and a request that
+    /// left is never sent again, so one with no answer may still have made
+    /// its terminal. The window is not made active, and the block is given
+    /// back at once, as a size this client took is (ADR 0053), or, in a new
+    /// session the client could not attach, once that session is attached:
+    /// the view that opens it takes its size as it takes any other terminal's.
+    func createTerminal(
+        _ placement: RexNewTerminal.Placement, cwd: String?, program: RexNewTerminal.Program? = nil,
+        windowLabel: String? = nil, keepingTo server: RexServerStatus? = nil
+    ) async throws -> RexNewTerminal.Created {
+        guard let ready = readyConnection else {
+            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+        }
+        if let server, server != ready.server { throw TransportError.rexServerGone }
+        let control = ready.control
+        let epoch = clientEpoch
+        let created: RexNewTerminal.Created
+        do {
+            switch placement {
+            case .window(let sessionID):
+                try await attachForCreating(sessionID, on: control)
+                let response = try await control.call(
+                    RexNewTerminal.newWindowMethod, payload: RexNewTerminal.newWindowPayload(in: sessionID, cwd: cwd, program: program, label: windowLabel))
+                created = try RexNewTerminal.newWindow(in: sessionID, from: response.result(JSONValue.self))
+            case .session(let label):
+                let response = try await control.call(
+                    RexNewTerminal.newSessionMethod, payload: RexNewTerminal.newSessionPayload(label: label, cwd: cwd, program: program, windowLabel: windowLabel))
+                created = try RexNewTerminal.newSession(from: response.result(JSONValue.self))
+                // The session is made, so a failed attach never fails the
+                // request. Rex refuses a give back from a client not attached
+                // to the session, so the block of one whose attach failed is
+                // kept as a size this client took: the next attach of its
+                // session or of the block, or a link that takes the client
+                // back, gives it back. Another attach now would only add its
+                // deadline to New Workspace's wait.
+                let sessionID = created.address.sessionID
+                if (try? await attachForCreating(sessionID, on: control)) == nil {
+                    // What the old client claimed went with it.
+                    guard clientEpoch == epoch else { return created }
+                    sizeClaims.note(.taken, at: created.address, epoch: epoch)
+                    unreturnedCreatedBlocks[created.address] = epoch
+                    // Another request may have attached the session while this
+                    // one waited, past its own look for blocks to give back,
+                    // and on the link that took the client back if this one ended.
+                    if attachedSessions[sessionID] == epoch, let live = readyConnection?.control {
+                        giveBackLeftSizes(inSession: sessionID, on: live)
+                    }
+                    return created
+                }
+            }
+        } catch let error as RexControlError {
+            throw RexNewTerminal.failure(error)
+        }
+        let delivery = await control.deliver(
+            RexTerminalAttach.giveBackMethod, payload: RexTerminalAttach.ownershipPayload(created.address, take: false),
+            deadline: terminalOptions.giveBackDeadline)
+        switch delivery {
+        case .answered, .refused:
+            break
+        case .notSent, .unknown:
+            guard clientEpoch == epoch else { break }
+            sizeClaims.note(.taken, at: created.address, epoch: epoch)
+            if let live = readyConnection, live.control !== control {
+                Task {
+                    await self.giveBackLeftSize(
+                        created.address, server: live.server, generation: live.generation, epoch: epoch)
+                }
+            }
+        }
+        return created
+    }
+
+    func setWindowLabel(
+        sessionID: String, windowID: String, label: String, keepingTo server: RexServerStatus? = nil
+    ) async throws {
+        guard let ready = readyConnection else {
+            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+        }
+        if let server, server != ready.server { throw TransportError.rexServerGone }
+        let control = ready.control
+        let target = JSONValue.object(["session_id": .string(sessionID)])
+        do {
+            let view = try await control.call("session.view", payload: target).result(JSONValue.self)
+            guard view["session_id"]?.stringValue == sessionID,
+                let parsed = RexInventoryWire.view(view),
+                parsed.windows.contains(where: { $0.id == windowID })
+            else { throw TransportError.rexServerGone }
+            _ = try await control.call(
+                RexControlProtocol.setWindowLabelMethod,
+                payload: RexControlProtocol.setWindowLabelPayload(
+                    sessionID: sessionID, windowID: windowID, label: label))
+            let updated = try await control.call("session.view", payload: target).result(JSONValue.self)
+            let expected = label.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard updated["session_id"]?.stringValue == sessionID,
+                let updatedView = RexInventoryWire.view(updated),
+                let window = updatedView.windows.first(where: { $0.id == windowID }),
+                expected.isEmpty ? window.customLabel == nil : window.label == expected
+            else {
+                throw TransportError.rexAnswerUnreadable(
+                    String(localized: "Rex did not confirm the new Tab name. Check the Tab before renaming it again."))
+            }
+        } catch let error as RexControlError {
+            throw TransportError(rexControl: error)
+        }
+    }
+
+    func closeBlock(
+        _ address: RexPaneAddress, undoable: Bool = true, keepingTo server: RexServerStatus? = nil
+    ) async throws {
+        guard let ready = readyConnection else {
+            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+        }
+        if let server, server != ready.server { throw TransportError.rexServerGone }
+        if undoable, ready.control.apiRevision < RexControlProtocol.undoableCloseMinimumRevision {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Closing Tabs on this Rex server"))
+        }
+        let control = ready.control
+        try await attachForSessionMutation(address.sessionID, on: control)
+        do {
+            let response = try await control.call(
+                RexControlProtocol.closeBlockMethod,
+                payload: RexControlProtocol.closeBlockPayload(
+                    sessionID: address.sessionID, blockID: address.blockID, undoable: undoable))
+            let result = try response.result(JSONValue.self)
+            guard result["block_id"]?.stringValue == address.blockID else {
+                throw TransportError.rexAnswerUnreadable(
+                    String(localized: "Rex did not confirm closing the terminal. Check the list before trying again."))
+            }
+        } catch let error as RexControlError {
+            throw TransportError(rexControl: error)
+        }
+    }
+
+    func closeWindow(
+        sessionID: String, windowID: String, undoable: Bool = true, keepingTo server: RexServerStatus? = nil
+    ) async throws {
+        guard let ready = readyConnection else {
+            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+        }
+        if let server, server != ready.server { throw TransportError.rexServerGone }
+        if undoable, ready.control.apiRevision < RexControlProtocol.undoableCloseMinimumRevision {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Closing Tabs on this Rex server"))
+        }
+        let control = ready.control
+        try await attachForSessionMutation(sessionID, on: control)
+        do {
+            let response = try await control.call(
+                RexControlProtocol.closeWindowMethod,
+                payload: RexControlProtocol.closeWindowPayload(
+                    sessionID: sessionID, windowID: windowID, undoable: undoable))
+            let result = try response.result(JSONValue.self)
+            guard case .number? = result["revision"] else {
+                throw TransportError.rexAnswerUnreadable(
+                    String(localized: "Rex did not confirm closing the Tab. Check the list before trying again."))
+            }
+        } catch let error as RexControlError {
+            throw TransportError(rexControl: error)
+        }
+    }
+
+    func transferWindow(
+        sessionID: String, windowID: String, to destination: RexWindowTransferDestination,
+        blockIDs: [String] = [], keepingTo server: RexServerStatus? = nil
+    ) async throws -> String {
+        guard let ready = readyConnection else {
+            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+        }
+        if let server, server != ready.server { throw TransportError.rexServerGone }
+        guard ready.control.apiRevision >= RexControlProtocol.transferWindowMinimumRevision else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Moving Panes on this Rex server"))
+        }
+        let control = ready.control
+        let epoch = clientEpoch
+        try await attachForSessionMutation(sessionID, on: control)
+        let targetSessionID: String
+        var createdSessionID: String?
+        do {
+            switch destination {
+            case .session(let id):
+                guard id != sessionID else {
+                    throw TransportError.malformedResponse(String(localized: "The destination Workspace has changed."))
+                }
+                targetSessionID = id
+            case .newSession(let label):
+                let response = try await control.call(
+                    RexControlProtocol.createSessionMethod,
+                    payload: RexControlProtocol.createEmptySessionPayload(label: label))
+                let result = try response.result(JSONValue.self)
+                guard let id = result["session_id"]?.stringValue, !id.isEmpty else {
+                    throw TransportError.rexAnswerUnreadable(
+                        String(localized: "Rex did not name the new Workspace."))
+                }
+                targetSessionID = id
+                createdSessionID = id
+            }
+            let response = try await control.call(
+                RexControlProtocol.transferWindowMethod,
+                payload: RexControlProtocol.transferWindowPayload(
+                    sessionID: sessionID, windowID: windowID, toSessionID: targetSessionID, focus: false))
+            let result = try response.result(JSONValue.self)
+            guard case .number? = result["revision"], case .number? = result["to_revision"] else {
+                throw TransportError.rexAnswerUnreadable(
+                    String(localized: "Rex did not confirm moving the Tab. Check the list before trying again."))
+            }
+        } catch let error as RexControlError {
+            if let createdSessionID {
+                await destroyEmptySession(createdSessionID, on: control)
+            }
+            throw TransportError(rexControl: error)
+        } catch {
+            if let createdSessionID {
+                await destroyEmptySession(createdSessionID, on: control)
+            }
+            throw error
+        }
+        if attachedSessions[targetSessionID] == epoch, !blockIDs.isEmpty {
+            for blockID in blockIDs {
+                _ = await control.deliver(
+                    RexTerminalAttach.giveBackMethod,
+                    payload: RexTerminalAttach.ownershipPayload(
+                        RexPaneAddress(sessionID: targetSessionID, blockID: blockID), take: false),
+                    deadline: terminalOptions.giveBackDeadline)
+            }
+        }
+        return targetSessionID
+    }
+
+    private func destroyEmptySession(_ sessionID: String, on control: RexControlLink) async {
+        try? await attachSession(sessionID, on: control)
+        _ = try? await control.call(
+            RexControlProtocol.destroySessionMethod,
+            payload: RexControlProtocol.destroySessionPayload(sessionID: sessionID))
+    }
+
+    private func attachForSessionMutation(_ sessionID: String, on control: RexControlLink) async throws {
+        do {
+            try await attachSession(sessionID, on: control)
+        } catch RexTerminalEnding.finished {
+            throw TransportError.rexRejected(
+                code: "session_not_found",
+                message: String(localized: "This Workspace is no longer on the Rex server."))
+        } catch is RexTerminalEnding {
+            throw TransportError.channelFailed(detail: String(localized: "Rex did not answer. Try again."))
+        }
+    }
+
+    /// Attaches the control client to `sessionID`, as Rex asks of a client
+    /// acting on a session. An attach with no answer comes before a new
+    /// window's request leaves, so it says nothing was made.
+    private func attachForCreating(_ sessionID: String, on control: RexControlLink) async throws {
+        do {
+            try await attachSession(sessionID, on: control)
+        } catch RexTerminalEnding.finished {
+            throw TransportError.rexRejected(
+                code: "session_not_found",
+                message: String(localized: "This Workspace is no longer on the Rex server."))
+        } catch is RexTerminalEnding {
+            throw RexNewTerminal.notSent
+        }
+    }
+
     /// One read of Chat's, on the live control link while it is still the
     /// one the read was pinned to. Another server is gone for good; another
-    /// connection or client says the one it read on went.
+    /// connection or client says the one it read on went, as does another
+    /// instance of the same server.
     private func askBlock(
         _ method: String, payload: JSONValue, deadline: RexDeliveryDeadline, server: RexServerStatus,
         generation: UInt64, epoch: UInt64
@@ -704,8 +1115,8 @@ actor RexHostSession {
         guard let ready = readyConnection else {
             throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
         }
-        guard ready.server == server else { throw TransportError.rexServerGone }
-        guard ready.generation == generation, clientEpoch == epoch else {
+        guard ready.server.isSameServer(as: server) else { throw TransportError.rexServerGone }
+        guard ready.server == server, ready.generation == generation, clientEpoch == epoch else {
             throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
         }
         let response = try await ready.control.call(method, payload: payload, waiting: deadline)
@@ -815,6 +1226,7 @@ actor RexHostSession {
             clientEpoch &+= 1
             clientOpenedDataLinks = false
             sizeClaims.clear()
+            unreturnedCreatedBlocks = [:]
         }
         terminals.linkChanged(to: server, carriesOn: carriesOn)
         guard fresh else {
@@ -848,6 +1260,8 @@ actor RexHostSession {
         do { try await holdBlock(address) } catch { return }
         defer { releaseBlock(address) }
         guard sizeClaims.claim(at: address, epoch: epoch) == .taken else { return }
+        // Rex answers a give back only from a client attached to the session.
+        do { try await attachSession(address.sessionID, server: server, generation: generation) } catch { return }
         let delivery = await deliverTerminalRequest(
             RexTerminalAttach.giveBackMethod, payload: RexTerminalAttach.ownershipPayload(address, take: false),
             deadline: terminalOptions.giveBackDeadline, server: server, generation: generation, epoch: epoch)
@@ -883,7 +1297,24 @@ actor RexHostSession {
         } catch {
             throw RexTerminalEnding.connectionReset
         }
-        if clientEpoch == epoch { attachedSessions[sessionID] = epoch }
+        guard clientEpoch == epoch else { return }
+        attachedSessions[sessionID] = epoch
+        giveBackLeftSizes(inSession: sessionID, on: link)
+    }
+
+    /// Each New Workspace block in `sessionID` that could not be given back
+    /// goes back once the session is attached on the live link, as a size an
+    /// ended attach left goes back, unless a view of it gave it back first.
+    private func giveBackLeftSizes(inSession sessionID: String, on link: RexControlLink) {
+        guard let ready = readyConnection, ready.control === link else { return }
+        let epoch = clientEpoch
+        let waiting = unreturnedCreatedBlocks.filter { $0.key.sessionID == sessionID && $0.value == epoch }.keys
+        for address in waiting {
+            unreturnedCreatedBlocks[address] = nil
+            Task {
+                await self.giveBackLeftSize(address, server: ready.server, generation: ready.generation, epoch: epoch)
+            }
+        }
     }
 
     /// The server refused a stream in `sessionID` for want of an attach, so
@@ -981,5 +1412,162 @@ actor RexHostSession {
         if case DeviceKeyStoreError.storedKeyCorrupt = error { return .deviceKeyCorrupt }
         if case RSAKeyStoreError.storedKeyCorrupt = error { return .rsaKeyCorrupt }
         return .channelFailed(detail: String(describing: error))
+    }
+}
+
+/// New Terminal on a Rex Host (ADR 0049's update of 2026-11-25): what it asks
+/// of the server at API revision 12, and what it reads of the answer. One
+/// shell block, of the flavor Rex's own New Terminal makes, starts in `cwd`,
+/// or where Rex starts one when there is none (the account's home); Rex
+/// starts it in the home directory too when `cwd` is not one it can enter.
+enum RexNewTerminal {
+    /// Where the terminal goes: a new window of a session, which stays in the
+    /// background, or a new session, labeled or named by Rex.
+    enum Placement: Sendable, Equatable {
+        case window(sessionID: String)
+        case session(label: String?)
+    }
+
+    /// A new session's label when none was given: its directory's last
+    /// name, in a POSIX or a Windows path, cut to the 128 characters Rex
+    /// takes. Nil for a root, which Rex then names.
+    static func sessionLabel(for directory: String) -> String? {
+        let name = directory.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init)
+        guard let name, !name.isEmpty, !name.hasSuffix(":") else { return nil }
+        return String(name.prefix(128))
+    }
+
+    static let newWindowMethod = "session.new_window"
+    static let newSessionMethod = "session.create"
+    static let shellFlavor = "com.superlogical.terminal.shell"
+
+    /// Verify the exact options the shell flavor accepts before creating a program block.
+    static func acceptsAgentCommand(_ reply: JSONValue) -> Bool {
+        guard case .array(let creators)? = reply["creators"] else { return false }
+        for creator in creators {
+            guard case .array(let flavors)? = creator["flavors"] else { continue }
+            for flavor in flavors where flavor["flavor"]?.stringValue == shellFlavor {
+                let fields = flavor["options_schema"]?["properties"]
+                return schema(fields?["command"], allows: "array") && fields?["command"]?["items"]?["type"] == .string("string")
+                    && schema(fields?["cwd"], allows: "string") && schema(fields?["login"], allows: "boolean")
+                    && schema(fields?["interactive"], allows: "boolean")
+            }
+        }
+        return false
+    }
+
+    private static func schema(_ property: JSONValue?, allows type: String) -> Bool {
+        if case .array(let types)? = property?["type"] { return types.contains(.string(type)) }
+        return property?["type"] == .string(type)
+    }
+
+    /// Each argument is a separate wire value. Rex may start a block in the account's
+    /// home when it cannot enter its requested directory. Check it in the new process
+    /// before executing the Agent, including when Rex restores the window later.
+    struct Program: Sendable {
+        let arguments: [String]
+        let blockLabel: String
+
+        init(request: AgentLaunchRequest, cwd: String, openCodeVersion: String?, onWindows: Bool = false) throws {
+            guard let kind = SupportedAgentKind(rawValue: request.kind),
+                request.environment.keys.allSatisfy(UsageAccountFile.isVariable)
+            else { throw TransportError.malformedResponse(String(localized: "Check the Agent and its environment variables.")) }
+            let start = HerdrCoreLaunch.agentStart(
+                kind: kind, arguments: request.arguments, environment: request.environment, openCodeVersion: openCodeVersion)
+            if onWindows || RemoteHostPath.isWindowsAbsolute(cwd) {
+                arguments = HerdrCoreShellLaunch.argv(
+                    shell: HerdrCoreShellLaunch.windowsShell, program: start.program, cwd: cwd,
+                    environment: start.environment)
+            } else {
+                let environment = start.environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
+                arguments = ["/bin/sh", "-c", #"cd "$1" && shift && exec "$@""#, "heeler", cwd, "/usr/bin/env"]
+                    + environment + start.program
+            }
+            blockLabel = request.name
+        }
+    }
+
+    static func newWindowPayload(in sessionID: String, cwd: String?, program: Program? = nil, label: String? = nil) -> JSONValue {
+        var window = initialWindow(cwd: cwd, program: program, label: label)
+        window["session_id"] = .string(sessionID)
+        window["focus"] = .bool(false)
+        return .object(window)
+    }
+
+    static func newSessionPayload(label: String?, cwd: String?, program: Program? = nil, windowLabel: String? = nil) -> JSONValue {
+        var payload: [String: JSONValue] = ["initial_windows": .array([.object(initialWindow(cwd: cwd, program: program, label: windowLabel))])]
+        if let label { payload["label"] = .string(String(label.prefix(128))) }
+        return .object(payload)
+    }
+
+    private static func initialWindow(cwd: String?, program: Program?, label: String?) -> [String: JSONValue] {
+        var window = ["layout": layout(cwd: cwd, program: program)]
+        if let label, !label.isEmpty { window["window_label"] = .string(label) }
+        return window
+    }
+
+    private static func layout(cwd: String?, program: Program?) -> JSONValue {
+        var block: [String: JSONValue] = ["flavor": .string(shellFlavor)]
+        var options: [String: JSONValue] = [:]
+        if let cwd { options["cwd"] = .string(cwd) }
+        if let program {
+            options["command"] = .array(program.arguments.map(JSONValue.string))
+            options["interactive"] = .bool(true)
+            options["login"] = .bool(false)
+            if !program.blockLabel.isEmpty { block["label"] = .string(program.blockLabel) }
+        }
+        if !options.isEmpty { block["options"] = .object(options) }
+        return .object(["block": .object(block)])
+    }
+
+    /// The terminal made: its block, and the window that holds it.
+    struct Created: Sendable, Equatable {
+        let address: RexPaneAddress
+        let windowID: String
+    }
+
+    /// The new window and its block from `session.new_window`'s answer.
+    static func newWindow(in sessionID: String, from result: JSONValue) throws -> Created {
+        guard let made = window(result) else { throw unreadable }
+        return Created(address: RexPaneAddress(sessionID: sessionID, blockID: made.blockID), windowID: made.windowID)
+    }
+
+    /// The new session, its window and its block from `session.create`'s answer.
+    static func newSession(from result: JSONValue) throws -> Created {
+        guard let sessionID = result["session_id"]?.stringValue, !sessionID.isEmpty,
+            case .array(let windows)? = result["initial_windows"], let first = windows.first,
+            let made = window(first)
+        else { throw unreadable }
+        return Created(address: RexPaneAddress(sessionID: sessionID, blockID: made.blockID), windowID: made.windowID)
+    }
+
+    private static func window(_ value: JSONValue) -> (windowID: String, blockID: String)? {
+        guard let windowID = value["window_id"]?.stringValue, !windowID.isEmpty,
+            case .array(let blocks)? = value["block_ids"], let blockID = blocks.first?.stringValue, !blockID.isEmpty
+        else { return nil }
+        return (windowID, blockID)
+    }
+
+    private static var unreadable: TransportError {
+        .rexAnswerUnreadable(String(localized: "Rex made the terminal, but its answer did not name it."))
+    }
+
+    /// The attach a new window waits on had no answer, so the window's
+    /// request never left and nothing was made.
+    static var notSent: TransportError {
+        .channelFailed(detail: String(localized: "Rex did not answer, so no terminal was made. Try again."))
+    }
+
+    /// A request with no answer may have made its terminal, so the user is
+    /// told to look before asking again; a refusal says what Rex said.
+    static func failure(_ error: RexControlError) -> TransportError {
+        switch error {
+        case .deadlineExceeded, .linkEnded:
+            .channelFailed(
+                detail: String(
+                    localized: "Rex did not answer. The terminal may still have been made, so check the list before trying again."))
+        default:
+            TransportError(rexControl: error)
+        }
     }
 }

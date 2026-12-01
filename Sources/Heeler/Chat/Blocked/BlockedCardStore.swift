@@ -23,18 +23,25 @@ struct BlockedScreenIO: Sendable {
         case paste(String)
     }
 
+    var droidTarget: (@Sendable () async throws -> DroidDialogTarget?)? = nil
+    var hostName: String? = nil
+    var herdrReportsDroidSession = false
+    var holdsDialogsWhileUnknown = false
+    /// A tmux Pane may retain the preceding process's Working report at first trust.
+    var checksTrustWithStaleWorkingReport = false
     var readScreen: @Sendable () async throws -> ANSIScreen
+    var readOpensAttach = false
     var sendKeys: @Sendable ([String]) async throws -> Void
     var paste: @Sendable (String) async throws -> Void
     /// Where getting ready to type shows the screen again and can take seconds, as
     /// a viewer's paint on herdr-core does: types only if that screen passes the
     /// check, and throws why not. nil where a key is one request, and the card's
     /// read just before it stands.
-    var typeWhileShowing: (@Sendable (Typing, @escaping @Sendable (ANSIScreen) -> Bool) async throws -> Void)? = nil
+    var typeWhileShowing: (@Sendable (Typing, @escaping @Sendable (ANSIScreen) async -> Bool) async throws -> Void)? = nil
     /// Called once a final answer's keys have left Heeler (ADR 0046).
     var recordAnswer: (@Sendable (BlockedAnswerKind) async -> Void)? = nil
 
-    func type(_ typing: Typing, whileShowing check: @escaping @Sendable (ANSIScreen) -> Bool) async throws {
+    func type(_ typing: Typing, whileShowing check: @escaping @Sendable (ANSIScreen) async -> Bool) async throws {
         if let typeWhileShowing {
             try await typeWhileShowing(typing, check)
             return
@@ -63,9 +70,13 @@ struct BlockedCardClock: Sendable {
 
 /// A dialog the parsers know, with the transcript's request for it.
 struct BlockedCard: Equatable, Sendable {
+    var conversationGeneration: Int? = nil
+    var target: DroidDialogTarget? = nil
+    var patch: String? = nil
     let dialog: BlockedDialog
     /// The call the dialog asks about, when the transcript shows it.
     let request: ChatPendingRequest?
+    var rexRecordEnd: UInt64? = nil
 }
 
 /// Chat's answer to herdr's Blocked (ADR 0024): the dialog on the Agent's
@@ -73,10 +84,11 @@ struct BlockedCard: Equatable, Sendable {
 ///
 /// The screen decides everything a card offers. While Chat shows a Blocked
 /// Agent the store reads it every second, and also an idle Claude whose
-/// AskUserQuestion call is open (see `readsIdleQuestion`), an idle
+/// AskUserQuestion call is open (see `readsIdleQuestion`) or that has just
+/// turned idle or come on screen idle (`readsIdleOnce`), an idle
 /// Antigravity CLI with a call that asks the user open
 /// (`readsIdleGatedCall`) or that herdr has just moved from Working to idle
-/// (`readsTurnEnd`), an idle Codex or Antigravity CLI that has
+/// (`readsIdleOnce`), an idle Codex or Antigravity CLI that has
 /// reported no session (`readsIdleTrust`), and an Antigravity CLI without
 /// a session that herdr has no status for (`readsUnknownTrust`). An action reads it
 /// again first and sends nothing if the dialog changed, waits until the
@@ -139,6 +151,17 @@ final class BlockedCardStore {
     /// pad, for a program whose prompt would act on the pad's keys (see
     /// `ChatProgram.offersKeysWhenBlockedWithoutDialog`). nil keeps both.
     private(set) var unreadableNote: String?
+    @MainActor @Observable
+    final class DroidRevision {
+        let session: String
+        var text = ""
+        var isSending = false
+        var outcomeUnknown = false
+        var notice: String?
+        init(session: String) { self.session = session }
+    }
+    var droidRevision: DroidRevision?
+    private(set) var droidStartupGuidance: String?
     private(set) var progress: Progress = .ready
     /// Why the last action sent nothing or stopped part way.
     private(set) var notice: String?
@@ -153,11 +176,38 @@ final class BlockedCardStore {
     /// moves, which on OpenCode swaps a permission's lines for its rule's.
     /// The card's identity, so a note or choice made on one dialog's card
     /// never carries to the next.
+    /// A Rex card can show the terminal's current prompt beside an older
+    /// manually selected conversation. Keep the displayed session with it.
+    typealias RexSessionCheck = (sessionID: String, verify: ChatSessionInputCheck)
+    @ObservationIgnored var captureSessionCheck: (@MainActor () -> RexSessionCheck?)?
+    /// Rex's live, fully read record.
+    @ObservationIgnored var readRexRequests: (@MainActor () async -> [ChatPendingRequest]?)?
+    @ObservationIgnored var readRexRecordEnd: (@MainActor () async -> UInt64?)?
+    private enum RexAnswerKey: Hashable {
+        case call(String)
+        case recordEnd(UInt64)
+    }
+    @ObservationIgnored private var rexRecordEnd: UInt64?
+    @ObservationIgnored private var displayedRexKey: RexAnswerKey?
+    @ObservationIgnored private var actingRexCard: BlockedCard?
+    @ObservationIgnored private var answeredRexKeys: [String: Set<RexAnswerKey>] = [:]
+    @ObservationIgnored private var shownSessionCheck: RexSessionCheck?
+    @ObservationIgnored private var actingSessionCheck: RexSessionCheck?
+    @ObservationIgnored private var inputConversationGeneration = 0
+
+    func displayedInputSessionChanged() {
+        guard captureSessionCheck != nil else { return }
+        inputConversationGeneration += 1
+        firstSeen = nil
+        shownSessionCheck = nil
+        if progress != .acting { clear() }
+    }
+
     private(set) var dialogGeneration = 0
 
     /// Whether Stop acts: also after an answer that showed no effect, as a
     /// way out of a dialog that keeps the card waiting.
-    var canStop: Bool { progress != .acting }
+    var canStop: Bool { readRexRequests == nil ? progress != .acting : progress == .ready }
 
     /// Whether the card takes the Composer's place: while it shows, and
     /// while herdr reports Blocked before a read has decided it, when the
@@ -182,12 +232,19 @@ final class BlockedCardStore {
     /// and the focus the answer asks for lands on it. The next status ends
     /// it, and so does another card.
     private var answerHandedTurnBack = false
-    /// See `readsIdleGatedCall`: an Antigravity CLI that herdr has just
-    /// moved from Working to idle, read once for a dialog herdr reports
-    /// idle on, before the transcript shows its call. The next status
-    /// change ends it, and so does a read that names no dialog, or one
-    /// that fails before any shows.
-    @ObservationIgnored private var readsTurnEnd = false
+    /// An idle Agent read once for a dialog herdr reports idle on, and on
+    /// while a read names one. The next status change ends it, and so does
+    /// a read that names no dialog, or one that fails before any shows.
+    ///
+    /// An Antigravity CLI that herdr has just moved from Working to idle,
+    /// before the transcript shows its call (`readsIdleGatedCall`).
+    ///
+    /// A Claude that herdr has just moved to idle, or that Chat comes to
+    /// show idle. herdr 0.9.5 reports Claude Code 2.1.330 idle on a
+    /// question with previews once its footer wraps, as on a phone's grid,
+    /// and Claude Code 2.1.330 writes a call only once it is answered, so
+    /// no open call stands in for Blocked there (`readsIdleQuestion`).
+    @ObservationIgnored private var readsIdleOnce = false
     /// See `readsUnknownTrust`: set as an Antigravity CLI comes to be read
     /// for its trust prompt with no status, and ended by the first read,
     /// whatever it found or if it failed, by `Timing.firstUnknownRead`, and
@@ -196,6 +253,8 @@ final class BlockedCardStore {
     @ObservationIgnored private var firstUnknownReadLimit: Task<Void, Never>?
     @ObservationIgnored private var awaitingSession = false
     @ObservationIgnored private var pendingRequests: [ChatPendingRequest] = []
+    @ObservationIgnored private var latestTurnOpenCallIDs: Set<ChatEntryID> = []
+    @ObservationIgnored private var consecutiveCleanIdleReads = 0
     /// Antigravity CLI permission calls a confirmed answer went to, until
     /// the transcript resolves them. agy writes a call's result only once
     /// it has run, and can draw the next dialog before Chat reads that
@@ -251,9 +310,12 @@ final class BlockedCardStore {
     /// A Chat view shows the Agent: watch it while it is Blocked, while an
     /// idle Claude has an open AskUserQuestion call or an idle Antigravity
     /// CLI an open call that asks the user, or while an idle Codex or
-    /// Antigravity CLI, or an agy without a status, awaits its session.
+    /// Antigravity CLI, or an agy without a status, awaits its session. An
+    /// idle Claude is read once (`readsIdleOnce`).
     func show() {
         isVisible = true
+        consecutiveCleanIdleReads = 0
+        if program == .claude, activity == .idle, content == .none { readsIdleOnce = true }
         updateWatching()
     }
 
@@ -269,6 +331,7 @@ final class BlockedCardStore {
 
     func resume() {
         isSuspended = false
+        consecutiveCleanIdleReads = 0
         updateWatching()
     }
 
@@ -283,16 +346,30 @@ final class BlockedCardStore {
     /// herdr's latest status. Leaving Blocked clears the card unless an
     /// action is still checking its effect, or an idle Claude still has an
     /// open AskUserQuestion call (an idle Antigravity CLI a call that asks
-    /// the user).
+    /// the user). A Claude turning idle keeps a dialog's card for the read
+    /// that says whether the dialog is still there (`readsIdleOnce`), as
+    /// when a narrower screen wraps its footer, and nothing else.
     func update(activity: ChatAgentActivity) {
         guard activity != self.activity else { return }
+        consecutiveCleanIdleReads = 0
         let previous = self.activity
         let readUnknown = readsUnknownTrust
         self.activity = activity
         if answerHandedTurnBack { answerHandedTurnBack = false }
-        readsTurnEnd = program == .agy && previous == .working && activity == .idle
+        readsIdleOnce =
+            switch program {
+            case .agy: previous == .working && activity == .idle
+            case .claude: activity == .idle
+            default: false
+            }
         if activity == .blocked { quietSince = clock.now() }
-        if !readsScreen, progress != .acting { clear() }
+        if progress != .acting {
+            if !readsScreen {
+                clear()
+            } else if program == .claude, activity == .idle, !showsCard {
+                clear()
+            }
+        }
         noteUnknownTrust(wasRead: readUnknown)
         updateWatching()
     }
@@ -300,10 +377,20 @@ final class BlockedCardStore {
     /// The conversation as last read: requests a card can match, and calls
     /// whose results confirm an answer or, on Grok Build, whose starts show
     /// it took.
-    func update(transcript: ChatTranscript) {
+    func update(transcript: ChatTranscript, recordEnd: UInt64? = nil) {
         let waiting = Set(pendingRequests.compactMap(\.callID))
         pendingRequests = transcript.pendingRequests
+        rexRecordEnd = recordEnd
         let openCalls = Set(pendingRequests.compactMap(\.callID))
+        if openCalls != waiting { consecutiveCleanIdleReads = 0 }
+        if let lastUserIndex = transcript.entries.lastIndex(where: {
+            if case .user = $0.content { return true }
+            return false
+        }) {
+            latestTurnOpenCallIDs = Set(transcript.entries[lastUserIndex...].map(\.id))
+        } else {
+            latestTurnOpenCallIDs = Set(transcript.entries.map(\.id))
+        }
         answeredCalls.formIntersection(openCalls)
         shownDialogs = shownDialogs.filter { openCalls.contains($0.key) }
         if !program.offersKeysWhenBlockedWithoutDialog { latestFailure = Self.latestFailure(in: transcript) }
@@ -349,8 +436,10 @@ final class BlockedCardStore {
     /// one only after its first prompt.
     func update(awaitingSession: Bool) {
         guard awaitingSession != self.awaitingSession else { return }
+        consecutiveCleanIdleReads = 0
         let readUnknown = readsUnknownTrust
         self.awaitingSession = awaitingSession
+        if !awaitingSession { droidStartupGuidance = nil }
         if !readsScreen, progress != .acting { clear() }
         noteUnknownTrust(wasRead: readUnknown)
         updateWatching()
@@ -359,6 +448,8 @@ final class BlockedCardStore {
     /// herdr 0.9.5 reports Claude Code 2.1.301 idle, not Blocked, on some
     /// AskUserQuestion screens: the review page, and a question with
     /// previews. An open AskUserQuestion call stands in for Blocked there.
+    /// Claude Code 2.1.330 writes the call only once it is answered
+    /// (`readsIdleOnce`).
     private var readsIdleQuestion: Bool {
         program == .claude && activity == .idle && pendingRequests.contains { $0.toolName == "AskUserQuestion" }
     }
@@ -371,10 +462,13 @@ final class BlockedCardStore {
     /// stands in for Blocked there. A command sent to the background has
     /// its result and keeps no card. The transcript shows the call only a
     /// poll after herdr's idle, so an agy that herdr has just moved from
-    /// Working to idle is also read once (`readsTurnEnd`).
+    /// Working to idle is also read once (`readsIdleOnce`).
     private var readsIdleGatedCall: Bool {
         program == .agy && activity == .idle
-            && pendingRequests.contains { AgyToolCall.userGatedTools.contains($0.toolName) }
+            && pendingRequests.contains {
+                AgyToolCall.userGatedTools.contains($0.toolName)
+                    && (latestTurnOpenCallIDs.isEmpty || latestTurnOpenCallIDs.contains($0.entryID))
+            }
     }
 
     /// herdr 0.9.5 reports Codex 0.165.0's folder-trust screen idle, not
@@ -383,7 +477,8 @@ final class BlockedCardStore {
     /// program reports a session, so an idle Agent without one is read for
     /// that screen alone (`observe`).
     private var readsIdleTrust: Bool {
-        (program == .codex || program == .agy) && activity == .idle && awaitingSession
+        activity == .idle && (([.codex, .agy].contains(program) && awaitingSession)
+            || (program.pinsComposerToSession && pendingRequests.isEmpty))
     }
 
     /// herdr 0.9.5 reports a typed Antigravity CLI 1.5.3 neither idle nor
@@ -394,13 +489,19 @@ final class BlockedCardStore {
     /// Chat would hold a message there anyway, since agy shows no empty
     /// input box under the prompt.
     private var readsUnknownTrust: Bool {
-        program == .agy && activity == .unknown && awaitingSession
+        (program == .agy || program.pinsComposerToSession) && activity == .unknown && awaitingSession
+    }
+
+    private var readsWorkingTrust: Bool {
+        io.checksTrustWithStaleWorkingReport && program.pinsComposerToSession
+            && activity == .working && awaitingSession && pendingRequests.isEmpty
     }
 
     /// Whether the screen may show a dialog the card answers.
     private var readsScreen: Bool {
-        activity == .blocked || readsIdleQuestion || readsIdleGatedCall || readsIdleTrust || readsUnknownTrust
-            || readsTurnEnd
+        let canReadPending = activity != .unknown || (program == .devin && !io.holdsDialogsWhileUnknown)
+        return (program.pinsComposerToSession && !pendingRequests.isEmpty && canReadPending) || activity == .blocked || readsIdleQuestion || readsIdleGatedCall || readsIdleTrust || readsUnknownTrust
+            || readsWorkingTrust || readsIdleOnce
     }
 
     /// Puts the reading sign in the Composer's place as an Antigravity CLI
@@ -437,18 +538,44 @@ final class BlockedCardStore {
     /// Answers the card's dialog. After an answer that showed no effect only
     /// Stop goes until the screen changes, so a second tap is never a
     /// resend.
-    func perform(_ action: DialogAction) async {
+    func perform(_ action: DialogAction, shownCard: BlockedCard? = nil) async {
         guard progress == .ready || (action == .dismiss && canStop), case .card(let shown) = content else { return }
+        if let saved = shownCard?.conversationGeneration, saved != inputConversationGeneration {
+            notice = Self.changedMessage
+            return
+        }
+        guard beginRexAnswer(shown, from: shownCard) else { return }
+        defer { actingRexCard = nil }
+        if program.pinsComposerToSession, shownCard != shown {
+            notice = Self.changedMessage
+            return
+        }
+        if program.pinsComposerToSession {
+            guard actingDroidCard == nil, shown.target != nil else { return }
+            actingDroidCard = shown
+        }
+        defer { actingDroidCard = nil }
+        if program == .droid, let command = shown.dialog.subject.command, let full = shown.request?.summary,
+           command != full, DroidDialog.elidedCommand(command, matches: full),
+           !(await checkDroidApprovalDetails(shown, command: full)) {
+            notice = String(localized: "Review the full command in this Droid terminal. Chat could not verify its approval details.")
+            return
+        }
         var answered: BlockedCard?
         var answerKind: BlockedAnswerKind = .unknown
         let isConfirmed = await act(
             on: shown.dialog.fingerprint,
-            onSent: { [io] in
+            onSent: { [self] in
+                if answerKind != .unknown { holdAnsweredRexCall() }
                 await io.recordAnswer?(answerKind)
             }
         ) { observation throws(DialogPlanError) in
             guard let dialog = observation.result.dialog else { throw .unsupported(Self.changedMessage) }
             let request = matchingRequest(for: dialog)
+            if readRexRequests != nil, request != shown.request || unrecordedRexEnd(for: dialog) != shown.rexRecordEnd {
+                throw .unsupported(Self.changedMessage)
+            }
+            if program.pinsComposerToSession, observedDroidTarget != shown.target || request?.callID != shown.request?.callID { throw .unsupported(Self.changedMessage) }
             // Each program's planner decides whether the call's result
             // confirms the answer.
             let plan = try DialogActionPlanner.plan(action, for: dialog, toolUseID: request?.callID)
@@ -456,7 +583,41 @@ final class BlockedCardStore {
             answerKind = Self.answerKind(action, on: dialog, plan: plan)
             return plan
         }
-        if isConfirmed, let answered { record(action, on: answered) }
+        if isConfirmed, let answered {
+            record(action, on: answered)
+            if case .choose(let ordinal) = action, let session = shown.target?.draftID(for: program),
+               (answered.dialog.kind == .droidSpec && ordinal == 5) || (answered.dialog.kind == .devinPlan && ordinal == 3) {
+                droidRevision = DroidRevision(session: session)
+            }
+        }
+    }
+
+    private func checkDroidApprovalDetails(_ card: BlockedCard, command: String) async -> Bool {
+        guard let target = card.target, let session = target.sessionID, let request = card.request else { return false }
+        let popup: @Sendable (ANSIScreen) -> Bool = { screen in
+            guard let dialog = DroidDialog.parse(screen).dialog else { return false }
+            return dialog.fingerprint == card.dialog.fingerprint && dialog.focus == card.dialog.focus
+        }
+        let details: @Sendable (ANSIScreen) -> Bool = { DroidDialog.details($0, show: command) }
+        func key(_ key: String, on matches: @escaping @Sendable (ANSIScreen) -> Bool) async throws {
+            guard try await io.droidTarget?() == target, await droidCallStillOpen?(request, session) == true,
+                  matches(try await io.readScreen()) else { throw TransportError.cancelled }
+            try await typeDroid(.keys([key]), on: card, whileShowing: matches)
+        }
+        func appears(_ matches: (ANSIScreen) -> Bool) async throws {
+            for _ in 0..<12 {
+                if matches(try await io.readScreen()) { return }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            throw TransportError.cancelled
+        }
+        do {
+            try await key("alt+e", on: popup)
+            try await appears(details)
+            try await key("esc", on: details)
+            try await appears(popup)
+            return true
+        } catch { return false }
     }
 
     /// Keeps what the transcript won't show of an answer that took effect.
@@ -491,7 +652,7 @@ final class BlockedCardStore {
                 return
             }
             history.record(.stopped, forCall: id)
-        case .respond, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion:
+        case .respond, .approvePlan, .submitSelection, .expandQuestions, .skipQuestion, .focus, .openNote:
             break
         }
     }
@@ -500,10 +661,16 @@ final class BlockedCardStore {
     /// question before its keys and turned by them, then Claude's review
     /// page once it lists the same answers. A page that shows anything else
     /// stops the answers there, on the generic card.
-    func submit(_ answers: [QuestionFormAnswer]) async {
+    func submit(_ answers: [QuestionFormAnswer], shownCard: BlockedCard? = nil) async {
         guard progress == .ready, case .card(let shown) = content, let form = QuestionForm(card: shown),
             answers.count == form.questions.count
         else { return }
+        guard beginRexAnswer(shown, from: shownCard) else { return }
+        actingSessionCheck = shownSessionCheck
+        defer {
+            actingRexCard = nil
+            actingSessionCheck = nil
+        }
         progress = .acting
         notice = nil
         // A text the dialog won't take would stop the answers part way.
@@ -525,6 +692,10 @@ final class BlockedCardStore {
             return
         }
         let toolUseID = shown.request?.callID
+        if readRexRequests != nil {
+            expectedStepFocus = page.focus.focusedOrdinal
+            expectedStepText = page.focus.inputText
+        }
         await waitOutGrace(for: page)
         waitingWhenSent = waitingCalls(answering: page)
         for index in form.questions.indices {
@@ -557,6 +728,7 @@ final class BlockedCardStore {
             // Codex and Antigravity CLI submit every answer with the last
             // one.
             if index == form.questions.count - 1, program == .codex || program == .agy {
+                holdAnsweredRexCall()
                 await io.recordAnswer?(.answer)
                 await confirm(plan, on: page.fingerprint)
                 return
@@ -580,6 +752,7 @@ final class BlockedCardStore {
             return
         }
         guard case .sent = await send(plan.steps, to: page.fingerprint) else { return }
+        holdAnsweredRexCall()
         await io.recordAnswer?(.answer)
         await confirm(plan, on: page.fingerprint)
     }
@@ -647,6 +820,11 @@ final class BlockedCardStore {
         if let refusal { notice = refusal }
     }
 
+    private var showsCard: Bool {
+        if case .card = content { return true }
+        return false
+    }
+
     /// The dialog the card shows, nil when it shows none.
     private var shownFingerprint: DialogFingerprint? {
         switch content {
@@ -658,6 +836,15 @@ final class BlockedCardStore {
 
     // MARK: Watching
 
+    private var currentWatchInterval: Duration {
+        guard activity != .blocked, content == .none else { return timing.watchInterval }
+        switch consecutiveCleanIdleReads {
+        case ..<2: return timing.watchInterval
+        case 2: return timing.watchInterval * 2
+        default: return timing.watchInterval * 5
+        }
+    }
+
     private func updateWatching() {
         let shouldWatch = isVisible && !isSuspended && readsScreen
         if shouldWatch, watcher == nil {
@@ -665,7 +852,7 @@ final class BlockedCardStore {
                 while !Task.isCancelled {
                     guard let self else { return }
                     await self.refresh()
-                    try? await self.clock.sleep(self.timing.watchInterval)
+                    try? await self.clock.sleep(self.currentWatchInterval)
                 }
             }
         } else if !shouldWatch, let watcher {
@@ -692,21 +879,35 @@ final class BlockedCardStore {
                 content = .unreadable
                 if answerHandedTurnBack { answerHandedTurnBack = false }
             }
-            if content == .none { endTurnEndRead() }
+            if content == .none {
+                if activity != .blocked { consecutiveCleanIdleReads += 1 }
+                endIdleRead()
+            } else {
+                consecutiveCleanIdleReads = 0
+            }
             return
         }
         releaseIfChanged(observation)
         present(observation)
-        if observation.result.dialog == nil { endTurnEndRead() }
+        if observation.result.dialog == nil {
+            if activity != .blocked, content == .none {
+                consecutiveCleanIdleReads += 1
+            } else {
+                consecutiveCleanIdleReads = 0
+            }
+            endIdleRead()
+        } else {
+            consecutiveCleanIdleReads = 0
+        }
     }
 
-    /// The turn-end read found no dialog it names, or failed: it was the
-    /// one read (`readsTurnEnd`). Unless another reason reads the screen,
-    /// the card clears, so a screen Heeler can't name never stays a
-    /// generic card there.
-    private func endTurnEndRead() {
-        guard readsTurnEnd else { return }
-        readsTurnEnd = false
+    /// The idle read found no dialog it names, or failed: it was the one
+    /// read (`readsIdleOnce`). Unless another reason reads the screen, the
+    /// card clears, so a screen Heeler can't name never stays a generic
+    /// card there.
+    private func endIdleRead() {
+        guard readsIdleOnce else { return }
+        readsIdleOnce = false
         if !readsScreen, progress != .acting { clear() }
         updateWatching()
     }
@@ -762,6 +963,8 @@ final class BlockedCardStore {
         onSent: (@MainActor () async -> Void)? = nil,
         plan makePlan: (DialogObservation) throws(DialogPlanError) -> DialogActionPlan
     ) async -> Bool {
+        actingSessionCheck = shownSessionCheck
+        defer { actingSessionCheck = nil }
         progress = .acting
         notice = nil
         guard let fresh = await observeBeforeActing() else {
@@ -781,6 +984,10 @@ final class BlockedCardStore {
             return false
         }
         await waitOutGrace(for: shown, kind: fresh.result.dialog?.kind)
+        if program.pinsComposerToSession || readRexRequests != nil {
+            expectedStepFocus = fresh.result.dialog?.focus.focusedOrdinal
+            expectedStepText = fresh.result.dialog?.focus.inputText
+        }
         waitingWhenSent = waitingCalls(answering: fresh.result.dialog)
         guard case .sent = await send(plan.steps, to: shown) else { return false }
         await onSent?()
@@ -791,6 +998,9 @@ final class BlockedCardStore {
         _ action: DialogAction, on dialog: BlockedDialog, plan: DialogActionPlan
     ) -> BlockedAnswerKind {
         if action == .expandQuestions { return .unknown }
+        // An Oh My Pi option note saves or closes inside the form, which
+        // still waits on its answers. Stop still cancels the whole form.
+        if dialog.kind == .ompQuestion, dialog.focus.notesText != nil, action != .dismiss { return .unknown }
         if plan.steps.contains(where: {
             if case .expect(.page) = $0 { return true }
             return false
@@ -805,8 +1015,7 @@ final class BlockedCardStore {
             if dialog.kind == .grokCancelTurn { return .decline }
             return roleKind(option.role)
         case .amend(let ordinal, _):
-            guard let option = dialog.option(ordinal),
-                option.role == .approve || option.role == .decline
+            guard let option = dialog.option(ordinal), [.approve, .decline, .answer].contains(option.role)
             else { return .unknown }
             return .answer
         case .respond(let ordinal, _):
@@ -819,7 +1028,7 @@ final class BlockedCardStore {
             return (ordinals.isEmpty && !hasText) ? .unknown : .answer
         case .skipQuestion:
             return .answer
-        case .expandQuestions:
+        case .expandQuestions, .focus, .openNote:
             return .unknown
         }
     }
@@ -996,8 +1205,17 @@ final class BlockedCardStore {
                         return .stopped
                     }
                     checked = check.last
+                    if program.pinsComposerToSession || readRexRequests != nil {
+                        expectedStepFocus = checked?.result.dialog?.focus.focusedOrdinal
+                        expectedStepText = checked?.result.dialog?.focus.inputText
+                    }
                 }
             } catch {
+                if program.pinsComposerToSession { unconfirmedFingerprint = fingerprint }
+                if actingRexCard != nil, !(error is HerdrCoreChatTyping.Refusal) {
+                    holdAnsweredRexCall()
+                    unconfirmedFingerprint = fingerprint
+                }
                 finish(notice: Self.sendFailure(error))
                 return .stopped
             }
@@ -1008,11 +1226,130 @@ final class BlockedCardStore {
     /// Types over the dialog with `fingerprint`, or over a screen that shows none.
     private func type(_ typing: BlockedScreenIO.Typing, over fingerprint: DialogFingerprint?) async throws {
         let program = program
-        try await io.type(typing) { screen in
-            let now = DialogObservation(screen: screen, program: program).result.fingerprint
+        let checksFocus = program.pinsComposerToSession || actingRexCard != nil
+        let leavesDialogsToCards = readRexRequests != nil && actingRexCard == nil
+        let expectedFocus = expectedStepFocus
+        let expectedText = expectedStepText
+        let check: @Sendable (ANSIScreen) -> Bool = { screen in
+            let parsed = DialogObservation(screen: screen, program: program).result
+            if leavesDialogsToCards, parsed.dialog != nil { return false }
+            if checksFocus {
+                guard let dialog = parsed.dialog, dialog.focus.focusedOrdinal == expectedFocus,
+                      dialog.focus.inputText == expectedText else { return false }
+            }
+            let now = parsed.fingerprint
             guard let fingerprint else { return now == nil }
             return now?.matches(fingerprint) == true
         }
+        if program.pinsComposerToSession {
+            guard let card = actingDroidCard else { throw TransportError.cancelled }
+            try await typeDroid(typing, on: card, whileShowing: check)
+        } else if let readRexRequests, let card = actingRexCard {
+            guard let session = actingSessionCheck, let key = Self.rexKey(of: card) else {
+                throw TransportError.cancelled
+            }
+            let io = io
+            let readRexRecordEnd = readRexRecordEnd
+            let verify: @Sendable (ANSIScreen) async -> Bool = { [weak self] screen in
+                guard check(screen), await session.verify(), let latest = try? await io.readScreen(), check(latest),
+                      let current = DialogObservation(screen: latest, program: program).result.dialog else { return false }
+                switch key {
+                case .call:
+                    guard let calls = await readRexRequests(), Self.uniqueRequest(for: current, in: calls) == card.request
+                    else { return false }
+                case .recordEnd(let end):
+                    guard let readRexRecordEnd, await readRexRecordEnd() == end else { return false }
+                }
+                guard let self, await self.stillAnswersRex(card) else { return false }
+                return true
+            }
+            if io.typeWhileShowing == nil {
+                guard try await verify(io.readScreen()) else { throw HerdrCoreChatTyping.Refusal(message: Self.changedMessage) }
+            }
+            try await io.type(typing, whileShowing: verify)
+        } else {
+            if leavesDialogsToCards, io.typeWhileShowing == nil {
+                guard try await check(io.readScreen()) else { throw HerdrCoreChatTyping.Refusal(message: Self.changedMessage) }
+            }
+            try await io.type(typing, whileShowing: { check($0) })
+        }
+    }
+
+    private func beginRexAnswer(_ current: BlockedCard, from displayed: BlockedCard?) -> Bool {
+        guard readRexRequests != nil else { return true }
+        guard displayed == current, canAnswerRex(Self.rexKey(of: current), in: shownSessionCheck) else {
+            notice = Self.changedMessage
+            return false
+        }
+        actingRexCard = current
+        return true
+    }
+
+    private static func rexKey(request: ChatPendingRequest?, recordEnd: UInt64?) -> RexAnswerKey? {
+        if let id = request?.callID { return .call(id) }
+        return recordEnd.map(RexAnswerKey.recordEnd)
+    }
+
+    private static func rexKey(of card: BlockedCard) -> RexAnswerKey? {
+        rexKey(request: card.request, recordEnd: card.rexRecordEnd)
+    }
+
+    private static let recordedOnceAnswered: Set<BlockedDialogKind> = [.claudeQuestion, .claudeQuestionReview]
+
+    private func unrecordedRexEnd(for dialog: BlockedDialog) -> UInt64? {
+        guard readRexRecordEnd != nil, Self.recordedOnceAnswered.contains(dialog.kind),
+              BlockedRequestMatch.requests(answering: dialog, in: pendingRequests).isEmpty else { return nil }
+        return rexRecordEnd
+    }
+
+    private func canAnswerRex(_ key: RexAnswerKey?, in session: RexSessionCheck?) -> Bool {
+        guard let key, let session else { return false }
+        return answeredRexKeys[session.sessionID]?.contains(key) != true
+    }
+
+    private func stillAnswersRex(_ card: BlockedCard) -> Bool {
+        !Task.isCancelled && activity != .unknown && actingRexCard == card
+            && card.conversationGeneration == inputConversationGeneration
+            && canAnswerRex(Self.rexKey(of: card), in: actingSessionCheck)
+    }
+
+    private func holdAnsweredRexCall() {
+        guard let card = actingRexCard, let key = Self.rexKey(of: card), let session = actingSessionCheck else { return }
+        answeredRexKeys[session.sessionID, default: []].insert(key)
+    }
+
+    private func typeDroid(_ typing: BlockedScreenIO.Typing, on card: BlockedCard,
+                           whileShowing check: @escaping @Sendable (ANSIScreen) -> Bool) async throws {
+        let io = io
+        let verify: @Sendable (ANSIScreen) async -> Bool = { [weak self] screen in
+            guard check(screen), let self, await self.canStillAnswer(card),
+                  let latest = try? await io.readScreen() else { return false }
+            return check(latest)
+        }
+        if io.typeWhileShowing == nil {
+            guard await canStillAnswer(card), try await check(io.readScreen()) else { throw TransportError.cancelled }
+        }
+        try await io.type(typing, whileShowing: verify)
+    }
+
+    private func canStillAnswer(_ card: BlockedCard) async -> Bool {
+        guard let target = card.target, (try? await io.droidTarget?()) == target else { return false }
+        if [.devinWorkspaceTrust, .droidWorkspaceTrust].contains(card.dialog.kind) { return target.shows(card.dialog) }
+        if program == .devin, let path = card.dialog.subject.filePath {
+            let absolute = path.hasPrefix("./") ? target.directory + "/" + path.dropFirst(2) : path
+            guard absolute == card.request?.summary else { return false }
+        }
+        guard let request = card.request, let session = target.sessionID,
+              await droidCallStillOpen?(request, session) == true else { return false }
+        if card.dialog.subject.command != nil {
+            switch DroidDialog.patchReview(command: request.summary, directory: target.directory) {
+            case .ordinaryCommand: break
+            case .terminal: return false
+            case .file(let path):
+                guard let shown = card.patch, await readDroidPatch?(path) == shown else { return false }
+            }
+        }
+        return true
     }
 
     /// Watches for the plan's effect on the dialog with `fingerprint`, and
@@ -1023,6 +1360,7 @@ final class BlockedCardStore {
             plan.confirmation.isMet(by: $0, fingerprint: fingerprint)
         }
         guard confirmation.isMet, let confirmed = confirmation.last else {
+            holdAnsweredRexCall()
             progress = .unconfirmed
             // The last read can show lines the first didn't, as OpenCode's
             // rule in place of the request once Always allow has focus.
@@ -1057,7 +1395,17 @@ final class BlockedCardStore {
 
     /// The open call `dialog` on screen asks about.
     private func matchingRequest(for dialog: BlockedDialog) -> ChatPendingRequest? {
-        BlockedRequestMatch.request(for: dialog, in: matchableRequests(for: dialog))
+        if readRexRequests != nil { return Self.uniqueRequest(for: dialog, in: pendingRequests) }
+        return BlockedRequestMatch.request(for: dialog, in: matchableRequests(for: dialog))
+    }
+
+    nonisolated private static func uniqueRequest(for dialog: BlockedDialog, in calls: [ChatPendingRequest]) -> ChatPendingRequest? {
+        let matches = BlockedRequestMatch.requests(answering: dialog, in: calls)
+        guard matches.count == 1, let request = matches.first, let id = request.callID, !id.isEmpty else { return nil }
+        if dialog.kind == .codexExec, request.toolName == "exec_command", dialog.subject.command != request.summary {
+            return nil
+        }
+        return request
     }
 
     /// The open calls `dialog` can be asking about, any whose card showed
@@ -1151,13 +1499,67 @@ final class BlockedCardStore {
     /// herdr has no status for, awaits its session, anything but the trust
     /// screen reads as no dialog: its start screen and lists are no prompt
     /// to answer.
+    @ObservationIgnored private var expectedStepFocus: Int?
+    @ObservationIgnored private var expectedStepText: String?
+    @ObservationIgnored private var observedDroidTarget: DroidDialogTarget?
+    @ObservationIgnored private var actingDroidCard: BlockedCard?
+    var hostName: String? { io.hostName }
+    @ObservationIgnored private var observedDroidPatch: String?
+    var readDroidPatch: (@MainActor (String) async -> String?)?
+    var droidCallStillOpen: (@MainActor (ChatPendingRequest, String) async -> Bool)?
+
     private func observe() async -> DialogObservation? {
-        guard let screen = try? await io.readScreen() else { return nil }
+        guard let screen = try? await io.readScreen() else {
+            if program == .devin, awaitingSession {
+                droidStartupGuidance = String(localized: "Chat could not read this terminal. Open it to check whether Devin has started.")
+            }
+            if program == .droid, awaitingSession {
+                droidStartupGuidance = String(localized: "Chat could not read this terminal. Reopen it to check whether Droid has started.")
+            }
+            return nil
+        }
+        if program == .devin, awaitingSession {
+            droidStartupGuidance = DevinInputBox.guidance(screen) ?? String(localized: "Open this terminal to finish Devin startup. Chat needs the foreground client’s local session lock.")
+        }
+        if program == .droid, awaitingSession {
+            let hint = DroidInputBox.terminalGuidance(screen.rows.map(\.trimmedText))
+            droidStartupGuidance = hint ?? (DroidInputBox.read(screen).isSendable
+                ? (io.herdrReportsDroidSession
+                    ? String(localized: "Open this Agent’s terminal and check that Herdr’s Droid integration reports the running session.")
+                    : String(localized: "Droid is ready, but its session has not been reported. Check the Droid hook on this Host and resume the session."))
+                : String(localized: "Finish Droid startup in this terminal. Chat is waiting for its session."))
+        }
+        if program == .droid, awaitingSession, DroidInputBox.read(screen).isSendable,
+           let target = try? await io.droidTarget?(), target.userHooksDisabled {
+            droidStartupGuidance = String(localized: "Factory hooks are disabled in this account’s settings. Enable hooks and resume Droid in this terminal.")
+        }
         let observation = DialogObservation(
             screen: screen, program: program, activity: activity, resolvedToolUseIDs: resolvedToolUseIDs)
-        guard readsIdleTrust || readsUnknownTrust else { return observation }
+        if program.pinsComposerToSession, let dialog = observation.result.dialog {
+            guard let target = try? await io.droidTarget?(), target.shows(dialog) else {
+                observedDroidTarget = nil
+                return observation.withoutDialog
+            }
+            observedDroidTarget = target
+            observedDroidPatch = nil
+            if let displayed = dialog.subject.command {
+                let command = matchingRequest(for: dialog)?.summary ?? displayed
+                switch DroidDialog.patchReview(command: command, directory: target.directory) {
+                case .ordinaryCommand: break
+                case .file(let path):
+                    observedDroidPatch = await readDroidPatch?(path)
+                    if observedDroidPatch != nil { break }
+                    fallthrough
+                case .terminal:
+                    return observation.requiringTerminal(Self.excerpt(of: dialog, on: observation.screen,
+                        reason: String(localized: "Open this Agent’s terminal to review the complete patch and answer.")))
+                }
+            }
+            if [.devinWorkspaceTrust, .droidWorkspaceTrust].contains(dialog.kind) { droidStartupGuidance = nil }
+        }
+        guard readsIdleTrust || readsUnknownTrust || readsWorkingTrust else { return observation }
         switch observation.result.dialog?.kind {
-        case .codexWorkspaceTrust, .agyWorkspaceTrust: return observation
+        case .codexWorkspaceTrust, .agyWorkspaceTrust, .devinWorkspaceTrust, .droidWorkspaceTrust: return observation
         default: return observation.withoutDialog
         }
     }
@@ -1166,12 +1568,25 @@ final class BlockedCardStore {
 
     private func present(_ observation: DialogObservation) {
         let fingerprint = observation.result.fingerprint
-        if let seen = firstSeen, let fingerprint, seen.fingerprint.matches(fingerprint) {
+        let request = observation.result.dialog.flatMap(matchingRequest)
+        let recordEnd = observation.result.dialog.flatMap(unrecordedRexEnd)
+        let rexKey = Self.rexKey(request: request, recordEnd: recordEnd)
+        let changedCall = readRexRequests != nil && displayedRexKey != rexKey
+        if changedCall {
+            displayedRexKey = rexKey
+            degraded = nil
+            if progress == .unconfirmed, canAnswerRex(displayedRexKey, in: shownSessionCheck) {
+                progress = .ready
+                unconfirmedFingerprint = nil
+            }
+        }
+        if !changedCall, let seen = firstSeen, let fingerprint, seen.fingerprint.matches(fingerprint) {
             // The same dialog, its focus perhaps moved: keep when it showed,
             // and the lines each read showed of it.
             firstSeen = (seen.fingerprint.merging(fingerprint), seen.at)
         } else if fingerprint != nil || firstSeen != nil {
             firstSeen = fingerprint.map { ($0, clock.now()) }
+            shownSessionCheck = fingerprint == nil ? nil : captureSessionCheck?()
             dialogGeneration += 1
             if let degraded, fingerprint.map(degraded.fingerprint.matches) != true { self.degraded = nil }
             if fingerprint != nil { isCollapsed = false }
@@ -1180,19 +1595,23 @@ final class BlockedCardStore {
         let next: Content
         switch observation.result {
         case .dialog(let dialog):
-            if let degraded, degraded.fingerprint.matches(dialog.fingerprint) {
+            if readRexRequests != nil,
+               !canAnswerRex(rexKey, in: shownSessionCheck) || degraded?.fingerprint.matches(dialog.fingerprint) == true {
+                next = .unreadable
+            } else if let degraded, degraded.fingerprint.matches(dialog.fingerprint) {
                 next = .generic(Self.excerpt(of: dialog, on: observation.screen, reason: degraded.reason))
             } else {
-                let request = matchingRequest(for: dialog)
                 if let id = request?.callID { noteShown(dialog, forCall: id) }
-                next = .card(BlockedCard(dialog: dialog, request: request))
+                next = .card(BlockedCard(conversationGeneration: captureSessionCheck == nil ? nil : inputConversationGeneration,
+                    target: observedDroidTarget, patch: observedDroidPatch, dialog: dialog, request: request,
+                    rexRecordEnd: recordEnd))
             }
         case .unrecognized(let excerpt):
             next = .generic(excerpt)
         case .none:
             next = observation.activity == .blocked && !isQuiet ? .unreadable : .none
         }
-        let note = next == .unreadable ? whyBlocked(on: observation.screen) : nil
+        let note = next == .unreadable ? whyBlocked(on: observation.screen, showsDialog: observation.result.dialog != nil) : nil
         if note != unreadableNote { unreadableNote = note }
         if next != .none, answerHandedTurnBack { answerHandedTurnBack = false }
         if next != content { content = next }
@@ -1203,7 +1622,19 @@ final class BlockedCardStore {
     /// first that applies: a subagent panel on `screen` covering the
     /// request, the newest turn's failure, or a likely failed model
     /// request.
-    private func whyBlocked(on screen: ANSIScreen?) -> String? {
+    private func whyBlocked(on screen: ANSIScreen?, showsDialog: Bool = false) -> String? {
+        if readRexRequests != nil, showsDialog || screen == nil {
+            return String(localized: "Open this Agent’s terminal to review the current prompt. Chat needs one verified, unanswered request.")
+        }
+        if program == .devin {
+            if let screen, let hint = DevinInputBox.guidance(screen) { return hint }
+            return latestFailure ?? String(localized: "Open this terminal to review Devin’s current prompt.")
+        }
+        if program == .droid {
+            if let screen, let specific = DroidInputBox.terminalGuidance(screen.rows.map(\.trimmedText)) { return specific }
+            if let latestFailure { return latestFailure }
+            return String(localized: "Open this Agent’s terminal to check the prompt. Chat could not verify a Droid action on this screen.")
+        }
         guard !program.offersKeysWhenBlockedWithoutDialog else { return nil }
         if let screen, OpenCodeScreenReader.read(screen).route == .subagentPanel {
             return String(localized: "OpenCode's subagent panel covers its request. Close the panel in the terminal to answer it.")
@@ -1214,9 +1645,9 @@ final class BlockedCardStore {
             // period, in the note's language, ends it.
             return Self.endsSentence(latestFailure)
                 ? String(
-                    localized: "OpenCode stopped with an error: \(latestFailure) herdr holds Chat's messages while it reports Blocked, so continue in the terminal.")
+                    localized: "OpenCode stopped with an error: \(latestFailure) Chat sends no messages while OpenCode reports Blocked, so continue in the terminal.")
                 : String(
-                    localized: "OpenCode stopped with an error: \(latestFailure). herdr holds Chat's messages while it reports Blocked, so continue in the terminal.")
+                    localized: "OpenCode stopped with an error: \(latestFailure). Chat sends no messages while OpenCode reports Blocked, so continue in the terminal.")
         }
         return String(localized: "OpenCode reports Blocked, but its screen shows no question. This usually means the model request failed. Check the terminal.")
     }
@@ -1237,6 +1668,8 @@ final class BlockedCardStore {
         if notice != nil { notice = nil }
         isCollapsed = false
         firstSeen = nil
+        shownSessionCheck = nil
+        displayedRexKey = nil
         degraded = nil
     }
 

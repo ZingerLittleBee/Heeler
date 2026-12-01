@@ -2,6 +2,7 @@ import CHeelerSSHSupport
 import CLibSSH2
 import Darwin
 import Foundation
+import Synchronization
 
 /// Releases the operations blocked on one libssh2 session as soon as another
 /// operation has taken bytes off the socket they share.
@@ -20,6 +21,7 @@ import Foundation
 /// wakeups stays bounded by the traffic that actually arrived.
 final class SessionActivity: @unchecked Sendable {
     private struct Registration {
+        let id: ObjectIdentifier
         let waiter: DispatchWaiter
         let token: UInt64
     }
@@ -27,7 +29,16 @@ final class SessionActivity: @unchecked Sendable {
     private let lock = NSLock()
     private var receiveCount: UInt64 = 0
     private var generation: UInt64 = 0
-    private var registrations: [ObjectIdentifier: Registration] = [:]
+    private var registrations: [Registration] = []
+    private let _wireBytesReceived = Atomic<UInt64>(0)
+    private let _wireBytesSent = Atomic<UInt64>(0)
+    private let _receiveCalls = Atomic<UInt64>(0)
+    private let _sendCalls = Atomic<UInt64>(0)
+
+    var wireBytesReceived: UInt64 { _wireBytesReceived.load(ordering: .relaxed) }
+    var wireBytesSent: UInt64 { _wireBytesSent.load(ordering: .relaxed) }
+    var receiveCalls: UInt64 { _receiveCalls.load(ordering: .relaxed) }
+    var sendCalls: UInt64 { _sendCalls.load(ordering: .relaxed) }
 
     /// Records the current receive count and invalidation generation so a
     /// later wait can tell whether the session moved or was invalidated while
@@ -55,61 +66,71 @@ final class SessionActivity: @unchecked Sendable {
         guard let abstract = libssh2_session_abstract(session) else { return }
         abstract.pointee = Unmanaged.passUnretained(self).toOpaque()
         heeler_libssh2_set_receive_callback(session, sessionReceive)
+        heeler_libssh2_set_send_callback(session, sessionSend)
     }
 
-    /// Parks `waiter` until the receive count moves past `token`, and reports
-    /// whether it did so. False means bytes already moved, so the caller must
-    /// retry immediately rather than wait for an edge that will never come.
     func register(
         _ waiter: DispatchWaiter,
         since token: UInt64,
         generation: UInt64
     ) -> Bool {
-        lock.withLock {
+        let id = ObjectIdentifier(waiter)
+        return lock.withLock {
             guard self.generation == generation else { return false }
             guard receiveCount == token else { return false }
-            registrations[ObjectIdentifier(waiter)] = Registration(
-                waiter: waiter,
-                token: token)
+            let registration = Registration(id: id, waiter: waiter, token: token)
+            if let existingIndex = registrations.firstIndex(where: { $0.id == id }) {
+                registrations[existingIndex] = registration
+            } else {
+                registrations.append(registration)
+            }
             return true
         }
     }
 
     func unregister(_ waiter: DispatchWaiter) {
-        // Side-effect only: drop any registration for this waiter. Assignment
-        // to nil keeps the withLock body Void-returning; removeValue's
-        // Registration? is not a result callers need.
-        lock.withLock { registrations[ObjectIdentifier(waiter)] = nil }
-    }
-
-    /// Releases every wait armed before the most recent receive. The driver
-    /// calls this as it hands the session on, which is the first moment a
-    /// released wait can do anything with what it learns.
-    func wakeStaleWaiters() {
-        let stale: [DispatchWaiter] = lock.withLock {
-            let current = receiveCount
-            let staleEntries = registrations.filter { $0.value.token != current }
-            for key in staleEntries.keys { registrations.removeValue(forKey: key) }
-            return staleEntries.values.map(\.waiter)
+        let id = ObjectIdentifier(waiter)
+        lock.withLock {
+            registrations.removeAll { $0.id == id }
         }
-        for waiter in stale { waiter.finish(.success(())) }
     }
 
-    /// Releases every parked wait before the session descriptor is closed.
-    /// Invalidation does not move the receive count, so a waiter armed around
-    /// that moment would otherwise sleep out its own deadline.
+    @discardableResult
+    func wakeStaleWaiters() -> Bool {
+        while true {
+            let candidate: DispatchWaiter? = lock.withLock {
+                let current = receiveCount
+                guard let index = registrations.firstIndex(where: { $0.token != current }) else {
+                    return nil
+                }
+                return registrations.remove(at: index).waiter
+            }
+            guard let candidate else { return false }
+            if candidate.finish(.success(())) {
+                return true
+            }
+        }
+    }
+
     func releaseAllWaiters() {
         let waiters: [DispatchWaiter] = lock.withLock {
             generation &+= 1
-            let current = Array(registrations.values.map(\.waiter))
+            let current = registrations.map(\.waiter)
             registrations.removeAll()
             return current
         }
         for waiter in waiters { waiter.finish(.success(())) }
     }
 
-    fileprivate func recordReceive() {
+    fileprivate func recordReceive(bytes: Int) {
+        _wireBytesReceived.add(UInt64(bytes), ordering: .relaxed)
+        _receiveCalls.add(1, ordering: .relaxed)
         lock.withLock { receiveCount &+= 1 }
+    }
+
+    fileprivate func recordSend(bytes: Int) {
+        _wireBytesSent.add(UInt64(bytes), ordering: .relaxed)
+        _sendCalls.add(1, ordering: .relaxed)
     }
 }
 
@@ -154,7 +175,30 @@ private func sessionReceive(
         return -Int(code)
     }
     if received > 0, let context = abstract?.pointee {
-        Unmanaged<SessionActivity>.fromOpaque(context).takeUnretainedValue().recordReceive()
+        Unmanaged<SessionActivity>.fromOpaque(context).takeUnretainedValue()
+            .recordReceive(bytes: received)
     }
     return received
+}
+
+/// libssh2's own send, counting socket-level encrypted bytes sent.
+private func sessionSend(
+    _ socket: libssh2_socket_t,
+    _ buffer: UnsafeRawPointer?,
+    _ length: Int,
+    _ flags: Int32,
+    _ abstract: UnsafeMutablePointer<UnsafeMutableRawPointer?>?
+) -> Int {
+    let sent = Darwin.send(socket, buffer, length, flags)
+    guard sent >= 0 else {
+        let code = errno
+        if code == EINTR { return -Int(EAGAIN) }
+        if code == EAGAIN || code == EWOULDBLOCK { return -Int(EAGAIN) }
+        return -Int(code)
+    }
+    if sent > 0, let context = abstract?.pointee {
+        Unmanaged<SessionActivity>.fromOpaque(context).takeUnretainedValue()
+            .recordSend(bytes: sent)
+    }
+    return sent
 }
