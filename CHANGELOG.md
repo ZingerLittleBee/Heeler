@@ -52,6 +52,8 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Clear "Sent. It hasn't appeared in the conversation yet." under a new Agent's first message in **Chat** when the Agent wrote more than 8 MiB before Chat first read the conversation: Chat now reads back up to 32 MiB to find it. (PR #944)
+- Keep a message sent from **Chat** before the Agent reported its conversation: it now shows above the reply once the Agent records it, or says "Sent. It hasn't appeared in the conversation yet." if it never does, instead of disappearing. (PR #944)
 - Stop receiving Agent Notifications that read only "Agent update" and open nothing when tapped. When Heeler connects to a Host, it now removes this device's registrations there that carry a Notification Key the device no longer holds, such as one left behind when the Host was removed while unreachable. (PR #942)
 - See an Oh My Pi installed with `bun add -g` in **Chat** on a Mac, and its status on tmux Hosts. Chat said **Can't Tell the Conversation**, and the status read Unknown because Heeler's extension made Bun download Pi from npm inside Oh My Pi; the status fix comes with Host Helper 0.5.16. (PR #943)
 - Keep an Agent's terminal updating over a slow connection while **Files** lists a folder or Heeler uploads an attachment. Each step of the listing or upload held up the whole connection until its reply had arrived behind the terminal's output, so the terminal could stop for seconds and then show everything at once. (PR #941)
