@@ -22,6 +22,7 @@ Heeler shows every Agent on every machine in one live list with Blocked first, l
 - [Connect Rex](https://docs.heelerapp.com/rex): a running Rex server on macOS, Linux, or native Windows
 - [Windows setup](https://docs.heelerapp.com/windows-setup): OpenSSH and native Herdr TUI on Windows 11
 - [Chat](https://docs.heelerapp.com/chat): supported programs and Host setup for native Chat
+- [Notifications](https://docs.heelerapp.com/notifications): end-to-end encrypted Agent notifications and Live Activity from Herdr, Tmux, and Rex on macOS and Linux
 - [Usage](https://docs.heelerapp.com/usage): Usage Limits, token usage, and widgets
 - [Overlay networks](https://docs.heelerapp.com/overlay-networks): reach a Host away from home
 
