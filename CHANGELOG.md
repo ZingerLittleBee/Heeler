@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Open an Antigravity CLI Agent's **Chat** on macOS and Linux Rex Hosts before its first conversation. Answer its folder trust prompt from a card, send the first message from Chat, and answer its approvals there afterwards instead of switching to its terminal. This works for an `agy` started with no arguments; commands still go through the terminal. (PR #956)
 - See Claude Code's notices, such as a plugin's messages, in **Chat** as small gray lines, and tap a command's output that ends in "…", such as `/context`, to see all of it. (PR #946)
 - Tap **Stop** in an Antigravity CLI Agent's **Chat** on macOS and Linux Rex Hosts once Heeler has identified its conversation, as on other Hosts. Stop interrupts the turn and then ends the background commands that turn started, through Antigravity CLI's `/tasks`. A command Heeler can't end is named under the Composer with how to stop it in the terminal. (PR #917)
 - See Changes totals in the Agents list, the branch and totals on the Agent detail's status line, and the branch on **By Workspace** repository cards for Rex Agents on macOS and Linux. (PR #909)
@@ -56,6 +57,10 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- End a web address an Agent writes in **Chat** without Markdown where the address ends, before punctuation such as `）`, `。` or `，` and the words after it. In Chinese text the link took in everything up to the next space, so tapping it opened a page that doesn't exist. (PR #955)
+- Show **No Messages Yet** in about 2 seconds when you open **Chat** for a Claude Code Agent you just started on a Rex, tmux or herdr-core Host, instead of **Looking for the conversation…** for about 14 seconds on a Host with many projects, and show the reply to a message sent meanwhile soon after Claude Code saves it. The banner saying Claude Code saves the conversation once it has a first message no longer shows above it. (PR #954)
+- Keep Heeler responsive while a **Chat** on screen spends several seconds reading, such as over a slow connection. Work waiting for it could pile up until the app froze for seconds at a time. (PR #954)
+- Expand a step or notice at the bottom of **Chat** on the first tap right after making the text size larger. The tap registered, but the row stayed drawn collapsed until you scrolled it away and back. (PR #953)
 - Keep the link from your iPhone or iPad to the Host moving while an Agent detail shows **Loading Agents…** right after launch, and let its change to a solid line with a ring on the Host draw. On a Rex Host its dots froze for about half a second while the Agent detail was being built, and the status could stay dim. (PR #947)
 - Show each folder's own contents in **Files** and **Choose a Folder…** after a listing was cut short over a slow connection, for example by closing **Choose a Folder…** under **Accounts** while it loaded. The next folder Heeler listed could show names from the unfinished one mixed in with its own. (PR #945)
 - Clear "Sent. It hasn't appeared in the conversation yet." under a new Agent's first message in **Chat** when the Agent wrote more than 8 MiB before Chat first read the conversation: Chat now reads back up to 32 MiB to find it. (PR #944)

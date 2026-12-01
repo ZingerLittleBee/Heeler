@@ -292,3 +292,32 @@ do the same.
   changed. A recognized dialog never takes these keys. One without a single
   verified request still opens the terminal, with no key pad, and so does a
   screen that cannot be read through Rex.
+
+## Update 2026-12-01: Antigravity CLI opens Chat before its first conversation
+
+The maintainer asked that an Antigravity CLI Agent on a macOS or Linux Rex
+Host answer its folder trust prompt and take its first message from Chat, as
+it does on a Herdr TUI Host. Until now its Chat opened only once a held
+presence lock named a conversation whose transcript was published, Blocked
+sent the detail back to the terminal, and no dialog of it took a card's keys.
+
+- **When Chat opens.** The detail's foreground check opens Chat while the
+  terminal's foreground is the agy process Rex names, reporting a status of
+  its own, Blocked included, and the check finds its conversation or finds
+  none started yet. A check that cannot tell, or another foreground, keeps
+  the terminal.
+- **None started yet.** Rex names no argv, so on a Rex Host the binder reads
+  the agy process's own argument vector, words redacted on the Host as for
+  Claude Code's permission launch, and takes a bare `agy` holding no
+  conversation file as none started yet. A held lock whose transcript is not
+  published, after a first message or a `/clear`, reads the same.
+- **The trust prompt.** A recognized dialog still needs one verified,
+  unanswered request, except Antigravity CLI's folder trust prompt, which no
+  record holds. Chat answers it while it follows no conversation. Each key
+  goes in the block's lane only while the same foreground holds the
+  terminal, the screen still shows the same prompt with the same focus, and
+  a fresh check still finds no conversation started, the check the first
+  Composer Send makes. An answer sent is not offered again in the same Chat.
+- **Approvals** of a bound conversation take the rule above: a card answers
+  the one unanswered call in the record.
+- Commands, Skills and the agent keys still use the terminal.

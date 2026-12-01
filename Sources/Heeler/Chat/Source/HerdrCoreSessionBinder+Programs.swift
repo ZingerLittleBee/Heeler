@@ -444,9 +444,16 @@ extension HerdrCoreSessionBinder {
         else { return cannotTell }
         // The agy the launch's `exec` made of its shell, under the same pid.
         if launch != nil, pid == tree.root { return .launching }
-        guard let foreground = record.foreground, foreground.pid.map(String.init) == pid, foreground.argv.count == 1
+        guard let foreground = record.foreground, foreground.pid.map(String.init) == pid,
+              antigravityArgumentCount(foreground, process: process) == 1
         else { return cannotTell }
         return .unavailable(.noConversationYet(program))
+    }
+
+    private func antigravityArgumentCount(_ foreground: HerdrCoreForeground, process: HostProcessReader.Facts) -> Int? {
+        guard case .rex = processScope else { return foreground.argv.count }
+        guard case .value(let argv) = process.argumentVector else { return nil }
+        return argv.count
     }
 
     /// The shell of Heeler's own launch of `agy` with nothing after its name
@@ -519,7 +526,9 @@ extension HerdrCoreSessionBinder {
 
     /// `HOME`, for the data root a pick and the candidate list read under.
     var antigravityProcessAsk: ProcessAsk {
-        ProcessAsk(values: [Self.homeVariable], readsOpenFiles: true)
+        guard case .rex = processScope else { return ProcessAsk(values: [Self.homeVariable], readsOpenFiles: true) }
+        return ProcessAsk(
+            values: [Self.homeVariable], arguments: ["agy"], preservesArgumentOrder: true, readsOpenFiles: true)
     }
 
     /// `~/.gemini/antigravity-cli` under the Agent's own `HOME`. No variable is known

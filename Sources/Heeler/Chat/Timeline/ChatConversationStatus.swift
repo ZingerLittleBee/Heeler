@@ -277,10 +277,7 @@ extension ChatUnavailableReason {
                     localized: "Waiting for \(program.chatName) to start the conversation.",
                     comment: "Chat's banner: the program's name")
         case .awaitingFirstMessage(let program):
-            // Whole sentences per timing, as in `explanation`.
-            program.writesNewConversationWithFirstReply
-                ? String(localized: "\(program.chatName) saves this conversation after its first reply.")
-                : String(localized: "\(program.chatName) saves this conversation once it has a first message.")
+            String(localized: "\(program.chatName) saves this conversation after its first reply.")
         case .unidentifiedSession, .unsupportedSession:
             saved
                 ? String(localized: "Chat can't follow this conversation now. Showing saved messages.")
@@ -370,6 +367,11 @@ extension ChatUnavailableReason {
         case .noSession, .noConversationYet, .awaitingFirstMessage: true
         default: false
         }
+    }
+
+    var showsOverTimeline: Bool {
+        guard case .awaitingFirstMessage(let program) = self else { return true }
+        return program.writesNewConversationWithFirstReply
     }
 }
 
@@ -571,7 +573,7 @@ enum ChatBannerLine: Equatable, Identifiable {
             if conversation.showsTimeline(hasPendingEchoes: hasPendingEchoes) { lines.append(.departure(departure)) }
             return lines
         }
-        if case .unavailable(let reason) = conversation.phase,
+        if case .unavailable(let reason) = conversation.phase, reason.showsOverTimeline,
             conversation.showsTimeline(hasPendingEchoes: hasPendingEchoes)
         {
             lines.append(

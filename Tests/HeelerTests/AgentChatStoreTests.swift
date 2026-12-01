@@ -3551,12 +3551,16 @@ struct AgentChatStoreTests {
     @Test(arguments: [ChatProgram.claude, .pi, .omp])
     func aNewConversationSaysWhenItsProgramSavesIt(program: ChatProgram) {
         let reason = ChatUnavailableReason.awaitingFirstMessage(program)
-        let banner = reason.bannerText(showingSavedMessages: false)
+        let banners = ChatBannerLine.lines(
+            hostStatus: .connected, conversation: Self.snapshot(.unavailable(reason)), hasPendingEchoes: true)
         #expect(reason.title == "No Messages Yet")
         #expect(reason.explanation.hasPrefix("\(program.chatName) saves this conversation "))
-        for text in [reason.explanation, banner] {
-            #expect(text.contains("first message") == (program == .claude))
-            #expect(text.contains("first reply") == (program != .claude))
+        #expect(reason.explanation.contains("first message") == (program == .claude))
+        #expect(reason.explanation.contains("first reply") == (program != .claude))
+        if program == .claude {
+            #expect(banners.isEmpty)
+        } else {
+            #expect(banners.map(\.text) == ["\(program.chatName) saves this conversation after its first reply."])
         }
     }
 

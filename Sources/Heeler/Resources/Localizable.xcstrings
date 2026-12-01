@@ -1982,28 +1982,6 @@
         }
       }
     },
-    "%@ saves this conversation once it has a first message." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ は最初のメッセージを受け取るとこの会話を保存します。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 会在收到第一条消息后保存此对话。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 會在有第一則訊息後儲存此對話。"
-          }
-        }
-      }
-    },
     "%@ saves this conversation once it has a first message. Send a message to start it." : {
       "localizations" : {
         "ja" : {
@@ -11107,7 +11085,6 @@
     },
     "Antigravity limits" : {},
     "Antigravity models" : {},
-    "Antigravity opens Chat after its first conversation is recorded. Use its terminal for the first message, commands and approval dialogs." : {},
     "Any Label" : {
       "localizations" : {
         "ja" : {

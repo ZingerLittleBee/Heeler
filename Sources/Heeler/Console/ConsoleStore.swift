@@ -288,15 +288,20 @@ final class ConsoleStore {
     @ObservationIgnored private var chatStoreAccessSequence: UInt64 = 0
     private static let maximumHiddenChatStores = 8
     @ObservationIgnored private var foregroundChatLoadWaiters: [Host.ID: [UUID: CheckedContinuation<Void, Never>]] = [:]
-    @ObservationIgnored private var foregroundChatLoadObservedHosts: Set<Host.ID> = []
+    @ObservationIgnored private var foregroundChatLoadObservers: [Host.ID: ForegroundChatLoadObserver] = [:]
+    @ObservationIgnored private var foregroundChatLoadPolledHosts: Set<Host.ID> = []
+    private struct ForegroundChatLoadObserver {
+        let id: UUID
+        let stores: Set<ConsoleAgent.ID>
+    }
     @ObservationIgnored private var networkPausedHostIDs: Set<Host.ID> = []
     private struct RexAntigravityCheck: Equatable {
         let instance: String
         let pid: Int
-        let conversation: String?
+        let opensChat: Bool
     }
     private enum RexAntigravityChat {
-        case bound
+        case opens
         case checking
         case unavailable
     }
@@ -1279,7 +1284,7 @@ final class ConsoleStore {
         return session
     }
 
-    func sendBoundAntigravitySettingCommand(
+    func sendAntigravitySettingCommand(
         _ command: String, for agent: ConsoleAgent, keepingTo corePin: TerminalCorePin,
         verifying: ComposerWriteVerification
     ) async -> CheckedSendOutcome {
@@ -1375,7 +1380,7 @@ final class ConsoleStore {
     func chatStore(for agent: ConsoleAgent, program: ChatProgram) -> AgentChatStore? {
         let capabilities = capabilities(for: agent.hostID)
         let savedChat = isSavedChat(agent.id)
-        let checksAntigravity = program == .agy && capabilities.requiresBoundAntigravity
+        let checksAntigravity = program == .agy && capabilities.checksAntigravityChat
         if !savedChat, checksAntigravity, capabilities.offersChat(for: program),
            antigravityChat(for: agent.id) == .checking, let existing = chatStores[agent.id], existing.program == program
         {
@@ -1383,7 +1388,7 @@ final class ConsoleStore {
             return existing
         }
         guard savedChat
-            || (capabilities.offersChat(for: program) && (!checksAntigravity || hasBoundAntigravity(agent)))
+            || (capabilities.offersChat(for: program) && (!checksAntigravity || opensAntigravityChat(agent)))
         else { return nil }
         if let existing = chatStores[agent.id], existing.program == program {
             touchChatStore(agent.id)
@@ -1513,14 +1518,8 @@ final class ConsoleStore {
             }
             chatSessionEventRevisions[agent.id] = processBound.sessionEventRevision(of: paneID)
         }
-        if program == .agy, capabilities.requiresBoundAntigravity {
+        if program == .agy, capabilities.checksAntigravityChat {
             source.picks = nil
-            // Plain messages use RexComposerSend. A dialog or background
-            // action must never acquire an unchecked screen writer.
-            source.stopScreen = source.screen
-            let readScreen = source.screen.readScreen
-            source.screen = .unavailable
-            source.screen.readScreen = readScreen
         }
         if let amp = files.amp {
             if amp.isReadOnly { source.screen = .unavailable }
@@ -1855,37 +1854,41 @@ final class ConsoleStore {
     }
 
     private func armForegroundChatLoadObserver(on hostID: Host.ID) {
-        guard foregroundChatLoadWaiters[hostID]?.isEmpty == false,
-            foregroundChatLoadObservedHosts.insert(hostID).inserted
-        else { return }
-        let stillLoading = withObservationTracking {
-            var loading = false
-            for (id, store) in chatStores where id.hostID == hostID {
-                if store.isPerformingForegroundInitialLoad || store.isPerformingVisibleStep {
-                    loading = true
+        guard foregroundChatLoadWaiters[hostID]?.isEmpty == false else { return }
+        let stores = Set(chatStores.keys.filter { $0.hostID == hostID })
+        var stillLoading = hasForegroundChatInitialLoad(on: hostID)
+        if foregroundChatLoadObservers[hostID]?.stores != stores {
+            let observerID = UUID()
+            foregroundChatLoadObservers[hostID] = ForegroundChatLoadObserver(id: observerID, stores: stores)
+            stillLoading = withObservationTracking {
+                var loading = false
+                for (id, store) in chatStores where id.hostID == hostID {
+                    if store.isPerformingForegroundInitialLoad || store.isPerformingVisibleStep {
+                        loading = true
+                    }
                 }
-            }
-            return loading
-        } onChange: { [weak self] in
-            Task { @MainActor in
-                self?.foregroundChatLoadObservedHosts.remove(hostID)
-                self?.notifyForegroundChatLoadStateChanged(on: hostID)
+                return loading
+            } onChange: { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.foregroundChatLoadObservers[hostID]?.id == observerID else { return }
+                    self.foregroundChatLoadObservers[hostID] = nil
+                    self.notifyForegroundChatLoadStateChanged(on: hostID)
+                }
             }
         }
         if !stillLoading || !isActive {
-            foregroundChatLoadObservedHosts.remove(hostID)
             resumeAllForegroundChatLoadWaiters(on: hostID)
-        } else {
-            let onlyVisibleStep = !chatStores.contains {
-                $0.key.hostID == hostID && $0.value.isPerformingForegroundInitialLoad
-            }
-            if onlyVisibleStep {
-                Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .milliseconds(100))
-                    guard let self else { return }
-                    self.foregroundChatLoadObservedHosts.remove(hostID)
-                    self.notifyForegroundChatLoadStateChanged(on: hostID)
-                }
+            return
+        }
+        let onlyVisibleStep = !chatStores.contains {
+            $0.key.hostID == hostID && $0.value.isPerformingForegroundInitialLoad
+        }
+        if onlyVisibleStep, foregroundChatLoadPolledHosts.insert(hostID).inserted {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                guard let self else { return }
+                self.foregroundChatLoadPolledHosts.remove(hostID)
+                self.notifyForegroundChatLoadStateChanged(on: hostID)
             }
         }
     }
@@ -1894,13 +1897,13 @@ final class ConsoleStore {
         guard let continuation = foregroundChatLoadWaiters[hostID]?.removeValue(forKey: waiterID) else { return }
         if foregroundChatLoadWaiters[hostID]?.isEmpty == true {
             foregroundChatLoadWaiters[hostID] = nil
-            foregroundChatLoadObservedHosts.remove(hostID)
+            foregroundChatLoadObservers[hostID] = nil
         }
         continuation.resume()
     }
 
     private func resumeAllForegroundChatLoadWaiters(on hostID: Host.ID) {
-        foregroundChatLoadObservedHosts.remove(hostID)
+        foregroundChatLoadObservers[hostID] = nil
         guard let waiters = foregroundChatLoadWaiters.removeValue(forKey: hostID) else { return }
         for continuation in waiters.values {
             continuation.resume()
@@ -1908,7 +1911,7 @@ final class ConsoleStore {
     }
 
     private func resumeAllForegroundChatLoadWaiters() {
-        foregroundChatLoadObservedHosts.removeAll()
+        foregroundChatLoadObservers.removeAll()
         let allWaiters = foregroundChatLoadWaiters
         foregroundChatLoadWaiters.removeAll()
         for waiters in allWaiters.values {
@@ -4337,18 +4340,17 @@ final class ConsoleStore {
         }
         guard !Task.isCancelled, projections[id.hostID] === rex, rex.server?.instanceID == instance,
               rex.antigravityForeground(in: id.paneID) == pid else { return }
-        let conversation: String?
-        if case .bound(let bound, _, _) = evidence {
-            conversation = bound
-        } else {
-            conversation = nil
-        }
-        let check = RexAntigravityCheck(instance: instance, pid: pid, conversation: conversation)
+        let opensChat =
+            switch evidence {
+            case .bound, .unavailable(.noConversationYet): true
+            default: false
+            }
+        let check = RexAntigravityCheck(instance: instance, pid: pid, opensChat: opensChat)
         if rexAntigravityChecks[id] != check { rexAntigravityChecks[id] = check }
     }
 
     func awaitsAntigravityCheck(_ id: ConsoleAgent.ID) -> Bool {
-        capabilities(for: id.hostID).requiresBoundAntigravity && antigravityChat(for: id) == .checking
+        capabilities(for: id.hostID).checksAntigravityChat && antigravityChat(for: id) == .checking
     }
 
     private func backgroundChatProgram(for agent: ConsoleAgent) -> ChatProgram? {
@@ -4356,14 +4358,14 @@ final class ConsoleStore {
         return chatProgram(for: agent)
     }
 
-    private func hasBoundAntigravity(_ agent: ConsoleAgent) -> Bool {
-        antigravityChat(for: agent.id) == .bound
+    private func opensAntigravityChat(_ agent: ConsoleAgent) -> Bool {
+        antigravityChat(for: agent.id) == .opens
     }
 
     private func antigravityChat(for id: ConsoleAgent.ID) -> RexAntigravityChat {
         guard let rex = projections[id.hostID] as? RexConsoleProjection else { return .unavailable }
         if let check = rexAntigravityChecks[id], antigravityCheckHolds(check, at: id) {
-            return check.conversation == nil ? .unavailable : .bound
+            return check.opensChat ? .opens : .unavailable
         }
         guard rex.departedAgentsByPane[id.paneID] == nil else { return .unavailable }
         guard rex.isInventoryCurrent, !rex.awaitsForeground(in: id.paneID) else { return .checking }
@@ -4385,7 +4387,7 @@ final class ConsoleStore {
         }
         let capabilities = capabilities(for: agent.hostID)
         guard capabilities.chat else { return nil }
-        if capabilities.requiresBoundAntigravity, agent.agent.kind == ChatProgram.agy.rawValue,
+        if capabilities.checksAntigravityChat, agent.agent.kind == ChatProgram.agy.rawValue,
             antigravityChat(for: agent.id) == .unavailable
         {
             return nil
