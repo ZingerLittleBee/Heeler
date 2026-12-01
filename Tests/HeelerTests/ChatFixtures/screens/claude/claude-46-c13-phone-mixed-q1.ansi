@@ -1,0 +1,40 @@
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mdescription each. Q1 header "Colors": "Which colors?" [0m[48;2;55;55;55m      [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55moptions "Red", "Green, light", "Blue (dark)". Q2 header [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m"Letters": "Which letters?" options "Alpha", "Beta [0m[48;2;55;55;55m         [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m\"quoted\" one". Then reply with my answers only.[0m[48;2;55;55;55m           [0m
+
+[0m[38;2;153;153;153m⏺[0m Answered Claude's questions:
+[0m[38;2;153;153;153m  ⎿  · Which colors? → Red, "Green, light", Blue (dark)[0m
+     [0m[38;2;153;153;153m· Which letters? → Alpha, "Beta \"quoted\" one"[0m
+
+[0m[38;2;255;255;255m⏺[0m - Colors: Red; Green, light; Blue (dark)
+  - Letters: Alpha; Beta "quoted" one
+     
+[0m[38;2;153;153;153m✻ Baked for 3s · done 2:29 PM[0m
+
+[0m[38;2;153;153;153m[48;2;55;55;55m❯ [0m[38;2;255;255;255m[48;2;55;55;55m1Use the AskUserQuestion tool exactly once with three [0m[48;2;55;55;55m      [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mquestions, text and labels verbatim, a short description [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55meach. Q1 header "Size", single-select: "Which size?" [0m[48;2;55;55;55m       [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55moptions "Small", "Large". Q2 header "Platforms", [0m[48;2;55;55;55m           [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mmultiSelect true: "Which platforms should the first release[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55msupport, given that the team has only two engineers and a [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mfixed launch date in the spring?" options "iPhone and iPad,[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55msharing one universal build (Recommended)", "Mac, through [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mCatalyst, if it costs under a week", "Apple Watch \"lite\" [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mfor notifications". Q3 header "Name", single-select: "What [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mshould the app be called on the store?" options "Drafts [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mSync", "Paper Trail". Then reply with my answers only.[0m[48;2;55;55;55m      [0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────[0m
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Size [0m ☐ Platforms  ☐ Name  ✔ Submit  →
+
+[0m[1m[38;2;255;255;255mWhich size?[0m
+
+[0m[38;2;177;185;249m❯[0m [0m[38;2;153;153;153m1.[0m [0m[38;2;177;185;249mSmall[0m
+     [0m[38;2;153;153;153mThe smaller option.[0m
+  [0m[38;2;153;153;153m2.[0m Large
+     [0m[38;2;153;153;153mThe larger option.[0m
+  [0m[38;2;153;153;153m3. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────[0m
+  4. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m
