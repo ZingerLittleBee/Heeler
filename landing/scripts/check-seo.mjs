@@ -156,7 +156,6 @@ for (const question of faq.mainEntity) {
 const faqStart = home.indexOf('id="faq"');
 assert.ok(hasAnchorWithHref(home.slice(faqStart, home.indexOf('</section>', faqStart)), '/herdr'), 'homepage FAQ must link /herdr');
 
-// /herdr page checks: metadata, CTA, back link, guides, official app comparison, and JSON-LD ids.
 const herdr = read('herdr.html');
 const herdrTitle = decodeEntities(herdr.match(/<title>([^<]+)<\/title>/)[1]);
 const herdrDescription = decodeEntities(herdr.match(/<meta name="description" content="([^"]+)"/)[1]);
