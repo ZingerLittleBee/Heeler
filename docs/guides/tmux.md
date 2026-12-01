@@ -169,6 +169,8 @@ Everyday terminal and Chat use do not require the Host Helper. Install it on mac
 
 Open the Host in **Hosts**, tap its **Tmux** Server, tap **Host Helper**, review **Files This Writes**, tap **Install**, and turn on the Host under **Settings > Notifications**, following the same steps and status table as [Connect Herdr Core](herdr-core.md#host-helper). Removing the Host Helper leaves any [Claude Code hooks](#claude-code-hooks) you added working.
 
+For what each notification means and what to check when none arrive, see [Get Agent Notifications and Live Activity](notifications.md).
+
 ## Known limits
 
 - **macOS and Linux with Tmux 3.3 or newer:** Native Windows is not supported, and Tmux servers are chosen by `-L` socket name rather than a custom `-S` socket path.
