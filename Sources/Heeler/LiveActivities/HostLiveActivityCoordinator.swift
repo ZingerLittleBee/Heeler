@@ -309,7 +309,11 @@ final class HostLiveActivityCoordinator {
         let trackedIDs = Set(sessions.values.map(\.id))
         for (hostID, session) in sessions {
             let state = states[session.id] ?? .dismissed
-            if !state.isRunning { considerState(state, hostID: hostID) }
+            if state.isRunning {
+                sessions[hostID]?.needsRelevanceReconciliation = true
+            } else {
+                considerState(state, hostID: hostID)
+            }
         }
 
         var tracked = Set(pipes.keys).union(settleTasks.keys).union(writerTasks.keys)
@@ -454,7 +458,12 @@ final class HostLiveActivityCoordinator {
         }
 
         if let session = sessions[hostID] {
-            controller.update(id: session.id, content: content)
+            let previous = session.needsRelevanceReconciliation ? nil : applied[hostID]
+            let refreshesRelevance = previous.map {
+                $0.counts != desired.counts || $0.statusCountsByPaneID != desired.statusCountsByPaneID
+            } ?? false
+            controller.update(id: session.id, content: content, refreshesRelevance: refreshesRelevance)
+            sessions[hostID]?.needsRelevanceReconciliation = false
             applied[hostID] = desired
             reconcileNotes[hostID] = String(localized: "active — updated")
             return
@@ -580,6 +589,8 @@ final class HostLiveActivityCoordinator {
     private struct ActivitySession: Sendable {
         var id: String
         var awaitingFirstSnapshot: Bool
+        /// The relay may have changed the score while the app was away.
+        var needsRelevanceReconciliation = false
         var tokenTask: Task<Void, Never>
         var stateTask: Task<Void, Never>
     }
