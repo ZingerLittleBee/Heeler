@@ -1,0 +1,24 @@
+name = "heeler-site-redirects"
+main = "src/index.js"
+compatibility_date = "2026-07-01"
+workers_dev = false
+
+[[routes]]
+pattern = "heeler.bybee.dev"
+custom_domain = true
+
+[[routes]]
+pattern = "docs.heeler.bybee.dev"
+custom_domain = true
+
+[[routes]]
+pattern = "www.heelerapp.com"
+custom_domain = true
+
+[[routes]]
+pattern = "heeler.si"
+custom_domain = true
+
+[[routes]]
+pattern = "www.heeler.si"
+custom_domain = true
