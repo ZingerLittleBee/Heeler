@@ -1872,7 +1872,7 @@ struct AgentChatStoreTests {
             await fixture.files.write(NumberedChatReducer.lines(0..<30), at: Self.path(Self.first))
             await fixture.store.step()
             let shown = Self.ids(fixture.store).count
-            await fixture.files.failNext(.read, path: Self.path(Self.first), with: TransportError.hostFileTimedOut)
+            await fixture.files.failNext(.read, path: Self.path(Self.first), with: TransportError.channelFailed(detail: "read"))
             fixture.store.loadOlder()
             await fixture.store.step()
             guard case .failed = fixture.store.conversation.older else {
@@ -5196,7 +5196,7 @@ struct AgentChatStoreTests {
         let fixture = Fixture(session: Self.first)
         await fixture.files.write(NumberedChatReducer.lines(0..<4), at: Self.path(Self.first))
 
-        let prefetched = await fixture.store.prefetch()
+        let prefetched = await fixture.store.prefetch(warmTimeline: true)
 
         #expect(prefetched)
         #expect(fixture.store.timeline.state.isReady)

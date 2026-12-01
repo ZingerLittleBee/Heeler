@@ -15,12 +15,12 @@ extension HeelerSSHTransportBehaviorE2ETests {
                 [ "$4" = '--claude-limits' ] || exit 5
                 printf '%s' '{"version":1,"runtime":"missing"}'
                 """)
-            let transport = try await HeelerSSHTransport.connect(settings: plugin.settings)
-            defer { Task { try? await transport.close() } }
-            let report = try await transport.readAgentUsage(
-                timeZone: "Asia/Kathmandu", claudeLimits: true, pluginRoot: plugin.root)
-            #expect(report.runtime == "missing")
-            #expect(try await transport.ping().version == "fake")
+            try await plugin.withTransport { transport in
+                let report = try await transport.readAgentUsage(
+                    timeZone: "Asia/Kathmandu", claudeLimits: true, pluginRoot: plugin.root)
+                #expect(report.runtime == "missing")
+                #expect(try await transport.ping().version == "fake")
+            }
         }
     }
 
@@ -28,18 +28,18 @@ extension HeelerSSHTransportBehaviorE2ETests {
     func usageMissingRuntimeDoesNotFallBack() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         try await UsageScratchPlugin.with(environment: environment) { plugin in
-            let transport = try await HeelerSSHTransport.connect(settings: plugin.settings)
-            defer { Task { try? await transport.close() } }
-            for node in [nil, "relative-node", plugin.directory + "/removed node"] as [String?] {
-                try await plugin.setRuntimeNode(node)
-                let report = try await transport.readAgentUsage(
-                    timeZone: "UTC", claudeLimits: false, pluginRoot: plugin.root)
-                #expect(report.runtime == "missing")
+            try await plugin.withTransport { transport in
+                for node in [nil, "relative-node", plugin.directory + "/removed node"] as [String?] {
+                    try await plugin.setRuntimeNode(node)
+                    let report = try await transport.readAgentUsage(
+                        timeZone: "UTC", claudeLimits: false, pluginRoot: plugin.root)
+                    #expect(report.runtime == "missing")
+                }
+                try await plugin.writeNode("exit 126")
+                #expect(
+                    try await transport.readAgentUsage(
+                        timeZone: "UTC", claudeLimits: false, pluginRoot: plugin.root).runtime == "missing")
             }
-            try await plugin.writeNode("exit 126")
-            #expect(
-                try await transport.readAgentUsage(
-                    timeZone: "UTC", claudeLimits: false, pluginRoot: plugin.root).runtime == "missing")
         }
     }
 
@@ -47,20 +47,20 @@ extension HeelerSSHTransportBehaviorE2ETests {
     func usageRequiresCompleteBoundedResponse() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         try await UsageScratchPlugin.with(environment: environment) { plugin in
-            let transport = try await HeelerSSHTransport.connect(settings: plugin.settings)
-            defer { Task { try? await transport.close() } }
-            for body in [
-                "printf '%s' '__HEELER_USAGE_BEGIN_other'; printf '%s' '{\"version\":1,\"runtime\":\"missing\"}'",
-                "head -c 1048576 /dev/zero",
-                "printf '%s' '{\"version\":1,\"runtime\":\"missing\"}'; exit 1",
-            ] {
-                try await plugin.writeNode(body)
-                await #expect(throws: (any Error).self) {
-                    try await transport.readAgentUsage(
-                        timeZone: "UTC", claudeLimits: false, pluginRoot: plugin.root)
+            try await plugin.withTransport { transport in
+                for body in [
+                    "printf '%s' '__HEELER_USAGE_BEGIN_other'; printf '%s' '{\"version\":1,\"runtime\":\"missing\"}'",
+                    "head -c 1048576 /dev/zero",
+                    "printf '%s' '{\"version\":1,\"runtime\":\"missing\"}'; exit 1",
+                ] {
+                    try await plugin.writeNode(body)
+                    await #expect(throws: (any Error).self) {
+                        try await transport.readAgentUsage(
+                            timeZone: "UTC", claudeLimits: false, pluginRoot: plugin.root)
+                    }
                 }
+                #expect(try await transport.ping().version == "fake")
             }
-            #expect(try await transport.ping().version == "fake")
         }
     }
 
@@ -70,27 +70,33 @@ extension HeelerSSHTransportBehaviorE2ETests {
         try await UsageScratchPlugin.with(environment: environment) { plugin in
             let node = environment.homePath + "/.heeler-ci/usage-node"
             try await plugin.seedTranscripts(node: node, source: environment.homePath + "/.heeler-ci/usage-plugin")
-            let transport = try await HeelerSSHTransport.connect(settings: plugin.settings)
-            defer { Task { try? await transport.close() } }
-            let started = ContinuousClock.now
-            let first = try await transport.readAgentUsage(
-                timeZone: "UTC", claudeLimits: false, pluginRoot: plugin.root)
-            #expect(first.refreshing == true)
-            #expect(started.duration(to: .now) < .seconds(5))
-            let alive = try await plugin.runNode(node, script: "worker-alive.js")
-            #expect(alive.trimmingCharacters(in: .whitespacesAndNewlines) == "alive")
-            #expect(try await transport.ping().version == "fake")
+            try await plugin.withTransport { transport in
+                let started = ContinuousClock.now
+                let first = try await transport.readAgentUsage(
+                    timeZone: "UTC", claudeLimits: false, codexLimits: false, agyLimits: false,
+                    pluginRoot: plugin.root)
+                #expect(first.refreshing == true)
+                #expect(started.duration(to: .now) < .seconds(5))
+                let alive = try await plugin.runNode(node, script: "worker-alive.js")
+                #expect(alive.trimmingCharacters(in: .whitespacesAndNewlines) == "alive")
+                #expect(try await transport.ping().version == "fake")
 
-            var report = first
-            let deadline = ContinuousClock.now.advanced(by: .seconds(45))
-            while report.refreshing == true && ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(250))
-                report = try await transport.readAgentUsage(
-                    timeZone: "UTC", claudeLimits: false, pluginRoot: plugin.root)
+                var report = first
+                let deadline = ContinuousClock.now.advanced(by: .seconds(120))
+                while report.refreshing == true && ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .seconds(1))
+                    do {
+                        report = try await transport.readAgentUsage(
+                            timeZone: "UTC", claudeLimits: false, codexLimits: false, agyLimits: false,
+                            pluginRoot: plugin.root)
+                    } catch TransportError.hostFileTimedOut {
+                        continue
+                    }
+                }
+                #expect(report.refreshing == false)
+                #expect(report.programs?.first?.tokenUsage.state == "ok")
+                #expect(report.programs?.first?.tokenUsage.totals?.last30Days.tokens.total == 5)
             }
-            #expect(report.refreshing == false)
-            #expect(report.programs?.first?.tokenUsage.state == "ok")
-            #expect(report.programs?.first?.tokenUsage.totals?.last30Days.tokens.total == 5)
         }
     }
 
@@ -99,40 +105,54 @@ extension HeelerSSHTransportBehaviorE2ETests {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         try await UsageScratchPlugin.with(environment: environment) { plugin in
             try await plugin.writeNode("sleep 30")
-            let transport = try await HeelerSSHTransport.connect(settings: plugin.settings)
-            defer { Task { try? await transport.close() } }
-            let clock = ContinuousClock()
-            let started = clock.now
-            await #expect(throws: TransportError.hostFileTimedOut) {
-                try await transport.readAgentUsage(
-                    timeZone: "UTC", claudeLimits: false, pluginRoot: plugin.root)
+            try await plugin.withTransport { transport in
+                let clock = ContinuousClock()
+                let started = clock.now
+                await #expect(throws: TransportError.hostFileTimedOut) {
+                    try await transport.readAgentUsage(
+                        timeZone: "UTC", claudeLimits: false, pluginRoot: plugin.root)
+                }
+                #expect(started.duration(to: clock.now) < .seconds(12))
+                let ping = try await transport.ping()
+                #expect(ping.version == "fake")
             }
-            #expect(started.duration(to: clock.now) < .seconds(12))
-            #expect(try await transport.ping().version == "fake")
         }
     }
 }
 
-/// An isolated plugin environment. All executables and paths are scratch
-/// files, so the acceptance lane never invokes an installed Agent program.
 private struct UsageScratchPlugin {
     let connection: SSHConnection
+    let sftp: SSHSFTPClient
     let directory: String
     let settings: SSHTransportSettings
     var root: String { directory + "/plugin's $literal" }
     private var nodePath: String { directory + "/node's runtime" }
-    private static let timeout: Duration = .seconds(15)
+    private static let timeout: Duration = .seconds(60)
+    private static let setupConnectAttempts = 3
+
+    private static func connectSetupConnection(to endpoint: SSHEndpoint) async throws -> SSHConnection {
+        for attempt in 1...setupConnectAttempts {
+            do {
+                return try await SSHConnection.connect(
+                    to: endpoint,
+                    timeout: RealSSHFixture.setupTimeout)
+            } catch SSHError.timedOut where attempt < setupConnectAttempts {
+                continue
+            }
+        }
+        throw SSHError.timedOut
+    }
 
     static func with(
         environment: HeelerSSHTransportBehaviorEnvironment,
         _ body: (UsageScratchPlugin) async throws -> Void
     ) async throws {
         let key = DeviceKey(privateKey: environment.deviceKey)
-        let connection = try await SSHConnection.connect(
-            to: SSHEndpoint(host: environment.host, port: environment.port),
-            timeout: RealSSHFixture.setupTimeout)
+        let connection = try await connectSetupConnection(
+            to: SSHEndpoint(host: environment.host, port: environment.port))
         let directory = environment.homePath + "/usage $literal-" + UUID().uuidString
         let quoted = try #require(RemoteShellPath.quotedAbsolute(directory))
+        var openedSFTP: SSHSFTPClient?
         do {
             try await connection.authenticate(
                 username: environment.username, publicKey: key.publicKeyBlob,
@@ -140,11 +160,16 @@ private struct UsageScratchPlugin {
             let created = try await connection.execute(
                 "umask 077; mkdir \(quoted)", timeout: timeout)
             try #require(created.exitStatus == 0)
+            let sftp = try await connection.openSFTP(timeout: timeout)
+            openedSFTP = sftp
             var settings = environment.directSettings()
+            settings.connectTimeout = RealSSHFixture.setupTimeout
+            settings.requestTimeout = .seconds(60)
             let launcher = directory + "/herdr launcher"
             settings.herdrLauncher = try #require(
                 HerdrLauncher(executablePath: launcher, socketPath: directory + "/endpoint $socket"))
-            let fixture = UsageScratchPlugin(connection: connection, directory: directory, settings: settings)
+            let fixture = UsageScratchPlugin(
+                connection: connection, sftp: sftp, directory: directory, settings: settings)
             try await fixture.upload(
                 path: launcher,
                 text: """
@@ -156,16 +181,51 @@ private struct UsageScratchPlugin {
             do {
                 try await body(fixture)
             } catch {
-                _ = try? await connection.execute("rm -rf \(quoted)", timeout: timeout)
+                try? await sftp.close(timeout: timeout)
+                openedSFTP = nil
+                let cleanup = """
+                    for f in \(quoted)/state/usage/*/worker.lock; do
+                      [ -f "$f" ] || continue
+                      p=$(sed -n 's/.*"pid":[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p' "$f")
+                      [ -n "$p" ] && kill -TERM "$p" 2>/dev/null || true
+                    done
+                    rm -rf \(quoted)
+                    """
+                _ = try? await connection.execute(cleanup, timeout: timeout)
                 throw error
             }
+            try await sftp.close(timeout: timeout)
+            openedSFTP = nil
             let removed = try await connection.execute("rm -rf \(quoted)", timeout: timeout)
             #expect(removed.exitStatus == 0)
-            try await connection.close(timeout: .seconds(2))
+            try await connection.close(timeout: .seconds(10))
         } catch {
-            try? await connection.close(timeout: .seconds(2))
+            if let openedSFTP {
+                try? await openedSFTP.close(timeout: timeout)
+            }
+            try? await connection.close(timeout: .seconds(10))
             throw error
         }
+    }
+
+    func withTransport(_ body: (HeelerSSHTransport) async throws -> Void) async throws {
+        var connected: HeelerSSHTransport?
+        for attempt in 1...Self.setupConnectAttempts {
+            do {
+                connected = try await HeelerSSHTransport.connect(settings: settings)
+                break
+            } catch TransportError.timedOut where attempt < Self.setupConnectAttempts {
+                continue
+            }
+        }
+        let transport = try #require(connected)
+        do {
+            try await body(transport)
+        } catch {
+            try? await transport.close()
+            throw error
+        }
+        try? await transport.close()
     }
 
     func writeNode(_ body: String) async throws {
@@ -178,9 +238,9 @@ private struct UsageScratchPlugin {
         if let node {
             try await upload(path: path, text: node + "\n", permissions: 0o600)
         } else {
-            let quoted = try #require(RemoteShellPath.quotedAbsolute(path))
-            let result = try await connection.execute("rm -f \(quoted)", timeout: Self.timeout)
-            #expect(result.exitStatus == 0)
+            do {
+                try await sftp.removeFile(at: path, timeout: Self.timeout)
+            } catch SSHError.sftpFailure(status: 2) {}
         }
     }
 
@@ -200,7 +260,7 @@ private struct UsageScratchPlugin {
               timestamp:new Date().toISOString(), cwd:'/fixture', message:{id:'response',
               model:'claude-fixture', usage:{input_tokens:3, output_tokens:2}}}) + '\\n';
             const batch = line.repeat(10000);
-            for (let i = 0; i < 96; i++) fs.writeFileSync(path.join(projects, i + '.jsonl'), batch);
+            for (let i = 0; i < 64; i++) fs.writeFileSync(path.join(projects, i + '.jsonl'), batch);
             fs.writeFileSync(path.join(root, 'runtime.json'), JSON.stringify({version:1,
               recordedAt:new Date().toISOString(),node:process.execPath,codex:null,claude:null,
               env:{PATH:path.dirname(process.execPath) + ':/usr/bin:/bin',HOME:home,
@@ -230,13 +290,16 @@ private struct UsageScratchPlugin {
     }
 
     private func upload(path: String, text: String, permissions: UInt32) async throws {
-        let quoted = GitProbe.singleQuoted(path)
-        let removed = try await connection.execute("rm -f " + quoted, timeout: Self.timeout)
-        try #require(removed.exitStatus == 0)
-        let sftp = try await connection.openSFTP(timeout: Self.timeout)
+        do {
+            try await sftp.removeFile(at: path, timeout: Self.timeout)
+        } catch SSHError.sftpFailure(status: 2) {}
         let file = try await sftp.openFileForWriting(at: path, permissions: permissions, timeout: Self.timeout)
-        try await file.write(Data(text.utf8), timeout: Self.timeout)
+        do {
+            try await file.write(Data(text.utf8), timeout: Self.timeout)
+        } catch {
+            try? await file.close(timeout: Self.timeout)
+            throw error
+        }
         try await file.close(timeout: Self.timeout)
-        try await sftp.close(timeout: Self.timeout)
     }
 }

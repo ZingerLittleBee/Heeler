@@ -608,7 +608,7 @@ import Testing
         let record = try await editor.apply(change)
         #expect(await files.files[Self.config] == Self.edited)
         #expect(await files.files[staleTui] == Self.plugin[2].contents)
-        #expect(await files.journal == ["mkdir \(Self.folder)", "write \(staleTui)"])
+        #expect(await files.journal == ["write \(staleTui)"])
 
         #expect(try await editor.propose(Self.edit) == .alreadyApplied(path: Self.config))
 

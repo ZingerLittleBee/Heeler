@@ -31,6 +31,8 @@ struct HerdrCoreWindowsTransportTests {
                 await host.setConnected(true)
                 return host.transport()
             },
+            reconnectPolicy: ReconnectPolicy(
+                initialDelay: .seconds(1), multiplier: 2, maxDelay: .seconds(30), jitterFraction: 0),
             keepalive: nil,
             sleep: clock.parkedSleep(for:))
     }

@@ -463,7 +463,7 @@ struct TransportErrorPresentationTests {
         #expect(presentation.detail == "/Users/ada/Library/Application Support/Example/bin/herdr")
         #expect(
             presentation.recoverySuggestion
-                == "Check that this launcher exists, is executable, and can start herdr. "
+                == "Check that this launcher exists, is executable, and can start Herdr. "
                 + "Pair the Host again if its path changed.")
         #expect(
             presentation.message

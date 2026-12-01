@@ -110,7 +110,8 @@ final class ConsoleChatCache {
     /// restore. A load already in flight reads the current trust itself.
     func revalidate(on host: Host) {
         guard hosts[host.id] == host, loads[host.id] == nil else { return }
-        flushPendingDirectoryWrite(for: host.id)
+        debounceTasks.removeValue(forKey: host.id)?.cancel()
+        let pendingWrite = pendingDirectoryContents.removeValue(forKey: host.id)
         let revision = revisions[host.id, default: 0]
         loads[host.id] = Task { [weak self, cache, write = writes[host.id]] in
             await write?.value
@@ -127,6 +128,9 @@ final class ConsoleChatCache {
                 structures[host.id] = nil
                 sidebarSnapshots[host.id] = nil
                 confirmed = confirmed.filter { $0.key.hostID != host.id }
+            } else if let pendingWrite, pendingDirectoryContents[host.id] == nil {
+                pendingDirectoryContents[host.id] = pendingWrite
+                flushPendingDirectoryWrite(for: host.id)
             }
             applyPendingUpdates(on: host)
             if cleared {

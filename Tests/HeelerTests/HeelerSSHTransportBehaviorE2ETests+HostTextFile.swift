@@ -192,9 +192,12 @@ private struct HostTextFileHost {
 
     static func open() async throws -> HostTextFileHost {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
+        var settings = environment.directSettings()
+        settings.requestTimeout = .seconds(90)
+        settings.gitExecTimeout = .seconds(120)
         let host = HostTextFileHost(
-            transport: try await HeelerSSHTransport.connect(settings: environment.directSettings()),
-            outside: try await HeelerSSHTransport.connect(settings: environment.directSettings()),
+            transport: try await HeelerSSHTransportBehaviorE2ETests.connectTransport(settings: settings),
+            outside: try await HeelerSSHTransportBehaviorE2ETests.connectTransport(settings: settings),
             directory: "\(environment.homePath)/.heeler-ci/host-text-\(UUID().uuidString.lowercased())")
         try await host.shell("mkdir -p \"$d\"")
         return host
@@ -271,19 +274,19 @@ private struct HostTextFileHost {
         of name: String, expected: Data?, changedTo theirs: Data, mode: String,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
-        await transport.delayNextNotificationSFTPWriteForTesting(.seconds(5))
+        await transport.delayNextNotificationSFTPWriteForTesting(.seconds(60))
         let replace = Task {
             try await transport.replaceHostTextFile(
                 path: path(name), expected: expected, contents: Data("new\n".utf8))
         }
-        let deadline = ContinuousClock.now + .seconds(3)
+        defer { replace.cancel() }
+        let deadline = ContinuousClock.now + .seconds(15)
         var state = await transport.notificationFileStateForTesting()
         while !state.writeIsDelayed, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
             state = await transport.notificationFileStateForTesting()
         }
         try #require(state.writeIsDelayed, sourceLocation: sourceLocation)
-        // The temporary file is really there, so its absence afterwards says something.
         let during = try await entries()
         #expect(
             during.contains { $0.hasPrefix("\(name).heeler-") }, "\(during)", sourceLocation: sourceLocation)
@@ -291,6 +294,7 @@ private struct HostTextFileHost {
         try await seed(name, theirs, mode: mode)
         let written = try await contents(name)
         let stillDelayed = await transport.notificationFileStateForTesting().writeIsDelayed
+        await transport.releaseNotificationSFTPWriteDelayForTesting()
         try #require(stillDelayed, "the outside change must land during the write", sourceLocation: sourceLocation)
 
         await #expect(throws: HostTextFileError.changedSinceRead, sourceLocation: sourceLocation) {

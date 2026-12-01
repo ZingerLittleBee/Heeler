@@ -524,12 +524,19 @@ struct ChangesAutoRefreshTests {
             rows.rowDisappeared(agentA.id)
             rows.rowDisappeared(agentB.id)
         }
-        await Self.drain()
+        await Self.waitUntil {
+            let countA = await clockA.durations.count
+            let countB = await clockB.durations.count
+            return countA >= 1 && countB >= 1
+        }
         await clockA.fireAll()
         await clockB.fireAll()
         await Self.waitUntil {
             rows.store(for: agentA)?.phase == .loaded(firstRead.changes)
                 && rows.store(for: agentB)?.phase == .loaded(firstRead.changes)
+                && rows.store(for: agentB)?.freshness != nil
+                && rows.store(for: agentA)?.activeRead == nil
+                && rows.store(for: agentB)?.activeRead == nil
         }
         #expect(await transport.changesReadRequests.count == 1)
 
@@ -542,9 +549,9 @@ struct ChangesAutoRefreshTests {
         // While A's read is in flight, B exits Working and its debounce queues
         // a post-Working refresh behind the Host gate.
         statusB.continuation.yield(.init(status: .done, liveUpdatesAvailable: true))
-        await Self.drain()
+        await Self.waitUntil { await clockB.durations.count >= 2 }
         await clockB.fireAll()
-        await Self.drain()
+        await Self.waitUntil { rows.store(for: agentB)?.isRefreshing == true }
 
         // Hold B's post-Working read too so we can observe B's state right
         // after A's older snapshot finishes.
@@ -637,11 +644,21 @@ struct ChangesAutoRefreshTests {
         for _ in 0..<100 { await Task.yield() }
     }
 
-    private static func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0..<2_000 {
-            if condition() { return }
+    private static func waitUntil(
+        timeout: Duration = .seconds(5),
+        sourceLocation: SourceLocation = #_sourceLocation,
+        _ condition: @MainActor () async -> Bool
+    ) async {
+        for _ in 0..<100 {
+            if await condition() { return }
             await Task.yield()
         }
-        #expect(condition())
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if await condition() { return }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        let satisfied = await condition()
+        #expect(satisfied, sourceLocation: sourceLocation)
     }
 }

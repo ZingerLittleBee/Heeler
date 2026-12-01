@@ -373,11 +373,20 @@ actor RexTerminalAttach {
         let paster = TerminalAttachPaster(
             refusal: { text in Self.pasteRefusal(text, on: connection) },
             paste: { text in input.perform { await attach.paste(text) } })
+        let ownershipOrder = OwnershipOrder()
         let ownership = TerminalSizeOwnership(
-            take: { await attach.take() },
-            fit: { await attach.fit() },
+            take: {
+                guard let operation = await ownershipOrder.enqueueResult({ await attach.enqueueTakeOperation(automatic: false) }).value
+                else { return .notSent }
+                return await operation.value
+            },
+            fit: {
+                guard let operation = await ownershipOrder.enqueueResult({ await attach.enqueueTakeOperation(automatic: true) }).value
+                else { return .notSent }
+                return await operation.value
+            },
             opened: { await attach.openingFitOutcome() },
-            viewerLeft: { Task { await attach.viewerLeft() } })
+            viewerLeft: { ownershipOrder.enqueue { await attach.viewerLeft() } })
         return TerminalAttachSession(
             output: { AsyncThrowingStream { try await attach.read() } },
             input: input,
@@ -746,20 +755,9 @@ actor RexTerminalAttach {
     static let takeReason = "take"
     static let lostReason = "lost"
 
-    /// Takes the block's size for the view, at the user's tap: this client
-    /// owns the block, and the view's grid is asked for as its owner. Waits
-    /// for a take or give back before it, and is never sent again.
-    func take() async -> TerminalSizeTake {
-        guard !stopped else { return .notSent }
-        return await enqueueTake(automatic: false).value
-    }
-
-    /// Takes the block's size for a view that shows the terminal again, on
-    /// its own: as `take`, through the same queue, gate and deadlines, but
-    /// nothing goes out while this client owns the block already.
-    func fit() async -> TerminalSizeTake {
-        guard !stopped else { return .notSent }
-        return await enqueueTake(automatic: true).value
+    func enqueueTakeOperation(automatic: Bool) -> Task<TerminalSizeTake, Never>? {
+        guard !stopped else { return nil }
+        return enqueueTake(automatic: automatic)
     }
 
     /// How the take the attach made on its own as it opened ended, once it
@@ -957,4 +955,24 @@ private struct RexOwnershipAnswer: Decodable {
     }
 
     let blocks: [Block]?
+}
+
+private final class OwnershipOrder: Sendable {
+    private let tail = Mutex<Task<Void, Never>?>(nil)
+
+    func enqueue(_ step: @escaping @Sendable () async -> Void) {
+        _ = enqueueResult(step)
+    }
+
+    func enqueueResult<T: Sendable>(_ step: @escaping @Sendable () async -> T) -> Task<T, Never> {
+        tail.withLock { previous in
+            let prior = previous
+            let next = Task {
+                await prior?.value
+                return await step()
+            }
+            previous = Task { _ = await next.value }
+            return next
+        }
+    }
 }

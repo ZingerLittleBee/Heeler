@@ -718,6 +718,8 @@ struct ConsoleStoreTests {
             await transport.scriptChat(files: files.hostFiles(), agent: Agent(info))
         }
 
+        var chatTiming = AgentChatStore.Timing()
+        chatTiming.timeoutBackoff = []
         let store = ConsoleStore(
             snapshotRetryDelay: .milliseconds(10),
             chatPrefetchRetryDelay: .milliseconds(10),
@@ -726,7 +728,8 @@ struct ConsoleStoreTests {
                     subscriptions: subscriptions, connect: { transport },
                     reconnectPolicy: Self.fastPolicy, keepalive: nil)
             },
-            chatAdapter: { _ in NumberedChatReducer.adapter() })
+            chatAdapter: { _ in NumberedChatReducer.adapter() },
+            chatTiming: chatTiming)
         defer { store.setHosts([]) }
 
         store.setHosts([host])
@@ -1269,12 +1272,14 @@ struct ConsoleStoreTests {
                 hostID: host.id, hostName: host.displayName, agent: saved,
                 workspaceLabel: nil, repositoryCheckout: nil))],
             for: host)
-        let transport = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        let first = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        let second = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        let queue = TransportQueue([first, second])
         let store = ConsoleStore(
             snapshotRetryDelay: .milliseconds(10), chatCache: cache,
             makeSession: { _, subscriptions in
                 EventsSession(
-                    subscriptions: subscriptions, connect: { transport },
+                    subscriptions: subscriptions, connect: { try await queue.next() },
                     reconnectPolicy: Self.fastPolicy, keepalive: nil)
             })
         defer { store.setHosts([]) }
@@ -1283,15 +1288,21 @@ struct ConsoleStoreTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil("the first connection should keep the saved binding") {
+            guard store.hostStatuses[host.id] == .connected,
+                store.hostPlatforms[host.id] == .posix,
+                store.agents.count == 1
+            else { return false }
             await store.cachedChats.settled()
             return await store.cachedChats.cachedSession(for: live, on: host) == savedSession
         }
 
         await trustKey(2)
-        await transport.failEventStream(.channelFailed(detail: "scripted reconnect"))
+        try await first.close()
         try await waitUntil("the reconnect should drop the other machine's binding") {
             await store.cachedChats.settled()
-            guard store.hostStatuses[host.id] == .connected else { return false }
+            guard store.hostStatuses[host.id] == .connected,
+                store.hostConnectionGenerations[host.id] == 1
+            else { return false }
             return await store.cachedChats.cachedSession(for: live, on: host) == nil
         }
         #expect(await cache.loadAgentDirectory(for: host).agents.isEmpty)
@@ -3900,8 +3911,11 @@ struct ConsoleStoreTests {
 
         try await waitUntil("online Host lists its Agent and offline Host begins retrying") {
             let count = await attempts.attemptCount
-            return store.agents.count == 1 && count >= 1
+            return store.agents.count == 1
+                && store.hostPlatforms[online.id] == .posix
+                && count >= 1
         }
+        let baselineAttempts = await attempts.attemptCount
 
         let agentsInvalidated = Mutex(false)
         let capabilitiesInvalidated = Mutex(false)
@@ -3920,7 +3934,7 @@ struct ConsoleStoreTests {
         }
 
         try await waitUntil("offline Host runs more reconnect attempts") {
-            await attempts.attemptCount >= 3
+            await attempts.attemptCount >= baselineAttempts + 2
         }
         try await Task.sleep(for: .milliseconds(30))
 
@@ -3987,7 +4001,6 @@ struct ConsoleStoreTests {
 
         let transport = ScriptedTransport(snapshot: .fixture(agents: [firstAgent]))
         await transport.scriptChat(files: gatedFiles, agent: Agent(firstAgent))
-        await transport.scriptChat(files: gatedFiles, agent: Agent(secondAgent))
         let changesRead = try ChangesStoreTests.read(GitProbeRecordings.hostile)
         await transport.scriptChangesReads([.success(changesRead), .success(changesRead)])
 
@@ -4023,6 +4036,7 @@ struct ConsoleStoreTests {
 
         // Introduce a second Agent candidate and visible list rows while the foreground
         // Chat initial open is still in flight.
+        await transport.scriptChat(files: gatedFiles, agent: Agent(secondAgent))
         await transport.setSnapshot(.fixture(agents: [firstAgent, secondAgent]))
         await store.refreshTerminalInventory(on: host.id)
         let secondRow = try #require(store.agents.first { $0.id == secondID })

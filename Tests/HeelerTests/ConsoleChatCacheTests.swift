@@ -400,6 +400,7 @@ struct ConsoleChatCacheTests {
         let expected = try await Self.saveTranscript(for: live, on: host, in: cache)
         let console = ConsoleStore(chatCache: cache)
         console.setHosts([host])
+        await console.cachedChats.settled()
         let chat = try #require(console.chatStore(for: live, program: .codex))
 
         await chat.step()

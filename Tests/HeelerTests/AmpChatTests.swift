@@ -516,10 +516,10 @@ struct AmpChatTests {
         let world = FakeRexWorld(sessions: [studio], platform: platform)
         let firstServer = FakeRexServer()
         await world.install(on: firstServer)
-        let idleScreen = try ScreenFixture.text("amp-01-idle")
-        await firstServer.answer(RexInventoryWire.terminalMethod("screen"), using: { _ in
-            .result(["screen": .string(idleScreen), "cols": 80, "rows": 24])
-        })
+        let idleLines = try ScreenFixture.text("amp-01-idle").split(separator: "\n").map(String.init)
+        let chatBlock = FakeRexChatBlock(lines: idleLines)
+        chatBlock.update { $0.columns = idleLines.map(\.count).max() ?? 80 }
+        await chatBlock.install(on: firstServer, world: world)
         let secondServer = FakeRexServer()
         await world.install(on: secondServer)
 

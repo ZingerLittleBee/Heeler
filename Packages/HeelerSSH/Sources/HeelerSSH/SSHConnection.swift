@@ -434,6 +434,10 @@ public final class SSHConnection: Sendable {
         await driver.delayNextSFTPWriteForTesting(delay)
     }
 
+    public func releaseSFTPWriteDelayForTesting() async {
+        await driver.releaseSFTPWriteDelayForTesting()
+    }
+
     public var isSFTPWriteDelayedForTesting: Bool {
         get async { await driver.isSFTPWriteDelayedForTesting }
     }

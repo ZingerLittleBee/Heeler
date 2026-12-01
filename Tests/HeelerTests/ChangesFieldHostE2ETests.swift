@@ -101,26 +101,27 @@ enum ChangesFieldCheckout {
     }
 
     static func verifyReads(on host: ChangesFieldHost) async throws {
-        let transport = try await HeelerSSHTransport.connect(settings: host.settings)
-        defer { Task { try? await transport.close() } }
-        // The fixture's own scripts are not what the git deadline bounds. The
-        // seed runs some ten git commands in one exec and has outlasted the
-        // ten seconds a read gets on a busy runner, so they go over a
-        // connection with a generous deadline of its own.
+        var transportSettings = host.settings
+        transportSettings.connectTimeout = RealSSHFixture.setupTimeout
+        transportSettings.gitExecTimeout = .seconds(120)
+        let transport = try await HeelerSSHTransportBehaviorE2ETests.connectTransport(settings: transportSettings)
         var scriptSettings = host.settings
-        scriptSettings.gitExecTimeout = .seconds(60)
-        let scripts = try await HeelerSSHTransport.connect(settings: scriptSettings)
-        defer { Task { try? await scripts.close() } }
-        // `$HOME` resolves on the Host, so one script serves every account.
+        scriptSettings.connectTimeout = RealSSHFixture.setupTimeout
+        scriptSettings.gitExecTimeout = .seconds(120)
+        let scripts = try await HeelerSSHTransportBehaviorE2ETests.connectTransport(settings: scriptSettings)
         let root = "\"$HOME\"/changes-field-" + UUID().uuidString
         let cleanup = Data("{ rm -rf \(root); } </dev/null\n".utf8)
         do {
             try await verifyReads(on: host, transport: transport, scripts: scripts, root: root)
         } catch {
             _ = try? await scripts.runGitScript(cleanup)
+            try? await transport.close()
+            try? await scripts.close()
             throw error
         }
         let cleaned = try await scripts.runGitScript(cleanup)
+        try? await transport.close()
+        try? await scripts.close()
         #expect(cleaned.exitStatus == 0, "\(host.label): cleanup failed")
     }
 

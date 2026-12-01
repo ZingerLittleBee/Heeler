@@ -416,7 +416,7 @@ struct RexHostOnboardingTests {
     @Test func aRexHostsChecksSayWhatIsMissing() async throws {
         let cases: [(ScriptedRexHost, String?, PreflightCheck, String)] = [
             (ScriptedRexHost(probe: ["kernel Darwin"]), nil, .herdrInstalled, "Rex was not found"),
-            (ScriptedRexHost(probe: ["kernel FreeBSD"]), nil, .herdrInstalled, "macOS and Linux"),
+            (ScriptedRexHost(probe: ["kernel FreeBSD"]), nil, .herdrInstalled, "macOS, Linux and Windows"),
             (
                 ScriptedRexHost(probe: ["kernel Linux", "socket 0 0 /run/rex/server.sock", "installed"]), nil,
                 .serverRunning, "may not use the socket"

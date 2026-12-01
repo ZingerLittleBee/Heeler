@@ -7,7 +7,9 @@ extension HeelerSSHTransportBehaviorE2ETests {
     @Test("an untracked directory lists its files over one exec")
     func untrackedDirectoryListsItsFiles() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(settings: environment.directSettings())
+        var settings = environment.directSettings()
+        settings.gitExecTimeout = .seconds(120)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
         let root = try #require(
             RemoteShellPath.quotedAbsolute(

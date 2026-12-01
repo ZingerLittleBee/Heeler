@@ -21,7 +21,7 @@ extension HeelerSSHTransportBehaviorE2ETests {
         let files = try harness.storeFiles()
         try #require(Set(files.keys) == ["opencode.db", "opencode.db-wal", "opencode.db-shm"])
         try await OpenCodeScratchStore.with(files, environment: environment) { store in
-            let transport = try await HeelerSSHTransport.connect(settings: environment.directSettings())
+            let transport = try await Self.connectTransport(settings: environment.directSettings())
             defer { Task { try? await transport.close() } }
             let before = try await store.snapshot()
 
@@ -58,7 +58,7 @@ extension HeelerSSHTransportBehaviorE2ETests {
         harness.closeConnection()
         let database = try #require(try harness.storeFiles()["opencode.db"])
         try await OpenCodeScratchStore.with(["opencode.db": database], environment: environment) { store in
-            let transport = try await HeelerSSHTransport.connect(settings: environment.directSettings())
+            let transport = try await Self.connectTransport(settings: environment.directSettings())
             defer { Task { try? await transport.close() } }
             let before = try await store.snapshot()
 
@@ -85,7 +85,7 @@ extension HeelerSSHTransportBehaviorE2ETests {
         try OpenCodeScratchStore.addRefusedCompaction(to: harness, session: session)
         let files = try harness.storeFiles()
         try await OpenCodeScratchStore.with(files, environment: environment) { store in
-            let transport = try await HeelerSSHTransport.connect(settings: environment.directSettings())
+            let transport = try await Self.connectTransport(settings: environment.directSettings())
             defer { Task { try? await transport.close() } }
             let before = try await store.snapshot()
 
@@ -128,7 +128,21 @@ private struct OpenCodeScratchStore {
         let description: String
     }
 
-    private static let timeout: Duration = .seconds(15)
+    private static let timeout: Duration = RealSSHFixture.setupTimeout
+    private static let setupConnectAttempts = 3
+
+    private static func connectSetupSSH(to endpoint: SSHEndpoint) async throws -> SSHConnection {
+        for attempt in 1...setupConnectAttempts {
+            do {
+                return try await SSHConnection.connect(
+                    to: endpoint,
+                    timeout: RealSSHFixture.setupTimeout)
+            } catch SSHError.timedOut where attempt < setupConnectAttempts {
+                continue
+            }
+        }
+        throw SSHError.timedOut
+    }
 
     let connection: SSHConnection
     let directory: String
@@ -143,9 +157,8 @@ private struct OpenCodeScratchStore {
         let directory = environment.homePath + "/.local/share/opencode"
         let quoted = try #require(RemoteShellPath.quotedAbsolute(directory))
         let deviceKey = DeviceKey(privateKey: environment.deviceKey)
-        let connection = try await SSHConnection.connect(
-            to: SSHEndpoint(host: environment.host, port: environment.port),
-            timeout: RealSSHFixture.setupTimeout)
+        let connection = try await connectSetupSSH(
+            to: SSHEndpoint(host: environment.host, port: environment.port))
         do {
             try await connection.authenticate(
                 username: environment.username, publicKey: deviceKey.publicKeyBlob,

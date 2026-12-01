@@ -159,9 +159,11 @@ struct HerdrCoreStagingTests {
 
     @Test func aPlatformChangesNothingForAHerdrTUIHostOrAnUnconfirmedOne() {
         for platform in [nil, HostPlatform.posix, .nativeWindows] {
-            #expect(HostCapabilities(serverKind: .herdrTUI, platform: platform) == HostCapabilities(serverKind: .herdrTUI))
-            #expect(HostCapabilities(serverKind: .herdrTUI, platform: platform).uploads)
-            #expect(HostCapabilities(serverKind: .herdrTUI, platform: platform).composerSend)
+            let tui = HostCapabilities(serverKind: .herdrTUI, platform: platform)
+            #expect(tui.uploads)
+            #expect(tui.composerSend)
+            #expect(tui.isNativeWindowsTUI == (platform == .nativeWindows))
+            #expect(HostCapabilities(serverKind: .unconfirmed, platform: platform) == HostCapabilities(serverKind: .unconfirmed))
             #expect(!HostCapabilities(serverKind: .unconfirmed, platform: platform).uploads)
             #expect(!HostCapabilities(serverKind: .unconfirmed, platform: platform).composerSend)
         }

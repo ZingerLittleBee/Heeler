@@ -942,7 +942,7 @@ struct StartAgentStoreTests {
             store.state
                 == .failed(
                     "The Host's shell didn't accept a launch command this long within 10 seconds. "
-                        + "On a Mac, herdr accepts at most 1,024 bytes until the shell's line "
+                        + "On a Mac, Herdr accepts at most 1,024 bytes until the shell's line "
                         + "editor starts, and some shells, such as dash, never start one. "
                         + "Shorten the arguments and try again."))
     }

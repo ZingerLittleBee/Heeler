@@ -45,10 +45,15 @@ actor TmuxControlClient {
         case dropped
     }
 
+    private struct QueuedLine: Sendable {
+        let data: Data
+        let writeWaiterID: UInt64?
+    }
+
     nonisolated let events: AsyncStream<Event>
     private let eventSink: AsyncStream<Event>.Continuation
-    private let lines: AsyncStream<Data>
-    private let lineSink: AsyncStream<Data>.Continuation
+    private let lines: AsyncStream<QueuedLine>
+    private let lineSink: AsyncStream<QueuedLine>.Continuation
     private let channel: any WindowsTerminalExecChannel
     private let closeCommand: TmuxControlCommand
     private let readTimeout: Duration
@@ -58,6 +63,8 @@ actor TmuxControlClient {
     private var waiters: [Waiter] = []
     private var runs: [UInt64: CheckedContinuation<TmuxControlReply, any Error>] = [:]
     private var nextRun: UInt64 = 0
+    private var writeWaiters: [UInt64: CheckedContinuation<Void, any Error>] = [:]
+    private var nextWriteWaiterID: UInt64 = 0
     private var repliedToClient = false
     private var writer: Task<Void, Never>?
     private var isClosing = false
@@ -84,7 +91,7 @@ actor TmuxControlClient {
         self.closeTimeout = closeTimeout
         self.reader = reader
         (events, eventSink) = AsyncStream.makeStream(of: Event.self)
-        (lines, lineSink) = AsyncStream.makeStream(of: Data.self)
+        (lines, lineSink) = AsyncStream.makeStream(of: QueuedLine.self)
         Task { await self.read() }
     }
 
@@ -99,7 +106,7 @@ actor TmuxControlClient {
     func send(_ command: TmuxControlCommand, tag: UInt64) throws {
         if let end { throw Ended(end: end) }
         waiters.append(.tagged(tag))
-        lineSink.yield(Self.line(command))
+        lineSink.yield(QueuedLine(data: Self.line(command), writeWaiterID: nil))
     }
 
     /// Sends `command` without waiting for its reply, which is dropped. Its
@@ -107,7 +114,40 @@ actor TmuxControlClient {
     func post(_ command: TmuxControlCommand, replies: Int = 1) throws {
         if let end { throw Ended(end: end) }
         waiters.append(contentsOf: repeatElement(Waiter.dropped, count: replies))
-        lineSink.yield(Self.line(command))
+        lineSink.yield(QueuedLine(data: Self.line(command), writeWaiterID: nil))
+    }
+
+    func flushWrites() async throws {
+        if let end { throw Ended(end: end) }
+        try Task.checkCancellation()
+        nextWriteWaiterID += 1
+        let id = nextWriteWaiterID
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else if let end {
+                    continuation.resume(throwing: Ended(end: end))
+                } else {
+                    writeWaiters[id] = continuation
+                    lineSink.yield(QueuedLine(data: Data(), writeWaiterID: id))
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelWriteWaiter(id) }
+        }
+    }
+
+    func abortFlushWaiters() {
+        let waitingWrites = writeWaiters
+        writeWaiters = [:]
+        for continuation in waitingWrites.values {
+            continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    private func cancelWriteWaiter(_ id: UInt64) {
+        writeWaiters.removeValue(forKey: id)?.resume(throwing: CancellationError())
     }
 
     /// Sends `command` and waits for its reply. A run that times out or is
@@ -156,7 +196,7 @@ actor TmuxControlClient {
         let id = nextRun
         for _ in 0..<leadingDroppedReplies { waiters.append(.dropped) }
         waiters.append(.run(id))
-        lineSink.yield(line)
+        lineSink.yield(QueuedLine(data: line, writeWaiterID: nil))
         onSent?()
         let timer = Task { [weak self] in
             try await sleep(timeout)
@@ -300,15 +340,24 @@ actor TmuxControlClient {
     private func startWriting() {
         guard writer == nil, end == nil else { return }
         writer = Task { [lines, channel, writeTimeout] in
-            for await line in lines {
-                do {
-                    try await channel.write(line, timeout: writeTimeout)
-                } catch {
-                    await self.finish(.failed(Self.transportError(error)))
-                    return
+            for await item in lines {
+                if !item.data.isEmpty {
+                    do {
+                        try await channel.write(item.data, timeout: writeTimeout)
+                    } catch {
+                        self.finish(.failed(Self.transportError(error)))
+                        return
+                    }
+                }
+                if let id = item.writeWaiterID {
+                    self.completeWriteWaiter(id)
                 }
             }
         }
+    }
+
+    private func completeWriteWaiter(_ id: UInt64) {
+        writeWaiters.removeValue(forKey: id)?.resume()
     }
 
     // MARK: Ending
@@ -321,6 +370,9 @@ actor TmuxControlClient {
         let waiting = runs
         runs = [:]
         for continuation in waiting.values { continuation.resume(throwing: Ended(end: end)) }
+        let waitingWrites = writeWaiters
+        writeWaiters = [:]
+        for continuation in waitingWrites.values { continuation.resume(throwing: Ended(end: end)) }
         lineSink.finish()
         eventSink.yield(.ended(end))
         eventSink.finish()
