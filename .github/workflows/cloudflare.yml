@@ -134,6 +134,7 @@ jobs:
   site-redirects:
     name: Site redirects
     needs: [docs-site, landing]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -141,28 +142,12 @@ jobs:
         working-directory: site-redirects
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-
-      - name: Check if site redirects changed
-        id: scope
-        working-directory: .
-        run: |
-          changed=true
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            git diff --quiet "${{ github.event.pull_request.base.sha }}...HEAD" -- site-redirects landing/wrangler.toml docs-site/wrangler.toml .github/workflows/cloudflare.yml && changed=false
-          elif [[ ! "${{ github.event.before }}" =~ ^0+$ ]]; then
-            git diff --quiet "${{ github.event.before }}...${{ github.sha }}" -- site-redirects landing/wrangler.toml docs-site/wrangler.toml .github/workflows/cloudflare.yml && changed=false
-          fi
-          printf 'changed=%s\n' "$changed" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v5
-        if: steps.scope.outputs.changed == 'true' && github.event_name == 'push'
         with:
           node-version: 24
 
       - name: Deploy site redirects
-        if: steps.scope.outputs.changed == 'true' && github.event_name == 'push'
         run: npx --yes wrangler@4.122.0 deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

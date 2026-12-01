@@ -20,9 +20,10 @@ this Worker.
 
 ## Deployment
 
-`.github/workflows/cloudflare.yml` deploys this Worker on a push to `main`
-that touches `site-redirects/`, either site's `wrangler.toml`, or the
-workflow, after the landing and docs jobs. It runs the wrangler version that
+`.github/workflows/cloudflare.yml` deploys this Worker on every push to
+`main` that runs the workflow, once the landing and docs jobs pass. The deploy
+is idempotent and takes seconds, so a later run makes up for one that did not
+finish. It runs the wrangler version that
 `landing/package-lock.json` pins, through `npx`, so this directory has no
 lockfile. It uses the same `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
 secrets as the sites.
@@ -52,7 +53,9 @@ Once, in this order:
 
 Skipping steps 3 and 4 also works: CI detaches the old hosts from the sites
 first and attaches them here a few minutes later, and they do not answer in
-between. If this deploy fails then, the old hosts stay down until it passes.
+between. If this job then fails, is skipped because a site job failed, or is
+cancelled by a newer push, the old hosts stay down until a later run deploys
+it. Re-run the merge's workflow run, or push the fix for the failed site job.
 
 Check each host afterwards:
 
