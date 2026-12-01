@@ -436,3 +436,18 @@ process in that server, else the server's own, so Usage reads the account
 folders its Agents use. The Pi and Oh My
 Pi extension goes into every folder, as on a core Host. Native Windows Rex has
 no Helper.
+
+## Update 2026-12-01: telling Oh My Pi from Pi
+
+"Pi's version resolves only under Pi" held for Node and for compiled
+binaries, but not for an Oh My Pi run by Bun, as `bun add -g` installs it.
+There an import Bun cannot resolve installs the package from npm when no
+`node_modules` folder sits above the importing file, so the extension's import
+of Pi's package downloaded the newest Pi into Bun's cache and returned its
+version. Inside a tmux Pane the extension then wrote Oh My Pi's status as
+`app=pi` (#929). Every Oh My Pi tested, 18.11.1 and 19.2.1 from Bun and the
+19.2.1 binary, gives its extensions an API object with a `pi` member, its own
+package, and no Pi from 0.73.1 to 1.7.0 does. The extension now reads that
+member first and imports nothing under Oh My Pi, for the tmux report and the
+status shim alike. Pi still finds its release by importing its own package,
+which Pi's loader resolves to itself.
