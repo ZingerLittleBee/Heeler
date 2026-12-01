@@ -163,9 +163,9 @@ The old `heeler.bybee.dev` host and the `www.heelerapp.com`, `heeler.si` and
 A push to `main` that touches `landing/**` deploys automatically. That needs
 two repository secrets:
 
-- `CLOUDFLARE_API_TOKEN` — Workers Scripts:Edit on the account that owns
-  `heelerapp.com`, `heeler.si` and `bybee.dev`, with all three zones in its
-  zone resources
+- `CLOUDFLARE_API_TOKEN` — Workers Scripts:Edit on the account, plus the same
+  zone permissions on `heelerapp.com`, `heeler.si` and `bybee.dev` (at least
+  Workers Routes:Edit) so wrangler can attach the custom domains
 - `CLOUDFLARE_ACCOUNT_ID`
 
 For a manual deploy, `wrangler login` once, then `npm run build && npm run

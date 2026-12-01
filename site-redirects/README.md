@@ -41,6 +41,10 @@ Once, in this order:
    that holds `bybee.dev`, and wait until both are active.
 2. Give `CLOUDFLARE_API_TOKEN` the same permissions on the `heelerapp.com`
    and `heeler.si` zones that it has on `bybee.dev`.
+From step 3 until the merge, merge nothing else that deploys the landing or
+docs site: those deploys still list the old hosts on `main` and would take them
+back.
+
 3. In the dashboard, add `heelerapp.com` as a custom domain of
    `heeler-landing` and `docs.heelerapp.com` of `heeler-docs`. Wait until
    both answer over HTTPS.
