@@ -28,7 +28,6 @@ struct AgentChatSource: Sendable {
     var isSavedChat: (@MainActor @Sendable () -> Bool)? = nil
     /// The Agent's pane, which a Blocked card reads and answers.
     var screen: BlockedScreenIO = .unavailable
-    var stopScreen: BlockedScreenIO?
     /// A herdr-core Host reports no session, so Chat checks the Agent's process
     /// in place of `agentInfo`, and only when Chat opens or an event says the
     /// answer may have changed, never on a timer (ADR 0034).
@@ -540,7 +539,6 @@ final class AgentChatStore {
     /// The pane as a Blocked card types into it: on a herdr-core Host, each
     /// step only while the process read last still holds the terminal.
     var screenIO: BlockedScreenIO { source.screen }
-    var stopScreenIO: BlockedScreenIO { source.stopScreen ?? source.screen }
     /// The pictures image rows show, read over the same Host connection.
     @ObservationIgnored let thumbnails: ChatImageThumbnails
     @ObservationIgnored private let timing: Timing
@@ -596,7 +594,17 @@ final class AgentChatStore {
     /// Candidates the user has read, the only ones a confirmation may name.
     @ObservationIgnored private var previewedCandidates: Set<String> = []
     /// Why the last check of the Agent's process bound nothing.
-    private var evidenceReason: ChatUnavailableReason?
+    private var evidenceReason: ChatUnavailableReason? {
+        didSet {
+            guard followed == nil, Self.awaitsFirstPrompt(oldValue) != Self.awaitsFirstPrompt(evidenceReason) else { return }
+            blocked.displayedInputSessionChanged()
+        }
+    }
+
+    private static func awaitsFirstPrompt(_ reason: ChatUnavailableReason?) -> Bool {
+        guard case .noConversationYet? = reason else { return false }
+        return true
+    }
     /// Where the last check that bound says the Agent keeps its Transcripts,
     /// and the directory it filed this conversation under, if it said.
     @ObservationIgnored private var evidenceRoot: String?
@@ -826,8 +834,10 @@ final class AgentChatStore {
         blocked = BlockedCardStore(program: program, io: source.screen)
         if source.requiresIndependentInputSession, !program.pinsComposerToSession {
             blocked.captureSessionCheck = { [weak self] in
-                guard let self, let session = followed?.sessionID else { return nil }
-                return (session, self.independentInputSession())
+                guard let self else { return nil }
+                if let session = followed?.sessionID { return (session, self.independentInputSession()) }
+                guard case .noConversationYet = evidenceReason else { return nil }
+                return (firstDraftID.uuidString, self.independentInputSession(allowFirstPrompt: true))
             }
             blocked.readRexRequests = { [weak self] in
                 await self?.readRexRecord()?.transcript.pendingRequests

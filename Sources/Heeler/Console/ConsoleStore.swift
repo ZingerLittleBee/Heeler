@@ -298,10 +298,10 @@ final class ConsoleStore {
     private struct RexAntigravityCheck: Equatable {
         let instance: String
         let pid: Int
-        let conversation: String?
+        let opensChat: Bool
     }
     private enum RexAntigravityChat {
-        case bound
+        case opens
         case checking
         case unavailable
     }
@@ -1284,7 +1284,7 @@ final class ConsoleStore {
         return session
     }
 
-    func sendBoundAntigravitySettingCommand(
+    func sendAntigravitySettingCommand(
         _ command: String, for agent: ConsoleAgent, keepingTo corePin: TerminalCorePin,
         verifying: ComposerWriteVerification
     ) async -> CheckedSendOutcome {
@@ -1380,7 +1380,7 @@ final class ConsoleStore {
     func chatStore(for agent: ConsoleAgent, program: ChatProgram) -> AgentChatStore? {
         let capabilities = capabilities(for: agent.hostID)
         let savedChat = isSavedChat(agent.id)
-        let checksAntigravity = program == .agy && capabilities.requiresBoundAntigravity
+        let checksAntigravity = program == .agy && capabilities.checksAntigravityChat
         if !savedChat, checksAntigravity, capabilities.offersChat(for: program),
            antigravityChat(for: agent.id) == .checking, let existing = chatStores[agent.id], existing.program == program
         {
@@ -1388,7 +1388,7 @@ final class ConsoleStore {
             return existing
         }
         guard savedChat
-            || (capabilities.offersChat(for: program) && (!checksAntigravity || hasBoundAntigravity(agent)))
+            || (capabilities.offersChat(for: program) && (!checksAntigravity || opensAntigravityChat(agent)))
         else { return nil }
         if let existing = chatStores[agent.id], existing.program == program {
             touchChatStore(agent.id)
@@ -1518,14 +1518,8 @@ final class ConsoleStore {
             }
             chatSessionEventRevisions[agent.id] = processBound.sessionEventRevision(of: paneID)
         }
-        if program == .agy, capabilities.requiresBoundAntigravity {
+        if program == .agy, capabilities.checksAntigravityChat {
             source.picks = nil
-            // Plain messages use RexComposerSend. A dialog or background
-            // action must never acquire an unchecked screen writer.
-            source.stopScreen = source.screen
-            let readScreen = source.screen.readScreen
-            source.screen = .unavailable
-            source.screen.readScreen = readScreen
         }
         if let amp = files.amp {
             if amp.isReadOnly { source.screen = .unavailable }
@@ -4346,18 +4340,17 @@ final class ConsoleStore {
         }
         guard !Task.isCancelled, projections[id.hostID] === rex, rex.server?.instanceID == instance,
               rex.antigravityForeground(in: id.paneID) == pid else { return }
-        let conversation: String?
-        if case .bound(let bound, _, _) = evidence {
-            conversation = bound
-        } else {
-            conversation = nil
-        }
-        let check = RexAntigravityCheck(instance: instance, pid: pid, conversation: conversation)
+        let opensChat =
+            switch evidence {
+            case .bound, .unavailable(.noConversationYet): true
+            default: false
+            }
+        let check = RexAntigravityCheck(instance: instance, pid: pid, opensChat: opensChat)
         if rexAntigravityChecks[id] != check { rexAntigravityChecks[id] = check }
     }
 
     func awaitsAntigravityCheck(_ id: ConsoleAgent.ID) -> Bool {
-        capabilities(for: id.hostID).requiresBoundAntigravity && antigravityChat(for: id) == .checking
+        capabilities(for: id.hostID).checksAntigravityChat && antigravityChat(for: id) == .checking
     }
 
     private func backgroundChatProgram(for agent: ConsoleAgent) -> ChatProgram? {
@@ -4365,14 +4358,14 @@ final class ConsoleStore {
         return chatProgram(for: agent)
     }
 
-    private func hasBoundAntigravity(_ agent: ConsoleAgent) -> Bool {
-        antigravityChat(for: agent.id) == .bound
+    private func opensAntigravityChat(_ agent: ConsoleAgent) -> Bool {
+        antigravityChat(for: agent.id) == .opens
     }
 
     private func antigravityChat(for id: ConsoleAgent.ID) -> RexAntigravityChat {
         guard let rex = projections[id.hostID] as? RexConsoleProjection else { return .unavailable }
         if let check = rexAntigravityChecks[id], antigravityCheckHolds(check, at: id) {
-            return check.conversation == nil ? .unavailable : .bound
+            return check.opensChat ? .opens : .unavailable
         }
         guard rex.departedAgentsByPane[id.paneID] == nil else { return .unavailable }
         guard rex.isInventoryCurrent, !rex.awaitsForeground(in: id.paneID) else { return .checking }
@@ -4394,7 +4387,7 @@ final class ConsoleStore {
         }
         let capabilities = capabilities(for: agent.hostID)
         guard capabilities.chat else { return nil }
-        if capabilities.requiresBoundAntigravity, agent.agent.kind == ChatProgram.agy.rawValue,
+        if capabilities.checksAntigravityChat, agent.agent.kind == ChatProgram.agy.rawValue,
             antigravityChat(for: agent.id) == .unavailable
         {
             return nil
