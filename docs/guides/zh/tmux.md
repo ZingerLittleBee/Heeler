@@ -170,6 +170,8 @@ Heeler 连接后会在后台读取每个 Agent 的对话，因此打开 Chat 时
 
 在 **Hosts** 中打开该 Host，轻点它的 **Tmux** Server，再轻点 **Host Helper**，查看 **Files This Writes**，轻点 **Install**，并在 **Settings > Notifications** 下开启该 Host，具体步骤与状态说明同[连接 Herdr Core](herdr-core.md#host-helper)。移除 Host Helper 后，你已添加的 [Claude Code hooks](#claude-code-hooks) 仍会继续工作。
 
+每种通知的含义，以及收不到通知时该检查什么，参见[接收 Agent 通知与 Live Activity](notifications.md)。
+
 ## 已知限制
 
 - **仅限装有 Tmux 3.3 或更新版本的 macOS 和 Linux：** 不支持原生 Windows，且仅支持通过 `-L` socket 名称而非自定义 `-S` 路径指定 Tmux 服务端。

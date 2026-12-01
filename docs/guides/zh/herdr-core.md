@@ -192,6 +192,8 @@ macOS 可能会提示 `node` 可在后台运行，并将其列在“登录项”
 
 如果出现 **Host Helper:** 提示，请轻点该 Host，再轻点 **Host Helper**，并对照上表处理对应状态。
 
+每种通知的含义、Live Activity，以及收不到通知时该检查什么，参见[接收 Agent 通知与 Live Activity](notifications.md)。
+
 ### 移除 Helper
 
 打开 **Host Helper** 并轻点 **Remove**，即可停止服务并删除其文件、扩展与目录。
