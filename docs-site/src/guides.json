@@ -118,7 +118,7 @@
   "seo": {
     "en": {
       "index": {
-        "seoTitle": "Heeler Docs: Claude Code & Codex on iPhone via Herdr, Tmux",
+        "seoTitle": "Heeler Docs: Claude Code & Codex on iPhone via Herdr or Tmux",
         "seoDescription": "Set up Heeler to watch and answer Claude Code, Codex and other coding agents from iPhone and iPad over SSH, with Herdr TUI, Herdr Core, Tmux, or Rex."
       },
       "pairing": {
@@ -225,7 +225,7 @@
       },
       "notifications": {
         "seoTitle": "iPhone 接收 Claude Code、Codex 推送通知",
-        "seoDescription": "Claude Code、Codex 等 Agent 进入 Blocked 或 Done 时，在 iPhone 上收到端到端加密推送与 Live Activity，支持 macOS/Linux 上的 Herdr、Tmux 和 Rex，并排查收不到通知的问题。"
+        "seoDescription": "Claude Code、Codex 等 Agent 进入 Blocked 或 Done 时，在 iPhone 上收到端到端加密推送，支持 macOS/Linux 上的 Herdr、Tmux 和 Rex，并排查收不到通知的问题。"
       },
       "voice-input": {
         "seoTitle": "语音输入：对 Claude Code、Codex 说话",
