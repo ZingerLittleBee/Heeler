@@ -330,16 +330,10 @@ struct AgentDetailHeader: View {
                 Text(verbatim: "·")
                     .fixedSize()
                     .accessibilityHidden(true)
-                HStack(spacing: 2) {
-                    Image(systemName: "number")
-                        .font(.system(size: 10, weight: .medium))
-                        .accessibilityHidden(true)
-                    Text(verbatim: sessionID)
-                        .truncationMode(.middle)
-                }
-                .layoutPriority(1)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text("session \(sessionID)"))
+                Text(verbatim: "#\(sessionID)")
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
+                    .accessibilityLabel(Text("session \(sessionID)"))
             }
         }
     }
