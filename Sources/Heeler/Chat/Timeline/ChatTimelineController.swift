@@ -943,6 +943,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             settleBottomObstruction()
             return
         }
+        UIView.performWithoutAnimation { collectionView.layoutIfNeeded() }
         // The chrome eases to its new height and the rows ease along.
         UIView.animate(
             withDuration: 0.25, delay: 0,
