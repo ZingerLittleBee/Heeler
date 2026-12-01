@@ -212,7 +212,9 @@ const sitemapURLs = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => m
 const indexable = [...expected].filter((route) => route !== '/404').map((route) => `${origin}${route}`);
 const redirects = new Set(readFileSync(join(dist, '_redirects'), 'utf8').trim().split('\n'));
 if (!existsSync(join(dist, 'social-card.jpg'))) failures.push('missing social sharing image');
-if (redirects.size !== indexable.length * 4 - 2) failures.push('redirects must cover only published indexable page aliases');
+if (redirects.size !== indexable.length * 4 - 1 || !redirects.has('/sitemap.xml /sitemap-index.xml 301')) {
+  failures.push('redirects must cover only published indexable page aliases and /sitemap.xml');
+}
 for (const prefix of ['', 'zh/']) {
   const index = join(dist, prefix, 'llms.txt');
   const full = join(dist, prefix, 'llms-full.txt');
