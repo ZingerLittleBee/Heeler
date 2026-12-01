@@ -91,7 +91,7 @@ struct CodexLaunchTests {
         #expect(noticeExplanation.contains("codex \(ChatLaunchNotice.unbrokenNoDaemon) resume"))
         #expect(!noticeExplanation.contains("daemon stop"))
         let expectedGuideURL =
-            "https://docs.heeler.bybee.dev/chat-troubleshooting#codex-started-without---no-daemon"
+            "https://docs.heelerapp.com/chat-troubleshooting#codex-started-without---no-daemon"
         #expect(waiting.launchNotice(.codexSharedServer)?.guideURL?.absoluteString == expectedGuideURL)
         #expect(waiting.guideURL(launchNotice: .codexSharedServer)?.absoluteString == expectedGuideURL)
         #expect(ChatUnavailableReason.codexSharedDaemon.guideURL(launchNotice: nil)?.absoluteString == expectedGuideURL)
@@ -105,8 +105,8 @@ struct CodexLaunchTests {
     }
 
     @Test func cannotTellConversationReasonsLinkToTroubleshootingGuide() {
-        let english = "https://docs.heeler.bybee.dev/chat-troubleshooting#cant-tell-the-conversation"
-        let chinese = "https://docs.heeler.bybee.dev/zh/chat-troubleshooting#cant-tell-the-conversation"
+        let english = "https://docs.heelerapp.com/chat-troubleshooting#cant-tell-the-conversation"
+        let chinese = "https://docs.heelerapp.com/zh/chat-troubleshooting#cant-tell-the-conversation"
         let reasons: [ChatUnavailableReason] = [
             .cannotTellSession(.codex),
             .multipleSessions(.codex),
@@ -128,7 +128,7 @@ struct CodexLaunchTests {
         }
         #expect(
             ChatLaunchNotice.codexSharedServer.guideURL(localization: "zh-Hans")?.absoluteString
-                == "https://docs.heeler.bybee.dev/zh/chat-troubleshooting#codex-started-without---no-daemon")
+                == "https://docs.heelerapp.com/zh/chat-troubleshooting#codex-started-without---no-daemon")
     }
 
     @MainActor
