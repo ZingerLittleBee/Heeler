@@ -500,7 +500,12 @@ text, where it opens as a link.
 Reads use the existing read-only SFTP connection on demand and stop at
 20 MiB. A thumbnail is read only while its row is on screen, one file at a
 time per Agent, and a row that leaves the screen cancels its read; files over
-8 MiB wait for a tap. It decodes off the main actor to at most 1,024 pixels on
+8 MiB wait for a tap. Amended 2026-12-01: before each piece it reads, a
+thumbnail waits while a Chat on screen reads its Host's transcripts, so a turn
+of many images shows its text first. A tap on a thumbnail still loading opens
+the sheet, whose read goes before every thumbnail of its Chat; the tapped
+thumbnail, like one tapped to load or try again, then goes first without
+waiting for the text. It decodes off the main actor to at most 1,024 pixels on
 the long edge, the sheet to 4,096. Its height is fixed and only its width
 follows the image, so an image arriving never changes a row's measured height.
 Decoded thumbnails stay in memory only, in one cache bounded by pixel memory,

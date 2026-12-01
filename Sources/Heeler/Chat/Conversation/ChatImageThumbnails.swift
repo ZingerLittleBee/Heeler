@@ -22,23 +22,37 @@ final class ChatImageThumbnails {
 
     /// How thumbnails reach the Host's files.
     struct Source: Sendable {
+        typealias Turn = @Sendable (String) async -> Void
+
         /// The file's status, checked before any of it is read.
-        var stamp: @Sendable (String) async throws -> ChatImageStamp
+        fileprivate let stamp: @Sendable (String, @escaping Turn) async throws -> ChatImageStamp
         /// The file the stamp describes.
-        var read: @Sendable (String, ChatImageStamp) async throws -> Data
+        fileprivate let read: @Sendable (String, ChatImageStamp, @escaping Turn) async throws -> Data
 
         init(
             stamp: @escaping @Sendable (String) async throws -> ChatImageStamp,
             read: @escaping @Sendable (String, ChatImageStamp) async throws -> Data
         ) {
-            self.stamp = stamp
-            self.read = read
+            self.stamp = { path, turn in
+                await turn(path)
+                try Task.checkCancellation()
+                return try await stamp(path)
+            }
+            self.read = { path, fileStamp, turn in
+                await turn(path)
+                try Task.checkCancellation()
+                return try await read(path, fileStamp)
+            }
         }
 
         init(files: ChatHostFiles, kept: ChatImagePreviewReader.Kept? = nil) {
-            self.init(
-                stamp: { try await ChatImagePreviewReader.stamp(path: $0, files: files) },
-                read: { try await ChatImagePreviewReader.read(path: $0, stamp: $1, files: files, kept: kept) })
+            stamp = { path, turn in
+                try await ChatImagePreviewReader.stamp(path: path, files: files.waiting(for: turn))
+            }
+            read = { path, fileStamp, turn in
+                try await ChatImagePreviewReader.read(
+                    path: path, stamp: fileStamp, files: files.waiting(for: turn), kept: kept)
+            }
         }
     }
 
@@ -64,6 +78,10 @@ final class ChatImageThumbnails {
     /// Paths a tap asked to read whatever their size.
     @ObservationIgnored private var readsWhole: Set<String> = []
     @ObservationIgnored private var isHostConnected = true
+    @ObservationIgnored private let yieldToText: @MainActor @Sendable () async -> Void
+    @ObservationIgnored private var tapped: Set<String> = []
+    @ObservationIgnored private var previews = 0
+    @ObservationIgnored private var previewWaiters: [CheckedContinuation<Void, Never>] = []
 
     private struct Run {
         let path: String
@@ -71,9 +89,13 @@ final class ChatImageThumbnails {
         let task: Task<Void, Never>
     }
 
-    init(source: Source, cache: ChatImageThumbnailCache = .shared) {
+    init(
+        source: Source, cache: ChatImageThumbnailCache = .shared,
+        yieldToText: @escaping @MainActor @Sendable () async -> Void = {}
+    ) {
         self.source = source
         self.cache = cache
+        self.yieldToText = yieldToText
     }
 
     func phase(of path: String) -> Phase {
@@ -103,6 +125,7 @@ final class ChatImageThumbnails {
             return
         }
         shown[path] = nil
+        tapped.remove(path)
         queue.removeAll { $0 == path }
         if current?.path == path {
             current?.task.cancel()
@@ -119,6 +142,21 @@ final class ChatImageThumbnails {
         guard shown[path] != nil else { return }
         readsWhole.insert(path)
         enqueue(path)
+        moveFirst(path)
+    }
+
+    func previewing(_ path: String, _ read: @Sendable () async throws -> Data) async throws -> Data {
+        previews += 1
+        moveFirst(path)
+        defer {
+            previews -= 1
+            if previews == 0 {
+                let waiters = previewWaiters
+                previewWaiters = []
+                for waiter in waiters { waiter.resume() }
+            }
+        }
+        return try await read()
     }
 
     /// What the Console says of the Host's connection. Thumbnails waiting
@@ -140,6 +178,29 @@ final class ChatImageThumbnails {
     }
 
     // MARK: Reading
+
+    private func moveFirst(_ path: String) {
+        guard shown[path] != nil else { return }
+        if current?.path == path {
+            tapped.insert(path)
+        } else if let index = queue.firstIndex(of: path) {
+            tapped.insert(path)
+            queue.remove(at: index)
+            queue.insert(path, at: 0)
+        }
+    }
+
+    private func awaitTurn(for path: String) async {
+        while !Task.isCancelled {
+            if previews > 0 {
+                await withCheckedContinuation { previewWaiters.append($0) }
+                continue
+            }
+            if tapped.contains(path) { return }
+            await yieldToText()
+            if previews == 0 { return }
+        }
+    }
 
     private func kept(_ path: String) -> UIImage? {
         stamps[path].flatMap { cache.image(for: .init(scope: scope, path: path, stamp: $0)) }
@@ -167,8 +228,9 @@ final class ChatImageThumbnails {
             let request = Request(path: path, readsWhole: readsWhole.contains(path), scope: scope)
             let source = source
             let cache = cache
+            let turn: Source.Turn = { [weak self] path in await self?.awaitTurn(for: path) }
             let task = Task { [weak self] in
-                let outcome = await Self.read(request, source: source, cache: cache)
+                let outcome = await Self.read(request, source: source, cache: cache, turn: turn)
                 self?.finish(id, outcome)
             }
             current = Run(path: path, id: id, task: task)
@@ -182,6 +244,7 @@ final class ChatImageThumbnails {
         current = nil
         defer { startNext() }
         let path = run.path
+        tapped.remove(path)
         guard shown[path] != nil else { return }
         switch outcome {
         case .image(let image, let stamp):
@@ -214,14 +277,14 @@ final class ChatImageThumbnails {
     }
 
     private nonisolated static func read(
-        _ request: Request, source: Source, cache: ChatImageThumbnailCache
+        _ request: Request, source: Source, cache: ChatImageThumbnailCache, turn: @escaping Source.Turn
     ) async -> Outcome {
         do {
-            let stamp = try await source.stamp(request.path)
+            let stamp = try await source.stamp(request.path, turn)
             let key = ChatImageThumbnailCache.Key(scope: request.scope, path: request.path, stamp: stamp)
             if let kept = cache.image(for: key) { return .image(kept, stamp) }
             guard request.readsWhole || stamp.size <= automaticBytes else { return .large(stamp.size) }
-            let data = try await source.read(request.path, stamp)
+            let data = try await source.read(request.path, stamp, turn)
             let decoded = try await ChatImagePreviewDecoder.shared.decode(data, maximumPixelSize: maximumPixelSize)
             let image = UIImage(cgImage: decoded)
             cache.insert(image, cost: decoded.bytesPerRow * decoded.height, for: key)
@@ -231,6 +294,27 @@ final class ChatImageThumbnails {
         } catch {
             return .failed(String(localized: "Couldn't load this image"), reachedHost: false)
         }
+    }
+}
+
+private extension ChatHostFiles {
+    func waiting(for turn: @escaping ChatImageThumbnails.Source.Turn) -> ChatHostFiles {
+        let status = self.status
+        let read = self.read
+        return ChatHostFiles(
+            status: { path in
+                await turn(path)
+                try Task.checkCancellation()
+                return try await status(path)
+            },
+            list: list,
+            read: { range in
+                await turn(range.path)
+                try Task.checkCancellation()
+                return try await read(range)
+            },
+            home: home,
+            retrySFTP: retrySFTP)
     }
 }
 
