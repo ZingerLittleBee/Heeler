@@ -760,9 +760,9 @@ final class AgentChatStore {
         /// The conversation it went into, how its file was laid out, and
         /// how far it had been read: while that layout holds, the program
         /// records the prompt at or after this offset.
-        let generation: Int
-        let layout: Int
-        let floor: UInt64
+        var generation: Int
+        var layout: Int
+        var floor: UInt64
         /// The entries showing when it was sent, none of which can record
         /// it, wherever a rewrite moves them.
         let knownEntries: Set<ChatEntryID>
@@ -2379,6 +2379,7 @@ final class AgentChatStore {
             return
         }
         if let engine { Task { await engine.save(force: true) } }
+        let unfollowedGeneration = followed == nil ? conversationGeneration : nil
         followed = target
         blocked.displayedInputSessionChanged()
         droidTaskStops.removeAll()
@@ -2431,8 +2432,19 @@ final class AgentChatStore {
             showUnavailable()
         } else {
             conversation = ChatConversationSnapshot()
+            if let unfollowedGeneration { adoptSends(of: unfollowedGeneration) }
             if isAwaitingSession { conversation.phase = .unavailable(awaitingReason) }
             updateReadFailure()
+        }
+    }
+
+    private func adoptSends(of generation: Int) {
+        let date = now()
+        for index in sends.indices where sends[index].generation == generation {
+            sends[index].generation = conversationGeneration
+            sends[index].layout = conversation.layoutGeneration
+            sends[index].floor = 0
+            if sends[index].deliveredAt != nil { sends[index].deliveredAt = date }
         }
     }
 
@@ -3295,20 +3307,19 @@ final class AgentChatStore {
 
     // MARK: Sent prompts
 
-    /// Matches sends to the prompts the transcript recorded: first in,
-    /// first out, one to one, equal keys, and only prompts recorded after
-    /// the send. A send that went into an earlier conversation, such as the
-    /// first prompt that makes Codex report a session, may match anywhere in
-    /// the current one, as may one sent before the file was rewritten; an
-    /// entry already showing at the send never matches it. A discarded or
-    /// misdirected send takes only a prompt no other send matches, so
-    /// sending its text again settles the new send; a returned send the user
-    /// added to in the box takes a prompt that contains it. Conservative on
-    /// purpose: a wrong match would hide a prompt that never arrived. A
-    /// discarded, refused or misdirected send that any prompt recorded after
-    /// it overtakes, unmatched or matched by a later send, is abandoned: it
-    /// is no longer the conversation's latest message. A send from before it
-    /// recorded late does not overtake it.
+    /// Matches sends to the prompts the transcript recorded: first in, first
+    /// out, one to one, equal keys, and only prompts recorded after the
+    /// send. A send that went into an earlier conversation may match
+    /// anywhere in the current one, as may one sent before the file was
+    /// rewritten; an entry already showing at the send never matches it. A
+    /// discarded or misdirected send takes only a prompt no other send
+    /// matches, so sending its text again settles the new send; a returned
+    /// send the user added to in the box takes a prompt that contains it.
+    /// Conservative on purpose: a wrong match would hide a prompt that never
+    /// arrived. A discarded, refused or misdirected send that any prompt
+    /// recorded after it overtakes, unmatched or matched by a later send, is
+    /// abandoned: it is no longer the conversation's latest message. A send
+    /// from before it recorded late does not overtake it.
     private func matchSends() {
         let span = PerfTrace.begin("chat.store.match-sends")
         defer { PerfTrace.end(span) }
