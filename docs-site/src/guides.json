@@ -154,7 +154,7 @@
       },
       "voice-input": {
         "seoTitle": "Voice Input for Claude Code & Codex on iPhone",
-        "seoDescription": "Dictate prompts to Claude Code, Codex and other agents on iPhone and iPad, then edit before sending. Uses your own OpenAI, DeepInfra, ElevenLabs or other key."
+        "seoDescription": "Dictate prompts to Claude Code, Codex and other agents on iPhone and iPad and edit before sending. On device from iOS 26, or with your own OpenAI or other key."
       },
       "usage": {
         "seoTitle": "Claude Code & Codex Usage Widgets for iPhone",
@@ -212,7 +212,7 @@
       },
       "voice-input": {
         "seoTitle": "语音输入：对 Claude Code、Codex 说话",
-        "seoDescription": "在 Agent 终端或 Chat 的输入框中语音输入，发送前可修改转写文字；使用你自己的 OpenAI、SiliconFlow (China)、Volcengine (China) 等服务的 API key。"
+        "seoDescription": "在 Agent 终端或 Chat 的输入框中语音输入，发送前可修改转写文字；iOS 26 起可本机识别，也可使用你自己的 OpenAI、火山引擎等服务的 API key。"
       },
       "usage": {
         "seoTitle": "Claude Code、Codex 用量与 iPhone 小组件",
