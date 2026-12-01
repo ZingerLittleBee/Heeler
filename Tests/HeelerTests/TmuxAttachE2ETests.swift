@@ -787,11 +787,7 @@ extension TmuxTransportE2ETests {
         let suite = "tmux-e2e-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let origin = ContinuousClock.now
-        let sendClock = BlockedCardClock(
-            now: { origin },
-            sleep: { duration in try await Task.sleep(for: duration * 6) })
-        let (store, host) = try console(over: fixture, on: defaults, coreSendClock: sendClock)
+        let (store, host) = try console(over: fixture, on: defaults)
         store.setHosts([host])
         await store.resume()
 

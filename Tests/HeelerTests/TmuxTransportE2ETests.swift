@@ -394,8 +394,7 @@ struct TmuxTransportE2ETests {
     @MainActor
     func console(
         over fixture: TmuxSSHFixture, on defaults: UserDefaults,
-        onScriptResult: (@Sendable (GitExecResult) -> Void)? = nil,
-        coreSendClock: BlockedCardClock = .live
+        onScriptResult: (@Sendable (GitExecResult) -> Void)? = nil
     ) throws -> (ConsoleStore, Host) {
         let pace = Duration.milliseconds(200)
         let host = Host(
@@ -423,8 +422,7 @@ struct TmuxTransportE2ETests {
                     reconnectPolicy: ReconnectPolicy(initialDelay: pace, multiplier: 1, maxDelay: pace),
                     keepalive: KeepalivePolicy(interval: pace))
             },
-            coreHostMemory: HerdrCoreHostMemory(defaults: defaults),
-            coreSendClock: coreSendClock)
+            coreHostMemory: HerdrCoreHostMemory(defaults: defaults))
         return (store, host)
     }
 
