@@ -4,8 +4,6 @@
 
 Heeler shows every Agent on every machine in one live list with Blocked first, lets you answer in native Chat or the real terminal, and sends an end-to-end encrypted notification when an Agent goes Blocked or Done.
 
-## Facts
-
 - App Store name: "Heeler: Agent Console". Free for iPhone and iPad on iOS or iPadOS 18 or newer, with no in-app purchases and no Heeler account.
 - Open source under Apache-2.0. Independent: not affiliated with Anthropic, OpenAI, or the Herdr project.
 - Backends: the machine needs SSH turned on and one of Herdr TUI 0.7.5 or newer (macOS, Linux), Herdr TUI 0.9.3 or newer (native Windows), the Herdr desktop app or Herdr Core (macOS, Linux, native Windows), Tmux 3.3 or newer (macOS, Linux), or a running Rex server (macOS, Linux, native Windows).
