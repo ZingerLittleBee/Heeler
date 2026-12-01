@@ -1,5 +1,6 @@
 ---
 import { ClientRouter } from 'astro:transitions';
+import { lastModified } from '@/lib/git-dates.ts';
 import { htmlLang, localeFromPath, localePath } from '@/lib/guides.ts';
 import '@/styles/global.css';
 
@@ -37,6 +38,7 @@ const homeUrl = new URL(localePath('/', locale), Astro.site).href;
 const siteUrl = new URL('/', Astro.site).href;
 const websiteId = `${siteUrl}#website`;
 const markdownUrl = isGuide ? `${canonical.href}.md` : undefined;
+const dateModified = isGuide ? lastModified(import.meta.env.HEELER_REPO_ROOT, path) : undefined;
 const structuredData = {
   '@context': 'https://schema.org',
   '@graph': [
@@ -56,6 +58,7 @@ const structuredData = {
         url: canonical.href,
         mainEntityOfPage: canonical.href,
         inLanguage: lang,
+        ...(dateModified === undefined ? {} : { dateModified }),
         isPartOf: { '@id': websiteId },
       },
       {

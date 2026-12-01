@@ -10,6 +10,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { imageMetadata } from 'astro/assets/utils';
 import { defineConfig } from 'astro/config';
 import { rehypeCode, remarkHeading } from 'fumadocs-core/mdx-plugins';
+import { lastModified } from './src/lib/git-dates.ts';
 import {
   rehypeFumadocsElements,
   rehypeGithubAlerts,
@@ -92,6 +93,10 @@ export default defineConfig({
     sitemap({
       filter: (page) => !/\/404(?:\.html)?\/?$/.test(page),
       i18n: { defaultLocale: 'en', locales: { en: 'en', zh: 'zh-Hans' } },
+      serialize: (item) => {
+        const lastmod = lastModified(repoRoot, new URL(item.url).pathname);
+        return lastmod === undefined ? item : { ...item, lastmod };
+      },
     }),
     {
       name: 'canonical-redirects',
