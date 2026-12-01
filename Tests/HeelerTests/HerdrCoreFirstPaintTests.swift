@@ -75,6 +75,15 @@ import Testing
         #expect(screen.rows.first?.run(at: 6)?.style == ScreenStyle(isDim: true))
     }
 
+    @Test func aPaintOnTheAlternateScreenLeavesTheMainScreenOut() throws {
+        let screen = try #require(Self.screen(of: try Self.paint("modes-alt-over-main")))
+
+        #expect(screen.rows.count == 118)
+        #expect(screen.rows.first?.text == String(repeating: "0", count: 195))
+        #expect(screen.columns == 200)
+        #expect(ClaudeInputBox.locate(in: screen) != nil)
+    }
+
     @Test func aPaintSetsTheModesTheProgramAsked() throws {
         var modes = TerminalModeTracker()
 

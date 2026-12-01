@@ -307,7 +307,11 @@ same name in a core Terminal at that screen's size. So the screen drawn is the
 earlier capture's, and the bytes around it are the core's. `modes-*` are not
 replays: the program set the alternate screen, bracketed paste, kitty flags 9
 and application cursor keys, or nothing. These are provisional until a live
-Agent on a core is captured.
+Agent on a core is captured. `modes-alt-over-main` is herdr-core 0.1.22's
+paint (2026-12-01, same fixture, a 200×120 Terminal) of issue #932's
+`repro.sh`: `old shell output` and a 60-cell row on the main screen, then on
+the alternate screen a 195-cell first row and a Claude-style input box near
+the bottom. The core paints the main screen first, then `CSI ?1049h`.
 
 `agy-186` to `agy-199` are live: the first paint Heeler's own observing
 attach got from herdr-core 0.1.18 on Ubuntu 24.04.5 in a boxd VM
