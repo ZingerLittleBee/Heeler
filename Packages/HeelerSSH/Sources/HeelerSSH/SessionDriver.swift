@@ -1978,10 +1978,12 @@ actor SessionDriver {
                 invalidateResources()
                 throw SSHError.connectionInvalidated
             }
-            let status = UInt64(libssh2_sftp_last_error(sftp))
+            let status = Self.serverSFTPStatus(
+                code: error, lastError: { UInt64(libssh2_sftp_last_error(sftp)) })
             applyTransportSendOwnerDisposition(disposition)
             if disposition == .invalidate { throw SSHError.connectionInvalidated }
             if abandonedUntil != nil { throw SSHError.cancelled }
+            guard let status else { throw SSHError.channelFailed }
             if status == UInt64(LIBSSH2_FX_NO_SUCH_FILE) { return nil }
             throw SSHError.sftpFailure(status: status)
         }
@@ -2398,8 +2400,11 @@ actor SessionDriver {
             if disposition == .invalidate { throw SSHError.connectionInvalidated }
             if abandonedUntil != nil { throw SSHError.cancelled }
             if count >= 0 { return .name(length: count) }
-            let status = UInt64(libssh2_sftp_last_error(state.handle))
-            if count == LIBSSH2_ERROR_PROTO { return .undecodableBatch(status: status) }
+            let lastError = UInt64(libssh2_sftp_last_error(state.handle))
+            if count == LIBSSH2_ERROR_PROTO { return .undecodableBatch(status: lastError) }
+            guard let status = Self.serverSFTPStatus(code: count, lastError: { lastError }) else {
+                throw SSHError.channelFailed
+            }
             throw SSHError.sftpFailure(status: status)
         }
         } catch {
@@ -2870,9 +2875,11 @@ actor SessionDriver {
                 applyTransportSendOwnerDisposition(result.disposition)
                 throw SSHError.connectionInvalidated
             }
-            let status = UInt64(libssh2_sftp_last_error(sftp))
+            let status = Self.serverSFTPStatus(
+                code: result.code, lastError: { UInt64(libssh2_sftp_last_error(sftp)) })
             applyTransportSendOwnerDisposition(result.disposition)
             if result.disposition == .invalidate { throw SSHError.connectionInvalidated }
+            guard let status else { throw SSHError.channelFailed }
             guard verifyAbsence, status == UInt64(LIBSSH2_FX_NO_SUCH_FILE) else {
                 throw SSHError.sftpFailure(status: status)
             }
@@ -2906,9 +2913,11 @@ actor SessionDriver {
             applyTransportSendOwnerDisposition(statResult.disposition)
             throw SSHError.connectionInvalidated
         }
-        let status = UInt64(libssh2_sftp_last_error(sftp))
+        let status = Self.serverSFTPStatus(
+            code: statResult.code, lastError: { UInt64(libssh2_sftp_last_error(sftp)) })
         applyTransportSendOwnerDisposition(statResult.disposition)
         if statResult.disposition == .invalidate { throw SSHError.connectionInvalidated }
+        guard let status else { throw SSHError.channelFailed }
         guard status == UInt64(LIBSSH2_FX_NO_SUCH_FILE) else {
             throw SSHError.sftpFailure(status: status)
         }
@@ -6207,7 +6216,25 @@ actor SessionDriver {
 
     private func mappedSFTPError(sftp: OpaquePointer, code: Int32) -> SSHError {
         if Self.isConnectionLoss(code) { return .connectionInvalidated }
-        return .sftpFailure(status: UInt64(libssh2_sftp_last_error(sftp)))
+        guard
+            let status = Self.serverSFTPStatus(
+                code: code, lastError: { UInt64(libssh2_sftp_last_error(sftp)) })
+        else { return .channelFailed }
+        return .sftpFailure(status: status)
+    }
+
+    /// The status the server answered a failed SFTP call with, or nil when
+    /// the call failed before any status arrived.
+    ///
+    /// `libssh2_sftp_last_error` is only meaningful after
+    /// `LIBSSH2_ERROR_SFTP_PROTOCOL`. After any other failure, such as a closed
+    /// channel, it still reports `SSH_FX_OK` (0), which surfaced as
+    /// "SFTP status 0" and as a refusal to check permissions for. That failure
+    /// is the channel's, like a desynchronized one, so callers report
+    /// `.channelFailed` for nil.
+    static func serverSFTPStatus(code: Int32, lastError: () -> UInt64) -> UInt64? {
+        guard code == LIBSSH2_ERROR_SFTP_PROTOCOL else { return nil }
+        return lastError()
     }
 
     private static func isConnectionLoss(_ code: Int32) -> Bool {
