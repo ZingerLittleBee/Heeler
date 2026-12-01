@@ -289,8 +289,8 @@ actor FakeQuestionTUI {
         for (index, question) in questions.enumerated() {
             rows.append(" ● " + question.text)
             let answer = drawnAnswers[index] ?? answers[index] ?? ""
-            for (line, text) in Self.wrap("→ " + answer, width: reviewWidth).enumerated() {
-                rows.append((line == 0 ? "   " : "     ") + R.reset + R.green + text + R.reset)
+            for text in Self.wrap("→ " + answer, width: reviewWidth) {
+                rows.append("   " + R.reset + R.green + text + R.reset)
             }
         }
         rows += ["", R.reset + R.inactive + "Ready to submit your answers?" + R.reset, ""]

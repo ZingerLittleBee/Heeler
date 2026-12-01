@@ -1,0 +1,40 @@
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mwrite-ahead log, synced in batches (Recommended)", "Plain [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mJSON files per draft, uploaded one by one", "Core Data with[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mCloudKit mirroring, if the account allows it". Q2 header [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m"Conflicts": "How should conflicts be resolved when the [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55msame draft was edited on two devices before either of them [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mreconnected to the server?" options "Last writer wins, [0m[48;2;55;55;55m     [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mkeeping the older copy in history (Recommended)", "Ask the [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55muser to pick a version, showing both side by side", "Merge [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mline by line, falling back to asking on overlap". Q3 header[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m"Retries": "When should the app retry uploads that failed,[0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mand how long should it keep trying before it gives up and [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mtells the user about the failure?" optio[0m[48;2;55;55;55m                    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mns "Exponential backoff up to an hour, then notify [0m[48;2;55;55;55m         [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m(Recommended)", "Retry on every launch and network change, [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mnever give up", "Retry three times within a minute, then [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mshow an error". Then reply with my answers only.[0m[48;2;55;55;55m            [0m
+
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────[0m
+←  ☒ Storage  ☒ Conflicts  ☒ Retries [0m[38;2;0;0;0m[48;2;177;185;249m ✔ Submit [0m[38;2;153;153;153m →[0m
+
+[0m[1m[38;2;255;255;255mReview your answers[0m
+
+ [0m[2m│ [0m● Which storage approach should the sync service use for
+ [0m[2m│[0m   offline drafts, given that the app must keep working on
+ [0m[2m│   [0mflaky networks and older devices?
+   [0m[38;2;78;186;101m→ SQLite with a write-ahead log, synced in batches [0m
+   [0m[38;2;78;186;101m(Recommended)[0m
+ [0m[2m│ [0m● How should conflicts be resolved when the same draft was
+ [0m[2m│[0m   edited on two devices before either of them reconnected
+ [0m[2m│   [0mto the server?
+   [0m[38;2;78;186;101m→ Last writer wins, keeping the older copy in history [0m
+   [0m[38;2;78;186;101m(Recommended)[0m
+ [0m[2m│[0m ● When should the app retry uploads that failed, and how
+ [0m[2m│   [0mlong should it keep trying before it gives up and tells
+ [0m[2m│[0m   the user about the failure?
+   [0m[38;2;78;186;101m→ Exponential backoff up to an hour, then notify [0m
+   [0m[38;2;78;186;101m(Recommended)[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mSubmit answers[0m
+  [0m[38;2;153;153;153m2. [0mCancel

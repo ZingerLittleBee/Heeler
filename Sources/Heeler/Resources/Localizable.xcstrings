@@ -16265,6 +16265,29 @@
         }
       }
     },
+    "Claude's review doesn't match the card at question %lld, so Heeler didn't submit the answers. Check them here or in the terminal." : {
+      "comment" : "Blocked card notice when Claude's review page lists another question or answer; %lld is the question number",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude の確認ページは質問 %lld でカードと一致しないため、Heeler は回答を送信しませんでした。ここでまたはターミナルで確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude 确认页的第 %lld 个问题与卡片不一致，因此 Heeler 未提交回答。请在此处或终端中检查。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude 檢閱畫面的第 %lld 題與卡片不同，因此 Heeler 沒有送出答案。請在這裡或終端機中確認。"
+          }
+        }
+      }
+    },
     "Claude's review lists other answers than the card's, so Heeler didn't submit them. Check them here or in the terminal." : {
       "localizations" : {
         "ja" : {

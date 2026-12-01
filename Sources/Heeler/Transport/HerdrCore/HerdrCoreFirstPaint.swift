@@ -17,6 +17,7 @@ import Synchronization
 struct HerdrCoreFirstPaint {
     /// The win32 mode that closes every paint.
     static let endOfScreen = [Data("\u{1B}[?9001h".utf8), Data("\u{1B}[?9001l".utf8)]
+    private static let alternateScreen = Data("\u{1B}[?1049h".utf8)
     private static let controlSequence = Data("\u{1B}[".utf8)
 
     private var received = Data()
@@ -30,20 +31,23 @@ struct HerdrCoreFirstPaint {
         return ANSIScreenDecoder.decode(String(decoding: rows, as: UTF8.self))
     }
 
-    /// Up to the last `CSI row ; column H`. A cell holds no escape, and the only
-    /// other cursor moves come before the rows, with one parameter or none.
+    /// From the switch to the alternate screen, which comes after the main screen
+    /// is painted, up to the last `CSI row ; column H`. A cell holds no escape,
+    /// and the only other cursor moves come before the rows, with one parameter
+    /// or none.
     private static func rows(in painted: Data) -> Data {
-        var searched = painted
+        let shown = painted.range(of: alternateScreen, options: .backwards).map { painted[$0.upperBound...] } ?? painted
+        var searched = shown
         while let sequence = searched.range(of: controlSequence, options: .backwards) {
-            let parameters = painted[sequence.upperBound...].prefix { isDigit($0) || $0 == UInt8(ascii: ";") }
-            if parameters.contains(UInt8(ascii: ";")), parameters.endIndex < painted.endIndex,
-                painted[parameters.endIndex] == UInt8(ascii: "H")
+            let parameters = shown[sequence.upperBound...].prefix { isDigit($0) || $0 == UInt8(ascii: ";") }
+            if parameters.contains(UInt8(ascii: ";")), parameters.endIndex < shown.endIndex,
+                shown[parameters.endIndex] == UInt8(ascii: "H")
             {
-                return painted[painted.startIndex..<sequence.lowerBound]
+                return shown[shown.startIndex..<sequence.lowerBound]
             }
             searched = searched[searched.startIndex..<sequence.lowerBound]
         }
-        return painted
+        return shown
     }
 
     private static func isDigit(_ byte: UInt8) -> Bool {

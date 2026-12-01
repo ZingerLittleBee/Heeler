@@ -63,6 +63,11 @@ enum ClaudeUserText: Sendable, Equatable {
         markers.contains { text.hasPrefix($0) }
     }
 
+    private static func isHarnessEvent(_ text: String, tag: String) -> Bool {
+        guard tag == "event", let end = text.firstIndex(of: ">") else { return false }
+        return ClaudeText.attribute("kind", in: String(text[..<end])) != nil
+    }
+
     /// The lines Claude Code 2.1.301 puts before a message from a teammate
     /// or another session (the binary's chunk-e666gr8q.js; the first was
     /// captured live). The tagged blocks follow, then advice to the model.
@@ -114,7 +119,7 @@ enum ClaudeUserText: Sendable, Equatable {
         if tag == "task-notification" {
             return .taskNotification(ClaudeTaskNotification(trimmed))
         }
-        if hiddenTags.contains(tag) {
+        if hiddenTags.contains(tag) || isHarnessEvent(trimmed, tag: tag) {
             return .hidden
         }
         if tag == "teammate-message", let messages = teammateMessages(ofTag: tag, in: trimmed) {
