@@ -1267,7 +1267,8 @@ actor SessionDriver {
                             channel,
                             session: try requireSession(),
                             deadline: ContinuousClock.now.advanced(by: .seconds(2)),
-                            cancellable: false)
+                            cancellable: false,
+                            yieldingOperation: true)
                     } catch {
                         invalidateResources()
                     }
@@ -2281,7 +2282,7 @@ actor SessionDriver {
                 session: session)
             if count == LIBSSH2_ERROR_EAGAIN {
                 applyTransportSendOwnerDisposition(disposition)
-                try await waitForSession(session, deadline: deadline)
+                try await waitForSessionYielding(session, deadline: deadline)
                 continue
             }
             if count == LIBSSH2_ERROR_PROTO {
@@ -2377,7 +2378,7 @@ actor SessionDriver {
                 owner: owner,
                 session: session)
             if error == LIBSSH2_ERROR_EAGAIN {
-                try await waitForSession(session, deadline: deadline)
+                try await waitForSessionYielding(session, deadline: deadline)
                 continue
             }
             if Self.isConnectionLoss(error) {
@@ -2444,7 +2445,7 @@ actor SessionDriver {
                     owner: owner,
                     session: session)
                 applyTransportSendOwnerDisposition(disposition)
-                try await waitForSession(session, deadline: deadline)
+                try await waitForSessionYielding(session, deadline: deadline)
                 continue
             }
             if count < 0 {
@@ -2566,7 +2567,7 @@ actor SessionDriver {
                         owner: owner,
                         session: session)
                     if error == LIBSSH2_ERROR_EAGAIN {
-                        try await waitForSession(session, deadline: deadline)
+                        try await waitForSessionYielding(session, deadline: deadline)
                     } else {
                         let mappedError = mappedSFTPError(sftp: sftp, code: error)
                         applyTransportSendOwnerDisposition(disposition)
@@ -3044,13 +3045,10 @@ actor SessionDriver {
                     cancellable: false)
                 guard let state = sftpClients.removeValue(forKey: id) else { return }
                 guard valid, session != nil else { return }
-                try await waitForTransportSendAdmission(
-                    owner: allocateTransportSendOwner(),
+                let result = try await repeatUntilComplete(
                     deadline: deadline,
-                    cancellable: false)
-                let result = try await repeatUntilCompleteHolding(
-                    deadline: deadline,
-                    cancellable: false
+                    cancellable: false,
+                    yieldingOperation: true
                 ) {
                     libssh2_sftp_shutdown(state.handle)
                 }
@@ -3615,7 +3613,8 @@ actor SessionDriver {
                             channel,
                             session: session,
                             deadline: ContinuousClock.now.advanced(by: .seconds(2)),
-                            cancellable: false)
+                            cancellable: false,
+                            yieldingOperation: true)
                     } catch {
                         invalidateResources()
                     }
@@ -3705,7 +3704,8 @@ actor SessionDriver {
                 channel,
                 session: session,
                 deadline: ContinuousClock.now.advanced(by: .seconds(2)),
-                cancellable: false)
+                cancellable: false,
+                yieldingOperation: false)
             return .success(())
         } catch {
             let normalized = normalize(error)
@@ -3714,7 +3714,8 @@ actor SessionDriver {
                     channel,
                     session: session,
                     deadline: ContinuousClock.now.advanced(by: .seconds(2)),
-                    cancellable: false)
+                    cancellable: false,
+                    yieldingOperation: false)
             } catch {
                 invalidateResources()
             }
@@ -4647,7 +4648,8 @@ actor SessionDriver {
                 opened.channel,
                 session: opened.session,
                 deadline: ContinuousClock.now.advanced(by: .seconds(2)),
-                cancellable: false)
+                cancellable: false,
+                yieldingOperation: true)
         } catch {
             invalidateResources()
         }
@@ -4800,11 +4802,11 @@ actor SessionDriver {
             LIBSSH2_CHANNEL_EXTENDED_DATA_MERGE)
         guard mergeResult == 0 else { throw SSHError.channelFailed }
 
-        let result = try await repeatUntilComplete(deadline: deadline) {
-            guard let channel = try? resolveChannel(identity) else {
-                return LIBSSH2_ERROR_CHANNEL_CLOSED
-            }
-            return terminal.withCString { terminalPointer in
+        let result = try await repeatUntilCompleteYielding(
+            deadline: deadline,
+            identity: identity
+        ) { channel in
+            terminal.withCString { terminalPointer in
                 libssh2_channel_request_pty_ex(
                     channel,
                     terminalPointer,
@@ -5416,12 +5418,14 @@ actor SessionDriver {
         _ channel: OpaquePointer,
         session: OpaquePointer,
         deadline: ContinuousClock.Instant,
-        cancellable: Bool
+        cancellable: Bool,
+        yieldingOperation: Bool
     ) async throws {
         diagnosticStep = "channel close"
         let closeResult = try await repeatUntilComplete(
             deadline: deadline,
-            cancellable: cancellable
+            cancellable: cancellable,
+            yieldingOperation: yieldingOperation
         ) {
             libssh2_channel_close(channel)
         }
@@ -5432,7 +5436,8 @@ actor SessionDriver {
         diagnosticStep = "channel free"
         let freeResult = try await repeatUntilComplete(
             deadline: deadline,
-            cancellable: cancellable
+            cancellable: cancellable,
+            yieldingOperation: yieldingOperation
         ) {
             libssh2_channel_free(channel)
         }
@@ -5757,6 +5762,7 @@ actor SessionDriver {
     private func repeatUntilComplete(
         deadline: ContinuousClock.Instant,
         cancellable: Bool = true,
+        yieldingOperation: Bool = false,
         _ operation: () -> Int32
     ) async throws -> Int32 {
         let owner = allocateTransportSendOwner()
@@ -5786,10 +5792,17 @@ actor SessionDriver {
                 return result
             }
             do {
-                try await waitForSession(
-                    session,
-                    deadline: deadline,
-                    cancellable: cancellable)
+                if yieldingOperation {
+                    try await waitForSessionYielding(
+                        session,
+                        deadline: deadline,
+                        cancellable: cancellable)
+                } else {
+                    try await waitForSession(
+                        session,
+                        deadline: deadline,
+                        cancellable: cancellable)
+                }
             } catch {
                 await finishOwnedSendIfNeeded(owner: owner, drive: operation)
                 throw error

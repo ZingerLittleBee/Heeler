@@ -52,6 +52,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep an Agent's terminal updating over a slow connection while **Files** lists a folder or Heeler uploads an attachment. Each step of the listing or upload held up the whole connection until its reply had arrived behind the terminal's output, so the terminal could stop for seconds and then show everything at once. (PR #941)
 - Submit a multi-question Claude Code ask from the **Chat** card when Claude's review page wraps long questions or answers on a phone, or quotes checked options that contain commas. Heeler stopped on **Waiting for Input** saying the review listed other answers. When the review really differs, the notice now names the question. (PR #940)
 - See a Claude Code Code Mode script's result only in its tool rows in **Chat**. Chat showed each result as a Queued message from you until the turn ended. (PR #937)
 - Send from **Chat** to a fullscreen Claude Code on a herdr-core Host when the terminal had text on its screen before Claude started. Chat could hold every message with "Claude's input box is not on screen." while the input box was empty and showing. (PR #936)
