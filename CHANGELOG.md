@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Read the new [Herdr page](https://heelerapp.com/herdr) on the website, on using Heeler with Herdr TUI and the Herdr desktop app, and the new [Agent Notifications guide](https://docs.heelerapp.com/notifications) in the docs, in English and Chinese. (PR #958)
 - Open an Antigravity CLI Agent's **Chat** on macOS and Linux Rex Hosts before its first conversation. Answer its folder trust prompt from a card, send the first message from Chat, and answer its approvals there afterwards instead of switching to its terminal. This works for an `agy` started with no arguments; commands still go through the terminal. (PR #956)
 - See Claude Code's notices, such as a plugin's messages, in **Chat** as small gray lines, and tap a command's output that ends in "…", such as `/context`, to see all of it. (PR #946)
 - Tap **Stop** in an Antigravity CLI Agent's **Chat** on macOS and Linux Rex Hosts once Heeler has identified its conversation, as on other Hosts. Stop interrupts the turn and then ends the background commands that turn started, through Antigravity CLI's `/tasks`. A command Heeler can't end is named under the Composer with how to stop it in the terminal. (PR #917)
@@ -37,6 +38,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Find the website at [heelerapp.com](https://heelerapp.com) and the docs at [docs.heelerapp.com](https://docs.heelerapp.com). Links to the old addresses open the same page there, and the app's docs links use the new address. (PR #958)
 - Show a Devin CLI or Droid conversation's session ID in the **Chat** header title beside the model, with **Copy Session ID** in the **More** menu, instead of in a separate strip below the header. (PR #957)
 - Show every status in the Dynamic Island with its count, and the computer's letter when you have two or more computers. Touch and hold shows up to three Agent cards and the rest counted by status. With several computers, the one with an Agent that needs you shows first; otherwise the one that changed most recently. (PR #848)
 - See up to two Agent tasks on a Host's Lock Screen Live Activity, with the remaining Agents counted by status in the footer. Tap a task to open its Agent. (PR #848)
