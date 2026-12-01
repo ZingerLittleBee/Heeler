@@ -1,5 +1,5 @@
 {
-  "version": "0.5.15",
+  "version": "0.5.16",
   "files": [
     {
       "path": "core/agent-rule.js",
@@ -307,7 +307,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "c8a1c0348d8b5485799ed7ee8e5e738e85a23eeb0fad73cc7e6664bf0577d207"
+      "sha256": "d0a1ad57dc76ddddd0f07db143dbf233e9e0deaa52528ec1507186d95610cb64"
     }
   ]
 }
