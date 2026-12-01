@@ -91,7 +91,7 @@ export default defineConfig({
     mdx({ extendMarkdownConfig: true }),
     sitemap({
       filter: (page) => !/\/404(?:\.html)?\/?$/.test(page),
-      i18n: { defaultLocale: 'en', locales: { en: 'en', zh: 'zh-CN' } },
+      i18n: { defaultLocale: 'en', locales: { en: 'en', zh: 'zh-Hans' } },
     }),
     {
       name: 'canonical-redirects',
