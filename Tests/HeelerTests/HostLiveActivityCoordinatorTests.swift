@@ -370,6 +370,35 @@ struct HostLiveActivityCoordinatorTests {
         }
     }
 
+    @Test func firstStatusSwapAfterForegroundReturnKeepsRelevanceWithTheSameCounts() async throws {
+        try await withFixture { defaults in
+            try await registerDevice()
+            armWorld()
+            let coordinator = makeCoordinator(defaults: defaults)
+            let otherPaneID = "wV:p2"
+            let initial = [agent(observedPaneID, .working), agent(otherPaneID, .blocked)]
+            coordinator.start()
+            coordinator.agentsDidChange(initial)
+            try await waitUntil("the activity should start") { !controller.requested.isEmpty }
+
+            coordinator.reconcile()
+            try await waitPastSettle()
+            #expect(controller.updates.isEmpty)
+
+            coordinator.agentsDidChange([agent(observedPaneID, .blocked), agent(otherPaneID, .working)])
+            try await waitUntil("the status swap should update the activity") { controller.updates.count == 1 }
+
+            let firstUpdate = try #require(controller.updates.first)
+            #expect(firstUpdate.content.counts == .init(working: 1, blocked: 1, done: 0))
+            #expect(!firstUpdate.refreshesRelevance)
+
+            coordinator.agentsDidChange(initial)
+            try await waitUntil("the next status swap should update the activity") { controller.updates.count == 2 }
+            let secondUpdate = try #require(controller.updates.last)
+            #expect(secondUpdate.refreshesRelevance)
+        }
+    }
+
     @Test func replacingAWorkingAgentRefreshesRelevanceWithTheSameCounts() async throws {
         try await withFixture { defaults in
             try await registerDevice()
