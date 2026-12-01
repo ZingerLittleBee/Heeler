@@ -25,7 +25,7 @@
 
 ---
 
-Heeler 是 iPhone 和 iPad 上獨立、開源的 Agent 主控台，也是一款 **Herdr 行動裝置用戶端**，用來管理 Claude Code、Codex 及其他寫程式 Agent。Agent 繼續在你自己的機器上執行，運行於 Herdr TUI、Herdr 桌面應用程式（Herdr Core）或 Tmux 中；Heeler 透過 SSH 直接連線，程式碼不會經過我們的伺服器。你可以一眼看出哪個 Agent 在等你，用原生對話或真實終端機回覆，並在 Agent 受阻或完成時收到加密通知。
+Heeler 是 iPhone 和 iPad 上免費、獨立、開源的 Agent 主控台，也是一款 **Herdr 行動裝置用戶端**，用來管理 Claude Code、Codex 及其他寫程式 Agent。Agent 繼續在你自己的機器上執行，運行於 Herdr TUI、Herdr 桌面應用程式（Herdr Core）、Tmux 或 Rex 中；Heeler 透過 SSH 直接連線，程式碼不會經過我們的伺服器。你可以一眼看出哪個 Agent 在等你，用原生對話或真實終端機回覆，並在 Agent 受阻或完成時收到加密通知。
 
 **[官方網站](https://heeler.bybee.dev)** · **[快速開始](#新增機器)** · **[文件 (English)](https://docs.heeler.bybee.dev)**（[掃碼配對](https://docs.heeler.bybee.dev/pairing) · [Tmux](https://docs.heeler.bybee.dev/tmux) · [Windows](https://docs.heeler.bybee.dev/windows-setup) · [簡體中文文件](https://docs.heeler.bybee.dev/zh)）· [隱私權](PRIVACY.md) · [更新日誌](CHANGELOG.md)
 

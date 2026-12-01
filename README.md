@@ -25,7 +25,7 @@ English | [简体中文](./README-zh.md) | [繁體中文](./README-zh-TW.md) | [
 
 ---
 
-Heeler is an independent, open-source agent console and **Herdr mobile client** for Claude Code, Codex, and other coding Agents on iPhone and iPad. Agents keep running on your own machines in Herdr TUI, the Herdr desktop app (Herdr Core), or Tmux, and Heeler connects to them over SSH, so your code never passes through our servers. See which Agent needs you, answer in native Chat or the real terminal, and get an encrypted notification the moment one goes Blocked or Done.
+Heeler is a free, independent, open-source agent console and **Herdr mobile client** for Claude Code, Codex, and other coding Agents on iPhone and iPad. Agents keep running on your own machines in Herdr TUI, the Herdr desktop app (Herdr Core), Tmux, or Rex, and Heeler connects to them over SSH, so your code never passes through our servers. See which Agent needs you, answer in native Chat or the real terminal, and get an encrypted notification the moment one goes Blocked or Done.
 
 **[Website](https://heeler.bybee.dev)** · **[Quick Start](#adding-a-machine)** · **[Documentation](https://docs.heeler.bybee.dev)** ([Pairing](https://docs.heeler.bybee.dev/pairing) · [Tmux](https://docs.heeler.bybee.dev/tmux) · [Windows](https://docs.heeler.bybee.dev/windows-setup)) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md)
 
