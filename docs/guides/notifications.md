@@ -93,7 +93,7 @@ Each iPhone or iPad turns on its Hosts for itself.
 | No **Hosts** section | It appears once Apple has registered this device. If the row stays on **Registering with Apple**, check the device's internet connection. After **Could not register for push notifications.**, tap **Try Again**. |
 | **The Host is not connected.** or **The Host did not answer in time.** | Open the Host from **Hosts** and wait for it to connect, then come back and tap **Check Again** on the Host's page. A Host that has never connected can't be turned on. |
 | **The Heeler plugin is missing or turned off on this Host.** | Install the plugin with the command above, or turn it on from the **Herdr TUI** Server's page, then tap **Check Again**. |
-| A **Host Helper:** note | Tap the Host, then **Host Helper**, and fix the status with the [Host Helper status table](herdr-core.md#2-install-the-helper). |
+| A **Host Helper:** note | Tap the Host, then **Host Helper** (on Rex, open the Host in **Hosts**, tap its **Rex** Server, then **Host Helper**), and fix the status with the [Host Helper status table](herdr-core.md#2-install-the-helper). |
 | Notifications stopped after the Mac restarted (Herdr Core, Tmux, or Rex) | Open Heeler and let the Host connect. After a restart, the Host Helper runs again once Heeler reads it. |
 | Notifications stop after you log out of Linux | The Host Helper reads **Linger Off**. Tap **Turn On Linger**. |
 | Nothing from Herdr TUI after the Host restarted | The plugin runs inside Herdr, so start Herdr again. |
