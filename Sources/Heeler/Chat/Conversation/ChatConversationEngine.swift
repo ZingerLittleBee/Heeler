@@ -1526,7 +1526,9 @@ actor ChatConversationEngine {
                 candidates.insert(relocatedDirectory, at: 0)
             }
             let isNew = !lostAMessage && snapshot.phase == .unavailable(.awaitingFirstMessage(.claude))
-            let searchesEveryProject = !isNew || context.activity != newConversationActivity
+            let isFirstLookAtARunningSession = mayStillBeToStart && snapshot.phase == .locating
+            let searchesEveryProject =
+                !isFirstLookAtARunningSession && (!isNew || context.activity != newConversationActivity)
             // Once per activity, so a search that fails is not repeated
             // every pass.
             if isNew, searchesEveryProject { newConversationActivity = context.activity }
