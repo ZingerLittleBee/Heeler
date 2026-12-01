@@ -92,7 +92,7 @@ struct ChatRowView: View {
         case .questions(let questions):
             ChatQuestionsView(questions: questions)
         case .notice(let notice):
-            ChatNoticeRow(notice: notice)
+            ChatNoticeRow(notice: notice, isExpanded: isExpanded) { actions.toggle(row.id) }
         case .divider(let divider):
             ChatDividerRow(divider: divider)
         case .pending(let echo):
@@ -1038,9 +1038,15 @@ private struct ChatToolRow: View {
 /// line's cap-height, since `.resizable()` strips SF Symbols' intrinsic
 /// baseline just as vector assets carry none.
 private struct ChatInlineRowIcon: View {
-    @ScaledMetric(relativeTo: .subheadline) private var scaledIconSize: CGFloat = 15
-    @ScaledMetric(relativeTo: .subheadline) private var titleCapHeight = UIFont.systemFont(ofSize: 15).capHeight
+    @ScaledMetric private var scaledIconSize: CGFloat
+    @ScaledMetric private var titleCapHeight: CGFloat
     let image: Image
+
+    init(image: Image, size: CGFloat = 15, relativeTo textStyle: Font.TextStyle = .subheadline) {
+        self.image = image
+        _scaledIconSize = ScaledMetric(wrappedValue: size, relativeTo: textStyle)
+        _titleCapHeight = ScaledMetric(wrappedValue: UIFont.systemFont(ofSize: size).capHeight, relativeTo: textStyle)
+    }
 
     private var iconSize: CGFloat {
         min(scaledIconSize, ChatTimelineMetrics.inlineIconColumnWidth)
@@ -1278,11 +1284,20 @@ private struct ChatQuestionsView: View {
 
 private struct ChatNoticeRow: View {
     let notice: ChatNotice
+    let isExpanded: Bool
+    let toggle: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var detailIsTruncated = false
+
+    private static let collapsedDetailLines = 6
+    private static let chevronAllowance: CGFloat = 16
 
     private var isUserCommand: Bool { notice.userCommandText != nil }
+    private var isInformation: Bool { notice.kind == .information }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: isUserCommand ? 4 : 6) {
+        VStack(alignment: .leading, spacing: isUserCommand ? 4 : (isInformation ? 2 : 6)) {
             if let command = notice.userCommandText {
                 ChatBubble {
                     Text(verbatim: command)
@@ -1290,6 +1305,13 @@ private struct ChatNoticeRow: View {
                         .foregroundStyle(.primary)
                         .accessibilityLabel("You: \(command)")
                 }
+            } else if isInformation {
+                HStack(alignment: .firstTextBaseline, spacing: ChatTimelineMetrics.inlineIconSpacing) {
+                    ChatInlineRowIcon(image: Image(systemName: symbol), size: 13, relativeTo: .footnote)
+                    Text(verbatim: notice.title)
+                    Spacer(minLength: 0)
+                }
+                .font(.footnote)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: ChatTimelineMetrics.inlineIconSpacing) {
                     ChatInlineRowIcon(image: Image(systemName: symbol))
@@ -1299,9 +1321,7 @@ private struct ChatNoticeRow: View {
                 .font(.subheadline)
             }
             if let detail = notice.detail, !detail.isEmpty {
-                Text(verbatim: detail)
-                    .font(.caption)
-                    .lineLimit(6)
+                detailBlock(detail)
                     .padding(.leading, isUserCommand ? 0 : ChatTimelineMetrics.inlineDetailLeadingIndent)
             }
             if !notice.questions.isEmpty {
@@ -1311,6 +1331,69 @@ private struct ChatNoticeRow: View {
         }
         .foregroundStyle(notice.kind == .error ? AnyShapeStyle(.errorInk) : AnyShapeStyle(.secondary))
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func detailBlock(_ detail: String) -> some View {
+        let hasMoreLines = Self.exceedsCollapsedLines(detail)
+        if isExpanded || hasMoreLines || detailIsTruncated {
+            Button(action: toggle) {
+                HStack(alignment: .firstTextBaseline, spacing: ChatTimelineMetrics.inlineIconSpacing) {
+                    detailText(detail, probes: !hasMoreLines)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: isExpanded)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isExpanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+            .accessibilityHint(hint)
+        } else {
+            detailText(detail, probes: true)
+        }
+    }
+
+    @ViewBuilder
+    private func detailText(_ detail: String, probes: Bool) -> some View {
+        let text = Text(verbatim: detail)
+            .font(.caption)
+            .lineLimit(isExpanded ? nil : Self.collapsedDetailLines)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        if probes {
+            text.modifier(
+                ChatTextTruncationProbe(
+                    text: detail, font: .caption, lineLimit: Self.collapsedDetailLines,
+                    trailingAllowance: detailIsTruncated ? Self.chevronAllowance : 0,
+                    isTruncated: $detailIsTruncated))
+        } else {
+            text
+        }
+    }
+
+    private var hint: String {
+        switch (isExpanded, notice.kind) {
+        case (true, .command), (true, .shellCommand), (true, .pythonCommand): String(localized: "Hides the output")
+        case (false, .command), (false, .shellCommand), (false, .pythonCommand): String(localized: "Shows the output")
+        case (true, _): String(localized: "Hides the details")
+        case (false, _): String(localized: "Shows the details")
+        }
+    }
+
+    private static func exceedsCollapsedLines(_ text: String) -> Bool {
+        var lines = 1
+        var pendingBreaks = 0
+        for byte in text.utf8 {
+            if byte == 0x0A {
+                pendingBreaks += 1
+            } else if byte != 0x0D, byte != 0x20, byte != 0x09 {
+                lines += pendingBreaks
+                pendingBreaks = 0
+                if lines > collapsedDetailLines { return true }
+            }
+        }
+        return false
     }
 
     private var symbol: String {
@@ -1328,6 +1411,8 @@ private struct ChatNoticeRow: View {
         case .review: "eye"
         case .answered: "checkmark.bubble"
         case .scheduledTask: "clock.arrow.circlepath"
+        case .information: "info.circle"
+        case .warning: "exclamationmark.triangle"
         case .system: "info.circle"
         }
     }
