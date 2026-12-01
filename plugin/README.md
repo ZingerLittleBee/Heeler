@@ -558,7 +558,12 @@ push per device entry. It lives at `notifications.json` inside this plugin's
 config directory (the app resolves that directory via
 `herdr plugin config-dir`). Writers replace the whole file atomically
 (temp file + rename). The app keeps at most one entry per device token and
-herdr session; removing an entry revokes that device for that session.
+herdr session; removing an entry revokes that device for that session. When
+it reads the file from a Host it reaches, the app also removes every entry
+carrying its current device token whose `key` is none of the Notification
+Keys the device holds, since the device can decrypt none of its pushes. Such
+an entry is left behind when a Host is removed while unreachable, and can be
+an entry from before session scoping.
 
 ```json
 {
