@@ -719,8 +719,7 @@ struct ChatToolPreview: Equatable, Sendable {
     }
 
     /// Caps `output` at `limits`, never splitting a character.
-    init(capping output: String, imageCount: Int = 0) {
-        let limits = Self.limits
+    init(capping output: String, imageCount: Int = 0, limits: Limits = ChatToolPreview.limits) {
         var lines = 0
         var bytes = 0
         var end = output.startIndex
@@ -945,6 +944,8 @@ struct ChatNotice: Equatable, Codable, Sendable {
         case answered
         /// A scheduled task fired and started a turn of its own.
         case scheduledTask
+        case information
+        case warning
         /// Anything else worth a line.
         case system
     }

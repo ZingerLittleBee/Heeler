@@ -527,7 +527,9 @@ enum ClaudeText {
     /// A notice built from free text: its first non-empty line as the title,
     /// and the lines after it, capped, as the detail. A first line too long
     /// for a title leaves the whole text as the detail.
-    static func noticeParts(_ text: String) -> (title: String, detail: String?) {
+    static func noticeParts(
+        _ text: String, limits: ChatToolPreview.Limits = ChatToolPreview.limits
+    ) -> (title: String, detail: String?) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let lines = trimmed.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: true)
         let firstLine = lines.first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
@@ -535,6 +537,6 @@ enum ClaudeText {
         let rest = title == firstLine
             ? (lines.count > 1 ? lines[1].trimmingCharacters(in: .whitespacesAndNewlines) : "")
             : trimmed
-        return (title, rest.isEmpty ? nil : ChatToolPreview(capping: rest).text)
+        return (title, rest.isEmpty ? nil : ChatToolPreview(capping: rest, limits: limits).text)
     }
 }

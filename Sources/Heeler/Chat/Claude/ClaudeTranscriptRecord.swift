@@ -281,6 +281,7 @@ struct ClaudeSystemDetails: Sendable, Equatable {
     var commandRun: ChatCommandInvocation?
     /// `prompt` on a `scheduled_task_fire`: what the scheduled task asks.
     var scheduledPrompt: String?
+    var level: String?
     /// Whether `turn_duration` carried `messageCount`, as real CLI records do.
     var hasTurnMessageCount = false
     /// `turn_duration`'s `pendingWorkflowCount`, omitted when zero.
@@ -433,6 +434,7 @@ extension ClaudeRecord {
                     }
                 },
                 scheduledPrompt: raw.prompt.map { String($0.prefix(Self.systemContentCap)) },
+                level: raw.level,
                 hasTurnMessageCount: raw.hasTurnMessageCount,
                 pendingWorkflowCount: raw.pendingWorkflowCount,
                 pendingBackgroundAgentCount: raw.pendingBackgroundAgentCount)
@@ -664,6 +666,7 @@ private struct RawLine: Decodable {
     var hasTurnMessageCount = false
     var pendingWorkflowCount: Int?
     var pendingBackgroundAgentCount: Int?
+    var level: String?
 
     private enum CodingKeys: String, CodingKey {
         case type, subtype, uuid, parentUuid, logicalParentUuid, isSidechain, isMeta, teamName
@@ -674,7 +677,7 @@ private struct RawLine: Decodable {
         case compactMetadata, retractedMessageUuids, originalModel, fallbackModel, commandRun, prompt
         case attachment, customTitle, aiTitle, summary, permissionMode, relocatedCwd
         case continuedInSessionId, operation, cwd, timestamp
-        case messageCount, pendingWorkflowCount, pendingBackgroundAgentCount
+        case messageCount, pendingWorkflowCount, pendingBackgroundAgentCount, level
     }
 
     init(from decoder: any Decoder) throws {
@@ -733,6 +736,7 @@ private struct RawLine: Decodable {
         hasTurnMessageCount = c.lenient(Int.self, .messageCount) != nil
         pendingWorkflowCount = c.lenient(Int.self, .pendingWorkflowCount)
         pendingBackgroundAgentCount = c.lenient(Int.self, .pendingBackgroundAgentCount)
+        level = c.lenient(String.self, .level)
     }
 }
 
