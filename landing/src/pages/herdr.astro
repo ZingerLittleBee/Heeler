@@ -484,6 +484,7 @@ const structuredData = {
 
   .steps {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-8);
     max-width: 760px;
     margin: var(--sp-8) 0 0;
@@ -532,7 +533,6 @@ const structuredData = {
 
   table {
     width: 100%;
-    min-width: 520px;
     border-collapse: collapse;
     font: var(--type-body-sm);
   }
@@ -592,6 +592,11 @@ const structuredData = {
 
     figure {
       scroll-snap-align: start;
+    }
+
+    th,
+    td {
+      padding: var(--sp-3);
     }
   }
 
