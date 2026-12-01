@@ -571,6 +571,27 @@ struct ChatMarkdownTests {
         ])
     }
 
+    @Test("A bare link ends before Chinese punctuation after it and keeps an en dash or middle dot in its address")
+    func bareLinksEndBeforeChinesePunctuation() throws {
+        let source = """
+            PR #953（https://github.com/ZingerLittleBee/Heeler/pull/953）。修复已在 www.x.com/c，好 \
+            “https://x.com/q” https://x.com/a%20b）c https://en.wikipedia.org/wiki/Mann–Whitney_U_test 和 \
+            https://zh.wikipedia.org/wiki/列夫·托尔斯泰 <https://x.com/中文（a）>
+            """
+        let block = try #require(ChatMarkdown.blocks(from: source).first)
+        #expect(block.text == source.replacingOccurrences(of: "<", with: "").replacingOccurrences(of: ">", with: ""))
+        #expect(links(in: block.content) == [
+            "https://github.com/ZingerLittleBee/Heeler/pull/953": "https://github.com/ZingerLittleBee/Heeler/pull/953",
+            "www.x.com/c": "http://www.x.com/c",
+            "https://x.com/q": "https://x.com/q",
+            "https://x.com/a%20b": "https://x.com/a%20b",
+            "https://en.wikipedia.org/wiki/Mann–Whitney_U_test": "https://en.wikipedia.org/wiki/Mann%E2%80%93Whitney_U_test",
+            "https://zh.wikipedia.org/wiki/列夫·托尔斯泰":
+                "https://zh.wikipedia.org/wiki/%E5%88%97%E5%A4%AB%C2%B7%E6%89%98%E5%B0%94%E6%96%AF%E6%B3%B0",
+            "https://x.com/中文（a）": "https://x.com/%E4%B8%AD%E6%96%87%EF%BC%88a%EF%BC%89",
+        ])
+    }
+
     @Test("An image is its alt text and is never fetched, even inside a link")
     func images() throws {
         let image = try #require(ChatMarkdown.blocks(from: "![diagram](https://example.com/a.png)").first)
