@@ -288,7 +288,12 @@ final class ConsoleStore {
     @ObservationIgnored private var chatStoreAccessSequence: UInt64 = 0
     private static let maximumHiddenChatStores = 8
     @ObservationIgnored private var foregroundChatLoadWaiters: [Host.ID: [UUID: CheckedContinuation<Void, Never>]] = [:]
-    @ObservationIgnored private var foregroundChatLoadObservedHosts: Set<Host.ID> = []
+    @ObservationIgnored private var foregroundChatLoadObservers: [Host.ID: ForegroundChatLoadObserver] = [:]
+    @ObservationIgnored private var foregroundChatLoadPolledHosts: Set<Host.ID> = []
+    private struct ForegroundChatLoadObserver {
+        let id: UUID
+        let stores: Set<ConsoleAgent.ID>
+    }
     @ObservationIgnored private var networkPausedHostIDs: Set<Host.ID> = []
     private struct RexAntigravityCheck: Equatable {
         let instance: String
@@ -1855,37 +1860,41 @@ final class ConsoleStore {
     }
 
     private func armForegroundChatLoadObserver(on hostID: Host.ID) {
-        guard foregroundChatLoadWaiters[hostID]?.isEmpty == false,
-            foregroundChatLoadObservedHosts.insert(hostID).inserted
-        else { return }
-        let stillLoading = withObservationTracking {
-            var loading = false
-            for (id, store) in chatStores where id.hostID == hostID {
-                if store.isPerformingForegroundInitialLoad || store.isPerformingVisibleStep {
-                    loading = true
+        guard foregroundChatLoadWaiters[hostID]?.isEmpty == false else { return }
+        let stores = Set(chatStores.keys.filter { $0.hostID == hostID })
+        var stillLoading = hasForegroundChatInitialLoad(on: hostID)
+        if foregroundChatLoadObservers[hostID]?.stores != stores {
+            let observerID = UUID()
+            foregroundChatLoadObservers[hostID] = ForegroundChatLoadObserver(id: observerID, stores: stores)
+            stillLoading = withObservationTracking {
+                var loading = false
+                for (id, store) in chatStores where id.hostID == hostID {
+                    if store.isPerformingForegroundInitialLoad || store.isPerformingVisibleStep {
+                        loading = true
+                    }
                 }
-            }
-            return loading
-        } onChange: { [weak self] in
-            Task { @MainActor in
-                self?.foregroundChatLoadObservedHosts.remove(hostID)
-                self?.notifyForegroundChatLoadStateChanged(on: hostID)
+                return loading
+            } onChange: { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.foregroundChatLoadObservers[hostID]?.id == observerID else { return }
+                    self.foregroundChatLoadObservers[hostID] = nil
+                    self.notifyForegroundChatLoadStateChanged(on: hostID)
+                }
             }
         }
         if !stillLoading || !isActive {
-            foregroundChatLoadObservedHosts.remove(hostID)
             resumeAllForegroundChatLoadWaiters(on: hostID)
-        } else {
-            let onlyVisibleStep = !chatStores.contains {
-                $0.key.hostID == hostID && $0.value.isPerformingForegroundInitialLoad
-            }
-            if onlyVisibleStep {
-                Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .milliseconds(100))
-                    guard let self else { return }
-                    self.foregroundChatLoadObservedHosts.remove(hostID)
-                    self.notifyForegroundChatLoadStateChanged(on: hostID)
-                }
+            return
+        }
+        let onlyVisibleStep = !chatStores.contains {
+            $0.key.hostID == hostID && $0.value.isPerformingForegroundInitialLoad
+        }
+        if onlyVisibleStep, foregroundChatLoadPolledHosts.insert(hostID).inserted {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                guard let self else { return }
+                self.foregroundChatLoadPolledHosts.remove(hostID)
+                self.notifyForegroundChatLoadStateChanged(on: hostID)
             }
         }
     }
@@ -1894,13 +1903,13 @@ final class ConsoleStore {
         guard let continuation = foregroundChatLoadWaiters[hostID]?.removeValue(forKey: waiterID) else { return }
         if foregroundChatLoadWaiters[hostID]?.isEmpty == true {
             foregroundChatLoadWaiters[hostID] = nil
-            foregroundChatLoadObservedHosts.remove(hostID)
+            foregroundChatLoadObservers[hostID] = nil
         }
         continuation.resume()
     }
 
     private func resumeAllForegroundChatLoadWaiters(on hostID: Host.ID) {
-        foregroundChatLoadObservedHosts.remove(hostID)
+        foregroundChatLoadObservers[hostID] = nil
         guard let waiters = foregroundChatLoadWaiters.removeValue(forKey: hostID) else { return }
         for continuation in waiters.values {
             continuation.resume()
@@ -1908,7 +1917,7 @@ final class ConsoleStore {
     }
 
     private func resumeAllForegroundChatLoadWaiters() {
-        foregroundChatLoadObservedHosts.removeAll()
+        foregroundChatLoadObservers.removeAll()
         let allWaiters = foregroundChatLoadWaiters
         foregroundChatLoadWaiters.removeAll()
         for waiters in allWaiters.values {
