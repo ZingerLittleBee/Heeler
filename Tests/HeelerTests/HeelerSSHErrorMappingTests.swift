@@ -104,6 +104,12 @@ struct HeelerSSHErrorMappingTests {
         #expect(failure(SSHError.cancelled)! == (.cancelled, false))
         // A dead connection is the link's failure and keeps its own mapping.
         #expect(failure(SSHError.connectionInvalidated) == nil)
+        // An SFTP call that failed before the server sent a status leaves the
+        // connection up: the operation mapper reports the channel, and the
+        // Chat file path retires it.
+        #expect(failure(SSHError.channelFailed) == nil)
+        #expect(!HeelerSSHTransport.invalidatesConnection(SSHError.channelFailed))
+        #expect(HeelerSSHTransport.mapOperationForTesting(SSHError.channelFailed).isRetryable)
         #expect(
             failure(TransportError.sshUnreachable(detail: "gone"))!
                 == (.sshUnreachable(detail: "gone"), true))
