@@ -10,6 +10,7 @@ Entries reference the pull request that made the change.
 ### Added
 
 - Detailed Alerts, a per-Host notification setting that is off by default. When it is on, an Agent Notification shows `workspace · tab` as its title, the status, Agent kind, and launch directory as its body, and an Open action that names the Agent. Requires the updated Heeler plugin. (PR #429)
+- Read an issue's or pull request's comments in its **GitHub** detail, under the description, with their pictures and videos. The newest 50 show; tap **See Earlier Comments on GitHub** for the rest. A pull request's reviews and their line comments still open on GitHub. (PR #972)
 - Open an HTML file in **Files** as a web page, such as a report an Agent wrote, instead of reading its source. Choose **View Source** from the **More** menu to read the HTML, and **View Rendered** to go back. Pictures and styles the page loads from other files next to it don't show; ones written into the page do. Links to websites open in your browser. (PR #967)
 - Resume a Claude Code, Codex or Antigravity CLI conversation saved on a Host. Choose **Resume** from the Agents tab's **+** menu or under **No Agents**, or press ⌥⌘N, to see the Host's conversations from the last 30 days grouped by directory, read one, and resume it in the Workspace already open at its directory, or in a new one there. A conversation that an Agent already has open opens that Agent instead. (PR #966)
 - Switch a running Claude Code, Codex or Antigravity CLI Agent to another of its conversations from **Chat**: type `/resume`, pick a conversation and read it, then switch. The Agent switches in its own terminal and Chat follows, noting the conversation you left, or says so when it can't confirm the switch and offers the terminal. Not offered on native Windows Hosts. (PR #966)
@@ -29,6 +30,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Read a long web address under **Links** without hyphens that are not part of it. The address now wraps at the edge of its row, and **Copy Link** still copies it exactly. (PR #970)
 - Load **Chat** again on the next read when the SFTP channel it reads the conversation through fails, showing **Connection dropped** meanwhile. Chat said "The conversation file cannot be read" with "SFTP status 0" and advice to check the file's permissions on the Host, which were never the cause, and kept reading over the channel that had just failed, so the error could repeat until the channel closed on its own. (PR #960)
 - Show a Claude Code background command that is still running above the Composer in **Chat**, even when it started so long ago that Chat has not loaded the message that started it. In a long, busy conversation, a server or driver started earlier could keep running with nothing listed. (PR #964)
 - Show a reply's formatting, such as bold text and lists, when you read a conversation under **Choose a Conversation** in **Chat**. The preview showed Markdown's marks, such as `**`, as text. (PR #966)

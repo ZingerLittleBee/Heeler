@@ -633,10 +633,10 @@ final class GitHubStore {
     /// a new read gives. `refresh` reads again after a signed address
     /// failed. Nil when a new read cannot give one.
     func mediaURL(_ media: GitHubMedia, refresh: Bool, of item: GitHubItem, on host: GitHubHost) async -> URL? {
-        let current = detailState(of: item, on: host).detail?.media.first { $0.id == media.id } ?? media
+        let current = detailState(of: item, on: host).detail?.allMedia.first { $0.id == media.id } ?? media
         if !refresh, current.isFresh(at: now()) { return current.url }
         guard current.expiresAt != nil, case .success(let detail) = await reread(item, on: host) else { return nil }
-        return detail.media.first { $0.id == media.id }?.url
+        return detail.allMedia.first { $0.id == media.id }?.url
     }
 
     /// Reads one item again, as a pull of its detail does and as an action

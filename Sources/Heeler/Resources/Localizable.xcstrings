@@ -364,6 +364,29 @@
         }
       }
     },
+    "%@ ago" : {
+      "comment" : "How long ago a GitHub comment was written, such as 3h ago.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@前"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@前"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@前"
+          }
+        }
+      }
+    },
     "%@ already has this conversation open. Go to that Agent instead." : {},
     "%@ can't run here." : {
       "comment" : "EasyTier status subtitle. %@ is a list of network names.",
@@ -12428,6 +12451,29 @@
         }
       }
     },
+    "Author" : {
+      "comment" : "Marks a GitHub comment by the person who opened the issue or pull request.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作成者"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作者"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作者"
+          }
+        }
+      }
+    },
     "Authorize it on the network so this device can join. Every ZeroTier network on this device shares it." : {
       "localizations" : {
         "ja" : {
@@ -13295,6 +13341,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "訊息板"
+          }
+        }
+      }
+    },
+    "Bot" : {
+      "comment" : "Marks a GitHub comment that an app's bot wrote.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボット"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "机器人"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "機器人"
           }
         }
       }
@@ -58453,6 +58522,28 @@
         }
       }
     },
+    "See Earlier Comments on GitHub" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前のコメントを GitHub で見る"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 GitHub 上查看更早的评论"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 GitHub 上查看較早的留言"
+          }
+        }
+      }
+    },
     "See this Host's page in Hosts." : {
       "localizations" : {
         "ja" : {
@@ -76409,6 +76500,116 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這會關閉主機上的窗格，並結束其中執行的所有內容。改按「返回」則會保留它，供桌面端接手。"
+          }
+        }
+      }
+    },
+    "This comment was hidden." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコメントは非表示になっています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此评论已被隐藏。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此留言已被隱藏。"
+          }
+        }
+      }
+    },
+    "This comment was marked as a duplicate." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコメントは重複としてマークされています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此评论已被标记为重复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此留言已被標記為重複。"
+          }
+        }
+      }
+    },
+    "This comment was marked as off-topic." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコメントは話題外としてマークされています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此评论已被标记为离题。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此留言已被標記為離題。"
+          }
+        }
+      }
+    },
+    "This comment was marked as outdated." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコメントは古い内容としてマークされています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此评论已被标记为过时。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此留言已被標記為過時。"
+          }
+        }
+      }
+    },
+    "This comment was marked as resolved." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコメントは解決済みとしてマークされています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此评论已被标记为已解决。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此留言已被標記為已解決。"
           }
         }
       }
