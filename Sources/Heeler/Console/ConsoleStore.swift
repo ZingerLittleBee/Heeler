@@ -5303,6 +5303,10 @@ extension ConsoleStore {
         chatAdapter(program)
     }
 
+    func knowsHostPlatform(_ hostID: Host.ID) -> Bool {
+        chatPlatform(on: hostID) != nil
+    }
+
     func readsConversations(of program: ChatProgram, on hostID: Host.ID) -> Bool {
         let capabilities = capabilities(for: hostID)
         guard capabilities.offersChat(for: program) else { return false }

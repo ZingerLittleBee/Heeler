@@ -14,6 +14,7 @@ final class ResumeConversationStore {
         case noHost
         case cannotStart(String)
         case notConnected
+        case checking
         case unreadable
         case reads([ResumableProgram])
     }
@@ -36,6 +37,11 @@ final class ResumeConversationStore {
         let conversations: [ListedConversation]
 
         var id: Kind { kind }
+    }
+
+    struct PlatformKey: Hashable {
+        let hostID: Host.ID?
+        let isConnected: Bool
     }
 
     struct LoadKey: Hashable {
@@ -68,6 +74,7 @@ final class ResumeConversationStore {
     private(set) var home: String?
     private(set) var resumeState: ResumeState = .idle
     private var loadGeneration = 0
+    private var checkedPlatforms: Set<Host.ID> = []
 
     init(hosts: [Host], console: ConsoleStore) {
         self.hosts = hosts
@@ -118,14 +125,26 @@ final class ResumeConversationStore {
         }
         let programs = ResumableProgram.allCases.filter { console.readsConversations(of: $0.chatProgram, on: hostID) }
         if !programs.isEmpty { return .reads(programs) }
-        return console.hostStatuses[hostID] == .connected ? .unreadable : .notConnected
+        guard console.hostStatuses[hostID] == .connected else { return .notConnected }
+        return console.knowsHostPlatform(hostID) || checkedPlatforms.contains(hostID) ? .unreadable : .checking
+    }
+
+    var platformKey: PlatformKey {
+        PlatformKey(hostID: selectedHostID, isConnected: selectedHostID.map { console.hostStatuses[$0] == .connected } ?? false)
+    }
+
+    func checkPlatform() async {
+        guard let hostID = selectedHostID, console.hostStatuses[hostID] == .connected else { return }
+        await console.resolveHostPlatform(hostID)
+        guard !Task.isCancelled else { return }
+        checkedPlatforms.insert(hostID)
     }
 
     var loadKey: LoadKey {
         let programs: [ResumableProgram] =
             switch availability {
             case .reads(let programs): programs
-            case .noHost, .cannotStart, .notConnected, .unreadable: []
+            case .noHost, .cannotStart, .notConnected, .checking, .unreadable: []
             }
         return LoadKey(hostID: selectedHostID, programs: programs, generation: loadGeneration)
     }

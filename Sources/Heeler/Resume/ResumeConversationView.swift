@@ -49,6 +49,7 @@ struct ResumeConversationView: View {
         .interactiveDismissDisabled(store.isResuming)
         .task(id: store.loadKey) { await store.load() }
         .task(id: store.selectedHostID) { await store.loadDetails() }
+        .task(id: store.platformKey) { await store.checkPlatform() }
         .onChange(of: store.resumeState) {
             if case .started(let id) = store.resumeState {
                 dismiss()
@@ -71,6 +72,15 @@ struct ResumeConversationView: View {
             unavailable(
                 "Not Connected", systemImage: "bolt.horizontal.circle",
                 description: String(localized: "Heeler lists a Host's saved conversations once it's connected."))
+        case .checking:
+            Section {
+                HStack {
+                    Spacer()
+                    ProgressView()
+                    Spacer()
+                }
+            }
+            .listRowBackground(Color.clear)
         case .unreadable:
             unavailable(
                 "No Conversations to Resume", systemImage: "bubble.left.and.bubble.right",
