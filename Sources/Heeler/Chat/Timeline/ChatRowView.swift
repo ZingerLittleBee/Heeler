@@ -1455,6 +1455,12 @@ private struct ChatDividerRow: View {
         switch divider.kind {
         case .compaction: String(localized: "Context compacted")
         case .historyUnavailable: String(localized: "Earlier messages couldn't be read")
+        case .resumed:
+            if let date = divider.date {
+                String(localized: "Resumed · \(date.formatted(date: .omitted, time: .shortened))")
+            } else {
+                String(localized: "Resumed")
+            }
         }
     }
 }

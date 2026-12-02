@@ -943,6 +943,27 @@ final class AgentChatStore {
     /// The Chat views on screen, for a store that takes this one's place.
     var viewerTokens: Set<UUID> { viewers }
 
+    var resumeTarget: ChatResumeTarget? {
+        guard let followed, followed.program == program, let resumable = ResumableProgram(program),
+            case .bound(let reported) = resolution, reported.namesSameSession(as: followed),
+            evidenceReason == nil, launchNotice != .codexSharedServer
+        else { return nil }
+        if case .foreign? = codexReportCheck { return nil }
+        let session = resumable == .agy ? (agyRootSessionID ?? followed.sessionID) : followed.sessionID
+        guard let sessionID = ConversationReference.canonicalUUID(session) else { return nil }
+        let path: String? = if case .following(let path) = conversation.phase { path } else { nil }
+        let derivedRoot = path.flatMap { ChatResumeTarget.configRoot(ofTranscript: $0, program: resumable) }
+        let directory = evidenceDirectory ?? agent.foregroundCwd ?? agent.cwd
+        return ChatResumeTarget(
+            program: resumable, sessionID: sessionID, cachedReference: followed,
+            configRoot: resumable == .agy ? nil : (evidenceRoot ?? derivedRoot),
+            directory: directory.isEmpty ? nil : directory)
+    }
+
+    func saveConversation() async {
+        await engine?.save(force: true)
+    }
+
     /// The app went to the background; Chat keeps its place.
     func suspend() {
         isSuspended = true

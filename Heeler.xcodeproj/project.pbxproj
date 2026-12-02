@@ -688,6 +688,7 @@
 		7F2BD871C9B388E58F8698A9 /* RemoteDirectoryBrowserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB6BD88F9C7CE1520C4D961C /* RemoteDirectoryBrowserTests.swift */; };
 		7F8EA3E191EEC97479E3DC04 /* HerdrEventsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16A6D0F6E54809BDE46AC1AE /* HerdrEventsTests.swift */; };
 		7FD7DF4CAB9F62BC5014F563 /* PairingCeremonyE2ETests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 702DF66CBA3DE023470DBA1F /* PairingCeremonyE2ETests.swift */; };
+		8002BC776A52CC579BDA027C /* EndedAgentResume.swift in Sources */ = {isa = PBXBuildFile; fileRef = 072B9F81CA25F04E60024385 /* EndedAgentResume.swift */; };
 		8021380654A6B6A28447C108 /* TerminalTouchScroll.swift in Sources */ = {isa = PBXBuildFile; fileRef = 578B695DF80C644E2D62060C /* TerminalTouchScroll.swift */; };
 		8034B5827C6A0E0808972749 /* AgentsAndAccountsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F7E658C0CDAA863E0EA49AE /* AgentsAndAccountsSettingsView.swift */; };
 		804369FD12BFA0552FF2060A /* OpenCodeRecordSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2C684EB04A88DB074CEA765 /* OpenCodeRecordSource.swift */; };
@@ -1488,6 +1489,7 @@
 		06FA3D349782D0FEBBBB2458 /* TmuxProbeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxProbeTests.swift; sourceTree = "<group>"; };
 		070BC48D21ADD93FEBD05C66 /* GitProbe+Version.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GitProbe+Version.swift"; sourceTree = "<group>"; };
 		0722630AACC18EB7ED1D96FE /* ChatSwarmSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSwarmSheet.swift; sourceTree = "<group>"; };
+		072B9F81CA25F04E60024385 /* EndedAgentResume.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EndedAgentResume.swift; sourceTree = "<group>"; };
 		0735F123FB93D94251790AEE /* ConsoleHostIssueRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleHostIssueRow.swift; sourceTree = "<group>"; };
 		07528112F1EC851708049E85 /* TerminalAttachTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalAttachTests.swift; sourceTree = "<group>"; };
 		0763A696198CC16482B8576F /* ServerKindDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerKindDetection.swift; sourceTree = "<group>"; };
@@ -4595,6 +4597,7 @@
 			children = (
 				92BAC3FFF2C3431BCB634610 /* AgentRestart.swift */,
 				C7D4DB07E92EC6EC28DA6A2C /* ConversationResume.swift */,
+				072B9F81CA25F04E60024385 /* EndedAgentResume.swift */,
 			);
 			path = Resume;
 			sourceTree = "<group>";
@@ -5390,6 +5393,7 @@
 				2ABAAFCCAF8BCC3165BC1C7E /* DroidTranscriptReducer.swift in Sources */,
 				2367DFC863AE982D992BB334 /* EdgeDockLift.swift in Sources */,
 				C8EFC9461B6C274C1F4BD406 /* EdgeDockSettings.swift in Sources */,
+				8002BC776A52CC579BDA027C /* EndedAgentResume.swift in Sources */,
 				3885150928C00B8DB2179C20 /* ErrorInk.swift in Sources */,
 				469C32C1704BA67A19BB3AA9 /* EventsSession.swift in Sources */,
 				DA28761828F1A7B0A48D936A /* FileChatTranscriptCache.swift in Sources */,

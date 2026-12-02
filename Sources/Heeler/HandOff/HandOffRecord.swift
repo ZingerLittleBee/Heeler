@@ -183,6 +183,8 @@ enum HandOffRecord {
                     pieces.append("---\n\n_The agent compacted its context here._\n")
                 case .historyUnavailable:
                     pieces.append("---\n\n_History before this point could not be read._\n")
+                case .resumed:
+                    pieces.append("---\n\n_The conversation was resumed here._\n")
                 }
                 lastHeading = nil
             }

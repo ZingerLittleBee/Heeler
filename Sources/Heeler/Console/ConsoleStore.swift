@@ -30,6 +30,7 @@ final class ConsoleStore {
     /// Agents off the list whose program was lost or ended. Only a detail
     /// already open on one reads them, through `detailAgent(for:)`.
     private(set) var departedAgents: [ConsoleAgent] = []
+    let endedResumes = EndedAgentResumes()
     private(set) var terminals: [ConsoleTerminal] = []
     /// See `sceneDidEnd`.
     @ObservationIgnored private var endedScenes: Set<UUID> = []
@@ -1426,6 +1427,9 @@ final class ConsoleStore {
             cache: chatCache, adapter: adapter, fileCache: hostFileCache,
             cachedSession: { [weak self] agent in
                 guard let self else { return nil }
+                if let seed = await self.resumeSeed(for: ConsoleAgent.ID(hostID: hostID, paneID: paneID)) {
+                    return seed
+                }
                 return await self.cachedChats.cachedSession(for: agent, on: host, coreScope: resolvedCoreScope)
             },
             processInfo: { [weak self] in
@@ -1685,7 +1689,9 @@ final class ConsoleStore {
     private func checkChatSession(
         paneID: String, program: ChatProgram, on hostID: Host.ID
     ) async throws -> ChatSessionEvidence {
-        guard let projection = projections[hostID], projection.usesProcessBoundChat else {
+        guard let projection = projections[hostID], projection.usesProcessBoundChat,
+            endedResumes.held[ConsoleAgent.ID(hostID: hostID, paneID: paneID)] == nil
+        else {
             throw TransportError.cancelled
         }
         return try await projection.checkChatSession(paneID: paneID, program: program)
@@ -1956,6 +1962,9 @@ final class ConsoleStore {
     }
 
     private func liveChatAgentInfo(hostID: Host.ID, paneID: String) async throws -> Agent {
+        guard endedResumes.held[ConsoleAgent.ID(hostID: hostID, paneID: paneID)] == nil else {
+            throw TransportError.cancelled
+        }
         let origin = try projection(for: hostID)
         let generation = origin.transportGeneration
         let snapshot = origin.agentsByPane[paneID]
@@ -2030,6 +2039,21 @@ final class ConsoleStore {
             }
         }
         return stream
+    }
+
+    func restartAgent(
+        _ restart: AgentRestart, named name: String, inPane paneID: String, on hostID: Host.ID
+    ) async throws {
+        try await projection(for: hostID).restartAgent(restart, named: name, inPane: paneID)
+        flushScheduledRebuild()
+    }
+
+    func openChatStore(for id: ConsoleAgent.ID) -> AgentChatStore? {
+        chatStores[id]
+    }
+
+    func resumeSeed(for id: ConsoleAgent.ID) -> AgentSessionInfo? {
+        endedResumes.seeds[id]
     }
 
     @discardableResult
@@ -3020,6 +3044,7 @@ final class ConsoleStore {
                 projection.inventoryCore.map { (projection.host.id, $0) }
             })
         if hostCores != nextCores { hostCores = nextCores }
+        reconcileHeldDepartures(current)
         reconcileTerminalConnections(targetProjections)
         requestHostPlatforms(targetProjections)
         // A configured Host without a session update is awaiting its first
@@ -3184,7 +3209,7 @@ final class ConsoleStore {
         if terminals != nextTerminals { terminals = nextTerminals }
         pruneStalePendingTitleRenames()
         // Ahead of the Agents: a detail must never find its Agent in neither.
-        let nextDeparted = current.flatMap { $0.departedAgentsByPane.values }
+        let nextDeparted = (current.flatMap { $0.departedAgentsByPane.values } + Array(endedResumes.held.values))
             .map { applyingClientTitles(to: $0) }
             .sorted { ($0.hostID.uuidString, $0.agent.paneID) < ($1.hostID.uuidString, $1.agent.paneID) }
         if departedAgents != nextDeparted { departedAgents = nextDeparted }
@@ -3263,6 +3288,7 @@ final class ConsoleStore {
             // A detail stays on a departed Agent, and so does its terminal.
             let agents = Array(projection.agentsByPane.values)
                 + Array(projection.departedAgentsByPane.values)
+                + endedResumes.held.values.filter { $0.hostID == hostID }
             let isCurrent: @MainActor () -> Bool = { [weak self, weak projection] in
                 guard let self, let projection else { return false }
                 return projections[hostID] === projection && !projection.isAwaitingSnapshot
@@ -3871,6 +3897,36 @@ final class ConsoleStore {
 
     func isRestoringSavedChats(on hostID: Host.ID) -> Bool {
         cachedChats.restoringHosts.contains(hostID)
+    }
+
+    private func reconcileHeldDepartures(_ current: [any ConsoleHostProjection]) {
+        let byHost = Dictionary(current.map { ($0.host.id, $0) }) { first, _ in first }
+        let shown = Set(agentViewers.values.map(\.agent))
+        let keeps: (ConsoleAgent.ID) -> Bool = { [endedResumes] id in
+            shown.contains(id) || endedResumes.phases[id] != nil
+        }
+        var held = endedResumes.held.filter { id, _ in
+            guard let projection = byHost[id.hostID], keeps(id) else { return false }
+            guard projection.status == .connected, !projection.isAwaitingSnapshot else { return true }
+            return projection.agentsByPane[id.paneID] == nil && projection.departedAgentsByPane[id.paneID] == nil
+        }
+        for agent in agents where held[agent.id] == nil && shown.contains(agent.id) {
+            let paneID = agent.agent.paneID
+            guard let projection = byHost[agent.hostID], projection.status == .connected,
+                !projection.isAwaitingSnapshot,
+                projection.agentsByPane[paneID] == nil, projection.departedAgentsByPane[paneID] == nil,
+                !projection.panesAwaitingForeground.contains(paneID),
+                let store = chatStores[agent.id], store.isVisible, store.resumeTarget != nil,
+                !store.conversation.transcript.entries.isEmpty
+            else { continue }
+            var departed = agent
+            departed.agent.status = .unknown
+            held[agent.id] = departed
+        }
+        if held != endedResumes.held { endedResumes.held = held }
+        let listed = listedAgentIDs
+        let resuming = endedResumes.isResuming
+        endedResumes.retainSeeds { listed.contains($0) || resuming }
     }
 
     /// What became of an Agent a detail stays open on, for its Chat to say. Nil
