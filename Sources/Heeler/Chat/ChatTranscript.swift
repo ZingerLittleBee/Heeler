@@ -1528,6 +1528,7 @@ struct ChatTranscript: Equatable, Sendable {
     var entries: [ChatEntry]
     /// The conversation's title, when the program records one.
     var title: String?
+    var lastPrompt: String? = nil
     /// The model of the newest reply, when the program records one.
     var model: String? = nil
     /// The reasoning effort of the newest reply, when the program records one.

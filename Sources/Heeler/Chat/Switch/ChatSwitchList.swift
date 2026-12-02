@@ -62,15 +62,20 @@ struct ChatSwitchList: Equatable, Sendable {
             return title
         }
         for entry in transcript.entries.reversed() {
-            guard case .user(let message) = entry.content else { continue }
-            let line = message.displayText
-                .split(whereSeparator: \.isNewline)
-                .lazy
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .first { !$0.isEmpty }
-            if let line { return String(line.prefix(titleLength)) }
+            guard case .user(let message) = entry.content, let line = firstLine(of: message.displayText) else {
+                continue
+            }
+            return line
         }
-        return nil
+        return transcript.lastPrompt.flatMap(firstLine)
+    }
+
+    private static func firstLine(of text: String) -> String? {
+        text.split(whereSeparator: \.isNewline)
+            .lazy
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty }
+            .map { String($0.prefix(titleLength)) }
     }
 }
 

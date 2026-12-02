@@ -24,6 +24,7 @@ struct ClaudeTranscriptIndex: Sendable {
     private var customTitle = Latest<String>()
     private var aiTitle = Latest<String>()
     private var summaryTitle = Latest<String>()
+    private var lastPromptValue = Latest<String>()
     private var permissionModeValue = Latest<String>()
     private var modelValue = Latest<String>()
     /// The newest model reply's effort, nil when that reply records none.
@@ -97,6 +98,7 @@ struct ClaudeTranscriptIndex: Sendable {
         case .customTitle(let title): customTitle.offer(title, at: offset)
         case .aiTitle(let title): aiTitle.offer(title, at: offset)
         case .summary(let title): summaryTitle.offer(title, at: offset)
+        case .lastPrompt(let prompt): lastPromptValue.offer(prompt, at: offset)
         case .permissionMode(let mode): permissionModeValue.offer(mode, at: offset)
         case .relocated(let cwd): relocatedCwd.offer(cwd, at: offset)
         case .continuedIn(let sessionID): continuedIn.offer(sessionID, at: offset)
@@ -112,6 +114,8 @@ struct ClaudeTranscriptIndex: Sendable {
 
     /// `custom-title` over `ai-title` over the legacy `summary`.
     var title: String? { customTitle.value ?? aiTitle.value ?? summaryTitle.value }
+
+    var lastPrompt: String? { lastPromptValue.value }
 
     var permissionMode: String? { permissionModeValue.value }
 
