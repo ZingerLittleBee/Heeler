@@ -727,6 +727,11 @@ final class AgentComposerStore: ComposerDraftOperations {
     private func sendDraft(policy: ComposerDeliveryPolicy) async -> SendResult {
         guard canSend else { return .ignored }
         if let refused = draftRefusal(owner: draftOwner, route: policy.route) { return refused }
+        if let opensPicker = policy.opensPicker, opensPicker(draft) {
+            draft = ""
+            draftSelection = NSRange(location: 0, length: 0)
+            return .ignored
+        }
         let promptText = composedDraft
         if let refusal = policy.validate(promptText) { return .refused(refusal) }
         let message = Message(

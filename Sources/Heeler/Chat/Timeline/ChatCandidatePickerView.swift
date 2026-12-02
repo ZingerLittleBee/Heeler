@@ -101,7 +101,7 @@ private struct CandidateRow: View {
 }
 
 extension ChatSessionCandidate {
-    fileprivate var displayTitle: String {
+    var displayTitle: String {
         if let title, !title.isEmpty { return title }
         return ChatCandidatePickerView.untitledConversation(sessionID)
     }

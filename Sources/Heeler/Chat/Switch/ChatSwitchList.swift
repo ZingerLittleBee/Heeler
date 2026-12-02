@@ -1,0 +1,86 @@
+import Foundation
+
+struct ChatSwitchList: Equatable, Sendable {
+    static let titleWindow = 64 << 10
+    private static let titleLength = 120
+
+    let transcriptRoot: String?
+    let directories: [String]
+    let conversations: [ChatSessionCandidate]
+    let process: ChatSessionCandidates?
+
+    static func newestFirst(_ candidates: [ChatSessionCandidate]) -> [ChatSessionCandidate] {
+        var merged: [String: ChatSessionCandidate] = [:]
+        var order: [String] = []
+        for candidate in candidates {
+            guard var kept = merged[candidate.sessionID] else {
+                merged[candidate.sessionID] = candidate
+                order.append(candidate.sessionID)
+                continue
+            }
+            kept.origins.formUnion(candidate.origins)
+            kept.title = kept.title ?? candidate.title
+            kept.modified = [kept.modified, candidate.modified].compactMap(\.self).max()
+            merged[candidate.sessionID] = kept
+        }
+        return order.compactMap { merged[$0] }.sorted { lhs, rhs in
+            let (left, right) = (lhs.modified ?? .distantPast, rhs.modified ?? .distantPast)
+            return left != right ? left > right : lhs.sessionID < rhs.sessionID
+        }
+    }
+
+    static func transcriptRoot(ofTranscript path: String, program: ChatProgram) -> String? {
+        let marker: (name: String, depth: Int)
+        switch program {
+        case .claude: marker = ("projects", 3)
+        case .codex: marker = ("sessions", 5)
+        case .agy: marker = ("brain", 5)
+        case .grok, .opencode, .pi, .omp, .droid, .devin, .amp: return nil
+        }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count > marker.depth, parts[parts.count - marker.depth] == marker.name else { return nil }
+        let root = parts.dropLast(marker.depth).joined(separator: "/")
+        return RemoteFilePath.isAcceptable(root) ? root : nil
+    }
+
+    static func title(of transcript: ChatTranscript) -> String? {
+        if let title = transcript.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+            return title
+        }
+        for entry in transcript.entries.reversed() {
+            guard case .user(let message) = entry.content else { continue }
+            let line = message.displayText
+                .split(whereSeparator: \.isNewline)
+                .lazy
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .first { !$0.isEmpty }
+            if let line { return String(line.prefix(titleLength)) }
+        }
+        return nil
+    }
+}
+
+enum ChatSwitchListing: Equatable, Sendable {
+    case notAsked
+    case loading
+    case listed(ChatSwitchList)
+    case unavailable(String)
+}
+
+struct ChatSwitchHold: Equatable, Sendable {
+    let left: ConversationReference.Resolution
+    let target: ConversationReference
+}
+
+struct ChatLeftConversation: Equatable, Sendable {
+    static let followChecks: [Duration] = [.seconds(1), .seconds(3), .seconds(6), .seconds(12)]
+
+    struct Side: Equatable, Sendable {
+        let sessionID: String?
+        let title: String?
+    }
+
+    let left: Side
+    let targetID: String
+    let targetTitle: String?
+}

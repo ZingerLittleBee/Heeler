@@ -50,6 +50,10 @@ enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
         case .agy: ["--conversation", sessionID]
         }
     }
+
+    func switchCommand(to sessionID: String) -> String {
+        "/resume " + sessionID
+    }
 }
 
 struct ResumableConversation: Identifiable, Hashable, Sendable {
