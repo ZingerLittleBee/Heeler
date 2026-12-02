@@ -615,6 +615,9 @@ extension ConsoleView {
                         Button("Resume Conversation…", systemImage: "clock.arrow.circlepath") {
                             isResumingConversation = true
                         }
+                        if offersNewItem(on: .terminals) {
+                            Button("New Terminal", systemImage: "terminal") { isStartingTerminal = true }
+                        }
                     } label: {
                         Label("New", systemImage: "plus")
                     }
