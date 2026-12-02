@@ -87,8 +87,11 @@ struct TerminalWorkspaceGroup: Identifiable, Equatable {
     /// What VoiceOver hears for the card's header.
     var headerAccessibilityValue: String {
         let state = isCollapsed ? String(localized: "Collapsed") : String(localized: "Expanded")
-        return [TerminalCount.text(terminals.count), state].joined(separator: ", ")
+        let running = runningCount > 0 ? TerminalRunningCount.text(runningCount) : nil
+        return [TerminalCount.text(terminals.count), running, state].compactMap { $0 }.joined(separator: ", ")
     }
+
+    var runningCount: Int { terminals.count(where: { $0.runningCommand != nil }) }
 }
 
 /// Which ends of a By Host Workspace card a row closes. That plain list draws
@@ -141,6 +144,7 @@ struct TerminalHostGroup: Identifiable, Equatable {
     /// The Servers' conditions, in their order.
     var issues: [ConsoleHostStatusPresentation] { servers.compactMap(\.issue) }
     var terminalCount: Int { workspaces.reduce(0) { $0 + $1.terminals.count } }
+    var runningCount: Int { workspaces.reduce(0) { $0 + $1.runningCount } }
 }
 
 /// What one shell row shows. An idle shell's terminal title is its

@@ -513,6 +513,8 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
             rows[pane.paneID]?.gridColumns = pane.width
             rows[pane.paneID]?.gridRows = pane.height
             rows[pane.paneID]?.tabLabelIsAutomatic = pane.windowRenamesAutomatically
+            rows[pane.paneID]?.foregroundCommand = pane.isDead
+                ? nil : TerminalForegroundCommand.text(arguments: pane.foregroundArguments ?? [], name: pane.command)
         }
         terminalsByPane = rows
         agentsByPane = agents

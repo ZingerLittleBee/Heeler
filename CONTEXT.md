@@ -785,6 +785,18 @@ Workspace cards, By Workspace or By Host, with New Terminal on each card.
 Discovery is independent of loading: only selecting a terminal opens its PTY.
 _Avoid_: SSH session, tab (a Tab can contain several Workspace Terminals)
 
+**Running Command**:
+The program holding an ordinary shell Pane's foreground instead of its shell,
+shown on the shell's Terminals row in the Agent's Working colors, and counted
+on a collapsed Workspace or Host. The foreground is read as the Agent rule
+reads it: a shell, `login` and a known agent program are none, and a command
+shows once it has held the foreground for a second, so one that ends at once
+never does. herdr-core and tmux word it with its arguments; Rex gives only the
+program's first argument and an interpreter's script, so `make test` there
+reads `make`. A Herdr TUI Host's inventory names no foreground, so its shells
+show none.
+_Avoid_: busy, job, process (for the row's label)
+
 **Direct Input**:
 The opt-in Agent-detail mode that hides the Composer card and routes the
 system keyboard plus a compact app-owned shortcut row (Esc, Tab, Shift-Tab,

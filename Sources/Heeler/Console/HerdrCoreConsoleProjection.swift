@@ -622,6 +622,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             rows[record.address]?.isRestarting = record.isRestarting
             rows[record.address]?.gridColumns = record.columns
             rows[record.address]?.gridRows = record.rows
+            rows[record.address]?.foregroundCommand = TerminalForegroundCommand.text(of: record)
         }
         terminalsByPane = rows
         noteDepartedAgents(listed: agents)

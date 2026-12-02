@@ -25,6 +25,8 @@ struct ConsoleTerminal: Identifiable, Equatable, Sendable {
     var gridRows: Int?
 
     var tabLabelIsAutomatic = false
+    var foregroundCommand: String?
+    var runningCommand: String?
 
     var id: ID { ID(hostID: hostID, paneID: paneID) }
     var paneID: String { pane.paneID }
@@ -75,7 +77,7 @@ struct ConsoleTerminal: Identifiable, Equatable, Sendable {
     func matchesSearch(_ query: String) -> Bool {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return true }
-        return [hostName, workspaceLabel, tabLabel, paneLabel, title, cwd]
+        return [hostName, workspaceLabel, tabLabel, paneLabel, title, cwd, runningCommand]
             .contains { $0?.range(of: needle, options: .caseInsensitive) != nil }
     }
 
