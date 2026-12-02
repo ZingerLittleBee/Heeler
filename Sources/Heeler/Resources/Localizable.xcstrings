@@ -2593,7 +2593,19 @@
       "shouldTranslate" : false
     },
     "%@ · %@" : {
+      "comment" : "Detailed Agent Notification body: status and Agent kind",
       "shouldTranslate" : false
+    },
+    "%@ · %@ in %@" : {
+      "comment" : "Detailed Agent Notification body: status, Agent kind, and launch directory",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@ in %3$@"
+          }
+        }
+      }
     },
     "%@ · %@ tokens" : {
       "comment" : "Usage Hosts card: share of the total, then tokens",
@@ -22885,6 +22897,8 @@
       }
     },
     "Detached terminals cannot be moved to another Workspace in Rex." : {},
+    "Detailed Alerts" : {},
+    "Detailed Alerts name the tab and launch folder, for example \"Done · Claude in ~/project\". They work on Herdr TUI Hosts with the latest Heeler plugin, are decrypted on this device, and follow your notification preview setting." : {},
     "Details" : {
       "localizations" : {
         "ja" : {
