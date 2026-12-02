@@ -344,17 +344,17 @@ enum HostConversationScan {
         function h(s,    k) {
             if (length(s) <= cap) {
                 k = ""
-                if (index(s, "\"type\":\"custom-title\"")) k = "customTitle"
-                else if (index(s, "\"type\":\"ai-title\"")) k = "aiTitle"
-                else if (index(s, "\"type\":\"summary\"")) k = "summary"
-                else if (index(s, "\"type\":\"relocated\"")) k = "relocated"
+                if (s ~ /"type": *"custom-title"/) k = "customTitle"
+                else if (s ~ /"type": *"ai-title"/) k = "aiTitle"
+                else if (s ~ /"type": *"summary"/) k = "summary"
+                else if (s ~ /"type": *"relocated"/) k = "relocated"
                 if (k != "") {
-                    if (!index(s, "\"" k "\":\"\"")) t[k] = s
+                    if (s !~ ("\"" k "\": *\"\"")) t[k] = s
                     return
                 }
             }
-            if (!index(s, "\"parentUuid\":")) return
-            if (index(s, "\"cwd\":\"") && !index(s, "\"cwd\":\"\"") && (index(s, "\"type\":\"user\"") || index(s, "\"type\":\"assistant\""))) {
+            if (s !~ /"parentUuid": */) return
+            if (s ~ /"cwd": *"[^"]/ && s ~ /"type": *"(user|assistant)"/) {
                 if (c >= \#(claudeDirectoryLines)) return
                 c++
             } else if (r) return
