@@ -67,53 +67,77 @@ struct ConsoleOfflineHostsEmptyView: View {
         issues.count > 1 || issues.first?.navigates == true
     }
 
+    private var hostLink: HostLink {
+        let pending = issues.filter { $0.condition != .paused }
+        if pending.contains(where: { $0.condition == .reconnecting }) { return .broken }
+        if pending.allSatisfy({ $0.condition == .loadingAgents || $0.condition == .loadingTerminals }) {
+            return .open
+        }
+        return .opening
+    }
+
+    private var linkHostName: String {
+        issues.count == 1 ? issues[0].hostName : issues.map(\.hostName).formatted(.list(type: .and))
+    }
+
     var body: some View {
-        ContentUnavailableView {
+        Group {
             if showsProgress {
-                VStack(spacing: 12) {
-                    ProgressView()
-                        .controlSize(.large)
-                    Text(titleText)
+                HostLinkStatus(
+                    link: hostLink, hostName: linkHostName, title: titleText,
+                    detail: descriptionText.isEmpty ? nil : descriptionText,
+                    palette: .system, colorScheme: nil
+                ) {
+                    if showsPrimaryIssuesAction || canRetry {
+                        VStack(spacing: 12) { actions }
+                    }
                 }
             } else {
-                Label(titleText, systemImage: systemImage)
-            }
-        } description: {
-            if !descriptionText.isEmpty {
-                Text(descriptionText)
-            }
-        } actions: {
-            if showsPrimaryIssuesAction {
-                Button("Show Host Issues") {
-                    if issues.count == 1, let issue = issues.first {
-                        onOpenHost(issue.serverID)
-                    } else {
-                        onShowIssues()
+                ContentUnavailableView {
+                    Label(titleText, systemImage: systemImage)
+                } description: {
+                    if !descriptionText.isEmpty {
+                        Text(descriptionText)
                     }
+                } actions: {
+                    actions
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .frame(minHeight: 44)
-                .hoverEffect(.highlight)
-            }
-            if canRetry, let onRetry {
-                Button {
-                    onRetry()
-                } label: {
-                    if isRetrying {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Text("Retry")
-                    }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .frame(minWidth: 44, minHeight: 44)
-                .disabled(isRetrying)
-                .hoverEffect(.highlight)
             }
         }
         .accessibilityIdentifier("console.offlineHostsEmpty")
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if showsPrimaryIssuesAction {
+            Button("Show Host Issues") {
+                if issues.count == 1, let issue = issues.first {
+                    onOpenHost(issue.serverID)
+                } else {
+                    onShowIssues()
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .frame(minHeight: 44)
+            .hoverEffect(.highlight)
+        }
+        if canRetry, let onRetry {
+            Button {
+                onRetry()
+            } label: {
+                if isRetrying {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Text("Retry")
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .frame(minWidth: 44, minHeight: 44)
+            .disabled(isRetrying)
+            .hoverEffect(.highlight)
+        }
     }
 }

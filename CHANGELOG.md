@@ -17,6 +17,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Show the Terminals and Agents lists waiting for a Host to connect, reconnect or list what it runs as the link from your iPhone or iPad to the Host that an Agent detail shows, where they showed a spinner. **Show Host Issues** and **Retry** sit under it as before.
 - Show the buttons under **No Agents**, **No Hosts**, **No Terminals** and **Agent Gone** as the capsule buttons on **Chat**'s status screens, with **New Agent**, **Add Host** and **New Terminal** first. The Agents tab's **+** menu also offers **New Terminal**. (PR #966)
 - Find the website at [heelerapp.com](https://heelerapp.com) and the docs at [docs.heelerapp.com](https://docs.heelerapp.com). Links to the old addresses open the same page there, and the app's docs links use the new address. (PR #958)
 - Show a Devin CLI or Droid conversation's session ID in the **Chat** header title beside the model, with **Copy Session ID** in the **More** menu, instead of in a separate strip below the header. (PR #957)
