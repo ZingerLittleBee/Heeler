@@ -519,8 +519,8 @@ is [DemoChatSample](../../Sources/Heeler/Demo/DemoChatSample.swift).
   `ChatHostFiles.finishingEachRequest` keeps a cancelled task from dropping a
   request the Host has yet to answer.
   [HostFilePreview](../../Sources/Heeler/HostFiles/HostFilePreview.swift)
-  decides how one file opens (text in place, a copy for a viewer, Share and
-  Save to Files) and hands its copy to
+  decides how one file opens (text in place, a copy for a viewer or, for
+  HTML, a web page with View Source, Share and Save to Files) and hands its copy to
   [HostFileCache](../../Sources/Heeler/HostFiles/HostFileCache.swift)
   (`ConsoleStore.hostFileCache`, by Host, path, size and modification time;
   pruned by age and size, forgotten with the Agents that opened it by
@@ -533,7 +533,7 @@ is [DemoChatSample](../../Sources/Heeler/Demo/DemoChatSample.swift).
   [HostFilesView](../../Sources/Heeler/HostFiles/HostFilesView.swift),
   [HostFilePreviewView](../../Sources/Heeler/HostFiles/HostFilePreviewView.swift)
   and [HostFileViewers](../../Sources/Heeler/HostFiles/HostFileViewers.swift)
-  are the sheet, the preview and the system viewers
+  are the sheet, the preview, the system viewers and `HostFileHTMLView`
   ([ADR 0059](../adr/0059-files-reads-a-hosts-folders-and-changes-nothing.md)).
   The cache: [HostFileCacheTests](../../Tests/HeelerTests/HostFileCacheTests.swift);
   the browser and preview have no focused tests yet.
