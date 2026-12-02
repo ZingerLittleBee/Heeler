@@ -32,7 +32,27 @@ block and bullets), Mobile App, Analytics, Notifications and Admin Dashboard,
 plus Payments API (the richest Changes page, with three staged files), Auth
 Service and Release CLI on the second session. Eleven rows fill an iPhone
 Console. It refuses a `~/workspace` it did not create;
-pass `--workspace` to use another directory.
+pass `--workspace` to use another directory. Later commands use the
+directory `up` used.
+
+### Captures that list conversations
+
+Resume and Chat read the Host's `$HOME`, which is the rig's own home, and the
+rig links that home's `.claude`, `.codex` and `.gemini` to yours, so Resume
+would list your own conversations, under paths with your user name. For any
+capture that shows Resume or a conversation list, start the rig with
+`--workspace /tmp/heeler-shots/home/workspace`, so its paths read
+`~/workspace/...` there, and once the Agents are up run:
+
+```sh
+python3 scripts/store-shots.py private
+```
+
+It replaces those three links with folders that keep your logins and settings
+but hold only the rig's conversations. Run it again after starting a
+conversation, before capturing. `down` also removes the rig's lines from
+`~/.codex/session_index.jsonl` and Claude Code's temporary folders for the rig's
+repositories.
 
 The plugin's hooks fill Usage, so `up` runs `npm ci` in `plugin/` when a fresh
 worktree has no `node_modules`. The rig's `HOME` links your Claude Code, Codex
@@ -108,7 +128,7 @@ on Settings › Notifications and the Host's switch there, start the activity fr
 the Host's page, then lock the simulator and allow Live Activities when the
 Lock Screen first asks.
 
-The card lists three of the Host's Agents, Blocked before Done before Working.
+The card lists two of the Host's Agents, Blocked before Done before Working.
 Payments API, Auth Service and Release CLI are on Build Server, so Studio Mac's
 card never shows them. Open Done Agents until one is left. If none is left,
 give an idle Agent on the Host a small task and wait for Done:
