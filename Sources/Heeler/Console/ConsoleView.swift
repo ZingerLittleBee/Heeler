@@ -592,7 +592,8 @@ struct ConsoleView: View {
                         || isPresentingOverConsole,
                     inputMode: inputMode.mode,
                     navigationAnchor: agentsListAnchor,
-                    offersNewItem: offersNewItem(on: currentTab))
+                    offersNewItem: offersNewItem(on: currentTab),
+                    offersResume: offersNewItem(on: .agents))
             },
             titles: ConsoleCommandTitles(
                 listsTerminals: currentTab == .terminals,
@@ -630,7 +631,8 @@ struct ConsoleView: View {
             },
             settings: { showSettings() },
             hosts: { presentHosts() },
-            closeAgent: { clearSelection() })
+            closeAgent: { clearSelection() },
+            resumeConversation: { isResumingConversation = true })
     }
 
     var selectedItem: Binding<ConsoleSelection?> {

@@ -7,22 +7,24 @@ import Testing
 @Suite("Console keyboard command policy")
 struct ConsoleCommandTests {
     @Test func shortcutTableMapsEveryRequestedKeyToItsAction() {
-        let expected: [Character: ConsoleCommandAction] = [
+        let expected: [String: ConsoleCommandAction] = [
             "1": .selectAgent(1), "2": .selectAgent(2), "3": .selectAgent(3),
             "4": .selectAgent(4), "5": .selectAgent(5), "6": .selectAgent(6),
             "7": .selectAgent(7), "8": .selectAgent(8), "9": .selectAgent(9),
             "[": .previousAgent, "]": .nextAgent, "f": .focusSearch, "n": .newAgent,
-            ",": .settings, "h": .hosts, "e": .toggleInputMode, "\r": .sendDraft,
-            "w": .closeAgent,
+            "⌥n": .resumeConversation, ",": .settings, "⇧h": .hosts, "e": .toggleInputMode,
+            "\r": .sendDraft, "w": .closeAgent,
         ]
         let shortcuts = ConsoleCommandShortcut.all
+        let chord = { (shortcut: ConsoleCommandShortcut) -> String in
+            (shortcut.modifiers.contains(.shift) ? "⇧" : "")
+                + (shortcut.modifiers.contains(.option) ? "⌥" : "") + String(shortcut.key)
+        }
         #expect(shortcuts.count == expected.count)
         #expect(Set(shortcuts.map(\.id)).count == shortcuts.count)
-        #expect(Set(shortcuts.map(\.key)).count == shortcuts.count)
+        #expect(Set(shortcuts.map(chord)).count == shortcuts.count)
         for shortcut in shortcuts {
-            #expect(expected[shortcut.key] == shortcut.action)
-            #expect(
-                shortcut.modifiers == (shortcut.action == .hosts ? [.command, .shift] : [.command]))
+            #expect(expected[chord(shortcut)] == shortcut.action)
             #expect(!shortcut.title.isEmpty)
         }
     }
@@ -32,7 +34,7 @@ struct ConsoleCommandTests {
             #expect(shortcut.modifiers.contains(.command))
             #expect(![Character("+"), "-", "=", "_"].contains(shortcut.key))
             #expect(!shortcut.modifiers.contains(.control))
-            #expect(!shortcut.modifiers.contains(.option))
+            #expect(shortcut.modifiers.contains(.option) == (shortcut.action == .resumeConversation))
         }
     }
 
