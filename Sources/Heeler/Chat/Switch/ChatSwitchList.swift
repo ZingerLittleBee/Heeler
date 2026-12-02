@@ -88,6 +88,7 @@ struct ChatSwitchHold: Equatable, Sendable {
 
 struct ChatLeftConversation: Equatable, Sendable {
     static let followChecks: [Duration] = [.seconds(1), .seconds(3), .seconds(6), .seconds(12)]
+    static let confirmWithin = followChecks.reduce(Duration.zero, +)
 
     struct Side: Equatable, Sendable {
         let sessionID: String?
@@ -97,4 +98,5 @@ struct ChatLeftConversation: Equatable, Sendable {
     let left: Side
     let targetID: String
     let targetTitle: String?
+    var isUnconfirmed = false
 }

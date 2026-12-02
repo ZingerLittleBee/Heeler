@@ -27,6 +27,7 @@ struct AgentChatSource: Sendable {
     var codexThreadHold: (@Sendable () async throws -> CodexThreadHold?)?
     var isSavedChat: (@MainActor @Sendable () -> Bool)? = nil
     var resumedSession: @MainActor @Sendable () -> AgentSessionInfo? = { nil }
+    var rememberSwitch: (@MainActor @Sendable (_ reported: String?, _ target: String) -> Void)? = nil
     /// The Agent's pane, which a Blocked card reads and answers.
     var screen: BlockedScreenIO = .unavailable
     /// A herdr-core Host reports no session, so Chat checks the Agent's process
@@ -364,6 +365,7 @@ final class AgentChatStore {
     @ObservationIgnored private var switchHold: ChatSwitchHold?
     @ObservationIgnored private var hasReportedSession = false
     @ObservationIgnored private var switchFollowTask: Task<Void, Never>?
+    @ObservationIgnored private var switchConfirmTask: Task<Void, Never>?
     /// From `retry()` until a turn of the loop that began after it ends,
     /// so Check Again shows the look it asked for.
     private(set) var isRetrying = false
@@ -1001,6 +1003,8 @@ final class AgentChatStore {
         hasEnded = true
         switchFollowTask?.cancel()
         switchFollowTask = nil
+        switchConfirmTask?.cancel()
+        switchConfirmTask = nil
         viewers.removeAll()
         isVisible = false
         warmedPrefetchKey = nil
@@ -2351,9 +2355,19 @@ final class AgentChatStore {
         let target = ConversationReference(program: program, sessionID: candidate.conversationID)
         leftConversation = ChatLeftConversation(left: left, targetID: candidate.sessionID, targetTitle: targetTitle)
         switchListing = .notAsked
+        switchConfirmTask?.cancel()
+        switchConfirmTask = Task { [weak self] in
+            try? await Task.sleep(for: ChatLeftConversation.confirmWithin)
+            guard !Task.isCancelled, let self, var shown = self.leftConversation, shown.targetID == candidate.sessionID,
+                self.currentConversationID?.caseInsensitiveCompare(candidate.sessionID) != .orderedSame
+            else { return }
+            shown.isUnconfirmed = true
+            self.leftConversation = shown
+        }
         guard source.sessionEvidence != nil else {
             let reported = reportedResolution(agent.agentSession)
             switchHold = reported == .bound(target) ? nil : ChatSwitchHold(left: reported, target: target)
+            if switchHold != nil { rememberSwitch(to: target) }
             needsCodexHoldCheck = true
             adopt(resolveReported(agent.agentSession))
             needsAgentRefresh = true
@@ -2374,8 +2388,36 @@ final class AgentChatStore {
         }
     }
 
+    func resumedSessionMayHaveChanged() {
+        guard source.sessionEvidence == nil, !hasReportedSession, !hasEnded else { return }
+        needsCodexHoldCheck = true
+        adopt(resolveReported(agent.agentSession))
+        needsAgentRefresh = true
+        wake()
+    }
+
+    func restoreSwitchHold(_ hold: ChatSwitchHold) {
+        guard source.sessionEvidence == nil, switchHold == nil, leftConversation == nil, !hasEnded else { return }
+        switchHold = hold
+        needsCodexHoldCheck = true
+        adopt(resolveReported(agent.agentSession))
+        needsAgentRefresh = true
+        wake()
+    }
+
+    private func rememberSwitch(to target: ConversationReference) {
+        guard let remember = source.rememberSwitch else { return }
+        switch ConversationReference.resolve(agent.agentSession) {
+        case .noSession: remember(nil, target.sessionID)
+        case .bound(let reference) where reference.program == program: remember(reference.sessionID, target.sessionID)
+        default: break
+        }
+    }
+
     func dismissLeftConversation() {
         leftConversation = nil
+        switchConfirmTask?.cancel()
+        switchConfirmTask = nil
     }
 
     private func forgetSwitch() {
@@ -2383,6 +2425,8 @@ final class AgentChatStore {
         leftConversation = nil
         switchFollowTask?.cancel()
         switchFollowTask = nil
+        switchConfirmTask?.cancel()
+        switchConfirmTask = nil
     }
 
     /// Why Chat shows no conversation while it awaits a session from herdr:
