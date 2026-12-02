@@ -612,7 +612,7 @@ extension ConsoleView {
                 } else {
                     Menu {
                         Button("New Agent", systemImage: "plus") { startAgentRequest = StartAgentRequest() }
-                        Button("Resume Conversation…", systemImage: "clock.arrow.circlepath") {
+                        Button("Resume", systemImage: "clock.arrow.circlepath") {
                             isResumingConversation = true
                         }
                         if offersNewItem(on: .terminals) {

@@ -25,7 +25,7 @@ extension ConsoleView {
                 if offersNewItem(on: .agents) {
                     EmptyStateActions {
                         EmptyStateButton("New Agent", prominence: .primary) { startAgentRequest = StartAgentRequest() }
-                        EmptyStateButton("Resume Conversation…") { isResumingConversation = true }
+                        EmptyStateButton("Resume") { isResumingConversation = true }
                     }
                 }
             }
