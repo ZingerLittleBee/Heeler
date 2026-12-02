@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- See what's new after an update. At most once a week, the Agents and Terminals lists show a sheet with up to three new features that work with your Hosts, each with a short video or picture; **Try It** opens Resume. It waits until you're back on the list, and skips an opening from a notification or Live Activity. **Settings › What's New** keeps every feature, and **Chat** shows a one-time tip for `/resume`.
 - Resume a Claude Code, Codex or Antigravity CLI conversation saved on a Host. Choose **Resume** from the Agents tab's **+** menu or under **No Agents**, or press ⌥⌘N, to see the Host's conversations from the last 30 days grouped by directory, read one, and resume it in the Workspace already open at its directory, or in a new one there. A conversation that an Agent already has open opens that Agent instead. (PR #966)
 - Switch a running Claude Code, Codex or Antigravity CLI Agent to another of its conversations from **Chat**: type `/resume`, pick a conversation and read it, then switch. The Agent switches in its own terminal and Chat follows, noting the conversation you left, or says so when it can't confirm the switch and offers the terminal. Not offered on native Windows Hosts. (PR #966)
 - Read the new [Herdr page](https://heelerapp.com/herdr) on the website, on using Heeler with Herdr TUI and the Herdr desktop app, and the new [Agent Notifications guide](https://docs.heelerapp.com/notifications) in the docs, in English and Chinese. (PR #958)
