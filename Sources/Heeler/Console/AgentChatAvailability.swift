@@ -23,16 +23,21 @@ enum AgentChatAvailability {
         for agent: Agent, platform: HostPlatform?, readsChatOnNativeWindows: Bool = false,
         hasAdapter: (ChatProgram) -> Bool = AgentChatAvailability.hasStandardAdapter
     ) -> ChatProgram? {
-        guard let program = ChatProgram(rawValue: agent.kind), hasAdapter(program) else {
-            return nil
-        }
+        guard let program = ChatProgram(rawValue: agent.kind),
+            reads(program, platform: platform, readsChatOnNativeWindows: readsChatOnNativeWindows, hasAdapter: hasAdapter)
+        else { return nil }
+        return program
+    }
+
+    static func reads(
+        _ program: ChatProgram, platform: HostPlatform?, readsChatOnNativeWindows: Bool = false,
+        hasAdapter: (ChatProgram) -> Bool = AgentChatAvailability.hasStandardAdapter
+    ) -> Bool {
+        guard hasAdapter(program) else { return false }
         switch platform {
-        case .posix:
-            return program
-        case .nativeWindows:
-            return readsChatOnNativeWindows && nativeWindowsFilePrograms.contains(program) ? program : nil
-        case nil:
-            return nil
+        case .posix: return true
+        case .nativeWindows: return readsChatOnNativeWindows && nativeWindowsFilePrograms.contains(program)
+        case nil: return false
         }
     }
 

@@ -131,6 +131,27 @@ struct ChatHostFiles: Sendable {
         }
     }
 
+    func listUUIDNamed(_ request: RemoteFileListingRequest) async throws -> [RemoteFileEntry]? {
+        let whole = RemoteFileListingRequest(
+            directory: request.directory, kinds: request.kinds, nameSuffixes: request.nameSuffixes,
+            nameContains: request.nameContains, maximumEntries: Self.listingEntryCap,
+            maximumScanned: Self.listingScanCap)
+        guard let listing = try await list(whole) else { return nil }
+        guard listing.truncated else { return listing.entries }
+        var entries: [RemoteFileEntry] = []
+        for digit in "0123456789abcdef" {
+            let part = RemoteFileListingRequest(
+                directory: request.directory, kinds: request.kinds, namePrefix: String(digit),
+                nameSuffixes: request.nameSuffixes, nameContains: request.nameContains,
+                maximumEntries: Self.listingEntryCap, maximumScanned: Self.listingScanCap)
+            entries += try await list(part)?.entries ?? []
+        }
+        return entries
+    }
+
+    static let listingEntryCap = 1_000
+    static let listingScanCap = 20_000
+
     enum FirstLine: Equatable, Sendable {
         case line(Data)
         case unterminated

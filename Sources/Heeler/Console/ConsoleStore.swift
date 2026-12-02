@@ -30,6 +30,7 @@ final class ConsoleStore {
     /// Agents off the list whose program was lost or ended. Only a detail
     /// already open on one reads them, through `detailAgent(for:)`.
     private(set) var departedAgents: [ConsoleAgent] = []
+    let endedResumes = EndedAgentResumes()
     private(set) var terminals: [ConsoleTerminal] = []
     /// See `sceneDidEnd`.
     @ObservationIgnored private var endedScenes: Set<UUID> = []
@@ -227,6 +228,9 @@ final class ConsoleStore {
     let pins: PinnedAgentsStore
     let rowLayouts: AgentRowLayoutStore
     @ObservationIgnored let dismissedLaunchNotices: ChatLaunchNoticeDismissalStore
+    @ObservationIgnored let followRecords: ChatFollowRecordStore
+    @ObservationIgnored private var checkedFollowRecords: Set<ConsoleAgent.ID> = []
+    @ObservationIgnored private var restoredSwitchHolds: [ConsoleAgent.ID: ChatSwitchHold] = [:]
     let sidebarSnapshots = HerdrSidebarSnapshotStore()
     let pluginStatuses = HeelerPluginStatusStore()
     /// Made on demand while a view reads them, so not observed: each store
@@ -336,6 +340,7 @@ final class ConsoleStore {
         pins: PinnedAgentsStore = PinnedAgentsStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
         dismissedLaunchNotices: ChatLaunchNoticeDismissalStore = ChatLaunchNoticeDismissalStore(),
+        followRecords: ChatFollowRecordStore = ChatFollowRecordStore(),
         chatCache: any ChatTranscriptCache = VolatileChatTranscriptCache(),
         hostFileCache: HostFileCache = HostFileCache(
             root: FileManager.default.temporaryDirectory.appending(
@@ -413,6 +418,7 @@ final class ConsoleStore {
         self.pins = pins
         self.rowLayouts = rowLayouts
         self.dismissedLaunchNotices = dismissedLaunchNotices
+        self.followRecords = followRecords
         self.makeSession = makeSession
         self.connectCore = connectCore
         self.connectTmux = connectTmux
@@ -481,6 +487,7 @@ final class ConsoleStore {
             // Chats or downloaded files.
             if !retainedHosts.isEmpty || hasSeenCatalogHosts {
                 dismissedLaunchNotices.retainHosts(retainedHosts)
+                followRecords.retainHosts(retainedHosts)
                 chatCacheRetention = Task { [previous = chatCacheRetention, chatCache, hostFileCache] in
                     await previous?.value
                     await chatCache.retainHosts(retainedHosts)
@@ -515,6 +522,7 @@ final class ConsoleStore {
             resumeAllForegroundChatLoadWaiters(on: id)
             networkPausedHostIDs.remove(id)
             dismissedLaunchNotices.removeHost(id)
+            followRecords.removeHost(id)
             sidebarSnapshots.invalidate(id)
             pluginStatuses.invalidate(id)
             agyTitles.invalidateHost(id)
@@ -545,6 +553,7 @@ final class ConsoleStore {
     /// Removes on-device caches owned by a Host explicitly removed by the user.
     func forgetRemovedHost(_ hostID: Host.ID) async {
         dismissedLaunchNotices.removeHost(hostID)
+        followRecords.removeHost(hostID)
         let previous = chatCacheRetention
         let task = Task { [chatCache, hostFileCache] in
             await previous?.value
@@ -1426,6 +1435,9 @@ final class ConsoleStore {
             cache: chatCache, adapter: adapter, fileCache: hostFileCache,
             cachedSession: { [weak self] agent in
                 guard let self else { return nil }
+                if let seed = await self.resumeSeed(for: ConsoleAgent.ID(hostID: hostID, paneID: paneID)) {
+                    return seed
+                }
                 return await self.cachedChats.cachedSession(for: agent, on: host, coreScope: resolvedCoreScope)
             },
             processInfo: { [weak self] in
@@ -1459,6 +1471,16 @@ final class ConsoleStore {
         }
         if program.pinsComposerToSession, let tui = hostProjection as? HostConsoleProjection {
             source.sessionEvidence = { try await tui.droidSessionEvidence(paneID: paneID, program: program) }
+        }
+        source.resumedSession = { [weak self] in
+            self?.resumeSeed(for: ConsoleAgent.ID(hostID: hostID, paneID: paneID))
+        }
+        source.rememberSwitch = { [weak self] reported, target in
+            self?.rememberSwitch(
+                of: ConsoleAgent.ID(hostID: hostID, paneID: paneID), program: program, reported: reported, target: target)
+        }
+        source.forgetSwitch = { [weak self] in
+            self?.followRecords.remove(ConsoleAgent.ID(hostID: hostID, paneID: paneID))
         }
         if program == .codex, hostProjection is HostConsoleProjection {
             let agentID = agent.id
@@ -1572,6 +1594,7 @@ final class ConsoleStore {
             agentID: agent.id, agent: rawAgent, program: program, source: source,
             dismissedLaunchNotices: dismissedLaunchNotices, timing: chatTiming, now: chatNow)
         store.hostConnectionChanged(hostStatuses[hostID] == .connected)
+        if let hold = restoredSwitchHolds[agent.id] { store.restoreSwitchHold(hold) }
         if !isActive { store.suspend() }
         chatStores[agent.id] = store
         touchChatStore(agent.id)
@@ -1582,6 +1605,118 @@ final class ConsoleStore {
     private func touchChatStore(_ id: ConsoleAgent.ID) {
         chatStoreAccessSequence &+= 1
         chatStoreRecency[id] = chatStoreAccessSequence
+    }
+
+    private func rememberSwitch(of id: ConsoleAgent.ID, program: ChatProgram, reported: String?, target: String) {
+        guard let projection = projections[id.hostID] as? HostConsoleProjection,
+            let terminalID = projection.agentsByPane[id.paneID]?.agent.terminalID
+        else { return }
+        checkedFollowRecords.insert(id)
+        let recordedAt = followRecords.now()
+        Task { [weak self] in
+            guard let info = try? await projection.processInfo(paneID: id.paneID),
+                let group = info.foregroundProcessGroupID, let self, self.projections[id.hostID] === projection
+            else { return }
+            self.followRecords.save(
+                ChatFollowRecord(
+                    kind: .conversationSwitch, hostID: id.hostID, paneID: id.paneID, terminalID: terminalID,
+                    program: program, reported: reported, follows: target, processGroupID: group,
+                    recordedAt: recordedAt),
+                listed: true)
+        }
+    }
+
+    func rememberResume(of started: Agent, on hostID: Host.ID, program: ChatProgram, sessionID: String) {
+        guard let projection = projections[hostID] as? HostConsoleProjection else { return }
+        let id = ConsoleAgent.ID(hostID: hostID, paneID: started.paneID)
+        checkedFollowRecords.insert(id)
+        let recordedAt = followRecords.now()
+        let terminalID = started.terminalID
+        Task { [weak self] in
+            for attempt in 0..<10 {
+                if attempt > 0 { try? await Task.sleep(for: .seconds(1)) }
+                guard !Task.isCancelled, self?.projections[hostID] === projection else { return }
+                guard let info = try? await projection.processInfo(paneID: id.paneID),
+                    let group = info.foregroundProcessGroupID,
+                    info.foregroundProcesses?.contains(where: {
+                        $0.argv?.contains(sessionID) == true || $0.cmdline?.contains(sessionID) == true
+                    }) == true
+                else { continue }
+                guard let self else { return }
+                self.followRecords.save(
+                    ChatFollowRecord(
+                        kind: .resume, hostID: hostID, paneID: id.paneID, terminalID: terminalID, program: program,
+                        reported: nil, follows: sessionID, processGroupID: group, recordedAt: recordedAt),
+                    listed: projection.agentsByPane[id.paneID] != nil)
+                return
+            }
+        }
+    }
+
+    private func reconcileFollowRecords(_ current: [any ConsoleHostProjection]) {
+        guard !followRecords.isEmpty else {
+            if !restoredSwitchHolds.isEmpty { restoredSwitchHolds = [:] }
+            return
+        }
+        for projection in current {
+            let hostID = projection.host.id
+            guard projection is HostConsoleProjection, hostStatuses[hostID] == .connected,
+                !hostsAwaitingSnapshot.contains(hostID), followRecords.hasRecords(on: hostID)
+            else { continue }
+            followRecords.retain(on: hostID, agents: projection.agentsByPane.mapValues(\.agent))
+            for record in followRecords.records(on: hostID) where !checkedFollowRecords.contains(record.agentID) {
+                checkedFollowRecords.insert(record.agentID)
+                Task { [weak self] in await self?.restoreFollow(record) }
+            }
+        }
+        let held = restoredSwitchHolds.filter { followRecords.record(for: $0.key) != nil }
+        if held.count != restoredSwitchHolds.count { restoredSwitchHolds = held }
+    }
+
+    private func restoreFollow(_ record: ChatFollowRecord) async {
+        let id = record.agentID
+        guard let projection = projections[id.hostID] as? HostConsoleProjection else {
+            checkedFollowRecords.remove(id)
+            return
+        }
+        let info: PaneProcessInfo
+        do {
+            info = try await projection.processInfo(paneID: id.paneID)
+        } catch {
+            if case .hostFeatureUnavailable? = error as? TransportError {
+                followRecords.remove(id)
+            } else {
+                checkedFollowRecords.remove(id)
+            }
+            return
+        }
+        guard followRecords.record(for: id) == record, projections[id.hostID] === projection else { return }
+        guard info.foregroundProcessGroupID == record.processGroupID else {
+            followRecords.remove(id)
+            return
+        }
+        if record.program == .codex, let hold = try? await projection.codexThreadHold(paneID: id.paneID),
+            !hold.threads.isEmpty,
+            !hold.threads.contains(where: { $0.caseInsensitiveCompare(record.follows) == .orderedSame })
+        {
+            if followRecords.record(for: id) == record { followRecords.remove(id) }
+            return
+        }
+        guard followRecords.record(for: id) == record, projections[id.hostID] === projection else { return }
+        switch record.kind {
+        case .conversationSwitch:
+            let hold = ChatSwitchHold(
+                left: record.reported.map {
+                    ConversationReference.Resolution.bound(ConversationReference(program: record.program, sessionID: $0))
+                } ?? .noSession,
+                target: ConversationReference(program: record.program, sessionID: record.follows))
+            restoredSwitchHolds[id] = hold
+            chatStores[id]?.restoreSwitchHold(hold)
+        case .resume:
+            guard resumeSeed(for: id) == nil, let resumable = ResumableProgram(record.program) else { return }
+            seedResume(id, program: resumable, sessionID: record.follows)
+            chatStores[id]?.resumedSessionMayHaveChanged()
+        }
     }
 
     private func shedHiddenChatStore(_ id: ConsoleAgent.ID, store: AgentChatStore) {
@@ -1650,6 +1785,26 @@ final class ConsoleStore {
         }
         return chatStopPlan(for: agent, program: program).composerInterrupt(
             context: context, agentKeys: agentKeys, followThrough: followThrough, confirmTarget: verification)
+    }
+
+    func agent(
+        holdingConversation sessionID: String, program: ChatProgram, on hostID: Host.ID,
+        except agentID: ConsoleAgent.ID
+    ) -> ConsoleAgent? {
+        func names(_ other: String?) -> Bool {
+            other?.caseInsensitiveCompare(sessionID) == .orderedSame
+        }
+        return agents.first { other in
+            guard other.id != agentID, other.hostID == hostID, other.agent.kind == program.rawValue,
+                !isSavedChat(other.id)
+            else { return false }
+            for session in [other.agent.agentSession, resumeSeed(for: other.id)] {
+                if case .bound(let reference) = ConversationReference.resolve(session), names(reference.sessionID) {
+                    return true
+                }
+            }
+            return names(chatStores[other.id]?.currentConversationID)
+        }
     }
 
     /// A confirmation is an action a detail takes on an address, so it keeps to the
@@ -2030,6 +2185,10 @@ final class ConsoleStore {
             }
         }
         return stream
+    }
+
+    func resumeSeed(for id: ConsoleAgent.ID) -> AgentSessionInfo? {
+        endedResumes.seeds[id]
     }
 
     @discardableResult
@@ -3020,6 +3179,7 @@ final class ConsoleStore {
                 projection.inventoryCore.map { (projection.host.id, $0) }
             })
         if hostCores != nextCores { hostCores = nextCores }
+        endedResumes.retainSeeds(listed: listedAgentIDs)
         reconcileTerminalConnections(targetProjections)
         requestHostPlatforms(targetProjections)
         // A configured Host without a session update is awaiting its first
@@ -3116,6 +3276,7 @@ final class ConsoleStore {
                 dismissedLaunchNotices.retainTerminals(hostID: hostID, terminalIDs: liveTerminalIDs)
             }
         }
+        reconcileFollowRecords(targetProjections)
         let nextAwaitingForeground = Set(
             current.lazy.flatMap { projection in
                 projection.panesAwaitingForeground.map { ConsoleAgent.ID(hostID: projection.host.id, paneID: $0) }
@@ -4395,22 +4556,28 @@ final class ConsoleStore {
         if let program = ChatProgram(rawValue: agent.agent.kind), !capabilities.offersChat(for: program) {
             return nil
         }
-        let host = catalog.first(where: { $0.id == agent.hostID })
-        let kind = host?.serverKind
-        let platform =
-            kind == .rex && host?.rexSocket?.isWindowsPipe == true
-            ? .nativeWindows
-            : hostPlatforms[agent.hostID] ?? (kind == .tmux || kind == .rex ? .posix : nil)
-        if let platform {
+        if let platform = chatPlatform(on: agent.hostID) {
             return AgentChatAvailability.program(
                 for: agent.agent, platform: platform,
-                readsChatOnNativeWindows: capabilities.isNativeWindowsCore || capabilities.isNativeWindowsTUI || kind == .rex,
+                readsChatOnNativeWindows: readsChatOnNativeWindows(on: agent.hostID, capabilities),
                 hasAdapter: { chatAdapter($0) != nil })
         }
         guard let host = projections[agent.hostID]?.host,
             cachedChats.agents(on: host).contains(where: { $0.id == agent.id }) else { return nil }
         return AgentChatAvailability.program(
             for: agent.agent, platform: .posix, hasAdapter: { chatAdapter($0) != nil })
+    }
+
+    private func chatPlatform(on hostID: Host.ID) -> HostPlatform? {
+        let host = catalog.first(where: { $0.id == hostID })
+        let kind = host?.serverKind
+        if kind == .rex, host?.rexSocket?.isWindowsPipe == true { return .nativeWindows }
+        return hostPlatforms[hostID] ?? (kind == .tmux || kind == .rex ? .posix : nil)
+    }
+
+    private func readsChatOnNativeWindows(on hostID: Host.ID, _ capabilities: HostCapabilities) -> Bool {
+        capabilities.isNativeWindowsCore || capabilities.isNativeWindowsTUI
+            || catalog.first(where: { $0.id == hostID })?.serverKind == .rex
     }
 
     private func syncCachedChats(_ targetProjections: [any ConsoleHostProjection]) {
@@ -5198,5 +5365,60 @@ extension ConsoleStore: GitHubHostAccess {
         agents.filter { agent in
             records.contains(agent.hostID) && !isSavedChat(agent.id) && capabilities(for: agent.hostID).composerSend
         }
+    }
+}
+
+extension ConsoleStore {
+    func chatTranscriptAdapter(for program: ChatProgram) -> ChatTranscriptAdapter? {
+        chatAdapter(program)
+    }
+
+    func knowsHostPlatform(_ hostID: Host.ID) -> Bool {
+        chatPlatform(on: hostID) != nil
+    }
+
+    func readsConversations(of program: ChatProgram, on hostID: Host.ID) -> Bool {
+        let capabilities = capabilities(for: hostID)
+        guard capabilities.offersChat(for: program) else { return false }
+        return AgentChatAvailability.reads(
+            program, platform: chatPlatform(on: hostID),
+            readsChatOnNativeWindows: readsChatOnNativeWindows(on: hostID, capabilities),
+            hasAdapter: { chatAdapter($0) != nil })
+    }
+
+    func conversationHolders(on hostID: Host.ID) async -> [ResumableConversation.ID: ConsoleAgent] {
+        guard let projection = projections[hostID] else { return [:] }
+        let host = projection.host
+        let coreScope = projection.usesProcessBoundChat ? projection.chatCacheScope : nil
+        var holders: [ResumableConversation.ID: ConsoleAgent] = [:]
+        for row in projection.agentsByPane.values {
+            guard let chatProgram = ChatProgram(rawValue: row.agent.kind),
+                let program = ResumableProgram(chatProgram)
+            else { continue }
+            var sessions: [String] = []
+            if program == .agy, let root = agyTitles.rootConversationID(for: row) { sessions.append(root) }
+            if let followed = chatStores[row.id]?.followedConversation, followed.program == chatProgram {
+                sessions.append(followed.sessionID)
+            }
+            for session in [row.agent.agentSession, resumeSeed(for: row.id)] {
+                if case .bound(let reported) = ConversationReference.resolve(session), reported.program == chatProgram {
+                    sessions.append(reported.sessionID)
+                }
+            }
+            if !projection.usesProcessBoundChat || coreScope != nil,
+                case .bound(let cached) = ConversationReference.resolve(
+                    await cachedChats.cachedSession(for: row.agent, on: host, coreScope: coreScope)),
+                cached.program == chatProgram
+            {
+                sessions.append(cached.sessionID)
+            }
+            for session in sessions {
+                let id = ResumableConversation(
+                    program: program, sessionID: ConversationReference.canonicalUUID(session) ?? session
+                ).id
+                if holders[id] == nil { holders[id] = row }
+            }
+        }
+        return holders
     }
 }

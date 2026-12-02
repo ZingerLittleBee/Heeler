@@ -143,3 +143,99 @@ struct CodexTranscriptLocator: Sendable {
         }
     }
 }
+
+struct CodexListedRollout: Hashable, Sendable {
+    let segment: CodexRolloutSegment
+    let modified: UInt32?
+}
+
+extension CodexTranscriptLocator {
+    static func dayFolder(in root: String, daysBefore back: Int, _ now: Date) -> String? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        guard let day = calendar.date(byAdding: .day, value: -back, to: now) else { return nil }
+        let parts = calendar.dateComponents([.year, .month, .day], from: day)
+        guard let year = parts.year, let month = parts.month, let date = parts.day else { return nil }
+        return RemoteFilePath.join(root, "sessions", padded(year, 4), padded(month, 2), padded(date, 2))
+    }
+
+    static func rollouts(in folder: String, files: ChatHostFiles) async throws -> [CodexListedRollout] {
+        let listing = try await files.list(
+            RemoteFileListingRequest(
+                directory: folder, kinds: [.regular], namePrefix: "rollout-", nameSuffixes: [".jsonl"]))
+        return (listing?.entries ?? []).sorted { $0.name > $1.name }.compactMap { entry in
+            guard let name = CodexRolloutFileName(fileName: entry.name) else { return nil }
+            return CodexListedRollout(
+                segment: CodexRolloutSegment(path: RemoteFilePath.join(folder, entry.name), name: name),
+                modified: entry.status.modificationTime)
+        }
+    }
+}
+
+struct CodexRolloutHead: Equatable, Sendable {
+    /// `session_meta`, line 1, carries the base instructions, which reach tens of
+    /// kilobytes.
+    static let byteLimit = 256 * 1024
+
+    let threadID: String
+    let isRoot: Bool
+    let cwd: String?
+
+    var directory: String? { cwd.flatMap { $0.hasPrefix("/") ? $0 : nil } }
+
+    /// Line 1, when it is one `session_meta` naming the thread the file is named
+    /// for. A head cut short or unreadable says nothing about whether this is the
+    /// root, so the caller binds nothing.
+    static func read(
+        _ rollout: CodexRolloutSegment, files: ChatHostFiles, initialBytes: Int = byteLimit
+    ) async throws -> Self? {
+        var slice = try await files.read(
+            RemoteFileRange(path: rollout.path, offset: 0, maxBytes: min(initialBytes, byteLimit)))
+        guard let length = slice.length else { return nil }
+        if slice.data.firstIndex(of: UInt8(ascii: "\n")) == nil, slice.data.count < byteLimit,
+            UInt64(slice.data.count) < length
+        {
+            slice = try await files.read(RemoteFileRange(path: rollout.path, offset: 0, maxBytes: byteLimit))
+        }
+        guard slice.length != nil, let newline = slice.data.firstIndex(of: UInt8(ascii: "\n")),
+            let line = try? JSONDecoder().decode(
+                SessionMeta.self, from: slice.data[slice.data.startIndex..<newline]),
+            line.type == "session_meta", let threadID = ConversationReference.canonicalUUID(line.payload.id),
+            threadID == ConversationReference.canonicalUUID(rollout.name.threadID)
+        else { return nil }
+        let payload = line.payload
+        let isRoot = payload.parentThreadID == nil && payload.threadSource != "subagent" && payload.sourceIsPlain
+        return Self(threadID: threadID, isRoot: isRoot, cwd: payload.cwd)
+    }
+
+    /// `source` is a word for a root (`cli`, `vscode`) and an object naming the
+    /// parent for a subagent (Codex CLI 0.165.0, `host-evidence/codex`).
+    private struct SessionMeta: Decodable {
+        struct Payload: Decodable {
+            let id: String
+            let parentThreadID: String?
+            let threadSource: String?
+            let sourceIsPlain: Bool
+            let cwd: String?
+
+            private enum CodingKeys: String, CodingKey {
+                case id, cwd, source
+                case parentThreadID = "parent_thread_id"
+                case threadSource = "thread_source"
+            }
+
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                id = try container.decode(String.self, forKey: .id)
+                parentThreadID = try? container.decodeIfPresent(String.self, forKey: .parentThreadID)
+                threadSource = try? container.decodeIfPresent(String.self, forKey: .threadSource)
+                cwd = try? container.decodeIfPresent(String.self, forKey: .cwd)
+                sourceIsPlain =
+                    !container.contains(.source) || (try? container.decode(String.self, forKey: .source)) != nil
+            }
+        }
+
+        let type: String
+        let payload: Payload
+    }
+}

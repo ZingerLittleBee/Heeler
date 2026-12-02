@@ -197,6 +197,15 @@ extension ConsoleView {
                         presentation: presentation, fitsContent: true))
                 }
             }
+            .modifier(
+                ResumeConversationSheetPresenter(
+                    isPresented: $isResumingConversation, hosts: hosts, console: console
+                ) { id in
+                    if currentTab != .agents { selectedTab.wrappedValue = .agents }
+                    openAnew(.agent(id))
+                    notificationRouter.path = [id]
+                    detailDidOpenFromSidebar()
+                })
             .alert(tabCloseDialogTitle, isPresented: tabCloseDialogPresented) {
                 Button(tabCloseConfirmLabel, role: .destructive) { confirmTabClose() }
                 Button("Cancel", role: .cancel) { pendingTabClose = nil }
@@ -278,7 +287,8 @@ extension ConsoleView {
 
     var isConsoleSheetUp: Bool {
         titleRename != nil || movePaneRequest != nil || handOffRequest != nil || gitHubSendRequest != nil
-            || startAgentRequest != nil || isStartingTerminal || connectionDetailRequest != nil
+            || startAgentRequest != nil || isResumingConversation || isStartingTerminal
+            || connectionDetailRequest != nil
             || isShowingHostIssues || isShowingHostsSheet || isShowingSettingsSheet
     }
 

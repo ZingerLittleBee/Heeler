@@ -106,6 +106,7 @@ struct ConsoleCommandTarget {
         var navigationAnchor: ConsoleAgent.ID? = nil
         /// Whether the list on screen has a Host that can start its New item.
         var offersNewItem = true
+        var offersResume = true
     }
 
     let registry: ConsoleCommandRegistry
@@ -118,6 +119,7 @@ struct ConsoleCommandTarget {
     let settings: @MainActor () -> Void
     let hosts: @MainActor () -> Void
     let closeAgent: @MainActor () -> Void
+    var resumeConversation: @MainActor () -> Void = {}
 
     private func activeTerminal(in context: Context) -> ConsoleCommandRegistry.Terminal? {
         guard let terminal = registry.terminal,
@@ -166,7 +168,8 @@ struct ConsoleCommandTarget {
             focus: focus, hasSelection: context.selection != nil,
             agentCount: context.agents.count,
             inputMode: terminal?.inputMode ?? context.inputMode,
-            hasDraft: composer?.hasDraft() ?? false, offersNewItem: context.offersNewItem)
+            hasDraft: composer?.hasDraft() ?? false, offersNewItem: context.offersNewItem,
+            offersResume: context.offersResume)
         guard availability.allows(action) else { return false }
         switch action {
         case .toggleInputMode: return terminal?.toggleInputMode != nil
@@ -189,6 +192,7 @@ struct ConsoleCommandTarget {
             }
         case .focusSearch: focusSearch()
         case .newAgent: newAgent()
+        case .resumeConversation: resumeConversation()
         case .settings: settings()
         case .hosts: hosts()
         case .toggleInputMode: terminal?.toggleInputMode?()

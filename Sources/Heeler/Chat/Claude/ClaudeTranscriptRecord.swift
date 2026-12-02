@@ -344,6 +344,7 @@ enum ClaudeMetadata: Sendable, Equatable {
     case aiTitle(String)
     /// The legacy title source.
     case summary(String)
+    case lastPrompt(String)
     case permissionMode(String)
     case relocated(cwd: String)
     case continuedIn(sessionID: String)
@@ -371,6 +372,8 @@ enum ClaudeMetadata: Sendable, Equatable {
             self = raw.aiTitle.map(Self.aiTitle) ?? .other(type)
         case "summary":
             self = raw.summary.map(Self.summary) ?? .other(type)
+        case "last-prompt":
+            self = raw.lastPrompt.map(Self.lastPrompt) ?? .other(type)
         case "permission-mode":
             self = raw.permissionMode.map(Self.permissionMode) ?? .other(type)
         case "relocated":
@@ -671,6 +674,7 @@ private struct RawLine: Decodable {
     var customTitle: String?
     var aiTitle: String?
     var summary: String?
+    var lastPrompt: String?
     var permissionMode: String?
     var relocatedCwd: String?
     var continuedInSessionID: String?
@@ -689,7 +693,7 @@ private struct RawLine: Decodable {
         case interruptedMessageId
         case toolUseResult, toolDenialKind, userFeedback, toolDenialUnanswered, content
         case compactMetadata, retractedMessageUuids, originalModel, fallbackModel, commandRun, prompt
-        case attachment, customTitle, aiTitle, summary, permissionMode, relocatedCwd
+        case attachment, customTitle, aiTitle, summary, lastPrompt, permissionMode, relocatedCwd
         case continuedInSessionId, operation, cwd, timestamp
         case messageCount, pendingWorkflowCount, pendingBackgroundAgentCount, level
     }
@@ -741,6 +745,7 @@ private struct RawLine: Decodable {
         customTitle = c.lenient(String.self, .customTitle)
         aiTitle = c.lenient(String.self, .aiTitle)
         summary = c.lenient(String.self, .summary)
+        lastPrompt = c.lenient(String.self, .lastPrompt)
         permissionMode = c.lenient(String.self, .permissionMode)
         relocatedCwd = c.lenient(String.self, .relocatedCwd)
         continuedInSessionID = c.lenient(String.self, .continuedInSessionId)

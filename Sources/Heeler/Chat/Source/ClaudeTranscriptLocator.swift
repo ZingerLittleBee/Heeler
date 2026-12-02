@@ -363,3 +363,25 @@ struct ClaudeTranscriptLocator: Sendable {
         let agentId: String?
     }
 }
+
+struct ClaudeListedTranscript: Hashable, Sendable {
+    let sessionID: String
+    let path: String
+    let modified: UInt32?
+}
+
+extension ClaudeTranscriptLocator {
+    static func transcripts(inProject folder: String, files: ChatHostFiles) async throws -> [ClaudeListedTranscript]? {
+        guard
+            let entries = try await files.listUUIDNamed(
+                RemoteFileListingRequest(directory: folder, kinds: [.regular], nameSuffixes: [".jsonl"]))
+        else { return nil }
+        return entries.compactMap { entry in
+            guard (entry.status.size ?? 0) > 0,
+                let session = ConversationReference.canonicalUUID(String(entry.name.dropLast(".jsonl".count)))
+            else { return nil }
+            return ClaudeListedTranscript(
+                sessionID: session, path: RemoteFilePath.join(folder, entry.name), modified: entry.status.modificationTime)
+        }
+    }
+}

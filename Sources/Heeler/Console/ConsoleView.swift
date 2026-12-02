@@ -60,6 +60,7 @@ struct ConsoleView: View {
     @State var hostsTabGeneration = 0
     @State var settingsTabGeneration = 0
     @State var startAgentRequest: StartAgentRequest? = nil
+    @State var isResumingConversation = false
     @State var tabRename: TabRenameRequest? = nil
     @State var movePaneRequest: MovePaneRequest? = nil
     @State var handOffRequest: HandOffRequest? = nil
@@ -429,7 +430,7 @@ struct ConsoleView: View {
     }
 
     func bringAgentForward(parking parked: ParkedSelection?) {
-        let ownsPresentation = startAgentRequest != nil || isStartingTerminal
+        let ownsPresentation = startAgentRequest != nil || isResumingConversation || isStartingTerminal
             || connectionDetailRequest != nil || isShowingHostIssues
             || isShowingHostsSheet || isShowingSettingsSheet
         if isPresentingOverConsole, !ownsPresentation {
@@ -446,6 +447,7 @@ struct ConsoleView: View {
         isUsageTabSelected = false
         isGitHubTabSelected = false
         startAgentRequest = nil
+        isResumingConversation = false
         isStartingTerminal = false
         connectionDetailRequest = nil
         isShowingHostIssues = false
@@ -584,13 +586,14 @@ struct ConsoleView: View {
                         },
                     agents: visibleAgentIDs,
                     isSearchFocused: focusedSearch != nil,
-                    isCovered: startAgentRequest != nil || isStartingTerminal
+                    isCovered: startAgentRequest != nil || isResumingConversation || isStartingTerminal
                         || connectionDetailRequest != nil || isShowingHostIssues
                         || isShowingHostsSheet || isShowingSettingsSheet
                         || isPresentingOverConsole,
                     inputMode: inputMode.mode,
                     navigationAnchor: agentsListAnchor,
-                    offersNewItem: offersNewItem(on: currentTab))
+                    offersNewItem: offersNewItem(on: currentTab),
+                    offersResume: offersNewItem(on: .agents))
             },
             titles: ConsoleCommandTitles(
                 listsTerminals: currentTab == .terminals,
@@ -628,7 +631,8 @@ struct ConsoleView: View {
             },
             settings: { showSettings() },
             hosts: { presentHosts() },
-            closeAgent: { clearSelection() })
+            closeAgent: { clearSelection() },
+            resumeConversation: { isResumingConversation = true })
     }
 
     var selectedItem: Binding<ConsoleSelection?> {

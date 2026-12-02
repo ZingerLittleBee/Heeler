@@ -23,9 +23,10 @@ extension ConsoleView {
                 Text("Agents detected on your Hosts appear here.")
             } actions: {
                 if offersNewItem(on: .agents) {
-                    Button("New Agent") { startAgentRequest = StartAgentRequest() }
-                        .buttonStyle(.borderedProminent)
-                        .hoverEffect(.highlight)
+                    EmptyStateActions {
+                        EmptyStateButton("New Agent", prominence: .primary) { startAgentRequest = StartAgentRequest() }
+                        EmptyStateButton("Resume") { isResumingConversation = true }
+                    }
                 }
             }
         case .noAgentsOnHost(let hostName):
@@ -97,11 +98,10 @@ extension ConsoleView {
         } description: {
             Text("Add a machine that runs Herdr, Tmux or Rex to see its Agents and Terminals here.")
         } actions: {
-            Button("Add Host") { presentHosts() }
-                .buttonStyle(.borderedProminent)
-                .hoverEffect(.highlight)
-            Button("Setup Guide") { presentHostSetupGuide() }
-                .hoverEffect(.highlight)
+            EmptyStateActions {
+                EmptyStateButton("Add Host", prominence: .primary) { presentHosts() }
+                EmptyStateButton("Setup Guide") { presentHostSetupGuide() }
+            }
         }
     }
 

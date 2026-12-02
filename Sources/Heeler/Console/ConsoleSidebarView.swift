@@ -607,12 +607,21 @@ extension ConsoleView {
     func newItemButton(for tab: ConsoleTab) -> some View {
         MainActorContent {
             if offersNewItem(on: tab) {
-                Button(tab == .terminals ? "New Terminal" : "New Agent", systemImage: "plus") {
-                    if tab == .terminals {
-                        isStartingTerminal = true
-                    } else {
-                        startAgentRequest = StartAgentRequest()
+                if tab == .terminals {
+                    Button("New Terminal", systemImage: "plus") { isStartingTerminal = true }
+                } else {
+                    Menu {
+                        Button("New Agent", systemImage: "plus") { startAgentRequest = StartAgentRequest() }
+                        Button("Resume", systemImage: "clock.arrow.circlepath") {
+                            isResumingConversation = true
+                        }
+                        if offersNewItem(on: .terminals) {
+                            Button("New Terminal", systemImage: "terminal") { isStartingTerminal = true }
+                        }
+                    } label: {
+                        Label("New", systemImage: "plus")
                     }
+                    .menuStyle(.button)
                 }
             }
         }
@@ -803,7 +812,8 @@ extension ConsoleView {
             } actions: {
                 if presentation.cause == .paneGone {
                     Button("Back to Agents") { clearSelection() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
+                        .fixedSize(horizontal: true, vertical: false)
                         .hoverEffect(.highlight)
                         .accessibilityIdentifier("console.agentGone.backToAgents")
                 }

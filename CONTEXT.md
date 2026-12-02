@@ -587,6 +587,34 @@ live Agent whose program Chat reads, on a Host that takes uploads (ADR 0060).
 _Avoid_: Handoff (Apple's name for continuing a task on another device),
 transfer, fork, catch-up
 
+**Saved Conversation**:
+A conversation Claude Code, Codex or Antigravity CLI recorded on a Host, in
+the Default Account or an added Account, whether or not an Agent runs it now.
+Its Transcript names the directory it ran in, except Antigravity CLI's, which
+keeps conversations by id alone. One that a live Agent on the Host already has
+open is **held** by that Agent, as herdr reports, as Chat follows, or as
+Heeler just resumed it: Heeler opens that Agent instead of a second one on it.
+_Avoid_: session, history
+
+**Resume Conversation**:
+Starting a new Agent that continues a Saved Conversation:
+`claude --resume <id>`, `codex --no-daemon resume <id>` or
+`agy --conversation <id>`. Heeler lists a Host's recent Saved Conversations by
+directory, at most 20 per program from the last 30 days, and starts the Agent
+in the Workspace already open at the conversation's directory, or in a new
+Workspace there; for Antigravity CLI, in a Workspace the user picks. Chat
+follows the resumed conversation from the start, before the program reports it
+(ADR 0070).
+_Avoid_: restore, reopen
+
+**Conversation Switch**:
+Moving a running Agent to another of its program's conversations from Chat,
+by typing the program's `/resume <id>` into a terminal whose screen shows an
+empty input box. The Agent stays the same and the conversation it leaves stays
+saved. Refused while the Agent works or waits on the user, or when another
+Agent holds the target; not offered on native Windows Hosts (ADR 0071).
+_Avoid_: resume (Resume Conversation starts a new Agent)
+
 **Account**:
 One sign-in of a harness on a Host, identified by the config directory where
 that harness keeps its sign-in and Transcripts. Each Host has one **Default
