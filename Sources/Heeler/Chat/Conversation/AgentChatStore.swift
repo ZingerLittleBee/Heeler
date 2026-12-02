@@ -611,6 +611,7 @@ final class AgentChatStore {
         }
     }
     @ObservationIgnored private var codexReportCheck: CodexReportCheck?
+    @ObservationIgnored private var cachedCodexHoldCheckedAt: Date?
     @ObservationIgnored private var codexHoldUnreadable = false
     @ObservationIgnored private var needsCodexHoldCheck = false
     @ObservationIgnored private var codexHoldCheckFailedAt: Date?
@@ -1783,9 +1784,12 @@ final class AgentChatStore {
             guard !Task.isCancelled else { return }
             guard recordRevision == sessionRecordRevision else { continue }
             guard engine == nil, resolution == .noSession, evidenceReason == nil,
-                case .bound(let reference) = ConversationReference.resolve(session), reference.program == program,
-                !awaitsCodexHold(reference)
+                case .bound(let reference) = ConversationReference.resolve(session), reference.program == program
             else { break }
+            if awaitsCodexHold(reference) {
+                guard await confirmCachedCodexHold(of: reference) else { break }
+                continue
+            }
             followReference(cachedReference: reference)
         }
         while !restored, let engine {
@@ -2274,6 +2278,34 @@ final class AgentChatStore {
         return codexReportCheck?.reference != reference
     }
 
+    private func confirmCachedCodexHold(of reference: ConversationReference) async -> Bool {
+        guard let read = source.codexThreadHold, !codexHoldUnreadable else { return false }
+        if let cachedCodexHoldCheckedAt, now().timeIntervalSince(cachedCodexHoldCheckedAt) < timing.sessionRecheck {
+            return false
+        }
+        cachedCodexHoldCheckedAt = now()
+        let recordRevision = sessionRecordRevision
+        guard let hold = try? await read(), !Task.isCancelled, recordRevision == sessionRecordRevision,
+            engine == nil, resolution == .noSession
+        else { return false }
+        let check = Self.codexReportCheck(of: reference, against: hold)
+        if case .foreign = check { return false }
+        codexReportCheck = check
+        return true
+    }
+
+    private static func codexReportCheck(
+        of reference: ConversationReference, against hold: CodexThreadHold?
+    ) -> CodexReportCheck {
+        if let hold, let thread = ConversationReference.canonicalUUID(reference.sessionID) {
+            if hold.threads.contains(thread) { return .held(reference) }
+            if !hold.threads.isEmpty || hold.launchesOnSharedServer {
+                return .foreign(reference, onSharedServer: hold.threads.isEmpty)
+            }
+        }
+        return .unverified(reference)
+    }
+
     private func checkCodexHold() async {
         guard let read = source.codexThreadHold, case .bound(let reference) = resolution else { return }
         needsCodexHoldCheck = false
@@ -2297,18 +2329,7 @@ final class AgentChatStore {
             return
         }
         codexHoldCheckFailedAt = nil
-        let check: CodexReportCheck =
-            if let hold, let thread = ConversationReference.canonicalUUID(reference.sessionID) {
-                if hold.threads.contains(thread) {
-                    .held(reference)
-                } else if !hold.threads.isEmpty || hold.launchesOnSharedServer {
-                    .foreign(reference, onSharedServer: hold.threads.isEmpty)
-                } else {
-                    .unverified(reference)
-                }
-            } else {
-                .unverified(reference)
-            }
+        let check = Self.codexReportCheck(of: reference, against: hold)
         guard check != codexReportCheck else { return }
         codexReportCheck = check
         followReference()
