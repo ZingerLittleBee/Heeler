@@ -245,6 +245,63 @@ struct AgentNotificationRendererTests {
         #expect(content.sound == .default)
     }
 
+    // MARK: Detailed alerts (#428)
+
+    /// Off is the default: the same push renders exactly the #260 wording.
+    @Test func detailedAlertsOffKeepTheDefaultWording() throws {
+        let vector = try Self.vector(named: "done agent with a tab label and launch directory (#428)")
+        let record = try Self.record(forVector: vector, named: "mac-studio")
+
+        let alert = AgentNotificationRenderer.alert(
+            userInfo: ["envelope": vector.envelope], keys: [record])
+
+        #expect(alert == AgentNotificationAlert(title: "Github · OMP", body: "Done"))
+    }
+
+    /// On for the Host whose key opened the envelope: tab in the title, kind
+    /// and launch directory in the body.
+    @Test func detailedAlertsOnNameTabAndDirectory() throws {
+        let vector = try Self.vector(named: "done agent with a tab label and launch directory (#428)")
+        let record = try Self.record(forVector: vector, named: "mac-studio")
+
+        let alert = AgentNotificationRenderer.alert(
+            userInfo: ["envelope": vector.envelope], keys: [record],
+            detailed: { $0 == record.hostID })
+
+        #expect(alert.title == "Github · FIRSTMATE")
+        #expect(alert.body == "Done · OMP in ~/Github")
+    }
+
+    /// A plugin that predates the new fields degrades one step at a time.
+    @Test func detailedAlertsFallBackWithoutTabOrDirectory() throws {
+        let vector = try Self.vector(named: "blocked agent with a project and a task title")
+        let record = try Self.record(forVector: vector, named: "mac-studio")
+
+        let alert = AgentNotificationRenderer.alert(
+            userInfo: ["envelope": vector.envelope], keys: [record], detailed: { _ in true })
+
+        #expect(alert.title == "Caterm · Claude")
+        #expect(alert.body == "Blocked · Claude")
+        // The terminal title stays out (#260).
+        #expect(!alert.body.contains("排查"))
+    }
+
+    /// Detailed rewritten content still clears the subtitle and plays the
+    /// default sound (#468).
+    @Test func detailedRewrittenContentKeepsDefaultSound() throws {
+        let vector = try Self.vector(named: "done agent with a tab label and launch directory (#428)")
+        let record = try Self.record(forVector: vector, named: "mac-studio")
+
+        let content = AgentNotificationRenderer.content(
+            rewriting: Self.relayWrap(envelope: vector.envelope), keys: [record],
+            detailed: { $0 == record.hostID })
+
+        #expect(content.title == "Github · FIRSTMATE")
+        #expect(content.subtitle == "")
+        #expect(content.body == "Done · OMP in ~/Github")
+        #expect(content.sound == .default)
+    }
+
     /// The content iOS builds from the relay's alert push, before the
     /// extension runs.
     private static func relayWrap(envelope: String) -> UNNotificationContent {
@@ -254,5 +311,51 @@ struct AgentNotificationRendererTests {
         content.body = "Agent update"
         content.userInfo = ["envelope": envelope]
         return content
+    }
+}
+
+@Suite("Agent notification detail (#428)")
+struct AgentNotificationDetailTests {
+    @Test func titleUsesTabWhenKnown() {
+        #expect(AgentNotificationDetail.title(workspace: "Github", tab: "FIRSTMATE", kind: "omp")
+            == "Github · FIRSTMATE")
+    }
+
+    @Test func titleFallsBackToWorkspaceAndKind() {
+        #expect(AgentNotificationDetail.title(workspace: "Github", tab: nil, kind: "omp")
+            == "Github · OMP")
+        #expect(AgentNotificationDetail.title(workspace: "Github", tab: "  ", kind: "omp")
+            == "Github · OMP")
+        #expect(AgentNotificationDetail.title(workspace: nil, tab: "FIRSTMATE", kind: "claude")
+            == "Claude")
+    }
+
+    @Test func bodyNamesStatusKindAndDirectory() {
+        #expect(AgentNotificationDetail.body(status: .done, kind: "omp", directory: "~/Github")
+            == "Done · OMP in ~/Github")
+        #expect(AgentNotificationDetail.body(status: .blocked, kind: "codex", directory: nil)
+            == "Blocked · Codex")
+        #expect(AgentNotificationDetail.body(
+            status: AgentStatus(rawValue: "error"), kind: "claude", directory: "~/app")
+            == "Error · Claude in ~/app")
+        #expect(AgentNotificationDetail.body(
+            status: AgentStatus(rawValue: "exited"), kind: "claude", directory: "")
+            == "Status: exited · Claude")
+    }
+
+    @Test func preferenceIsOffByDefaultAndPerHost() throws {
+        let suite = "heeler.tests.detailed-alerts.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = AgentNotificationDetailPreferences(defaults: defaults)
+        let host = UUID()
+        let other = UUID()
+
+        #expect(!preferences.isEnabled(forHost: host))
+        preferences.setEnabled(true, forHost: host)
+        #expect(preferences.isEnabled(forHost: host))
+        #expect(!preferences.isEnabled(forHost: other))
+        preferences.setEnabled(false, forHost: host)
+        #expect(!preferences.isEnabled(forHost: host))
     }
 }

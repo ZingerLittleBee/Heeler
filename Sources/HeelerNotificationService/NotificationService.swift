@@ -24,6 +24,9 @@ final class NotificationService: UNNotificationServiceExtension {
 
     private static func rewritten(_ content: UNNotificationContent) -> UNNotificationContent {
         let records = (try? NotificationKeyStore().allRecords()) ?? []
-        return AgentNotificationRenderer.content(rewriting: content, keys: records)
+        let preferences = AgentNotificationDetailPreferences()
+        return AgentNotificationRenderer.content(
+            rewriting: content, keys: records,
+            detailed: { preferences.isEnabled(forHost: $0) })
     }
 }
