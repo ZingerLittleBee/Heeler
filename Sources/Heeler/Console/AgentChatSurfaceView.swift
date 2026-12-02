@@ -2395,7 +2395,8 @@ struct AgentChatSurfaceView: View {
         var actions: [AgentDetailHeaderAction] = []
         if workspaceDrawer != nil {
             actions.append(AgentDetailHeaderAction(
-                id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle"
+                id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle",
+                showsInRow: true
             ) {
                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
                     isBackHeaderExpanded = true
@@ -2405,10 +2406,13 @@ struct AgentChatSurfaceView: View {
         }
         if let showChanges {
             actions.append(AgentDetailHeaderAction(
-                id: "changes", title: "Changes", systemImage: "arrow.triangle.branch", perform: showChanges))
+                id: "changes", title: "Changes", systemImage: "arrow.triangle.branch", showsInRow: true,
+                perform: showChanges))
         }
         if let showFiles {
-            actions.append(AgentDetailHeaderAction(id: "files", title: "Files", systemImage: "folder") {
+            actions.append(AgentDetailHeaderAction(
+                id: "files", title: "Files", systemImage: "folder", showsInRow: true
+            ) {
                 composerKeyboardDismissRequest += 1
                 showFiles()
             })
