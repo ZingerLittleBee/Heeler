@@ -1242,6 +1242,29 @@ actor HeelerSSHTransport: Transport {
         }
     }
 
+    func makeDirectories(at path: String) async throws {
+        let timeout = requestTimeout
+        try await withHostFileClient(path: path) { client, resolvedPath in
+            var missing: [String] = []
+            var current: String? = resolvedPath
+            while let candidate = current {
+                if let status = try await client.fileStatus(at: candidate, timeout: timeout) {
+                    guard status.kind == .directory else { throw TransportError.invalidDirectoryPath(path: path) }
+                    break
+                }
+                missing.append(candidate)
+                current = RemoteHostPath.parentPath(of: candidate)
+            }
+            for directory in missing.reversed() {
+                do {
+                    try await client.createDirectory(at: directory, permissions: 0o755, timeout: timeout)
+                } catch {
+                    guard try await client.fileStatus(at: directory, timeout: timeout)?.kind == .directory else { throw error }
+                }
+            }
+        }
+    }
+
     func listFiles(_ request: RemoteFileListingRequest) async throws -> RemoteFileListing? {
         let timeout = requestTimeout
         let query = SSHSFTPEntryQuery(

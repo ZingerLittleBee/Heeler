@@ -1992,6 +1992,11 @@ final class RexConsoleProjection: ConsoleHostProjection {
         try await session.withConnection { $0.transport.browsing }.listDirectories(at: path)
     }
 
+    func makeRemoteDirectory(at path: String) async throws {
+        try await session.withConnection { $0.transport.browsing }
+            .makeDirectories(at: RemoteFilePath.windowsForSFTP(path))
+    }
+
     /// Chat reads the Host's files and processes through `RexHostReads`, an
     /// attachment is staged through `RexHostStaging`, and Heeler's extension
     /// goes where the user asks through `RexHostExtensionPlacing`, and the

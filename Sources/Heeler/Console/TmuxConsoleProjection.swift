@@ -1857,6 +1857,10 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         try await session.withTransport { $0.hostServices }.listDirectories(at: path)
     }
 
+    func makeRemoteDirectory(at path: String) async throws {
+        try await session.withTransport { $0.hostServices }.makeDirectories(at: path)
+    }
+
     func withHostServices<Value: Sendable>(
         _ operation: @escaping @Sendable (any HostServices) async throws -> Value
     ) async throws -> Value {

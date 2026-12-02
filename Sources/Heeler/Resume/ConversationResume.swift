@@ -70,6 +70,13 @@ struct ResumableConversation: Identifiable, Hashable, Sendable {
 enum ResumePlacement: Hashable, Sendable {
     case workspace(id: String, directory: String?)
     case newWorkspace(directory: String)
+
+    var directory: String? {
+        switch self {
+        case .workspace(_, let directory): directory
+        case .newWorkspace(let directory): directory
+        }
+    }
 }
 
 extension ConsoleStore {

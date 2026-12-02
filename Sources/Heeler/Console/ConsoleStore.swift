@@ -1084,6 +1084,10 @@ final class ConsoleStore {
         try await projection(for: hostID).listRemoteDirectories(at: path)
     }
 
+    func makeRemoteDirectory(at path: String, on hostID: Host.ID) async throws {
+        try await projection(for: hostID).makeRemoteDirectory(at: path)
+    }
+
     private struct SkillsCacheKey: Hashable {
         let hostID: Host.ID
         let generation: UInt64

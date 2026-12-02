@@ -59,6 +59,14 @@ on loopback, on every Server Kind.
   or the directory of its first Pane, compared relative to the Host's home.
   Otherwise in a new Workspace there. Antigravity CLI starts in a Workspace
   the user picks, because it records no directory.
+- **A deleted directory is made again only on request.** Claude Code finds a
+  conversation only from the directory it ran in (2.1.334 answers
+  `No conversation found` from any other), and no program starts in a
+  directory that is gone. So before it starts, Heeler stats the directory
+  over SFTP. When the Host says it is gone, as after a worktree is removed,
+  Heeler asks, and only on **Recreate and Resume** makes it again, empty,
+  with any missing parents, over SFTP. This is the one write a Rex Host's
+  browsing makes. A stat that fails starts as before.
 - **Never twice.** A conversation already open in a live Agent opens that
   Agent. Heeler knows it from herdr's report, the conversation Chat follows,
   the device's cached binding, or its own resume, below.
@@ -113,3 +121,6 @@ on loopback, on every Server Kind.
   in the same process and before any prompt, still reads as the resumed one.
   For Codex, the seed goes only if Codex holds another thread.
 - A Workspace whose first Pane has moved to another directory is not reused.
+- A conversation resumed in a directory made again finds none of the files it
+  had. Resuming it in another directory, by copying its transcript into that
+  directory's project folder, is not offered.

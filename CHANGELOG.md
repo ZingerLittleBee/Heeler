@@ -31,6 +31,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Resume a Claude Code or Codex conversation whose directory is gone from the Host, such as a worktree you removed. Heeler asks before it creates the directory again, empty, then resumes the conversation there. On a Rex Host, Resume said "This directory no longer exists on the Host" instead. (PR #TBD)
 - Show an Agent's new title in its **Chat** header and the Agents list as soon as its terminal title changes on a Herdr TUI Host, such as after switching a Claude Code Agent to another conversation with `/resume`. The title of the conversation it left stayed until the Agent's status changed or the Host reconnected. (PR #974)
 - Read a long web address under **Links** without hyphens that are not part of it. The address now wraps at the edge of its row, and **Copy Link** still copies it exactly. (PR #970)
 - Load **Chat** again on the next read when the SFTP channel it reads the conversation through fails, showing **Connection dropped** meanwhile. Chat said "The conversation file cannot be read" with "SFTP status 0" and advice to check the file's permissions on the Host, which were never the cause, and kept reading over the channel that had just failed, so the error could repeat until the channel closed on its own. (PR #960)
