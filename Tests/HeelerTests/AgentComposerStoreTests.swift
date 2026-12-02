@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import Testing
 import UIKit
+import UniformTypeIdentifiers
 
 @testable import Heeler
 
@@ -287,7 +288,7 @@ struct AgentComposerStoreTests {
         #expect(result == .failed)
         #expect(
             store.messages.map(\.state)
-                == [.failed("herdr rejected the message: agent w15:p1 is not an active named agent")]
+                == [.failed("Herdr rejected the message: agent w15:p1 is not an active named agent")]
         )
         #expect(await transport.agentPromptParams.count > 1)
         #expect(store.messages.first?.text == "Stuck launch")
@@ -314,7 +315,7 @@ struct AgentComposerStoreTests {
         #expect(result == .failed)
         #expect(
             store.messages.map(\.state)
-                == [.failed("herdr rejected the message: agent target w15:p1 not found")])
+                == [.failed("Herdr rejected the message: agent target w15:p1 not found")])
         #expect(await transport.agentPromptParams.count == 1)
     }
 
@@ -481,7 +482,7 @@ struct AgentComposerStoreTests {
                 == .failed("The message could not be sent. Check the connection and retry.")
         )
         if case .failed(let detail) = message.state {
-            #expect(!detail.contains("herdr rejected"))
+            #expect(!detail.contains("Herdr rejected"))
         }
         #expect(
             await transport.agentPromptParams == [
@@ -768,6 +769,41 @@ struct AgentComposerStoreTests {
         #expect(await transport.agentPromptParams.isEmpty)
     }
 
+    /// Windows step 15 (2026-11-03): after `keep 15` the draft read
+    /// `keep 15C:\…\file.bin `, the path run into the word before it.
+    @Test func aStagedPathAfterAWordGetsASpaceBeforeIt() {
+        let path = #"C:\Users\user\AppData\Local\herdr-core\hwa1103-main\files\t4\file.bin"#
+        let store = Self.draftOnlyStore()
+        store.replaceDraft(with: "keep 15")
+
+        store.insertPathIntoDraft(path)
+
+        #expect(store.draft == "keep 15 \(path) ")
+        #expect(store.draftSelection == NSRange(location: (store.draft as NSString).length, length: 0))
+    }
+
+    @Test(arguments: ["", "ends in a space ", "ends in a newline\n"])
+    func aStagedPathAfterWhitespaceOrNothingGetsNoSecondSpace(draft: String) {
+        let store = Self.draftOnlyStore()
+        store.replaceDraft(with: draft)
+
+        store.insertPathIntoDraft("/tmp/heeler.x/image.jpg")
+
+        #expect(store.draft == draft + "/tmp/heeler.x/image.jpg ")
+    }
+
+    /// The caret decides, not the draft's end.
+    @Test(arguments: [("abcd", "ab /tmp/a.jpg cd"), ("ab cd", "ab /tmp/a.jpg cd")])
+    func aStagedPathAtTheCaretLooksAtTheTextBeforeIt(draft: String, expected: String) {
+        let store = Self.draftOnlyStore()
+        store.replaceDraft(with: draft)
+        store.setDraftSelection(NSRange(location: (draft as NSString).length - 2, length: 0))
+
+        store.insertPathIntoDraft("/tmp/a.jpg")
+
+        #expect(store.draft == expected)
+    }
+
     @Test func imageDropStagesThroughComposerStagingBegin() async throws {
         let fixture = try Self.makeDropStagingFixture()
         defer { fixture.cleanup() }
@@ -776,23 +812,26 @@ struct AgentComposerStoreTests {
         fixture.store.acceptDrop([
             .image(fixture.droppedImageData, suggestedName: "shot.png")
         ])
-        let token = try #require(fixture.store.pendingDropPlaceholders.first)
-        #expect(fixture.store.draft == "See \(token)")
+        #expect(fixture.store.imageAttachments.count == 1)
+        #expect(fixture.store.draft == "See ")
 
         try await waitUntil(
             "the dropped image should follow the picker staging path",
             timeout: .seconds(5)
         ) {
             Self.isCompleted(fixture.staging.state)
+                && fixture.store.readyImagePaths == ["/tmp/heeler-drop.jpg"]
         }
 
-        #expect(fixture.store.draft == "See /tmp/heeler-drop.jpg ")
+        #expect(fixture.store.draft == "See ")
+        #expect(fixture.store.readyImagePaths == ["/tmp/heeler-drop.jpg"])
+        #expect(fixture.store.composedDraft == "See /tmp/heeler-drop.jpg ")
         #expect(fixture.store.messages.isEmpty)
         #expect(await fixture.preparer.loadedSelections() == [fixture.droppedImageData])
         #expect(await fixture.transport.agentPromptParams.isEmpty)
     }
 
-    @Test func mixedDropAppliesItemsInOrder() async throws {
+    @Test func mixedDropAppliesTextToDraftAndStagesImageAsAttachment() async throws {
         let fixture = try Self.makeDropStagingFixture()
         defer { fixture.cleanup() }
         fixture.store.replaceDraft(with: "")
@@ -803,8 +842,8 @@ struct AgentComposerStoreTests {
             .text("second"),
         ])
 
-        let token = try #require(fixture.store.pendingDropPlaceholders.first)
-        #expect(fixture.store.draft == "first \(token)second")
+        #expect(fixture.store.imageAttachments.count == 1)
+        #expect(fixture.store.draft == "first second")
         #expect(fixture.store.messages.isEmpty)
 
         try await waitUntil(
@@ -812,10 +851,11 @@ struct AgentComposerStoreTests {
             timeout: .seconds(5)
         ) {
             Self.isCompleted(fixture.staging.state)
-                && fixture.store.draft.contains("/tmp/heeler-drop.jpg")
+                && fixture.store.readyImagePaths == ["/tmp/heeler-drop.jpg"]
         }
 
-        #expect(fixture.store.draft == "first /tmp/heeler-drop.jpg second")
+        #expect(fixture.store.draft == "first second")
+        #expect(fixture.store.composedDraft == "first second /tmp/heeler-drop.jpg ")
         #expect(fixture.store.messages.isEmpty)
         #expect(await fixture.preparer.loadedSelections() == [fixture.droppedImageData])
         #expect(await fixture.transport.agentPromptParams.isEmpty)
@@ -834,18 +874,23 @@ struct AgentComposerStoreTests {
             .image(secondImage, suggestedName: "b.png"),
         ])
 
-        let tokens = fixture.store.pendingDropPlaceholders
-        #expect(tokens.count == 2)
-        #expect(fixture.store.draft == tokens[0] + tokens[1])
+        #expect(fixture.store.imageAttachments.count == 2)
+        #expect(fixture.store.draft.isEmpty)
 
         try await waitUntil(
             "both dropped images should stage in order",
             timeout: .seconds(5)
         ) {
-            fixture.store.draft == "/tmp/heeler-drop-a.jpg /tmp/heeler-drop-b.jpg "
+            fixture.store.readyImagePaths == [
+                "/tmp/heeler-drop-a.jpg",
+                "/tmp/heeler-drop-b.jpg",
+            ]
         }
 
-        #expect(fixture.store.draft == "/tmp/heeler-drop-a.jpg /tmp/heeler-drop-b.jpg ")
+        #expect(fixture.store.draft.isEmpty)
+        #expect(
+            fixture.store.composedDraft
+                == "/tmp/heeler-drop-a.jpg /tmp/heeler-drop-b.jpg ")
         #expect(fixture.store.messages.isEmpty)
         #expect(
             await fixture.preparer.loadedSelections()
@@ -872,15 +917,15 @@ struct AgentComposerStoreTests {
         ) {
             fixture.staging.state.isBusy
         }
-        let firstToken = try #require(fixture.store.pendingDropPlaceholders.first)
-        #expect(fixture.store.draft == firstToken)
+        #expect(fixture.store.imageAttachments.count == 1)
+        #expect(fixture.store.draft.isEmpty)
 
         fixture.store.acceptDrop([
             .image(secondImage, suggestedName: "b.png")
         ])
-        let tokens = fixture.store.pendingDropPlaceholders
-        #expect(tokens.count == 2)
-        #expect(fixture.store.draft == tokens[0] + tokens[1])
+        #expect(fixture.store.imageAttachments.count == 2)
+        #expect(fixture.store.imageAttachments.last?.phase == .queued)
+        #expect(fixture.store.draft.isEmpty)
         #expect(fixture.store.messages.isEmpty)
 
         await gate.open()
@@ -888,17 +933,23 @@ struct AgentComposerStoreTests {
             "the queued drop should stage after the in-flight upload",
             timeout: .seconds(5)
         ) {
-            fixture.store.draft == "/tmp/heeler-drop-a.jpg /tmp/heeler-drop-b.jpg "
+            fixture.store.readyImagePaths == [
+                "/tmp/heeler-drop-a.jpg",
+                "/tmp/heeler-drop-b.jpg",
+            ]
         }
 
-        #expect(fixture.store.draft == "/tmp/heeler-drop-a.jpg /tmp/heeler-drop-b.jpg ")
+        #expect(fixture.store.draft.isEmpty)
+        #expect(
+            fixture.store.composedDraft
+                == "/tmp/heeler-drop-a.jpg /tmp/heeler-drop-b.jpg ")
         #expect(fixture.store.messages.isEmpty)
         #expect(
             await fixture.preparer.loadedSelections()
                 == [fixture.droppedImageData, secondImage])
     }
 
-    @Test func completedImagePathStaysAtReservedLocationAfterEdits() async throws {
+    @Test func draftEditsDuringImageUploadLeaveUserTextAndCaretUntouched() async throws {
         let gate = ScriptedTransportCallGate()
         let fixture = try Self.makeDropStagingFixture(stageGate: gate)
         defer { fixture.cleanup() }
@@ -907,7 +958,6 @@ struct AgentComposerStoreTests {
         fixture.store.acceptDrop([
             .image(fixture.droppedImageData, suggestedName: "shot.png")
         ])
-        let token = try #require(fixture.store.pendingDropPlaceholders.first)
         try await waitUntil(
             "staging should hold the dropped image",
             timeout: .seconds(5)
@@ -918,142 +968,64 @@ struct AgentComposerStoreTests {
         fixture.store.setDraftSelection(NSRange(location: 0, length: 0))
         fixture.store.insertIntoDraft(">>")
         fixture.store.applyEditorDraft(
-            "x>>ab\(token)",
+            "x>>ab",
             selection: NSRange(location: 1, length: 0))
-        #expect(fixture.store.draft == "x>>ab\(token)")
+        #expect(fixture.store.draft == "x>>ab")
 
         await gate.open()
         try await waitUntil(
-            "the path should fill the reserved slot, not the live caret",
+            "the completed upload should stay in imageAttachments without altering draft",
             timeout: .seconds(5)
         ) {
-            fixture.store.draft == "x>>ab/tmp/heeler-drop.jpg "
+            fixture.store.readyImagePaths == ["/tmp/heeler-drop.jpg"]
         }
 
-        #expect(fixture.store.draft == "x>>ab/tmp/heeler-drop.jpg ")
+        #expect(fixture.store.draft == "x>>ab")
+        #expect(fixture.store.composedDraft == "x>>ab /tmp/heeler-drop.jpg ")
         #expect(fixture.store.draftSelection == NSRange(location: 1, length: 0))
         #expect(fixture.store.messages.isEmpty)
         #expect(await fixture.transport.agentPromptParams.isEmpty)
     }
 
-    @Test func snippetPathDuringImageUploadStaysAtTheCaret() async throws {
+    @Test func snippetPathDuringImageUploadStaysAtTheCaretAndPreservesLeadingCommand() async throws {
         let gate = ScriptedTransportCallGate()
         let fixture = try Self.makeDropStagingFixture(stageGate: gate)
         defer { fixture.cleanup() }
         fixture.store.replaceDraft(with: "left right")
-        fixture.store.setDraftSelection(NSRange(location: 5, length: 0))
+        fixture.store.setDraftSelection(NSRange(location: 0, length: 0))
 
         fixture.store.acceptDrop([
             .image(fixture.droppedImageData, suggestedName: "shot.png")
         ])
-        let token = try #require(fixture.store.pendingDropPlaceholders.first)
         try await waitUntil(
             "staging should hold the dropped image",
             timeout: .seconds(5)
         ) {
             fixture.staging.state.isBusy
         }
-        #expect(fixture.store.draft == "left \(token)right")
+        #expect(fixture.store.draft == "left right")
 
-        fixture.store.setDraftSelection(NSRange(location: 0, length: 0))
         fixture.store.insertIntoDraft("/review ")
-        #expect(fixture.store.draft == "/review left \(token)right")
+        #expect(fixture.store.draft == "/review left right")
         #expect(fixture.staging.state.isBusy)
-
-        fixture.store.setDraftSelection(NSRange(location: 0, length: 0))
-        fixture.store.insertIntoDraft("/usr/bin/true ")
-        #expect(fixture.store.draft == "/usr/bin/true /review left \(token)right")
 
         await gate.open()
         try await waitUntil(
-            "the image path should replace its placeholder, not the snippet",
+            "the image path should append after prose in composedDraft",
             timeout: .seconds(5)
         ) {
-            fixture.store.draft
-                == "/usr/bin/true /review left /tmp/heeler-drop.jpg right"
+            fixture.store.readyImagePaths == ["/tmp/heeler-drop.jpg"]
         }
 
+        #expect(fixture.store.draft == "/review left right")
         #expect(
-            fixture.store.draft
-                == "/usr/bin/true /review left /tmp/heeler-drop.jpg right")
+            fixture.store.composedDraft
+                == "/review left right /tmp/heeler-drop.jpg ")
         #expect(await fixture.preparer.loadedSelections() == [fixture.droppedImageData])
         #expect(await fixture.transport.agentPromptParams.isEmpty)
     }
 
-    @Test func duplicateTextEditKeepsPlaceholderBeforeLaterCharacters() async throws {
-        let gate = ScriptedTransportCallGate()
-        let fixture = try Self.makeDropStagingFixture(stageGate: gate)
-        defer { fixture.cleanup() }
-        fixture.store.replaceDraft(with: "aa")
-        fixture.store.setDraftSelection(NSRange(location: 1, length: 0))
-
-        fixture.store.acceptDrop([
-            .image(fixture.droppedImageData, suggestedName: "shot.png")
-        ])
-        let token = try #require(fixture.store.pendingDropPlaceholders.first)
-        try await waitUntil(
-            "staging should hold the dropped image",
-            timeout: .seconds(5)
-        ) {
-            fixture.staging.state.isBusy
-        }
-        #expect(fixture.store.draft == "a\(token)a")
-
-        fixture.store.applyEditorDraft(
-            "aa\(token)a",
-            selection: NSRange(location: 1, length: 0))
-        #expect(fixture.store.draft == "aa\(token)a")
-
-        await gate.open()
-        try await waitUntil(
-            "the path should stay after the inserted prefix letter",
-            timeout: .seconds(5)
-        ) {
-            fixture.store.draft == "aa/tmp/heeler-drop.jpg a"
-        }
-
-        #expect(fixture.store.draft == "aa/tmp/heeler-drop.jpg a")
-        #expect(fixture.store.messages.isEmpty)
-    }
-
-    @Test func emojiReplacementFallsBackToCaretWhenPlaceholderIsGone() async throws {
-        let gate = ScriptedTransportCallGate()
-        let fixture = try Self.makeDropStagingFixture(stageGate: gate)
-        defer { fixture.cleanup() }
-        fixture.store.replaceDraft(with: "😀x😄")
-        fixture.store.setDraftSelection(NSRange(location: 2, length: 0))
-
-        fixture.store.acceptDrop([
-            .image(fixture.droppedImageData, suggestedName: "shot.png")
-        ])
-        let token = try #require(fixture.store.pendingDropPlaceholders.first)
-        try await waitUntil(
-            "staging should hold the dropped image",
-            timeout: .seconds(5)
-        ) {
-            fixture.staging.state.isBusy
-        }
-        #expect(fixture.store.draft == "😀\(token)x😄")
-
-        fixture.store.applyEditorDraft(
-            "😁",
-            selection: NSRange(location: 2, length: 0))
-        #expect(fixture.store.draft == "😁")
-
-        await gate.open()
-        try await waitUntil(
-            "a deleted placeholder should fall back to the caret",
-            timeout: .seconds(5)
-        ) {
-            fixture.store.draft == "😁/tmp/heeler-drop.jpg "
-        }
-
-        #expect(fixture.store.draft == "😁/tmp/heeler-drop.jpg ")
-        #expect(fixture.store.draftSelection == NSRange(location: 23, length: 0))
-        #expect(fixture.store.messages.isEmpty)
-    }
-
-    @Test func cancellingAnUploadDoesNotResurrectItOnSnippetInsert() async throws {
+    @Test func cancellingAnUploadRemovesItsPillAndStagesTheNextImage() async throws {
         let gate = ScriptedTransportCallGate()
         let fixture = try Self.makeDropStagingFixture(
             remotePaths: [
@@ -1080,30 +1052,30 @@ struct AgentComposerStoreTests {
         ) {
             await gate.entryCount == 1
         }
-        let tokens = fixture.store.pendingDropPlaceholders
-        #expect(tokens.count == 2)
-        #expect(fixture.store.draft == tokens[0] + tokens[1])
+        #expect(fixture.store.imageAttachments.count == 2)
+        let firstID = try #require(fixture.store.imageAttachments.first?.id)
 
-        fixture.staging.perform(.cancel)
+        fixture.store.removeImageAttachment(id: firstID)
         await gate.open()
         try await waitUntil(
             "the queued image should stage after cancel, without resurrecting A",
             timeout: .seconds(5)
         ) {
-            fixture.store.draft == "/tmp/heeler-drop-b.jpg "
+            fixture.store.readyImagePaths == ["/tmp/heeler-drop-b.jpg"]
         }
 
         fixture.store.insertIntoDraft("/review ")
 
-        #expect(fixture.store.draft == "/tmp/heeler-drop-b.jpg /review ")
-        #expect(!fixture.store.draft.contains("/tmp/heeler-drop-a.jpg"))
+        #expect(fixture.store.draft == "/review ")
+        #expect(fixture.store.readyImagePaths == ["/tmp/heeler-drop-b.jpg"])
+        #expect(fixture.store.composedDraft == "/review /tmp/heeler-drop-b.jpg ")
         #expect(
             await fixture.preparer.loadedSelections()
                 == [fixture.droppedImageData, secondImage])
         #expect(await fixture.transport.agentPromptParams.isEmpty)
     }
 
-    @Test func retryableFailureKeepsPlaceholderUntilRetryCompletes() async throws {
+    @Test func retryableFailureKeepsAttachmentUntilRetryCompletes() async throws {
         let fixture = try Self.makeDropStagingFixture(
             stageResults: [
                 .failure(.transferFailed),
@@ -1113,24 +1085,26 @@ struct AgentComposerStoreTests {
         fixture.store.acceptDrop([
             .image(fixture.droppedImageData, suggestedName: "shot.png")
         ])
-        let token = try #require(fixture.store.pendingDropPlaceholders.first)
+        let attachmentID = try #require(fixture.store.imageAttachments.first?.id)
         try await waitUntil(
             "the dropped image should surface a retryable failure",
             timeout: .seconds(5)
         ) {
             Self.isFailed(fixture.staging.state)
         }
-        #expect(fixture.store.draft == token)
+        #expect(fixture.store.imageAttachments.map(\.id) == [attachmentID])
+        #expect(fixture.store.draft.isEmpty)
 
-        fixture.staging.perform(.retry)
+        fixture.store.retryImageAttachment(id: attachmentID)
         try await waitUntil(
-            "retry should replace the same placeholder",
+            "retry should settle on the same attachment",
             timeout: .seconds(5)
         ) {
-            fixture.store.draft == "/tmp/heeler-drop.jpg "
+            fixture.store.readyImagePaths == ["/tmp/heeler-drop.jpg"]
         }
 
-        #expect(fixture.store.draft == "/tmp/heeler-drop.jpg ")
+        #expect(fixture.store.imageAttachments.map(\.id) == [attachmentID])
+        #expect(fixture.store.draft.isEmpty)
         #expect(await fixture.preparer.loadedSelections() == [fixture.droppedImageData])
     }
 
@@ -1153,19 +1127,18 @@ struct AgentComposerStoreTests {
         ) {
             Self.isFailed(fixture.staging.state)
         }
-        let tokens = fixture.store.pendingDropPlaceholders
-        #expect(tokens.count == 2)
-        #expect(fixture.store.draft == tokens[0] + tokens[1])
+        #expect(fixture.store.imageAttachments.count == 2)
+        let firstID = try #require(fixture.store.imageAttachments.first?.id)
 
-        fixture.staging.perform(.dismiss)
+        fixture.store.removeImageAttachment(id: firstID)
         try await waitUntil(
             "dismiss should drop A and stage B",
             timeout: .seconds(5)
         ) {
-            fixture.store.draft == "/tmp/heeler-drop-b.jpg "
+            fixture.store.readyImagePaths == ["/tmp/heeler-drop-b.jpg"]
         }
 
-        #expect(fixture.store.draft == "/tmp/heeler-drop-b.jpg ")
+        #expect(fixture.store.readyImagePaths == ["/tmp/heeler-drop-b.jpg"])
         #expect(
             await fixture.preparer.loadedSelections()
                 == [fixture.droppedImageData, secondImage])
@@ -1190,8 +1163,8 @@ struct AgentComposerStoreTests {
         ) {
             Self.isFailed(fixture.staging.state)
         }
-        let remaining = try #require(fixture.store.pendingDropPlaceholders.first)
-        #expect(fixture.store.draft == remaining)
+        #expect(fixture.store.imageAttachments.count == 1)
+        #expect(fixture.store.imageAttachments.first?.phase == .queued)
         #expect(await fixture.preparer.loadedSelections() == [fixture.droppedImageData])
 
         fixture.staging.perform(.dismiss)
@@ -1199,10 +1172,10 @@ struct AgentComposerStoreTests {
             "dismiss should release the overlay and stage B",
             timeout: .seconds(5)
         ) {
-            fixture.store.draft == "/tmp/heeler-drop-b.jpg "
+            fixture.store.readyImagePaths == ["/tmp/heeler-drop-b.jpg"]
         }
 
-        #expect(fixture.store.draft == "/tmp/heeler-drop-b.jpg ")
+        #expect(fixture.store.readyImagePaths == ["/tmp/heeler-drop-b.jpg"])
         #expect(
             await fixture.preparer.loadedSelections()
                 == [fixture.droppedImageData, secondImage])
@@ -1221,30 +1194,25 @@ struct AgentComposerStoreTests {
         ])
 
         #expect(fixture.store.draft == "Keep me")
+        #expect(fixture.store.imageAttachments.isEmpty)
         #expect(fixture.store.draftSelection == selection)
         #expect(fixture.store.messages.isEmpty)
         #expect(fixture.staging.state == .idle)
         #expect(await fixture.preparer.loadedSelections().isEmpty)
     }
 
-    @Test func attachStoreBindsDroppedImagesOntoStagingBegin() throws {
+    @Test func sessionBindsDroppedImagesOntoStagingBegin() throws {
         let store = Self.draftOnlyStore()
-        let attach = AgentAttachStore(
-            target: "w1:p1",
-            paneTitle: "pane",
-            transportGeneration: nil,
-            isOnStage: { true },
-            runTerminal: { _, _ in },
-            stageImage: { _, _ in try StagedImage(path: "/tmp/heeler-drop.jpg") },
-            stageFile: { _, _ in try StagedFile(path: "/tmp/heeler-drop.txt") },
+        let session = AgentComposerSession(
             composer: store,
-            closePane: {})
+            stageImage: { _, _ in try StagedImage(path: "/tmp/heeler-drop.jpg") },
+            stageFile: { _, _ in try StagedFile(path: "/tmp/heeler-drop.txt") })
 
         store.acceptDrop([.image(Data([0x01]), suggestedName: "x.png")])
 
-        #expect(attach.staging.state != .idle)
-        let token = try #require(store.pendingDropPlaceholders.first)
-        #expect(store.draft == token)
+        #expect(session.staging.state != .idle)
+        #expect(store.imageAttachments.count == 1)
+        #expect(store.draft.isEmpty)
         #expect(store.messages.isEmpty)
     }
 
@@ -1252,6 +1220,258 @@ struct AgentComposerStoreTests {
         #expect(ComposerDropItem.textDrop("") == .unsupported)
         #expect(ComposerDropItem.imageDrop(Data(), suggestedName: "x.png") == .unsupported)
         #expect(ComposerDropItem.textDrop("keep") == .text("keep"))
+    }
+
+    @Test func pastingClipboardVideoStagesVideoFileInsteadOfThumbnailImage() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("composer-paste-video-\(UUID().uuidString)", isDirectory: true)
+        let preparedDir = root.appendingPathComponent("prepared", isDirectory: true)
+        let inboxDir = root.appendingPathComponent("inbox", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let mp4Bytes = Data([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6F, 0x6D])
+        let recordedFiles = LockedArray<PreparedFile>()
+        let stagedImageCount = LockedCounter()
+        let store = Self.draftOnlyStore()
+        let session = AgentComposerSession(
+            composer: store,
+            stageImage: { _, _ in
+                stagedImageCount.increment()
+                return try StagedImage(path: "/tmp/heeler-stage/image.jpg")
+            },
+            stageFile: { file, _ in
+                recordedFiles.append(file)
+                return try StagedFile(path: "/tmp/heeler-stage/\(file.remoteFilename)")
+            },
+            filePreparer: FilePreparer(directory: preparedDir))
+
+        let selection = ClipboardVideoSelection(
+            content: .data(mp4Bytes, preferredType: .mpeg4Movie, suggestedName: "RPReplay_Final.mp4"),
+            inboxRoot: inboxDir)
+        session.pasteClipboard(.file(selection))
+
+        try await waitUntil("pasted video should stage as a video pill", timeout: .seconds(5)) {
+            store.readyImagePaths == ["/tmp/heeler-stage/RPReplay_Final.mp4"]
+        }
+
+        #expect(stagedImageCount.value == 0)
+        #expect(store.imageAttachments.count == 1)
+        #expect(store.imageAttachments.first?.kind == .video)
+        let previewURL = try #require(store.imageAttachments.first?.preview?.fileURL)
+        #expect(FileManager.default.fileExists(atPath: previewURL.path))
+        let staged = recordedFiles.values
+        #expect(staged.count == 1)
+        #expect(staged.first?.fileExtension == "mp4")
+        #expect(staged.first?.remoteFilename == "RPReplay_Final.mp4")
+        #expect(store.draft.isEmpty)
+        #expect(store.composedDraft == "/tmp/heeler-stage/RPReplay_Final.mp4 ")
+        let inboxRemnants = try? FileManager.default.contentsOfDirectory(at: inboxDir, includingPropertiesForKeys: nil)
+        #expect(inboxRemnants?.isEmpty != false)
+
+        // Removing the video pill deletes the retained local file.
+        store.removeImageAttachment(id: try #require(store.imageAttachments.first?.id))
+        #expect(!FileManager.default.fileExists(atPath: previewURL.path))
+    }
+
+    @Test func unreadableClipboardVideoSurfacesClipboardErrorWithoutStagingImage() async throws {
+        let store = Self.draftOnlyStore()
+        let stagedImageCount = LockedCounter()
+        let session = AgentComposerSession(
+            composer: store,
+            stageImage: { _, _ in
+                stagedImageCount.increment()
+                return try StagedImage(path: "/tmp/heeler-stage/image.jpg")
+            },
+            stageFile: { _, _ in
+                try StagedFile(path: "/tmp/heeler-stage/video.mov")
+            })
+
+        session.pasteClipboard(.file(ClipboardVideoSelection(content: .unreadable)))
+
+        try await waitUntil("unreadable clipboard video should fail", timeout: .seconds(5)) {
+            if case .failed = session.staging.state { return true }
+            return false
+        }
+
+        #expect(stagedImageCount.value == 0)
+        #expect(store.imageAttachments.isEmpty)
+        if case .failed(let failure) = session.staging.state {
+            #expect(failure.medium == .file)
+            #expect(!failure.isRetryable)
+            #expect(failure.message.contains("Allow Paste"))
+        } else {
+            Issue.record("Expected failed staging state")
+        }
+    }
+
+    @Test func droppingVideoFileStagesThroughFilePipelineAndCleansInbox() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("composer-drop-video-\(UUID().uuidString)", isDirectory: true)
+        let sourceDir = root.appendingPathComponent("source", isDirectory: true)
+        let preparedDir = root.appendingPathComponent("prepared", isDirectory: true)
+        let inboxDir = root.appendingPathComponent("inbox", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let sourceURL = sourceDir.appendingPathComponent("screen_recording.mov")
+        let movBytes = Data([0x00, 0x00, 0x00, 0x14, 0x66, 0x74, 0x79, 0x70, 0x71, 0x74, 0x20, 0x20])
+        try movBytes.write(to: sourceURL)
+
+        let droppedItem = ComposerDropItem.fileDrop(
+            from: sourceURL,
+            fallbackType: .quickTimeMovie,
+            inboxRoot: inboxDir)
+        guard case .file(_, let cleanupURL) = droppedItem, let cleanupURL else {
+            Issue.record("Expected dropped video to produce an inbox file item")
+            return
+        }
+        // Removing the original simulates SwiftUI reclaiming `received.file`.
+        try FileManager.default.removeItem(at: sourceURL)
+
+        let recordedFiles = LockedArray<PreparedFile>()
+        let store = Self.draftOnlyStore()
+        let session = AgentComposerSession(
+            composer: store,
+            stageImage: { _, _ in try StagedImage(path: "/tmp/heeler-stage/image.jpg") },
+            stageFile: { file, _ in
+                recordedFiles.append(file)
+                return try StagedFile(path: "/tmp/heeler-stage/\(file.remoteFilename)")
+            },
+            filePreparer: FilePreparer(directory: preparedDir))
+
+        store.acceptDrop([.text("check this"), droppedItem])
+
+        try await waitUntil("dropped video should stage as a video pill", timeout: .seconds(5)) {
+            store.readyImagePaths == ["/tmp/heeler-stage/screen_recording.mov"]
+        }
+
+        #expect(store.imageAttachments.map(\.kind) == [.video])
+        #expect(recordedFiles.values.map(\.remoteFilename) == ["screen_recording.mov"])
+        #expect(store.draft == "check this")
+        #expect(store.composedDraft == "check this /tmp/heeler-stage/screen_recording.mov ")
+        #expect(!FileManager.default.fileExists(atPath: cleanupURL.path))
+    }
+
+    @Test func droppingOversizedVideoSurfacesFileLimitError() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("composer-drop-oversized-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let hugeURL = root.appendingPathComponent("huge.mp4")
+        try Data(repeating: 0x02, count: 32).write(to: hugeURL)
+        let item = ComposerDropItem.fileDrop(
+            from: hugeURL,
+            fallbackType: .mpeg4Movie,
+            maximumByteCount: 8,
+            inboxRoot: root.appendingPathComponent("inbox", isDirectory: true))
+        #expect(item == .oversizedFile)
+
+        let store = Self.draftOnlyStore()
+        let session = AgentComposerSession(
+            composer: store,
+            stageImage: { _, _ in try StagedImage(path: "/tmp/heeler-stage/image.jpg") },
+            stageFile: { _, _ in try StagedFile(path: "/tmp/heeler-stage/huge.mp4") })
+
+        store.acceptDrop([item])
+
+        try await waitUntil("oversized drop should fail with limit message", timeout: .seconds(5)) {
+            if case .failed = session.staging.state { return true }
+            return false
+        }
+        if case .failed(let failure) = session.staging.state {
+            #expect(failure.medium == .file)
+            #expect(failure.message.contains("64 MiB"))
+        } else {
+            Issue.record("Expected failed staging state")
+        }
+    }
+
+    @Test func droppingImageAndVideoStagesBothInSequence() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("composer-drop-mixed-\(UUID().uuidString)", isDirectory: true)
+        let sourceDir = root.appendingPathComponent("source", isDirectory: true)
+        let preparedDir = root.appendingPathComponent("prepared", isDirectory: true)
+        let inboxDir = root.appendingPathComponent("inbox", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let videoURL = sourceDir.appendingPathComponent("clip.mp4")
+        try Data([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]).write(to: videoURL)
+        let droppedVideo = ComposerDropItem.fileDrop(from: videoURL, fallbackType: .mpeg4Movie, inboxRoot: inboxDir)
+        let jpeg = try Self.tinyJPEGData()
+
+        let store = Self.draftOnlyStore()
+        let session = AgentComposerSession(
+            composer: store,
+            stageImage: { _, _ in try StagedImage(path: "/tmp/heeler-stage/image.jpg") },
+            stageFile: { file, _ in try StagedFile(path: "/tmp/heeler-stage/\(file.remoteFilename)") },
+            filePreparer: FilePreparer(directory: preparedDir))
+
+        store.acceptDrop([.image(jpeg, suggestedName: "frame.jpg"), droppedVideo])
+
+        try await waitUntil("both dropped image and video should finish staging", timeout: .seconds(5)) {
+            store.readyImagePaths == ["/tmp/heeler-stage/image.jpg", "/tmp/heeler-stage/clip.mp4"]
+        }
+        #expect(store.imageAttachments.map(\.kind) == [.image, .video])
+        #expect(store.draft.isEmpty)
+        #expect(store.composedDraft == "/tmp/heeler-stage/image.jpg /tmp/heeler-stage/clip.mp4 ")
+    }
+
+    @Test func pickingVideosAndPhotosFromPhotosPickerStagesVideosAsFilesAndPhotosAsPills() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("composer-picked-media-\(UUID().uuidString)", isDirectory: true)
+        let sourceDir = root.appendingPathComponent("source", isDirectory: true)
+        let preparedDir = root.appendingPathComponent("prepared", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let firstVideo = sourceDir.appendingPathComponent("first_clip.mov")
+        let secondVideo = sourceDir.appendingPathComponent("second_clip.mp4")
+        try Data([0x00, 0x00, 0x00, 0x14, 0x66, 0x74, 0x79, 0x70]).write(to: firstVideo)
+        try Data([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]).write(to: secondVideo)
+        let jpeg = try Self.tinyJPEGData()
+
+        let recordedFiles = LockedArray<String>()
+        let store = Self.draftOnlyStore()
+        let session = AgentComposerSession(
+            composer: store,
+            stageImage: { _, _ in try StagedImage(path: "/tmp/heeler-stage/image.jpg") },
+            stageFile: { file, _ in
+                recordedFiles.append(file.remoteFilename)
+                return try StagedFile(path: "/tmp/heeler-stage/\(file.remoteFilename)")
+            },
+            filePreparer: FilePreparer(directory: preparedDir))
+
+        // First: pick two videos in one Photos selection.
+        session.enqueuePickedMedia([
+            .file(URLFileSelection(url: firstVideo)),
+            .file(URLFileSelection(url: secondVideo)),
+        ])
+
+        try await waitUntil("both picked videos should stage in order", timeout: .seconds(5)) {
+            store.readyImagePaths == ["/tmp/heeler-stage/first_clip.mov", "/tmp/heeler-stage/second_clip.mp4"]
+        }
+        #expect(recordedFiles.values == ["first_clip.mov", "second_clip.mp4"])
+        #expect(store.imageAttachments.map(\.kind) == [.video, .video])
+        #expect(store.draft.isEmpty)
+        #expect(store.composedDraft == "/tmp/heeler-stage/first_clip.mov /tmp/heeler-stage/second_clip.mp4 ")
+
+        // Remove the two video pills, then test mixed photo + video selection.
+        for attachment in store.imageAttachments {
+            store.removeImageAttachment(id: attachment.id)
+        }
+        session.enqueuePickedMedia([
+            .image(DataImageSelection(data: jpeg)),
+            .file(URLFileSelection(url: firstVideo)),
+        ])
+
+        try await waitUntil("mixed photo and video selection should stage both", timeout: .seconds(5)) {
+            store.readyImagePaths == ["/tmp/heeler-stage/image.jpg", "/tmp/heeler-stage/first_clip.mov"]
+        }
+        #expect(store.imageAttachments.map(\.kind) == [.image, .video])
+        #expect(store.composedDraft == "/tmp/heeler-stage/image.jpg /tmp/heeler-stage/first_clip.mov ")
     }
 
     @Test func targetedHighlightIsStrongerThanIdle() {
@@ -1268,12 +1488,63 @@ struct AgentComposerStoreTests {
         #expect(!ComposerDropPolicy.acceptsDrops(in: .direct))
     }
 
-    @Test func dropPlaceholderIsUnforgeableAgainstUserImageLabels() throws {
-        let uuid = try #require(UUID(uuidString: "AABBCCDD-0000-0000-0000-000000000000"))
-        let token = AgentComposerStore.makeDropPlaceholder(uuid: uuid)
-        #expect(token == "\u{E000}img:aabbccdd\u{E001}")
-        #expect(!AgentComposerStore.containsDropPlaceholder("⟨image 1⟩ quote "))
-        #expect(AgentComposerStore.containsDropPlaceholder(token))
+    @Test func sendDeliversImageAttachmentWithOrWithoutProseAndRestoresPillsOnWithdraw() async throws {
+        let fixture = try Self.makeDropStagingFixture(
+            remotePaths: ["/tmp/heeler-a.jpg", "/tmp/heeler-b.jpg"])
+        defer { fixture.cleanup() }
+        let jpeg = try Self.tinyJPEGData()
+
+        fixture.store.enqueueImages([DataImageSelection(data: jpeg)])
+        try await waitUntil("first image stages", timeout: .seconds(5)) {
+            fixture.store.readyImagePaths == ["/tmp/heeler-a.jpg"]
+        }
+        let previewURL = try #require(fixture.store.imageAttachments.first?.preview?.fileURL)
+        #expect(FileManager.default.fileExists(atPath: previewURL.path))
+        #expect(fixture.store.draft.isEmpty)
+        #expect(fixture.store.canSend)
+
+        await fixture.transport.setAgentPromptFailure(TransportError.timedOut)
+        #expect(await fixture.store.send() == .failed)
+        let failedID = try #require(fixture.store.messages.first?.id)
+        #expect(fixture.store.imageAttachments.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: previewURL.path))
+
+        fixture.store.withdrawToDraft(failedID)
+        #expect(fixture.store.draft.isEmpty)
+        #expect(fixture.store.readyImagePaths == ["/tmp/heeler-a.jpg"])
+        #expect(FileManager.default.fileExists(atPath: previewURL.path))
+
+        fixture.store.replaceDraft(with: "Check this")
+        await fixture.transport.setAgentPromptFailure(nil)
+        #expect(await fixture.store.send() == .deliveredViaPrompt)
+        let params = await fixture.transport.agentPromptParams
+        #expect(params.last?.text == "Check this /tmp/heeler-a.jpg ")
+        #expect(fixture.store.draft.isEmpty)
+        #expect(fixture.store.imageAttachments.isEmpty)
+
+        // Settling the turn releases the local preview file on disk.
+        fixture.store.agentStatusDidChange(.working)
+        fixture.store.agentStatusDidChange(.done)
+        #expect(!FileManager.default.fileExists(atPath: previewURL.path))
+    }
+
+    @Test func removingAReadyAttachmentDeletesItsRetainedLocalPreviewFile() async throws {
+        let fixture = try Self.makeDropStagingFixture()
+        defer { fixture.cleanup() }
+        let jpeg = try Self.tinyJPEGData()
+
+        fixture.store.enqueueImages([DataImageSelection(data: jpeg)])
+        try await waitUntil("image stages", timeout: .seconds(5)) {
+            fixture.store.readyImagePaths == ["/tmp/heeler-drop.jpg"]
+        }
+        let attachment = try #require(fixture.store.imageAttachments.first)
+        let previewURL = try #require(attachment.preview?.fileURL)
+        #expect(FileManager.default.fileExists(atPath: previewURL.path))
+
+        fixture.store.removeImageAttachment(id: attachment.id)
+        #expect(fixture.store.imageAttachments.isEmpty)
+        #expect(!fixture.store.canSend)
+        #expect(!FileManager.default.fileExists(atPath: previewURL.path))
     }
 
     @Test func sendIsIgnoredWhileADroppedImageIsUploading() async throws {
@@ -1298,7 +1569,7 @@ struct AgentComposerStoreTests {
         #expect(fixture.store.sendAccessibilityHint == "Waiting for image…")
         #expect(await fixture.store.send() == .ignored)
         #expect(fixture.store.messages.isEmpty)
-        #expect(fixture.store.draft.contains("hello"))
+        #expect(fixture.store.draft == "hello")
         #expect(await fixture.transport.agentPromptParams.isEmpty)
     }
 
@@ -1326,7 +1597,7 @@ struct AgentComposerStoreTests {
             .image(secondImage, suggestedName: "b.png")
         ])
 
-        #expect(fixture.store.pendingDropPlaceholders.count == 2)
+        #expect(fixture.store.imageAttachments.count == 2)
         #expect(!fixture.store.canSend)
         #expect(fixture.store.sendAccessibilityHint == "Waiting for image…")
         #expect(await fixture.store.send() == .ignored)
@@ -1388,74 +1659,15 @@ struct AgentComposerStoreTests {
         #expect(await fixture.transport.agentPromptParams.isEmpty)
     }
 
-    @Test func preexistingImageLabelIsNotTreatedAsADropPlaceholder() async throws {
-        let fixture = try Self.makeDropStagingFixture()
-        defer { fixture.cleanup() }
-        fixture.store.replaceDraft(with: "⟨image 1⟩ quote ")
-
-        fixture.store.acceptDrop([
-            .image(fixture.droppedImageData, suggestedName: "shot.png")
-        ])
-        let token = try #require(fixture.store.pendingDropPlaceholders.first)
-        #expect(fixture.store.draft == "⟨image 1⟩ quote \(token)")
-        #expect(token != "⟨image 1⟩")
-
-        try await waitUntil(
-            "only the drop token should become the Host path",
-            timeout: .seconds(5)
-        ) {
-            fixture.store.draft == "⟨image 1⟩ quote /tmp/heeler-drop.jpg "
-        }
-
-        #expect(fixture.store.draft == "⟨image 1⟩ quote /tmp/heeler-drop.jpg ")
-    }
-
-    @Test func duplicatedPlaceholderReplacesTheFirstCopyAndDeletesTheRest() async throws {
-        let gate = ScriptedTransportCallGate()
-        let fixture = try Self.makeDropStagingFixture(stageGate: gate)
-        defer { fixture.cleanup() }
-
-        fixture.store.acceptDrop([
-            .image(fixture.droppedImageData, suggestedName: "shot.png")
-        ])
-        let token = try #require(fixture.store.pendingDropPlaceholders.first)
-        try await waitUntil(
-            "staging should hold the dropped image",
-            timeout: .seconds(5)
-        ) {
-            fixture.staging.state.isBusy
-        }
-
-        fixture.store.applyEditorDraft(
-            "\(token) note \(token)",
-            selection: NSRange(location: 0, length: 0))
-
-        await gate.open()
-        try await waitUntil(
-            "the first copy becomes the path and later copies are removed",
-            timeout: .seconds(5)
-        ) {
-            fixture.store.draft == "/tmp/heeler-drop.jpg  note "
-        }
-
-        #expect(fixture.store.draft == "/tmp/heeler-drop.jpg  note ")
-    }
-
-    @Test func attachLeaveClearsTheDropQueueWithoutStartingTheNextUpload() async throws {
+    @Test func stagingLeaveClearsTheDropQueueWithoutStartingTheNextUpload() async throws {
         let gate = ScriptedTransportCallGate()
         let counter = LeaveStageCounter(gate: gate)
         let jpeg = try Self.tinyJPEGData()
         let store = Self.draftOnlyStore()
-        let attach = AgentAttachStore(
-            target: "w1:p1",
-            paneTitle: "pane",
-            transportGeneration: nil,
-            isOnStage: { true },
-            runTerminal: { _, _ in },
-            stageImage: { _, _ in try await counter.stage() },
-            stageFile: { _, _ in try StagedFile(path: "/tmp/heeler-drop.txt") },
+        let session = AgentComposerSession(
             composer: store,
-            closePane: {})
+            stageImage: { _, _ in try await counter.stage() },
+            stageFile: { _, _ in try StagedFile(path: "/tmp/heeler-drop.txt") })
 
         store.acceptDrop([
             .image(jpeg, suggestedName: "a.jpg"),
@@ -1465,37 +1677,31 @@ struct AgentComposerStoreTests {
             "the first dropped image should occupy staging",
             timeout: .seconds(5)
         ) {
-            attach.staging.state.isBusy
+            session.staging.state.isBusy
         }
-        #expect(store.pendingDropPlaceholders.count == 2)
+        #expect(store.imageAttachments.count == 2)
 
-        let leave = attach.leave()
+        let leave = session.leaveStaging()
         await gate.open()
         await leave.value
 
         #expect(await counter.count < 2)
         #expect(!store.hasPendingDroppedImages)
-        #expect(!AgentComposerStore.containsDropPlaceholder(store.draft))
-        #expect(attach.staging.state == .idle)
-        #expect(!store.draft.contains("/tmp/leave-"))
+        #expect(store.imageAttachments.isEmpty)
+        #expect(session.staging.state == .idle)
+        #expect(store.draft.isEmpty)
         #expect(store.messages.isEmpty)
     }
 
-    @Test func rejoinAfterLeaveLetsALaterDropStageAndRestoresSend() async throws {
+    @Test func aDropAfterTheStagingLeftStagesAndRestoresSend() async throws {
         let gate = ScriptedTransportCallGate()
         let counter = LeaveStageCounter(gate: gate)
         let jpeg = try Self.tinyJPEGData()
         let store = Self.draftOnlyStore()
-        let attach = AgentAttachStore(
-            target: "w1:p1",
-            paneTitle: "pane",
-            transportGeneration: nil,
-            isOnStage: { true },
-            runTerminal: { _, _ in },
-            stageImage: { _, _ in try await counter.stage() },
-            stageFile: { _, _ in try StagedFile(path: "/tmp/heeler-drop.txt") },
+        let session = AgentComposerSession(
             composer: store,
-            closePane: {})
+            stageImage: { _, _ in try await counter.stage() },
+            stageFile: { _, _ in try StagedFile(path: "/tmp/heeler-drop.txt") })
 
         store.acceptDrop([
             .image(jpeg, suggestedName: "a.jpg")
@@ -1504,37 +1710,29 @@ struct AgentComposerStoreTests {
             "the first dropped image should occupy staging",
             timeout: .seconds(5)
         ) {
-            attach.staging.state.isBusy
+            session.staging.state.isBusy
         }
-        let leftID = attach.terminalID
 
-        let leave = attach.leave()
+        let leave = session.leaveStaging()
         await gate.open()
         await leave.value
         #expect(!store.hasPendingDroppedImages)
         #expect(!store.canSend)
 
-        attach.rejoin()
-        try await waitUntil(
-            "rejoin should rebuild the terminal after leave",
-            timeout: .seconds(5)
-        ) {
-            attach.terminalID != leftID
-        }
-
         store.acceptDrop([
             .image(jpeg, suggestedName: "b.jpg")
         ])
         try await waitUntil(
-            "the drop after rejoin should stage",
+            "the drop after the leave should stage",
             timeout: .seconds(5)
         ) {
-            store.draft.contains("/tmp/leave-") && !store.hasPendingDroppedImages
+            store.readyImagePaths.contains(where: { $0.hasPrefix("/tmp/leave-") })
+                && !store.hasPendingDroppedImages
         }
 
         #expect(store.hasPendingDroppedImages == false)
         #expect(store.canSend)
-        #expect(AgentComposerStore.containsDropPlaceholder(store.draft) == false)
+        #expect(store.draft.isEmpty)
         #expect(store.sendAccessibilityHint == "Delivers the complete draft to the Agent")
         #expect(await counter.count >= 1)
     }
@@ -1577,9 +1775,9 @@ struct AgentComposerStoreTests {
 
         #expect(await fixture.preparer.loadedSelections() == [fixture.droppedImageData])
         #expect(!fixture.store.hasPendingDroppedImages)
-        #expect(!AgentComposerStore.containsDropPlaceholder(fixture.store.draft))
+        #expect(fixture.store.imageAttachments.isEmpty)
         #expect(fixture.staging.state == .idle)
-        #expect(!fixture.store.draft.contains("/tmp/heeler-drop"))
+        #expect(fixture.store.draft.isEmpty)
         #expect(fixture.store.messages.isEmpty)
     }
 
@@ -1604,23 +1802,24 @@ struct AgentComposerStoreTests {
         ) {
             Self.isFailed(fixture.staging.state)
         }
-        #expect(fixture.store.pendingDropPlaceholders.count == 2)
+        #expect(fixture.store.imageAttachments.count == 2)
 
         let pickerID = fixture.staging.begin(
             .photo(DataImageSelection(data: pickerData)))
         #expect(pickerID != nil)
-        #expect(fixture.store.pendingDropPlaceholders.count == 1)
+        #expect(fixture.store.imageAttachments.count == 2)
 
         try await waitUntil(
             "the picker path and queued drop should both land",
             timeout: .seconds(5)
         ) {
-            fixture.store.draft.contains("/tmp/heeler-picker.jpg")
-                && fixture.store.draft.contains("/tmp/heeler-drop-b.jpg")
+            Set(fixture.store.readyImagePaths) == [
+                "/tmp/heeler-picker.jpg",
+                "/tmp/heeler-drop-b.jpg",
+            ]
         }
 
-        #expect(fixture.store.draft.contains("/tmp/heeler-picker.jpg"))
-        #expect(fixture.store.draft.contains("/tmp/heeler-drop-b.jpg"))
+        #expect(fixture.store.draft.isEmpty)
         #expect(!fixture.store.hasPendingDroppedImages)
         #expect(
             await fixture.preparer.loadedSelections()
@@ -1811,117 +2010,28 @@ private actor LeaveStageCounter {
     }
 }
 
-@MainActor
-@Suite("Agent Composer send button")
-struct AgentComposerSendButtonTests {
-    @Test
-    func buttonKeepsOriginalVisualDiameter() async throws {
-        let image = try await Self.render(isEnabled: true, colorScheme: .dark)
-        let bounds = try #require(Self.visibleContentBounds(in: image))
-        let width = bounds.width / image.scale
+private final class LockedArray<Element: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [Element] = []
 
-        #expect(
-            (30...34).contains(width),
-            "Send visual diameter should remain about 32pt; rendered width was \(width)")
+    var values: [Element] {
+        lock.withLock { storage }
     }
 
-    @Test
-    func buttonKeepsItsArrowVisibleAcrossStatesAndAppearances() async throws {
-        for isEnabled in [false, true] {
-            for colorScheme in [ColorScheme.light, .dark] {
-                let image = try await Self.render(
-                    isEnabled: isEnabled,
-                    colorScheme: colorScheme)
-                let range = try #require(
-                    Self.luminanceRange(
-                        in: image,
-                        unitRect: CGRect(x: 0.35, y: 0.35, width: 0.3, height: 0.3)))
+    func append(_ element: Element) {
+        lock.withLock { storage.append(element) }
+    }
+}
 
-                #expect(
-                    range > 0.12,
-                    "Send center has no visible arrow when isEnabled=\(isEnabled), colorScheme=\(colorScheme); luminance range was \(range)")
-            }
-        }
+private final class LockedCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage = 0
+
+    var value: Int {
+        lock.withLock { storage }
     }
 
-    private static func render(isEnabled: Bool, colorScheme: ColorScheme) async throws -> UIImage {
-        let bounds = CGRect(x: 0, y: 0, width: 64, height: 64)
-        let renderer = ImageRenderer(
-            content: ZStack {
-                Color(uiColor: .secondarySystemBackground)
-                AgentComposerSendButton(isEnabled: isEnabled) {}
-            }
-            .environment(\.colorScheme, colorScheme))
-        renderer.proposedSize = ProposedViewSize(width: bounds.width, height: bounds.height)
-        renderer.scale = 1
-        return try #require(renderer.uiImage)
-    }
-
-    private static func luminanceRange(in image: UIImage, unitRect: CGRect) -> Double? {
-        guard let cgImage = image.cgImage else { return nil }
-        let width = cgImage.width, height = cgImage.height
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        guard
-            let context = CGContext(
-                data: &pixels, width: width, height: height, bitsPerComponent: 8,
-                bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-        let minX = max(0, Int(unitRect.minX * CGFloat(width)))
-        let maxX = min(width, Int(unitRect.maxX * CGFloat(width)))
-        let minY = max(0, Int(unitRect.minY * CGFloat(height)))
-        let maxY = min(height, Int(unitRect.maxY * CGFloat(height)))
-        var minimum = Double.greatestFiniteMagnitude
-        var maximum = -Double.greatestFiniteMagnitude
-        for y in minY..<maxY {
-            for x in minX..<maxX {
-                let offset = (y * width + x) * 4
-                let luminance =
-                    (0.2126 * Double(pixels[offset])
-                        + 0.7152 * Double(pixels[offset + 1])
-                        + 0.0722 * Double(pixels[offset + 2])) / 255
-                minimum = min(minimum, luminance)
-                maximum = max(maximum, luminance)
-            }
-        }
-        return maximum - minimum
-    }
-
-    private static func visibleContentBounds(in image: UIImage) -> CGRect? {
-        guard let cgImage = image.cgImage else { return nil }
-        let width = cgImage.width, height = cgImage.height
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        guard
-            let context = CGContext(
-                data: &pixels, width: width, height: height, bitsPerComponent: 8,
-                bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-        let background = Self.luminance(at: 0, in: pixels)
-        var minX = width, minY = height, maxX = -1, maxY = -1
-        for y in 0..<height {
-            for x in 0..<width {
-                let offset = (y * width + x) * 4
-                guard abs(Self.luminance(at: offset, in: pixels) - background) > 0.25 else {
-                    continue
-                }
-                minX = min(minX, x)
-                minY = min(minY, y)
-                maxX = max(maxX, x)
-                maxY = max(maxY, y)
-            }
-        }
-        guard maxX >= minX, maxY >= minY else { return nil }
-        return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
-    }
-
-    private static func luminance(at offset: Int, in pixels: [UInt8]) -> Double {
-        (0.2126 * Double(pixels[offset])
-            + 0.7152 * Double(pixels[offset + 1])
-            + 0.0722 * Double(pixels[offset + 2])) / 255
+    func increment() {
+        lock.withLock { storage += 1 }
     }
 }

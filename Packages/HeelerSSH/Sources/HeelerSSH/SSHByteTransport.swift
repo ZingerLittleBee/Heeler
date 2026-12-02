@@ -25,6 +25,8 @@ final class DirectTCPIPByteTransport: SSHByteTransport, @unchecked Sendable {
             try Self.makeNonBlocking(descriptors[1])
             try Self.disableSIGPIPE(descriptors[0])
             try Self.disableSIGPIPE(descriptors[1])
+            Self.configureBufferSizes(descriptors[0])
+            Self.configureBufferSizes(descriptors[1])
         } catch {
             Darwin.close(descriptors[0])
             Darwin.close(descriptors[1])
@@ -122,6 +124,23 @@ final class DirectTCPIPByteTransport: SSHByteTransport, @unchecked Sendable {
                 socklen_t(MemoryLayout<Int32>.size)) == 0
         else {
             throw SSHError.connectionFailed
+        }
+    }
+
+    private static func configureBufferSizes(_ descriptor: Int32) {
+        for option in [SO_SNDBUF, SO_RCVBUF] {
+            for size: Int32 in [256 * 1_024, 128 * 1_024, 64 * 1_024] {
+                var requested = size
+                if setsockopt(
+                    descriptor,
+                    SOL_SOCKET,
+                    option,
+                    &requested,
+                    socklen_t(MemoryLayout<Int32>.size)) == 0
+                {
+                    break
+                }
+            }
         }
     }
 }

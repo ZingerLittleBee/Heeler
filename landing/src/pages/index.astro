@@ -1,21 +1,74 @@
 ---
-import Connect from '../components/Connect.astro';
-import Cta from '../components/Cta.astro';
-import Faq from '../components/Faq.astro';
-import Features from '../components/Features.astro';
-import Hero from '../components/Hero.astro';
-import Security from '../components/Security.astro';
+// The homepage: a pinned hero and five-step story on one phone, then the
+// backends, voice and reach, privacy, the smaller features, setup, FAQ and the
+// close. The markup is static; `src/scripts/home/` adds the motion.
+import Backends from '../components/home/Backends.astro';
+import Box from '../components/home/Box.astro';
+import Closing from '../components/home/Closing.astro';
+import { faq } from '../components/home/content';
+import Faq from '../components/home/Faq.astro';
+import Reach from '../components/home/Reach.astro';
+import Setup from '../components/home/Setup.astro';
+import Stage from '../components/home/Stage.astro';
+import { links } from '../data/links';
 import Layout from '../layouts/Layout.astro';
+import '../styles/home/base.css';
+import '../styles/home/stage.css';
+import '../styles/home/sections.css';
 
 const description =
-  'Heeler is a native iOS companion for herdr: every coding agent on your machines in one status-sorted console, steered over plain SSH.';
+  'Free iPhone & iPad app for Claude Code and Codex over SSH, with notifications and usage limits. Herdr TUI, Herdr desktop (Herdr Core), Tmux, and Rex.';
+
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'WebSite',
+      '@id': `${Astro.site}#website`,
+      name: 'Heeler',
+      alternateName: ['Heeler Agent Console', 'heelerapp.com'],
+      url: Astro.site?.href,
+      inLanguage: 'en',
+    },
+    {
+      '@type': 'MobileApplication',
+      '@id': `${Astro.site}#app`,
+      name: 'Heeler: Agent Console',
+      alternateName: 'Heeler',
+      url: Astro.site?.href,
+      description,
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'iOS, iPadOS',
+      softwareRequirements: 'iOS or iPadOS 18 or newer',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      isAccessibleForFree: true,
+      downloadUrl: links.appStore,
+      sameAs: [links.appStore, links.github],
+      image: new URL('/logo.png', Astro.site).href,
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: faq.map(({ q, a }) => ({
+        '@type': 'Question',
+        name: q,
+        acceptedAnswer: { '@type': 'Answer', text: a },
+      })),
+    },
+  ],
+};
 ---
 
-<Layout title="Heeler — an agent console for herdr" description={description}>
-  <Hero />
-  <Features />
-  <Connect />
-  <Security />
+<Layout title="Heeler: Herdr & Tmux on iPhone for Claude Code and Codex" description={description}>
+  <script is:inline slot="head" type="application/ld+json" set:html={JSON.stringify(structuredData).replace(/</g, '\\u003c')} />
+  <Stage />
+  <Backends />
+  <Reach />
+  <Box />
+  <Setup />
   <Faq />
-  <Cta />
+  <Closing />
 </Layout>
+
+<script>
+  import '../scripts/home/index';
+</script>

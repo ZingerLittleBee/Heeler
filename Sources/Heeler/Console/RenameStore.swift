@@ -37,6 +37,7 @@ final class RenameStore {
         /// would silently blank the Console's grouping label, which is only
         /// ever a mistake from a phone keyboard.
         case workspace
+        case tab
     }
 
     let subject: Subject
@@ -74,7 +75,7 @@ final class RenameStore {
         case .agent:
             guard let value = submittedValue else { return nil }
             return AgentName.validationError(value)
-        case .workspace:
+        case .workspace, .tab:
             return nil
         }
     }
@@ -82,7 +83,7 @@ final class RenameStore {
     /// The clear-semantics hint for the agent form; nil for workspaces.
     var clearHint: String? {
         guard case .agent(let detectedKind) = subject else { return nil }
-        return "Leave empty to fall back to the detected kind (\(detectedKind))."
+        return String(localized: "Leave empty to fall back to the detected kind (\(detectedKind)).")
     }
 
     var canSubmit: Bool {
@@ -90,7 +91,7 @@ final class RenameStore {
         switch subject {
         case .agent:
             return true
-        case .workspace:
+        case .workspace, .tab:
             return submittedValue != nil
         }
     }
@@ -136,13 +137,18 @@ final class RenameStore {
     private static func message(for error: any Error) -> String {
         switch error {
         case TransportError.sshUnreachable:
-            "The Host is not connected."
+            String(localized: "The Host is not connected.")
         case TransportError.timedOut:
-            "The Host did not answer in time."
+            String(localized: "The Host did not answer in time.")
+        case TransportError.coreMutationOutcomeUnknown:
+            String(localized: "The Host did not confirm the rename. It may still apply, so check the desktop app before trying again.")
+        case let refused as HerdrAppControl.Refused:
+            refused.reason.map { String(localized: "The desktop app refused the rename: \($0)") }
+                ?? String(localized: "The desktop app could not be reached.")
         case let apiError as HerdrAPIError:
-            "herdr rejected the rename: \(apiError.message)"
+            String(localized: "Herdr rejected the rename: \(apiError.message)")
         default:
-            "The rename failed: \(error)"
+            String(localized: "The rename failed: \(String(describing: error))")
         }
     }
 }

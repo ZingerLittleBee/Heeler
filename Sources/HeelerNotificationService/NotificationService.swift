@@ -2,9 +2,9 @@ import UserNotifications
 
 /// The Notification Service Extension shell (ADR 0008). iOS hands every
 /// `mutable-content` push through here before display; all real work — kid
-/// key selection, envelope decryption, alert phrasing — is the pure
-/// `AgentNotificationRenderer.alert` over the Notification Keys in the
-/// shared-access-group Keychain, compiled from HeelerNotificationCore and
+/// key selection, envelope decryption, alert phrasing, sound — is the pure
+/// `AgentNotificationRenderer.renderedContent` over the Notification Keys in
+/// the shared-access-group Keychain, compiled from HeelerNotificationCore and
 /// covered by the app test suite against the shared vectors. Undecryptable
 /// pushes get the generic fallback copy applied unconditionally, so garbage
 /// input never renders as-is and never crashes the extension.
@@ -13,13 +13,13 @@ final class NotificationService: UNNotificationServiceExtension {
         _ request: UNNotificationRequest,
         withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
     ) {
-        let content = Self.rewritten(request.content)
+        let rendered = Self.rewritten(request.content)
         // Detailed alerts (#428): register a category whose one action names
         // the destination, then deliver. Default alerts skip this entirely.
-        guard let actionTitle = content.alertActionTitle,
-            let rewritten = content.content.mutableCopy() as? UNMutableNotificationContent
+        guard let actionTitle = rendered.actionTitle,
+            let rewritten = rendered.content.mutableCopy() as? UNMutableNotificationContent
         else {
-            contentHandler(content.content)
+            contentHandler(rendered.content)
             return
         }
         let identifier = AgentNotificationDetail.categoryIdentifier(actionTitle: actionTitle)
@@ -51,22 +51,13 @@ final class NotificationService: UNNotificationServiceExtension {
     override func serviceExtensionTimeWillExpire() {}
 
     private static func rewritten(_ content: UNNotificationContent) -> (
-        content: UNNotificationContent, alertActionTitle: String?
+        content: UNNotificationContent, actionTitle: String?
     ) {
         let records = (try? NotificationKeyStore().allRecords()) ?? []
         let preferences = AgentNotificationDetailPreferences()
-        let alert = AgentNotificationRenderer.alert(
-            userInfo: content.userInfo, keys: records,
+        return AgentNotificationRenderer.renderedContent(
+            rewriting: content, keys: records,
             detailed: { preferences.isEnabled(forHost: $0) })
-        guard let rewritten = content.mutableCopy() as? UNMutableNotificationContent else {
-            return (content, nil)
-        }
-        rewritten.title = alert.title
-        // Cleared, not left alone: the relay's generic wrap may have set a
-        // subtitle, and the decrypted copy has no use for one.
-        rewritten.subtitle = ""
-        rewritten.body = alert.body
-        return (rewritten, alert.actionTitle)
     }
 }
 

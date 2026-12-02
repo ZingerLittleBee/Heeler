@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 
 @testable import Heeler
 
@@ -15,7 +16,59 @@ final actor ScriptedTransport: Transport {
     /// resubscribe-on-membership-change behavior asserts on this.
     private(set) var capturedSubscriptions: [[EventSubscription]] = []
     private(set) var paneReadParams: [PaneReadParams] = []
+    private(set) var agentReadCount = 0
+    private var chatFiles: ChatHostFiles?
+    private var chatAgent: Agent?
+    private(set) var chatAgentReads: [AgentTarget] = []
+
+    func scriptChat(files: ChatHostFiles, agent: Agent) {
+        chatFiles = files
+        chatAgent = agent
+    }
+
+    func agentInfo(_ target: AgentTarget) async throws -> Agent {
+        chatAgentReads.append(target)
+        guard let chatAgent, chatAgent.paneID == target.target else {
+            throw TransportError.hostFeatureUnavailable(feature: "Chat")
+        }
+        return chatAgent
+    }
+
+    func hostHomeDirectory() async throws -> String {
+        guard let chatFiles else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
+        return try await chatFiles.home()
+    }
+
+    /// Host paths `fileStatus` answers when no Chat files are scripted;
+    /// any other path does not exist.
+    private var scriptedFileStatuses: [String: RemoteFileStatus]?
+    private(set) var fileStatusPaths: [String] = []
+
+    func setFileStatuses(_ statuses: [String: RemoteFileStatus]) {
+        scriptedFileStatuses = statuses
+    }
+
+    func fileStatus(atPath path: String) async throws -> RemoteFileStatus? {
+        fileStatusPaths.append(path)
+        if chatFiles == nil, let scriptedFileStatuses { return scriptedFileStatuses[path] }
+        guard let chatFiles else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
+        return try await chatFiles.status(path)
+    }
+
+    func listFiles(_ request: RemoteFileListingRequest) async throws -> RemoteFileListing? {
+        guard let chatFiles else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
+        return try await chatFiles.list(request)
+    }
+
+    func readHostFileRange(_ range: RemoteFileRange) async throws -> RemoteFileSlice {
+        guard let chatFiles else { throw TransportError.hostFeatureUnavailable(feature: "Chat") }
+        return try await chatFiles.read(range)
+    }
     private(set) var agentPromptParams: [AgentPromptParams] = []
+    /// Every `agent.send_keys` received, in order.
+    private(set) var agentSendKeysParams: [AgentSendKeysParams] = []
+    /// Every `pane.send_input` received, in order.
+    private(set) var paneSendInputs: [PaneSendInputParams] = []
     /// Every `agent.start` received, in order; the new-agent flow (#12)
     /// asserts on the params it forwarded.
     private(set) var agentStarts: [AgentLaunchRequest] = []
@@ -45,6 +98,7 @@ final actor ScriptedTransport: Transport {
     private var nextWorktreeAuthorizationGate: ScriptedTransportCallGate?
     private(set) var agentFocuses: [AgentTarget] = []
     private var focusFailure: TransportError?
+    private var nextFocusGate: ScriptedTransportCallGate?
     /// Every `agent.rename` / `workspace.rename` received, in order; the
     /// rename flows (#98) assert on the params they forwarded.
     private(set) var agentRenames: [AgentRenameParams] = []
@@ -81,7 +135,6 @@ final actor ScriptedTransport: Transport {
     private var nextSnapshotGate: ScriptedTransportCallGate?
     private var paneTexts: [String: String] = [:]
     private var paneReadFailure: TransportError?
-    private var nextPaneReadGate: ScriptedTransportCallGate?
     private var agentPromptFailure: (any Error)?
     private var agentPromptFailures: [any Error] = []
     private var nextAgentPromptGate: ScriptedTransportCallGate?
@@ -91,6 +144,7 @@ final actor ScriptedTransport: Transport {
     private var eventContinuation: AsyncThrowingStream<HerdrEvent, any Error>.Continuation?
     private var subscriptionObservers: [UUID: AsyncStream<[EventSubscription]>.Continuation] = [:]
     private var nextSubscriptionGate: ScriptedTransportCallGate?
+    private var nextEventEndGate: ScriptedTransportCallGate?
     private var nextAttachID: UInt64 = 0
     private var liveAttachID: UInt64?
     private var nextAttachGate: ScriptedTransportCallGate?
@@ -151,12 +205,17 @@ final actor ScriptedTransport: Transport {
     private var filePatchReadOutcomes: [Result<FilePatch, any Error>] = []
     private var nextFilePatchReadGate: ScriptedTransportCallGate?
 
+    /// The catalog route this fake reports reaching (ADR 0022).
+    nonisolated let routeID: UUID?
+
     init(
         snapshot: SessionSnapshot = .fixture(),
-        serverInfo: ServerInfo = ServerInfo(version: "0.7.5-fake", protocolVersion: 17)
+        serverInfo: ServerInfo = ServerInfo(version: "0.7.5-fake", protocolVersion: 17),
+        routeID: UUID? = nil
     ) {
         self.snapshot = snapshot
         self.serverInfo = serverInfo
+        self.routeID = routeID
     }
 
     // MARK: Scripting
@@ -185,11 +244,6 @@ final actor ScriptedTransport: Transport {
     /// Makes every subsequent `readPane` throw `failure`.
     func setPaneReadFailure(_ failure: TransportError?) {
         paneReadFailure = failure
-    }
-
-    /// Pauses the next pane read after capturing its response.
-    func gateNextPaneRead(using gate: ScriptedTransportCallGate) {
-        nextPaneReadGate = gate
     }
 
     /// Makes every subsequent `promptAgent` throw `failure`.
@@ -272,6 +326,10 @@ final actor ScriptedTransport: Transport {
         focusFailure = failure
     }
 
+    func gateNextFocus(using gate: ScriptedTransportCallGate) {
+        nextFocusGate = gate
+    }
+
     func setRenameFailure(_ failure: TransportError?) {
         renameFailure = failure
     }
@@ -299,6 +357,10 @@ final actor ScriptedTransport: Transport {
     /// Pauses the next events subscription after recording its requested set.
     func gateNextSubscription(using gate: ScriptedTransportCallGate) {
         nextSubscriptionGate = gate
+    }
+
+    func gateNextEventEnd(using gate: ScriptedTransportCallGate) {
+        nextEventEndGate = gate
     }
 
     /// Wait for actual stream installation, not merely a captured request.
@@ -409,7 +471,85 @@ final actor ScriptedTransport: Transport {
         sidebarLayoutReadFailure = failure
     }
 
+    /// The Host's `usage-accounts.json` bytes; nil scripts "no Account added".
+    private(set) var usageAccountFile: Data?
+    /// Every Account file replace received, in order.
+    private(set) var replacedUsageAccountFiles: [Data] = []
+    private(set) var usageAccountFileReads = 0
+    private var usageAccountFileReadFailure: (any Error)?
+    private var usageAccountFileWriteFailure: (any Error)?
+    private var nextUsageAccountFileWriteGate: ScriptedTransportCallGate?
+
+    func setUsageAccountFile(_ data: Data?) {
+        usageAccountFile = data
+    }
+
+    func setUsageAccountFileReadFailure(_ failure: (any Error)?) {
+        usageAccountFileReadFailure = failure
+    }
+
+    /// Makes every subsequent Account file replace throw `failure` without
+    /// landing.
+    func setUsageAccountFileWriteFailure(_ failure: (any Error)?) {
+        usageAccountFileWriteFailure = failure
+    }
+
+    /// Holds the next Account file replace, after it is counted, until
+    /// `gate` opens.
+    func gateNextUsageAccountFileWrite(_ gate: ScriptedTransportCallGate) {
+        nextUsageAccountFileWriteGate = gate
+    }
+
+    func readUsageAccountFile() async throws -> Data? {
+        usageAccountFileReads += 1
+        if let usageAccountFileReadFailure { throw usageAccountFileReadFailure }
+        return usageAccountFile
+    }
+
+    func replaceUsageAccountFile(_ contents: Data) async throws {
+        let gate = nextUsageAccountFileWriteGate
+        nextUsageAccountFileWriteGate = nil
+        if let gate { await gate.waitUntilOpen() }
+        if let usageAccountFileWriteFailure { throw usageAccountFileWriteFailure }
+        usageAccountFile = contents
+        replacedUsageAccountFiles.append(contents)
+    }
+
     /// Scripts what every subsequent Heeler plugin read answers.
+    private var agentUsage: Result<AgentUsageReport, any Error> = .failure(AgentUsageError.invalidReport)
+    private(set) var agentUsageReads = 0
+    private(set) var agentUsageClaudeLimits: [Bool] = []
+    private(set) var agentUsageCodexLimits: [Bool] = []
+    private(set) var agentUsageAgyLimits: [Bool] = []
+    private(set) var agentUsageTimeZones: [String] = []
+    private(set) var agentUsagePluginRoots: [String] = []
+    private var nextAgentUsageGate: ScriptedTransportCallGate?
+
+    func gateNextAgentUsageRead(_ gate: ScriptedTransportCallGate) {
+        nextAgentUsageGate = gate
+    }
+
+    func setAgentUsage(_ result: Result<AgentUsageReport, any Error>) {
+        agentUsage = result
+    }
+
+    func readAgentUsage(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool = true,
+        agyLimits: Bool = true, pluginRoot: String
+    ) async throws -> AgentUsageReport {
+        agentUsageReads += 1
+        agentUsageClaudeLimits.append(claudeLimits)
+        agentUsageCodexLimits.append(codexLimits)
+        agentUsageAgyLimits.append(agyLimits)
+        agentUsageTimeZones.append(timeZone)
+        agentUsagePluginRoots.append(pluginRoot)
+        let result = agentUsage
+        let gate = nextAgentUsageGate
+        nextAgentUsageGate = nil
+        if let gate { await gate.waitUntilOpen() }
+        return try result.get()
+    }
+
     func setHeelerPlugin(_ result: Result<HeelerPluginInstallation?, any Error>) {
         heelerPlugin = result
     }
@@ -512,11 +652,7 @@ final actor ScriptedTransport: Transport {
     func readPane(_ params: PaneReadParams) async throws -> PaneReadResult {
         paneReadParams.append(params)
         let responseText = paneTexts[params.paneID] ?? ""
-        let failure = paneReadFailure
-        let gate = nextPaneReadGate
-        nextPaneReadGate = nil
-        await gate?.waitUntilOpen()
-        if let failure { throw failure }
+        if let failure = paneReadFailure { throw failure }
         return PaneReadResult(
             format: .text, paneID: params.paneID, revision: 0,
             source: params.source, tabID: "t", text: responseText,
@@ -524,9 +660,10 @@ final actor ScriptedTransport: Transport {
     }
 
     func readAgent(_ params: AgentReadParams) async throws -> PaneReadResult {
+        agentReadCount += 1
         return PaneReadResult(
             format: params.format ?? .text, paneID: params.target, revision: 0,
-            source: params.source, tabID: "t", text: "",
+            source: params.source, tabID: "t", text: paneTexts[params.target] ?? "",
             truncated: false, workspaceID: "w")
     }
 
@@ -542,7 +679,13 @@ final actor ScriptedTransport: Transport {
         return Agent(.fixture(paneID: params.target, status: .working))
     }
 
-    func sendAgentKeys(_: AgentSendKeysParams) async throws {}
+    func sendAgentKeys(_ params: AgentSendKeysParams) async throws {
+        agentSendKeysParams.append(params)
+    }
+
+    func sendPaneInput(_ params: PaneSendInputParams) async throws {
+        paneSendInputs.append(params)
+    }
 
     func startAgent(_ request: AgentLaunchRequest) async throws -> Agent {
         agentStarts.append(request)
@@ -621,6 +764,11 @@ final actor ScriptedTransport: Transport {
     }
 
     func focusAgent(_ target: AgentTarget) async throws {
+        if let gate = nextFocusGate {
+            nextFocusGate = nil
+            await gate.waitUntilOpen()
+            try Task.checkCancellation()
+        }
         agentFocuses.append(target)
         if let focusFailure { throw focusFailure }
     }
@@ -842,6 +990,18 @@ final actor ScriptedTransport: Transport {
         return try outcome.get()
     }
 
+    /// Only a herdr-core projection asks for Checkouts.
+    func checkouts(for directories: [String]) async throws -> [String: HostCheckout] {
+        Issue.record("A Herdr TUI path asked for Checkouts: \(directories)")
+        throw ChangesReadError.unavailable
+    }
+
+    /// Only a herdr-core Worktree runs git commands: herdr runs its own.
+    func runGitCommand(_ command: GitCommand) async throws -> GitCommandResult {
+        Issue.record("A Herdr TUI path ran git: \(command.arguments)")
+        throw ChangesReadError.unavailable
+    }
+
     func gateNextSidebarLayoutRead(_ gate: ScriptedTransportCallGate) {
         nextSidebarLayoutGate = gate
     }
@@ -883,7 +1043,10 @@ final actor ScriptedTransport: Transport {
 
     /// Explicit `end()` on the stream: finishes it gracefully, exactly like
     /// the real channel closed by its consumer.
-    private func endStream(id: UInt64) {
+    private func endStream(id: UInt64) async {
+        let gate = nextEventEndGate
+        nextEventEndGate = nil
+        await gate?.waitUntilOpen()
         guard liveStreamID == id else { return }
         eventContinuation?.finish()
         eventContinuation = nil

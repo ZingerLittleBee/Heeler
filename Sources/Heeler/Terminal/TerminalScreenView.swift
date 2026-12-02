@@ -175,8 +175,8 @@ final class TerminalSurfaceRetention {
         return surface
     }
 
-    func clear() {
-        detachCallbacks()
+    func clear(keepingKeyboard: Bool = false) {
+        detachCallbacks(keepingKeyboard: keepingKeyboard)
         surface = nil
         feed = nil
     }
@@ -234,10 +234,15 @@ struct TerminalScreenView: UIViewRepresentable {
     /// drive remote scroll without holding the UIKit view itself.
     var scrollControl: TerminalScrollControl?
     var isLocalInputEnabled = true
+    /// Independent of keyboard mode: Composer still permits remote scrolling.
+    var isRemoteScrollEnabled = true
     /// Applied before the first focus claim, including Agent tools handoffs.
     var initialKeyboardMode = TerminalKeyboardMode.text
     var textInputStyle = TerminalTextInputStyle.terminal
     var theme: TerminalTheme = .default
+    /// The colors `theme` shows in this appearance, which a herdr-core attach
+    /// reports as its display facts.
+    var displayColors: TerminalThemeColors?
     var fontSize: Float = TerminalZoomSettings.defaultFontSize
     var fontFamily: String?
     /// Pinch-to-zoom and the ⌘+/⌘- shortcut change the size in place; the
@@ -257,7 +262,11 @@ struct TerminalScreenView: UIViewRepresentable {
             theme: theme,
             fontSize: fontSize,
             fontFamily: fontFamily) }
-        let view = retention?.surface(for: feed, make: make) ?? make()
+        var isKept = retention != nil
+        let view = retention?.surface(for: feed) {
+            isKept = false
+            return make()
+        } ?? make()
         view.updateCallbacks(
             onSizeChanged: onSizeChanged, onViewportTextChanged: onViewportTextChanged,
             onSend: onSend, onScroll: onScroll, onPaste: onPaste)
@@ -278,13 +287,31 @@ struct TerminalScreenView: UIViewRepresentable {
         }
         view.setTextInputStyle(textInputStyle)
         view.setLocalInputEnabled(isLocalInputEnabled)
+        view.setRemoteScrollEnabled(isRemoteScrollEnabled)
+        reportDisplayColors()
+        view.onCellPixelsChange = { [weak feed] width, height in
+            feed?.updateDisplayFacts { $0.cell = .init(width: width, height: height) }
+        }
         // The feed holds the surface weakly so a replaced UIKit view cannot be
         // kept alive by an obsolete terminal pipeline.
         feed.attach(view)
+        // A kept surface comes back showing what it showed, and what it
+        // received while away reached no screen. This one hears it now, not
+        // at the next output, which a quiet terminal may never send.
+        if isKept { view.reportViewportTextSoon() }
         #if DEBUG
         onSurfaceAttached?()
         #endif
         return view
+    }
+
+    private func reportDisplayColors() {
+        guard let displayColors else { return }
+        feed.updateDisplayFacts {
+            $0.foreground = displayColors.foreground
+            $0.background = displayColors.background
+            $0.cursor = displayColors.cursor
+        }
     }
 
     @MainActor
@@ -319,6 +346,7 @@ struct TerminalScreenView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: HeelerTerminalView, context: Context) {
+        reportDisplayColors()
         let openURL = openURL
         let onKeyboardHandoffEnded = onKeyboardHandoffEnded
         view.updateCallbacks(
@@ -327,8 +355,10 @@ struct TerminalScreenView: UIViewRepresentable {
             onSend: onSend,
             onScroll: onScroll,
             onPaste: onPaste)
-        keyboardControl?.terminal = view
-        scrollControl?.terminal = view
+        // Ownership is established in makeUIView. An outgoing surface can
+        // still update while its replacement is mounted; reclaiming these
+        // observable controls here makes the two surfaces invalidate each
+        // other indefinitely and routes input back to the retired surface.
         view.onKeyboardHandoffEnded = { [weak view, weak keyboardControl] id, outcome in
             guard let view else { return }
             if let keyboardControl, keyboardControl.terminal !== view { return }
@@ -339,6 +369,7 @@ struct TerminalScreenView: UIViewRepresentable {
             && (claimsKeyboard?() ?? false)
         view.setTextInputStyle(textInputStyle)
         view.setLocalInputEnabled(isLocalInputEnabled)
+        view.setRemoteScrollEnabled(isRemoteScrollEnabled)
         if claimsKeyboardOnEnable, let keyboardHandoffID {
             DispatchQueue.main.async { [weak view, weak keyboardControl] in
                 guard let view,
@@ -363,7 +394,8 @@ struct TerminalScreenView: UIViewRepresentable {
         // back into the state it was driven by: reporting the viewport text
         // feeds the Attach Link index, whose observers include this very view,
         // and the update loops on itself until the app is wedged. Terminal
-        // output already schedules a snapshot in `receive`.
+        // output already schedules a snapshot in `receive`, and a grid change
+        // in the engine schedules one too (`onEngineResize`).
         view.onOpenLink = { url in openURL(url) }
     }
 }
@@ -452,9 +484,11 @@ final class TerminalSessionCallbackBridge {
     var onScroll: ((Data, Int) -> Void)?
     var onPaste: ((String, Bool) -> Void)?
     var onViewport: ((InMemoryTerminalViewport) -> Void)?
+    /// Hears every grid the engine resizes to, whether or not the Host is
+    /// told: what the viewport shows moves with it.
+    var onEngineResize: (() -> Void)?
     var isSizeReportCurrent: ((_ columns: Int, _ rows: Int) -> Bool)?
     var onReliableInput: (() -> Void)?
-    var onTerminalInput: ((Data) -> Void)?
     /// Reports every freeze transition. The return to `.live` carries the grid
     /// the thaw forwarded, or `nil` when the freeze had none to forward —
     /// the difference between "the settled grid reached the Host" and "the
@@ -496,7 +530,6 @@ final class TerminalSessionCallbackBridge {
     nonisolated func send(_ data: Data) {
         Task { @MainActor [weak self] in
             self?.onReliableInput?()
-            self?.onTerminalInput?(data)
             self?.onSend?(data)
         }
     }
@@ -568,6 +601,7 @@ final class TerminalSessionCallbackBridge {
         _ viewport: InMemoryTerminalViewport,
         sequence: UInt64
     ) {
+        onEngineResize?()
         pendingResizeReports[sequence] = viewport
 
         while let viewport = pendingResizeReports.removeValue(
@@ -699,6 +733,23 @@ private struct ArmedModifierEchoSuppression {
     let expectBackspace: Bool
 }
 
+/// A pan fed by trackpad and mouse-wheel scroll events alone. A scroll event
+/// is not a touch, so it reaches a pan only through `allowedScrollTypesMask`;
+/// refusing every other event keeps fingers on the touch-scroll pan.
+private final class TerminalPointerScrollGestureRecognizer: UIPanGestureRecognizer {
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        allowedScrollTypesMask = .all
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func shouldReceive(_ event: UIEvent) -> Bool {
+        event.type == .scroll
+    }
+}
+
 /// The app-owned seam around libghostty-spm. It keeps keyboard policy and the
 /// host-managed session lifecycle out of the SwiftUI screen.
 final class HeelerTerminalView: UITerminalView, TerminalByteSink {
@@ -711,6 +762,11 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     private(set) var appliedFontFamily: String?
     var onFontSizeChanged: ((Float) -> Void)?
     var onOpenLink: ((URL) -> Void)?
+    /// The cell's size in device pixels changed.
+    var onCellPixelsChange: ((_ width: Int, _ height: Int) -> Void)? {
+        didSet { reportCellPixels() }
+    }
+    private var cellPixels: (width: Int, height: Int)?
     /// Raises the keyboard once this surface reaches a window. An Agent switch
     /// rebuilds the whole terminal, and the user who tapped a switcher chip
     /// was mid-conversation — dropping the keyboard would hide the switcher
@@ -740,7 +796,10 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     private(set) var inputViewRebuildCount = 0
     private var zoomBaseFontSize: Float?
     private var terminalInputView: UIView?
-    private var modeTracker = TerminalModeTracker()
+    /// The modes of the stream this surface shows: the feed's once one attaches
+    /// it, and until then its own.
+    private var modeSource = TerminalModeSource()
+    private var modeTracker: TerminalModeTracker { modeSource.tracker }
     private var lastInputWindowSize: CGSize?
     private var defersLayoutForKeyboardTransition = false
     /// What ends the current freeze. A dismissal waits for `keyboardDidHide`;
@@ -764,9 +823,16 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     var keyboardLayoutFrameProvider: ((UIWindow) -> CGRect)?
     /// How long an unsettled handoff may keep the grid frozen before the
     /// freeze force-ends anyway — a leash for production, where the settle
-    /// signal can fail to arrive. Tests stretch it so a loaded runner cannot
-    /// end a handoff out from under them (#225).
-    var keyboardTransitionFallbackDelay: TimeInterval = 0.5
+    /// signal can fail to arrive. The Agent's keyboard inset guards an
+    /// accepted handoff for longer than this, read when the terminal
+    /// accepts; see `TerminalKeyboardInset.acceptResponderHandoff`.
+    nonisolated static let keyboardTransitionFallbackDelay = Duration.milliseconds(500)
+    /// Waits out ``keyboardTransitionFallbackDelay``. Tests pass a
+    /// `ManualClock` sleeper so a loaded runner cannot end a handoff out
+    /// from under them (#225), and a test that wants the leash passes it.
+    var keyboardTransitionSleep: @Sendable (Duration) async throws -> Void = {
+        try await Task.sleep(for: $0)
+    }
     private var keyboardGridReportTask: Task<Void, Never>?
     /// How long Ghostty gets to answer a settled layout before its grid is
     /// forwarded to the Host — long enough to coalesce one layout pass's
@@ -790,22 +856,25 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     /// replacement surface can read what the user last asked for.
     var wantsKeyboard: Bool { responderGate.userWantsKeyboard }
     private var viewportSnapshotTask: Task<Void, Never>?
+    private var viewportSnapshotDeadline: ContinuousClock.Instant?
+    private var hasPendingViewportSnapshot = false
     private(set) var isLocalInputEnabled = true
+    private var isRemoteScrollEnabled = true
     private var textInputStyle = TerminalTextInputStyle.terminal
     private var defaultLeadingAssistantGroups: [UIBarButtonItemGroup]?
     private var defaultTrailingAssistantGroups: [UIBarButtonItemGroup]?
-    // Ghostty keeps only marked text in its UITextInput document. UIKit needs
-    // committed text to remain in that document so Backspace can observe a
-    // shrinking selection and continue its native key repeat.
     private var textInputStorage = ""
     private var textInputSelection = NSRange(location: 0, length: 0)
+    private var koreanResyllabification = HangulInput.ResyllabificationTransaction()
     private var terminalGridSize = (columns: 80, rows: 24)
     private var hasTerminalGridMetrics = false
     private var terminalCellSize = CGSize(width: 8, height: 16)
     private var touchScrollAccumulator = TerminalTouchScrollAccumulator()
-    private var touchScrollMomentumDisplayLink: CADisplayLink?
+    private nonisolated(unsafe) var touchScrollMomentumDisplayLink: CADisplayLink?
     private var touchScrollMomentumVelocityY: CGFloat = 0
     private var touchScrollMomentumTimestamp: CFTimeInterval = 0
+    /// Where the pointer sat when its scroll began.
+    private var pointerScrollLocation: CGPoint?
     /// Presses whose began event was rewritten through armed modifiers, so
     /// Ghostty must not also see their ended/cancelled counterparts.
     private var pressesConsumedByArmedModifiers: Set<ObjectIdentifier> = []
@@ -821,13 +890,17 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         target: self,
         action: #selector(handleHerdrTouchScrollGesture(_:)))
 
+    private lazy var pointerScrollGesture = TerminalPointerScrollGestureRecognizer(
+        target: self,
+        action: #selector(handleHerdrPointerScrollGesture(_:)))
+
     private lazy var zoomGesture = UIPinchGestureRecognizer(
         target: self,
         action: #selector(handleHerdrZoomGesture(_:)))
 
-    private lazy var tapGesture = UITapGestureRecognizer(
-        target: self,
-        action: #selector(handleHerdrTap(_:)))
+    private weak var inlineSelectionPan: UIPanGestureRecognizer?
+    private weak var inlineSelectionTap: UITapGestureRecognizer?
+    private var touchStoppedMomentum = false
 
     override var inputView: UIView? {
         terminalInputView
@@ -1058,9 +1131,6 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         // The view is its own surface delegate so orphan-layer cleanup runs
         // wherever the view is used, not only under the SwiftUI representable.
         delegate = self
-        callbackBridge.onTerminalInput = { [weak self] data in
-            self?.recordTerminalInput(data)
-        }
         pasteConfiguration = UIPasteConfiguration(forAccepting: String.self)
         inputAccessoryItems = []
         configuration = TerminalSurfaceOptions(backend: .inMemory(terminalSession))
@@ -1072,6 +1142,13 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         callbackBridge.onReliableInput = { [weak self] in
             self?.reliableInputDidBegin()
         }
+        // A new grid moves where the output ends on screen (the keyboard, a
+        // rotation, a pinch), and a server that keeps its own size, as Rex
+        // does for a terminal another device sized, need not redraw for it.
+        callbackBridge.onEngineResize = { [weak self] in
+            self?.scheduleViewportSnapshot()
+        }
+        observeModeSource()
         installTouchScrolling()
         installZoom()
     }
@@ -1153,17 +1230,32 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         onFontSizeChanged?(appliedFontSize)
     }
 
+    /// Output handed straight to the surface, as tests do: it counts toward the
+    /// surface's modes on its way in. A feed uses ``receiveTracked(_:)``.
     func receive(_ data: Data) {
-        let wasAlternateScreen = modeTracker.isAlternateScreen
-        let didTrackMouse = modeTracker.tracksMouse
-        modeTracker.receive(data)
-        if modeTracker.isAlternateScreen != wasAlternateScreen
-            || modeTracker.tracksMouse != didTrackMouse
-        {
-            onAlternateScreenChange?()
-        }
+        modeSource.receive(data)
+        receiveTracked(data)
+    }
+
+    func receiveTracked(_ data: Data) {
         terminalSession.receive(data)
         scheduleViewportSnapshot()
+    }
+
+    /// A remounted surface takes over modes already set, which its
+    /// ``onAlternateScreenChange`` listener has not read yet.
+    func adoptModes(_ modes: TerminalModeSource) {
+        guard modes !== modeSource else { return }
+        modeSource.onScrollModesChange = nil
+        modeSource = modes
+        observeModeSource()
+        onAlternateScreenChange?()
+    }
+
+    private func observeModeSource() {
+        modeSource.onScrollModesChange = { [weak self] in
+            self?.onAlternateScreenChange?()
+        }
     }
 
     /// Whether the remote application currently has the alternate screen
@@ -1188,16 +1280,75 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     /// parses host output off-main, so coalescing briefly lets redraw bursts
     /// settle without making terminal rendering wait on link collection.
     func reportViewportText() {
+        guard callbackBridge.onViewportTextChanged != nil else { return }
         guard let text = terminalSession.readViewportText() else { return }
         callbackBridge.viewportTextDidChange(text)
     }
 
-    private func scheduleViewportSnapshot() {
+    /// Reports the viewport on the next turn rather than after output's
+    /// settling delay, for a kept surface handed to a new screen: it shows
+    /// what it has already parsed, and output still arriving schedules its
+    /// own report. The next turn keeps the read out of the SwiftUI update
+    /// that handed the surface over.
+    func reportViewportTextSoon() {
+        scheduleViewportSnapshot(after: .zero)
+    }
+
+    deinit {
         viewportSnapshotTask?.cancel()
+        touchScrollMomentumDisplayLink?.invalidate()
+    }
+
+    private func scheduleViewportSnapshot(after delay: Duration = .milliseconds(50)) {
+        guard callbackBridge.onViewportTextChanged != nil else {
+            viewportSnapshotTask?.cancel()
+            viewportSnapshotTask = nil
+            viewportSnapshotDeadline = nil
+            hasPendingViewportSnapshot = false
+            return
+        }
+        guard window != nil else {
+            hasPendingViewportSnapshot = true
+            viewportSnapshotTask?.cancel()
+            viewportSnapshotTask = nil
+            viewportSnapshotDeadline = nil
+            return
+        }
+        let target = ContinuousClock.now + delay
+        if delay == .zero {
+            viewportSnapshotDeadline = target
+        } else if let existing = viewportSnapshotDeadline {
+            if target > existing {
+                viewportSnapshotDeadline = target
+            }
+        } else {
+            viewportSnapshotDeadline = target
+        }
+        guard viewportSnapshotTask == nil else { return }
         viewportSnapshotTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(50))
+            await self?.runViewportSnapshotLoop()
+        }
+    }
+
+    private func runViewportSnapshotLoop() async {
+        defer {
+            viewportSnapshotTask = nil
+            viewportSnapshotDeadline = nil
+        }
+        while !Task.isCancelled, let deadline = viewportSnapshotDeadline {
+            let remaining = deadline - ContinuousClock.now
+            if remaining > .zero {
+                try? await Task.sleep(for: remaining)
+                continue
+            }
+            viewportSnapshotDeadline = nil
             guard !Task.isCancelled else { return }
-            self?.reportViewportText()
+            guard window != nil else {
+                hasPendingViewportSnapshot = true
+                return
+            }
+            hasPendingViewportSnapshot = false
+            reportViewportText()
         }
     }
 
@@ -1216,7 +1367,7 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         raisesKeyboardWhenReady = false
         // A keyboard that never left reports no did-show, only a frame change.
         beginKeyboardTransitionLayoutDeferral(endsOnFrameChange: true)
-        raiseKeyboard()
+        holdingViewChainUntilNextTurn { raiseKeyboard() }
         // Only a first responder is handed the settle signal that ends this
         // freeze (see `notificationSettlesOwnKeyboard`), so a claim UIKit
         // refused leaves nothing that can end it: the grid stays frozen and
@@ -1288,6 +1439,18 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         if !isEnabled, isFirstResponder {
             _ = dismissKeyboard()
         }
+    }
+
+    func setRemoteScrollEnabled(_ isEnabled: Bool) {
+        isRemoteScrollEnabled = isEnabled
+        if !canScrollCurrentScreen {
+            stopTouchScrollMomentum()
+            touchScrollAccumulator.reset()
+        }
+    }
+
+    private var canScrollCurrentScreen: Bool {
+        isRemoteScrollEnabled || (!modeTracker.isAlternateScreen && !modeTracker.tracksMouse)
     }
 
     /// Ends local input for a surface leaving the stage or being replaced,
@@ -1365,10 +1528,61 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         if applyArmedModifiers(toInsertedText: text) {
             return
         }
-        if text == "\n" {
-            super.insertText("\r")
+        if applyKoreanComposition(text) {
             return
         }
+        if text == "\n" {
+            // Ghostty sends Return as a key, which ends the line without
+            // telling UIKit; the keyboard must not keep it as context.
+            inputDelegate?.textWillChange(self)
+            recordCommittedText(text)
+            super.insertText("\r")
+            inputDelegate?.textDidChange(self)
+            return
+        }
+        commitText(text)
+    }
+
+    /// Ghostty's own `replace` inserts without removing the range. Ranges
+    /// ending at the caret are erased with one Backspace per character, which
+    /// is what a remote line editor understands.
+    override func replace(_ range: UITextRange, withText text: String) {
+        guard isLocalInputEnabled else { return }
+        guard markedTextRange == nil,
+              let range = range as? TerminalInputTextRange,
+              range.location + range.length == textInputSelection.location
+        else {
+            recordCommittedText(text)
+            super.replace(range, withText: text)
+            return
+        }
+        let replaced = NSRange(location: range.location, length: range.length)
+        let replacedText = (textInputStorage as NSString).substring(with: replaced)
+
+        inputDelegate?.textWillChange(self)
+        inputDelegate?.selectionWillChange(self)
+        for _ in replacedText {
+            super.deleteBackward()
+        }
+        deleteFromTextInputStorage(in: replaced)
+        inputDelegate?.selectionDidChange(self)
+        inputDelegate?.textDidChange(self)
+
+        if !text.isEmpty {
+            commitText(text)
+        }
+    }
+
+    override func unmarkText() {
+        if let markedTextRange, let committed = text(in: markedTextRange) {
+            recordCommittedText(committed)
+        }
+        super.unmarkText()
+    }
+
+    /// Ghostty brackets the send with `textWillChange`/`textDidChange`.
+    private func commitText(_ text: String) {
+        recordCommittedText(text)
         super.insertText(text)
     }
 
@@ -1387,24 +1601,26 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         }
 
         guard let deletionRange = textInputDeletionRange() else {
+            koreanResyllabification.reset()
             super.deleteBackward()
             return
         }
+        trackKoreanDeletion(in: deletionRange)
 
+        // The Korean keyboard composes by selecting the trailing syllables it
+        // is rebuilding and deleting them in one call ("지ㅇ" + ㅜ → select 2,
+        // delete, insert "지", "우"). The PTY holds one cell per character, so
+        // it needs one Backspace per deleted character, not one per call.
+        let deletedCharacters = (textInputStorage as NSString)
+            .substring(with: deletionRange).count
         inputDelegate?.textWillChange(self)
         inputDelegate?.selectionWillChange(self)
         deleteFromTextInputStorage(in: deletionRange)
-        super.deleteBackward()
+        for _ in 0..<max(deletedCharacters, 1) {
+            super.deleteBackward()
+        }
         inputDelegate?.selectionDidChange(self)
         inputDelegate?.textDidChange(self)
-    }
-
-    private func recordTerminalInput(_ data: Data) {
-        guard !data.contains(0x1B), !data.contains(0x7F),
-              !data.contains(where: { $0 < 0x20 && $0 != 0x0A && $0 != 0x0D }),
-              let text = String(data: data, encoding: .utf8)
-        else { return }
-        recordCommittedText(text)
     }
 
     private func recordCommittedText(_ text: String) {
@@ -1420,6 +1636,105 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         textInputSelection = NSRange(
             location: textInputStorage.utf16.count,
             length: 0)
+    }
+
+    // MARK: Korean composition
+
+    private var isKoreanTextInput: Bool {
+        textInputMode?.primaryLanguage?.hasPrefix("ko") == true
+    }
+
+    private var isCaretAtEndOfTextInput: Bool {
+        markedTextRange == nil
+            && textInputSelection.length == 0
+            && textInputSelection.location == textInputStorage.utf16.count
+    }
+
+    /// Rewrites a Korean keyboard commit the way a text view would compose it
+    /// ("하" + "ㄴ" → "한", "핫" + "ㅔ" → "하세"), replacing the trailing
+    /// syllable on the PTY. Returns true when the commit was handled.
+    private func applyKoreanComposition(_ text: String) -> Bool {
+        guard isKoreanTextInput, isCaretAtEndOfTextInput else {
+            koreanResyllabification.reset()
+            return false
+        }
+
+        switch koreanResyllabification.consumeInsertion(text) {
+        case .prefixReinserted:
+            return false
+        case let .replacement(edit):
+            let replaced = String(textInputStorage.suffix(edit.charactersToDelete))
+            guard edit.charactersToDelete <= textInputStorage.count,
+                  edit.textToInsert.hasPrefix(replaced)
+            else { return false }
+            replaceTrailingTextInput(edit.charactersToDelete, with: edit.textToInsert)
+            return true
+        case .noMatch:
+            break
+        }
+
+        guard text.count == 1, let jamo = text.first,
+              let previous = textInputStorage.last
+        else { return false }
+        if HangulInput.vowelIndexByJamo[jamo] != nil,
+           let edit = HangulInput.resyllabificationEdit(base: previous, followingVowel: jamo)
+        {
+            replaceTrailingTextInput(edit.charactersToDelete, with: edit.textToInsert)
+            return true
+        }
+        if let composed = HangulInput.composeCompoundVowel(base: previous, followingVowel: jamo)
+            ?? HangulInput.finalIndexByJamo[jamo].flatMap({
+                HangulInput.composeSyllable(base: previous, finalIndex: $0)
+            })
+            ?? HangulInput.composeDoubleFinal(base: previous, consonant: jamo)
+        {
+            replaceTrailingTextInput(1, with: String(composed))
+            return true
+        }
+        return false
+    }
+
+    /// Records a selection delete that may open the keyboard's
+    /// resyllabification sequence (delete → prefix reinsert → syllable).
+    private func trackKoreanDeletion(in range: NSRange) {
+        guard isKoreanTextInput, markedTextRange == nil,
+              range.length > 0,
+              NSMaxRange(range) == textInputStorage.utf16.count
+        else {
+            koreanResyllabification.reset()
+            return
+        }
+        koreanResyllabification.begin(
+            deletedText: (textInputStorage as NSString).substring(with: range))
+    }
+
+    /// Deletes `count` trailing characters (one Backspace each) and sends
+    /// `text` in their place, keeping the document in step with the PTY.
+    private func replaceTrailingTextInput(_ count: Int, with text: String) {
+        inputDelegate?.textWillChange(self)
+        inputDelegate?.selectionWillChange(self)
+        for _ in 0..<count {
+            guard let range = textInputDeletionRange() else { break }
+            deleteFromTextInputStorage(in: range)
+            super.deleteBackward()
+        }
+        commitText(text)
+        inputDelegate?.selectionDidChange(self)
+        inputDelegate?.textDidChange(self)
+    }
+
+    /// App-owned keys and snippets reach the pane past this document, so the
+    /// line the keyboard knew about no longer describes what precedes the
+    /// remote cursor.
+    func forgetTypedLine() {
+        koreanResyllabification.reset()
+        guard !textInputStorage.isEmpty else { return }
+        inputDelegate?.textWillChange(self)
+        inputDelegate?.selectionWillChange(self)
+        textInputStorage = ""
+        textInputSelection = NSRange(location: 0, length: 0)
+        inputDelegate?.selectionDidChange(self)
+        inputDelegate?.textDidChange(self)
     }
 
     private func textInputDeletionRange() -> NSRange? {
@@ -1449,6 +1764,54 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         inputDelegate?.textWillChange(self)
         requestPaste(text)
         inputDelegate?.textDidChange(self)
+    }
+
+    override func touchMenuItems(for context: TerminalTouchMenuContext) -> [UIMenuElement] {
+        hostPasteMenuItems(super.touchMenuItems(for: context), selecting: false)
+    }
+
+    override func touchSelectionMenuItems(
+        for context: TerminalTouchSelectionMenuContext
+    ) -> [UIMenuElement] {
+        hostPasteMenuItems(super.touchSelectionMenuItems(for: context), selecting: true)
+    }
+
+    private func hostPasteMenuItems(
+        _ items: [UIMenuElement], selecting: Bool
+    ) -> [UIMenuElement] {
+        // The upstream action bypasses paste(_:), including host routing and
+        // the input gate, and can paste a device-local image path into SSH.
+        let identifier = UIAction.Identifier("terminal.paste")
+        var items = items.filter { ($0 as? UIAction)?.identifier != identifier }
+        if canPerformAction(#selector(paste(_:)), withSender: nil) {
+            let paste = UIAction(
+                title: String(localized: "Paste"),
+                image: UIImage(systemName: "doc.on.clipboard"),
+                identifier: identifier
+            ) { [weak self] _ in
+                guard let self, self.isLocalInputEnabled else { return }
+                self.dismissInlineSelection()
+                self.paste(nil)
+            }
+            items.insert(paste, at: selecting ? 1 : 0)
+        }
+        return items
+    }
+
+    private func dismissInlineSelection() {
+        // 2.2 has no public dismiss-selection action. This clears its overlay
+        // and edit menu, then restores the native selection gestures.
+        usesInlineTextSelection = false
+        usesInlineTextSelection = true
+    }
+
+    private var hasInlineSelection: Bool {
+        // In the pinned 2.2 API, only an inline range disables Select while
+        // leaving Select All available. Copy also sees pointer selections,
+        // which must not admit a remote click while local input is disabled.
+        usesInlineTextSelection
+            && super.canPerformAction(#selector(selectAll(_:)), withSender: nil)
+            && !super.canPerformAction(#selector(select(_:)), withSender: nil)
     }
 
     override func paste(itemProviders: [NSItemProvider]) {
@@ -1556,13 +1919,30 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
             responderGate.invalidateTouches()
             surfaceScaleSettleTask?.cancel()
             surfaceScaleSettleTask = nil
+            if viewportSnapshotDeadline != nil || viewportSnapshotTask != nil {
+                hasPendingViewportSnapshot = true
+            }
+            viewportSnapshotTask?.cancel()
+            viewportSnapshotTask = nil
+            viewportSnapshotDeadline = nil
         } else {
             inheritKeyboard()
+            if hasPendingViewportSnapshot {
+                scheduleViewportSnapshot(after: .zero)
+            }
         }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        responderGate.directTouchesBegan(Self.directTouchCount(in: touches))
+        let directTouches = Self.directTouchCount(in: touches)
+        if directTouches > 0 {
+            // The native single tap waits for double/triple taps to fail.
+            // Remember the halt until that decision, even after touches end.
+            touchStoppedMomentum = isTouchScrollMomentumRunning
+            stopTouchScrollMomentum()
+            touchScrollAccumulator.reset()
+        }
+        responderGate.directTouchesBegan(directTouches)
         super.touchesBegan(touches, with: event)
     }
 
@@ -1585,18 +1965,33 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     override func gestureRecognizerShouldBegin(
         _ gestureRecognizer: UIGestureRecognizer
     ) -> Bool {
+        if gestureRecognizer === inlineSelectionPan {
+            return hasInlineSelection || inlineSelectionPan?.numberOfTouches == 2
+        }
         if gestureRecognizer === touchScrollGesture {
             let velocity = touchScrollGesture.velocity(in: self)
-            return abs(velocity.y) > abs(velocity.x)
+            return !hasInlineSelection && abs(velocity.y) > abs(velocity.x)
         }
-        if gestureRecognizer === tapGesture {
-            // A TUI wants every tap — to click, to raise the keyboard, or both.
-            // In the normal buffer only the input row is interactive. A running
-            // flick claims any tap regardless, to halt itself.
-            return modeTracker.tracksMouse
-                || modeTracker.isAlternateScreen
-                || isTouchScrollMomentumRunning
-                || keyboardActivationRegion.contains(tapGesture.location(in: self))
+        if gestureRecognizer === inlineSelectionTap {
+            defer { touchStoppedMomentum = false }
+            guard !touchStoppedMomentum else { return false }
+            if hasInlineSelection {
+                return super.gestureRecognizerShouldBegin(gestureRecognizer)
+            }
+            let canClick = isLocalInputEnabled && (
+                modeTracker.tracksMouse || modeTracker.isAlternateScreen
+                    || keyboardActivationRegion.contains(gestureRecognizer.location(in: self)))
+            guard canClick else {
+                // Close a menu on an inert output row or a read-only terminal
+                // without a remote click. Do not reset selection gestures:
+                // UIKit asks here before the double/triple tap has failed.
+                DispatchQueue.main.async { [weak self] in
+                    for case let menu as UIEditMenuInteraction in self?.interactions ?? [] {
+                        menu.dismissMenu()
+                    }
+                }
+                return false
+            }
         }
         return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
@@ -1636,9 +2031,9 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         keyboardTransitionCycleID = UUID()
         callbackBridge.beginSizeReportDeferral()
         keyboardTransitionFallbackTask?.cancel()
-        let fallbackDelay = keyboardTransitionFallbackDelay
+        let sleep = keyboardTransitionSleep
         keyboardTransitionFallbackTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(fallbackDelay))
+            try? await sleep(Self.keyboardTransitionFallbackDelay)
             guard !Task.isCancelled else { return }
             self?.finishKeyboardTransitionLayout(handoffOutcome: .timedOut)
         }
@@ -1782,21 +2177,6 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
                 : TerminalKeyboardTapTarget.minimumHeight)
     }
 
-    /// Reports a touch as a left click when the remote application asked for
-    /// mouse tracking. Returns whether anything was sent.
-    @discardableResult
-    func clickTouch(at point: CGPoint) -> Bool {
-        guard isLocalInputEnabled,
-            let cell = gridPointMapper.cell(at: point),
-            let report = modeTracker.remoteClickSequence(
-                column: cell.column,
-                row: cell.row)
-        else { return false }
-
-        terminalSession.sendInput(report)
-        return true
-    }
-
     /// The grid Ghostty last measured this surface against, or `nil` before
     /// the surface has reported one. This is the value a thawing freeze
     /// forwards to the Host as the settled grid.
@@ -1830,13 +2210,16 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
             scale: window?.screen.nativeScale ?? traitCollection.displayScale)
     }
 
+    /// `point` is where a trackpad or mouse pointer sits; a finger has none,
+    /// so its wheel reports aim at the grid's centre.
     @discardableResult
-    func scrollTouch(translationY: CGFloat) -> Int {
+    func scrollTouch(translationY: CGFloat, at point: CGPoint? = nil) -> Int {
+        guard canScrollCurrentScreen else { return 0 }
         let rows = touchScrollAccumulator.rows(
             for: translationY,
             pointsPerRow: max(8, terminalCellSize.height))
         guard rows != 0 else { return 0 }
-        applyScroll(towardOlderContent: rows > 0, rowCount: abs(rows))
+        applyScroll(towardOlderContent: rows > 0, rowCount: abs(rows), at: point)
         onTouchScroll?(rows > 0)
         return rows
     }
@@ -1855,12 +2238,14 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     /// Remote wheel / cursor sequence when the mode tracker supplies one;
     /// otherwise local `scroll_page_lines`. Shared by touch and the jump
     /// control so they cannot drift. `refs #268`.
-    private func applyScroll(towardOlderContent: Bool, rowCount: Int) {
+    private func applyScroll(towardOlderContent: Bool, rowCount: Int, at point: CGPoint? = nil) {
         if let sequence = modeTracker.remoteScrollSequence(
             towardOlderContent: towardOlderContent,
             columns: terminalGridSize.columns,
-            rows: terminalGridSize.rows)
+            rows: terminalGridSize.rows,
+            at: point.flatMap { gridPointMapper.cell(at: $0) })
         {
+            guard isRemoteScrollEnabled else { return }
             callbackBridge.scroll(sequence, rows: rowCount)
         } else {
             let localRows = towardOlderContent ? -rowCount : rowCount
@@ -1872,10 +2257,20 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
 
     private func installTouchScrolling() {
         let directTouch = NSNumber(value: UITouch.TouchType.direct.rawValue)
-        for case let pan as UIPanGestureRecognizer in gestureRecognizers ?? []
-        where pan.allowedTouchTypes.contains(directTouch) {
-            pan.isEnabled = false
+        for case let pan as UIPanGestureRecognizer in gestureRecognizers ?? [] {
+            if !pan.allowedScrollTypesMask.isEmpty {
+                pan.isEnabled = false
+            } else if pan.allowedTouchTypes.contains(directTouch) {
+                // Keep native selection extension and two-finger scrollback.
+                // The delegate admits ordinary one-finger scrolling only to
+                // Heeler, which preserves semantic remote TUI wheel input.
+                inlineSelectionPan = pan
+                touchScrollGesture.require(toFail: pan)
+            }
         }
+        inlineSelectionTap = gestureRecognizers?
+            .compactMap { $0 as? UITapGestureRecognizer }
+            .first { $0.numberOfTapsRequired == 1 && $0.allowedTouchTypes.contains(directTouch) }
 
         touchScrollGesture.allowedTouchTypes = [directTouch]
         touchScrollGesture.maximumNumberOfTouches = 1
@@ -1883,11 +2278,8 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         touchScrollGesture.delegate = self
         addGestureRecognizer(touchScrollGesture)
 
-        tapGesture.allowedTouchTypes = [directTouch]
-        tapGesture.numberOfTouchesRequired = 1
-        tapGesture.cancelsTouchesInView = false
-        tapGesture.delegate = self
-        addGestureRecognizer(tapGesture)
+        pointerScrollGesture.delegate = self
+        addGestureRecognizer(pointerScrollGesture)
     }
 
     /// Ghostty ships its own pinch handler that mutates the surface font size
@@ -1957,7 +2349,26 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
             next?.pressesBegan(sceneCommands, with: event)
         }
         guard !forwarded.isEmpty else { return }
+        for press in forwarded where press.key?.keyCode == .keyboardDeleteOrBackspace
+            && press.key?.modifierFlags.isDisjoint(with: [.command, .control, .alternate]) == true
+        {
+            deleteBackwardFromTextInputForHardwareKey()
+        }
         super.pressesBegan(forwarded, with: event)
+    }
+
+    /// A hardware Backspace reaches the PTY through Ghostty's key path, not
+    /// `deleteBackward`, so the document would keep the deleted character —
+    /// and the Korean keyboard, which rebuilds syllables from that document,
+    /// would bring it back on the next keystroke ("지원" ⌫ "안" → "원안").
+    private func deleteBackwardFromTextInputForHardwareKey() {
+        guard markedTextRange == nil, let range = textInputDeletionRange() else { return }
+        koreanResyllabification.reset()
+        inputDelegate?.textWillChange(self)
+        inputDelegate?.selectionWillChange(self)
+        deleteFromTextInputStorage(in: range)
+        inputDelegate?.selectionDidChange(self)
+        inputDelegate?.textDidChange(self)
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
@@ -2198,22 +2609,13 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         }
     }
 
-    @objc private func handleHerdrTap(_ gesture: UITapGestureRecognizer) {
-        guard gesture.state == .ended else { return }
-        handleTap(at: gesture.location(in: self))
-    }
-
-    func handleTap(at location: CGPoint) {
-        switch tapAction(at: location) {
-        case .haltMomentum:
-            stopTouchScrollMomentum()
-            touchScrollAccumulator.reset()
-        case .report(let raisesKeyboard):
-            clickTouch(at: location)
-            if raisesKeyboard {
-                requestKeyboard()
-            }
-        }
+    override func toggleSoftwareKeyboard() {
+        // Ghostty calls this only after selection/menu dismissal declined the
+        // tap and the native handler sent its click. Do not send a second one.
+        guard isLocalInputEnabled, let tap = inlineSelectionTap, tap.state == .ended,
+            tapAction(at: tap.location(in: self)) == .report(raisesKeyboard: true)
+        else { return }
+        requestKeyboard()
     }
 
     /// What a tap means, given what the terminal is currently doing.
@@ -2263,7 +2665,43 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         }
     }
 
+    /// Trackpad and mouse-wheel scrolling take the touch path to the remote
+    /// application. Like Ghostty's own wheel handler, this adds no momentum;
+    /// a scroll only halts a running flick. The row remainder carries across
+    /// gestures because a wheel notch can be shorter than a row. Wheel reports
+    /// aim at the pointer's cell, so a split TUI (tmux, vim) scrolls the pane
+    /// under it. A scroll pan's location moves with its translation as though
+    /// a finger dragged, already by the recognition threshold at `.began`, so
+    /// the pointer sits at the location less the translation.
+    @objc private func handleHerdrPointerScrollGesture(_ gesture: UIPanGestureRecognizer) {
+        switch gesture.state {
+        case .began, .changed, .ended:
+            if gesture.state == .began {
+                stopTouchScrollMomentum()
+                let location = gesture.location(in: self)
+                let translation = gesture.translation(in: self)
+                pointerScrollLocation = CGPoint(
+                    x: location.x - translation.x,
+                    y: location.y - translation.y)
+            }
+            _ = scrollTouch(
+                translationY: gesture.translation(in: self).y,
+                at: pointerScrollLocation ?? gesture.location(in: self))
+            gesture.setTranslation(.zero, in: self)
+            if gesture.state == .ended {
+                pointerScrollLocation = nil
+            }
+        default:
+            pointerScrollLocation = nil
+        }
+    }
+
     func startTouchScrollMomentum(velocityY: CGFloat) {
+        guard canScrollCurrentScreen else {
+            stopTouchScrollMomentum()
+            touchScrollAccumulator.reset()
+            return
+        }
         guard abs(velocityY) >= 80 else {
             touchScrollAccumulator.reset()
             return
@@ -2272,14 +2710,14 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         touchScrollMomentumVelocityY = max(-4_000, min(4_000, velocityY))
         touchScrollMomentumTimestamp = 0
         let displayLink = CADisplayLink(
-            target: self,
-            selector: #selector(advanceTouchScrollMomentum(_:)))
+            target: TouchScrollMomentumTicker(self),
+            selector: #selector(TouchScrollMomentumTicker.tick(_:)))
         touchScrollMomentumDisplayLink = displayLink
         displayLink.add(to: .main, forMode: .common)
     }
 
-    @objc private func advanceTouchScrollMomentum(_ displayLink: CADisplayLink) {
-        guard abs(touchScrollMomentumVelocityY) >= 20 else {
+    fileprivate func advanceTouchScrollMomentum(_ displayLink: CADisplayLink) {
+        guard canScrollCurrentScreen, abs(touchScrollMomentumVelocityY) >= 20 else {
             stopTouchScrollMomentum()
             touchScrollAccumulator.reset()
             return
@@ -2311,12 +2749,12 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     /// Ghostty `sendInput`, so it calls this instead of relying on that hook.
     func noteReliableInputBegan() {
         reliableInputDidBegin()
+        forgetTypedLine()
     }
 }
 
 extension HeelerTerminalView: TerminalSurfaceOpenURLDelegate,
-    TerminalSurfaceTextSelectionRequestDelegate, TerminalSurfaceLifecycleDelegate,
-    TerminalSurfaceGridResizeDelegate
+    TerminalSurfaceLifecycleDelegate, TerminalSurfaceGridResizeDelegate
 {
     func terminalDidRequestOpenURL(_ url: String, kind _: TerminalOpenURLKind) {
         guard let url = TerminalLinkPolicy.url(for: url) else { return }
@@ -2333,6 +2771,8 @@ extension HeelerTerminalView: TerminalSurfaceOpenURLDelegate,
         terminalGridSize = (Int(size.columns), Int(size.rows))
         hasTerminalGridMetrics = true
         guard size.cellWidthPixels > 0, size.cellHeightPixels > 0 else { return }
+        cellPixels = (Int(size.cellWidthPixels), Int(size.cellHeightPixels))
+        reportCellPixels()
         let scale = window?.screen.nativeScale ?? traitCollection.displayScale
         guard scale > 0 else { return }
         terminalCellSize = CGSize(
@@ -2340,13 +2780,28 @@ extension HeelerTerminalView: TerminalSurfaceOpenURLDelegate,
             height: CGFloat(size.cellHeightPixels) / scale)
     }
 
-    func terminalDidRequestTextSelection(_ request: TerminalTextSelectionRequest) {
-        TerminalTextSelectionPresenter.present(request, from: self)
+    private func reportCellPixels() {
+        guard let cellPixels else { return }
+        onCellPixelsChange?(cellPixels.width, cellPixels.height)
     }
 
     func terminalDidAttachSurface(_: TerminalSurface) {}
 
     func terminalDidDetachSurface() {
         removeOrphanedSurfaceLayers()
+    }
+}
+
+@MainActor
+private final class TouchScrollMomentumTicker: NSObject {
+    private weak var terminal: HeelerTerminalView?
+
+    init(_ terminal: HeelerTerminalView) {
+        self.terminal = terminal
+    }
+
+    @objc func tick(_ displayLink: CADisplayLink) {
+        guard let terminal else { return displayLink.invalidate() }
+        terminal.advanceTouchScrollMomentum(displayLink)
     }
 }

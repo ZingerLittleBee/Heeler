@@ -10,20 +10,18 @@ import UIKit
 /// modifier clears the flag only after that release has been delivered.
 struct EdgeDockLift: ViewModifier {
     @Binding var isLifted: Bool
-    /// Vertical travel so far, in points, while lifted.
     let onMove: (CGFloat) -> Void
-    /// Final vertical travel; the host docks and remembers the position.
     let onDrop: (CGFloat) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let longPressDuration: TimeInterval = 0.4
-    /// How long the lift lingers after release, covering a Button's own tap.
     static let settleDelay: Duration = .milliseconds(250)
     static let liftedScale: CGFloat = 1.08
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(isLifted ? Self.liftedScale : 1)
-            .animation(.snappy(duration: 0.18), value: isLifted)
+            .scaleEffect(isLifted && !reduceMotion ? Self.liftedScale : 1)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: isLifted)
             .simultaneousGesture(
                 LongPressGesture(minimumDuration: Self.longPressDuration)
                     .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))

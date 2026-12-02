@@ -35,14 +35,53 @@ final class TerminalKeyboardInset {
     /// transient will-hide right before the next will-show, and that must
     /// not drop the pin for a frame.
     private(set) var isSoftwareKeyboardDismissed = false
-    @ObservationIgnored var dismissalConfirmationDelay = Duration.milliseconds(350)
+    /// How much of the window the keyboard covers right now, frame by frame,
+    /// where ``height`` jumps to the end of the motion so the terminal resizes
+    /// once. Measured from the window's edge, where the keyboard's own travel
+    /// starts; see `View.ridesKeyboard`.
+    private(set) var keyboardRideCoverage: CGFloat = 0
+    /// Where ``keyboardRideCoverage`` is heading.
+    private(set) var keyboardRideTarget: CGFloat = 0
+    /// How far above the window's edge the row rests with no keyboard.
+    private(set) var keyboardRideContentInset: CGFloat = 0
+    /// How far the keyboard has raised a row resting on the content edge: the
+    /// row holds still until the keyboard reaches it.
+    var keyboardRideRaise: CGFloat {
+        Self.insetHeight(covered: keyboardRideCoverage, bottomSafeArea: keyboardRideContentInset)
+    }
+    /// Where a surface with no terminal to resize once keeps its input row
+    /// above the content edge. `restingInset` is where it goes with no keyboard
+    /// to follow, such as on the tools dock.
+    func keyboardLift(restingInset: CGFloat, isEnabled: Bool) -> CGFloat {
+        isEnabled && !isHoldingHandoffHeight && !isSkippingKeyboardRide
+            ? keyboardRideRaise : restingInset
+    }
+    @ObservationIgnored private var rideMotion: KeyboardRideMotion?
+    @ObservationIgnored private var rideLink: CADisplayLink?
+    /// Leaving the tools dock, whose footprint the input row already rests on,
+    /// moves the keyboard but not the row. A time rather than one motion,
+    /// since that swap publishes a hide and then a show.
+    private(set) var isSkippingKeyboardRide = false
+    @ObservationIgnored private var keyboardRideSkipTask: Task<Void, Never>?
+    private static let toolsDockExitDuration = Duration.milliseconds(800)
+    static let dismissalConfirmationDelay = Duration.milliseconds(350)
     @ObservationIgnored private var dismissalConfirmationTask: Task<Void, Never>?
     /// Whether a will-hide is still waiting on ``dismissalConfirmationDelay``.
     var isConfirmingDismissal: Bool { dismissalConfirmationTask != nil }
     /// Long enough to fold a presentation's follow-up frame into the first,
     /// short enough to stay inside the keyboard's own animation.
-    private static let coalesceDelay = Duration.milliseconds(60)
+    static let coalesceDelay = Duration.milliseconds(60)
     @ObservationIgnored private var coalesceTask: Task<Void, Never>?
+    /// The height ``coalesceTask`` applies, while it is pending.
+    @ObservationIgnored private var coalescingHeight: CGFloat = 0
+    /// Waits out the keyboard's own timing: a presentation's coalesce, a
+    /// will-hide's confirmation, and the tools-dock exit. These measure gaps
+    /// between UIKit's keyboard notifications.
+    @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    /// Waits out the responder-handoff guards. Apart from ``sleep``, since
+    /// these are the app's own deadlines: a test can hold or pass them while
+    /// the keyboard's timing follows real notifications.
+    @ObservationIgnored private let handoffSleep: @Sendable (Duration) async throws -> Void
     /// Nil in production, where the keyboard is measured against `window`.
     @ObservationIgnored private let measureOverride: (@MainActor (CGRect) -> CGFloat?)?
     /// Nil in production, where `window`'s keyboard layout guide is read.
@@ -54,6 +93,10 @@ final class TerminalKeyboardInset {
     /// process-wide; with two windows on iPad only the terminal's own window
     /// can say how much of it the keyboard covers.
     @ObservationIgnored private weak var window: UIWindow?
+    /// A view inside the terminal's screen, when the terminal can rest above
+    /// a bar rather than on the home indicator; see
+    /// ``contentBottomInset(of:in:)``.
+    @ObservationIgnored private weak var contentAnchor: UIView?
     @ObservationIgnored private var capturesPresentedHeight = true
     /// Composer-to-terminal responder handoff can publish transient show,
     /// change-frame, and even hide notifications while the software keyboard
@@ -61,30 +104,63 @@ final class TerminalKeyboardInset {
     /// terminal confirms that its own keyboard frame settled.
     private(set) var activeResponderHandoffID: UUID?
     @ObservationIgnored private var responderHandoffFallbackTask: Task<Void, Never>?
+    /// The active handoff's owner-side fallback, kept so acceptance can
+    /// re-arm it with the settle guard's delay.
+    @ObservationIgnored private var responderHandoffFallback: ResponderHandoffFallback?
     /// A dismissal the handoff has to settle on exit: a hide inside the
     /// freeze, or one still unconfirmed when the freeze began or expiring
     /// during it. Every exit reconciles it against the owning window, so a
     /// hardware keyboard attached just before a mode switch cannot leave the
     /// inset pinned with nothing left to confirm it.
     @ObservationIgnored private var owesDismissalAfterResponderHandoff = false
-    @ObservationIgnored var responderHandoffFallbackDelay = Duration.milliseconds(500)
-    /// The destination terminal owns the primary 500ms timeout. This later
-    /// owner-side watchdog exists only for a destination that is deallocated
-    /// before its weakly captured timeout can report an outcome.
-    @ObservationIgnored var destinationResponderHandoffFallbackDelay = Duration.seconds(1)
+    /// A presentation from before the freeze whose coalesce the freeze cut
+    /// short. Only a cancel lands it; see
+    /// ``cancelResponderHandoff(_:currentHeight:)``.
+    @ObservationIgnored private var presentationCutShortByResponderHandoff: CGFloat?
+    /// How long a handoff waits, from the switch, for its destination to
+    /// accept first responder. It only has to catch a destination that never
+    /// receives the request: until one accepts, the outgoing responder keeps
+    /// the keyboard, and the frozen inset still matches it. A slow main
+    /// thread delays the request well past the destination's own timeouts on
+    /// a loaded runner (over a second, #634), and expiring here drops the
+    /// switch, so this is long.
+    static let responderHandoffAcceptanceDelay = Duration.seconds(2)
+    /// How long an accepted destination with no timeout of its own (the
+    /// Composer) has for its keyboard frame to settle. This is its timeout.
+    static let responderHandoffFallbackDelay = Duration.milliseconds(500)
+    /// How long past an accepted destination's own timeout (the terminal's
+    /// leash) the owner waits before treating the destination as gone: one
+    /// deallocated, or replaced, before it could report an outcome. A live
+    /// destination normally ends the handoff first; should a late timer let
+    /// this expire under one, it ends the handoff as that settle would.
+    static let destinationResponderHandoffGrace = Duration.milliseconds(500)
 
     var isHoldingHandoffHeight: Bool { activeResponderHandoffID != nil }
 
+    /// Where this inset hears the keyboard: UIKit's center in the app, and a
+    /// test's own where the test posts the keyboard's notifications.
+    let notificationCenter: NotificationCenter
+
     /// `measure` and `measureWindowKeyboard` replace the window measurements
     /// in tests; production leaves them nil and attaches the terminal's
-    /// window instead.
+    /// window instead. `sleep` and `handoffSleep` let tests move time
+    /// themselves.
     init(
         notificationCenter: NotificationCenter = .default,
         measure: (@MainActor (CGRect) -> CGFloat?)? = nil,
-        measureWindowKeyboard: (@MainActor () -> CGFloat?)? = nil
+        measureWindowKeyboard: (@MainActor () -> CGFloat?)? = nil,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = {
+            try await Task.sleep(for: $0)
+        },
+        handoffSleep: @escaping @Sendable (Duration) async throws -> Void = {
+            try await Task.sleep(for: $0)
+        }
     ) {
+        self.notificationCenter = notificationCenter
         measureOverride = measure
         measureWindowKeyboardOverride = measureWindowKeyboard
+        self.sleep = sleep
+        self.handoffSleep = handoffSleep
         for name: Notification.Name in [
             UIResponder.keyboardWillShowNotification,
             UIResponder.keyboardWillChangeFrameNotification,
@@ -92,19 +168,21 @@ final class TerminalKeyboardInset {
             notificationCenter.addObserver(
                 forName: name, object: nil, queue: .main
             ) { [weak self] notification in
-                // Notification is not Sendable; the frame it carries is.
+                // Notification is not Sendable; the values it carries are.
                 let endFrame = notification.userInfo?[
                     UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+                let animates = Self.keyboardAnimates(notification.userInfo)
                 MainActor.assumeIsolated {
-                    self?.keyboardWillPresent(endFrame: endFrame)
+                    self?.keyboardWillPresent(endFrame: endFrame, animates: animates)
                 }
             }
         }
         notificationCenter.addObserver(
             forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] notification in
+            let animates = Self.keyboardAnimates(notification.userInfo)
             MainActor.assumeIsolated {
-                self?.keyboardWillDismiss()
+                self?.keyboardWillDismiss(animates: animates)
             }
         }
         notificationCenter.addObserver(
@@ -114,14 +192,36 @@ final class TerminalKeyboardInset {
                 self?.keyboardDidShow()
             }
         }
+        notificationCenter.addObserver(
+            forName: UIScene.didActivateNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            let scene = notification.object.map { ObjectIdentifier($0 as AnyObject) }
+            MainActor.assumeIsolated {
+                self?.sceneDidActivate(scene)
+            }
+        }
     }
 
     /// Measures against the window the terminal is mounted in, which its view
     /// reports from a `WindowReader` in its background. Idempotent; the inset
-    /// keeps the last window it was given.
-    func attach(to window: UIWindow) {
+    /// keeps the last window it was given, and the last `contentAnchor`.
+    func attach(to window: UIWindow, contentAnchor: UIView? = nil) {
+        if let contentAnchor { self.contentAnchor = contentAnchor }
         guard self.window !== window else { return }
         self.window = window
+    }
+
+    /// Leaving the tools dock: the keyboard's motions right after move nothing
+    /// that rides them, since the row already rests at the dock's height.
+    func skipKeyboardRideLeavingToolsDock() {
+        isSkippingKeyboardRide = true
+        keyboardRideSkipTask?.cancel()
+        let sleep = sleep
+        keyboardRideSkipTask = Task { [weak self] in
+            try? await sleep(Self.toolsDockExitDuration)
+            guard !Task.isCancelled else { return }
+            self?.isSkippingKeyboardRide = false
+        }
     }
 
     private func measure(_ endFrame: CGRect) -> CGFloat? {
@@ -129,7 +229,9 @@ final class TerminalKeyboardInset {
             return measureOverride(endFrame)
         }
         guard let window else { return nil }
-        return Self.coveredHeight(of: endFrame, in: window)
+        return Self.coveredHeight(
+            of: endFrame, in: window,
+            contentBottomInset: Self.contentBottomInset(of: contentAnchor, in: window))
     }
 
     private func measureWindowKeyboard() -> CGFloat? {
@@ -137,10 +239,23 @@ final class TerminalKeyboardInset {
             return measureWindowKeyboardOverride()
         }
         guard let window else { return nil }
-        return Self.layoutGuideHeight(in: window)
+        return keyboardHeight(in: window)
     }
 
-    private func keyboardWillPresent(endFrame: CGRect?) {
+    /// The keyboard's reach above the terminal's bottom edge in `window`, as
+    /// the layout guide tracks it, measured the way this inset measures:
+    /// against ``contentBottomInset(of:in:)`` for its content anchor.
+    func keyboardHeight(in window: UIWindow) -> CGFloat? {
+        Self.layoutGuideHeight(
+            in: window,
+            contentBottomInset: Self.contentBottomInset(of: contentAnchor, in: window))
+    }
+
+    private nonisolated static func keyboardAnimates(_ userInfo: [AnyHashable: Any]?) -> Bool {
+        (userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? TimeInterval) != 0
+    }
+
+    private func keyboardWillPresent(endFrame: CGRect?, animates: Bool) {
         guard !isHoldingHandoffHeight else { return }
         guard capturesPresentedHeight else { return }
         guard let endFrame, let height = measure(endFrame) else { return }
@@ -152,15 +267,18 @@ final class TerminalKeyboardInset {
         dismissalConfirmationTask?.cancel()
         dismissalConfirmationTask = nil
         isSoftwareKeyboardDismissed = false
+        rideKeyboard(height: height, animates: animates)
         coalesceTask?.cancel()
+        coalescingHeight = height
+        let sleep = sleep
         coalesceTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.coalesceDelay)
+            try? await sleep(Self.coalesceDelay)
             guard !Task.isCancelled else { return }
             self?.apply(height)
         }
     }
 
-    private func keyboardWillDismiss() {
+    private func keyboardWillDismiss(animates: Bool) {
         missedPresentationFrame = false
         guard !isHoldingHandoffHeight else {
             owesDismissalAfterResponderHandoff = true
@@ -168,6 +286,7 @@ final class TerminalKeyboardInset {
         }
         coalesceTask?.cancel()
         coalesceTask = nil
+        rideKeyboard(height: 0, animates: animates)
         apply(0)
         confirmDismissalIfUnanswered()
     }
@@ -189,6 +308,25 @@ final class TerminalKeyboardInset {
         guard let measuredHeight = measureWindowKeyboard(), measuredHeight > 0 else { return }
         coalesceTask?.cancel()
         settleDismissal(measuredHeight: measuredHeight)
+    }
+
+    /// A scene coming back to the foreground hears keyboard frames before it
+    /// is active (see `windowOwnsKeyboard`), and those are not always the
+    /// keyboard it settles on. Back from the Notification Center, an iPhone
+    /// showed Chat's Composer raised 59 pt and held open as if a keyboard were
+    /// leaving, with no keyboard on screen and no later frame to settle the
+    /// inset. Once the scene is active, the window's keyboard layout guide
+    /// has settled; where it shows no keyboard, a height still standing is
+    /// dismissed as a will-hide would. A keyboard the guide does show is left
+    /// to the frames, which stay authoritative.
+    private func sceneDidActivate(_ scene: ObjectIdentifier?) {
+        if let windowScene = window?.windowScene, scene != ObjectIdentifier(windowScene) {
+            return
+        }
+        guard !isHoldingHandoffHeight, height > 0 || keyboardRideTarget > 0,
+              measureWindowKeyboard() == 0
+        else { return }
+        keyboardWillDismiss(animates: true)
     }
 
     /// Adopts a keyboard that is already on screen when this inset's screen
@@ -223,9 +361,9 @@ final class TerminalKeyboardInset {
 
     private func confirmDismissalIfUnanswered() {
         dismissalConfirmationTask?.cancel()
-        let delay = dismissalConfirmationDelay
+        let sleep = sleep
         dismissalConfirmationTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: delay)
+            try? await sleep(Self.dismissalConfirmationDelay)
             guard !Task.isCancelled, let self else { return }
             self.dismissalConfirmationTask = nil
             guard self.height == 0 else { return }
@@ -242,10 +380,16 @@ final class TerminalKeyboardInset {
     /// system keyboard. Tools mode keeps the last complete measurement and
     /// ignores those transition-only frames; an actual hide still clears the
     /// current overlap through `keyboardWillDismiss()`.
+    ///
+    /// Callers pause before the mode change that publishes those frames, so
+    /// a presentation still coalescing here is the keyboard on screen at the
+    /// switch. It lands now: the ride already moved to it, and dropping it
+    /// would leave the ride off the height the dock keeps (#634).
     func pauseHeightCapture() {
         capturesPresentedHeight = false
+        guard coalesceTask != nil else { return }
         coalesceTask?.cancel()
-        coalesceTask = nil
+        apply(coalescingHeight)
     }
 
     func resumeHeightCapture() {
@@ -257,57 +401,103 @@ final class TerminalKeyboardInset {
     /// retaining one would let a candidate-row or another window's frame
     /// replace the settled height. The destination's settle measures the
     /// keyboard it actually kept; see ``endResponderHandoff(_:currentHeight:)``.
+    ///
+    /// The destination has no timeout of its own (the Composer): once it
+    /// accepts, ``responderHandoffFallbackDelay`` is the handoff's timeout.
+    /// See ``acceptResponderHandoff(_:destinationTimeout:)``.
     func beginResponderHandoff(
         currentHeight: @escaping @MainActor () -> CGFloat? = { nil },
         onFallback: @escaping @MainActor (UUID) -> Void = { _ in }
     ) -> UUID {
-        let id = prepareResponderHandoff()
-        let fallbackDelay = responderHandoffFallbackDelay
-        responderHandoffFallbackTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: fallbackDelay)
-            guard !Task.isCancelled else { return }
-            guard let self, self.activeResponderHandoffID == id else { return }
-            self.responderHandoffFallbackTask = nil
-            self.activeResponderHandoffID = nil
-            let owesDismissal = self.owesDismissalAfterResponderHandoff
-            self.owesDismissalAfterResponderHandoff = false
-            let measuredHeight = currentHeight()
-            self.reconcileResponderHandoffExit(
-                owesDismissal: owesDismissal,
-                measuredHeight: owesDismissal ? measuredHeight ?? 0 : measuredHeight)
-            onFallback(id)
-        }
-        return id
+        beginResponderHandoff(
+            ResponderHandoffFallback(
+                destinationOwnsTimeout: false,
+                currentHeight: currentHeight,
+                onFallback: onFallback))
     }
 
-    /// Starts a freeze whose destination owns the primary fallback. A later
-    /// owner-side watchdog prevents a deallocated destination from leaving
-    /// the shared inset and handoff token active forever.
+    /// Starts a freeze whose destination owns the primary timeout (the
+    /// terminal's leash). The owner-side guard only catches a destination
+    /// that is gone, so the shared inset and handoff token cannot stay
+    /// active forever; see ``acceptResponderHandoff(_:destinationTimeout:)``.
     func beginDestinationOwnedResponderHandoff(
         currentHeight: @escaping @MainActor () -> CGFloat? = { nil },
         onFallback: @escaping @MainActor (UUID) -> Void = { _ in }
     ) -> UUID {
+        beginResponderHandoff(
+            ResponderHandoffFallback(
+                destinationOwnsTimeout: true,
+                currentHeight: currentHeight,
+                onFallback: onFallback))
+    }
+
+    /// Until the destination accepts, the owner only guards against a
+    /// request that never arrives.
+    private func beginResponderHandoff(_ fallback: ResponderHandoffFallback) -> UUID {
         let id = prepareResponderHandoff()
-        let fallbackDelay = destinationResponderHandoffFallbackDelay
-        responderHandoffFallbackTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: fallbackDelay)
-            guard !Task.isCancelled else { return }
-            guard let self, self.activeResponderHandoffID == id else { return }
-            self.responderHandoffFallbackTask = nil
-            self.activeResponderHandoffID = nil
-            let owesDismissal = self.owesDismissalAfterResponderHandoff
-            self.owesDismissalAfterResponderHandoff = false
-            self.reconcileResponderHandoffExit(
-                owesDismissal: owesDismissal, measuredHeight: currentHeight())
-            onFallback(id)
-        }
+        responderHandoffFallback = fallback
+        armResponderHandoffFallback(id, after: Self.responderHandoffAcceptanceDelay)
         return id
+    }
+
+    /// The destination took first responder, so the handoff is now its to
+    /// settle. The guard from the switch is replaced by one that starts now:
+    /// past `destinationTimeout` and ``destinationResponderHandoffGrace`` for
+    /// a destination with its own timeout, which then only catches one that
+    /// is gone, and ``responderHandoffFallbackDelay`` otherwise. A guard
+    /// started at the switch could expire under a destination that accepted
+    /// late but is still settling: it released the freeze to transient
+    /// frames and dropped that destination's settle (#634). Should this one
+    /// expire, it ends the handoff as the destination's settle would.
+    func acceptResponderHandoff(_ id: UUID, destinationTimeout: Duration = .zero) {
+        guard activeResponderHandoffID == id, let responderHandoffFallback else { return }
+        armResponderHandoffFallback(
+            id,
+            after: responderHandoffFallback.destinationOwnsTimeout
+                ? destinationTimeout + Self.destinationResponderHandoffGrace
+                : Self.responderHandoffFallbackDelay)
+    }
+
+    private func armResponderHandoffFallback(_ id: UUID, after delay: Duration) {
+        responderHandoffFallbackTask?.cancel()
+        let handoffSleep = handoffSleep
+        responderHandoffFallbackTask = Task { @MainActor [weak self] in
+            try? await handoffSleep(delay)
+            guard !Task.isCancelled else { return }
+            guard let self, self.activeResponderHandoffID == id,
+                  let fallback = self.responderHandoffFallback
+            else { return }
+            self.responderHandoffFallbackTask = nil
+            let owesDismissal = self.releaseResponderHandoff()
+            let measuredHeight = fallback.currentHeight()
+            // Without a measurement, a handoff to the Composer trusts a hide
+            // it carried; one to a terminal leaves the frozen height
+            // standing.
+            self.reconcileResponderHandoffExit(
+                owesDismissal: owesDismissal,
+                measuredHeight: owesDismissal && !fallback.destinationOwnsTimeout
+                    ? measuredHeight ?? 0 : measuredHeight,
+                keepsVisibleHeight: true)
+            fallback.onFallback(id)
+        }
     }
 
     private func prepareResponderHandoff() -> UUID {
         let id = UUID()
+        // Carried across a replaced freeze, like an owed dismissal: no
+        // presentation coalesces inside one.
+        presentationCutShortByResponderHandoff =
+            coalesceTask != nil
+            ? coalescingHeight
+            : isHoldingHandoffHeight ? presentationCutShortByResponderHandoff : nil
         coalesceTask?.cancel()
         coalesceTask = nil
+        // A presentation moves the ride at once and the height only after
+        // its coalesce, which the freeze just dropped. The ride returns to
+        // the height the freeze holds, or an exit that measures that same
+        // height would leave the input chrome off the keyboard by the
+        // difference (#634).
+        rideKeyboard(height: height)
         responderHandoffFallbackTask?.cancel()
         // An unconfirmed hide from before the freeze, or one a replaced
         // freeze still owed, is carried into it rather than dropped.
@@ -342,28 +532,41 @@ final class TerminalKeyboardInset {
     private func releaseResponderHandoff() -> Bool {
         responderHandoffFallbackTask?.cancel()
         responderHandoffFallbackTask = nil
+        responderHandoffFallback = nil
         activeResponderHandoffID = nil
+        presentationCutShortByResponderHandoff = nil
         let owesDismissal = owesDismissalAfterResponderHandoff
         owesDismissalAfterResponderHandoff = false
         return owesDismissal
     }
 
     /// Cancels a transfer without committing any frame emitted while neither
-    /// responder had stable ownership.
+    /// responder had stable ownership. A presentation from before the freeze
+    /// that it cut short still lands, as it would have without the handoff,
+    /// before the exit reconciles a dismissal it owes: the freeze returned
+    /// the ride to the frozen height, so leaving that height would hold the
+    /// input chrome off the keyboard by the difference. An end measures the
+    /// destination's keyboard instead.
     func cancelResponderHandoff(
         _ id: UUID,
         currentHeight: @escaping @MainActor () -> CGFloat? = { nil }
     ) {
         guard activeResponderHandoffID == id else { return }
+        let cutShortPresentation = presentationCutShortByResponderHandoff
+        let owesDismissal = releaseResponderHandoff()
+        if let cutShortPresentation {
+            apply(cutShortPresentation)
+        }
         reconcileResponderHandoffExit(
-            owesDismissal: releaseResponderHandoff(),
+            owesDismissal: owesDismissal,
             measuredHeight: currentHeight())
     }
 
     /// Every handoff exit reconciles against the owning window. An owed
     /// dismissal is settled against the measurement; `keepsVisibleHeight`
     /// keeps a positive inset while the keyboard still measures up (the
-    /// destination's settle contract), easing it to that measurement. With
+    /// destination's settle contract, which the fallbacks share), easing it
+    /// to that measurement. With
     /// nothing owed, a frozen zero inset still adopts a keyboard measured up
     /// at exit: its presentation was discarded inside the freeze (a hardware
     /// keyboard detached during the transfer), and no later frame would
@@ -417,8 +620,59 @@ final class TerminalKeyboardInset {
         if height > 0 {
             lastPresentedHeight = height
         }
+        // A keyboard that arrived without a presentation to ride, such as an
+        // inherited one, is already where it is going.
+        rideKeyboard(height: height)
         guard height != self.height else { return }
         self.height = height
+    }
+
+    /// `animates` starts the keyboard's motion from where the ride is. Without
+    /// it the ride only follows a height the keyboard is already headed to, so
+    /// a motion on its way there is left to finish.
+    private func rideKeyboard(height: CGFloat, animates: Bool = false) {
+        let contentInset =
+            window.map {
+                Self.contentBottomInset(of: contentAnchor, in: $0) ?? $0.safeAreaInsets.bottom
+            } ?? 0
+        let target = height > 0 ? height + contentInset : 0
+        if contentInset != keyboardRideContentInset { keyboardRideContentInset = contentInset }
+        guard target != keyboardRideTarget else { return }
+        keyboardRideTarget = target
+        guard animates else {
+            stopRideMotion()
+            keyboardRideCoverage = target
+            return
+        }
+        let now = CACurrentMediaTime()
+        rideMotion = KeyboardRideMotion(
+            from: keyboardRideCoverage,
+            target: target,
+            start: now,
+            initialVelocity: rideMotion?.velocity(at: now) ?? 0)
+        guard rideLink == nil else { return }
+        let link = CADisplayLink(target: KeyboardRideTicker(self), selector: #selector(KeyboardRideTicker.tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        rideLink = link
+    }
+
+    /// The position for the frame this tick will reach the screen in, which
+    /// is what the keyboard's own animation shows then.
+    fileprivate func advanceRideMotion(toward time: CFTimeInterval) {
+        guard let rideMotion else { return stopRideMotion() }
+        if rideMotion.isSettled(at: time) {
+            keyboardRideCoverage = rideMotion.target
+            stopRideMotion()
+        } else {
+            keyboardRideCoverage = rideMotion.coverage(at: time)
+        }
+    }
+
+    private func stopRideMotion() {
+        rideMotion = nil
+        rideLink?.invalidate()
+        rideLink = nil
     }
 
     /// How far the keyboard's end frame reaches above the terminal's own
@@ -432,7 +686,12 @@ final class TerminalKeyboardInset {
     /// while that window owns the keyboard (see `windowOwnsKeyboard`): the
     /// notification is process-wide, and on iPad another window of the app
     /// can be the one typing (#157).
-    static func coveredHeight(of endFrame: CGRect, in window: UIWindow) -> CGFloat? {
+    ///
+    /// `contentBottomInset` is how far above the window's bottom edge the
+    /// terminal stops; nil means the home indicator's safe area.
+    static func coveredHeight(
+        of endFrame: CGRect, in window: UIWindow, contentBottomInset: CGFloat? = nil
+    ) -> CGFloat? {
         guard let scene = window.windowScene,
             windowOwnsKeyboard(
                 isKeyWindow: window.isKeyWindow,
@@ -442,14 +701,16 @@ final class TerminalKeyboardInset {
         let frameInWindow = window.convert(endFrame, from: window.screen.coordinateSpace)
         return insetHeight(
             covered: window.bounds.intersection(frameInWindow).height,
-            bottomSafeArea: window.safeAreaInsets.bottom)
+            bottomSafeArea: contentBottomInset ?? window.safeAreaInsets.bottom)
     }
 
     /// How far the keyboard reaches above the terminal's bottom edge as the
     /// keyboard layout guide tracks it, under the same ownership rule as
-    /// `coveredHeight(of:in:)`. The guide rests on the bottom safe area while
-    /// no keyboard is docked, which measures zero.
-    static func layoutGuideHeight(in window: UIWindow) -> CGFloat? {
+    /// `coveredHeight(of:in:contentBottomInset:)`. The guide rests on the
+    /// bottom safe area while no keyboard is docked, which measures zero.
+    static func layoutGuideHeight(
+        in window: UIWindow, contentBottomInset: CGFloat? = nil
+    ) -> CGFloat? {
         guard let scene = window.windowScene,
             windowOwnsKeyboard(
                 isKeyWindow: window.isKeyWindow,
@@ -461,7 +722,27 @@ final class TerminalKeyboardInset {
         let includesBottomSafeArea = abs(frame.maxY - window.bounds.maxY) <= 1
         return insetHeight(
             covered: frame.height,
-            bottomSafeArea: includesBottomSafeArea ? window.safeAreaInsets.bottom : 0)
+            bottomSafeArea: includesBottomSafeArea
+                ? contentBottomInset ?? window.safeAreaInsets.bottom : 0)
+    }
+
+    /// How far above `window`'s bottom edge a terminal containing `anchor`
+    /// stops: the bottom safe area of the view controller hosting it. That is
+    /// the home indicator's, unless a bar stays below the terminal, as the
+    /// Console's tab bar does beside a selection in a regular-width iPhone
+    /// window (an unfolded iPhone). Measured from the window's edge, the
+    /// keyboard then left a bar's height of gap above it. UIKit's safe area
+    /// never includes the keyboard, so this holds while it moves. Nil without
+    /// an anchor in `window`, which measures the window's own safe area.
+    static func contentBottomInset(of anchor: UIView?, in window: UIWindow) -> CGFloat? {
+        guard let anchor, anchor.window === window else { return nil }
+        var responder: UIResponder? = anchor
+        while let current = responder, !(current is UIViewController) {
+            responder = current.next
+        }
+        guard let host = (responder as? UIViewController)?.view else { return nil }
+        let safeFrame = host.convert(host.safeAreaLayoutGuide.layoutFrame, to: window)
+        return max(0, window.bounds.maxY - safeFrame.maxY)
     }
 
     /// The keyboard layout guide's frame in `window`'s coordinates, or nil
@@ -539,5 +820,103 @@ extension View {
     func terminalKeyboardInset(_ inset: TerminalKeyboardInset) -> some View {
         padding(.bottom, inset.height)
             .ignoresSafeArea(.keyboard)
+    }
+
+    /// Keeps an input row on the keyboard while it moves. `layoutInset` is how
+    /// far above the content edge the row is laid out.
+    func ridesKeyboard(
+        _ inset: TerminalKeyboardInset, layoutInset: CGFloat, isEnabled: Bool
+    ) -> some View {
+        modifier(KeyboardRide(inset: inset, layoutInset: layoutInset, isEnabled: isEnabled))
+    }
+
+    /// Keeps an input row on the keyboard, for a surface with no terminal to
+    /// resize once. See ``TerminalKeyboardInset/keyboardLift(restingInset:isEnabled:)``.
+    func keyboardLiftPadding(
+        _ inset: TerminalKeyboardInset, restingInset: CGFloat, isEnabled: Bool
+    ) -> some View {
+        modifier(KeyboardLiftPadding(inset: inset, restingInset: restingInset, isEnabled: isEnabled))
+    }
+}
+
+/// The keyboard's own motion, up or down, on the clock of its notification.
+///
+/// Keyboard notifications publish `UIView.AnimationCurve` 7, a
+/// `CASpringAnimation` of mass 3, stiffness 1000 and damping 500 that ignores
+/// the published duration. SwiftUI's `Spring` solves those three numbers
+/// differently, up to 10% of the travel behind, so ``spring`` is fitted to the
+/// curve, within 3pt of the keyboard's 335; `KeyboardRideTests` watches the
+/// numbers it was fitted to.
+///
+/// It is not a SwiftUI animation: those start at their first rendered frame,
+/// about 70ms after the keyboard, and leave a hole of about 50ms after it.
+struct KeyboardRideMotion {
+    static let spring = Spring(response: 0.266, dampingRatio: 1)
+
+    let from: CGFloat
+    let target: CGFloat
+    let start: CFTimeInterval
+    let initialVelocity: CGFloat
+
+    func coverage(at time: CFTimeInterval) -> CGFloat {
+        from + Self.spring.value(
+            target: target - from, initialVelocity: initialVelocity, time: max(0, time - start))
+    }
+
+    func velocity(at time: CFTimeInterval) -> CGFloat {
+        Self.spring.velocity(
+            target: target - from, initialVelocity: initialVelocity, time: max(0, time - start))
+    }
+
+    func isSettled(at time: CFTimeInterval) -> Bool {
+        time - start >= Self.spring.settlingDuration
+    }
+}
+
+/// What an owner-side handoff guard measures and reports when it expires.
+private struct ResponderHandoffFallback {
+    /// Whether the destination ends the handoff on its own timeout (the
+    /// terminal's leash), leaving the owner to catch only its loss.
+    let destinationOwnsTimeout: Bool
+    let currentHeight: @MainActor () -> CGFloat?
+    let onFallback: @MainActor (UUID) -> Void
+}
+
+/// Keeps a display link from retaining the inset it advances.
+@MainActor
+private final class KeyboardRideTicker: NSObject {
+    private weak var inset: TerminalKeyboardInset?
+
+    init(_ inset: TerminalKeyboardInset) {
+        self.inset = inset
+    }
+
+    @objc func tick(_ link: CADisplayLink) {
+        guard let inset else { return link.invalidate() }
+        inset.advanceRideMotion(toward: link.targetTimestamp)
+    }
+}
+
+/// On its own so the surface does not re-evaluate each frame of the ride.
+private struct KeyboardRide: ViewModifier {
+    let inset: TerminalKeyboardInset
+    let layoutInset: CGFloat
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        let rides = isEnabled && !inset.isHoldingHandoffHeight && !inset.isSkippingKeyboardRide
+        content.offset(y: rides ? layoutInset - inset.keyboardRideRaise : 0)
+    }
+}
+
+/// On its own for the same reason as ``KeyboardRide``.
+private struct KeyboardLiftPadding: ViewModifier {
+    let inset: TerminalKeyboardInset
+    let restingInset: CGFloat
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        content.padding(
+            .bottom, inset.keyboardLift(restingInset: restingInset, isEnabled: isEnabled))
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 
 @testable import Heeler
@@ -13,7 +14,7 @@ struct ConsoleHostStatusPresentationTests {
             (.timedOut, "Connection timed out"),
             (.cancelled, "Connection cancelled"),
             (.channelFailed(detail: "reset"), "Connection dropped"),
-            (.apiRejected(code: "busy", message: "later"), "herdr rejected the request"),
+            (.apiRejected(code: "busy", message: "later"), "Herdr rejected the request"),
         ]
         for (failure, summary) in cases {
             let presentation = try #require(
@@ -270,6 +271,65 @@ struct ConsoleHostStatusPresentationTests {
     }
 }
 
+@Suite("Console host conditions per Host")
+struct ConsoleHostConditionsPerHostTests {
+    private let tmux = Host(
+        name: "m3", address: "m3.example", username: "dev", serverKind: .tmux, sessionName: "default")
+    private let rex = Host(name: "m3", address: "m3.example", username: "dev", serverKind: .rex)
+    private let win = Host(name: "win", address: "win.example", username: "dev")
+    private let reconnecting = EventsSessionStatus.reconnecting(
+        attempt: 1, delay: .seconds(1), failure: .timedOut)
+
+    private func conditions(
+        _ statuses: [Host.ID: EventsSessionStatus]
+    ) -> [ConsoleHostStatusPresentation] {
+        ConsoleHostStatusPresentation.perHost(
+            [tmux, rex, win], statuses: statuses, standingFailures: [:], awaitingSnapshot: [],
+            syncErrors: [:])
+    }
+
+    /// The connection is the Host's (ADR 0058): its Servers take one
+    /// condition between them, under the Host's name alone.
+    @Test func aHostTakesOneConditionWhateverServersItHasOn() throws {
+        let down = conditions([tmux.id: reconnecting, rex.id: reconnecting, win.id: reconnecting])
+        #expect(down.map(\.hostName) == ["m3", "win"])
+        #expect(down.map(\.hostID) == [tmux.id, win.id])
+        #expect(down.first?.message == "Reconnecting to m3: Connection timed out")
+        #expect(ConsoleHostIssueSummary(issues: down)?.title == "2 Hosts not connected")
+
+        // A failure of the connection leads one Server's own, and the
+        // sheet it opens explains that one under the Host's name.
+        let stopped: [Host.ID: EventsSessionStatus] = [
+            tmux.id: .failed(.tmuxServerNotRunning(socketName: "default")), rex.id: .failed(.timedOut),
+        ]
+        #expect(conditions(stopped).map(\.serverID) == [rex.id])
+        #expect(conditions(stopped).map(\.hostID) == [tmux.id])
+        let m3 = try #require(ConsoleHostSectionGroup.grouping([tmux, rex]).first)
+        let detail = try #require(
+            HostConnectionDetailPresentation(group: m3, statuses: stopped, standingFailures: [:]))
+        #expect(detail.hostName == "m3")
+        #expect(detail.failure == .timedOut)
+        #expect(!detail.canStop)
+
+        // Stop Connecting reaches every Server, so it is offered while one
+        // still tries, though a stopped one explains the Host.
+        let trying: [Host.ID: EventsSessionStatus] = [
+            tmux.id: .failed(.tmuxServerNotRunning(socketName: "default")), rex.id: reconnecting,
+        ]
+        let stoppable = try #require(
+            HostConnectionDetailPresentation(group: m3, statuses: trying, standingFailures: [:]))
+        #expect(stoppable.failure == .tmuxServerNotRunning(socketName: "default"))
+        #expect(stoppable.canStop)
+
+        // One connected Server proves the Host connected.
+        let partly: [Host.ID: EventsSessionStatus] = [
+            tmux.id: .connected, rex.id: reconnecting, win.id: .connected,
+        ]
+        #expect(conditions(partly).isEmpty)
+        #expect(HostConnectionDetailPresentation(group: m3, statuses: partly, standingFailures: [:]) == nil)
+    }
+}
+
 @Suite("Console host issue summary")
 struct ConsoleHostIssueSummaryTests {
     private func issue(_ name: String, _ status: EventsSessionStatus)
@@ -312,5 +372,89 @@ struct ConsoleHostIssueSummaryTests {
         let issues = [issue("a", .failed(.timedOut)), loading].compactMap { $0 }
         let summary = try #require(ConsoleHostIssueSummary(issues: issues))
         #expect(summary.title == "2 Hosts not ready")
+    }
+}
+
+@Suite("Console host issue corner presentation", .serialized)
+struct ConsoleHostIssueCornerPresentationTests {
+    private let first = Host.fixture(name: "home-mini")
+    private let second = Host.fixture(name: "gpu-devbox")
+
+    private func issue(
+        _ host: Host,
+        _ status: EventsSessionStatus,
+        awaitingSnapshot: Bool = false,
+        syncError: String? = nil
+    ) throws -> ConsoleHostStatusPresentation {
+        try #require(
+            ConsoleHostStatusPresentation(
+                host: host, status: status, isAwaitingSnapshot: awaitingSnapshot,
+                syncError: syncError))
+    }
+
+    @Test func emptyIssuesProduceNoCornerPresentation() {
+        #expect(ConsoleHostIssueCornerPresentation(issues: []) == nil)
+    }
+
+    @Test func singleReconnectingHostAnimatesBarWithoutCollapsedBadge() throws {
+        let reconnecting = try issue(
+            first, .reconnecting(attempt: 2, delay: .seconds(2), failure: .timedOut))
+        let corner = try #require(ConsoleHostIssueCornerPresentation(issues: [reconnecting]))
+
+        #expect(corner.expandedTitle == "home-mini")
+        #expect(corner.expandedStatus == "Reconnecting…")
+        #expect(corner.tone == .reconnecting)
+        #expect(corner.animatesBar)
+        #expect(corner.badgeText(isExpanded: true) == nil)
+        #expect(corner.badgeText(isExpanded: false) == nil)
+        #expect(corner.action == .openHost(first.id))
+        #expect(corner.accessibilityLabel == reconnecting.message)
+    }
+
+    @Test func singleFailedHostStopsBarAndShowsExclamationWhenCollapsed() throws {
+        let failed = try issue(first, .failed(.authenticationFailed))
+        let corner = try #require(ConsoleHostIssueCornerPresentation(issues: [failed]))
+
+        #expect(corner.expandedTitle == "home-mini")
+        #expect(corner.expandedStatus == "Can't connect")
+        #expect(corner.tone == .unavailable)
+        #expect(!corner.animatesBar)
+        #expect(corner.badgeText(isExpanded: true) == nil)
+        #expect(corner.badgeText(isExpanded: false) == "!")
+        #expect(corner.action == .openHost(first.id))
+    }
+
+    @Test func multipleIssuesShowCountBadgeAndOpenSummary() throws {
+        let reconnecting = try issue(
+            first, .reconnecting(attempt: 1, delay: .seconds(1), failure: .timedOut))
+        let secondReconnecting = try issue(
+            second, .reconnecting(attempt: 3, delay: .seconds(4), failure: .sshUnreachable(detail: "down")))
+        let bothReconnecting = try #require(
+            ConsoleHostIssueCornerPresentation(issues: [reconnecting, secondReconnecting]))
+        #expect(bothReconnecting.animatesBar)
+        #expect(bothReconnecting.badgeText(isExpanded: true) == "2")
+        #expect(bothReconnecting.badgeText(isExpanded: false) == "2")
+        #expect(bothReconnecting.action == .showAll)
+
+        let failed = try issue(second, .failed(.timedOut))
+        let mixed = try #require(
+            ConsoleHostIssueCornerPresentation(issues: [reconnecting, failed]))
+        #expect(mixed.tone == .unavailable)
+        #expect(!mixed.animatesBar)
+        #expect(mixed.badgeText(isExpanded: false) == "2")
+        #expect(mixed.action == .showAll)
+    }
+
+    @Test func quietInformationalHostTogglesExpandedWithoutOpeningSheet() throws {
+        let connecting = try issue(first, .connecting)
+        let corner = try #require(ConsoleHostIssueCornerPresentation(issues: [connecting]))
+        #expect(corner.animatesBar)
+        #expect(corner.action == .toggleExpanded)
+        #expect(corner.accessibilityHint == nil)
+
+        let paused = try issue(first, .suspended)
+        let pausedCorner = try #require(ConsoleHostIssueCornerPresentation(issues: [paused]))
+        #expect(!pausedCorner.animatesBar)
+        #expect(pausedCorner.action == .toggleExpanded)
     }
 }

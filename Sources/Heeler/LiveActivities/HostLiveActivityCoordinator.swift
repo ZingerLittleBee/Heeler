@@ -1,11 +1,20 @@
 import Foundation
 import Observation
 
+/// Whether this device's registration lets a Host show a Live Activity. Herdr
+/// TUI's is always open: its activity needs the toggle, key and device token alone.
+enum LiveActivityGate: Sendable, Equatable {
+    case open
+    case closed
+    /// Still being read: no activity starts, and one already showing stays.
+    case unknown
+}
+
 /// Per-Host Live Activity state machine. The Console's Agent list is the
 /// source of truth while the app is foregrounded; after a 3-second settle
 /// the coordinator starts, updates, or ends one activity per Host. Push
-/// tokens are written to the Host registration file so the plugin can keep
-/// the activity alive after the app suspends.
+/// tokens are written to the Host registration file so the plugin, or a core
+/// Host's Host Helper, can keep the activity alive after the app suspends.
 @MainActor
 @Observable
 final class HostLiveActivityCoordinator {
@@ -17,6 +26,8 @@ final class HostLiveActivityCoordinator {
     @ObservationIgnored private let ceremony: NotificationRegistrationCeremony
     @ObservationIgnored private let deviceToken: @MainActor () -> APNSDeviceToken?
     @ObservationIgnored private let knownHostIDs: @MainActor () -> Set<Host.ID>
+    @ObservationIgnored private let supportsHost: @MainActor (Host.ID) -> Bool
+    @ObservationIgnored private let registrationGate: @MainActor (Host.ID) -> LiveActivityGate
     @ObservationIgnored private let hostDisplayName: @MainActor (Host.ID) -> String
     @ObservationIgnored private let isAwaitingSnapshot: @MainActor (Host.ID) -> Bool
     @ObservationIgnored private let connectionStatus: @MainActor (Host.ID) -> EventsSessionStatus?
@@ -27,7 +38,9 @@ final class HostLiveActivityCoordinator {
 
     @ObservationIgnored private var didStart = false
     @ObservationIgnored private var latestAgents: [Host.ID: [ConsoleAgent]] = [:]
+    @ObservationIgnored private var lastAgentDigests: [Host.ID: HostAgentsDigest] = [:]
     @ObservationIgnored private var applied: [Host.ID: AgentActivityDesire] = [:]
+    @ObservationIgnored private var pendingDesired: [Host.ID: AgentActivityDesire?] = [:]
     @ObservationIgnored private var settleTasks: [Host.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var sessions: [Host.ID: ActivitySession] = [:]
     @ObservationIgnored private var pipes: [Host.ID: TokenPipe] = [:]
@@ -50,12 +63,69 @@ final class HostLiveActivityCoordinator {
         for task in writerTasks.values { task.cancel() }
     }
 
+    private struct EligibleAgentDigest: Equatable {
+        let paneID: String
+        let kind: String
+        let status: AgentStatus
+        let name: String?
+        let title: String
+        let workspaceLabel: String?
+        let tabLabel: String?
+        let paneLabel: String?
+        let tabPosition: Int?
+        let workspaceTabCount: Int
+        let cwd: String
+        let hostUsername: String?
+        let backend: AgentBackend?
+        let repoName: String?
+        let paneTitle: String?
+        let terminalTitle: String?
+        let terminalTitleStripped: String?
+        let tokens: [String: String]?
+
+        init(_ agent: ConsoleAgent) {
+            paneID = agent.agent.paneID
+            kind = agent.agent.kind
+            status = agent.agent.status
+            name = agent.agent.name
+            title = agent.agent.title
+            workspaceLabel = agent.workspaceLabel
+            tabLabel = agent.tabLabel
+            paneLabel = agent.paneLabel
+            tabPosition = agent.tabPosition
+            workspaceTabCount = agent.workspaceTabCount
+            cwd = agent.agent.cwd
+            hostUsername = agent.hostUsername
+            backend = agent.backend
+            repoName = agent.repoName
+            paneTitle = agent.agent.paneTitle
+            terminalTitle = agent.agent.terminalTitle
+            terminalTitleStripped = agent.agent.terminalTitleStripped
+            tokens = agent.agent.tokens
+        }
+    }
+
+    private struct HostAgentsDigest: Equatable {
+        let fallbackHostName: String?
+        let isPrefEnabled: Bool
+        let areActivitiesEnabled: Bool
+        let awaitingSnapshot: Bool
+        let connectionStatus: EventsSessionStatus?
+        let hasSession: Bool
+        let gate: LiveActivityGate
+        let hasDeviceToken: Bool
+        let hasNotificationKey: Bool
+        let eligible: [EligibleAgentDigest]
+    }
+
     func stop() async {
         didStart = false
         let tasks = Array(settleTasks.values) + Array(writerTasks.values)
             + sessions.values.flatMap { [$0.tokenTask, $0.stateTask] }
         for task in tasks { task.cancel() }
         settleTasks.removeAll()
+        pendingDesired.removeAll()
+        lastAgentDigests.removeAll()
         sessions.removeAll()
         writerTasks.removeAll()
         pipes.removeAll()
@@ -73,13 +143,15 @@ final class HostLiveActivityCoordinator {
         controller: any LiveActivityControlling,
         preferences: LiveActivityPreferences,
         transports: any NotificationTransportProvider,
-        keys: NotificationKeyStore = NotificationKeyStore(),
+        keys: NotificationKeyStore = .appShared,
         ceremony: NotificationRegistrationCeremony? = nil,
         deviceToken: @escaping @MainActor () -> APNSDeviceToken?,
         knownHostIDs: @escaping @MainActor () -> Set<Host.ID>,
         hostDisplayName: @escaping @MainActor (Host.ID) -> String,
         isAwaitingSnapshot: @escaping @MainActor (Host.ID) -> Bool,
         connectionStatus: @escaping @MainActor (Host.ID) -> EventsSessionStatus?,
+        supportsHost: @escaping @MainActor (Host.ID) -> Bool = { _ in true },
+        registrationGate: @escaping @MainActor (Host.ID) -> LiveActivityGate = { _ in .open },
         pinnedPaneIDs: @escaping @MainActor (Host.ID) -> [String] = { _ in [] },
         rowLayout: @escaping @MainActor (Host.ID) -> AgentRowLayout? = { _ in nil },
         settleDuration: Duration = .seconds(3),
@@ -92,6 +164,8 @@ final class HostLiveActivityCoordinator {
         self.ceremony = ceremony ?? NotificationRegistrationCeremony(keys: keys)
         self.deviceToken = deviceToken
         self.knownHostIDs = knownHostIDs
+        self.supportsHost = supportsHost
+        self.registrationGate = registrationGate
         self.hostDisplayName = hostDisplayName
         self.isAwaitingSnapshot = isAwaitingSnapshot
         self.connectionStatus = connectionStatus
@@ -99,6 +173,11 @@ final class HostLiveActivityCoordinator {
         self.rowLayout = rowLayout
         self.settleDuration = settleDuration
         self.now = now
+    }
+
+    /// A Host waiting for its Server Kind stays outside this coordinator's inventory.
+    private func supportedHostIDs() -> Set<Host.ID> {
+        knownHostIDs().filter { supportsHost($0) }
     }
 
     func isEnabled(for hostID: Host.ID) -> Bool {
@@ -111,6 +190,8 @@ final class HostLiveActivityCoordinator {
         preferences.setEnabled(enabled, for: hostID)
         settleTasks[hostID]?.cancel()
         settleTasks[hostID] = nil
+        pendingDesired[hostID] = nil
+        lastAgentDigests[hostID] = nil
         guard didStart else { return }
         if enabled {
             apply(hostID)
@@ -126,16 +207,13 @@ final class HostLiveActivityCoordinator {
     func start() {
         guard !didStart else { return }
         didStart = true
-        let known = knownHostIDs()
-        for (id, hostID) in controller.currentActivities() {
-            if !known.contains(hostID) {
-                controller.end(id: id, finalContent: nil, immediate: true)
+        let known = supportedHostIDs()
+        for activity in controller.currentActivities() {
+            if !known.contains(activity.hostID) {
+                controller.end(id: activity.id, finalContent: nil, immediate: true)
                 continue
             }
-            guard sessions[hostID] == nil else { continue }
-            beginSession(
-                LiveActivityHandle(id: id, hostID: hostID),
-                awaitingFirstSnapshot: isAwaitingSnapshot(hostID))
+            adoptOrEnd(activity)
         }
         var hosts = Set(latestAgents.keys)
         hosts.formUnion(sessions.keys)
@@ -148,47 +226,130 @@ final class HostLiveActivityCoordinator {
     /// launch with already-working Agents should start an activity once the
     /// settle elapses. Newer input cancels an in-flight settle.
     func agentsDidChange(_ agents: [ConsoleAgent]) {
-        let grouped = Dictionary(grouping: agents, by: \.hostID)
+        // A removed Host's Agents linger until the Console drops its
+        // projection; they must not bring its activity back.
+        let known = supportedHostIDs()
+        let grouped = Dictionary(
+            grouping: agents.filter { known.contains($0.hostID) }, by: \.hostID)
         var hosts = Set(latestAgents.keys)
         hosts.formUnion(grouped.keys)
         hosts.formUnion(sessions.keys)
         latestAgents = grouped
         guard didStart else { return }
+        let areEnabled = controller.areEnabled
+        let hasToken = deviceToken() != nil
         for hostID in hosts {
+            guard known.contains(hostID) else {
+                lastAgentDigests[hostID] = nil
+                scheduleSettle(for: hostID)
+                continue
+            }
+            let hostAgents = grouped[hostID] ?? []
+            let digest = HostAgentsDigest(
+                fallbackHostName: hostAgents.first?.hostName,
+                isPrefEnabled: preferences.isEnabled(for: hostID),
+                areActivitiesEnabled: areEnabled,
+                awaitingSnapshot: isAwaitingSnapshot(hostID),
+                connectionStatus: connectionStatus(hostID),
+                hasSession: sessions[hostID] != nil,
+                gate: registrationGate(hostID),
+                hasDeviceToken: hasToken,
+                hasNotificationKey: notificationKey(for: hostID) != nil,
+                eligible: hostAgents.compactMap { agent in
+                    let status = agent.agent.status
+                    guard status == .working || status == .blocked || status == .error || status == .done
+                    else { return nil }
+                    return EligibleAgentDigest(agent)
+                })
+            if lastAgentDigests[hostID] == digest {
+                continue
+            }
+            lastAgentDigests[hostID] = digest
             scheduleSettle(for: hostID)
         }
     }
 
-    /// Foreground return: notice dismissals that happened while we were away,
-    /// adopt or orphan whatever ActivityKit still holds, and retry dirty
-    /// token writes.
+    /// An explicitly removed Host (#414): ends its activity, forgets its
+    /// opt-in, and drops everything queued for it. Nothing is written to the
+    /// Host: its Console projection is gone, so a clear could only fail and
+    /// stay dirty. Call after the catalog removal, so `knownHostIDs` already
+    /// excludes the Host and nothing re-creates its state.
+    func forgetHost(_ hostID: Host.ID) {
+        // Only here, never by catalog difference: an unreadable catalog also
+        // reads as no Hosts, and that must not cost every Host its opt-in.
+        preferences.setEnabled(false, for: hostID)
+        var activityIDs = Set(
+            controller.currentActivities().filter { $0.hostID == hostID }.map(\.id))
+        if let session = sessions[hostID] { activityIDs.insert(session.id) }
+        dropSession(hostID, endOnController: false)
+        for id in activityIDs.sorted() {
+            controller.end(id: id, finalContent: nil, immediate: true)
+        }
+        dropTransientState(for: hostID)
+    }
+
+    /// Foreground return: notice dismissals and ends that happened while we
+    /// were away, adopt or orphan whatever ActivityKit still holds, retry
+    /// dirty token writes, and retry starts iOS refused in the background.
     func reconcile() {
         guard didStart else { return }
-        let known = knownHostIDs()
+        let known = supportedHostIDs()
         let current = controller.currentActivities()
-        let currentByID = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0.hostID) })
+        let states = Dictionary(current.map { ($0.id, $0.state) }) { first, _ in first }
 
-        for (id, hostID) in current where !known.contains(hostID) {
-            controller.end(id: id, finalContent: nil, immediate: true)
-            if sessions[hostID]?.id == id {
-                dropSession(hostID, endOnController: false)
-                enqueue(.clear, for: hostID)
+        // A Host outside the catalog has no Console projection to write
+        // its clear through, so its activity ends without one.
+        for activity in current where !known.contains(activity.hostID) {
+            controller.end(id: activity.id, finalContent: nil, immediate: true)
+            if sessions[activity.hostID]?.id == activity.id {
+                dropSession(activity.hostID, endOnController: false)
             }
         }
 
-        for (hostID, session) in sessions where currentByID[session.id] == nil {
-            dropSession(hostID, endOnController: false)
-            enqueue(.clear, for: hostID)
+        let trackedIDs = Set(sessions.values.map(\.id))
+        for (hostID, session) in sessions {
+            let state = states[session.id] ?? .dismissed
+            if state.isRunning {
+                sessions[hostID]?.needsRelevanceReconciliation = true
+            } else {
+                considerState(state, hostID: hostID)
+            }
         }
 
-        for (id, hostID) in current where known.contains(hostID) && sessions[hostID] == nil {
-            beginSession(
-                LiveActivityHandle(id: id, hostID: hostID),
-                awaitingFirstSnapshot: isAwaitingSnapshot(hostID))
+        var tracked = Set(pipes.keys).union(settleTasks.keys).union(writerTasks.keys)
+        tracked.formUnion(applied.keys)
+        tracked.formUnion(latestAgents.keys)
+        tracked.formUnion(writtenLiveActivityTokens.keys)
+        tracked.formUnion(reconcileNotes.keys)
+        for hostID in tracked.subtracting(known) {
+            dropTransientState(for: hostID)
+        }
+
+        for activity in current where known.contains(activity.hostID) && !trackedIDs.contains(activity.id) {
+            adoptOrEnd(activity)
         }
 
         retryDirtyPipes(onlyIfConnected: false)
         releaseSnapshotHolds()
+        // iOS starts an activity only while the app is on screen, so a start
+        // the settle made after the app left is retried here.
+        for hostID in Set(latestAgents.keys).union(sessions.keys) {
+            scheduleSettle(for: hostID)
+        }
+    }
+
+    /// Takes over a known Host's running activity when the Host has none
+    /// tracked. One iOS already ended takes no more updates, so it leaves the
+    /// Lock Screen and the Host's Agents get a new one.
+    private func adoptOrEnd(_ activity: LiveActivitySnapshot) {
+        guard activity.state.isRunning else {
+            controller.end(id: activity.id, finalContent: nil, immediate: true)
+            return
+        }
+        guard sessions[activity.hostID] == nil else { return }
+        beginSession(
+            LiveActivityHandle(id: activity.id, hostID: activity.hostID),
+            awaitingFirstSnapshot: isAwaitingSnapshot(activity.hostID))
     }
 
     /// Connection or snapshot-hold change: retry token writes for Hosts that
@@ -229,58 +390,86 @@ final class HostLiveActivityCoordinator {
         }
     }
 
+    /// A core Host's registration settled or moved: apply what it now allows, and
+    /// retry a token write that found no entry to hang on.
+    func registrationsDidChange() {
+        guard didStart else { return }
+        retryDirtyPipes(onlyIfConnected: true)
+        for hostID in Set(latestAgents.keys).union(sessions.keys) {
+            scheduleSettle(for: hostID)
+        }
+    }
+
     // MARK: Desire / settle
 
     private func scheduleSettle(for hostID: Host.ID) {
+        guard supportedHostIDs().contains(hostID) else {
+            settleTasks.removeValue(forKey: hostID)?.cancel()
+            pendingDesired[hostID] = nil
+            return
+        }
         holdIfUnknown(hostID)
         if shouldDeferApply(for: hostID) {
             settleTasks[hostID]?.cancel()
             settleTasks[hostID] = nil
+            pendingDesired[hostID] = nil
             return
         }
         let desired = computeDesired(for: hostID)
         if isUnchanged(hostID: hostID, desired: desired) {
             settleTasks[hostID]?.cancel()
             settleTasks[hostID] = nil
+            pendingDesired[hostID] = nil
+            return
+        }
+        if settleTasks[hostID] != nil, let queued = pendingDesired[hostID], queued == desired {
             return
         }
         settleTasks[hostID]?.cancel()
+        pendingDesired[hostID] = .some(desired)
         let duration = settleDuration
         settleTasks[hostID] = Task { [weak self] in
             try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
             self?.settleTasks[hostID] = nil
+            self?.pendingDesired[hostID] = nil
             self?.apply(hostID)
         }
     }
 
     private func apply(_ hostID: Host.ID) {
-        guard didStart else { return }
+        pendingDesired[hostID] = nil
+        guard didStart, supportedHostIDs().contains(hostID) else { return }
         holdIfUnknown(hostID)
         if shouldDeferApply(for: hostID) { return }
         let desired = computeDesired(for: hostID)
         if isUnchanged(hostID: hostID, desired: desired) { return }
 
         guard let desired else {
-            reconcileNotes[hostID] = "idle — \(desireBlocker(for: hostID))"
+            reconcileNotes[hostID] = idleNote(for: hostID)
             endNow(hostID)
             return
         }
         guard let key = notificationKey(for: hostID),
             let content = AgentActivityContentBuilder.content(for: desired, key: key)
         else {
-            reconcileNotes[hostID] = "sealing the update failed"
+            reconcileNotes[hostID] = String(localized: "sealing the update failed")
             return
         }
 
         if let session = sessions[hostID] {
-            controller.update(id: session.id, content: content)
+            let previous = session.needsRelevanceReconciliation ? nil : applied[hostID]
+            let refreshesRelevance = previous.map {
+                $0.counts != desired.counts || $0.statusCountsByPaneID != desired.statusCountsByPaneID
+            } ?? false
+            controller.update(id: session.id, content: content, refreshesRelevance: refreshesRelevance)
+            sessions[hostID]?.needsRelevanceReconciliation = false
             applied[hostID] = desired
-            reconcileNotes[hostID] = "active — updated"
+            reconcileNotes[hostID] = String(localized: "active — updated")
             return
         }
         guard controller.areEnabled else {
-            reconcileNotes[hostID] = "idle — iOS has Live Activities disabled for Heeler"
+            reconcileNotes[hostID] = String(localized: "idle — iOS has Live Activities disabled for Heeler")
             return
         }
         do {
@@ -289,22 +478,27 @@ final class HostLiveActivityCoordinator {
                 content: content)
             beginSession(handle, awaitingFirstSnapshot: false)
             applied[hostID] = desired
-            reconcileNotes[hostID] = "active — started"
+            reconcileNotes[hostID] = String(localized: "active — started")
         } catch {
             // Stay idle otherwise: a later change, reconnect, or foreground
             // reconcile is the retry. The note carries ActivityKit's reason.
-            reconcileNotes[hostID] = "start failed — \(requestFailureReason(error))"
+            lastAgentDigests[hostID] = nil
+            reconcileNotes[hostID] = String(localized: "start failed — \(requestFailureReason(error))")
         }
     }
 
     /// The gate that kept `computeDesired` from producing content, in the
-    /// order the gates run — surfaced by the Settings diagnostic row.
-    private func desireBlocker(for hostID: Host.ID) -> String {
-        if !controller.areEnabled { return "iOS has Live Activities disabled for Heeler" }
-        if !preferences.isEnabled(for: hostID) { return "the per-Host toggle is off" }
-        if deviceToken() == nil { return "no push device token yet" }
-        if notificationKey(for: hostID) == nil { return "no Notification Key for this Host" }
-        return "no working, blocked, or done agents"
+    /// order the gates run. Settings shows the note under the Host's Live
+    /// Activity toggle, so each reads as one phrase in the app's language.
+    private func idleNote(for hostID: Host.ID) -> String {
+        if !controller.areEnabled { return String(localized: "idle — iOS has Live Activities disabled for Heeler") }
+        if !preferences.isEnabled(for: hostID) { return String(localized: "idle — the per-Host toggle is off") }
+        if registrationGate(hostID) != .open {
+            return String(localized: "idle — this device is not registered with the Host Helper")
+        }
+        if deviceToken() == nil { return String(localized: "idle — no push device token yet") }
+        if notificationKey(for: hostID) == nil { return String(localized: "idle — no Notification Key for this Host") }
+        return String(localized: "idle — no working, blocked, or done agents")
     }
 
     private func requestFailureReason(_ error: any Error) -> String {
@@ -315,15 +509,19 @@ final class HostLiveActivityCoordinator {
     }
 
     private func computeDesired(for hostID: Host.ID) -> AgentActivityDesire? {
-        guard controller.areEnabled else { return nil }
-        guard preferences.isEnabled(for: hostID) else { return nil }
-        guard deviceToken() != nil else { return nil }
-        guard notificationKey(for: hostID) != nil else { return nil }
-        let agents = latestAgents[hostID] ?? []
-        return AgentActivityContentBuilder.desire(
-            from: agents,
-            hostName: resolvedHostName(hostID, agents: agents),
-            pinnedPaneIDs: pinnedPaneIDs(hostID), layout: rowLayout(hostID))
+        PerfTrace.count("live-activity.compute-desired")
+        return PerfTrace.span("live-activity.compute-desired") {
+            guard preferences.isEnabled(for: hostID) else { return nil }
+            guard registrationGate(hostID) == .open else { return nil }
+            guard deviceToken() != nil else { return nil }
+            guard controller.areEnabled else { return nil }
+            guard notificationKey(for: hostID) != nil else { return nil }
+            let agents = latestAgents[hostID] ?? []
+            return AgentActivityContentBuilder.desire(
+                from: agents,
+                hostName: resolvedHostName(hostID, agents: agents),
+                pinnedPaneIDs: pinnedPaneIDs(hostID), layout: rowLayout(hostID))
+        }
     }
 
     private func isUnchanged(hostID: Host.ID, desired: AgentActivityDesire?) -> Bool {
@@ -339,7 +537,11 @@ final class HostLiveActivityCoordinator {
     /// loading, not all-idle. Covers cold-launch adoption and a reconnect
     /// that cleared `agentsByPane` before the next snapshot.
     private func shouldDeferApply(for hostID: Host.ID) -> Bool {
+        // A registration known to be closed ends the activity whatever the Agent
+        // list turns out to hold, and the Host may no longer have its token later.
+        if registrationGate(hostID) == .closed { return false }
         if isUnknownAgentInventory(hostID) { return true }
+        if registrationGate(hostID) == .unknown { return true }
         if sessions[hostID]?.awaitingFirstSnapshot == true { return true }
         return false
     }
@@ -387,6 +589,8 @@ final class HostLiveActivityCoordinator {
     private struct ActivitySession: Sendable {
         var id: String
         var awaitingFirstSnapshot: Bool
+        /// The relay may have changed the score while the app was away.
+        var needsRelevanceReconciliation = false
         var tokenTask: Task<Void, Never>
         var stateTask: Task<Void, Never>
     }
@@ -423,12 +627,18 @@ final class HostLiveActivityCoordinator {
         enqueue(.set(hex: hex, startedAt: now()), for: hostID)
     }
 
+    /// A swiped-away activity stays away until the Agents change. One iOS
+    /// ended, at its eight-hour limit or on the Host's end push, is not the
+    /// user's choice, so the same Agents start a new one.
     private func considerState(_ state: LiveActivityRunState, hostID: Host.ID) {
+        guard sessions[hostID] != nil else { return }
         switch state {
-        case .dismissed, .ended:
-            guard sessions[hostID] != nil else { return }
+        case .dismissed:
             dropSession(hostID, endOnController: false)
             enqueue(.clear, for: hostID)
+        case .ended:
+            endNow(hostID)
+            scheduleSettle(for: hostID)
         case .active, .stale:
             break
         }
@@ -449,6 +659,23 @@ final class HostLiveActivityCoordinator {
         }
     }
 
+    /// Everything held in memory for a Host other than its activity
+    /// session: settle and writer tasks, the token pipe and its written
+    /// token, and the last desire, Agent list, and reconcile verdict. Safe
+    /// to drop for any Host outside the catalog; the persisted opt-in is
+    /// `forgetHost`'s alone.
+    private func dropTransientState(for hostID: Host.ID) {
+        settleTasks.removeValue(forKey: hostID)?.cancel()
+        pendingDesired[hostID] = nil
+        lastAgentDigests[hostID] = nil
+        writerTasks.removeValue(forKey: hostID)?.cancel()
+        pipes[hostID] = nil
+        writtenLiveActivityTokens[hostID] = nil
+        applied[hostID] = nil
+        latestAgents[hostID] = nil
+        if reconcileNotes[hostID] != nil { reconcileNotes[hostID] = nil }
+    }
+
     // MARK: Token pipe
 
     private enum TokenJob: Equatable {
@@ -464,7 +691,9 @@ final class HostLiveActivityCoordinator {
     }
 
     private func enqueue(_ job: TokenJob, for hostID: Host.ID) {
-        guard didStart else { return }
+        // A Host outside the catalog has nothing to write through, so a job
+        // for it would only stay dirty and retry forever (#414).
+        guard didStart, supportedHostIDs().contains(hostID) else { return }
         var pipe = pipes[hostID] ?? TokenPipe()
         switch (pipe.pending, job) {
         case (.some(.set), .setPreferences), (.some(.clear), .setPreferences):
@@ -491,6 +720,12 @@ final class HostLiveActivityCoordinator {
             let succeeded = await self.perform(job, hostID: hostID)
             guard !Task.isCancelled, self.didStart else { return }
             self.writerTasks[hostID] = nil
+            // The Host left the catalog while this write was in flight: its
+            // pipe stays gone instead of coming back dirty.
+            guard self.supportedHostIDs().contains(hostID) else {
+                self.dropTransientState(for: hostID)
+                return
+            }
             var pipe = self.pipes[hostID] ?? TokenPipe()
             pipe.inFlight = false
             let newer = pipe.pending
@@ -519,7 +754,7 @@ final class HostLiveActivityCoordinator {
         let writtenToken = writtenLiveActivityTokens[hostID]
         let diagnose = onDiagnostic
         do {
-            try await transports.withNotificationTransport(for: hostID) { [ceremony] transport in
+            try await transports.withNotificationFiles(for: hostID) { [ceremony] files in
                 try Task.checkCancellation()
                 await diagnose?(hostID, "transport acquired")
                 switch job {
@@ -527,17 +762,21 @@ final class HostLiveActivityCoordinator {
                     try await ceremony.setLiveActivityToken(
                         tokenHex: hex, startedAt: startedAt, hostID: hostID, deviceToken: token,
                         pinnedPaneIDs: pins, rowLayout: layout, hostName: hostName,
-                        over: transport,
+                        over: files,
                         diagnose: { event in await diagnose?(hostID, event) })
                 case .setPreferences:
                     try await ceremony.setLiveActivityPinnedPaneIDs(
                         pins, rowLayout: layout, hostName: hostName, hostID: hostID,
-                        deviceToken: token, over: transport)
+                        deviceToken: token, over: files)
                 case .clear:
                     try await ceremony.clearLiveActivityToken(
-                        writtenToken, hostID: hostID, deviceToken: token, over: transport)
+                        writtenToken, hostID: hostID, deviceToken: token, over: files)
                 }
             }
+            // A write that lands after its Host left the catalog records
+            // nothing, even when its writer was cancelled and so never
+            // reaches the writer's own catalog check.
+            guard supportedHostIDs().contains(hostID) else { return true }
             switch job {
             case .set(let hex, _): writtenLiveActivityTokens[hostID] = hex
             case .clear: writtenLiveActivityTokens[hostID] = nil
@@ -567,7 +806,12 @@ final class HostLiveActivityCoordinator {
     }
 
     private func retryDirtyPipes(onlyIfConnected: Bool) {
+        let known = supportedHostIDs()
         for (hostID, pipe) in pipes where pipe.isDirty {
+            guard known.contains(hostID) else {
+                pipes[hostID] = nil
+                continue
+            }
             if onlyIfConnected, connectionStatus(hostID) != .connected { continue }
             pump(hostID)
         }

@@ -45,8 +45,24 @@ enum SettingsAgentListDestination: String, Sendable {
     }
 }
 
-/// The Settings tab's root, or on iPad a sheet's: a shallow menu into Agent
-/// fields, appearance and notifications.
+/// Settings › Overlay Networks, under the same identity/metatype/destination
+/// convention as the other routes.
+enum SettingsOverlayNetworksDestination: String, Sendable {
+    case networks = "settings.overlayNetworks"
+
+    var destinationTypeName: String { String(reflecting: OverlayNetworksSettingsView.self) }
+
+    @MainActor
+    func destinationView(
+        store: OverlayNetworkStore, onHostAdded: @escaping (Host.ID) -> Void
+    ) -> OverlayNetworksSettingsView {
+        OverlayNetworksSettingsView(store: store, onHostAdded: onHostAdded)
+    }
+}
+
+/// The Settings tab's root, on iPad a sheet's, or with both GitHub and Usage
+/// on a page the Hosts tab pushes: a shallow menu into Agent fields,
+/// notifications and appearance (theme, terminal and Chat).
 /// Keeping it a menu means the per-Host notification rows can grow without
 /// pushing the appearance controls out of reach, and vice versa.
 struct SettingsView: View {
@@ -57,14 +73,31 @@ struct SettingsView: View {
     let relaySettings: NotificationRelaySettings
     let liveActivities: HostLiveActivityCoordinator
     let console: ConsoleStore
+    /// The Hosts Agents & Accounts reads (`HostStore.integratedHosts`).
     let hosts: [Host]
+    /// The Hosts Agent List Fields lays out (`HostStore.rowLayoutHosts`).
+    let rowLayoutHosts: [Host]
+    let onHostAdded: (Host.ID) -> Void
+    /// Opens a core Host's page in Hosts with its Host Helper sheet up.
+    var openHostHelper: (@MainActor (Host.ID) -> Void)? = nil
     /// Closes Settings where it is presented as a sheet, as on iPad; nil
     /// where it is a tab.
     var onDone: (@MainActor () -> Void)? = nil
+    /// Pushed on another page's navigation stack, so it brings none of its own.
+    var isPushed = false
+    /// Injected app-wide by `ContentView`; absent in previews, where the
+    /// Overlay Networks row is left out.
+    @Environment(OverlayNetworkStore.self) private var overlayNetworks: OverlayNetworkStore?
+    /// Injected app-wide by `ContentView`; absent in previews.
+    @Environment(VoiceInputSession.self) private var voiceInput: VoiceInputSession?
+    /// Counts Clear Chat Cache taps, which empty Downloaded Files too.
+    @State private var chatCacheClears = 0
 
     static let agentListDestination = SettingsAgentListDestination.fields
+    static let overlayNetworksDestination = SettingsOverlayNetworksDestination.networks
 
     static let repositoryURL = URL(string: "https://github.com/ZingerLittleBee/Heeler")
+    static let documentationURL = URL(string: "https://docs.heelerapp.com")
 
     /// Semantic identity of the About → Acknowledgements route.
     ///
@@ -76,8 +109,14 @@ struct SettingsView: View {
     /// Rows in the About section, in display order. The body iterates this
     /// list; the Acknowledgements entry is a navigation destination, not a
     /// static label, and its id is `acknowledgementsRouteID`.
+    static let gitHubFooter =
+        String(localized: "Shows the pull requests and issues that the gh command on your Hosts reads. Turn off to hide the GitHub tab and remove the lists saved on this device.")
+
     static var aboutRows: [AboutRow] {
         var rows: [AboutRow] = [.version, .setupGuide]
+        if documentationURL != nil {
+            rows.append(.documentation)
+        }
         if repositoryURL != nil {
             rows.append(.starOnGitHub)
         }
@@ -93,6 +132,7 @@ struct SettingsView: View {
     enum AboutRow: Equatable, Identifiable {
         case version
         case setupGuide
+        case documentation
         case starOnGitHub
         case acknowledgements
         case privacyPolicy
@@ -102,6 +142,7 @@ struct SettingsView: View {
             case .version: "settings.about.version"
             case .setupGuide: SettingsAboutDestination.setupGuide.rawValue
             case .acknowledgements: SettingsView.acknowledgementsRouteID
+            case .documentation: "settings.about.documentation"
             case .starOnGitHub: "settings.about.starOnGitHub"
             case .privacyPolicy: "settings.about.privacyPolicy"
             }
@@ -117,66 +158,141 @@ struct SettingsView: View {
             .setupGuide
         case .acknowledgements:
             .acknowledgements
-        case .version, .starOnGitHub, .privacyPolicy:
+        case .version, .documentation, .starOnGitHub, .privacyPolicy:
             nil
         }
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    NavigationLink {
-                        Self.agentListDestination.destinationView(console: console, hosts: hosts)
-                    } label: {
-                        Label("Agent List Fields", systemImage: "list.bullet.rectangle")
-                    }
-                    .accessibilityIdentifier(Self.agentListDestination.rawValue)
-                    NavigationLink {
-                        NotificationSettingsView(
-                            pushRegistration: pushRegistration,
-                            notificationPreferences: notificationPreferences,
-                            relaySettings: relaySettings,
-                            liveActivities: liveActivities,
-                            pluginStatuses: console.pluginStatuses,
-                            refreshPluginStatuses: { [console] in
-                                await console.refreshPluginStatuses(for: $0)
-                            })
-                    } label: {
-                        Label("Notifications", systemImage: "bell.badge")
-                    }
-                    appearancePicker
-                    NavigationLink {
-                        TerminalAppearanceSettingsView(terminal: terminal)
-                    } label: {
-                        Label("Terminal Appearance", systemImage: "paintpalette")
-                    }
-                }
+        if isPushed {
+            form
+        } else {
+            NavigationStack { form }
+                // Covers every pushed page too.
+                .readableColumn()
+        }
+    }
 
-                Section {
-                    ForEach(Self.aboutRows) { row in
-                        aboutRow(row)
+    private var form: some View {
+        Form {
+            Section {
+                NavigationLink {
+                    Self.agentListDestination.destinationView(console: console, hosts: rowLayoutHosts)
+                } label: {
+                    Label("Agent List Fields", systemImage: "list.bullet.rectangle")
+                }
+                .accessibilityIdentifier(Self.agentListDestination.rawValue)
+                NavigationLink {
+                    AgentsAndAccountsSettingsView(console: console, hosts: hosts)
+                } label: {
+                    Label("Agents & Accounts", systemImage: "person.crop.rectangle.stack")
+                }
+                .accessibilityIdentifier("settings.agentsAndAccounts")
+                NavigationLink {
+                    NotificationSettingsView(
+                        pushRegistration: pushRegistration,
+                        notificationPreferences: notificationPreferences,
+                        relaySettings: relaySettings,
+                        liveActivities: liveActivities,
+                        pluginStatuses: console.pluginStatuses,
+                        refreshPluginStatuses: { [console] in
+                            await console.refreshPluginStatuses(for: $0)
+                        },
+                        openHostHelper: openHostHelper)
+                } label: {
+                    Label("Notifications", systemImage: "bell.badge")
+                }
+                NavigationLink {
+                    AppearanceSettingsView(terminal: terminal, appearance: appearance)
+                } label: {
+                    Label("Appearance", systemImage: "paintpalette")
+                }
+                // iOS keeps an app's language in the app's own Settings page.
+                if let appSettings = URL(string: UIApplication.openSettingsURLString) {
+                    ExternalLinkRow(
+                        "Language", systemImage: "globe", destination: appSettings,
+                        value: Self.languageName)
+                        .accessibilityIdentifier("settings.language")
+                }
+                if let voiceInput {
+                    NavigationLink {
+                        VoiceInputSettingsView(settings: voiceInput.settings)
+                    } label: {
+                        LabeledContent {
+                            Text(voiceInput.settings.service?.displayName ?? String(localized: "Off"))
+                        } label: {
+                            Label("Voice Input", systemImage: "mic")
+                        }
                     }
-                } header: {
-                    Text("About")
-                } footer: {
-                    if Self.repositoryURL != nil {
-                        Text("Heeler is free and open source. If it helps you, a star on GitHub means a lot.")
-                    }
+                    .accessibilityIdentifier("settings.voiceInput")
                 }
             }
-            .readableColumnPage()
-            .navigationTitle("Settings")
-            .toolbar {
-                if let onDone {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Done", action: onDone)
+
+            Section {
+                NavigationLink {
+                    AgentUsageSettingsView(console: console)
+                } label: {
+                    LabeledContent {
+                        Text(console.isUsageEnabled ? String(localized: "On") : String(localized: "Off"))
+                    } label: {
+                        Label(ConsoleTab.usage.title, systemImage: "chart.bar.xaxis")
                     }
+                }
+                .accessibilityIdentifier("settings.usage")
+            }
+
+            Section {
+                Toggle(isOn: Binding(
+                    get: { console.isGitHubEnabled },
+                    set: { console.setGitHubEnabled($0) }
+                )) {
+                    Label(ConsoleTab.github.title, systemImage: ConsoleTab.gitHubSymbol)
+                }
+                .accessibilityIdentifier("settings.github")
+            } footer: {
+                Text(Self.gitHubFooter)
+            }
+
+            if let overlayNetworks {
+                Section {
+                    NavigationLink {
+                        Self.overlayNetworksDestination.destinationView(
+                            store: overlayNetworks, onHostAdded: onHostAdded)
+                    } label: {
+                        Label("Overlay Networks", systemImage: "point.3.connected.trianglepath.dotted")
+                    }
+                    .accessibilityIdentifier(Self.overlayNetworksDestination.rawValue)
+                } header: {
+                    Text("Connections")
+                }
+            }
+
+            ChatCacheSettingsSection(
+                cache: console.chatCache, alsoClearing: [console.hostFileCache],
+                didClear: { chatCacheClears += 1 })
+            HostFileCacheSettingsSection(cache: console.hostFileCache, remeasuring: chatCacheClears)
+
+            Section {
+                ForEach(Self.aboutRows) { @Sendable row in
+                    MainActorContent { aboutRow(row) }
+                }
+            } header: {
+                Text("About")
+            } footer: {
+                if Self.repositoryURL != nil {
+                    Text("Heeler is free and open source. If it helps you, a star on GitHub means a lot.")
                 }
             }
         }
-        // Covers every pushed page too.
-        .readableColumn()
+        .readableColumnPage()
+        .navigationTitle("Settings")
+        .toolbar {
+            if let onDone {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done", action: onDone)
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -196,6 +312,10 @@ struct SettingsView: View {
                     Label("Setup Guide", systemImage: "book")
                 }
                 .accessibilityIdentifier(destination.rawValue)
+            }
+        case .documentation:
+            if let documentationURL = Self.documentationURL {
+                ExternalLinkRow("Documentation", systemImage: "text.book.closed", destination: documentationURL)
             }
         case .starOnGitHub:
             if let repositoryURL = Self.repositoryURL {
@@ -219,22 +339,6 @@ struct SettingsView: View {
         }
     }
 
-    /// The app's own light/dark override. A menu picker, not a pushed screen:
-    /// three options do not earn a navigation level.
-    private var appearancePicker: some View {
-        Picker(
-            selection: Binding(
-                get: { appearance.selection },
-                set: { appearance.select($0) })
-        ) {
-            ForEach(AppAppearanceOption.allCases) { option in
-                Text(option.title).tag(option)
-            }
-        } label: {
-            Label("Appearance", systemImage: "circle.lefthalf.filled")
-        }
-    }
-
     /// "0.1.0 (1)": marketing version plus build number, the pair App Store
     /// Connect and TestFlight feedback identify a build by.
     private static var versionString: String {
@@ -243,29 +347,44 @@ struct SettingsView: View {
         let build = info?["CFBundleVersion"] as? String
         return build.map { "\(version) (\($0))" } ?? version
     }
+
+    /// The language Heeler shows, named in that language: the localization
+    /// iOS chose from the user's preferences and the app's catalog.
+    static var languageName: String {
+        let identifier = Bundle.main.preferredLocalizations.first ?? "en"
+        return Locale(identifier: identifier).localizedString(forIdentifier: identifier) ?? identifier
+    }
 }
 
 /// A Settings row that leaves the app. The title stays primary like its
 /// navigation siblings; a default `Link` would tint the whole row as a button.
-/// The trailing arrow says the row opens outside Heeler.
+/// The trailing arrow says the row opens outside Heeler; a `value` before it
+/// says what the setting there is now.
 struct ExternalLinkRow: View {
     let title: LocalizedStringKey
     let systemImage: String
     let destination: URL
+    let value: String?
 
-    init(_ title: LocalizedStringKey, systemImage: String, destination: URL) {
+    init(_ title: LocalizedStringKey, systemImage: String, destination: URL, value: String? = nil) {
         self.title = title
         self.systemImage = systemImage
         self.destination = destination
+        self.value = value
     }
 
     var body: some View {
         Link(destination: destination) {
             LabeledContent {
-                Image(systemName: "arrow.up.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
-                    .accessibilityHidden(true)
+                HStack(spacing: 6) {
+                    if let value {
+                        Text(value).foregroundStyle(Color.secondary)
+                    }
+                    Image(systemName: "arrow.up.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                        .accessibilityHidden(true)
+                }
             } label: {
                 Label {
                     Text(title).foregroundStyle(Color.primary)

@@ -1,6 +1,6 @@
 # Heeler iPad App Store mockups
 
-Seven landscape exports for the 13-inch iPad screenshot slot. Each export is
+Nine landscape exports for the 13-inch iPad screenshot slot. Each export is
 an opaque RGB PNG at 2752 × 2064 pixels. The numbered filenames define the proposed
 upload order, with the floating-window presentation first.
 
@@ -9,31 +9,42 @@ upload order, with the floating-window presentation first.
 | Order | Export | Focus |
 | --- | --- | --- |
 | 1 | `exports/01-fits-your-workspace.png` | A real floating Heeler window on iPad |
-| 2 | `exports/02-every-agent-one-console.png` | Agent sidebar and a selected Claude Code conversation |
-| 3 | `exports/03-type-directly-stay-in-flow.png` | Direct Input with its shortcut row and the iOS keyboard |
-| 4 | `exports/04-see-what-changed.png` | Changes for an Agent's Checkout beside the Agent sidebar |
-| 5 | `exports/05-every-change-line-by-line.png` | A file's side-by-side diff with edited words marked |
-| 6 | `exports/06-skills-within-reach.png` | Skills in the Direct Input tools keyboard |
-| 7 | `exports/07-a-shell-when-you-need-one.png` | Terminals sidebar and a Shell Terminal in Keys mode |
+| 2 | `exports/01a-herdr-tmux-rex.png` | One Host's row and its four Servers: Herdr TUI, Herdr Core, Tmux and Rex |
+| 3 | `exports/01b-just-say-it.png` | Voice Input: the recording bar, then the transcribed draft |
+| 4 | `exports/02-every-agent-one-console.png` | Agent sidebar and a selected Claude Code conversation |
+| 5 | `exports/03-type-directly-stay-in-flow.png` | Direct Input with its shortcut row and the iOS keyboard |
+| 6 | `exports/04-see-what-changed.png` | Changes for an Agent's Checkout beside the Agent sidebar |
+| 7 | `exports/05-every-change-line-by-line.png` | A file's side-by-side diff with edited words marked |
+| 8 | `exports/06-skills-within-reach.png` | Skills in the Direct Input tools keyboard |
+| 9 | `exports/07-a-shell-when-you-need-one.png` | Terminals sidebar and a Shell Terminal in Keys mode |
 
-`contact-sheet.jpg` provides an overview; `index.html` links the seven full-size
-exports. Neither the contact sheet nor the source captures belong in the upload
-set. The locally generated `../ipad-13-app-store.zip` contains only the seven
+`../servers/compose_servers.py` renders the Servers export and
+`../voice/compose_voice.py` the Voice Input export; their sources are in
+`../servers/` and `../voice/`. `compose_mockups.py` renders the other seven,
+and only those seven appear in `manifest.json`, `contact-sheet.jpg` and
+`index.html`. Neither the contact sheet nor the source captures belong in the
+upload set. The locally generated `../ipad-13-app-store.zip` contains only the
 exports and is excluded from Git.
 
 ## Source preservation
 
 - The sources are real captures from the iPad Pro 13-inch (M5) (16GB) simulator
-  on iOS 27.0, UDID `A993BBE0-BD87-4807-8541-34A23C15C6A9`, taken on 2026-09-28
-  against a live herdr on this Mac. They show the iPad sidebar console. The
-  console, windowed, and Changes captures were retaken on 2026-10-02.
-- The same captures are copied to `docs/images/*-ipad.png` for the README and to
+  on iOS 27.0, UDID `A993BBE0-BD87-4807-8541-34A23C15C6A9`, taken on 2026-11-01.
+  The app connected over SSH to an isolated herdr backend on this Mac
+  (`scripts/isolated-herdr-backend.py`), not demo fixtures. Claude Code and Codex
+  ran real sessions on small demo repositories, so the conversations, approval
+  prompt, Changes, diffs, Skills, and shell output are their real output.
+- `01-console.png` and `05-windowed-console.png` were retaken on 2026-11-22 for
+  the glass Composer, on the same simulator model (UDID
+  `9CAC7E2E-7D4D-4D58-85ED-C30FAA399BD8`) against the `scripts/store-shots.py`
+  rig, from an app built at `a91b5045`.
+- The captures are copied to `docs/images/*-ipad.png` for the README and to
   `landing/src/assets/screens/*-ipad.png` for the landing page.
-- The session titles in the captures remain in Chinese, as captured.
 - Source captures are copied unchanged. The renderer scales each 4:3 capture
   uniformly to 2112 × 1584, with a small rounded corner mask. It does not redraw,
   rearrange, stretch, or replace any application content.
-- The generated background is shared with `../iphone-6.9/assets/background.png`.
+- `../backdrop.py` draws the background, as it does for iPhone: neutral graphite
+  with a faint light in each image's accent behind the top of the screenshot.
   Headlines, subheads, frame, and shadow are deterministic compositions adapted
   from the existing iPhone renderer and the approved iPad HTML preview.
 - Source and export SHA-256 values, copy, geometry, and format are recorded in
@@ -52,7 +63,7 @@ Connect upload or product-page preview was performed.
 
 ## Regenerate
 
-From the repository root, with Pillow installed:
+From the repository root, with Pillow and NumPy installed:
 
 ```sh
 python3 output/app-store/ipad-13/compose_mockups.py

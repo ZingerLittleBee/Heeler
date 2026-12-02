@@ -1,15 +1,20 @@
 import SwiftUI
+import UIKit
 
 struct WorktreeDetailView: View {
     @State private var store: WorktreeDetailStore
+    /// Where a failure goes once the sheet is off screen.
+    let reportAfterLeaving: ((String) -> Void)?
     let onRemoved: (WorktreeRemovalReceipt) -> Void
     @Environment(\.dismiss) private var dismiss
 
     init(
         store: WorktreeDetailStore,
+        reportAfterLeaving: ((String) -> Void)? = nil,
         onRemoved: @escaping (WorktreeRemovalReceipt) -> Void
     ) {
         _store = State(initialValue: store)
+        self.reportAfterLeaving = reportAfterLeaving
         self.onRemoved = onRemoved
     }
 
@@ -65,7 +70,7 @@ struct WorktreeDetailView: View {
                 }
             }
             .confirmationDialog(
-                store.confirmation?.title ?? "Remove worktree?",
+                store.confirmation?.title ?? String(localized: "Remove worktree?"),
                 isPresented: confirmationPresented,
                 titleVisibility: .visible
             ) {
@@ -81,19 +86,19 @@ struct WorktreeDetailView: View {
                 feedbackTitle,
                 isPresented: feedbackPresented
             ) {
-                if store.refusalOffersChanges {
-                    Button("Show Changes") { store.showChanges() }
-                }
-                Button("OK", role: .cancel) { store.dismissFeedback() }
+                feedbackActions
             } message: {
-                Text(feedbackMessage)
+                Text(store.feedbackMessage)
             }
             .onChange(of: store.removalPhase) { _, phase in
                 guard case .removed(let receipt) = phase else { return }
                 onRemoved(receipt)
                 dismiss()
             }
+            .onAppear { store.didReturnToScreen() }
+            .onDisappear { store.didLeaveScreen(reportingTo: reportAfterLeaving) }
             .task { await store.loadBranchIfNeeded() }
+            .task { await store.loadRemovalRiskIfNeeded() }
         }
     }
 
@@ -111,19 +116,26 @@ struct WorktreeDetailView: View {
             })
     }
 
-    private var feedbackTitle: String {
-        switch store.removalPhase {
-        case .unconfirmed: "Removal Unconfirmed"
-        default: "Couldn't Remove Worktree"
+    @ViewBuilder
+    private var feedbackActions: some View {
+        if store.refusalOffersChanges {
+            Button("Show Changes") { store.showChanges() }
         }
+        if let command = store.refusalCommand {
+            // Captured when the alert is built, so the copy does not depend
+            // on whether this action or the alert's dismissal runs first.
+            Button("Copy Command") {
+                UIPasteboard.general.string = command
+                store.dismissFeedback()
+            }
+        }
+        Button("OK", role: .cancel) { store.dismissFeedback() }
     }
 
-    private var feedbackMessage: String {
+    private var feedbackTitle: String {
         switch store.removalPhase {
-        case .failed(let message): message
-        case .stale(let message): message
-        case .unconfirmed: WorktreeRemovalError.outcomeUnconfirmed.message
-        default: ""
+        case .unconfirmed: String(localized: "Removal Unconfirmed")
+        default: String(localized: "Couldn't Remove Worktree")
         }
     }
 

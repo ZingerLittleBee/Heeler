@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 import Testing
 import UIKit
 
@@ -348,8 +347,7 @@ struct AgentRowChangesTests {
                 status: .idle, workspaceID: "w1", tabID: "w1:t1", paneID: pane,
                 cwd: directory ?? "", revision: 1, name: nil),
             workspaceLabel: nil,
-            repositoryCheckout: nil,
-            lastOutputSnippet: nil)
+            repositoryCheckout: nil)
     }
 
     private static func badge(_ store: ChangesStore?) -> ChangesBadge? {
@@ -551,186 +549,6 @@ struct AgentRowChangesTests {
         await Self.waitUntilSettled(store, .loaded(second.changes))
         #expect(await transport.changesReadRequests.count == 2)
         #expect(fixture.rows.store(for: fixture.agent) === store)
-    }
-
-    /// Agent detail's status line shows the row's totals just before the
-    /// Host's latency, past a hairline, at that line's size, and counts as a row while it
-    /// shows: with no list row on screen, as on iPhone, an exit from Working
-    /// still rereads, and stops once the line goes.
-    @Test func theDetailStatusLineShowsTheTotalsAndCountsAsARow() async throws {
-        let transport = ScriptedTransport()
-        let first = try ChangesBadgeTests.read(added: 12, removed: 7)
-        let second = try ChangesBadgeTests.read(added: 1, removed: 1)
-        await transport.scriptChangesReads([.success(first), .success(second)])
-        let clock = ChangesManualSleeper()
-        let feed = StatusFeed(.working)
-        defer { feed.finish() }
-        let fixture = Self.fixture(transport: transport, clock: clock, feed: feed)
-        defer { fixture.rows.retain { _ in false } }
-        let controller = UIHostingController(
-            rootView: AnyView(
-                AgentDetailStatusChrome(
-                    status: .idle,
-                    hostTelemetry: HostTelemetryPresentation(
-                        status: .connected, latency: .milliseconds(12)),
-                    changes: AgentDetailChanges(rows: fixture.rows, agent: fixture.agent),
-                    chromeColorScheme: .dark)
-                    .environment(\.locale, Locale(identifier: "en_US"))))
-        controller.safeAreaRegions = []
-        let window = try await makeTestWindow(
-            frame: CGRect(x: 0, y: 0, width: 402, height: 80), rootViewController: controller)
-        defer { window.isHidden = true }
-        // The line appears on a later hosting pass; its row then settles.
-        for _ in 0..<100 {
-            if await !clock.durations.isEmpty { break }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        #expect(await clock.durations == [.milliseconds(300)])
-        await Self.drain()
-        await clock.fireAll()
-        let store = try #require(fixture.rows.store(for: fixture.agent))
-        await Self.waitUntilSettled(store, .loaded(first.changes))
-
-        let root: UIView = controller.view
-        let totals = try #require(await Self.frame(
-            labeled: "Changes: 12 lines added, 7 lines removed", in: root))
-        let latency = try #require(AccessibilityProbe.frame(
-            labeled: "Host API connection latency", in: root))
-        #expect(abs(totals.midY - latency.midY) <= 1, "\(totals) and \(latency) sit on different lines")
-        #expect(abs(totals.height - latency.height) <= 1, "\(totals) and \(latency) differ in size")
-        #expect(totals.maxX <= latency.minX, "\(totals) overlaps \(latency)")
-        // Two spacings and the hairline between them.
-        #expect(latency.minX - totals.maxX <= 11.5, "\(totals) sits apart from \(latency)")
-        // Tide's git item follows the Agent status, on the same line.
-        let git = try #require(AccessibilityProbe.frame(labeled: "Git", in: root))
-        let status = try #require(AccessibilityProbe.frame(labeled: "Agent status", in: root))
-        #expect(abs(git.midY - totals.midY) <= 1, "\(git) and \(totals) sit on different lines")
-        #expect(git.minX >= status.maxX, "\(git) overlaps \(status)")
-        #expect(git.maxX <= totals.minX, "\(git) overlaps \(totals)")
-
-        await Self.exitWorking(feed, clock: clock)
-        await Self.waitUntilSettled(store, .loaded(second.changes))
-        #expect(await transport.changesReadRequests.count == 2)
-
-        controller.rootView = AnyView(EmptyView())
-        controller.view.layoutIfNeeded()
-        await Self.drain()
-        await Self.exitWorking(feed, clock: clock)
-        #expect(await transport.changesReadRequests.count == 2)
-    }
-
-    /// On a narrow iPhone, a long branch shortens so the whole line fits:
-    /// the status, Tide's counts, the totals, and the latency stay whole.
-    @Test func aLongBranchGivesWayOnANarrowStatusLine() async throws {
-        var changes = TideGitItemTests.changes(
-            branch: .named("feature/checkout-retry-keeps-the-cart"),
-            files: (0..<27).map { TideGitItemTests.file("f\($0).swift", staging: .both) },
-            untracked: 9, upstream: .tracking(ahead: 12, behind: 3))
-        changes.totals.added = 1_234
-        changes.totals.removed = 567
-        let read = CheckoutChangesRead(changes: changes, directoryPrefix: Data())
-        let clock = ChangesManualSleeper()
-        let store = ChangesStore(
-            directory: { Self.trackingDirectory }, read: { _ in read },
-            sleep: { try await clock.sleep($0) })
-        await store.refresh()
-        let rows = AgentRowChanges { _ in store }
-        defer { rows.retain { _ in false } }
-        let width: CGFloat = 375
-        let controller = UIHostingController(
-            rootView: AnyView(
-                AgentDetailStatusChrome(
-                    status: .working,
-                    hostTelemetry: HostTelemetryPresentation(
-                        status: .connected, latency: .milliseconds(120)),
-                    changes: AgentDetailChanges(
-                        rows: rows, agent: Self.agent(directory: Self.trackingDirectory)),
-                    chromeColorScheme: .dark)
-                    .environment(\.locale, Locale(identifier: "en_US"))))
-        controller.safeAreaRegions = []
-        let window = try await makeTestWindow(
-            frame: CGRect(x: 0, y: 0, width: width, height: 80), rootViewController: controller)
-        defer { window.isHidden = true }
-
-        let root: UIView = controller.view
-        let totals = try #require(await Self.frame(
-            labeled: "Changes: 1,234 lines added, 567 lines removed", in: root))
-        let frames = [
-            try #require(AccessibilityProbe.frame(labeled: "Agent status", in: root)),
-            try #require(AccessibilityProbe.frame(labeled: "Git", in: root)),
-            totals,
-            try #require(AccessibilityProbe.frame(labeled: "Host API connection latency", in: root)),
-        ]
-        for (left, right) in zip(frames, frames.dropFirst()) {
-            #expect(left.maxX <= right.minX + 0.5, "\(left) overlaps \(right)")
-            #expect(abs(left.midY - right.midY) <= 1, "\(left) and \(right) sit on different lines")
-        }
-        #expect(frames[0].minX >= 0 && frames[3].maxX <= width + 0.5)
-        // Exact totals still fit beside the shortened branch.
-        let element = try #require(AccessibilityProbe.elements(
-            labeled: "Changes: 1,234 lines added, 567 lines removed", in: root).first)
-        #expect(AgentCardChangesTotalsTests.identifier(of: element) == "agent-status-changes.exact")
-    }
-
-    /// The git item and the totals open Changes, each as its own button;
-    /// the status and the latency do not.
-    @Test func theStatusLineOpensChanges() async throws {
-        var changes = TideGitItemTests.changes(
-            branch: .named("main"),
-            files: [TideGitItemTests.file("a.swift", staging: .unstaged)],
-            untracked: 0, upstream: nil)
-        changes.totals.added = 12
-        changes.totals.removed = 7
-        let read = CheckoutChangesRead(changes: changes, directoryPrefix: Data())
-        let clock = ChangesManualSleeper()
-        let store = ChangesStore(
-            directory: { Self.trackingDirectory }, read: { _ in read },
-            sleep: { try await clock.sleep($0) })
-        await store.refresh()
-        let rows = AgentRowChanges { _ in store }
-        defer { rows.retain { _ in false } }
-        var opened = 0
-        let controller = UIHostingController(
-            rootView: AnyView(
-                AgentDetailStatusChrome(
-                    status: .idle,
-                    hostTelemetry: HostTelemetryPresentation(
-                        status: .connected, latency: .milliseconds(12)),
-                    changes: AgentDetailChanges(
-                        rows: rows, agent: Self.agent(directory: Self.trackingDirectory),
-                        open: { opened += 1 }),
-                    chromeColorScheme: .dark)
-                    .environment(\.locale, Locale(identifier: "en_US"))))
-        controller.safeAreaRegions = []
-        let window = try await makeTestWindow(
-            frame: CGRect(x: 0, y: 0, width: 402, height: 80), rootViewController: controller)
-        defer { window.isHidden = true }
-
-        let root: UIView = controller.view
-        _ = try #require(await Self.frame(
-            labeled: "Changes: 12 lines added, 7 lines removed", in: root))
-        for label in ["Git", "Changes: 12 lines added, 7 lines removed"] {
-            let element = try #require(AccessibilityProbe.elements(labeled: label, in: root).first)
-            #expect(element.accessibilityTraits.contains(.button), "\(label) is not a button")
-            #expect(element.accessibilityActivate(), "\(label) did not activate")
-        }
-        #expect(opened == 2)
-        for label in ["Agent status", "Host API connection latency"] {
-            let element = try #require(AccessibilityProbe.elements(labeled: label, in: root).first)
-            #expect(!element.accessibilityTraits.contains(.button), "\(label) is a button")
-        }
-    }
-
-    /// The totals publish after the read settles; the hosted line lays
-    /// them out on its next pass.
-    private static func frame(labeled label: String, in root: UIView) async -> CGRect? {
-        for _ in 0..<50 {
-            root.setNeedsLayout()
-            root.layoutIfNeeded()
-            if let frame = AccessibilityProbe.frame(labeled: label, in: root) { return frame }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return nil
     }
 
     @Test func aTimedOutRefreshHidesTheTotalsAndTheNextSuccessRestoresThem() async throws {
@@ -1253,6 +1071,43 @@ struct AgentRowChangesTests {
         #expect(await transport.changesReadRequests.isEmpty)
     }
 
+    @Test func activeScrollDefersAutomaticReadsUntilSettledAndCachesCheckoutBranch() async throws {
+        let transport = ScriptedTransport()
+        let first = try ChangesBadgeTests.read(added: 12, removed: 7)
+        let second = try ChangesBadgeTests.read(added: 4, removed: 1)
+        await transport.scriptChangesReads([.success(first), .success(second)])
+        let clock = ChangesManualSleeper()
+        let feed = StatusFeed(.working)
+        defer { feed.finish() }
+        let fixture = Self.fixture(transport: transport, clock: clock, feed: feed)
+        defer { fixture.rows.retain { _ in false } }
+
+        fixture.rows.setScrollActive(true)
+        fixture.rows.rowAppeared(fixture.agent)
+        await Self.drain()
+        await clock.fireAll()
+        await Self.drain()
+        // While actively scrolling, the row waits instead of running git reads mid-pan.
+        #expect(await transport.changesReadRequests.isEmpty)
+        #expect(fixture.rows.branch(at: Self.trackingDirectory, for: [fixture.agent]) == nil)
+
+        // Settling flushes the pending read and caches the proven checkout branch.
+        fixture.rows.setScrollActive(false)
+        let store = try #require(fixture.rows.store(for: fixture.agent))
+        await Self.waitUntilSettled(store, .loaded(first.changes))
+        #expect(await transport.changesReadRequests.count == 1)
+        #expect(
+            fixture.rows.branch(at: Self.trackingDirectory, for: [fixture.agent])
+                == first.changes.head.branch)
+
+        // Subsequent file changes on the same branch keep the cached branch steady.
+        await Self.exitWorking(feed, clock: clock)
+        await Self.waitUntilSettled(store, .loaded(second.changes))
+        #expect(
+            fixture.rows.branch(at: Self.trackingDirectory, for: [fixture.agent])
+                == second.changes.head.branch)
+    }
+
     static func drain() async {
         for _ in 0..<100 { await Task.yield() }
     }
@@ -1284,78 +1139,6 @@ struct AgentRowChangesTests {
     }
 }
 
-/// Hosted accessibility lookups for the list row tests: every
-/// visible element with a label, and where it sits.
-@MainActor
-enum AccessibilityProbe {
-    static func elements(labeled label: String, in root: UIView) -> [NSObject] {
-        root.layoutIfNeeded()
-        var visited = Set<ObjectIdentifier>()
-        var found: [NSObject] = []
-        func visit(_ node: NSObject) {
-            guard visited.insert(ObjectIdentifier(node)).inserted,
-                !node.accessibilityElementsHidden
-            else { return }
-            if node.accessibilityLabel == label, frame(of: node, in: root).width > 0 {
-                found.append(node)
-            }
-            for object in node.accessibilityElements ?? [] {
-                if let object = object as? NSObject { visit(object) }
-            }
-            let count = node.accessibilityElementCount()
-            if count > 0, count != NSNotFound {
-                for index in 0..<count {
-                    if let object = node.accessibilityElement(at: index) as? NSObject {
-                        visit(object)
-                    }
-                }
-            }
-            if let view = node as? UIView { view.subviews.forEach(visit) }
-        }
-        visit(root)
-        return found
-    }
-
-    static func frame(of node: NSObject, in root: UIView) -> CGRect {
-        if let view = node as? UIView {
-            return view.convert(view.bounds, to: root)
-        }
-        return root.convert(node.accessibilityFrame, from: nil)
-    }
-
-    /// Every visible element's label, including rows that combine their
-    /// children into one.
-    static func labels(in root: UIView) -> [String] {
-        root.layoutIfNeeded()
-        var visited = Set<ObjectIdentifier>()
-        var found: [String] = []
-        func visit(_ node: NSObject) {
-            guard visited.insert(ObjectIdentifier(node)).inserted,
-                !node.accessibilityElementsHidden
-            else { return }
-            if let label = node.accessibilityLabel, !label.isEmpty { found.append(label) }
-            for object in node.accessibilityElements ?? [] {
-                if let object = object as? NSObject { visit(object) }
-            }
-            let count = node.accessibilityElementCount()
-            if count > 0, count != NSNotFound {
-                for index in 0..<count {
-                    if let object = node.accessibilityElement(at: index) as? NSObject {
-                        visit(object)
-                    }
-                }
-            }
-            if let view = node as? UIView { view.subviews.forEach(visit) }
-        }
-        visit(root)
-        return found
-    }
-
-    static func frame(labeled label: String, in root: UIView) -> CGRect? {
-        elements(labeled: label, in: root).first.map { frame(of: $0, in: root) }
-    }
-}
-
 /// The totals as an Agents list card lays them out.
 @MainActor
 @Suite("Agent card Changes totals", .timeLimit(.minutes(1)))
@@ -1366,113 +1149,146 @@ struct AgentCardChangesTotalsTests {
         agent: Agent(
             terminalID: "term_a", kind: "claude", title: "Fix the flaky test",
             status: .idle, workspaceID: "w1", tabID: "w1:t1", paneID: "w1:p1",
-            cwd: "/work/proj", revision: 3),
+            cwd: "/work/proj", revision: 3, terminalTitleStripped: "Fix the flaky test"),
         workspaceLabel: "proj",
         repositoryCheckout: nil)
 
-    private static func store(added: Int, removed: Int) async throws -> ChangesStore {
-        let read = try ChangesBadgeTests.read(added: added, removed: removed)
-        let store = ChangesStore(directory: { "/home/dev/src/tracking" }) { _ in read }
-        await store.refresh()
-        return store
-    }
+    /// A layout that leaves its right side unsaved uses `defaultTrailing`:
+    /// the Host ends Row 1 (the title, or Row 1's line under a heading) and
+    /// the totals end Row 2.
+    @Test func defaultTrailingPlacesHostOnRowOneAndTotalsOnRowTwo() {
+        let presentation = AgentCardPresentation(agent: Self.agent, layout: .consoleDefault)
+        let lines = AgentCardLines(
+            presentation: presentation, headingTakesTitle: false, showsHost: true, showsTotals: true)
+        #expect(lines.title == [.host])
+        #expect(lines.details.map(\.leading) == Array(presentation.rows.dropFirst()))
+        #expect(lines.details.map(\.trailing) == [[.changes]])
 
-    private static func host(
-        _ store: ChangesStore?, width: CGFloat, layout: AgentRowLayout = .heelerDefault
-    ) async throws -> (UIHostingController<AnyView>, UIWindow) {
-        let controller = UIHostingController(
-            rootView: AnyView(
-                AgentCardView(agent: agent, layout: layout, changes: store)
-                    .environment(\.locale, Locale(identifier: "en_US"))
-                    .frame(width: width)
-                    .fixedSize(horizontal: false, vertical: true)))
-        controller.safeAreaRegions = []
-        let window = try await makeTestWindow(
-            frame: CGRect(x: 0, y: 0, width: width, height: 400), rootViewController: controller)
-        controller.view.layoutIfNeeded()
-        return (controller, window)
-    }
-
-    static func identifier(of node: NSObject) -> String? {
-        let getter = #selector(getter: UIAccessibilityIdentification.accessibilityIdentifier)
-        guard node.responds(to: getter) else { return nil }
-        return node.value(forKey: "accessibilityIdentifier") as? String
-    }
-
-    /// Row 1 ends in the status. With one row after it, as here, the totals
-    /// end that row just after the Host, on the Host's line.
-    @Test func theTotalsFollowTheHostOnItsLine() async throws {
-        let store = try await Self.store(added: 12, removed: 7)
-        let (controller, window) = try await Self.host(store, width: 402)
-        defer { window.isHidden = true }
-        let root: UIView = controller.view
-        let label = "Changes: 12 lines added, 7 lines removed"
-        let totals = try #require(AccessibilityProbe.frame(labeled: label, in: root))
-        let host = try #require(AccessibilityProbe.frame(labeled: "devbox", in: root))
-        let status = try #require(AccessibilityProbe.frame(labeled: "Idle", in: root))
-        #expect(abs(totals.midY - host.midY) <= 1, "\(totals) and \(host) sit on different lines")
-        #expect(host.maxX <= totals.minX, "\(totals) overlaps \(host)")
-        #expect(totals.minX - host.maxX <= 8.5, "\(totals) sits apart from \(host)")
-        #expect(totals.minY >= status.maxY - 0.5, "\(totals) overlaps \(status)")
-        let element = try #require(AccessibilityProbe.elements(labeled: label, in: root).first)
-        #expect(Self.identifier(of: element) == "agent-row-changes.exact")
-    }
-
-    /// With more rows, the Host ends the first one after Row 1 and the
-    /// totals end the last.
-    @Test func theHostEndsTheFirstDetailLineAndTheTotalsTheLast() async throws {
-        let store = try await Self.store(added: 12, removed: 7)
-        let (controller, window) = try await Self.host(
-            store, width: 402, layout: .consoleDefault)
-        defer { window.isHidden = true }
-        let root: UIView = controller.view
-        let totals = try #require(AccessibilityProbe.frame(
-            labeled: "Changes: 12 lines added, 7 lines removed", in: root))
-        let host = try #require(AccessibilityProbe.frame(labeled: "devbox", in: root))
-        let status = try #require(AccessibilityProbe.frame(labeled: "Idle", in: root))
-        #expect(host.minY >= status.maxY - 0.5, "\(host) does not sit below \(status)")
-        #expect(totals.minY >= host.maxY - 0.5, "\(totals) does not sit below \(host)")
-    }
-
-    /// A card too narrow for the exact totals shows the shortened ones, and
-    /// VoiceOver still hears them exactly.
-    @Test(arguments: [(CGFloat(402), "agent-row-changes.exact"), (170, "agent-row-changes.compact")])
-    func largeTotalsShortenOnlyWhereTheExactOnesDoNotFit(width: CGFloat, form: String) async throws {
-        let store = try await Self.store(added: 1_234_567, removed: 1_234_567)
-        let (controller, window) = try await Self.host(store, width: width)
-        defer { window.isHidden = true }
-        let label = "Changes: 1,234,567 lines added, 1,234,567 lines removed"
-        let elements = AccessibilityProbe.elements(labeled: label, in: controller.view)
-        #expect(elements.count == 1)
-        let element = try #require(elements.first)
-        #expect(Self.identifier(of: element) == form)
-        let frame = AccessibilityProbe.frame(of: element, in: controller.view)
-        #expect(frame.maxX <= width + 0.5)
-    }
-
-    /// A Checkout changed without a line delta shows its file count, not
-    /// "+0 −0".
-    @Test func aCardWithoutALineDeltaCountsFiles() async throws {
-        let store = try await Self.store(added: 0, removed: 0)
-        let (controller, window) = try await Self.host(store, width: 402)
-        defer { window.isHidden = true }
-        let labels = AccessibilityProbe.labels(in: controller.view)
-        let changes = labels.filter { $0.hasPrefix("Changes") }
-        #expect(changes.count == 1, "\(labels)")
-        #expect(changes.allSatisfy { !$0.contains("lines") }, "\(changes)")
-    }
-
-    /// Nothing to vouch for, nothing shown; a preview card has no store.
-    @Test func aCardWithoutTotalsShowsNone() async throws {
-        let unread = ChangesStore(directory: { "/home/dev/src/tracking" }) { _ in
-            throw ChangesReadError.notAGitWorkingTree
+        let titleOnly = AgentCardPresentation(agent: Self.agent, layout: AgentRowLayout(rows: [[.init(.workspace)]]))
+        func placed(heading: Bool, host: Bool, totals: Bool) -> AgentCardLines {
+            AgentCardLines(
+                presentation: titleOnly, headingTakesTitle: heading, showsHost: host, showsTotals: totals)
         }
-        for store in [nil, unread] {
-            let (controller, window) = try await Self.host(store, width: 402)
-            defer { window.isHidden = true }
-            let labels = AccessibilityProbe.labels(in: controller.view)
-            #expect(!labels.contains { $0.hasPrefix("Changes") }, "\(labels)")
-            #expect(labels.contains("devbox"))
+        #expect(placed(heading: false, host: true, totals: true).title == [.host])
+        #expect(placed(heading: false, host: true, totals: true).details == [.init(leading: [], trailing: [.changes])])
+        #expect(placed(heading: false, host: false, totals: true).title.isEmpty)
+        #expect(placed(heading: false, host: false, totals: true).details == [.init(leading: [], trailing: [.changes])])
+        #expect(placed(heading: false, host: true, totals: false).title == [.host])
+        #expect(placed(heading: false, host: true, totals: false).details.isEmpty)
+        #expect(placed(heading: false, host: false, totals: false).details.isEmpty)
+        #expect(placed(heading: true, host: true, totals: true).details == [
+            .init(leading: titleOnly.rows[0], trailing: [.host]),
+            .init(leading: [], trailing: [.changes]),
+        ])
+    }
+
+    /// The status badge ends the line a layout puts it on; under a heading,
+    /// Row 1's badge ends the heading's line. The list places none of its
+    /// own, and a row without a status shows none.
+    @Test func theStatusBadgeEndsTheLineItIsPlacedOn() {
+        func lines(_ presentation: AgentCardPresentation, heading: Bool = false, badge: Bool = true) -> AgentCardLines {
+            AgentCardLines(
+                presentation: presentation, headingTakesTitle: heading, showsHost: true, showsTotals: true,
+                showsStatusBadge: badge)
         }
+        let listPlaced = AgentCardPresentation(agent: Self.agent, layout: .consoleDefault)
+        #expect(!lines(listPlaced).places(.statusBadge))
+        #expect(!lines(listPlaced, heading: true).places(.statusBadge))
+
+        let rows: [AgentRow] = [[.init(.workspace)], [.init(.agent)]]
+        let rowOne = AgentCardPresentation(
+            agent: Self.agent, layout: AgentRowLayout(rows: rows, trailing: [[.init(.host), .init(.statusBadge)], [], []]))
+        #expect(lines(rowOne).title == [.host, .statusBadge])
+        #expect(lines(rowOne, heading: true).title == [.statusBadge])
+        #expect(lines(rowOne, heading: true).details.first == .init(leading: rowOne.rows[0], trailing: [.host]))
+        #expect(lines(rowOne, badge: false).title == [.host])
+
+        let rowTwo = AgentCardPresentation(
+            agent: Self.agent, layout: AgentRowLayout(rows: rows, trailing: [[], [.init(.statusBadge)], []]))
+        #expect(lines(rowTwo).title.isEmpty)
+        #expect(lines(rowTwo).details == [.init(leading: rowTwo.rows[1], trailing: [.statusBadge])])
+        #expect(lines(rowTwo, heading: true).title.isEmpty)
+    }
+
+    /// Each row slot's chosen right side ends its own line: one whose left
+    /// side shows nothing still gets a line, and one before the title's slot
+    /// joins the title's line.
+    @Test func eachRowEndsWithTheRightSideItChose() throws {
+        let layout = AgentRowLayout(
+            rows: [[], [.init(.workspace)], []],
+            trailing: [[.init(.status)], [.init(.host)], [.init(.changes)]])
+        let presentation = AgentCardPresentation(agent: Self.agent, layout: layout)
+        #expect(presentation.slots == [1])
+        let status = try #require(presentation.trailing[0].first)
+        #expect(status == .fields([RenderedToken(token: .status, text: "Idle", fg: nil, bold: nil, dim: nil)]))
+        func lines(heading: Bool = false, shows: Bool = true) -> AgentCardLines {
+            AgentCardLines(
+                presentation: presentation, headingTakesTitle: heading, showsHost: shows, showsTotals: shows)
+        }
+        #expect(lines().title == [status, .host])
+        #expect(lines().details == [.init(leading: [], trailing: [.changes])])
+        #expect(lines(shows: false).title == [status])
+        #expect(lines(shows: false).details.isEmpty)
+        #expect(lines(heading: true).title.isEmpty)
+        #expect(lines(heading: true).details == [
+            .init(leading: [], trailing: [status]),
+            .init(leading: presentation.rows[0], trailing: [.host]),
+            .init(leading: [], trailing: [.changes]),
+        ])
+    }
+
+    /// A row left empty gives way to the next, its right side included. A
+    /// checkout's card names the Workspace, so Row 2 of only `workspace`
+    /// leaves the totals to end Row 1 rather than a line of their own. A row
+    /// configured empty still gets its line (above).
+    @Test func theRightSideOfARowLeftEmptyEndsTheLineAbove() {
+        let hidden = AgentCardPresentation(
+            agent: Self.agent, layout: .consoleDefault, hiding: [.workspace, .host])
+        func lines(_ presentation: AgentCardPresentation, heading: Bool = true) -> AgentCardLines {
+            AgentCardLines(
+                presentation: presentation, headingTakesTitle: heading, showsHost: false, showsTotals: true)
+        }
+        #expect(lines(hidden).details == [.init(leading: hidden.rows[0], trailing: [.changes])])
+        #expect(lines(hidden, heading: false).title == [.changes])
+        #expect(lines(hidden, heading: false).details.isEmpty)
+
+        // With its field showing, the row keeps its line.
+        let shown = AgentCardPresentation(agent: Self.agent, layout: .consoleDefault, hiding: [.host])
+        #expect(lines(shown).details.last == .init(leading: shown.rows[1], trailing: [.changes]))
+        #expect(lines(shown).details.count == 2)
+    }
+
+    /// An Agent field on a right side names the Agent on the card, so rows
+    /// sharing a title get no program name for it.
+    @Test func anAgentFieldOnTheRightNamesTheAgentOnTheCard() {
+        let agent = ConsoleAgent(
+            hostID: UUID(), hostName: "devbox",
+            agent: Agent(
+                terminalID: "term_b", kind: "aider", title: "Fix the flaky test",
+                status: .idle, workspaceID: "w1", tabID: "w1:t1", paneID: "w1:p2",
+                cwd: "/work/proj", revision: 3),
+            workspaceLabel: "proj", repositoryCheckout: nil)
+        let left = AgentRowLayout(rows: [[.init(.workspace)]])
+        #expect(!AgentCardPresentation(agent: agent, layout: left, leadsWithMark: true).cardNamesAgent)
+        var right = left
+        right.trailing = [[.init(.agent)]]
+        let presentation = AgentCardPresentation(agent: agent, layout: right, leadsWithMark: true)
+        #expect(presentation.cardNamesAgent)
+        #expect(!presentation.namesAgent(inFirst: 1))
+    }
+
+    /// A saved entry keeps its Host, whose tone stands in for a status,
+    /// where its layout's right side leaves the Host out.
+    @Test func aSavedEntryKeepsItsHostWhereTheRightSideLeavesItOut() {
+        let layout = AgentRowLayout(
+            rows: [[.init(.workspace)], [.init(.agent)]], trailing: [[], [], [.init(.changes)]])
+        let presentation = AgentCardPresentation(agent: Self.agent, layout: layout)
+        let lines = AgentCardLines(
+            presentation: presentation, headingTakesTitle: false, showsHost: true, showsTotals: true,
+            requiresHost: true)
+        #expect(lines.details == [
+            .init(leading: presentation.rows[1], trailing: [.host]),
+            .init(leading: [], trailing: [.changes]),
+        ])
     }
 }

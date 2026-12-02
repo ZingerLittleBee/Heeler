@@ -7,7 +7,7 @@ import Testing
 /// mirroring the server's live-verified rules, the agent clear semantics,
 /// the double-tap guard, and outcome mapping — no SSH, no ConsoleStore.
 @MainActor
-@Suite("Rename store")
+@Suite("Rename store", .serialized)
 struct RenameStoreTests {
     private func agentStore(
         current: String = "reviewer",
@@ -125,7 +125,7 @@ struct RenameStoreTests {
         #expect(
             store.state
                 == .failed(
-                    "herdr rejected the rename: agent name must start with a lowercase letter"))
+                    "Herdr rejected the rename: agent name must start with a lowercase letter"))
     }
 
     @Test func disconnectedHostMapsToAFriendlyMessage() async {

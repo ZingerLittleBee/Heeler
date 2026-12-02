@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fail if any commit in base..head has a Co-authored-by trailer.
+# Check attribution in every commit in base..head.
 # Usage: check-co-authors.sh <base_sha> <head_sha>
 set -euo pipefail
 
@@ -41,7 +41,7 @@ failed=0
 commits=$(git rev-list "${base_sha}..${head_sha}")
 while IFS= read -r commit || [[ -n "${commit}" ]]; do
   [[ -z "${commit}" ]] && continue
-  body=$(git log -1 --format='%B' "${commit}" | tr -d '\r')
+  body=$(git log -1 --format='%B' "${commit}" | attribution_without_human_credits)
   short=$(git rev-parse --short "${commit}")
   co_matches=$(printf '%s\n' "${body}" | attribution_co_author_lines)
   gen_matches=$(printf '%s\n' "${body}" | attribution_generated_lines)
@@ -52,7 +52,7 @@ while IFS= read -r commit || [[ -n "${commit}" ]]; do
     failed=1
     while IFS= read -r line || [[ -n "${line}" ]]; do
       [[ -z "${line}" ]] && continue
-      echo "::error::Commit ${short} has a Co-authored-by trailer, generated-by text, or an email address"
+      echo "::error::Commit ${short} has disallowed attribution or an email address"
       echo "  ${short}  ${line}"
       echo "  Fix: git rebase -i ${base_sha}  # drop the matching line, then force-push"
     done <<< "${matches}"
@@ -63,4 +63,4 @@ if [[ "${failed}" -ne 0 ]]; then
   exit 1
 fi
 
-echo "OK: no Co-authored-by, generated-by, or email attribution in ${base_sha}..${head_sha}"
+echo "OK: attribution checks passed for ${base_sha}..${head_sha}"

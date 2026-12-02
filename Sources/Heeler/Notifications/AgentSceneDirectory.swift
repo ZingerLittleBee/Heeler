@@ -134,6 +134,8 @@ enum AgentSceneWindowState: Equatable, Sendable {
 @MainActor
 protocol AgentSceneWindow: AnyObject {
     var sceneWindowState: AgentSceneWindowState { get }
+    /// The scene the window is in, while it has one.
+    var windowScene: UIScene? { get }
 }
 
 /// The app-wide registry of connected windows and the one place deep links
@@ -155,12 +157,19 @@ final class AgentSceneDirectory {
         var activationOrder: UInt64 = 0
         /// The Agent whose detail shows a Shell Terminal in this window.
         var shellTerminalAgent: ConsoleAgent.ID?
+        /// The Agent whose detail shows Chat in this window. Chat reads the
+        /// Agent's transcript, not its PTY, so it claims no channel.
+        var chatAgent: ConsoleAgent.ID?
+        /// The Agent a pushed Shell Terminal stands over in this window: still
+        /// on the path, so Back returns to it, but not what the window shows.
+        var coveredAgent: ConsoleAgent.ID?
     }
 
     @ObservationIgnored private var entries: [UUID: Entry] = [:]
     /// Connection order, so iteration and tie-breaks are deterministic.
     @ObservationIgnored private var order: [UUID] = []
     @ObservationIgnored private var activationClock: UInt64 = 0
+    @ObservationIgnored private var disconnectObserver: NSObjectProtocol?
     /// A link that arrived before any window connected. The inner optional
     /// is the link itself: nil means "the Console".
     @ObservationIgnored private var pendingOpen: AgentNotificationTarget??
@@ -192,6 +201,32 @@ final class AgentSceneDirectory {
             open(pending, preferredSceneID: sceneID)
         } else {
             reconcileTerminalOwnership()
+        }
+    }
+
+    /// Reports the windows a disconnecting scene takes with it. `onDisappear`
+    /// does not promise to run for them, and a window that ended without it
+    /// stays registered, so this can report one more than once.
+    func observeDisconnects(
+        center: NotificationCenter = .default, onEnd: @escaping @MainActor @Sendable (UUID) -> Void
+    ) {
+        disconnectObserver = center.addObserver(
+            forName: UIScene.didDisconnectNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let scene = notification.object as? UIScene else { return }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                for sceneID in self.windowsEnded(by: scene) { onEnd(sceneID) }
+            }
+        }
+    }
+
+    private func windowsEnded(by scene: UIScene) -> [UUID] {
+        order.filter { id in
+            guard let window = entries[id]?.window else { return false }
+            // A window in another scene may only be connecting yet.
+            if let windowScene = window.windowScene { return windowScene === scene }
+            return window.sceneWindowState == .disconnected
         }
     }
 
@@ -238,6 +273,23 @@ final class AgentSceneDirectory {
         reconcileTerminalOwnership()
     }
 
+    /// Whether a window's Agent detail shows Chat, and for which Agent. A
+    /// window showing Chat leaves its Host's channel to the others, unless
+    /// a Shell Terminal opened from that Chat needs it.
+    func chatSurfaceDidChange(sceneID: UUID, agent: ConsoleAgent.ID?) {
+        guard entries[sceneID] != nil, entries[sceneID]?.chatAgent != agent
+        else { return }
+        entries[sceneID]?.chatAgent = agent
+        reconcileTerminalOwnership()
+    }
+
+    /// Whether a Shell Terminal is pushed over a window's Agent detail, and
+    /// over which Agent. The Agent's banners show again while it is covered.
+    func agentCoverDidChange(sceneID: UUID, agent: ConsoleAgent.ID?) {
+        guard entries[sceneID] != nil else { return }
+        entries[sceneID]?.coveredAgent = agent
+    }
+
     func terminalAccess(sceneID: UUID, hostID: Host.ID) -> HostTerminalAccess {
         terminalOwnership.access(sceneID: sceneID, hostID: hostID, claims: terminalClaims)
     }
@@ -257,7 +309,8 @@ final class AgentSceneDirectory {
     private func reconcileTerminalOwnership() {
         let claims = order.compactMap { id -> HostTerminalClaim? in
             guard let entry = liveEntry(id), let agent = entry.router.path.last,
-                entry.router.isKnownAgent(agent)
+                entry.router.isKnownAgent(agent),
+                entry.chatAgent != agent || entry.shellTerminalAgent == agent
             else { return nil }
             return HostTerminalClaim(
                 sceneID: id, hostID: agent.hostID,
@@ -296,25 +349,29 @@ final class AgentSceneDirectory {
     }
 
     /// What the key window shows; the in-app banner suppresses itself for it.
+    /// An Agent under a pushed Shell Terminal is not shown, so its banner
+    /// comes through and a tap on it returns to the Agent.
     var keyScenePresentedAgent: ConsoleAgent.ID? {
         let scenes = scenes
-        guard let key = AgentDeepLinkPolicy.keyScene(in: scenes) else { return nil }
-        return scenes.first(where: { $0.id == key })?.presentedAgent
+        guard let key = AgentDeepLinkPolicy.keyScene(in: scenes),
+            let presented = scenes.first(where: { $0.id == key })?.presentedAgent,
+            entries[key]?.coveredAgent != presented
+        else { return nil }
+        return presented
     }
 
     /// Routes one deep link under the single-window rule. `preferredSceneID`
     /// is the window the link arrived through, when there is one — a banner
     /// tap, a URL opened into that window.
-    func open(_ target: AgentNotificationTarget?, preferredSceneID: UUID? = nil) {
+    func open(_ target: AgentNotificationTarget?, preferredSceneID: UUID? = nil, requiresKnownAgent: Bool = false) {
         let decision = AgentDeepLinkPolicy.decide(
             target: target?.agentID, scenes: scenes, preferredSceneID: preferredSceneID)
         switch decision {
         case .awaitScene:
-            pendingOpen = .some(target)
+            if !requiresKnownAgent { pendingOpen = .some(target) }
         case .activate(let sceneID), .route(let sceneID):
+            guard let entry = entries[sceneID], entry.router.open(target, requiresKnownAgent: requiresKnownAgent) else { return }
             pendingOpen = nil
-            guard let entry = entries[sceneID] else { return }
-            entry.router.open(target)
             reconcileTerminalOwnership()
             entry.activate()
         }
@@ -346,8 +403,8 @@ struct AgentSceneRouting: Equatable {
     }
 
     @MainActor
-    func open(_ target: AgentNotificationTarget?) {
-        directory.open(target, preferredSceneID: sceneID)
+    func open(_ target: AgentNotificationTarget?, requiresKnownAgent: Bool = false) {
+        directory.open(target, preferredSceneID: sceneID, requiresKnownAgent: requiresKnownAgent)
     }
 
     @MainActor
@@ -363,6 +420,16 @@ struct AgentSceneRouting: Equatable {
     @MainActor
     func shellTerminalDidChange(agent: ConsoleAgent.ID?) {
         directory.shellTerminalDidChange(sceneID: sceneID, agent: agent)
+    }
+
+    @MainActor
+    func chatSurfaceDidChange(agent: ConsoleAgent.ID?) {
+        directory.chatSurfaceDidChange(sceneID: sceneID, agent: agent)
+    }
+
+    @MainActor
+    func agentCoverDidChange(agent: ConsoleAgent.ID?) {
+        directory.agentCoverDidChange(sceneID: sceneID, agent: agent)
     }
 }
 

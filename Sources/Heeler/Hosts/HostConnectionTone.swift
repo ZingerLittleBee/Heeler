@@ -36,8 +36,6 @@ enum HostConnectionTone: Equatable, CaseIterable {
 struct HostStatusGlyph: View {
     let tone: HostConnectionTone
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     private static let badgeSize: CGFloat = 8
     /// Clear ring between badge and glyph.
     private static let cutoutRing: CGFloat = 2
@@ -63,20 +61,33 @@ struct HostStatusGlyph: View {
                     .compositingGroup()
             }
             .overlay(alignment: .bottomTrailing) {
-                badge
+                HostToneBadge(tone: tone)
                     .frame(width: Self.badgeSize, height: Self.badgeSize)
                     .offset(x: Self.overhang, y: Self.overhang)
             }
             .accessibilityHidden(true)
     }
+}
 
-    @ViewBuilder
-    private var badge: some View {
+/// A connection state on its own: the badge on `HostStatusGlyph`'s corner,
+/// and the mark beside a Host's name where no glyph leads it. It fills the
+/// frame it is given.
+struct HostToneBadge: View {
+    let tone: HostConnectionTone
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isOnScreen = false
+
+    var body: some View {
         switch tone {
         case .reconnecting:
             // Driven by the clock rather than a repeating animation, which
             // leaks into a List's row insertions and removals.
-            TimelineView(.animation(paused: reduceMotion)) { context in
+            TimelineView(.animation(
+                minimumInterval: 1.0 / 30,
+                paused: reduceMotion || !isOnScreen || scenePhase != .active
+            )) { context in
                 // Inset by half the line so the arc stays inside the badge.
                 Circle()
                     .inset(by: 0.75)
@@ -89,6 +100,8 @@ struct HostStatusGlyph: View {
                                 : context.date.timeIntervalSinceReferenceDate
                                     .truncatingRemainder(dividingBy: 1) * 360))
             }
+            .onAppear { isOnScreen = true }
+            .onDisappear { isOnScreen = false }
         case .pending:
             // Still dialing: an open ring, not yet a state.
             Circle().strokeBorder(tone.tint, style: StrokeStyle(lineWidth: 1.5, dash: [2, 1.6]))

@@ -1,15 +1,18 @@
 import Foundation
 
 /// One Host's Console projection. It owns snapshot-then-delta convergence,
-/// subscription changes, retry, snippet coalescing, Host RPC follow-ups and
-/// the EventsSession that supplies them. ConsoleStore only aggregates the
+/// subscription changes, retry, Host RPC follow-ups and the EventsSession
+/// that supplies them. ConsoleStore only aggregates the
 /// resulting rows and observable Host state.
 @MainActor
-final class HostConsoleProjection {
+final class HostConsoleProjection: ConsoleHostProjection {
     let host: Host
     let session: EventsSession
 
     private(set) var agentsByPane: [String: ConsoleAgent] = [:]
+    /// Display-only metadata for a selected detail during recovery. Never
+    /// used as live inventory, and replaced even by an empty fresh snapshot.
+    private(set) var lastKnownAgentsByPane: [String: ConsoleAgent] = [:]
     private(set) var terminalsByPane: [String: ConsoleTerminal] = [:]
     private(set) var workspaces: [ConsoleWorkspace] = []
     private(set) var status: EventsSessionStatus?
@@ -21,13 +24,35 @@ final class HostConsoleProjection {
     /// connection, mirrored from `EventsSession.currentLatency` so a
     /// measurement never outlives the connection that proved it.
     private(set) var latency: Duration?
+    private(set) var isCheckingConnection = false
+    /// The catalog route the current connection reached, mirrored from
+    /// `EventsSession.currentRouteID` exactly as `latency` is.
+    private(set) var routeID: UUID?
     private(set) var syncError: String?
+    let leakedEnvironmentNames: Set<String> = []
     private(set) var transportGeneration: UInt64 = 0
     private(set) var sidebarRevision: UInt64 = 0
+    private(set) var sidebarLayoutRevision: UInt64 = 0
+    /// Labels are herdr-core's; a Herdr TUI Pane has none.
+    let terminalLabelKeys: [String] = []
+    /// A Herdr TUI inventory names no core, so no detail here ever leaves one,
+    /// and the two answers below are never read.
+    let keepsDetailsToInventory = false
+    var leftInventoryMessage: String { TerminalStatusPresentation.coreGoneMessage }
+    var leftInventoryError: TransportError { .herdrCoreTerminalGone }
     /// Whether the Host's current connection generation has produced a
     /// snapshot. `.connected` arrives before that request completes, so an
     /// empty projection in this window means "unknown", not "no Agents".
     private(set) var isAwaitingSnapshot = true
+    /// The Transport the applied snapshot was requested on. A silent
+    /// replacement keeps the inventory, which stays presentable but is no
+    /// longer proof of the Host's state.
+    private var snapshotTransportGeneration: UInt64?
+    /// Whether input must wait: unlike `isAwaitingSnapshot`, this also covers
+    /// a connection replaced without any non-connected status.
+    var isAwaitingFreshSnapshot: Bool {
+        isAwaitingSnapshot || snapshotTransportGeneration != session.currentTransportGeneration
+    }
     /// Stable success surfaces keyed by every Agent that belonged to the
     /// exact validated worktree at dispatch.
     var removedWorktreesByAgent: [ConsoleAgent.ID: WorktreeRemovalReceipt] {
@@ -51,12 +76,23 @@ final class HostConsoleProjection {
         var phase: Phase = .preparing
     }
 
+    private struct InFlightFocus {
+        let id: UUID
+        let epoch: UInt64
+        let task: Task<Void, any Error>
+    }
+
+    private static let eventResyncDebounce: Duration = .milliseconds(200)
     private let snapshotRetryDelay: Duration
+    private let onLatencyChange: (@MainActor @Sendable () -> Void)?
     private let onChange: @MainActor @Sendable () -> Void
+    private var appliedLayoutEpoch: UInt64?
+    private var forceNextSidebarLayoutRead = false
     private var consumeTask: Task<Void, Never>?
     private var latencyTask: Task<Void, Never>?
     private var terminalTransportTask: Task<Void, Never>?
     private var resyncTask: Task<Void, Never>?
+    private var resyncDebounceTask: Task<Void, Never>?
     private var resyncRetryTask: Task<Void, Never>?
     private var resyncPending = false
     /// Invalidates snapshot work that crossed a disconnected state. A request
@@ -76,19 +112,21 @@ final class HostConsoleProjection {
     private var latestStatusChanges: [
         String: (revision: UInt64, status: AgentStatus)
     ] = [:]
-    private var snippetFetchesInFlight: Set<String> = []
-    private var pendingSnippetRefreshes: Set<String> = []
+    private var focusTasks: [String: InFlightFocus] = [:]
+    private var focusedPendingSnapshotPanes: Set<String> = []
     private var hasEnded = false
 
     init(
         host: Host,
         session: EventsSession,
         snapshotRetryDelay: Duration,
+        onLatencyChange: (@MainActor @Sendable () -> Void)? = nil,
         onChange: @escaping @MainActor @Sendable () -> Void
     ) {
         self.host = host
         self.session = session
         self.snapshotRetryDelay = snapshotRetryDelay
+        self.onLatencyChange = onLatencyChange
         self.onChange = onChange
     }
 
@@ -108,9 +146,13 @@ final class HostConsoleProjection {
         latencyTask = Task { [weak self] in
             guard let self else { return }
             for await _ in session.latencyUpdates {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !self.hasEnded else { return }
                 self.latency = session.currentLatency
-                self.publish()
+                if let onLatencyChange = self.onLatencyChange {
+                    onLatencyChange()
+                } else {
+                    self.publish()
+                }
             }
         }
         terminalTransportTask = Task { [weak self] in
@@ -162,12 +204,26 @@ final class HostConsoleProjection {
     /// reports `.connecting` while that attempt runs, and the Standing
     /// Failure keeps every status-derived surface presenting the same
     /// guidance until the activation answers.
+    private static let foregroundRevalidationTimeout: Duration = .seconds(5)
+
     func revalidate() async {
         if case .failed = status {
             beginNewActivation()
             await session.retry()
         } else {
-            await session.revalidate()
+            await session.startRevalidation(timeout: Self.foregroundRevalidationTimeout)
+        }
+    }
+
+    func handleNetworkPathChange() async {
+        switch status {
+        case .connected:
+            await session.startRevalidation(timeout: EventsSession.networkChangeProbeTimeout)
+        case .reconnecting, .connecting:
+            beginNewActivation()
+            await session.retry()
+        default:
+            break
         }
     }
 
@@ -175,9 +231,19 @@ final class HostConsoleProjection {
         await session.suspend()
     }
 
+    func pauseHealthChecks() async {
+        await session.pauseHealthChecks()
+    }
+
     func retry() async {
         beginNewActivation()
         await session.retry()
+    }
+
+    /// Stops a connection attempt the user no longer wants to wait for;
+    /// the Host then reads Paused until a retry or the next foreground.
+    func cancelConnecting() async {
+        await session.cancelConnecting()
     }
 
     /// Makes the new activation visible on this projection before the
@@ -190,6 +256,7 @@ final class HostConsoleProjection {
     private func beginNewActivation() {
         status = .connecting
         latency = nil
+        routeID = nil
         invalidateSnapshot()
         publish()
     }
@@ -198,12 +265,15 @@ final class HostConsoleProjection {
         guard !hasEnded else { return }
         hasEnded = true
         resyncPending = false
+        cancelFocusTasks()
         resyncTask?.cancel()
+        resyncDebounceTask?.cancel()
         resyncRetryTask?.cancel()
         consumeTask?.cancel()
         latencyTask?.cancel()
         terminalTransportTask?.cancel()
         resyncTask = nil
+        resyncDebounceTask = nil
         resyncRetryTask = nil
         consumeTask = nil
         latencyTask = nil
@@ -232,7 +302,7 @@ final class HostConsoleProjection {
     func createShellTerminal(
         _ request: ShellTerminalCreationRequest
     ) async throws -> ShellTerminalIdentity {
-        let identity = try await session.withTransport { transport in
+        let identity = try await session.withTransportOnce { transport in
             try await transport.createShellTerminal(request)
         }
         await refreshTerminalInventory()
@@ -242,7 +312,7 @@ final class HostConsoleProjection {
     func createShellWorkspace(
         _ workspace: NewWorkspaceSpec, tabLabel: String?
     ) async throws -> ShellTerminalIdentity {
-        let identity = try await session.withTransport { transport in
+        let identity = try await session.withTransportOnce { transport in
             try await transport.createShellWorkspace(workspace, tabLabel: tabLabel)
         }
         await refreshTerminalInventory()
@@ -254,7 +324,7 @@ final class HostConsoleProjection {
         await refreshSidebarMetadata()
     }
 
-    func imageStager() -> ImageStager {
+    func imageStager(beside _: String, keepingTo _: TerminalCorePin) -> ImageStager {
         let session = session
         return { image, reporter in
             try await session.withTransport { transport in
@@ -288,7 +358,138 @@ final class HostConsoleProjection {
         }
     }
 
-    func fileStager() -> FileStager {
+    /// Chat's transcript reads (ADR 0024) and OpenCode store queries (ADR
+    /// 0025), on this connection's session. Their timeouts and refusals are
+    /// Chat's own errors, which never redial.
+    func chatHostFiles() -> ChatHostFiles {
+        let session = session
+        var files = ChatHostFiles(
+            status: { path in
+                try await session.withTransport { try await $0.fileStatus(atPath: path) }
+            },
+            list: { request in
+                try await session.withTransport { try await $0.listFiles(request) }
+            },
+            read: { range in
+                try await session.withTransport { try await $0.readHostFileRange(range) }
+            },
+            home: {
+                try await session.withTransport { try await $0.hostHomeDirectory() }
+            },
+            queryDevin: { query in try await session.withTransport { try await $0.queryDevin(query) } },
+            queryOpenCode: { query in
+                try await session.withTransport { try await $0.queryOpenCode(query) }
+            },
+            accountDirectories: { kind in
+                let data = try await session.withTransport { try await $0.readUsageAccountFile() }
+                return try UsageAccountFile.decode(data).directories(for: kind)
+            })
+        files.scanConversations = { request in
+            try await session.withTransport { try await $0.scanConversations(request) }
+        }
+        return files
+    }
+
+    /// One Agent's current record, which Chat re-reads to notice a changed
+    /// session: no event reports one.
+    func agentInfo(paneID: String) async throws -> Agent {
+        try await session.withTransport { transport in
+            try await transport.agentInfo(AgentTarget(target: paneID))
+        }
+    }
+
+    /// The processes in the Agent's foreground job, which say how its
+    /// program was launched.
+    func droidDialogTarget(paneID: String) async throws -> DroidDialogTarget? {
+        let generation = transportGeneration
+        let agent = try await agentInfo(paneID: paneID)
+        guard agent.kind == "droid" else { return nil }
+        let foreground = try await processInfo(paneID: paneID)
+        let candidates = (foreground.foregroundProcesses ?? []).filter { ($0.name as NSString).lastPathComponent == "droid" }
+        guard let group = foreground.foregroundProcessGroupID,
+              let process = candidates.first(where: { $0.pid == group }),
+              candidates.filter({ $0.pid != group }).allSatisfy({
+                  $0.argv?.dropFirst().elementsEqual(["exec", "--input-format", "stream-jsonrpc", "--output-format", "stream-jsonrpc"]) == true
+              }), let cwd = process.cwd ?? agent.foregroundCwd else { return nil }
+        let pid = String(process.pid)
+        let facts = try await withHostServices { try await $0.readProcesses(.init(pids: [pid], readsStart: true, valuesOf: ["HOME"])) }
+        guard case .value(let start)? = facts[pid]?.start, case .value(let home)? = facts[pid]?.variables["HOME"] else { return nil }
+        let active = try await withHostServices { try await $0.foregroundDroid(pid: pid, start: start, home: home, cwd: cwd) }
+        let current = try await processInfo(paneID: paneID)
+        let currentDroids = (current.foregroundProcesses ?? []).filter { ($0.name as NSString).lastPathComponent == "droid" }
+        guard generation == transportGeneration, current.foregroundProcessGroupID == group,
+              candidates.count == currentDroids.count, candidates.allSatisfy(currentDroids.contains) else { return nil }
+        let folder = active.flatMap { DroidTranscriptLocator.reportedFolder(file: $0.file, sessionID: $0.session) }
+        return .init(scope: "\(generation)/\(agent.terminalID)", pid: active?.controller ?? pid,
+                     start: active?.controllerStart ?? start, directory: cwd,
+                     sessionID: folder == nil ? nil : active?.session, transcriptFolder: folder)
+    }
+
+    func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget? {
+        if program == .droid { return try await droidDialogTarget(paneID: paneID) }
+        guard program == .devin else { return nil }
+        let generation = transportGeneration
+        let agent: Agent
+        do { agent = try await agentInfo(paneID: paneID) }
+        catch let error as HerdrAPIError where error.code == "agent_not_found" { return nil }
+        let snapshot = try await processInfo(paneID: paneID)
+        guard agent.kind == "devin", let group = snapshot.foregroundProcessGroupID,
+              let foreground = snapshot.foregroundProcesses,
+              let client = foreground.first(where: { $0.pid == group && $0.name == "devin" }),
+              let cwd = client.cwd ?? agent.foregroundCwd else { return nil }
+        let root = String(group)
+        let facts = try await withHostServices { try await $0.readProcesses(.init(pids: [root],
+            readsStart: true, readsOpenFiles: true, argumentsAmong: DevinSession.arguments, descendantsOf: root)) }
+        let target = try await DevinSession.target(root: root, members: foreground.map { String($0.pid) },
+            facts: facts, directory: cwd, scope: "\(generation)/\(agent.terminalID)", files: chatHostFiles())
+        let current = try await processInfo(paneID: paneID)
+        let clients = foreground.filter { $0.name == "devin" }
+        let currentClients = (current.foregroundProcesses ?? []).filter { $0.name == "devin" }
+        guard generation == transportGeneration, current.foregroundProcessGroupID == group,
+              clients.count == currentClients.count, clients.allSatisfy(currentClients.contains) else { return nil }
+        return target
+    }
+
+    func droidSessionEvidence(paneID: String, program: ChatProgram = .droid) async throws -> ChatSessionEvidence {
+        guard let target = try await chatInputTarget(paneID: paneID, program: program) else { return .unavailable(.cannotTellSession(program)) }
+        if let id = target.sessionID {
+            return .bound(sessionID: id, transcriptRoot: target.transcriptFolder, directory: target.directory)
+        }
+        let agent = try await agentInfo(paneID: paneID)
+        return .unavailable(agent.agentSession == nil ? .noSession(program) : .cannotTellSession(program))
+    }
+
+    func processInfo(paneID: String) async throws -> PaneProcessInfo {
+        try await session.withTransport { transport in
+            try await transport.paneProcessInfo(paneID: paneID)
+        }
+    }
+
+    func codexThreadHold(paneID: String) async throws -> CodexThreadHold? {
+        let info = try await processInfo(paneID: paneID)
+        guard let group = info.foregroundProcessGroupID else { return nil }
+        let root = String(group)
+        let facts = try await withHostServices {
+            try await $0.readProcesses(
+                .init(
+                    pids: [root], readsOpenFiles: true,
+                    argumentsAmong: HerdrCoreSessionBinder.codexDaemonArguments, descendantsOf: root))
+        }
+        guard case .value(let descendants)? = facts[root]?.descendants else { return nil }
+        let codexes = ([root] + descendants).compactMap { facts[$0] }.filter {
+            $0.name == ChatProgram.codex.rawValue && !HerdrCoreSessionBinder.isCodexDaemon($0)
+        }
+        guard !codexes.isEmpty else { return nil }
+        var threads: Set<String> = []
+        for codex in codexes {
+            guard case .value = codex.openFiles else { return nil }
+            threads.formUnion(HerdrCoreSessionBinder.codexThreads(heldBy: codex))
+        }
+        return CodexThreadHold(
+            threads: threads, launchesOnSharedServer: CodexLaunch.launchesOnSharedServer(info) == true)
+    }
+
+    func fileStager(beside _: String, keepingTo _: TerminalCorePin) -> FileStager {
         let session = session
         return { file, reporter in
             try await session.withTransport { transport in
@@ -299,9 +500,85 @@ final class HostConsoleProjection {
         }
     }
 
+    func withHostServices<Value: Sendable>(
+        _ operation: @escaping @Sendable (any HostServices) async throws -> Value
+    ) async throws -> Value {
+        try await session.withTransport { transport in
+            try await operation(transport)
+        }
+    }
+
+    /// `withHostServices` runs a read again on a replacement connection; a
+    /// gh write that may have reached GitHub never runs again (ADR 0065).
+    func runGitHubScript(_ script: Data, isMutation: Bool) async throws -> GitExecResult {
+        guard isMutation else {
+            return try await withHostServices { try await $0.runGitHubScript(script, isMutation: false) }
+        }
+        return try await session.withTransportOnce { try await $0.runGitHubScript(script, isMutation: true) }
+    }
+
+    func withNotificationTransport<Value: Sendable>(
+        _ operation: @escaping @Sendable (any Transport) async throws -> Value
+    ) async throws -> Value {
+        try await session.withTransport(operation)
+    }
+
+    /// The Host's home directory for the New Workspace browser (#280).
+    func remoteHomeDirectory() async throws -> String {
+        try await session.withTransport { transport in
+            guard let ssh = transport as? HeelerSSHTransport else {
+                throw TransportError.sshUnreachable(
+                    detail: String(localized: "This Host cannot list remote directories."))
+            }
+            return try await ssh.remoteHomeDirectory()
+        }
+    }
+
+    /// One absolute path's subdirectories for the New Workspace browser (#280).
+    func listRemoteDirectories(at path: String) async throws -> RemoteDirectoryListing {
+        try await session.withTransport { transport in
+            guard let ssh = transport as? HeelerSSHTransport else {
+                throw TransportError.sshUnreachable(
+                    detail: String(localized: "This Host cannot list remote directories."))
+            }
+            return try await ssh.listDirectories(at: path)
+        }
+    }
+
+    /// Composer's one-shot delivery: prompts borrow this connection rather
+    /// than dialing a parallel one or holding an RPC open for completion.
+    func promptAgent(_ params: AgentPromptParams) async throws -> Agent {
+        try await session.withTransportOnce { transport in
+            try await transport.promptAgent(params)
+        }
+    }
+
+    /// The Agent's screen as herdr renders it now, colors kept (`agent.read`).
+    func readAgentScreen(_ paneID: String) async throws -> ANSIScreen {
+        let read = try await session.withTransport { transport in
+            try await transport.readAgent(
+                AgentReadParams(source: .visible, target: paneID, format: .ansi, stripANSI: false))
+        }
+        return ANSIScreenDecoder.decode(read.text)
+    }
+
+    /// Presses keys in the Agent's program (`agent.send_keys`).
+    func sendAgentKeys(_ keys: [String], to paneID: String) async throws {
+        try await session.withTransportOnce { transport in
+            try await transport.sendAgentKeys(AgentSendKeysParams(keys: keys, target: paneID))
+        }
+    }
+
+    /// Types one line of text into the Agent's pane (`pane.send_input`).
+    func pasteIntoAgent(_ text: String, paneID: String) async throws {
+        try await session.withTransportOnce { transport in
+            try await transport.sendPaneInput(PaneSendInputParams(paneID: paneID, text: text))
+        }
+    }
+
     @discardableResult
     func startAgent(_ request: AgentLaunchRequest) async throws -> Agent {
-        let agent = try await session.withTransport { transport in
+        let agent = try await session.withTransportOnce { transport in
             try await transport.startAgent(request)
         }
         scheduleResync()
@@ -312,7 +589,7 @@ final class HostConsoleProjection {
     func startAgentInNewWorktree(
         _ request: AgentLaunchRequest, worktree: WorktreeSpec
     ) async throws -> Agent {
-        let agent = try await session.withTransport { transport in
+        let agent = try await session.withTransportOnce { transport in
             try await transport.startAgentInNewWorktree(request, worktree: worktree)
         }
         scheduleResync()
@@ -323,7 +600,7 @@ final class HostConsoleProjection {
     func startAgentInNewWorkspace(
         _ request: AgentLaunchRequest, workspace: NewWorkspaceSpec
     ) async throws -> Agent {
-        let agent = try await session.withTransport { transport in
+        let agent = try await session.withTransportOnce { transport in
             try await transport.startAgentInNewWorkspace(request, workspace: workspace)
         }
         scheduleResync()
@@ -337,17 +614,27 @@ final class HostConsoleProjection {
     }
 
     func closePane(_ paneID: String) async throws {
-        try await session.withTransport { transport in
+        try await session.withTransportOnce { transport in
             try await transport.closePane(PaneTarget(paneID: paneID))
         }
         scheduleResync()
     }
 
     func closeTab(_ tabID: String) async throws {
-        try await session.withTransport { transport in
+        try await session.withTransportOnce { transport in
             try await transport.closeTab(TabTarget(tabID: tabID))
         }
         scheduleResync()
+    }
+
+    /// herdr's `pane.moved` event resyncs the inventory, and so does this: the
+    /// row lands in its new Workspace without waiting on the event round trip.
+    func movePane(_ paneID: String, to destination: PaneMoveDestination) async throws -> String {
+        let moved = try await session.withTransportOnce { transport in
+            try await transport.movePane(PaneMoveParams(paneID: paneID, destination: destination))
+        }
+        scheduleResync()
+        return moved.moveResult.pane.paneID
     }
 
     /// Whether a Pane is still alive on the Host, probed with a minimal
@@ -396,7 +683,7 @@ final class HostConsoleProjection {
         worktreeRemovalOperations[request.id] = WorktreeRemovalOperation(request: request)
 
         do {
-            let response = try await session.withTransport { transport in
+            let response = try await session.withTransportOnce { transport in
                 try await transport.removeWorktree(
                     request,
                     authorize: { request in
@@ -439,6 +726,11 @@ final class HostConsoleProjection {
             publish()
             throw WorktreeRemovalError.outcomeUnconfirmed
         }
+    }
+
+    /// herdr refuses a removal that would lose anything, and says so then.
+    func worktreeRemovalRisk(_ request: WorktreeRemovalRequest) async throws -> WorktreeRemovalRisk? {
+        nil
     }
 
     private func authorizeWorktreeRemoval(_ request: WorktreeRemovalRequest) throws {
@@ -533,27 +825,60 @@ final class HostConsoleProjection {
         }
     }
 
+    /// herdr keeps its own unseen completion, which `focusAgent` reports to.
+    func setShownAgents(_ paneIDs: Set<String>) {}
+
     /// Focus can mark sibling Panes seen too; only a full Host snapshot can
     /// supply the resulting authoritative statuses, including Live Activity.
+    ///
+    /// Owned per Pane and connection epoch on the projection so returning from
+    /// an already-viewed Done Agent does not cancel a focus RPC still queued on
+    /// the SSH session, while disconnect or status changes still cancel it.
     func focusAgent(_ paneID: String) async throws {
         try Task.checkCancellation()
         guard !hasEnded, status == .connected, !isAwaitingSnapshot else {
-            throw TransportError.sshUnreachable(detail: "The Host is not ready.")
+            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not ready."))
         }
         guard let agent = agentsByPane[paneID] else {
             throw TransportError.apiRejected(
-                code: "agent_not_found", message: "The Agent is no longer listed.")
+                code: "agent_not_found", message: String(localized: "The Agent is no longer listed."))
         }
         guard agent.agent.status == .done else { throw CancellationError() }
+        if focusedPendingSnapshotPanes.contains(paneID) { return }
         let epoch = snapshotEpoch
-        try await session.withTransport { transport in
-            try Task.checkCancellation()
-            try await transport.focusAgent(AgentTarget(target: paneID))
+        if let existing = focusTasks[paneID], existing.epoch == epoch {
+            try await existing.task.value
+            return
         }
-        // Cancellation cannot undo a delivered focus. A successful reply still
-        // refreshes this connection, even if its detail has since left.
-        guard !hasEnded, snapshotEpoch == epoch else { return }
-        scheduleResync()
+        let id = UUID()
+        let session = session
+        let task = Task<Void, any Error> { @MainActor [weak self] in
+            defer {
+                if self?.focusTasks[paneID]?.id == id {
+                    self?.focusTasks[paneID] = nil
+                }
+            }
+            try Task.checkCancellation()
+            try await session.withTransportOnce { transport in
+                try Task.checkCancellation()
+                try await transport.focusAgent(AgentTarget(target: paneID))
+            }
+            // Cancellation cannot undo a delivered focus. A successful reply still
+            // refreshes this connection, even if its detail has since left.
+            guard let self, !self.hasEnded, self.snapshotEpoch == epoch else { return }
+            self.focusedPendingSnapshotPanes.insert(paneID)
+            self.scheduleResync()
+        }
+        focusTasks[paneID] = InFlightFocus(id: id, epoch: epoch, task: task)
+        try await task.value
+    }
+
+    private func cancelFocusTasks() {
+        for inFlight in focusTasks.values {
+            inFlight.task.cancel()
+        }
+        focusTasks.removeAll(keepingCapacity: true)
+        focusedPendingSnapshotPanes.removeAll(keepingCapacity: true)
     }
 
     /// Renames an Agent (#98); a nil name clears back to the detected kind.
@@ -564,7 +889,7 @@ final class HostConsoleProjection {
     /// continuously. Renames made by other clients therefore surface only on
     /// the next resync.
     func renameAgent(_ paneID: String, name: String?) async throws {
-        try await session.withTransport { transport in
+        try await session.withTransportOnce { transport in
             try await transport.renameAgent(AgentRenameParams(target: paneID, name: name))
         }
         scheduleResync()
@@ -575,7 +900,7 @@ final class HostConsoleProjection {
     /// post-RPC resync just makes our own rename land without waiting on the
     /// event round trip.
     func renameWorkspace(_ workspaceID: String, label: String) async throws {
-        try await session.withTransport { transport in
+        try await session.withTransportOnce { transport in
             try await transport.renameWorkspace(
                 WorkspaceRenameParams(label: label, workspaceID: workspaceID))
         }
@@ -584,7 +909,18 @@ final class HostConsoleProjection {
 
     private func handle(_ update: EventsSessionUpdate) {
         guard !hasEnded else { return }
+        let span = PerfTrace.begin("host.update")
+        defer { PerfTrace.end(span) }
         switch update {
+        case .connectionHealthChanged: PerfTrace.count("host.update.health")
+        case .status(let status): PerfTrace.event("host.status", "host=\(host.name) status=\(status)")
+        case .event: PerfTrace.count("host.update.event")
+        }
+        isCheckingConnection = session.isCheckingConnection
+        switch update {
+        case .connectionHealthChanged:
+            latency = session.currentLatency
+            publish()
         case .status(let status):
             self.status = status
             // A latency belongs to the connection that measured it, and the
@@ -595,6 +931,7 @@ final class HostConsoleProjection {
             // a new connection proved before announcing itself is already
             // here when its `.connected` lands.
             latency = session.currentLatency
+            routeID = session.currentRouteID
             switch status {
             case .failed(let failure):
                 standingFailure = failure
@@ -620,19 +957,41 @@ final class HostConsoleProjection {
                     // Status deltas keep badges responsive; the authoritative
                     // snapshot also supplies recency, titles and plugin values.
                     // Unknown can additionally mean the Agent left its Pane.
-                    scheduleResync()
+                    scheduleDebouncedEventResync()
                 }
             } else if event.kind == GlobalEventKind.paneUpdated.kind {
                 applyPaneChange(event.data)
             } else if Self.resyncEventKinds.contains(event.kind) {
-                scheduleResync()
+                scheduleDebouncedEventResync()
             }
+        }
+    }
+
+    /// Coalesces bursts of event-driven snapshots behind a short trailing
+    /// debounce so rapid status transitions do not each open a full
+    /// `session.snapshot` channel, while `.connected` and explicit refreshes
+    /// stay immediate.
+    private func scheduleDebouncedEventResync() {
+        guard !hasEnded, status == .connected else { return }
+        if resyncTask != nil {
+            resyncPending = true
+            return
+        }
+        resyncDebounceTask?.cancel()
+        resyncDebounceTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.eventResyncDebounce)
+            guard !Task.isCancelled, let self, !self.hasEnded, self.status == .connected else {
+                return
+            }
+            self.resyncDebounceTask = nil
+            self.scheduleResync()
         }
     }
 
     /// An explicit fields refresh converges Agent values as well as the
     /// separate sidebar file. It shares the event-driven coalescing owner.
     func refreshSidebarMetadata() async {
+        forceNextSidebarLayoutRead = true
         scheduleResync()
         while let task = resyncTask {
             await task.value
@@ -643,6 +1002,8 @@ final class HostConsoleProjection {
     /// one follow-up run.
     private func scheduleResync() {
         guard !hasEnded, status == .connected else { return }
+        resyncDebounceTask?.cancel()
+        resyncDebounceTask = nil
         if resyncTask != nil {
             resyncPending = true
             return
@@ -665,10 +1026,13 @@ final class HostConsoleProjection {
         let epochBeforeSnapshot = snapshotEpoch
         let statusRevisionBeforeSnapshot = statusChangeRevision
         let paneRevisionBeforeSnapshot = paneChangeRevision
+        let transportGenerationBeforeSnapshot = session.currentTransportGeneration
         do {
+            let read = PerfTrace.beginInterval("host.snapshot", "host=\(host.name)")
             let snapshot = try await session.withTransport { transport in
                 try await transport.sessionSnapshot()
             }
+            PerfTrace.endInterval(read)
             guard
                 !hasEnded,
                 status == .connected,
@@ -677,6 +1041,9 @@ final class HostConsoleProjection {
             resyncRetryTask?.cancel()
             resyncRetryTask = nil
             syncError = nil
+            // A replacement during this request reschedules through its
+            // `.connected`, so the older generation here cannot reopen input.
+            snapshotTransportGeneration = transportGenerationBeforeSnapshot
             apply(
                 snapshot,
                 preservingStatusChangesAfter: statusRevisionBeforeSnapshot,
@@ -684,7 +1051,6 @@ final class HostConsoleProjection {
                 requestGeneration: requestGeneration)
             await session.updateSubscriptions(
                 Self.subscriptions(paneIDs: agentsByPane.keys, protocolVersion: snapshot.protocolVersion))
-            refreshSnippets()
         } catch {
             guard
                 !hasEnded,
@@ -716,13 +1082,15 @@ final class HostConsoleProjection {
         snapshotEpoch &+= 1
         isAwaitingSnapshot = true
         resyncPending = false
+        cancelFocusTasks()
+        resyncDebounceTask?.cancel()
+        resyncDebounceTask = nil
         resyncRetryTask?.cancel()
         resyncRetryTask = nil
         syncError = nil
         latestStatusChanges.removeAll(keepingCapacity: true)
         latestPaneChanges.removeAll(keepingCapacity: true)
         terminalsByPane.removeAll(keepingCapacity: true)
-        pendingSnippetRefreshes.removeAll(keepingCapacity: true)
         agentsByPane.removeAll(keepingCapacity: true)
         workspaces.removeAll(keepingCapacity: true)
         workspacesByID.removeAll(keepingCapacity: true)
@@ -734,58 +1102,21 @@ final class HostConsoleProjection {
         preservingPaneChangesAfter paneStartRevision: UInt64,
         requestGeneration: UInt64
     ) {
+        let span = PerfTrace.begin("host.snapshot.apply")
+        defer { PerfTrace.end(span) }
         sidebarRevision &+= 1
-        let paneByID = Dictionary(snapshot.panes.map { ($0.paneID, $0) }) { first, _ in first }
-        let workspaceByID = Dictionary(
-            snapshot.workspaces.map { ($0.workspaceID, $0) }) { first, _ in first }
-        let tabByID = Dictionary(
-            snapshot.tabs.map { ($0.tabID, $0) }) { first, _ in first }
-        var tabCounts: [String: Int] = [:]
-        var tabPositions: [String: Int] = [:]
-        for tab in snapshot.tabs where tabPositions[tab.tabID] == nil {
-            tabCounts[tab.workspaceID, default: 0] += 1
-            tabPositions[tab.tabID] = tabCounts[tab.workspaceID]
+        if appliedLayoutEpoch != snapshotEpoch || forceNextSidebarLayoutRead {
+            appliedLayoutEpoch = snapshotEpoch
+            forceNextSidebarLayoutRead = false
+            sidebarLayoutRevision &+= 1
         }
-        var tabPaneIDs: [String: Set<String>] = [:]
-        for pane in snapshot.panes {
-            tabPaneIDs[pane.tabID, default: []].insert(pane.paneID)
+        let builder = ConsolePaneRowBuilder(host: host, inventory: snapshot)
+        let liveChange: (String) -> PaneInfo? = { [latestPaneChanges] paneID in
+            guard let change = latestPaneChanges[paneID], change.revision > paneStartRevision
+            else { return nil }
+            return change.pane
         }
-        for agent in snapshot.agents {
-            tabPaneIDs[agent.tabID, default: []].insert(agent.paneID)
-        }
-        var nextAgents: [String: ConsoleAgent] = [:]
-        for (snapshotOrder, info) in snapshot.agents.enumerated() {
-            let agent = Agent(info)
-            let workspace = workspaceByID[agent.workspaceID]
-            let tab = tabByID[agent.tabID].flatMap {
-                $0.workspaceID == agent.workspaceID ? $0 : nil
-            }
-            var row = ConsoleAgent(
-                hostID: host.id,
-                hostName: host.displayName,
-                agent: agent,
-                workspaceLabel: workspace?.label,
-                repositoryCheckout: workspace?.worktree.map(RepositoryCheckout.init),
-                lastOutputSnippet: agentsByPane[agent.paneID]?.lastOutputSnippet,
-                hostUsername: host.username,
-                tabLabel: tab?.label,
-                tabPosition: tab.flatMap { tabPositions[$0.tabID] },
-                workspaceTabCount: max(workspace?.tabCount ?? 0, tabCounts[agent.workspaceID] ?? 0),
-                tabPaneCount: max(tab?.paneCount ?? 0, tabPaneIDs[agent.tabID]?.count ?? 0),
-                snapshotOrder: snapshotOrder,
-                paneLabel: paneByID[agent.paneID].flatMap {
-                    $0.tabID == agent.tabID && $0.workspaceID == agent.workspaceID ? $0.label : nil
-                })
-            if let pane = paneByID[agent.paneID] {
-                row.updateDirectory(from: pane)
-            }
-            // A live directory observed during this request is newer than
-            // its response, even when the snapshot has no terminal entry.
-            if let change = latestPaneChanges[agent.paneID], change.revision > paneStartRevision {
-                row.updateDirectory(from: change.pane)
-            }
-            nextAgents[agent.paneID] = row
-        }
+        var nextAgents = builder.agentRows(liveChange: liveChange)
         for (paneID, change) in latestStatusChanges
         where change.revision > snapshotStartRevision {
             guard var row = nextAgents[paneID] else { continue }
@@ -793,45 +1124,17 @@ final class HostConsoleProjection {
             nextAgents[paneID] = row
         }
         latestStatusChanges.removeAll(keepingCapacity: true)
+        focusedPendingSnapshotPanes.removeAll(keepingCapacity: true)
+        for (paneID, inFlight) in focusTasks where nextAgents[paneID]?.agent.status != .done {
+            inFlight.task.cancel()
+            focusTasks[paneID] = nil
+        }
         isAwaitingSnapshot = false
         agentsByPane = nextAgents
-        let workspacePositions = Dictionary(
-            snapshot.workspaces.enumerated().map { ($0.element.workspaceID, $0.offset) }
-        ) { first, _ in first }
-        var nextTerminals: [String: ConsoleTerminal] = [:]
-        for (order, snapshotPane) in snapshot.panes.enumerated() {
-            let pane: PaneInfo
-            if let change = latestPaneChanges[snapshotPane.paneID],
-                change.revision > paneStartRevision,
-                change.pane.terminalID == snapshotPane.terminalID,
-                change.pane.workspaceID == snapshotPane.workspaceID,
-                change.pane.tabID == snapshotPane.tabID
-            {
-                pane = change.pane
-            } else {
-                pane = snapshotPane
-            }
-            let tab = tabByID[pane.tabID].flatMap {
-                $0.workspaceID == pane.workspaceID ? $0 : nil
-            }
-            nextTerminals[pane.paneID] = ConsoleTerminal(
-                hostID: host.id, hostName: host.displayName, hostUsername: host.username,
-                pane: pane, workspaceLabel: workspaceByID[pane.workspaceID]?.label,
-                tabLabel: tab?.label,
-                workspaceOrder: workspacePositions[pane.workspaceID] ?? Int.max,
-                tabPosition: tab.flatMap { tabPositions[$0.tabID] }, snapshotOrder: order,
-                snapshotAgentKind: nextAgents[pane.paneID]?.agent.kind)
-        }
+        terminalsByPane = builder.terminalRows(agents: nextAgents, liveChange: liveChange)
         latestPaneChanges.removeAll(keepingCapacity: true)
-        terminalsByPane = nextTerminals
-        workspacesByID = workspaceByID
-        workspaces = snapshot.workspaces.enumerated()
-            .map { order, workspace in
-                ConsoleWorkspace(
-                    id: workspace.workspaceID, label: workspace.label, order: order,
-                    checkoutPath: workspace.worktree?.checkoutPath)
-            }
-            .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
+        workspacesByID = builder.workspaceByID
+        workspaces = builder.workspaceRows()
         pruneReceiptsReintroducedByCurrentSnapshot(
             requestGeneration: requestGeneration)
         reconcileUnconfirmedWorktreeRemovals(requestGeneration: requestGeneration)
@@ -920,65 +1223,21 @@ final class HostConsoleProjection {
         let status = AgentStatus(rawValue: rawStatus)
         statusChangeRevision &+= 1
         latestStatusChanges[paneID] = (statusChangeRevision, status)
+        focusedPendingSnapshotPanes.remove(paneID)
+        if status != .done {
+            focusTasks.removeValue(forKey: paneID)?.task.cancel()
+        }
         guard var row = agentsByPane[paneID] else { return status }
         row.agent.status = status
         agentsByPane[paneID] = row
         publish()
-        Task { [weak self] in
-            self?.refreshSnippet(paneID: paneID)
-        }
         return status
-    }
-
-    private func refreshSnippets() {
-        for paneID in agentsByPane.keys {
-            refreshSnippet(paneID: paneID)
-        }
-    }
-
-    private func refreshSnippet(paneID: String) {
-        guard snippetFetchesInFlight.insert(paneID).inserted else {
-            pendingSnippetRefreshes.insert(paneID)
-            return
-        }
-        Task { [weak self] in
-            guard let self else { return }
-            let read = try? await session.withTransport { transport in
-                try await transport.readPane(
-                    PaneReadParams(
-                        paneID: paneID,
-                        source: .recent,
-                        lines: Self.snippetReadLines,
-                        stripANSI: true))
-            }
-            snippetFetchesInFlight.remove(paneID)
-            guard !hasEnded else { return }
-            if let read, var row = agentsByPane[paneID] {
-                row.lastOutputSnippet = Self.snippet(fromPaneText: read.text)
-                agentsByPane[paneID] = row
-                publish()
-            }
-            guard
-                pendingSnippetRefreshes.remove(paneID) != nil,
-                agentsByPane[paneID] != nil
-            else { return }
-            refreshSnippet(paneID: paneID)
-        }
     }
 
     private func publish() {
         guard !hasEnded else { return }
+        if !isAwaitingSnapshot { lastKnownAgentsByPane = agentsByPane }
         onChange()
-    }
-
-    private static let snippetReadLines = 6
-
-    static func snippet(fromPaneText text: String) -> String? {
-        for line in text.split(separator: "\n").reversed() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if !trimmed.isEmpty { return trimmed }
-        }
-        return nil
     }
 
     /// Names no inventory: the one snapshot feeds both the Agents and the
@@ -986,11 +1245,11 @@ final class HostConsoleProjection {
     private static func snapshotErrorMessage(_ error: any Error) -> String {
         switch error {
         case TransportError.timedOut:
-            "The Host did not answer while syncing. Retrying…"
+            String(localized: "The Host did not answer while syncing. Retrying…")
         case let apiError as HerdrAPIError:
-            "herdr rejected the Console sync: \(apiError.message). Retrying…"
+            String(localized: "Herdr rejected the Console sync: \(apiError.message). Retrying…")
         default:
-            "Could not sync this Host. Retrying…"
+            String(localized: "Could not sync this Host. Retrying…")
         }
     }
 

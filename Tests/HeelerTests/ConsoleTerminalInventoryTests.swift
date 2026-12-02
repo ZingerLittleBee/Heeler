@@ -121,8 +121,8 @@ struct ConsoleTerminalInventoryTests {
         #expect(row.matchesAgentSearch("/launch"))
         #expect(!row.matchesAgentSearch("/second-checkout"))
         #expect(
-            AgentRowRenderer.render(layout: AgentRowLayout(rows: [[.init(.directory)]]), agent: row)
-                .flatMap { $0 }.map(\.text) == ["/launch"])
+            AgentRowRenderer.render(layout: AgentRowLayout(rows: [[.init(.directory), .init(.path)]]), agent: row)
+                .flatMap { $0 }.compactMap { $0.token == nil ? nil : $0.text } == ["launch", "/launch"])
         #expect(await transport.snapshotFetchCount == count)
     }
 
@@ -267,13 +267,11 @@ struct ConsoleTerminalInventoryTests {
         let host = Host.fixture()
         let transport = ScriptedTransport(snapshot: snapshot(
             panes: [pane("agent", foregroundCwd: "/current")], agents: [agent()]))
-        // Let the initial snippet settle before comparing complete Agent values.
-        await transport.setPaneText("Ready for input\n", paneID: "agent")
         let store = makeStore([host.id: transport])
         defer { store.setHosts([]) }
         store.setHosts([host])
         await store.resume()
-        try await waitUntil { store.agents.first?.lastOutputSnippet == "Ready for input" }
+        try await waitUntil { store.agents.count == 1 }
         await store.refreshSidebarLayouts()
         let before = store.agents
         let count = await transport.snapshotFetchCount
@@ -295,6 +293,9 @@ struct ConsoleTerminalInventoryTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil { store.terminals.count == 1 }
+        // The protocol-22 snapshot is published before its expanded Events
+        // subscription is live. Wait out that stream replacement before emitting.
+        try await transport.waitForLiveSubscription(containing: [.global(.workspaceReordered)])
         let gate = ScriptedTransportCallGate()
         await transport.setSnapshot(snapshot(panes: [pane("shell")], workspaceLabel: "Renamed"))
         await transport.gateNextSnapshot(using: gate)
@@ -304,13 +305,26 @@ struct ConsoleTerminalInventoryTests {
                 == true
         )
         try await waitUntil { await gate.entryCount == 1 }
+        let changed = pane("shell", title: "New title", foregroundCwd: "/new")
+        // Only the already captured response is stale. Any follow-up snapshot
+        // must reflect the same Host state as the pane update we deliver next.
+        await transport.setSnapshot(snapshot(panes: [changed], workspaceLabel: "Renamed"))
+        let followupGate = ScriptedTransportCallGate()
+        await transport.gateNextSnapshot(using: followupGate)
         #expect(
             await transport.emit(
-                try update(pane("shell", title: "New title", foregroundCwd: "/new")))
+                HerdrEvent(kind: GlobalEventKind.workspaceMetadataUpdated.kind, data: .object([:])))
                 == true)
+        #expect(await transport.emit(try update(changed)) == true)
         try await waitUntil { store.terminals.first?.cwd == "/new" }
         await gate.open()
+        try await waitUntil { await followupGate.entryCount == 1 }
         try await waitUntil { store.terminals.first?.workspaceLabel == "Renamed" }
+        // Check the old response before the fresh one can conceal a lost delta.
+        #expect(store.terminals.first?.displayTitle == "New title")
+        #expect(store.terminals.first?.cwd == "/new")
+        await followupGate.open()
+        await store.refreshSidebarLayouts()
         #expect(store.terminals.first?.displayTitle == "New title")
         #expect(store.terminals.first?.cwd == "/new")
     }

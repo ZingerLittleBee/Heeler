@@ -37,7 +37,7 @@ enum AgentNotificationIdentity {
         case "maki": "Maki"
         case "muse": "Muse"
         case "qwen": "Qwen Code"
-        case "unknown": "Unknown"
+        case "unknown": String(localized: "Unknown")
         default: rawValue
         }
     }
@@ -76,13 +76,23 @@ enum AgentNotificationDetail {
     /// the Host did not send one.
     static func body(status: AgentStatus, kind: String, directory: String?) -> String {
         let agent = AgentNotificationIdentity.kindLabel(kind)
-        let subject = nonEmpty(directory).map { "\(agent) in \($0)" } ?? agent
-        return "\(statusLabel(status)) · \(subject)"
+        let statusText = statusLabel(status)
+        if let directory = nonEmpty(directory) {
+            return String(
+                localized: "\(statusText) · \(agent) in \(directory)",
+                comment: "Detailed Agent Notification body: status, Agent kind, and launch directory")
+        }
+        return String(
+            localized: "\(statusText) · \(agent)",
+            comment: "Detailed Agent Notification body: status and Agent kind")
     }
 
     /// The action label naming the destination, e.g. `Open Github · FIRSTMATE`.
     static func actionTitle(workspace: String?, tab: String?, kind: String) -> String {
-        "Open \(title(workspace: workspace, tab: tab, kind: kind))"
+        let destination = title(workspace: workspace, tab: tab, kind: kind)
+        return String(
+            localized: "Open \(destination)",
+            comment: "Notification action that opens the named Agent")
     }
 
     /// One category per destination, so each notification can carry its own
@@ -110,9 +120,16 @@ enum AgentNotificationDetail {
 
     private static func statusLabel(_ status: AgentStatus) -> String {
         switch status {
-        case .blocked: "Blocked"
-        case .done: "Done"
-        default: "Status: \(status.rawValue)"
+        case .blocked:
+            String(localized: "Blocked", comment: "Agent status")
+        case .done:
+            String(
+                localized: "Agent status Done", defaultValue: "Done",
+                comment: "Agent status, not the button that closes a sheet")
+        case AgentStatus(rawValue: "error"):
+            String(localized: "Error")
+        default:
+            String(localized: "Status: \(status.rawValue)")
         }
     }
 

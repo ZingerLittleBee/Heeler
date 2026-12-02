@@ -47,13 +47,14 @@ struct AttachLinkOpenFailure: Identifiable, Equatable {
 
     var id: String { link.id }
     var message: String {
-        "The link to \(link.host) couldn't be opened. You can copy it instead."
+        String(localized: "The link to \(link.host) couldn't be opened. You can copy it instead.")
     }
 }
 
-/// Owns the complete Agent Attach interaction: terminal lifetime, Composer
-/// staging, reconnect replacement, close, and deterministic leave ordering.
-/// The view only forwards UI events.
+/// Owns the complete Agent Attach interaction: terminal lifetime, reconnect
+/// replacement, close, and deterministic leave ordering. The view only
+/// forwards UI events. The Composer and its staging belong to the Agent's
+/// `AgentComposerSession`, which outlives any one Attach.
 @MainActor
 @Observable
 final class AgentAttachStore {
@@ -78,9 +79,7 @@ final class AgentAttachStore {
 
     private(set) var terminal: AttachTerminalStore
     let input: TerminalInputController
-    let staging: ComposerStagingStore
     let close: ClosePaneStore
-    private let composer: any ComposerDraftOperations
     private(set) var attachLinkOpenFailure: AttachLinkOpenFailure?
 
     private var transportGeneration: UInt64?
@@ -115,6 +114,9 @@ final class AgentAttachStore {
     /// the replacement that actually publishes adopts it, or recovery is
     /// definitively abandoned off stage.
     private(set) var pendingForegroundRecoveryTrace: AttachRestorationTrace?
+    /// Replacement pipelines published so far: a transition that lost
+    /// ownership must publish none.
+    private(set) var publishedReplacementCount = 0
     #endif
 
     init(
@@ -123,9 +125,6 @@ final class AgentAttachStore {
         transportGeneration: UInt64?,
         isOnStage: @escaping () -> Bool,
         runTerminal: @escaping TerminalSessionRunner,
-        stageImage: @escaping ImageStager,
-        stageFile: @escaping FileStager,
-        composer: any ComposerDraftOperations,
         closePane: @escaping () async throws -> Void
     ) {
         let input = TerminalInputController()
@@ -134,17 +133,11 @@ final class AgentAttachStore {
         self.runTerminal = runTerminal
         self.transportGeneration = transportGeneration
         self.input = input
-        self.composer = composer
         let linkIndex = AttachLinkIndex()
         self.linkIndex = linkIndex
         terminal = Self.makeTerminal(
             target: target, input: input, transportGeneration: transportGeneration,
             runTerminal: runTerminal, linkIndex: linkIndex)
-        staging = ComposerStagingStore(
-            stageImage: stageImage,
-            stageFile: stageFile,
-            composer: composer)
-        (composer as? AgentComposerStore)?.bindStaging(staging)
         close = ClosePaneStore(paneTitle: paneTitle, close: closePane)
     }
 
@@ -259,8 +252,16 @@ final class AgentAttachStore {
         terminal.send(keystrokes)
     }
 
-    func sendEscapeKey() {
-        _ = input.sendEscapeKey()
+    /// False when no live writer took the byte.
+    @discardableResult
+    func sendEscapeKey() -> Bool {
+        input.sendEscapeKey()
+    }
+
+    /// The Esc quick key, once the byte has left.
+    @discardableResult
+    func sendEscapeKeyAcknowledged() async -> Bool {
+        await input.sendEscapeKeyAcknowledged()
     }
 
     func scroll(_ sequence: Data, rows: Int) {
@@ -296,7 +297,7 @@ final class AgentAttachStore {
     /// Once the app may have suspended, replace the complete terminal pipeline
     /// immediately: PTY Attach, input session ownership, byte feed and surface
     /// identity. The surrounding Attach interaction remains the same owner, so
-    /// links, staging state and a reviewed Paste survive the recovery.
+    /// links and a reviewed Paste survive the recovery.
     /// `activation` identifies the app activation, answered once per store.
     func didBecomeActive(activation: UInt64? = nil, afterPossibleSuspension: Bool = false) {
         guard lifecycleState == .active, isOnStage() else { return }
@@ -334,9 +335,7 @@ final class AgentAttachStore {
 
     /// A new Transport requires a new terminal pipeline. The replacement is
     /// serialized behind any earlier transition and starts only after the
-    /// old terminal has finished. Staging deliberately survives: the
-    /// stager resolves the live Transport per call, so a retryable or
-    /// completed upload stays actionable across the reconnect.
+    /// old terminal has finished.
     func transportGenerationDidChange(_ generation: UInt64?) {
         guard let generation, lifecycleState == .active else { return }
         if let decision = activationRecovery.recordProjection(generation) {
@@ -345,6 +344,13 @@ final class AgentAttachStore {
             return
         }
         if terminal.transportGeneration == generation {
+            transportGeneration = generation
+            return
+        }
+        if terminal.isAwaitingReattachTransport {
+            // The Attach loop already waits for the replacement Transport.
+            // Keep its feed and emulator, including the user's scroll position,
+            // instead of racing it with a second pipeline replacement.
             transportGeneration = generation
             return
         }
@@ -409,6 +415,9 @@ final class AgentAttachStore {
         terminalRecoveryOwner = recoveryOwner
         activationRecoveryOwnsOnStageLifecycle =
             activationRecoveryOwnsOnStageLifecycle || ownsOnStageLifecycle
+        // Before the stop below gets its turn: a showing that began just now,
+        // as the screen came back, takes nothing for the old attach (ADR 0053).
+        terminal.willBeReplaced()
         enqueueLifecycleTransition { [weak self] in
             guard let self else { return }
             guard isStillWanted() else {
@@ -438,6 +447,9 @@ final class AgentAttachStore {
             guard self.terminalRecoveryOwner == recoveryOwner else { return }
             let replacement = Self.makeTerminal(
                 target: self.target,
+                viewer: .resumed,
+                isViewed: previous.isViewed,
+                sizeShowing: previous.sizeShowing,
                 input: self.input,
                 transportGeneration: self.transportGeneration,
                 runTerminal: self.runTerminal,
@@ -479,6 +491,7 @@ final class AgentAttachStore {
             pendingForegroundRecoveryTrace = nil
         }
         terminal = replacement
+        publishedReplacementCount += 1
     }
 
     private func abortPendingForegroundRecoveryTrace() {
@@ -490,6 +503,16 @@ final class AgentAttachStore {
 
     func retryTerminal() {
         terminal.retry()
+    }
+
+    /// A Composer Send needs a live Attach: brings back one that ended or left.
+    /// Any other state is already on its way, or has nothing to attach to.
+    func openForSend() {
+        if lifecycleState != .active {
+            rejoin()
+        } else {
+            retryTerminal()
+        }
     }
 
     func confirmClose() async -> Bool {
@@ -536,9 +559,6 @@ final class AgentAttachStore {
                 self.abortTerminalRecoveryOffStage(ownedBy: recoveryOwner)
                 return
             }
-            // After the queued leave has finished. Resetting earlier would
-            // let a drop start while staging is still tearing down.
-            self.composer.resumeDroppedImagesAfterRejoin()
             if requiresFullReplacement, self.terminal.status != .stopped {
                 await self.terminal.stop(preservingPendingPaste: true)
                 guard self.terminalRecoveryOwner == recoveryOwner else { return }
@@ -561,6 +581,8 @@ final class AgentAttachStore {
             guard self.terminalRecoveryOwner == recoveryOwner else { return }
             let replacement = Self.makeTerminal(
                 target: self.target,
+                isViewed: self.terminal.isViewed,
+                sizeShowing: self.terminal.sizeShowing,
                 input: self.input,
                 transportGeneration: self.transportGeneration,
                 runTerminal: self.runTerminal,
@@ -601,18 +623,38 @@ final class AgentAttachStore {
         finishTerminalRecovery(ownedBy: owner)
     }
 
+    /// The retained terminal came on or off screen.
+    func setTerminalViewed(_ viewed: Bool) {
+        terminal.setViewed(viewed)
+    }
+
+    // MARK: The size of a terminal that keeps its own (ADR 0053)
+
+    /// What the view says while the terminal shows at a size another device
+    /// set, as on a Rex Agent's Terminal surface; nil when there is nothing
+    /// to say, and always on a Server Kind that sizes to the view.
+    var sizeNotice: TerminalSizeNotice? { terminal.sizeNotice }
+
+    /// Takes the terminal's size for this view, at the user's tap.
+    func takeTerminalSize() { terminal.takeSize() }
+
+    /// Keeps the size the other device set, and hides the notice.
+    func dismissSizeNotice() { terminal.dismissSizeNotice() }
+
+    /// The scene went to the background: a size the view took is given back.
+    func sceneDidEnterBackground() { terminal.sceneDidEnterBackground() }
+
+    /// The scene came back from the background: the terminal still on its
+    /// screen is shown again, and takes the size again.
+    func sceneDidBecomeActive() { terminal.sceneDidBecomeActive() }
+
     /// Cancels view-owned interaction while a retained PTY continues receiving
     /// output. Returning to this terminal keeps its feed and emulator intact.
-    @discardableResult
-    func leaveInteractionsForRetention() -> Task<Void, Never> {
+    func leaveInteractionsForRetention() {
         invalidateAttachLinkOpen()
         attachLinkOpenFailure = nil
         input.cancelPaste()
         input.discardHeldInsertion()
-        return enqueueLifecycleTransition { [self] in
-            composer.abandonDroppedImagesForTeardown()
-            await staging.leave()
-        }
     }
 
     /// Leaves the screen: records the departure and enqueues the teardown,
@@ -628,6 +670,9 @@ final class AgentAttachStore {
     func leave() -> Task<Void, Never> {
         leave(preservingOnStageActivationRecovery: true)
     }
+
+    /// Nothing will come back to this store's terminal unless it rejoins.
+    var hasLeft: Bool { lifecycleState == .left }
 
     /// A deliberate local destination handoff is not SwiftUI navigation churn.
     /// It must tear down even while a foreground recovery owns the on-stage
@@ -673,8 +718,6 @@ final class AgentAttachStore {
         // behind it on "Connecting…". The retain is temporary and
         // self-breaking: the task releases the store when the teardown ends.
         return enqueueLifecycleTransition { [self] in
-            composer.abandonDroppedImagesForTeardown()
-            await staging.leave()
             await terminal.stop()
             linkIndex.clear()
         }
@@ -708,6 +751,9 @@ final class AgentAttachStore {
 
     private static func makeTerminal(
         target: String,
+        viewer: TerminalViewerRole = .interactive,
+        isViewed: Bool = true,
+        sizeShowing: AttachTerminalStore.SizeShowing = AttachTerminalStore.SizeShowing(),
         input: TerminalInputController,
         transportGeneration: UInt64?,
         runTerminal: @escaping TerminalSessionRunner,
@@ -718,8 +764,11 @@ final class AgentAttachStore {
         runDidFinish: @escaping @MainActor @Sendable (TerminalSurfaceID) -> Void = { _ in }
     ) -> AttachTerminalStore {
         AttachTerminalStore(
-            target: target,
+            target: .agentPane(target),
             takeover: true,
+            viewer: viewer,
+            isViewed: isViewed,
+            sizeShowing: sizeShowing,
             input: input,
             transportGeneration: transportGeneration,
             observeOutput: { data in linkIndex.receive(data) },

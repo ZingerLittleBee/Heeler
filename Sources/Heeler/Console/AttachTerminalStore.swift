@@ -6,18 +6,57 @@ typealias TerminalSessionOperation =
 typealias TerminalSessionRunner =
     @Sendable (TerminalAttachRequest, TerminalSessionHandler) async throws -> Void
 
+/// What a runner found became of the program under an attach. Only a Server Kind
+/// that reports programs apart from their attaches throws these (ADR 0032).
+enum TerminalProgramEnd: Error, Equatable {
+    /// A new program runs at the same address, so the attach can come back.
+    case restarted
+    /// The program exited and its Terminal ended for good.
+    case finished
+}
+
+/// The core a terminal pipeline first joined, across every attach and store it
+/// takes. Its screen and any input on it belong to that core's Terminal. A detail
+/// holds one from the moment it opens, naming the core whose row it opened on, and
+/// every address-keyed action it takes keeps to it (ADR 0031).
+@MainActor
+final class TerminalCorePin {
+    private(set) var joined: String?
+
+    init(joined: String? = nil) {
+        self.joined = joined
+    }
+
+    func admits(_ coreID: String) -> Bool {
+        guard let joined else {
+            joined = coreID
+            return true
+        }
+        return joined == coreID
+    }
+
+    func keepsToSameCore(as other: TerminalCorePin) -> Bool {
+        joined == other.joined
+    }
+}
+
 struct TerminalSessionHandler: Sendable {
     private let operation: TerminalSessionOperation
     private let transportReady: @MainActor @Sendable (UInt64) -> Void
+    private let programLost: @MainActor @Sendable () -> Void
+    private var coreAdmission: @MainActor @Sendable (String) -> Bool = { _ in true }
+    private var sizeFitOnOpen: @MainActor @Sendable () -> Bool = { false }
     #if DEBUG
     private let traceEvents: AttachRestorationTraceEvents?
     #endif
 
     init(
         transportReady: @escaping @MainActor @Sendable (UInt64) -> Void = { _ in },
+        programLost: @escaping @MainActor @Sendable () -> Void = {},
         _ operation: @escaping TerminalSessionOperation
     ) {
         self.transportReady = transportReady
+        self.programLost = programLost
         self.operation = operation
         #if DEBUG
         traceEvents = nil
@@ -27,10 +66,12 @@ struct TerminalSessionHandler: Sendable {
     #if DEBUG
     init(
         transportReady: @escaping @MainActor @Sendable (UInt64) -> Void = { _ in },
+        programLost: @escaping @MainActor @Sendable () -> Void = {},
         traceEvents: AttachRestorationTraceEvents,
         _ operation: @escaping TerminalSessionOperation
     ) {
         self.transportReady = transportReady
+        self.programLost = programLost
         self.traceEvents = traceEvents
         self.operation = operation
     }
@@ -39,6 +80,44 @@ struct TerminalSessionHandler: Sendable {
     @MainActor
     func transportDidBecomeReady(_ generation: UInt64) {
         transportReady(generation)
+    }
+
+    /// Whether this pipeline may join a Terminal of this core. An address means
+    /// another Terminal on another core, whatever a surface already shows.
+    @MainActor
+    func admitsCore(_ coreID: String) -> Bool {
+        coreAdmission(coreID)
+    }
+
+    /// This handler, for a pipeline `pin` keeps to the one core it first joined.
+    func keeping(to pin: TerminalCorePin) -> TerminalSessionHandler {
+        var handler = self
+        handler.coreAdmission = { pin.admits($0) }
+        return handler
+    }
+
+    /// Whether the attach opening now takes its terminal's size for the view
+    /// before its first output, on a Server Kind whose terminals keep their
+    /// own size (ADR 0053): the view shows the terminal, and has not given
+    /// the size up while it does. Asked once per attach, just before it
+    /// opens; a yes is the attach's to carry out.
+    @MainActor
+    func takesSizeOnOpen() -> Bool {
+        sizeFitOnOpen()
+    }
+
+    /// This handler, for a pipeline whose view says by `decide` whether an
+    /// attach takes the size as it opens.
+    func fittingSize(when decide: @escaping @MainActor @Sendable () -> Bool) -> TerminalSessionHandler {
+        var handler = self
+        handler.sizeFitOnOpen = decide
+        return handler
+    }
+
+    /// The Terminal has no program for now, and will get a new one.
+    @MainActor
+    func programWasLost() {
+        programLost()
     }
 
     #if DEBUG
@@ -193,16 +272,49 @@ final class AttachTerminalStore {
         case connecting
         /// The new PTY Attach has produced output and owns the current input writer.
         case live
+        /// The Host's connection dropped under the session; the store
+        /// reattaches on its own once the Host has a new Transport (#523).
+        case reconnecting
         /// The session ended remotely (clean detach or channel death); the
         /// message is user-facing and `retry()` reattaches.
         case ended(String)
+        /// A kept Terminal lost its program. The attach comes back on its own
+        /// once the new shell is up.
+        case restarting
+        /// The Terminal's program exited, so there is nothing to attach to.
+        case finished
         /// `stop()` was called; terminal.
         case stopped
     }
 
+    /// Where a surface stands in showing its terminal, on a Server Kind whose
+    /// terminals keep their own size (ADR 0053): shown means fitted. A showing
+    /// begins when the surface comes on screen in a foreground scene, and
+    /// ends when it goes off screen or its scene goes to the background. A
+    /// store that replaces this one carries it on, as it does `isViewed`.
+    struct SizeShowing: Equatable, Sendable {
+        /// The surface's scene went to the background and has not come back.
+        var isSceneInBackground = false
+        /// This showing takes the terminal's size on its own: as each attach
+        /// opens, and for one it finds open. False once another client took
+        /// the size during the showing, a take made on its own did not go
+        /// through, or the user kept the other device's size; then only the
+        /// notice's tap takes it, until the next showing.
+        var fitsOnItsOwn = true
+    }
+
     private(set) var status: Status = .waitingForSize
+    /// How the terminal's size stands with a server that keeps its own, from
+    /// the last session that said; nil for a Server Kind that sizes to the view.
+    private(set) var sizeReport: TerminalSizeReport?
+    private(set) var sizeShowing: SizeShowing
+    /// What the view says while the live terminal shows at a size another
+    /// device set, once that has held for a moment (ADR 0053); nil otherwise.
+    private(set) var sizeNotice: TerminalSizeNotice?
     /// The byte pipe the terminal view consumes.
     let feed = TerminalByteFeed()
+    /// What the remote program has asked of its terminal in this session.
+    var modes: TerminalModeTracker { feed.modes.tracker }
     /// What the screen identifies this pipeline's surface by. Owned by the
     /// store and unique for its lifetime, so a replacement is always a
     /// different surface to SwiftUI.
@@ -210,6 +322,14 @@ final class AttachTerminalStore {
 
     private let target: TerminalAttachTarget
     private let takeover: Bool
+    /// How the next attach joins a herdr-core Terminal.
+    private var nextViewer: TerminalViewerRole
+    /// Once output has reached this pipeline its surface holds the scrollback,
+    /// and a reattach asking for it again would repeat every line.
+    private var hasTakenOutput = false
+    /// Whether anyone is looking at this pipeline's surface. A hidden core
+    /// attach reports neither focus nor display facts.
+    private(set) var isViewed: Bool
     private let input: TerminalInputController
     private let observeOutput: @MainActor @Sendable (Data) -> Void
     private let finishOutput: @MainActor @Sendable () -> Void
@@ -226,10 +346,43 @@ final class AttachTerminalStore {
     /// runner. Unlike `transportGeneration`, this is never seeded from a
     /// projection value before the terminal-ready seam has been crossed.
     private(set) var acquiredTransportGeneration: UInt64?
+    /// What the current attach attempt acquired, nil until its runner hands
+    /// it a Transport. Only a loss after acquisition is reattached.
+    private var attemptTransportGeneration: UInt64?
+    /// A reattach still waiting for a Transport, after a lost connection or a
+    /// kept restart, takes the Host's next one by itself. One that already holds
+    /// an older Transport never will, so its owner must replace it when the
+    /// generation moves on.
+    var isAwaitingReattachTransport: Bool {
+        (status == .reconnecting || status == .restarting) && attemptTransportGeneration == nil
+    }
     private var stopRequested = false
     private var preservesPendingPasteOnStop = false
     private var session: TerminalAttachSession?
     private var inputGeneration: TerminalInputController.SessionGeneration?
+    private var sizeReportTask: Task<Void, Never>?
+    /// How long a size set elsewhere must hold before the notice shows, so a
+    /// size on its way, as on opening or rotating, says nothing.
+    private let settleSizeNotice: @Sendable () async throws -> Void
+    private var sizeNoticeTask: Task<Void, Never>?
+    /// The client whose size the user chose to keep: no notice for it until
+    /// another client takes the size, or the sizes agree.
+    private var keptSizeOwner: String?
+    /// Counts showings, so a take an earlier one made counts for nothing now.
+    private var showingNumber: UInt64 = 0
+    /// The attach opening now said it takes the size before its first output.
+    private var opensFitted = false
+    /// The session this showing took the size for on its own, or is taking
+    /// it for: once per showing and session.
+    private var fittedSession: TerminalAttachSession?
+    /// A take made on its own is out for the session: the notice waits for
+    /// it, so one that goes through leaves none.
+    private var isFitting = false
+    /// The screen's owner is replacing this store; see `willBeReplaced()`.
+    private var isBeingReplaced = false
+    /// How many times the session's reports said another client took the
+    /// size from this one.
+    private var takenAwaySeen = 0
     private var runTask: Task<Void, Never>?
     #if DEBUG
     private(set) var restorationTrace = AttachRestorationTrace()
@@ -241,6 +394,8 @@ final class AttachTerminalStore {
 
     init(
         target: TerminalAttachTarget, takeover: Bool = false,
+        viewer: TerminalViewerRole = .interactive, isViewed: Bool = true,
+        sizeShowing: SizeShowing = SizeShowing(),
         input: TerminalInputController = TerminalInputController(),
         transportGeneration: UInt64? = nil,
         observeOutput: @escaping @MainActor @Sendable (Data) -> Void = { _ in },
@@ -249,17 +404,28 @@ final class AttachTerminalStore {
             _, _ in
         },
         runDidFinish: @escaping @MainActor @Sendable (TerminalSurfaceID) -> Void = { _ in },
+        settleSizeNotice: @escaping @Sendable () async throws -> Void = {
+            try await Task.sleep(for: AttachTerminalStore.sizeNoticeSettle)
+        },
         runTerminal: @escaping TerminalSessionRunner
     ) {
         self.target = target
         self.takeover = takeover
+        nextViewer = viewer
+        self.isViewed = isViewed
+        self.sizeShowing = sizeShowing
         self.input = input
         self.transportGeneration = transportGeneration
         self.observeOutput = observeOutput
         self.finishOutput = finishOutput
         self.transportReady = transportReady
         self.runDidFinish = runDidFinish
+        self.settleSizeNotice = settleSizeNotice
         self.runTerminal = runTerminal
+        feed.onDisplayFactsChange = { [weak self] facts in
+            guard let self, self.isViewed else { return }
+            self.session?.setPresence(.factsChanged(facts))
+        }
     }
 
     convenience init(
@@ -320,6 +486,12 @@ final class AttachTerminalStore {
     /// treat a byte handed to a sink object as proof that a frame was drawn.
     func didBecomeActive() {
         guard status == .live, let session, let cols, let rows, cols > 1 else { return }
+        if session.isCoreViewer {
+            // A core keeps painting to a viewer that went away for a moment;
+            // what it needs to hear is that this one is back.
+            if isViewed { session.setPresence(.viewed(feed.displayFacts)) }
+            return
+        }
         // A window-change only reaches the remote when the size actually
         // changes, so the nudge is a shrink followed by a restore. Both ride
         // the reliable input queue, in order, on the live channel; the
@@ -332,7 +504,274 @@ final class AttachTerminalStore {
     /// Reattaches after the session ended remotely.
     func retry() {
         guard case .ended = status, runTask == nil else { return }
+        nextViewer = .interactive
         start()
+    }
+
+    /// The surface came on or off screen while its session stays attached.
+    /// Going off gives back a size the view took; coming back in a foreground
+    /// scene begins a showing, which takes it again (ADR 0053).
+    func setViewed(_ viewed: Bool) {
+        guard viewed != isViewed else { return }
+        let wasShowing = isShowing
+        isViewed = viewed
+        session?.setPresence(viewed ? .viewed(feed.displayFacts) : .hidden)
+        if !viewed { session?.sizeOwnership?.viewerLeft() }
+        if !wasShowing, isShowing { beginShowing() }
+    }
+
+    /// The scene went to the background, the surface still on its screen: a
+    /// size the view took is given back, and the showing ends. The notice
+    /// goes with it: shown in the background, it would greet the user on the
+    /// way back, just before the next showing takes the size again.
+    func sceneDidEnterBackground() {
+        sizeShowing.isSceneInBackground = true
+        session?.sizeOwnership?.viewerLeft()
+        updateSizeNotice()
+    }
+
+    /// The scene came back from the background: a surface still on its
+    /// screen begins a new showing, which takes the size again.
+    func sceneDidBecomeActive() {
+        guard sizeShowing.isSceneInBackground else { return }
+        sizeShowing.isSceneInBackground = false
+        if isShowing { beginShowing() }
+        updateSizeNotice()
+    }
+
+    /// The screen's owner is about to stop this store and open another in
+    /// its place, as after a possible suspension. A showing that begins now,
+    /// as the screen comes back, takes nothing for this store's attach, which
+    /// would only give the size back as it stops: the attach that replaces
+    /// it takes the size as it opens (ADR 0053).
+    func willBeReplaced() {
+        isBeingReplaced = true
+        updateSizeNotice()
+    }
+
+    // MARK: Shown means fitted
+
+    /// Someone sees the terminal: the surface is on screen, in a scene in
+    /// the foreground. Nothing else ever takes the size on its own.
+    private var isShowing: Bool { isViewed && !sizeShowing.isSceneInBackground }
+
+    private func beginShowing() {
+        showingNumber &+= 1
+        sizeShowing.fitsOnItsOwn = true
+        fittedSession = nil
+        fitOpenSession()
+    }
+
+    /// Asked by the runner as an attach opens: whether it takes the size
+    /// before its first output, so the first paint comes at the view's grid.
+    private func fitsAsItOpens() -> Bool {
+        guard isShowing, sizeShowing.fitsOnItsOwn, !stopRequested, !isBeingReplaced else { return false }
+        opensFitted = true
+        return true
+    }
+
+    /// Takes the size on its own for the session in hand, which did not take
+    /// it as it opened: once per showing and session, while the showing
+    /// still does.
+    private func fitOpenSession() {
+        guard isShowing, sizeShowing.fitsOnItsOwn, !stopRequested, !isBeingReplaced, let session,
+            fittedSession !== session, let ownership = session.sizeOwnership
+        else { return }
+        let fit = beginFit(of: session)
+        updateSizeNotice()
+        Task { [weak self] in
+            guard let self else { return }
+            // What began the showing can be followed at once by the screen
+            // replacing this pipeline, as on coming back after a possible
+            // suspension, or by the showing ending: the take then stays
+            // home, since the attach would give it back as it stops.
+            guard self.stillFits(fit, session) else {
+                self.fitDropped(fit)
+                return
+            }
+            let outcome = await ownership.fit()
+            self.fitEnded(outcome, fit)
+        }
+    }
+
+    /// Whether a take made on its own, about to go out, still has a showing
+    /// to fit: the same showing and session, not stopping or being replaced.
+    private func stillFits(_ fit: Fit, _ session: TerminalAttachSession) -> Bool {
+        fit.showing == showingNumber && isShowing && !stopRequested && !isBeingReplaced && self.session === session
+    }
+
+    /// A take made on its own that never went out: it did not fail, so the
+    /// showing still takes the size on its own, as a replacement opens.
+    private func fitDropped(_ fit: Fit) {
+        if fit.number == fitNumber { isFitting = false }
+        updateSizeNotice()
+    }
+
+    /// A session that took the size as it opened: how that went counts as
+    /// this showing's take. A showing that ended while it opened gives back
+    /// what it took.
+    private func followOpeningFit(of session: TerminalAttachSession, _ ownership: TerminalSizeOwnership) {
+        let fit = beginFit(of: session)
+        Task { [weak self] in
+            let outcome = await ownership.opened()
+            guard let self else { return }
+            guard let outcome else {
+                // It took nothing after all: take it now, as for any open one.
+                guard self.fitNumber == fit.number else { return }
+                self.isFitting = false
+                self.fittedSession = nil
+                self.fitOpenSession()
+                self.updateSizeNotice()
+                return
+            }
+            self.fitEnded(outcome, fit)
+        }
+        if !isShowing { ownership.viewerLeft() }
+    }
+
+    /// One take made on its own: the showing it counts for, and its place
+    /// among them, since only the last one out holds the notice back.
+    private struct Fit {
+        let showing: UInt64
+        let number: UInt64
+    }
+
+    private var fitNumber: UInt64 = 0
+
+    private func beginFit(of session: TerminalAttachSession) -> Fit {
+        fittedSession = session
+        isFitting = true
+        fitNumber &+= 1
+        return Fit(showing: showingNumber, number: fitNumber)
+    }
+
+    /// A take made on its own that did not go through is never made again on
+    /// its own in the same showing: the notice offers it instead. One that
+    /// this store's stop cut short, unsent or with its answer no longer
+    /// awaited, did not fail: the stop was Heeler's, as when the screen's
+    /// pipeline is replaced while shown, and the store that replaces this one
+    /// takes the size as its attach opens. A refusal is the server's answer,
+    /// whenever it comes.
+    private func fitEnded(_ outcome: TerminalSizeTake, _ fit: Fit) {
+        if fit.number == fitNumber { isFitting = false }
+        let cutShort = stopRequested && outcome != .refused
+        if outcome != .taken, fit.showing == showingNumber, !cutShort { sizeShowing.fitsOnItsOwn = false }
+        updateSizeNotice()
+    }
+
+    // MARK: Size set elsewhere
+
+    /// How long a size set elsewhere holds before the notice shows.
+    nonisolated static let sizeNoticeSettle: Duration = .seconds(1)
+
+    /// Takes the terminal's size for this view, as the notice offers. Sent
+    /// once; the notice says how it ended, and only another tap tries again.
+    func takeSize() {
+        guard var notice = sizeNotice, notice.phase != .taking, let session,
+            let ownership = session.sizeOwnership
+        else { return }
+        notice.phase = .taking
+        sizeNotice = notice
+        let takenAway = takenAwaySeen
+        Task { [weak self] in
+            let outcome = await ownership.take()
+            self?.sizeTakeEnded(outcome, on: session, takenAwayAtTap: takenAway)
+        }
+    }
+
+    /// The user chose to keep the size the other device set: the notice
+    /// stays away until another client takes the size, or the sizes agree,
+    /// and this showing takes it on its own no more.
+    func dismissSizeNotice() {
+        guard sizeNotice != nil || sizeNoticeTask != nil else { return }
+        keptSizeOwner = sizeReport?.owner
+        if isShowing { sizeShowing.fitsOnItsOwn = false }
+        hideSizeNotice()
+    }
+
+    private func receiveSizeReport(_ report: TerminalSizeReport, from session: TerminalAttachSession) {
+        guard self.session === session else { return }
+        // Another client took the size while this showing had it, or was
+        // taking it: it stays theirs until the user taps, for the rest of the
+        // showing, a reattach included.
+        if report.takenAway > takenAwaySeen, isShowing { sizeShowing.fitsOnItsOwn = false }
+        takenAwaySeen = report.takenAway
+        sizeReport = report
+        updateSizeNotice()
+    }
+
+    /// Shows the notice once a live terminal's size has been set elsewhere
+    /// for a moment, and hides it as soon as it is not.
+    private func updateSizeNotice() {
+        if sizeReport?.isSetElsewhere != true || sizeReport?.owner != keptSizeOwner {
+            keptSizeOwner = nil
+        }
+        guard wantsSizeNotice, let server = sizeReport?.server else {
+            hideSizeNotice()
+            return
+        }
+        if var notice = sizeNotice {
+            notice.server = server
+            sizeNotice = notice
+            return
+        }
+        guard sizeNoticeTask == nil else { return }
+        sizeNoticeTask = Task { [weak self, settle = settleSizeNotice] in
+            do { try await settle() } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.sizeNoticeTask = nil
+            guard self.wantsSizeNotice, self.sizeNotice == nil, let server = self.sizeReport?.server else { return }
+            self.sizeNotice = TerminalSizeNotice(server: server, phase: .offered)
+        }
+    }
+
+    /// A live terminal at a size set elsewhere, with nothing of its own on
+    /// the way: no take out, no replacement coming, and its scene in the
+    /// foreground, where the next showing would take the size anyway.
+    private var wantsSizeNotice: Bool {
+        status == .live && session?.sizeOwnership != nil && sizeReport?.isSetElsewhere == true
+            && keptSizeOwner == nil && !isFitting && !isBeingReplaced && !sizeShowing.isSceneInBackground
+    }
+
+    private func hideSizeNotice() {
+        sizeNoticeTask?.cancel()
+        sizeNoticeTask = nil
+        sizeNotice = nil
+    }
+
+    private func sizeTakeEnded(
+        _ outcome: TerminalSizeTake, on session: TerminalAttachSession, takenAwayAtTap: Int
+    ) {
+        guard self.session === session else { return }
+        guard let failure = Self.sizeTakeFailure(outcome) else {
+            // The user took it back: this showing fits it on its own again,
+            // as a reattach opens, unless another client took it after the
+            // tap. The take's own owner change usually hid the notice before
+            // its answer came.
+            if isShowing, takenAwaySeen == takenAwayAtTap {
+                sizeShowing.fitsOnItsOwn = true
+                fittedSession = session
+            }
+            if sizeNotice?.phase == .taking { hideSizeNotice() }
+            return
+        }
+        guard var notice = sizeNotice, notice.phase == .taking else { return }
+        notice.phase = .failed(failure)
+        sizeNotice = notice
+    }
+
+    /// What the notice says of a take that did not go through.
+    static func sizeTakeFailure(_ outcome: TerminalSizeTake) -> String? {
+        switch outcome {
+        case .taken:
+            nil
+        case .refused:
+            String(localized: "The Host turned down the new size.")
+        case .notSent:
+            String(localized: "The Host isn't connected right now.")
+        case .unknown:
+            String(localized: "The Host didn't answer. The size may still change.")
+        }
     }
 
     /// Ends the session by explicit close (only `end()` runs the channel's
@@ -364,53 +803,133 @@ final class AttachTerminalStore {
 
     /// One session lifetime: open at the current geometry, pump output until
     /// the stream ends, surface how it ended.
+    ///
+    /// A connection lost under a session that had its Transport reattaches
+    /// instead of ending (#523): the Host redials behind a status that still
+    /// reads connected, so "Session Ended" would sit over a Host that is
+    /// already coming back. The runner waits for the next Transport, so the
+    /// wait ends in a new session or in the Host's own failure. A lost attach
+    /// also makes the Host redial, so reattaches that never get the remote to
+    /// paint are bounded: a link that keeps failing ends the session rather
+    /// than redialing the Host forever.
     private func run() async {
         defer {
             runTask = nil
             runDidFinish(surfaceID)
         }
-        guard let cols, let rows else { return }
+        var reattachesSinceLive = 0
+        while true {
+            guard let cols, let rows else { return }
+            attemptTransportGeneration = nil
+            do {
+                try await attach(cols: cols, rows: rows)
+            } catch TmuxPaneFeed.End.moved {
+                guard !stopRequested else { return }
+                // The old viewer sized the old window. A fresh viewer follows
+                // the same server pin and Pane ID into its new window.
+                status = .connecting
+                nextViewer = .resumed
+                continue
+            } catch TerminalProgramEnd.restarted {
+                guard !stopRequested else { return }
+                // A new program, so nothing here counts against the link.
+                reattachesSinceLive = 0
+                status = .restarting
+                nextViewer = .resumed
+                continue
+            } catch TerminalProgramEnd.finished {
+                guard !stopRequested else { return }
+                status = .finished
+                return
+            } catch {
+                guard !stopRequested else { return }
+                if status == .live { reattachesSinceLive = 0 }
+                if attemptTransportGeneration != nil, Self.isConnectionLoss(error),
+                    reattachesSinceLive < Self.reattachLimit
+                {
+                    reattachesSinceLive += 1
+                    status = .reconnecting
+                    nextViewer = .resumed
+                    continue
+                }
+                status = .ended(Self.message(for: error))
+                return
+            }
+            guard !stopRequested else { return }
+            status = .ended(String(localized: "The session ended."))
+            return
+        }
+    }
+
+    private func attach(cols: Int, rows: Int) async throws {
+        let wasViewed = isViewed
+        let viewer = isViewed ? nextViewer : .resumed
+        // A viewer back from a dropped line takes the size only once someone
+        // acts on it. One attached hidden that came into view while it was
+        // opening is someone acting on it.
+        let reportsOnceOpen = !isViewed || viewer == .interactive
         let request = TerminalAttachRequest(
-            target: target, takeover: takeover, cols: cols, rows: rows)
+            target: target, takeover: takeover, viewer: viewer, isViewed: isViewed,
+            displayFacts: isViewed ? feed.displayFacts : nil,
+            surfaceHasHistory: hasTakenOutput, cols: cols, rows: rows)
         let operation: TerminalSessionOperation = { [weak self] session in
             guard let self else {
                 await session.end()
                 return
             }
-            try await self.consume(session, initialCols: cols, initialRows: rows)
+            try await self.consume(
+                session, wasViewed: wasViewed, reportsOnceOpen: reportsOnceOpen,
+                initialCols: cols, initialRows: rows)
         }
         let transportReady: @MainActor @Sendable (UInt64) -> Void = { [weak self] generation in
             guard let self else { return }
             self.transportGeneration = generation
             self.acquiredTransportGeneration = generation
+            self.attemptTransportGeneration = generation
             self.transportReady(self.surfaceID, generation)
             #if DEBUG
             self.restorationTrace.emit(.transportAcquired, generation: generation)
             #endif
         }
+        let programLost: @MainActor @Sendable () -> Void = { [weak self] in
+            guard let self, !self.stopRequested else { return }
+            self.status = .restarting
+        }
         #if DEBUG
         let handler = TerminalSessionHandler(
             transportReady: transportReady,
+            programLost: programLost,
             traceEvents: AttachRestorationTraceEvents(
                 trace: restorationTrace,
                 generation: { [weak self] in self?.acquiredTransportGeneration }),
             operation)
         #else
-        let handler = TerminalSessionHandler(transportReady: transportReady, operation)
+        let handler = TerminalSessionHandler(
+            transportReady: transportReady, programLost: programLost, operation)
         #endif
-        do {
-            try await runTerminal(request, handler)
-        } catch {
-            guard !stopRequested else { return }
-            status = .ended(Self.message(for: error))
-            return
+        opensFitted = false
+        try await runTerminal(request, handler.fittingSize { [weak self] in self?.fitsAsItOpens() ?? false })
+    }
+
+    /// Reattaches in a row that may fail before the remote paints: one for
+    /// the loss itself and one more for a redial that lands on a link still
+    /// recovering.
+    private static let reattachLimit = 2
+
+    /// The connection under the session dropped or was replaced, as opposed
+    /// to the remote attach ending or refusing: the Host's next Transport
+    /// can carry a reattach.
+    private static func isConnectionLoss(_ error: any Error) -> Bool {
+        switch error as? TransportError {
+        case .sshUnreachable, .timedOut, .cancelled, .herdrCoreInventoryStale: true
+        default: false
         }
-        guard !stopRequested else { return }
-        status = .ended("The session ended.")
     }
 
     private func consume(
         _ session: TerminalAttachSession,
+        wasViewed: Bool,
+        reportsOnceOpen: Bool,
         initialCols: Int,
         initialRows: Int
     ) async throws {
@@ -420,18 +939,58 @@ final class AttachTerminalStore {
             return
         }
         self.session = session
-        let inputGeneration = input.beginSession(
-            writer: { data in session.send(data) },
-            scroller: { sequence, rows in
-                session.scroll(sequence, rows: rows)
-            })
-        self.inputGeneration = inputGeneration
+        takenAwaySeen = 0
+        if let reports = session.sizeReports {
+            sizeReportTask = Task { [weak self] in
+                for await report in reports {
+                    self?.receiveSizeReport(report, from: session)
+                }
+            }
+        }
+        if let ownership = session.sizeOwnership {
+            if opensFitted {
+                followOpeningFit(of: session, ownership)
+            } else {
+                fitOpenSession()
+            }
+        }
+        opensFitted = false
+        // A new attach sets its own modes; the old attach's are not its.
+        feed.modes.reset()
+        func beginInput() -> TerminalInputController.SessionGeneration? {
+            let generation = input.beginSession(
+                writer: { data in session.send(data) },
+                scroller: { sequence, rows in
+                    session.scroll(sequence, rows: rows)
+                },
+                discardPendingScroll: { session.discardPendingScroll() },
+                acknowledgedWriter: { data in try await session.sendAcknowledged(data) },
+                tmuxSend: session.tmuxSend,
+                paster: session.paster)
+            self.inputGeneration = generation
+            return generation
+        }
+        // A reattach opens its channel while the screen still shows the lost
+        // session, and a kept restart shows the program that ended. A key typed
+        // at that screen would answer whatever the pane has moved on to, so its
+        // input begins with the new output, as a session's does whose first
+        // output is its first paint.
+        var inputGeneration =
+            status == .reconnecting || status == .restarting || session.inputBeginsWithOutput
+            ? nil : beginInput()
         if let latestCols = cols, let latestRows = rows,
             latestCols != initialCols || latestRows != initialRows
         {
             // The view resized while the channel was coming up; catch the
             // remote PTY up to the latest geometry.
             session.resize(cols: latestCols, rows: latestRows)
+        }
+        if isViewed, reportsOnceOpen {
+            session.setPresence(.viewed(feed.displayFacts))
+        } else if !isViewed, wasViewed {
+            // The window left while the attach was opening, before there was
+            // a session to receive setViewed(false). Retain it without focus.
+            session.setPresence(.hidden)
         }
 
         do {
@@ -441,15 +1000,25 @@ final class AttachTerminalStore {
                 // noise, so an open channel with no output yet is still
                 // connecting. This does not prove that a renderer presented
                 // the bytes on screen.
-                if status == .connecting {
+                if status == .connecting || status == .reconnecting || status == .restarting {
+                    inputGeneration = inputGeneration ?? beginInput()
                     status = .live
-                    input.sessionDidBecomeLive(inputGeneration)
+                    if let inputGeneration { input.sessionDidBecomeLive(inputGeneration) }
+                    updateSizeNotice()
                 }
                 #if DEBUG
                 restorationTrace.emit(.firstOutputBytes, generation: acquiredTransportGeneration)
                 #endif
-                observeOutput(bytes)
-                feed.write(bytes)
+                if !bytes.isEmpty {
+                    observeOutput(bytes)
+                }
+                if !hasTakenOutput {
+                    hasTakenOutput = true
+                }
+                feed.write(bytes, consumed: { session.outputConsumed($0) })
+                if let inputGeneration, modes.hasNamedWin32InputMode {
+                    input.sessionDidPaint(inputGeneration)
+                }
             }
         } catch {
             finishSession(inputGeneration)
@@ -458,8 +1027,14 @@ final class AttachTerminalStore {
         finishSession(inputGeneration)
     }
 
-    private func finishSession(_ inputGeneration: TerminalInputController.SessionGeneration) {
+    private func finishSession(_ inputGeneration: TerminalInputController.SessionGeneration?) {
         self.session = nil
+        sizeReportTask?.cancel()
+        sizeReportTask = nil
+        fittedSession = nil
+        isFitting = false
+        hideSizeNotice()
+        guard let inputGeneration else { return }
         input.endSession(
             inputGeneration,
             preservingPendingPaste: preservesPendingPasteOnStop)
@@ -471,15 +1046,23 @@ final class AttachTerminalStore {
     static func message(for error: any Error) -> String {
         switch error {
         case TransportError.sshUnreachable:
-            "The Host is not connected."
+            String(localized: "The Host is not connected.")
         case TransportError.terminalChannelAlreadyOpen:
-            "Another terminal is already open on this Host."
+            String(localized: "Another terminal is already open on this Host.")
         case TransportError.timedOut:
-            "The Host did not answer in time."
-        case TransportError.herdrBinaryNotFound:
-            TransportError.herdrBinaryNotFound.presentation.message
+            String(localized: "The Host did not answer in time.")
+        case TransportError.cancelled:
+            // Attach is cancelled under the user when the Host's connection
+            // is replaced or wound down, not when the user cancels.
+            String(localized: "The Host's connection was reset.")
+        case let error as TransportError:
+            // Includes `attachExited`, which quotes herdr's own last line
+            // (#431), and `herdrBinaryNotFound`.
+            error.presentation.message
         default:
-            "The session failed: \(error)"
+            // A non-Transport error has no user-facing words of its own;
+            // interpolating it would show a debug description.
+            String(localized: "The session failed.")
         }
     }
 }

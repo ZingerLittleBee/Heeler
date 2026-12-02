@@ -3,20 +3,27 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backdrop import backdrop  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[3]
 OUTPUT_DIR = Path(__file__).resolve().parent / "exports"
-BACKGROUND_PATH = Path(__file__).resolve().parent / "assets" / "background.png"
+SOURCES_DIR = Path(__file__).resolve().parent / "sources"
 
 CANVAS_SIZE = (1320, 2868)
 SCREENSHOT_WIDTH = 1010
 SCREENSHOT_TOP = 646
 SCREENSHOT_RADIUS = 78
+# The accent's light sits behind the top of the screenshot.
+LIGHT_CENTER = (CANVAS_SIZE[0] / 2, SCREENSHOT_TOP + 40)
+LIGHT_RADII = (871, 488)
 
 FONT_PATH = Path("/System/Library/Fonts/SFNS.ttf")
 MONO_FONT_PATH = Path("/System/Library/Fonts/SFNSMono.ttf")
@@ -47,25 +54,25 @@ MOCKUPS = (
         accent=(236, 113, 177),
     ),
     Mockup(
-        output_name="03-control-without-leaving-the-flow.png",
+        output_name="03-every-reply-as-a-chat.png",
+        source_name="chat-iphone.png",
+        headline="Every Reply.\nAs a Chat.",
+        subhead="Read and answer Agents in native messages, not terminal text.",
+        accent=(255, 159, 90),
+    ),
+    Mockup(
+        output_name="04-control-without-leaving-the-flow.png",
         source_name="agent-iphone.png",
         headline="Control Without\nLeaving the Flow",
         subhead="A live terminal and agent controls, built for iOS.",
         accent=(88, 214, 198),
     ),
     Mockup(
-        output_name="04-see-what-changed.png",
+        output_name="05-see-what-changed.png",
         source_name="changes-iphone.png",
         headline="See What\nChanged.",
         subhead="Every uncommitted file in the Agent's Checkout.",
         accent=(110, 207, 132),
-    ),
-    Mockup(
-        output_name="05-every-change-line-by-line.png",
-        source_name="diff-iphone.png",
-        headline="Every Change.\nLine by Line.",
-        subhead="Open any file for its diff, word changes marked.",
-        accent=(255, 159, 90),
     ),
     Mockup(
         output_name="06-your-shell-within-reach.png",
@@ -80,13 +87,6 @@ MOCKUPS = (
         headline="Skills Without\nBreaking Flow",
         subhead="Find and insert Agent Skills without leaving the Composer.",
         accent=(184, 137, 255),
-    ),
-    Mockup(
-        output_name="08-every-host-in-view.png",
-        source_name="hosts-iphone.png",
-        headline="Every Host.\nIn View.",
-        subhead="Connection status and latency for every machine.",
-        accent=(96, 200, 240),
     ),
     Mockup(
         output_name="09-your-agents-at-a-glance.png",
@@ -118,14 +118,79 @@ def rounded_mask(size: tuple[int, int], radius: int) -> Image.Image:
     return mask
 
 
-def compose(mockup: Mockup) -> Path:
-    background = Image.open(BACKGROUND_PATH).convert("RGB")
-    canvas = ImageOps.fit(background, CANVAS_SIZE, method=Image.Resampling.LANCZOS)
+DISPLAY_CORNER_ROWS = 240
+DISPLAY_EDGE_BLEND = 3
+
+
+def has_display_mask(screenshot: Image.Image) -> bool:
+    """A `--mask=black` capture is black outside its rounded display."""
+    return screenshot.getpixel((0, 0)) == (0, 0, 0)
+
+
+def corner_black_runs(screenshot: Image.Image) -> list[int]:
+    """For each row from the top and bottom edges, the shortest run of black
+    from the side edges across the four corners."""
+    pixels = screenshot.load()
+    width, height = screenshot.size
+
+    def black_run(row: int, x: int, step: int) -> int:
+        count = 0
+        while count < width // 2 and pixels[x + step * count, row] == (0, 0, 0):
+            count += 1
+        return count
+
+    return [
+        min(
+            black_run(row, x, step)
+            for row in (offset, height - 1 - offset)
+            for x, step in ((0, 1), (width - 1, -1))
+        )
+        for offset in range(DISPLAY_CORNER_ROWS)
+    ]
+
+
+def display_mask(screenshots: list[Image.Image]) -> list[int]:
+    """The display mask's width in each corner row. Every capture from one
+    simulator shares it, but black content beside it reads as more mask, so the
+    narrowest run across all captures is the mask itself."""
+    runs = [corner_black_runs(shot) for shot in screenshots if has_display_mask(shot)]
+    return [min(column) for column in zip(*runs)] if runs else []
+
+
+def fill_display_corners(screenshot: Image.Image, mask: list[int]) -> Image.Image:
+    """Paint the black outside a `--mask=black` capture's rounded display,
+    since the frame's corners are tighter. Each row takes the color just inside
+    the display's edge, past its anti-aliasing, so the fill matches whatever the
+    corner shows."""
+    if not has_display_mask(screenshot):
+        return screenshot
+    filled = screenshot.copy()
+    pixels = filled.load()
+    width, height = filled.size
+    for offset, run in enumerate(mask):
+        if run == 0:
+            continue
+        reach = run + DISPLAY_EDGE_BLEND
+        for row in (offset, height - 1 - offset):
+            left = pixels[reach, row]
+            right = pixels[width - 1 - reach, row]
+            for x in range(reach):
+                pixels[x, row] = left
+                pixels[width - 1 - x, row] = right
+    return filled
+
+
+def source_path(mockup: Mockup) -> Path:
+    """A store-only capture here wins over the README image of the same name."""
+    path = SOURCES_DIR / mockup.source_name
+    return path if path.exists() else ROOT / "docs" / "images" / mockup.source_name
+
+
+def compose(mockup: Mockup, screenshot: Image.Image) -> Path:
+    canvas = backdrop(CANVAS_SIZE, light=(mockup.accent, LIGHT_CENTER, LIGHT_RADII))
     overlay = Image.new("RGBA", CANVAS_SIZE, (0, 0, 0, 0))
     overlay_draw = ImageDraw.Draw(overlay)
 
-    # Keep the generated texture visible at the edges while giving copy a quiet field.
-    overlay_draw.rectangle((0, 0, CANVAS_SIZE[0], 630), fill=(4, 5, 12, 82))
     overlay_draw.line((96, 98, 170, 98), fill=(*mockup.accent, 255), width=8)
 
     kicker_font = load_font(MONO_FONT_PATH, 31, "Medium")
@@ -134,7 +199,7 @@ def compose(mockup: Mockup) -> Path:
 
     overlay_draw.text(
         (96, 126),
-        "HEELER FOR HERDR",
+        "HEELER FOR IPHONE",
         font=kicker_font,
         fill=(*mockup.accent, 255),
         spacing=4,
@@ -153,10 +218,8 @@ def compose(mockup: Mockup) -> Path:
         fill=(211, 214, 225, 255),
         spacing=7,
     )
-    canvas = Image.alpha_composite(canvas.convert("RGBA"), overlay)
+    canvas = Image.alpha_composite(canvas, overlay)
 
-    source_path = ROOT / "docs" / "images" / mockup.source_name
-    screenshot = Image.open(source_path).convert("RGB")
     screenshot_height = round(screenshot.height * SCREENSHOT_WIDTH / screenshot.width)
     screenshot = screenshot.resize(
         (SCREENSHOT_WIDTH, screenshot_height),
@@ -196,8 +259,10 @@ def compose(mockup: Mockup) -> Path:
 
 
 def main() -> None:
-    for mockup in MOCKUPS:
-        print(compose(mockup))
+    screenshots = [Image.open(source_path(mockup)).convert("RGB") for mockup in MOCKUPS]
+    mask = display_mask(screenshots)
+    for mockup, screenshot in zip(MOCKUPS, screenshots):
+        print(compose(mockup, fill_display_corners(screenshot, mask)))
 
 
 if __name__ == "__main__":

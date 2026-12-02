@@ -5,8 +5,13 @@
 
 import { test, suite, before } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { createRelay } from "../src/worker.js";
+
+const pushTokens = JSON.parse(
+  readFileSync(new URL("../../plugin/test-vectors/push-token-v1.json", import.meta.url), "utf8"),
+);
 
 const nowMs = 1_753_305_600_000;
 
@@ -111,6 +116,7 @@ suite("forwarding to APNs", () => {
     assert.equal(payload.aps["mutable-content"], 1);
     assert.equal(payload.aps.alert.title, "Heeler");
     assert.equal(payload.aps.alert.body, "Agent update");
+    assert.equal(payload.aps.sound, "default");
     assert.equal(payload.envelope, goodBody.envelope);
   });
 
@@ -227,9 +233,6 @@ suite("request validation", () => {
     ["non-JSON body", "not json {", "bad_json"],
     ["JSON scalar body", '"push"', "bad_json"],
     ["missing token", { ...goodBody, token: undefined }, "bad_token"],
-    ["uppercase hex token", { ...goodBody, token: "AB".repeat(32) }, "bad_token"],
-    ["non-hex token", { ...goodBody, token: "zz".repeat(32) }, "bad_token"],
-    ["too-short token", { ...goodBody, token: "abcd" }, "bad_token"],
     ["missing env", { ...goodBody, env: undefined }, "bad_env"],
     ["unknown env", { ...goodBody, env: "prod" }, "bad_env"],
     ["missing envelope", { ...goodBody, envelope: undefined }, "bad_envelope"],
@@ -367,12 +370,43 @@ const goodActivity = {
   envelope: activityEnvelope,
 };
 
+// The shape both endpoints hold a token to. The plugin holds its Live
+// Activity registrations to the same vector
+// (plugin/test/delivery-registrations.test.js).
+suite("push token shape", () => {
+  const bodies = [["an alert", goodBody], ["a Live Activity", goodActivity]];
+  const cases = (verdict) =>
+    pushTokens[verdict].flatMap(({ name, unit, count }) =>
+      bodies.map(([kind, body]) => [`${kind} with ${name}`, { ...body, token: unit.repeat(count) }]));
+
+  for (const [name, body] of cases("accepted")) {
+    test(`sends ${name} to APNs`, async (t) => {
+      const calls = stubApns(t);
+      freezeTime(t);
+      const res = await createRelay().fetch(pushRequest(body), baseEnv);
+      assert.equal(res.status, 200);
+      assert.equal(calls.length, 1);
+      assert.ok(calls[0].url.endsWith(`/3/device/${body.token}`));
+    });
+  }
+
+  for (const [name, body] of cases("rejected")) {
+    test(`rejects ${name} without calling APNs`, async (t) => {
+      const calls = stubApns(t);
+      freezeTime(t);
+      const res = await createRelay().fetch(pushRequest(body), baseEnv);
+      assert.equal(res.status, 400);
+      assert.deepEqual(await res.json(), { error: "bad_token" });
+      assert.equal(calls.length, 0);
+    });
+  }
+});
+
 suite("live activity request validation", () => {
   const cases = [
     ["unknown kind", { ...goodActivity, kind: "foobar" }, "bad_kind"],
     ["kind on an alert body", { ...goodBody, kind: "alert" }, "bad_kind"],
     ["missing token", { ...goodActivity, token: undefined }, "bad_token"],
-    ["uppercase hex token", { ...goodActivity, token: "EF".repeat(32) }, "bad_token"],
     ["missing env", { ...goodActivity, env: undefined }, "bad_env"],
     ["unknown env", { ...goodActivity, env: "prod" }, "bad_env"],
     ["missing event", { ...goodActivity, event: undefined }, "bad_event"],
@@ -457,6 +491,30 @@ suite("live activity request validation", () => {
 });
 
 suite("live activity forwarding to APNs", () => {
+  const blockedTier = 10_000_000_000;
+  const relevanceCases = [
+    ["empty", { working: 0, blocked: 0, done: 0 }, 0],
+    ["done", { working: 0, blocked: 0, done: 1 }, nowSec],
+    ["many done", { working: 0, blocked: 0, done: 999 }, nowSec],
+    ["working and done", { working: 1, blocked: 0, done: 999 }, nowSec],
+    ["many working", { working: 999, blocked: 0, done: 0 }, nowSec],
+    ["blocked over working and done", { working: 999, blocked: 1, done: 999 }, blockedTier + nowSec],
+    ["many blocked", { working: 0, blocked: 999, done: 0 }, blockedTier + nowSec],
+  ];
+
+  for (const [name, counts, expected] of relevanceCases) {
+    test(`sets relevance-score for ${name} counts`, async (t) => {
+      const calls = stubApns(t);
+      freezeTime(t);
+      const relay = createRelay();
+      const res = await relay.fetch(pushRequest({ ...goodActivity, counts }), baseEnv);
+
+      assert.equal(res.status, 200);
+      const payload = JSON.parse(calls[0].init.body);
+      assert.equal(payload.aps["relevance-score"], expected);
+    });
+  }
+
   test("sends liveactivity headers, derived topic, and no collapse id", async (t) => {
     const calls = stubApns(t);
     freezeTime(t);
@@ -491,7 +549,7 @@ suite("live activity forwarding to APNs", () => {
 
     assert.equal(
       calls[0].init.body,
-      `{"aps":{"timestamp":${nowSec},"event":"update","content-state":{"counts":{"working":2,"blocked":1,"done":0},"envelope":${activityEnvelope}},"stale-date":${nowSec + 900}}}`,
+      `{"aps":{"timestamp":${nowSec},"event":"update","content-state":{"counts":{"working":2,"blocked":1,"done":0},"envelope":${activityEnvelope}},"relevance-score":${10_000_000_000 + nowSec},"stale-date":${nowSec + 900}}}`,
     );
     const payload = JSON.parse(calls[0].init.body);
     assert.deepEqual(Object.keys(payload), ["aps"]);
@@ -531,6 +589,7 @@ suite("live activity forwarding to APNs", () => {
     const payload = JSON.parse(calls[0].init.body);
     assert.equal(payload.aps.event, "end");
     assert.equal(payload.aps["dismissal-date"], nowSec);
+    assert.equal("relevance-score" in payload.aps, false);
     assert.equal("alert" in payload.aps, false);
     assert.equal("mutable-content" in payload.aps, false);
   });
@@ -566,6 +625,32 @@ suite("live activity forwarding to APNs", () => {
 });
 
 suite("live activity APNs status and caps", () => {
+  test("includes relevance-score in the 4 KB payload budget", async (t) => {
+    const calls = stubApns(t);
+    freezeTime(t);
+    const relay = createRelay();
+    const envelope = JSON.stringify({ ct: "" });
+    const baseline = await relay.fetch(pushRequest({ ...goodActivity, envelope }), baseEnv);
+    assert.equal(baseline.status, 200);
+    const padding = 4096 - Buffer.byteLength(calls[0].init.body);
+
+    const atLimit = await relay.fetch(
+      pushRequest({ ...goodActivity, envelope: JSON.stringify({ ct: "x".repeat(padding) }) }),
+      baseEnv,
+    );
+    assert.equal(atLimit.status, 200);
+    assert.equal(Buffer.byteLength(calls[1].init.body), 4096);
+    assert.equal(JSON.parse(calls[1].init.body).aps["relevance-score"], 10_000_000_000 + nowSec);
+
+    const overLimit = await relay.fetch(
+      pushRequest({ ...goodActivity, envelope: JSON.stringify({ ct: "x".repeat(padding + 1) }) }),
+      baseEnv,
+    );
+    assert.equal(overLimit.status, 413);
+    assert.deepEqual(await overLimit.json(), { error: "payload_too_large" });
+    assert.equal(calls.length, 2);
+  });
+
   test("rejects when the APNs payload would exceed 4 KB, without calling APNs", async (t) => {
     const calls = stubApns(t);
     freezeTime(t);
@@ -594,7 +679,7 @@ suite("live activity APNs status and caps", () => {
 });
 
 suite("alert path compatibility", () => {
-  test("alert requests without kind produce the pre-liveactivity APNs request bytes", async (t) => {
+  test("alert requests without kind produce the exact APNs request bytes", async (t) => {
     const calls = stubApns(t);
     freezeTime(t);
     const relay = createRelay();
@@ -606,7 +691,7 @@ suite("alert path compatibility", () => {
     assert.equal(call.init.method, "POST");
     assert.equal(
       call.init.body,
-      '{"aps":{"alert":{"title":"Heeler","body":"Agent update"},"mutable-content":1},"envelope":"{\\"v\\":1,\\"kid\\":\\"5-CJJlt5uLU\\",\\"n\\":\\"AAECAwQFBgcICQoL\\",\\"ct\\":\\"opaque\\"}"}',
+      '{"aps":{"alert":{"title":"Heeler","body":"Agent update"},"sound":"default","mutable-content":1},"envelope":"{\\"v\\":1,\\"kid\\":\\"5-CJJlt5uLU\\",\\"n\\":\\"AAECAwQFBgcICQoL\\",\\"ct\\":\\"opaque\\"}"}',
     );
 
     const headers = { ...call.init.headers };

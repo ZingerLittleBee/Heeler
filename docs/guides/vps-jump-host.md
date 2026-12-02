@@ -1,6 +1,6 @@
 # VPS Jump Host and Reverse-Tunnel Deployment
 
-This guide describes the recommended way to reach a Mac running herdr from
+This guide describes the recommended way to reach a Mac running Herdr from
 Heeler when the Mac is behind NAT and has no stable public address. A
 public VPS acts as a restricted SSH Jump Host. The Mac creates an outbound
 reverse SSH tunnel to the VPS, and the VPS keeps the forwarded port on its
@@ -49,8 +49,8 @@ An iOS connection then uses two independent SSH handshakes:
 2. The Jump Host opens only `127.0.0.1:2222`.
 3. Heeler performs a second SSH handshake with the Mac through that
    forwarded byte stream.
-4. After authenticating to the Mac, the app reaches the herdr Unix socket
-   through SSH exec channels and opens Attach through an SSH PTY.
+4. After authenticating to the Mac, the app reaches the Herdr Unix socket
+   through `direct-streamlocal` channels and opens Attach through an SSH PTY.
 
 The VPS terminates the first SSH connection and the Mac-to-VPS tunnel, but the
 payload passed between them is another SSH connection. The VPS can observe
@@ -127,7 +127,7 @@ turning either account into a general-purpose VPS login.
 - macOS Remote Login enabled for the intended Mac user.
 - A public-key login path that has been tested before password authentication
   is disabled anywhere.
-- herdr installed on the Mac, with its SSH server permitting stream-local
+- Herdr installed on the Mac, with its SSH server permitting stream-local
   forwarding, as described by the main transport documentation.
 
 The examples use:
@@ -187,7 +187,7 @@ no-agent-forwarding,no-X11-forwarding,no-user-rc DEVICE_PUBLIC_KEY
 ```
 
 Do not add `no-port-forwarding`: OpenSSH also applies it to the
-`direct-streamlocal` channels Heeler uses to reach the herdr API socket.
+`direct-streamlocal` channels Heeler uses to reach the Herdr API socket.
 
 Append that line to `~/.ssh/authorized_keys`, then enforce:
 
@@ -441,26 +441,28 @@ no user logs in, this user-level tunnel is not yet running.
 
 ## 9. Configure Heeler
 
-Create or edit the Host:
+In **Hosts**, tap **+**, tap **More Options** to enter the tunnel and Jump Host fields, go back, and fill in the rest of the first step:
 
-```text
-Host address: 127.0.0.1
-Host port: 2222
-Host user: MAC_USER
+| Field | Value |
+|---|---|
+| User | `MAC_USER` |
+| Address | `127.0.0.1` |
+| Port (in More Options) | `2222` |
+| Jump Host address (in More Options) | `VPS_PUBLIC_IP` |
+| Jump Host port (in More Options) | `22` |
+| Jump Host user (in More Options) | `herdr-jump` |
+| Authentication | `Device Key` |
 
-Jump Host address: VPS_PUBLIC_IP
-Jump Host port: 22
-Jump Host user: herdr-jump
-Authentication: Device Key
-```
-
-Confirm both host keys independently:
+Tap **Connect**, and confirm both host keys independently with **Trust and Continue** as Heeler shows them, one after the other:
 
 - the public VPS endpoint;
 - the Mac host key presented through `127.0.0.1:2222`.
 
 The Jump Host does not make the Mac trusted. A changed fingerprint on either
 hop is a separate security event.
+
+On the last step, leave **Herdr TUI** checked, name the Host if you like, and
+add it. Open the Host and tap **Herdr TUI** for its **Preflight** checks.
 
 ## macOS Authentication Hardening
 
@@ -564,24 +566,23 @@ process once and prove the new LaunchAgent reconnects.
 
 ### Phase 3: Move Heeler
 
-Edit only the Jump Host fields:
+Open the Host in Heeler, tap **Edit**, open the route under **Routes** (or add a new route), and update only the Jump Host fields:
 
-```text
-Jump Host address: NEW_VPS_PUBLIC_IP
-Jump Host port: NEW_VPS_SSH_PORT
-Jump Host user: new restricted Jump account
-```
+| Field | Value |
+|---|---|
+| Jump Host address (in Route) | `NEW_VPS_PUBLIC_IP` |
+| Jump Host port (in Route) | `NEW_VPS_SSH_PORT` |
+| Jump Host user (in Route) | new restricted Jump account |
 
-The Host remains:
+The route target and Host user remain:
 
-```text
-Address: 127.0.0.1
-Port: 2222
-User: MAC_USER
-```
+| Field | Value |
+|---|---|
+| Address (in Route) | `127.0.0.1` |
+| Port (in Route) | `2222` |
+| User | `MAC_USER` |
 
-Confirm the new VPS fingerprint when prompted, then complete app preflight and
-open an Agent through Attach. This is the functional cutover point.
+Tap **Save** on the route (if adding a new route) and tap **Save** on **Edit Host**. Confirm the new VPS fingerprint when prompted, open the Server's page to complete its **Preflight** checks, and open an Agent through Attach. This is the functional cutover point.
 
 ### Phase 4: Retire the Old VPS
 

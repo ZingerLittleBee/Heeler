@@ -55,6 +55,14 @@ uses the user's live server needs authorization for its writes.
 prints the Host settings and `knownHostFingerprints` entry to seed; `stop`
 removes it. See its `--help`.
 
+An Agent detail opens on the surface last chosen anywhere in the app, Terminal
+by default, and so does the screen a Shell Terminal swaps to when its command
+starts an Agent. A UI script whose steps expect one surface sets that choice,
+the `agent.detail-surface` default (`chat` or `terminal`), before it launches
+Heeler, as `scripts/store-shots.py` does.
+
+For App Store and README images, follow [the store screenshot runbook](store-screenshots.md).
+
 ## Capture and inspect
 
 Capture requires the selected simulator to be available and already Booted:
@@ -86,15 +94,16 @@ The source path is [HostLiveActivityCoordinator](../../Sources/Heeler/LiveActivi
 → [ActivityKitLiveActivityController](../../Sources/Heeler/LiveActivities/LiveActivityControlling.swift)
 → [AgentLiveActivityWidget](../../Sources/HeelerWidgets/AgentLiveActivityWidget.swift).
 [AgentActivityDecryptor](../../Sources/HeelerWidgets/AgentActivityDecryptor.swift)
-selects the rows that fit. Wire shapes and eligibility belong to the existing
-[Live Activity contract](live-activity-contract.md).
+selects the Lock Screen tiles and computes the footer counts.
+The [Live Activity contract](live-activity-contract.md) defines the wire
+format and Agent eligibility.
 
 For a real activity on an agreed test Host, enable Notifications in
-**Settings > Notifications**, allow the system permission, then enable that
-Host's **Notifications** and **Live Activity** switches. Keep Heeler foregrounded
-while its Agent inventory settles. A start also needs a push device token and
-that Host's Notification Key; the same screen's diagnostic note reports the
-blocker or `active — started`. Registration writes to the test Host are part
+**Settings > Notifications**, allow the system permission, then turn on that
+Host's switch under **Hosts** and **Live Activity** on the Host's page. Keep
+Heeler foregrounded while its Agent inventory settles. A start also needs a push
+device token and that Host's Notification Key; the diagnostic note on the Host's
+page reports the blocker or `active — started`. Registration writes to the test Host are part
 of this setup. Background the app for compact presentation, and long press
 the island for expanded presentation.
 
@@ -109,9 +118,11 @@ than crediting a different presentation.
 | Working only, Done only, Blocked only | Each glyph, count, and corner is visible; a dim Working ring can conceal clipping. |
 | Mixed Blocked + Done + Working | Leading/trailing tokens clear the system's rounded clipping shape. |
 | Two-digit counts, including mixed statuses | Counts remain complete; record any status-bar changes. |
-| More Agents than visible rows | Complete final row and `+N more`, with the configured Agent List Fields. |
-| Default and accessibility content sizes | Header and overflow fit the system height limit; inspect the Lock Screen separately. |
-| Counts-only fallback | No decrypted rows; counts still convey status. |
+| More Agents than visible tiles | The Lock Screen shows the two Agents that come first in attention order. Check the remaining count for each status in the footer. |
+| One Agent and long task titles | A single tile spans the Lock Screen banner. Long tasks truncate on one line. |
+| Stale activity | The Lock Screen tiles or count columns fade and the footer shows “May be out of date”. |
+| Default and accessibility content sizes | Check that the Lock Screen banner fits within 160 pt at both sizes. |
+| Counts-only fallback | Check that each nonzero status has a column on the Lock Screen and that the footer shows the total or the stale notice. |
 
 Read current size with `xcrun simctl ui "$SIMULATOR_UDID" content_size`; if the
 task authorizes changing it, set a supported category such as
@@ -123,8 +134,9 @@ provides invented data and process-local settings, but its Live Activity
 coordinator has a nil device token and fresh opt-in preferences. Therefore
 `--demo-screenshots` alone is not a real ActivityKit state harness.
 [AgentActivityPresentationTests](../../Tests/HeelerTests/AgentActivityPresentationTests.swift)
-exercise widget subviews and height calculations; they do not prove the
-system island's clipping or touch behavior. Use these existing seams for
+check the presentation values behind the widget: which Agents get tiles, the
+footer counts and the count columns. Check the banner's size, system clipping
+and touch behavior in a running activity. Use these existing seams for
 future deterministic scenarios instead of repeating transient production
 source injections. This guide and helper add no such scenario feature.
 
@@ -132,3 +144,25 @@ Report which evidence was actually collected: source review, subview render,
 real simulator activity, touch interaction, or physical-device observation.
 Include the missing matrix cases and leave a requested inspection handoff
 untouched.
+
+## Home Screen and Lock Screen widgets
+
+A Simulator build is signed ad hoc, so the system cannot tie the widget
+extension to a team and does not register its App Intents entities. Every
+**Edit Widget** choice is then dropped: the extension logs `Failed to build
+EntityIdentifier. UsageScopeEntity is not a registered AppEntity identifier`
+and renders the defaults. Before checking a widget configuration, re-sign the
+built app with an Apple Development identity of the project team, extensions
+first, then install it. Take `IDENTITY` (a SHA-1) from `security find-identity
+-v -p codesigning`; the name alone is ambiguous when the keychain holds two.
+
+```sh
+APP=build/DerivedData-simulator/Build/Products/Debug-iphonesimulator/Heeler.app
+for bundle in "$APP"/PlugIns/*.appex "$APP"; do
+  codesign --force --sign "$IDENTITY" --timestamp=none \
+    --preserve-metadata=entitlements,identifier "$bundle"
+done
+```
+
+`xcodebuild test` reinstalls the app and removes its Home Screen widgets;
+Lock Screen accessories stay.

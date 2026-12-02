@@ -2,8 +2,15 @@ import Foundation
 import Observation
 
 /// The Console aggregate: reconciles the Host catalog and publishes one
-/// Agent list with independent Pin and per-Host sidebar ordering. Each HostConsoleProjection
+/// Agent list with Pin and status-priority ordering across every Server Kind. Each ConsoleHostProjection
 /// owns its own convergence, retry, snippets and Host-scoped RPC behavior.
+/// How a close or a removal ended, for the Console to say with its screen gone.
+struct ConsoleOutcomeNotice: Identifiable, Equatable {
+    let id = UUID()
+    let title: String
+    let message: String
+}
+
 @MainActor
 @Observable
 final class ConsoleStore {
@@ -13,19 +20,52 @@ final class ConsoleStore {
         /// The Host connection the status came over; a new one may follow
         /// turns that ran while no connection could see them.
         var connectionGeneration: UInt64? = nil
+        var isWorkingInBackgroundOnly = false
     }
 
     private(set) var agents: [ConsoleAgent] = []
+    /// Who `agents` lists. A view that only asks whether an Agent is there
+    /// reads this, and is left alone by every change to what an Agent is doing.
+    private(set) var listedAgentIDs: Set<ConsoleAgent.ID> = []
+    /// Agents off the list whose program was lost or ended. Only a detail
+    /// already open on one reads them, through `detailAgent(for:)`.
+    private(set) var departedAgents: [ConsoleAgent] = []
+    let endedResumes = EndedAgentResumes()
     private(set) var terminals: [ConsoleTerminal] = []
+    /// See `sceneDidEnd`.
+    @ObservationIgnored private var endedScenes: Set<UUID> = []
+    private struct AgentViewer {
+        let agent: ConsoleAgent.ID
+        let scene: UUID?
+    }
+    /// See `setAgentShown`.
+    @ObservationIgnored private var agentViewers: [UUID: AgentViewer] = [:]
     private(set) var hostStatuses: [Host.ID: EventsSessionStatus] = [:]
     private(set) var hostStandingFailures: [Host.ID: TransportError] = [:]
     private(set) var hostLatencies: [Host.ID: Duration] = [:]
+    private(set) var hostsCheckingConnection: Set<Host.ID> = []
+    /// The route each connected Host's current connection reached.
+    private(set) var hostRouteIDs: [Host.ID: HostRoute.ID] = [:]
     private(set) var hostSyncErrors: [Host.ID: String] = [:]
+    /// Connected Hosts whose server inherited variables that break things.
+    private(set) var hostCoreEnvironmentNotices: [Host.ID: HerdrCoreEnvironmentNotice] = [:]
+    /// Why each core Agent reading Unknown does (ADR 0034). No Herdr TUI Agent is here.
+    private(set) var coreStatusExplanations: [ConsoleAgent.ID: HerdrCoreStatusExplanation] = [:]
+    /// The harness configuration edits this device applied (ADR 0033).
+    let harnessEdits: HarnessConfigEditStore
+    private let hostHelperBundle: @Sendable () throws -> HostHelperBundle
     private(set) var hostConnectionGenerations: [Host.ID: UInt64] = [:]
     /// Hosts whose current connection has not produced its first snapshot.
     /// Their empty Agent projection is loading state, not proof that a pane
     /// disappeared.
     private(set) var hostsAwaitingSnapshot: Set<Host.ID> = []
+    /// Panes a connected Host lists without having said yet what holds them.
+    /// A detail open on one waits as it does for a first snapshot: nothing
+    /// says its Agent went.
+    private(set) var panesAwaitingForeground: Set<ConsoleAgent.ID> = []
+    /// Hosts whose inventory predates their current connection, including one
+    /// replaced silently. Their rows stay listed, but input waits.
+    private(set) var hostsAwaitingFreshSnapshot: Set<Host.ID> = []
     /// Latest snapshot workspaces by Host. This is observable state rather
     /// than a projection lookup so an open New Agent picker refreshes when a
     /// snapshot arrives or a workspace membership event resyncs the Host.
@@ -33,34 +73,106 @@ final class ConsoleStore {
     /// Successful or snapshot-reconciled removals keyed by the exact Agents
     /// that belonged to the validated worktree. This survives their rows
     /// disappearing so Agent detail can show a stable result.
+    /// Outcomes whose screen had gone by the time they came. Off the Console's
+    /// projections on purpose: a reconnect that clears an inventory leaves these.
+    private(set) var outcomeNotices: [ConsoleOutcomeNotice] = []
     private(set) var removedWorktreesByAgent: [
         ConsoleAgent.ID: WorktreeRemovalReceipt
     ] = [:]
+    /// Each Host's platform as its connection reported it; a core Host's Chat and
+    /// uploads wait for it, and what they offer then follows `HostCapabilities`. Kept
+    /// across reconnects of one catalog entry, so a reconnect does not take an
+    /// open Chat away, and asked again on each new connection.
+    private(set) var hostPlatforms: [Host.ID: HostPlatform] = [:]
+    /// What each core Host's desktop app can name right now.
+    private(set) var hostDesktopAppNaming: [Host.ID: HerdrAppNaming] = [:]
+    /// Each core Host's kernel, as its locator prints it, once a link has located its core.
+    private(set) var hostCoreKernels: [Host.ID: String] = [:]
+    /// The core each core Host's inventory comes from, and the server instance
+    /// each tmux Host's does. A detail reads it, so it redraws once the Host no
+    /// longer serves what it opened on.
+    private(set) var hostCores: [Host.ID: String] = [:]
+    /// Per-Host capabilities, published only when a Host's effective capabilities
+    /// actually change so connection retries do not invalidate observers of Herdr TUI
+    /// or already-identified core Hosts.
+    private(set) var hostCapabilities: [Host.ID: HostCapabilities] = [:]
+    /// Actionable Host status rows for `catalog`, published only when a presentation
+    /// changes so list passes reuse the built copy.
+    private(set) var hostIssues: [ConsoleHostStatusPresentation] = []
+    /// `catalog`'s conditions with one for each Host (ADR 0047), as the
+    /// lists' status tile and its sheet show them: the connection is the
+    /// Host's, whichever of its Servers the records are (ADR 0058).
+    private(set) var machineIssues: [ConsoleHostStatusPresentation] = []
+    /// Live rows plus saved Chat entry points while a Host is unproven. The
+    /// separate `agents` property remains the only realtime inventory.
+    private(set) var chatDisplayAgents: [ConsoleAgent] = []
+    /// The saved entries among `chatDisplayAgents`, each with its Host's
+    /// readiness, so its row reads as saved rather than as an Agent that is
+    /// running. Live Agents have no entry.
+    private(set) var savedChatEntries: [ConsoleAgent.ID: HostReadiness] = [:]
+    /// The Workspace structure each Host's last snapshot reported, for the
+    /// Hosts whose rows may be saved Chat entries, so By Workspace groups
+    /// those entries as it grouped the live Agents.
+    private(set) var savedWorkspaceStructures: [Host.ID: [ChatCachedWorkspace]] = [:]
+    /// The connection each Host's platform was last asked on.
+    @ObservationIgnored private var hostPlatformGenerations: [Host.ID: UInt64] = [:]
 
     @ObservationIgnored private var projections: [
-        Host.ID: HostConsoleProjection
+        Host.ID: any ConsoleHostProjection
     ] = [:]
     /// Skills probed per Host connection: keyed on the connection generation
     /// so a reconnect naturally invalidates, and evicted per Host on insert
     /// so stale generations cannot accumulate.
     @ObservationIgnored private var skillsCache: [SkillsCacheKey: [AgentSkill]] = [:]
+    private struct AccountDirectoriesCacheKey: Hashable {
+        let hostID: Host.ID
+        let generation: UInt64
+        let revision: UInt64
+        let kind: SupportedAgentKind
+    }
+
+    @ObservationIgnored private var agyModelsCache: [Host.ID: (generation: UInt64, models: [AgyModelCatalog.Choice])] = [:]
+    @ObservationIgnored private var accountDirectoriesRevisions: [Host.ID: UInt64] = [:]
+    @ObservationIgnored private var accountDirectoriesCache:
+        [AccountDirectoriesCacheKey: (directories: [String], loadedAt: ContinuousClock.Instant)] = [:]
+    @ObservationIgnored private var accountDirectoriesInFlight:
+        [AccountDirectoriesCacheKey: Task<[String], any Error>] = [:]
     /// Status events already converge through each Host's one pane-scoped
     /// subscription. Composers consume this fan-out instead of opening a
     /// second events channel that could outlive the connection snapshot.
     @ObservationIgnored private var agentStatusObservers: [
         ConsoleAgent.ID: [UUID: AsyncStream<AgentStatusUpdate>.Continuation]
     ] = [:]
+    @ObservationIgnored private var lastPublishedAgentStatuses: [
+        ConsoleAgent.ID: AgentStatusUpdate
+    ] = [:]
     @ObservationIgnored private var gitExecGates: [Host.ID: GitExecGate] = [:]
     /// The Agents list's Changes totals, one store per Agent, shared by
     /// every window's rows and by nothing else.
-    @ObservationIgnored private(set) lazy var rowChanges = AgentRowChanges { [unowned self] agent in
-        makeChangesStore(
+    @ObservationIgnored private(set) lazy var rowChanges = AgentRowChanges(
+        reads: { [unowned self] agent in capabilities(for: agent.hostID).rowsReadChanges },
+        defersForForegroundLoad: { [weak self] hostID in
+            self?.hasForegroundChatInitialLoad(on: hostID) == true
+        },
+        yieldToForegroundLoad: { [weak self] hostID in
+            await self?.yieldToForegroundChatLoad(on: hostID)
+        }
+    ) { [unowned self] agent in
+        let store = makeChangesStore(
             agentID: agent.id, hostID: agent.hostID, openingDirectory: agent.directory)
+        store.onLoaded = { [weak self] changes in
+            guard let self, let host = projections[agent.hostID]?.host else { return }
+            cachedChats.record(
+                changes.head.branch, atCheckoutPath: String(decoding: changes.checkout.topLevel, as: UTF8.self),
+                on: host)
+        }
+        return store
     }
-    /// Composer ownership sits above the detail branch so a transient
-    /// missing-Agent placeholder during reconnect cannot destroy a draft.
-    @ObservationIgnored private var composerStores: [
-        ConsoleAgent.ID: AgentComposerStore
+    /// Composer ownership sits above the detail branch so a failed Host's
+    /// missing-Agent placeholder cannot destroy a draft, and
+    /// no view's lifetime decides an upload's.
+    @ObservationIgnored private var composerSessions: [
+        ConsoleAgent.ID: AgentComposerSession
     ] = [:]
     /// The shell tab this app created per Workspace, so Open Terminal
     /// reattaches to it instead of accumulating a new tab per visit.
@@ -77,7 +189,34 @@ final class ConsoleStore {
     }
     @ObservationIgnored private let makeSession:
         @Sendable (Host, [EventSubscription]) -> EventsSession
+    @ObservationIgnored private let makeCoreSession: @Sendable (Host) -> HerdrCoreHostSession
+    @ObservationIgnored private let makeTmuxSession: @Sendable (Host) -> TmuxHostSession
+    @ObservationIgnored private let makeRexSession: @Sendable (Host) -> RexHostSession
+    /// Hears the paths a tmux Host's connection resolved again, for the catalog.
+    @ObservationIgnored var onTmuxPathsResolved: (@MainActor (Host.ID, TmuxPaths) -> Void)?
+    /// A test supplies each Host's projection. Production leaves the choice to
+    /// the Server Kind.
+    @ObservationIgnored private let makeProjection: (@MainActor (Host) -> any ConsoleHostProjection)?
+    @ObservationIgnored private let herdrAppRename: Bool
+    @ObservationIgnored private let coreSendClock: BlockedCardClock
+    @ObservationIgnored private let coreHostMemory: HerdrCoreHostMemory
+    @ObservationIgnored private let coreStopClock: BlockedCardClock
+    @ObservationIgnored private let coreLinuxChatPrograms: Set<ChatProgram>
+    @ObservationIgnored private let coreMacOSChatPrograms: Set<ChatProgram>
+    @ObservationIgnored private let chatTiming: AgentChatStore.Timing
+    @ObservationIgnored private let chatNow: @Sendable () -> Date
+    @ObservationIgnored private let coreWindowsChatPrograms: Set<ChatProgram>
+    /// A core Host's connection for the files rooted at its Host Helper, dialed
+    /// for each use and apart from the session its projection holds.
+    @ObservationIgnored private let connectCore: @Sendable (Host) async throws -> any HerdrCoreTransport
+    /// A Host's connection for a port preview, dialed apart from every
+    /// Server's. Nil where there is no SSH to dial, as in the demo.
+    @ObservationIgnored private let connectPortPreview: (@Sendable (Host) async throws -> any PortPreviewConnection)?
+    /// The tmux Hosts' equivalent, dialed when no live tmux session is up.
+    @ObservationIgnored private let connectTmux: @Sendable (Host) async throws -> any TmuxTransport
     @ObservationIgnored private let snapshotRetryDelay: Duration
+    @ObservationIgnored private let chatPrefetchRetryDelay: Duration
+    @ObservationIgnored private let prefetchesProcessBoundChats: Bool
     @ObservationIgnored private var isActive = false
     /// The most recently enqueued lifecycle transition. Suspend and resume
     /// are each several awaits long, so without a chain a resume racing a
@@ -88,27 +227,220 @@ final class ConsoleStore {
     /// the same turn, so the store lives here rather than only on the view.
     let pins: PinnedAgentsStore
     let rowLayouts: AgentRowLayoutStore
+    @ObservationIgnored let dismissedLaunchNotices: ChatLaunchNoticeDismissalStore
+    @ObservationIgnored let followRecords: ChatFollowRecordStore
+    @ObservationIgnored private var checkedFollowRecords: Set<ConsoleAgent.ID> = []
+    @ObservationIgnored private var restoredSwitchHolds: [ConsoleAgent.ID: ChatSwitchHold] = [:]
     let sidebarSnapshots = HerdrSidebarSnapshotStore()
     let pluginStatuses = HeelerPluginStatusStore()
+    /// Made on demand while a view reads them, so not observed: each store
+    /// is observable itself.
+    @ObservationIgnored private var agentUsageStores: [Host.ID: AgentUsageStore] = [:]
+    /// Hosts that share a plugin config directory share its Account file,
+    /// so every Host's Account changes take turns.
+    @ObservationIgnored private let usageAccountFileGate = GitExecGate()
+    /// Hears what this device has seen on a core Host, for its Host Helper.
+    @ObservationIgnored var onCoreSeenMarksChanged:
+        (@MainActor (Host.ID, String, [String: HerdrCoreTurnState.Mark]) -> Void)?
+    @ObservationIgnored private var hostAccountsStores: [Host.ID: HostAccountsStore] = [:]
+    /// The device's Launch Presets (#622).
+    let launchPresets: LaunchPresetStore
+    /// Writes the widgets' snapshot of those readings. Only the app passes
+    /// one: demo mode and tests must not replace the real widgets' figures.
+    @ObservationIgnored let usageWidgets: AgentUsageWidgetPublisher?
+    @ObservationIgnored private let usageSettings: AgentUsageSettings
+    /// The GitHub tab's lists (ADR 0065).
+    let gitHub: GitHubStore
+    /// The connection on which each record's gh last needed the macOS
+    /// desktop session, by its transport generation.
+    @ObservationIgnored private var gitHubDesktopRoutes: [Host.ID: UInt64] = [:]
+    /// Reads made only because a widget's figures went stale, per Host.
+    @ObservationIgnored private var widgetUsageRefreshes: [Host.ID: (id: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var catalog: [Host] = []
+    @ObservationIgnored private let terminalBudget: TerminalRetentionBudget
     let terminalConnections: TerminalConnectionPool
     let agentTerminals: AgentTerminalCache
+    /// Chat's saved conversations. Volatile unless the app passes the file
+    /// cache: demo mode and tests build Console stores in the app's own
+    /// container, and their `setHosts` would otherwise clear the real one.
+    @ObservationIgnored let chatCache: any ChatTranscriptCache
+    /// Whole Host files Files and Chat's previews read, kept to open again.
+    /// A temporary one unless the app passes the real one, as `chatCache`.
+    @ObservationIgnored let hostFileCache: HostFileCache
+    let cachedChats: ConsoleChatCache
+    @ObservationIgnored private var chatPrefetchTasks: [Host.ID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var chatPrefetchActiveAgent: [Host.ID: ConsoleAgent.ID] = [:]
+    @ObservationIgnored private var chatPrefetched: [ConsoleAgent.ID: String] = [:]
+    /// Prefetches that found no conversation yet, by the key they ran for.
+    @ObservationIgnored private var chatPrefetchRetries: [ConsoleAgent.ID: (key: String, count: Int)] = [:]
+    /// Status recorded when a prefetch finished without reaching `.following`,
+    /// so a status transition on a brand-new or missing session re-arms prefetch
+    /// without re-prefetching already-followed conversations on status flips.
+    @ObservationIgnored private var chatPrefetchAwaitingTurnStatus: [ConsoleAgent.ID: AgentStatus] = [:]
+    /// The connection whose saved Chat bindings were last re-proved, per Host.
+    @ObservationIgnored private var chatCacheValidatedGenerations: [Host.ID: UInt64] = [:]
+    @ObservationIgnored private var chatCacheRetention: Task<Void, Never>?
+    /// Whether this store has observed at least one non-empty Host catalog in
+    /// this process, used to prevent a cold empty launch from sweeping caches.
+    @ObservationIgnored private var hasSeenCatalogHosts = false
+    /// How Chat reads each program's transcripts; nil leaves the program
+    /// without Chat: not offered, not prefetched, and no reason to ask for
+    /// its Host's platform.
+    @ObservationIgnored private let chatAdapter: @Sendable (ChatProgram) -> ChatTranscriptAdapter?
+    @ObservationIgnored private var chatStores: [ConsoleAgent.ID: AgentChatStore] = [:]
+    @ObservationIgnored private var chatStoreRecency: [ConsoleAgent.ID: UInt64] = [:]
+    @ObservationIgnored private var chatStoreAccessSequence: UInt64 = 0
+    private static let maximumHiddenChatStores = 8
+    @ObservationIgnored private var foregroundChatLoadWaiters: [Host.ID: [UUID: CheckedContinuation<Void, Never>]] = [:]
+    @ObservationIgnored private var foregroundChatLoadObservers: [Host.ID: ForegroundChatLoadObserver] = [:]
+    @ObservationIgnored private var foregroundChatLoadPolledHosts: Set<Host.ID> = []
+    private struct ForegroundChatLoadObserver {
+        let id: UUID
+        let stores: Set<ConsoleAgent.ID>
+    }
+    @ObservationIgnored private var networkPausedHostIDs: Set<Host.ID> = []
+    private struct RexAntigravityCheck: Equatable {
+        let instance: String
+        let pid: Int
+        let opensChat: Bool
+    }
+    private enum RexAntigravityChat {
+        case opens
+        case checking
+        case unavailable
+    }
+    private var rexAntigravityChecks: [ConsoleAgent.ID: RexAntigravityCheck] = [:]
+    @ObservationIgnored private var chatSessionEventRevisions: [ConsoleAgent.ID: UInt64] = [:]
     @ObservationIgnored private var terminalSnapshotRevisions: [Host.ID: UInt64] = [:]
     @ObservationIgnored private var terminalTransportGenerations: [Host.ID: UInt64] = [:]
+    @ObservationIgnored private var isRebuilding = false
+    @ObservationIgnored private var rebuildCoalesceTask: Task<Void, Never>?
+    @ObservationIgnored private var dirtyHostIDs: Set<Host.ID> = []
+    @ObservationIgnored private var needsFullRebuild = false
+    #if DEBUG
+    @ObservationIgnored private(set) var rebuildCountForTesting = 0
+    #endif
+    @ObservationIgnored private lazy var agyTitles = AgyAnnotationTitleStore(
+        retryDelay: chatPrefetchRetryDelay
+    ) { [weak self] in
+        self?.rebuild()
+    }
+    @ObservationIgnored private let pendingTitleRenames: PendingAgentTitleRenameStore
+    @ObservationIgnored private var pendingTitleRenameTasks:
+        [ConsoleAgent.ID: (token: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var pendingTitleRenameCleanupTasks:
+        [ConsoleAgent.ID: (token: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var pendingTitleRenameDeclinedKeys: [ConsoleAgent.ID: String] = [:]
+    @ObservationIgnored private let pendingTitleRenameSleep: @Sendable (Duration) async throws -> Void
 
     init(
         snapshotRetryDelay: Duration = .seconds(2),
+        chatPrefetchRetryDelay: Duration = .seconds(5),
+        prefetchesProcessBoundChats: Bool = true,
         pins: PinnedAgentsStore = PinnedAgentsStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
+        dismissedLaunchNotices: ChatLaunchNoticeDismissalStore = ChatLaunchNoticeDismissalStore(),
+        followRecords: ChatFollowRecordStore = ChatFollowRecordStore(),
+        chatCache: any ChatTranscriptCache = VolatileChatTranscriptCache(),
+        hostFileCache: HostFileCache = HostFileCache(
+            root: FileManager.default.temporaryDirectory.appending(
+                path: "HostFileCache-\(UUID().uuidString)", directoryHint: .isDirectory)),
+        usageWidgets: AgentUsageWidgetPublisher? = nil,
+        usageSettings: AgentUsageSettings = AgentUsageSettings(),
+        gitHubSettings: GitHubSettings = GitHubSettings(),
+        gitHubCache: any GitHubListCache = VolatileGitHubListCache(),
+        launchPresets: LaunchPresetStore = LaunchPresetStore(),
         makeSession: @escaping @Sendable (Host, [EventSubscription]) -> EventsSession =
-            ConsoleStore.sshSessionFactory()
+            ConsoleStore.sshSessionFactory(),
+        connectCore: @escaping @Sendable (Host) async throws -> any HerdrCoreTransport =
+            ConsoleStore.sshCoreConnector(),
+        connectTmux: @escaping @Sendable (Host) async throws -> any TmuxTransport =
+            ConsoleStore.sshTmuxConnector(),
+        connectPortPreview: (@Sendable (Host) async throws -> any PortPreviewConnection)? =
+            ConsoleStore.sshPortPreviewConnector(),
+        chatAdapter: @escaping @Sendable (ChatProgram) -> ChatTranscriptAdapter? = {
+            ChatTranscriptAdapter.standard(for: $0)
+        },
+        makeCoreSession: @escaping @Sendable (Host) -> HerdrCoreHostSession =
+            ConsoleStore.coreSessionFactory(),
+        makeTmuxSession: @escaping @Sendable (Host) -> TmuxHostSession =
+            ConsoleStore.tmuxSessionFactory(),
+        makeRexSession: @escaping @Sendable (Host) -> RexHostSession = ConsoleStore.rexSessionFactory(),
+        makeProjection: (@MainActor (Host) -> any ConsoleHostProjection)? = nil,
+        coreStopClock: BlockedCardClock = .live,
+        coreHostMemory: HerdrCoreHostMemory = HerdrCoreHostMemory(),
+        harnessEdits: HarnessConfigEditStore = HarnessConfigEditStore(),
+        pendingTitleRenames: PendingAgentTitleRenameStore = PendingAgentTitleRenameStore(),
+        pendingTitleRenameSleep: @escaping @Sendable (Duration) async throws -> Void = {
+            try await Task.sleep(for: $0)
+        },
+        hostHelperBundle: @escaping @Sendable () throws -> HostHelperBundle = { try HostHelperBundle.load() },
+        herdrAppRename: Bool = HerdrAppControl.isRenameOn,
+        coreSendClock: BlockedCardClock = .live,
+        coreLinuxChatPrograms: Set<ChatProgram> = HostCapabilities.confirmedLinuxCoreChatPrograms,
+        coreMacOSChatPrograms: Set<ChatProgram> = HostCapabilities.confirmedMacOSCoreChatPrograms,
+        coreWindowsChatPrograms: Set<ChatProgram> = HostCapabilities.confirmedWindowsCoreChatPrograms,
+        chatTiming: AgentChatStore.Timing = AgentChatStore.Timing(),
+        chatNow: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.coreLinuxChatPrograms = coreLinuxChatPrograms
+        self.coreMacOSChatPrograms = coreMacOSChatPrograms
+        self.coreWindowsChatPrograms = coreWindowsChatPrograms
+        self.chatTiming = chatTiming
+        self.chatNow = chatNow
+        self.coreSendClock = coreSendClock
+        self.makeCoreSession = makeCoreSession
+        self.makeTmuxSession = makeTmuxSession
+        self.makeRexSession = makeRexSession
+        self.makeProjection = makeProjection
+        self.coreStopClock = coreStopClock
+        self.herdrAppRename = herdrAppRename
+        self.coreHostMemory = coreHostMemory
+        self.harnessEdits = harnessEdits
+        self.pendingTitleRenames = pendingTitleRenames
+        self.pendingTitleRenameSleep = pendingTitleRenameSleep
+        self.hostHelperBundle = hostHelperBundle
+        self.chatCache = chatCache
+        self.hostFileCache = hostFileCache
+        cachedChats = ConsoleChatCache(cache: chatCache)
+        self.usageWidgets = usageWidgets
+        self.usageSettings = usageSettings
+        gitHub = GitHubStore(settings: gitHubSettings, cache: gitHubCache)
+        self.launchPresets = launchPresets
+        self.chatAdapter = chatAdapter
         let terminalBudget = TerminalRetentionBudget()
+        self.terminalBudget = terminalBudget
         terminalConnections = TerminalConnectionPool(budget: terminalBudget)
         agentTerminals = AgentTerminalCache(budget: terminalBudget)
         self.snapshotRetryDelay = snapshotRetryDelay
+        self.chatPrefetchRetryDelay = chatPrefetchRetryDelay
+        self.prefetchesProcessBoundChats = prefetchesProcessBoundChats
         self.pins = pins
         self.rowLayouts = rowLayouts
+        self.dismissedLaunchNotices = dismissedLaunchNotices
+        self.followRecords = followRecords
         self.makeSession = makeSession
+        self.connectCore = connectCore
+        self.connectTmux = connectTmux
+        self.connectPortPreview = connectPortPreview
+        cachedChats.onChange = { [weak self] hostID in
+            guard let self, !self.isRebuilding else { return }
+            if let hostID, let projection = self.projections[hostID],
+                !self.showsSavedChats(for: projection),
+                self.sidebarSnapshots.snapshot(for: hostID) != nil
+            {
+                let hasUnresolvedAgy = projection.agentsByPane.values.contains {
+                    $0.agent.kind == ChatProgram.agy.rawValue && !self.agyTitles.hasResolvedState(for: $0)
+                }
+                if !hasUnresolvedAgy { return }
+            }
+            self.rebuildAgentOrder()
+        }
+        sidebarSnapshots.onLoaded = { [weak self] hostID, snapshot in
+            guard let self, let host = projections[hostID]?.host else { return }
+            cachedChats.record(sidebarSnapshot: snapshot, on: host)
+        }
+        gitHub.access = self
     }
 
     /// Pins or unpins the Agent and re-sorts the published list in the same
@@ -119,15 +451,89 @@ final class ConsoleStore {
     }
 
     /// Aligns Host projections with the catalog. Editing a Host replaces its
-    /// projection because its connection coordinates may have changed.
-    func setHosts(_ hosts: [Host]) {
+    /// projection because its connection coordinates may have changed. A Host
+    /// waiting for its Server Kind is not the Console's yet.
+    ///
+    /// `hostsOutOfSight` is `HostStore.hostsOutOfSight`: Hosts in the catalog that
+    /// are not listed, whose device memory stays. Nil says the catalog could not be
+    /// read, so nobody can say which Hosts went and none of that memory is swept.
+    func setHosts(_ catalogHosts: [Host], hostsOutOfSight: Set<Host.ID>? = []) {
+        let hosts = catalogHosts.filter(\.serverKind.isConfirmed)
         let incoming = Dictionary(hosts.map { ($0.id, $0) }) { _, last in last }
-        composerStores = composerStores.filter { incoming[$0.key.hostID] != nil }
+        catalog = hosts
+        applyUsageChoices()
+        // A tmux Host's stored paths are what a connection last resolved (ADR
+        // 0044), and a Rex Host's first stored socket what one looked up (ADR
+        // 0049): they move without making it another Host.
+        for (id, projection) in projections {
+            guard let host = incoming[id] else { continue }
+            if let tmux = projection as? TmuxConsoleProjection {
+                tmux.adoptPaths(of: host)
+            } else if let rex = projection as? RexConsoleProjection {
+                rex.adoptSocket(of: host)
+            }
+        }
+        if let hostsOutOfSight {
+            let retained = hostsOutOfSight.union(hosts.lazy.filter { $0.serverKind == .herdrCore }.map(\.id))
+            // A tmux or Rex Host's server instance is kept where a core Host's core id is.
+            coreHostMemory.retainHosts(
+                retained.union(hosts.lazy.filter { $0.serverKind == .tmux || $0.serverKind == .rex }.map(\.id)))
+            harnessEdits.retainHosts(retained)
+            let retainedHosts = hostsOutOfSight.union(catalogHosts.map(\.id))
+            pendingTitleRenames.retainHosts(retainedHosts)
+            // Never sweep on-device caches to an empty set on a cold empty
+            // launch: removed Hosts clear their caches on removal, and a
+            // transient empty read before any Host was seen must not wipe saved
+            // Chats or downloaded files.
+            if !retainedHosts.isEmpty || hasSeenCatalogHosts {
+                dismissedLaunchNotices.retainHosts(retainedHosts)
+                followRecords.retainHosts(retainedHosts)
+                chatCacheRetention = Task { [previous = chatCacheRetention, chatCache, hostFileCache] in
+                    await previous?.value
+                    await chatCache.retainHosts(retainedHosts)
+                    await hostFileCache.retainHosts(retainedHosts)
+                }
+            }
+        }
+        if !catalogHosts.isEmpty {
+            hasSeenCatalogHosts = true
+        }
+        cachedChats.setHosts(hosts)
+        gitHub.setCatalog(catalogHosts, hostsOutOfSight: hostsOutOfSight)
+        for id in projections.keys where incoming[id] != projections[id]?.host {
+            chatPrefetchTasks[id]?.cancel()
+            chatPrefetchTasks[id] = nil
+            chatPrefetchActiveAgent[id] = nil
+            chatPrefetched = chatPrefetched.filter { $0.key.hostID != id }
+            chatPrefetchRetries = chatPrefetchRetries.filter { $0.key.hostID != id }
+            chatPrefetchAwaitingTurnStatus = chatPrefetchAwaitingTurnStatus.filter {
+                $0.key.hostID != id
+            }
+            chatCacheValidatedGenerations[id] = nil
+        }
+        for (id, session) in composerSessions where incoming[id.hostID] == nil {
+            session.end()
+            composerSessions[id] = nil
+        }
+        for (id, store) in chatStores where incoming[id.hostID] != projections[id.hostID]?.host {
+            shedHiddenChatStore(id, store: store)
+        }
         for (id, projection) in projections where incoming[id] != projection.host {
+            resumeAllForegroundChatLoadWaiters(on: id)
+            networkPausedHostIDs.remove(id)
+            dismissedLaunchNotices.removeHost(id)
+            followRecords.removeHost(id)
             sidebarSnapshots.invalidate(id)
             pluginStatuses.invalidate(id)
+            agyTitles.invalidateHost(id)
+            cancelPendingTitleRenameWork(on: id)
+            agentUsageStores.removeValue(forKey: id)?.invalidate()
+            widgetUsageRefreshes.removeValue(forKey: id)?.task.cancel()
             terminalSnapshotRevisions[id] = nil
             terminalTransportGenerations[id] = nil
+            hostPlatforms[id] = nil
+            hostPlatformGenerations[id] = nil
+            gitHubDesktopRoutes[id] = nil
             Task {
                 await terminalConnections.removeHost(id)
                 await agentTerminals.removeHost(id)
@@ -139,6 +545,27 @@ final class ConsoleStore {
             startProjection(for: host)
         }
         rebuild()
+        if hostsOutOfSight != nil || !catalog.isEmpty {
+            publishUsageWidgets()
+        }
+    }
+
+    /// Removes on-device caches owned by a Host explicitly removed by the user.
+    func forgetRemovedHost(_ hostID: Host.ID) async {
+        dismissedLaunchNotices.removeHost(hostID)
+        followRecords.removeHost(hostID)
+        let previous = chatCacheRetention
+        let task = Task { [chatCache, hostFileCache] in
+            await previous?.value
+            await chatCache.removeHost(hostID)
+            await hostFileCache.removeHost(hostID)
+        }
+        chatCacheRetention = task
+        await task.value
+    }
+
+    func settleCacheRetention() async {
+        await chatCacheRetention?.value
     }
 
     func resume() async {
@@ -162,11 +589,19 @@ final class ConsoleStore {
     private func activate(revalidating: Bool) async {
         await enqueueLifecycleTransition { [self] in
             isActive = true
+            for store in chatStores.values { store.resume() }
             let projections = Array(self.projections.values)
             for projection in projections {
                 await projection.resume()
             }
-            guard revalidating else { return }
+            agyTitles.bumpRefreshEpoch()
+            reconcileAgyAnnotationTitles()
+            reconcilePendingTitleRenames()
+            guard revalidating else {
+                // A core Host with no connection never reports coming up.
+                refreshStaleWidgetUsage()
+                return
+            }
             // Every Host, not only one the user has navigated to: recovery
             // that depends on navigation just trades the Retry button for
             // another hidden step, and the Console is a single list across
@@ -174,31 +609,68 @@ final class ConsoleStore {
             // The population this costs anything for is the Hosts currently
             // *failed*, which is normally none (#147).
             //
-            // All at once: re-proving is one bounded round trip per Host, but
-            // its only bound is the Transport's request timeout, and a Host
-            // frozen with the app is exactly the case that runs it out.
-            // Serially that is N timeouts holding the lifecycle chain, and
-            // behind that chain sits any suspend() the user triggers by
-            // leaving again — including the didFinishSuspending() that
-            // releases the background assertion.
+            // Revalidation schedules connection-owned probes without waiting
+            // for their replies. Leaving again must still reach suspend() at
+            // the existing grace deadline. Failed Hosts enqueue their restart
+            // here, before a later lifecycle transition can overtake it.
             await withTaskGroup(of: Void.self) { group in
                 for projection in projections {
                     group.addTask { await projection.revalidate() }
                 }
             }
+            // A connection held through the absence never reports coming
+            // up, so the widgets' figures are checked here as well.
+            refreshStaleWidgetUsage()
         }
     }
 
     func suspend() async {
         await enqueueLifecycleTransition { [self] in
             isActive = false
-            await terminalConnections.suspend()
-            await agentTerminals.suspend()
+            networkPausedHostIDs.removeAll()
+            resumeAllForegroundChatLoadWaiters()
+            coreHostMemory.flush()
+            for refresh in widgetUsageRefreshes.values { refresh.task.cancel() }
+            widgetUsageRefreshes.removeAll()
+            cancelAllPendingTitleRenameWork()
+            for store in chatStores.values { store.suspend() }
+            for session in composerSessions.values { session.didSuspend() }
+            let currentProjections = Array(projections.values)
+            await withTaskGroup(of: Void.self) { group in
+                for projection in currentProjections {
+                    group.addTask { await projection.pauseHealthChecks() }
+                }
+            }
+            async let suspendTerminals: Void = terminalConnections.suspend()
+            async let suspendAgentTerminals: Void = agentTerminals.suspend()
+            _ = await (suspendTerminals, suspendAgentTerminals)
+            agyTitles.suspendAll()
             sidebarSnapshots.invalidateAll()
             rebuild()
-            for projection in projections.values {
-                await projection.suspend()
+            await withTaskGroup(of: Void.self) { group in
+                for projection in currentProjections {
+                    group.addTask { await projection.suspend() }
+                }
             }
+            flushScheduledRebuild()
+            coreHostMemory.flush()
+        }
+    }
+
+    func flushCoreHostMemory() {
+        coreHostMemory.flush()
+    }
+
+    func handleMemoryWarning() {
+        pruneHiddenChatStores(limit: 0)
+        for store in chatStores.values where !store.isVisible {
+            store.shedInactiveMemory()
+        }
+        skillsCache.removeAll()
+        agyModelsCache.removeAll()
+        accountDirectoriesCache.removeAll()
+        Task { @MainActor [weak self] in
+            await self?.terminalBudget.evictAllIdle()
         }
     }
 
@@ -217,6 +689,97 @@ final class ConsoleStore {
         await task.value
     }
 
+    func networkPathDidChange(isSatisfied: Bool = true) async {
+        await enqueueLifecycleTransition { [self] in
+            guard isActive else { return }
+            if !isSatisfied {
+                let pausing = projections.values.filter { projection in
+                    switch projection.status {
+                    case .reconnecting, .connecting:
+                        return true
+                    case .connected, .failed, .suspended, .ended, nil:
+                        return false
+                    }
+                }
+                await withTaskGroup(of: Void.self) { group in
+                    for projection in pausing {
+                        networkPausedHostIDs.insert(projection.host.id)
+                        group.addTask { await projection.cancelConnecting() }
+                    }
+                }
+                return
+            }
+            let resumedFromOffline = networkPausedHostIDs
+            networkPausedHostIDs.removeAll()
+            let active = projections.values.filter { projection in
+                switch projection.status {
+                case .connected, .reconnecting, .connecting:
+                    return true
+                case .suspended:
+                    return resumedFromOffline.contains(projection.host.id)
+                case .failed, .ended, nil:
+                    return false
+                }
+            }
+            await withTaskGroup(of: Void.self) { group in
+                for projection in active {
+                    if projection.status == .suspended, resumedFromOffline.contains(projection.host.id) {
+                        group.addTask { await projection.retry() }
+                    } else {
+                        group.addTask { await projection.handleNetworkPathChange() }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A Server that just lost its connection puts the route in doubt for the
+    /// Host's other Servers, which share it (ADR 0058). Each is asked now
+    /// rather than at its next keepalive: until they notice, they hold the
+    /// route, and the Server reconnecting would follow it nowhere.
+    private func revalidateHostsLosingAServer(
+        from previous: [Host.ID: EventsSessionStatus],
+        to next: [Host.ID: EventsSessionStatus],
+        among current: [any ConsoleHostProjection]
+    ) {
+        let dropped = current.filter { projection in
+            guard previous[projection.host.id] == .connected,
+                case .reconnecting = next[projection.host.id]
+            else { return false }
+            return true
+        }
+        guard !dropped.isEmpty else { return }
+        let machines = Set(dropped.map { HostMachine.Connection($0.host) })
+        for projection in current
+        where next[projection.host.id] == .connected
+            && machines.contains(HostMachine.Connection(projection.host))
+        {
+            Task { await projection.revalidate() }
+        }
+    }
+
+    /// Reconnect on Host detail: the Host forgets its route and every Server
+    /// that is on dials again, so the routes race once and the Servers settle
+    /// on the winner together (ADR 0058). It also forgets that its SSH
+    /// server refused SFTP, so the new connections ask once more (#596).
+    func reconnect(
+        _ machine: HostMachine, leases: HostRouteLeases = .shared, sftpRefusals: HostSFTPRefusals = .shared
+    ) async {
+        sftpRefusals.refusal(for: machine.id).forget()
+        await leases.release(machine.id)
+        for server in machine.servers {
+            await retryHost(server.id)
+        }
+    }
+
+    /// Stop on Host detail: every Server of the Host that is still dialing
+    /// stops at once. A connected one is left alone.
+    func stopConnecting(_ machine: HostMachine) async {
+        for server in machine.servers {
+            await cancelHostConnection(server.id)
+        }
+    }
+
     func retryFailedHosts() async {
         for projection in projections.values {
             await projection.retry()
@@ -229,37 +792,101 @@ final class ConsoleStore {
         await projections[id]?.retry()
     }
 
+    func cancelHostConnection(_ id: Host.ID) async {
+        networkPausedHostIDs.remove(id)
+        await projections[id]?.cancelConnecting()
+    }
+
     /// The returned runner resolves the Host's live projection on every
     /// call: editing a Host replaces its projection (and session), and a
     /// runner captured by a long-lived Attach screen must follow it there
-    /// instead of staying bound to the ended session.
-    func terminalRunner(for hostID: Host.ID) -> TerminalSessionRunner {
-        { [weak self] request, handler in
+    /// instead of staying bound to the ended session. Its pipeline keeps to one
+    /// core, for a Server Kind that has them, however many projections it sees.
+    func terminalRunner(
+        for hostID: Host.ID, keepingTo corePin: TerminalCorePin? = nil
+    ) -> TerminalSessionRunner {
+        let pin = corePin ?? TerminalCorePin()
+        return { [weak self] request, handler in
             guard let runner = await self?.liveTerminalRunner(for: hostID) else {
                 throw TransportError.sshUnreachable(
-                    detail: "The Host is not connected.")
+                    detail: String(localized: "The Host is not connected."))
             }
-            try await runner(request, handler)
+            try await runner(request, handler.keeping(to: pin))
         }
+    }
+
+    /// A pin naming the core whose inventory this Host shows now, for a detail
+    /// opening on one of its rows. A Herdr TUI Host has no core to name.
+    func coreProjection(on hostID: Host.ID) -> HerdrCoreConsoleProjection? {
+        projections[hostID] as? HerdrCoreConsoleProjection
+    }
+
+    func tmuxProjection(on hostID: Host.ID) -> TmuxConsoleProjection? {
+        projections[hostID] as? TmuxConsoleProjection
+    }
+
+    /// Whether an address on this Host can come to mean another Terminal, as the
+    /// Host's projection answers it. A detail there keeps to the one it opened on.
+    func keepsDetailsToCores(on hostID: Host.ID) -> Bool {
+        projections[hostID]?.keepsDetailsToInventory == true
+    }
+
+    func corePin(on hostID: Host.ID) -> TerminalCorePin {
+        TerminalCorePin(joined: hostCores[hostID])
+    }
+
+    /// Whether this Host has moved on from the core `pin` keeps to. An address then
+    /// means another Terminal, so nothing a detail holding `pin` does may go by it.
+    func hasLeftCore(_ pin: TerminalCorePin?, on hostID: Host.ID) -> Bool {
+        guard let pin, let core = hostCores[hostID] else { return false }
+        return !pin.admits(core)
+    }
+
+    /// What an ended terminal says in a detail that keeps to `corePin`, or nil for
+    /// its own words.
+    func terminalEndedMessage(keepingTo corePin: TerminalCorePin?, on hostID: Host.ID) -> String? {
+        guard hasLeftCore(corePin, on: hostID) else { return nil }
+        return projections[hostID]?.leftInventoryMessage ?? TerminalStatusPresentation.coreGoneMessage
+    }
+
+    /// What an action from a detail that `hasLeftCore` throws, as the Host's
+    /// projection names what its addresses belong to. A Host gone from the
+    /// catalog answers as a core Host.
+    func leftCoreError(on hostID: Host.ID) -> TransportError {
+        projections[hostID]?.leftInventoryError ?? .herdrCoreTerminalGone
+    }
+
+    /// What Agent Ended says for `id`, when it has more to say than its plain
+    /// words: another core's exit at the address is no word about this Terminal.
+    func agentEndedMessage(of id: ConsoleAgent.ID, keepingTo corePin: TerminalCorePin?) -> String? {
+        if let message = terminalEndedMessage(keepingTo: corePin, on: id.hostID) { return message }
+        // The exit lives in the inventory, which a reconnect empties for a while.
+        // Its rows are what say it changed, so the open dialog redraws.
+        _ = terminals
+        return programExit(of: id)?.code.map(TerminalStatusPresentation.finishedMessage(exitCode:))
     }
 
     /// Late-bound for the same reason as `terminalRunner(for:)`: a retryable
     /// upload taken before a Host edit must stage over the new session.
-    func imageStager(for hostID: Host.ID) -> ImageStager {
+    func imageStager(
+        for hostID: Host.ID, beside paneID: String, keepingTo corePin: TerminalCorePin
+    ) -> ImageStager {
         { [weak self] image, reporter in
-            guard let stager = await self?.liveImageStager(for: hostID) else {
+            guard let stager = await self?.projections[hostID]?.imageStager(beside: paneID, keepingTo: corePin) else {
                 throw TransportError.sshUnreachable(
-                    detail: "The Host is not connected.")
+                    detail: String(localized: "The Host is not connected."))
             }
             return try await stager(image, reporter)
         }
     }
 
-    func fileStager(for hostID: Host.ID) -> FileStager {
+    func fileStager(
+        for hostID: Host.ID, beside paneID: String, keepingTo corePin: TerminalCorePin
+    ) -> FileStager {
         { [weak self] file, reporter in
-            guard let stager = await self?.liveFileStager(for: hostID) else {
+            guard let stager = await self?.projections[hostID]?.fileStager(beside: paneID, keepingTo: corePin) else {
                 throw TransportError.sshUnreachable(
-                    detail: "The Host is not connected.")
+                    detail: String(localized: "The Host is not connected."))
             }
             return try await stager(file, reporter)
         }
@@ -269,22 +896,60 @@ final class ConsoleStore {
         projections[hostID]?.terminalRunner()
     }
 
-    private func liveImageStager(for hostID: Host.ID) -> ImageStager? {
-        projections[hostID]?.imageStager()
-    }
-
     /// Ranged Host-file reads for the terminal usage strip (#325). Late-bound
-    /// for the same reason as `imageStager(for:)`: the strip refreshes on a
+    /// for the same reason as `imageStager(for:beside:keepingTo:)`: the strip refreshes on a
     /// timer, and a reconnect between two refreshes must not leave it reading
     /// through the transport that was replaced.
     func sessionFileReader(for hostID: Host.ID) -> SessionFileReader {
         { [weak self] range in
             guard let reader = await self?.liveSessionFileReader(for: hostID) else {
                 throw TransportError.sshUnreachable(
-                    detail: "The Host is not connected.")
+                    detail: String(localized: "The Host is not connected."))
             }
             return try await reader(range)
         }
+    }
+
+    func resolveOMPSessionFilePath(for agent: ConsoleAgent) async -> String? {
+        if let path = agent.sessionFilePath { return path }
+        guard agent.agent.kind == ConsoleAgent.sessionFileAgent,
+            hostPlatforms[agent.hostID] == .posix,
+            let projection = projections[agent.hostID],
+            projection.usesProcessBoundChat,
+            capabilities(for: agent.hostID).offersChat(for: .omp)
+        else { return nil }
+        guard let evidence = try? await projection.checkChatSession(paneID: agent.agent.paneID, program: .omp)
+        else { return nil }
+        let sessionID: String
+        let transcriptRoot: String?
+        let directory: String?
+        switch evidence {
+        case .bound(let id, let root, let dir):
+            sessionID = id
+            transcriptRoot = root
+            directory = dir
+        case .picked(let id, let root):
+            sessionID = id
+            transcriptRoot = root
+            directory = nil
+        case .pickUnconfirmed, .unavailable, .launching:
+            return nil
+        }
+        if sessionID.hasPrefix("/") {
+            guard RemoteFilePath.isAcceptable(sessionID), sessionID.hasSuffix(".jsonl") else { return nil }
+            return sessionID
+        }
+        let reference = ConversationReference(program: .omp, sessionID: sessionID)
+        let directories = [directory, agent.directory, agent.agent.cwd].compactMap { $0 }
+        let locator = PiTranscriptLocator(files: chatHostFiles(for: agent.hostID))
+        guard let result = try? await locator.locate(
+            reference: reference,
+            directories: directories,
+            sessionsRoot: transcriptRoot,
+            searchesEveryProject: transcriptRoot == nil),
+            case .success(let path) = result
+        else { return nil }
+        return path
     }
 
     private func liveSessionFileReader(for hostID: Host.ID) -> SessionFileReader? {
@@ -297,7 +962,7 @@ final class ConsoleStore {
         { [weak self] selector in
             guard let resolver = await self?.liveModelContextWindowResolver(for: hostID) else {
                 throw TransportError.sshUnreachable(
-                    detail: "The Host is not connected.")
+                    detail: String(localized: "The Host is not connected."))
             }
             return try await resolver(selector)
         }
@@ -309,50 +974,114 @@ final class ConsoleStore {
         projections[hostID]?.modelContextWindowResolver()
     }
 
-    private func liveFileStager(for hostID: Host.ID) -> FileStager? {
-        projections[hostID]?.fileStager()
-    }
-
     func workspaces(for hostID: Host.ID) -> [ConsoleWorkspace] {
         workspacesByHost[hostID] ?? []
     }
 
+    func movableWorkspaces(for hostID: Host.ID) -> [ConsoleWorkspace] {
+        let all = workspaces(for: hostID)
+        guard let allowed = projections[hostID]?.movableWorkspaceIDs else { return all }
+        return all.filter { allowed.contains($0.id) }
+    }
+
     /// The projection behind every Host-scoped RPC; an unconnected Host
     /// fails loudly instead of silently dropping the action.
-    private func projection(for hostID: Host.ID) throws -> HostConsoleProjection {
+    func knownHomeDirectory(on hostID: Host.ID) -> String? {
+        (projections[hostID] as? RexConsoleProjection)?.knownHomeDirectory
+    }
+
+    func rexBannerRecipient(for id: ConsoleAgent.ID) -> RexBannerRecipient? {
+        (projections[id.hostID] as? RexConsoleProjection)?.bannerRecipient(for: id.paneID)
+    }
+
+    func verifyRexBannerRecipient(_ captured: RexBannerRecipient, for id: ConsoleAgent.ID) async -> Bool {
+        guard let rex = projections[id.hostID] as? RexConsoleProjection,
+            await rex.verifyBannerRecipient(captured, for: id.paneID)
+        else { return false }
+        return projections[id.hostID] === rex
+    }
+
+    private func projection(for hostID: Host.ID) throws -> any ConsoleHostProjection {
         guard let projection = projections[hostID] else {
             throw TransportError.sshUnreachable(
-                detail: "The Host is not connected.")
+                detail: String(localized: "The Host is not connected."))
         }
         return projection
+    }
+
+    /// Learns the Host's platform on its current connection, at most once
+    /// per connection. A failure keeps the last answer and lets the next
+    /// call ask again.
+    func resolveHostPlatform(_ hostID: Host.ID) async {
+        guard let projection = projections[hostID] else { return }
+        let generation = projection.transportGeneration
+        guard hostPlatformGenerations[hostID] != generation else { return }
+        hostPlatformGenerations[hostID] = generation
+        let platform: HostPlatform
+        do {
+            platform = try await projection.withHostServices { services in
+                try await services.hostPlatform()
+            }
+        } catch {
+            if projections[hostID] === projection, hostPlatformGenerations[hostID] == generation {
+                hostPlatformGenerations[hostID] = nil
+            }
+            return
+        }
+        guard projections[hostID] === projection else { return }
+        if hostPlatforms[hostID] != platform {
+            hostPlatforms[hostID] = platform
+            rebuildCapabilities()
+        }
+        syncCachedChats([projection])
+        reconcileChatPrefetches([projection])
+        reconcileAgyAnnotationTitles()
     }
 
     func availableAgentKinds(on hostID: Host.ID) async throws -> [SupportedAgentKind] {
         try await projection(for: hostID).availableAgentKinds()
     }
+
+    func availableTemplates(on hostID: Host.ID) async throws -> [AgentTemplate] {
+        try await projection(for: hostID).availableTemplates()
+    }
+
+    @discardableResult
+    func startTemplate(
+        _ request: TemplateLaunchRequest, on hostID: Host.ID
+    ) async throws -> Agent {
+        let agent = try await projection(for: hostID).startTemplate(request)
+        flushScheduledRebuild()
+        return agent
+    }
+
+    /// See `ConsoleHostProjection.launchDirectory(ofWorkspace:asked:)`.
+    func launchDirectory(ofWorkspace workspaceID: String, asked: String, on hostID: Host.ID) -> String {
+        projections[hostID]?.launchDirectory(ofWorkspace: workspaceID, asked: asked) ?? asked
+    }
+
+    /// See `ConsoleHostProjection.programExit(ofPane:)`.
+    func programExit(of id: ConsoleAgent.ID) -> ProgramExit? {
+        projections[id.hostID]?.programExit(ofPane: id.paneID)
+    }
+
+    /// The names a new Agent's generated default keeps clear of on `hostID`.
+    func takenAgentNames(on hostID: Host.ID) -> Set<String> {
+        Set(agents.filter { $0.hostID == hostID }.compactMap { $0.agent.name })
+            .union(projections[hostID]?.heldTerminalNames ?? [])
+    }
+
     /// Resolves the Host's remote home directory for the New Workspace
     /// directory browser (#280). Throws the error's own presentation,
     /// including homeDirectoryUnresolvable when the probe fails.
     func remoteHomeDirectory(on hostID: Host.ID) async throws -> String {
-        try await projection(for: hostID).session.withTransport { transport in
-            guard let ssh = transport as? HeelerSSHTransport else {
-                throw TransportError.sshUnreachable(
-                    detail: "This Host cannot list remote directories.")
-            }
-            return try await ssh.remoteHomeDirectory()
-        }
+        try await projection(for: hostID).remoteHomeDirectory()
     }
 
     /// Lists one absolute remote path's subdirectories for the New Workspace
     /// directory browser (#280).
     func listRemoteDirectories(at path: String, on hostID: Host.ID) async throws -> RemoteDirectoryListing {
-        try await projection(for: hostID).session.withTransport { transport in
-            guard let ssh = transport as? HeelerSSHTransport else {
-                throw TransportError.sshUnreachable(
-                    detail: "This Host cannot list remote directories.")
-            }
-            return try await ssh.listDirectories(at: path)
-        }
+        try await projection(for: hostID).listRemoteDirectories(at: path)
     }
 
     private struct SkillsCacheKey: Hashable {
@@ -378,8 +1107,8 @@ final class ConsoleStore {
             return cached
         }
         let query = SkillListQuery(kind: kind, projectRoot: projectRoot)
-        let skills = try await projection(for: hostID).session.withTransport { transport in
-            try await transport.listSkills(query)
+        let skills = try await projection(for: hostID).withProjectReads { services in
+            try await services.listSkills(query)
         }
         skillsCache = skillsCache.filter {
             $0.key.hostID != hostID || $0.key.generation == generation
@@ -392,9 +1121,31 @@ final class ConsoleStore {
     /// the Host's live Console connection. Uncached — it is user-triggered,
     /// one file at a time.
     func readSkillFile(path: String, on hostID: Host.ID) async throws -> String {
-        try await projection(for: hostID).session.withTransport { transport in
-            try await transport.readSkillFile(atPath: path)
+        try await projection(for: hostID).withProjectReads { services in
+            try await services.readSkillFile(atPath: path)
         }
+    }
+
+    /// Antigravity CLI's model catalog on a Host (`agy models`), cached per
+    /// Host connection once non-empty so subsequent agy Chats open the menu
+    /// immediately while an unauthenticated or transient empty read retries.
+    func fetchAgyModels(on hostID: Host.ID) async throws -> [AgyModelCatalog.Choice] {
+        let generation = hostConnectionGenerations[hostID] ?? 0
+        if let cached = agyModelsCache[hostID], cached.generation == generation {
+            return cached.models
+        }
+        let models: [AgyModelCatalog.Choice]
+        if let rex = projections[hostID] as? RexConsoleProjection {
+            models = try await rex.listAgyModels()
+        } else {
+            models = try await projection(for: hostID).withHostServices { services in
+                try await services.listAgyModels()
+            }
+        }
+        if !models.isEmpty {
+            agyModelsCache[hostID] = (generation, models)
+        }
+        return models
     }
 
     /// Shared across Changes presentations and the Agents list's row reads
@@ -411,8 +1162,8 @@ final class ConsoleStore {
     func listUntrackedDirectory(
         _ request: UntrackedDirectoryRequest, on hostID: Host.ID
     ) async throws -> UntrackedDirectoryListing {
-        try await projection(for: hostID).session.withTransport { transport in
-            try await transport.listUntrackedDirectory(request)
+        try await projection(for: hostID).withProjectReads { services in
+            try await services.listUntrackedDirectory(request)
         }
     }
 
@@ -422,8 +1173,8 @@ final class ConsoleStore {
     func readChanges(
         _ request: ChangesReadRequest, on hostID: Host.ID
     ) async throws -> CheckoutChangesRead {
-        try await projection(for: hostID).session.withTransport { transport in
-            try await transport.readChanges(request)
+        try await projection(for: hostID).withProjectReads { services in
+            try await services.readChanges(request)
         }
     }
 
@@ -431,8 +1182,8 @@ final class ConsoleStore {
     func readFilePatch(
         _ request: FilePatchRequest, on hostID: Host.ID
     ) async throws -> FilePatch {
-        try await projection(for: hostID).session.withTransport { transport in
-            try await transport.readFilePatch(request)
+        try await projection(for: hostID).withProjectReads { services in
+            try await services.readFilePatch(request)
         }
     }
 
@@ -440,27 +1191,989 @@ final class ConsoleStore {
     /// Console connection rather than dialing a parallel connection or holding
     /// an RPC open for Agent completion.
     func promptAgent(_ params: AgentPromptParams, on hostID: Host.ID) async throws -> Agent {
-        try await projection(for: hostID).session.withTransport { transport in
-            try await transport.promptAgent(params)
+        try requireNoTitleRename(.init(hostID: hostID, paneID: params.target))
+        return try await projection(for: hostID).promptAgent(params)
+    }
+
+    /// The Agent's screen as herdr renders it now, colors kept
+    /// (`agent.read`). Chat reads it around a send instead of the Attach
+    /// PTY, which it never touches.
+    func readAgentScreen(
+        _ paneID: String, on hostID: Host.ID, keepingTo corePin: TerminalCorePin? = nil
+    ) async throws -> ANSIScreen {
+        guard !hasLeftCore(corePin, on: hostID) else { throw leftCoreError(on: hostID) }
+        return try await projection(for: hostID).readAgentScreen(paneID)
+    }
+
+    /// Presses keys in the Agent's program (`agent.send_keys`): a Blocked
+    /// card's answers and the Agent controls, never through the Attach PTY.
+    func sendAgentKeys(
+        _ keys: [String], to paneID: String, on hostID: Host.ID, keepingTo corePin: TerminalCorePin? = nil
+    ) async throws {
+        try requireNoTitleRename(.init(hostID: hostID, paneID: paneID))
+        guard !hasLeftCore(corePin, on: hostID) else {
+            throw HerdrCoreChatTyping.Refusal(message: leftCoreError(on: hostID).presentation.message)
+        }
+        try requireReadyForInput(hostID)
+        let currentAgent = (projections[hostID] as? TmuxConsoleProjection)?.agentsByPane[paneID]?.agent
+        let declines =
+            keys == ["esc"]
+            && TmuxConsoleProjection.toolsEscapeDeclines(
+                kind: currentAgent?.kind, status: currentAgent?.status ?? .unknown)
+        try await projection(for: hostID).sendAgentKeys(keys, to: paneID)
+        if declines, !hasLeftCore(corePin, on: hostID),
+            let tmux = projections[hostID] as? TmuxConsoleProjection
+        {
+            _ = await tmux.recordHeelerAnswer(declines: true, on: paneID)
         }
     }
 
-    /// One Composer per selected Agent for the lifetime of its Host catalog
-    /// entry. The Console detail may be replaced by a reconnect placeholder;
-    /// retaining the store here keeps its entirely local draft intact.
-    func composerStore(for agent: ConsoleAgent) -> AgentComposerStore {
-        if let existing = composerStores[agent.id] { return existing }
+    /// Types one line of text into the Agent's pane (`pane.send_input`): a
+    /// Blocked card's note or typed answer.
+    func pasteIntoAgent(_ text: String, paneID: String, on hostID: Host.ID) async throws {
+        try requireNoTitleRename(.init(hostID: hostID, paneID: paneID))
+        try requireReadyForInput(hostID)
+        try await projection(for: hostID).pasteIntoAgent(text, paneID: paneID)
+    }
+
+    /// Recovery rejects new input rather than holding it for the replacement.
+    /// Nothing left Heeler, which a core Host's Chat tells from a key that may have gone.
+    private func requireReadyForInput(_ hostID: Host.ID) throws {
+        guard isHostReadyForInput(hostID) else {
+            if projections[hostID]?.usesProcessBoundChat == true {
+                throw HerdrCoreChatTyping.Refusal(message: String(localized: "The Host is not ready."))
+            }
+            throw TransportError.sshUnreachable(detail: String(localized: "The Host is not ready."))
+        }
+    }
+
+    /// One Composer and staging per selected Agent for the lifetime of its
+    /// Host catalog entry. A failed Host's placeholder may replace the Console
+    /// detail; retaining the session here keeps its entirely local draft intact.
+    func composerSession(for agent: ConsoleAgent) -> AgentComposerSession {
         let hostID = agent.hostID
-        let store = AgentComposerStore(
+        // Another core's Agent is another Agent. A detail still open on the old
+        // one keeps its own session, which keeps to the old core (`ConsoleDetailCores`).
+        if let existing = composerSessions[agent.id] {
+            if !hasLeftCore(existing.corePin, on: hostID) { return existing }
+            existing.end()
+        }
+        let corePin = self.corePin(on: hostID)
+        let checkedSend = projections[hostID]?.checkedComposerSend(
+            for: agent.agent.paneID, keepingTo: corePin,
+            live: { [weak self] in self?.projections[hostID] })
+        let composer = AgentComposerStore(
             target: agent.agent.paneID,
             initialStatus: agent.agent.status,
-            statusUpdates: agentStatusUpdates(for: agent.id)
+            statusUpdates: agentStatusUpdates(for: agent.id),
+            checkedSend: checkedSend
         ) { [weak self] params in
             guard let self else { throw TransportError.cancelled }
             return try await self.promptAgent(params, on: hostID)
         }
-        composerStores[agent.id] = store
+        composer.offersStopWhileBlocked = catalog.first(where: { $0.id == hostID })?.serverKind == .tmux
+        composer.isConnectionAvailable = isHostReadyForInput(hostID)
+        let paneID = agent.agent.paneID
+        let session = AgentComposerSession(
+            composer: composer,
+            stageImage: imageStager(for: hostID, beside: paneID, keepingTo: corePin),
+            stageFile: fileStager(for: hostID, beside: paneID, keepingTo: corePin),
+            corePin: corePin,
+            saysTransportFailures: projections[hostID]?.stagingSaysTransportFailures == true,
+            filePreparer: WindowsCoreFilePreparer(isOnWindows: { [weak self] in
+                self?.capabilities(for: hostID).isNativeWindowsCore == true
+            }),
+            // Weak: the store holds the session, which holds the keys.
+            sendAgentKeys: { [weak self] keys in
+                guard let self else { throw TransportError.cancelled }
+                try await self.sendAgentKeys(keys, to: paneID, on: hostID, keepingTo: corePin)
+            })
+        composerSessions[agent.id] = session
+        requestHostPlatforms(Array(projections.values))
+        return session
+    }
+
+    func sendAntigravitySettingCommand(
+        _ command: String, for agent: ConsoleAgent, keepingTo corePin: TerminalCorePin,
+        verifying: ComposerWriteVerification
+    ) async -> CheckedSendOutcome {
+        let hostID = agent.hostID
+        guard let sender = projections[hostID]?.checkedComposerSend(
+            for: agent.agent.paneID, keepingTo: corePin,
+            live: { [weak self] in self?.projections[hostID] })
+        else {
+            return .failed(String(localized: "The Host is not connected."))
+        }
+        return await sender.send(command, route: .chat, attach: nil, verifying: verifying)
+    }
+
+    /// Whether this Host keeps Program Status on its own tmux socket, so a
+    /// decline or another answer from Heeler can write it.
+    func recordsHeelerAnswers(on hostID: Host.ID) -> Bool {
+        projections[hostID] is TmuxConsoleProjection
+    }
+
+    /// Writes idle when `declines`, otherwise working. A Host that does not
+    /// record answers writes nothing.
+    @discardableResult
+    func recordHeelerAnswer(declines: Bool, for agent: ConsoleAgent) async -> TmuxStatusWrite.Outcome {
+        guard let tmux = projections[agent.hostID] as? TmuxConsoleProjection else { return .failed }
+        return await tmux.recordHeelerAnswer(declines: declines, on: agent.agent.paneID)
+    }
+
+    /// The terminal Composer's Stop, or nil to keep Send. A projection that
+    /// supplies Stop says whether this Pane gets one. One that does not keeps
+    /// Esc, which Grok Build does not take. `pressEsc` is that Esc.
+    func terminalInterrupt(
+        for agent: ConsoleAgent,
+        keepingTo corePin: TerminalCorePin? = nil,
+        attach: AgentAttachStore? = nil,
+        pressEsc: @escaping @MainActor () async -> AgentInterruptOutcome
+    ) -> AgentComposerInterrupt? {
+        guard capabilities(for: agent.hostID).composerStop else { return nil }
+        let hostID = agent.hostID
+        let pin = corePin ?? TerminalCorePin()
+        if let tmux = projections[hostID] as? TmuxConsoleProjection {
+            return tmux.terminalStop(
+                for: agent.agent.paneID, keepingTo: pin, attach: attach,
+                live: { [weak self] in self?.projections[hostID] }
+            ).map { flushingRebuildAfter($0) }
+        }
+        switch projections[hostID]?.checkedTerminalStop(
+            for: agent.agent.paneID, keepingTo: pin,
+            live: { [weak self] in self?.projections[hostID] }
+        ) {
+        case .interrupt(let interrupt): return flushingRebuildAfter(interrupt)
+        case .keepSend: return nil
+        case nil: return .terminal(forAgentKind: agent.agent.kind, pressEsc)
+        }
+    }
+
+    private func flushingRebuildAfter(_ interrupt: AgentComposerInterrupt) -> AgentComposerInterrupt {
+        var wrapped = interrupt
+        let perform = interrupt.perform
+        wrapped.perform = { [weak self] in
+            let outcome = await perform()
+            self?.flushScheduledRebuild()
+            return outcome
+        }
+        return wrapped
+    }
+
+    func composerStore(for agent: ConsoleAgent) -> AgentComposerStore {
+        composerSession(for: agent).composer
+    }
+
+    /// The live process's opt-in, never a saved transcript or a terminal's launch command.
+    func claudePermissionLaunch(
+        for agent: ConsoleAgent, corePin: TerminalCorePin
+    ) async throws -> ClaudePermissionMode.Launch? {
+        let projection = try projection(for: agent.hostID)
+        if projection.usesProcessBoundChat {
+            guard !hasLeftCore(corePin, on: agent.hostID) else { return nil }
+            return try await projection.claudePermissionLaunch(paneID: agent.agent.paneID)
+        }
+        let info = try await projection.processInfo(paneID: agent.agent.paneID)
+        guard let pid = ClaudePermissionMode.processID(in: info) else { return nil }
+        let facts = try await projection.withHostServices {
+            try await $0.readProcesses(ClaudePermissionMode.request(pid: pid))
+        }
+        let current = try await projection.processInfo(paneID: agent.agent.paneID)
+        guard ClaudePermissionMode.processID(in: current) == pid, let process = facts[pid] else { return nil }
+        return ClaudePermissionMode.Launch(pid: pid, facts: process)
+    }
+
+    /// The Agent's Chat (ADR 0024), made on first use and kept while the
+    /// Agent and its Host entry last. Nil when the Host is not in the
+    /// catalog or the program has no transcript adapter.
+    func chatStore(for agent: ConsoleAgent, program: ChatProgram) -> AgentChatStore? {
+        let capabilities = capabilities(for: agent.hostID)
+        let savedChat = isSavedChat(agent.id)
+        let checksAntigravity = program == .agy && capabilities.checksAntigravityChat
+        if !savedChat, checksAntigravity, capabilities.offersChat(for: program),
+           antigravityChat(for: agent.id) == .checking, let existing = chatStores[agent.id], existing.program == program
+        {
+            touchChatStore(agent.id)
+            return existing
+        }
+        guard savedChat
+            || (capabilities.offersChat(for: program) && (!checksAntigravity || opensAntigravityChat(agent)))
+        else { return nil }
+        if let existing = chatStores[agent.id], existing.program == program {
+            touchChatStore(agent.id)
+            return existing
+        }
+        guard let hostProjection = projections[agent.hostID], let adapter = chatAdapter(program) else {
+            return nil
+        }
+        let host = hostProjection.host
+        let processBound = hostProjection.usesProcessBoundChat ? hostProjection : nil
+        let resolvedCoreScope = processBound.flatMap {
+            $0.chatCacheScope ?? (savedChat ? cachedChats.cachedCoreScope(for: agent.agent, on: host) : nil)
+        }
+        if processBound != nil, resolvedCoreScope == nil { return nil }
+        chatStores[agent.id]?.end()
+        let hostID = agent.hostID
+        let paneID = agent.agent.paneID
+        var files = chatHostFiles(for: hostID, agentID: agent.id)
+        if program == .amp {
+            guard hostProjection is any AmpChatProjection else { return nil }
+            let readOnly = capabilities.readOnlyChatPrograms.contains(.amp)
+            files.amp = AmpChatConnection(pane: paneID, readOnly: readOnly) { [weak self, weak hostProjection] in
+                guard let live = self?.projections[hostID], !readOnly || live === hostProjection,
+                      let amp = live as? any AmpChatProjection else { throw TransportError.cancelled }
+                return amp
+            }
+        }
+        var source = AgentChatSource(
+            hostID: hostID, socketLocation: host.socketLocation,
+            files: files,
+            agentInfo: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                return try await self.liveChatAgentInfo(hostID: hostID, paneID: paneID)
+            },
+            cache: chatCache, adapter: adapter, fileCache: hostFileCache,
+            cachedSession: { [weak self] agent in
+                guard let self else { return nil }
+                if let seed = await self.resumeSeed(for: ConsoleAgent.ID(hostID: hostID, paneID: paneID)) {
+                    return seed
+                }
+                return await self.cachedChats.cachedSession(for: agent, on: host, coreScope: resolvedCoreScope)
+            },
+            processInfo: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                return try await self.projection(for: hostID).processInfo(paneID: paneID)
+            },
+            screen: BlockedScreenIO(
+                readScreen: { [weak self] in
+                    guard let self else { throw TransportError.cancelled }
+                    return try await self.readAgentScreen(paneID, on: hostID)
+                },
+                sendKeys: { [weak self] keys in
+                    guard let self else { throw TransportError.cancelled }
+                    try await self.sendAgentKeys(keys, to: paneID, on: hostID)
+                },
+                paste: { [weak self] text in
+                    guard let self else { throw TransportError.cancelled }
+                    try await self.pasteIntoAgent(text, paneID: paneID, on: hostID)
+                }))
+        source.requiresIndependentInputSession = hostProjection is RexConsoleProjection
+        if let typing = hostProjection.checkedChatTyping(at: paneID) {
+            source.screen = typing.blockedScreen
+        }
+        if program.pinsComposerToSession {
+            source.screen.hostName = host.name
+            source.screen.herdrReportsDroidSession = host.serverKind == .herdrTUI
+            source.screen.droidTarget = { [weak self] in
+                guard let live = await self?.projections[hostID] else { return nil }
+                return try await live.chatInputTarget(paneID: paneID, program: program)
+            }
+        }
+        if program.pinsComposerToSession, let tui = hostProjection as? HostConsoleProjection {
+            source.sessionEvidence = { try await tui.droidSessionEvidence(paneID: paneID, program: program) }
+        }
+        source.resumedSession = { [weak self] in
+            self?.resumeSeed(for: ConsoleAgent.ID(hostID: hostID, paneID: paneID))
+        }
+        source.rememberSwitch = { [weak self] reported, target in
+            self?.rememberSwitch(
+                of: ConsoleAgent.ID(hostID: hostID, paneID: paneID), program: program, reported: reported, target: target)
+        }
+        source.forgetSwitch = { [weak self] in
+            self?.followRecords.remove(ConsoleAgent.ID(hostID: hostID, paneID: paneID))
+        }
+        if program == .codex, hostProjection is HostConsoleProjection {
+            let agentID = agent.id
+            source.isSavedChat = { [weak self] in
+                self?.isSavedChat(agentID) ?? false
+            }
+            source.codexThreadHold = { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                guard !(await self.isSavedChat(agentID)),
+                    let tui = try await self.projection(for: hostID) as? HostConsoleProjection
+                else { return nil }
+                return try await tui.codexThreadHold(paneID: paneID)
+            }
+        }
+        if let processBound {
+            source.processInfo = nil
+            source.coreScope = resolvedCoreScope
+            source.sessionEvidence = { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                return try await self.checkChatSession(paneID: paneID, program: program, on: hostID)
+            }
+            source.picks = chatPicks(paneID: paneID, program: program, on: hostID, scope: resolvedCoreScope)
+            source.onProcessSessionBound = { [weak self] session, scope in
+                guard let self, let projection = self.projections[hostID],
+                    projection.usesProcessBoundChat,
+                    self.hostPlatforms[hostID] == .posix,
+                    let snapshot = projection.agentsByPane[paneID]
+                else { return }
+                let fresh = Agent(
+                    terminalID: snapshot.agent.terminalID,
+                    kind: snapshot.agent.kind,
+                    title: snapshot.agent.title,
+                    status: snapshot.agent.status,
+                    workspaceID: snapshot.agent.workspaceID,
+                    tabID: snapshot.agent.tabID,
+                    paneID: snapshot.agent.paneID,
+                    cwd: snapshot.agent.cwd,
+                    revision: snapshot.agent.revision,
+                    name: snapshot.agent.name,
+                    terminalTitle: snapshot.agent.terminalTitle,
+                    terminalTitleStripped: snapshot.agent.terminalTitleStripped,
+                    paneTitle: snapshot.agent.paneTitle,
+                    agentSession: session,
+                    tokens: snapshot.agent.tokens,
+                    stateLabels: snapshot.agent.stateLabels,
+                    stateChangeSeq: snapshot.agent.stateChangeSeq,
+                    foregroundCwd: snapshot.agent.foregroundCwd)
+                let resolvedTitle =
+                    self.agyTitles.knownTitle(for: fresh, id: agent.id)
+                    ?? (self.agyTitles.hasResolvedState(for: snapshot)
+                        ? nil
+                        : self.cachedChats.cachedConversationTitle(for: fresh, on: projection.host))
+                let cachedFresh = resolvedTitle.map(fresh.applyingConversationTitle) ?? fresh
+                self.cachedChats.confirm(
+                    cachedFresh, for: snapshot, conversationTitle: resolvedTitle,
+                    coreScope: scope ?? projection.chatCacheScope, on: projection.host)
+            }
+            chatSessionEventRevisions[agent.id] = processBound.sessionEventRevision(of: paneID)
+        }
+        if program == .agy, capabilities.checksAntigravityChat {
+            source.picks = nil
+        }
+        if let amp = files.amp {
+            if amp.isReadOnly { source.screen = .unavailable }
+            source.picks = nil
+            source.sessionEvidence = { try await amp.evidence() }
+        }
+        if program == .agy {
+            source.onAgyConversationBound = { [weak self] root, rootID in
+                guard let self, let projection = self.projections[hostID],
+                    let current = projection.agentsByPane[paneID] ?? projection.departedAgentsByPane[paneID]
+                else { return }
+                // Ignore a binding reported by a Chat store whose `agentSession`
+                // has not yet caught up with a newer snapshot on the projection,
+                // so the previous conversation never aliases the new session id.
+                if let chat = self.chatStores[agent.id],
+                    chat.agent.agentSession != current.agent.agentSession
+                {
+                    return
+                }
+                self.agyTitles.noteChatBinding(
+                    for: agent.id, agent: current.agent,
+                    generation: projection.transportGeneration,
+                    root: root, rootID: rootID)
+                self.reconcileAgyAnnotationTitles()
+            }
+        }
+        if program.promotesBackgroundWorkToWorking {
+            source.onRunningBackgroundWorkChanged = { [weak self] _ in
+                guard let self, !self.isRebuilding else { return }
+                self.rebuild()
+            }
+        }
+        source.onDidBecomeVisible = { [weak self] in
+            self?.touchChatStore(agent.id)
+            self?.preemptBackgroundPrefetchForVisibleChat(agent.id)
+        }
+        source.onWillPerformVisibleRead = { [weak self] in
+            self?.preemptBackgroundPrefetchForVisibleChat(agent.id)
+        }
+        source.yieldToVisibleChat = { [weak self] in
+            await self?.yieldToForegroundChatLoad(on: hostID)
+        }
+        source.hasVisibleChatOnHost = { [weak self] in
+            self?.hasVisibleChat(on: hostID) == true
+        }
+        let rawAgent =
+            projections[hostID]?.agentsByPane[paneID].map { applyingAgyAnnotationTitle(to: $0).agent }
+            ?? agent.agent
+        let store = AgentChatStore(
+            agentID: agent.id, agent: rawAgent, program: program, source: source,
+            dismissedLaunchNotices: dismissedLaunchNotices, timing: chatTiming, now: chatNow)
+        store.hostConnectionChanged(hostStatuses[hostID] == .connected)
+        if let hold = restoredSwitchHolds[agent.id] { store.restoreSwitchHold(hold) }
+        if !isActive { store.suspend() }
+        chatStores[agent.id] = store
+        touchChatStore(agent.id)
+        pruneHiddenChatStores(limit: Self.maximumHiddenChatStores)
         return store
+    }
+
+    private func touchChatStore(_ id: ConsoleAgent.ID) {
+        chatStoreAccessSequence &+= 1
+        chatStoreRecency[id] = chatStoreAccessSequence
+    }
+
+    private func rememberSwitch(of id: ConsoleAgent.ID, program: ChatProgram, reported: String?, target: String) {
+        guard let projection = projections[id.hostID] as? HostConsoleProjection,
+            let terminalID = projection.agentsByPane[id.paneID]?.agent.terminalID
+        else { return }
+        checkedFollowRecords.insert(id)
+        let recordedAt = followRecords.now()
+        Task { [weak self] in
+            guard let info = try? await projection.processInfo(paneID: id.paneID),
+                let group = info.foregroundProcessGroupID, let self, self.projections[id.hostID] === projection
+            else { return }
+            self.followRecords.save(
+                ChatFollowRecord(
+                    kind: .conversationSwitch, hostID: id.hostID, paneID: id.paneID, terminalID: terminalID,
+                    program: program, reported: reported, follows: target, processGroupID: group,
+                    recordedAt: recordedAt),
+                listed: true)
+        }
+    }
+
+    func rememberResume(of started: Agent, on hostID: Host.ID, program: ChatProgram, sessionID: String) {
+        guard let projection = projections[hostID] as? HostConsoleProjection else { return }
+        let id = ConsoleAgent.ID(hostID: hostID, paneID: started.paneID)
+        checkedFollowRecords.insert(id)
+        let recordedAt = followRecords.now()
+        let terminalID = started.terminalID
+        Task { [weak self] in
+            for attempt in 0..<10 {
+                if attempt > 0 { try? await Task.sleep(for: .seconds(1)) }
+                guard !Task.isCancelled, self?.projections[hostID] === projection else { return }
+                guard let info = try? await projection.processInfo(paneID: id.paneID),
+                    let group = info.foregroundProcessGroupID,
+                    info.foregroundProcesses?.contains(where: {
+                        $0.argv?.contains(sessionID) == true || $0.cmdline?.contains(sessionID) == true
+                    }) == true
+                else { continue }
+                guard let self else { return }
+                self.followRecords.save(
+                    ChatFollowRecord(
+                        kind: .resume, hostID: hostID, paneID: id.paneID, terminalID: terminalID, program: program,
+                        reported: nil, follows: sessionID, processGroupID: group, recordedAt: recordedAt),
+                    listed: projection.agentsByPane[id.paneID] != nil)
+                return
+            }
+        }
+    }
+
+    private func reconcileFollowRecords(_ current: [any ConsoleHostProjection]) {
+        guard !followRecords.isEmpty else {
+            if !restoredSwitchHolds.isEmpty { restoredSwitchHolds = [:] }
+            return
+        }
+        for projection in current {
+            let hostID = projection.host.id
+            guard projection is HostConsoleProjection, hostStatuses[hostID] == .connected,
+                !hostsAwaitingSnapshot.contains(hostID), followRecords.hasRecords(on: hostID)
+            else { continue }
+            followRecords.retain(on: hostID, agents: projection.agentsByPane.mapValues(\.agent))
+            for record in followRecords.records(on: hostID) where !checkedFollowRecords.contains(record.agentID) {
+                checkedFollowRecords.insert(record.agentID)
+                Task { [weak self] in await self?.restoreFollow(record) }
+            }
+        }
+        let held = restoredSwitchHolds.filter { followRecords.record(for: $0.key) != nil }
+        if held.count != restoredSwitchHolds.count { restoredSwitchHolds = held }
+    }
+
+    private func restoreFollow(_ record: ChatFollowRecord) async {
+        let id = record.agentID
+        guard let projection = projections[id.hostID] as? HostConsoleProjection else {
+            checkedFollowRecords.remove(id)
+            return
+        }
+        let info: PaneProcessInfo
+        do {
+            info = try await projection.processInfo(paneID: id.paneID)
+        } catch {
+            if case .hostFeatureUnavailable? = error as? TransportError {
+                followRecords.remove(id)
+            } else {
+                checkedFollowRecords.remove(id)
+            }
+            return
+        }
+        guard followRecords.record(for: id) == record, projections[id.hostID] === projection else { return }
+        guard info.foregroundProcessGroupID == record.processGroupID else {
+            followRecords.remove(id)
+            return
+        }
+        if record.program == .codex, let hold = try? await projection.codexThreadHold(paneID: id.paneID),
+            !hold.threads.isEmpty,
+            !hold.threads.contains(where: { $0.caseInsensitiveCompare(record.follows) == .orderedSame })
+        {
+            if followRecords.record(for: id) == record { followRecords.remove(id) }
+            return
+        }
+        guard followRecords.record(for: id) == record, projections[id.hostID] === projection else { return }
+        switch record.kind {
+        case .conversationSwitch:
+            let hold = ChatSwitchHold(
+                left: record.reported.map {
+                    ConversationReference.Resolution.bound(ConversationReference(program: record.program, sessionID: $0))
+                } ?? .noSession,
+                target: ConversationReference(program: record.program, sessionID: record.follows))
+            restoredSwitchHolds[id] = hold
+            chatStores[id]?.restoreSwitchHold(hold)
+        case .resume:
+            guard resumeSeed(for: id) == nil, let resumable = ResumableProgram(record.program) else { return }
+            seedResume(id, program: resumable, sessionID: record.follows)
+            chatStores[id]?.resumedSessionMayHaveChanged()
+        }
+    }
+
+    private func shedHiddenChatStore(_ id: ConsoleAgent.ID, store: AgentChatStore) {
+        store.end()
+        chatStores[id] = nil
+        chatStoreRecency[id] = nil
+        chatSessionEventRevisions[id] = nil
+    }
+
+    private func pruneHiddenChatStores(limit: Int) {
+        let eligible = chatStores.compactMap { id, store -> (id: ConsoleAgent.ID, store: AgentChatStore, recency: UInt64)? in
+            guard !store.isVisible,
+                chatPrefetchActiveAgent[id.hostID] != id,
+                !store.hasRunningBackgroundWork
+            else { return nil }
+            return (id, store, chatStoreRecency[id] ?? 0)
+        }
+        guard eligible.count > limit else { return }
+        let ordered = eligible.sorted { $0.recency < $1.recency }
+        for entry in ordered.prefix(eligible.count - limit) {
+            shedHiddenChatStore(entry.id, store: entry.store)
+        }
+    }
+
+    /// Chat's Stop for this Agent (ADR 0024). On a herdr-core Template's Terminal
+    /// it presses the Template's stop key (ADR 0035).
+    func chatStopPlan(for agent: ConsoleAgent, program: ChatProgram) -> ChatStopPlan {
+        let plan = ChatStopPlan.standard(for: program)
+        guard program != .devin, let core = projections[agent.hostID] as? HerdrCoreConsoleProjection,
+            let stopKey = core.terminalRecord(at: agent.agent.paneID)?.stop
+        else { return plan }
+        return plan.pressing(templateStopKey: stopKey)
+    }
+
+    /// Chat's Stop interrupt for this Agent, keeping to `corePin`.
+    func chatInterrupt(
+        for agent: ConsoleAgent,
+        program: ChatProgram,
+        keepingTo corePin: TerminalCorePin,
+        context: @escaping @MainActor () async throws -> ChatStopContext,
+        agentKeys: ChatAgentKeysStore,
+        followThrough: (@MainActor () -> ChatStopFollowThrough?)? = nil
+    ) -> AgentComposerInterrupt {
+        let hostID = agent.hostID
+        let unverified: ChatStopVerification = { false }
+        let verification: ChatStopVerification?
+        if projections[hostID] is RexConsoleProjection {
+            verification = chatStores[agent.id]?.rexStopVerification() ?? unverified
+        } else if program.pinsComposerToSession {
+            verification = chatStores[agent.id]?.droidStopVerification() ?? unverified
+        } else if projections[hostID]?.usesProcessBoundChat == true {
+            verification = chatStores[agent.id]?.processBoundStopVerification()
+        } else {
+            verification = nil
+        }
+        if let stop = projections[hostID]?.checkedChatStop(
+            for: agent.agent.paneID,
+            program: program,
+            keepingTo: corePin,
+            agentKeys: agentKeys,
+            followThrough: followThrough,
+            confirmTarget: verification,
+            live: { [weak self] in self?.projections[hostID] })
+        {
+            return flushingRebuildAfter(stop)
+        }
+        return chatStopPlan(for: agent, program: program).composerInterrupt(
+            context: context, agentKeys: agentKeys, followThrough: followThrough, confirmTarget: verification)
+    }
+
+    func agent(
+        holdingConversation sessionID: String, program: ChatProgram, on hostID: Host.ID,
+        except agentID: ConsoleAgent.ID
+    ) -> ConsoleAgent? {
+        func names(_ other: String?) -> Bool {
+            other?.caseInsensitiveCompare(sessionID) == .orderedSame
+        }
+        return agents.first { other in
+            guard other.id != agentID, other.hostID == hostID, other.agent.kind == program.rawValue,
+                !isSavedChat(other.id)
+            else { return false }
+            for session in [other.agent.agentSession, resumeSeed(for: other.id)] {
+                if case .bound(let reference) = ConversationReference.resolve(session), names(reference.sessionID) {
+                    return true
+                }
+            }
+            return names(chatStores[other.id]?.currentConversationID)
+        }
+    }
+
+    /// A confirmation is an action a detail takes on an address, so it keeps to the
+    /// detail's core (ADR 0031).
+    private func chatPicks(paneID: String, program: ChatProgram, on hostID: Host.ID, scope: String?) -> ChatPickIO {
+        ChatPickIO(
+            list: { [weak self] pin in
+                guard let self, let projection = self.projections[hostID], projection.usesProcessBoundChat else {
+                    throw TransportError.cancelled
+                }
+                guard !self.hasLeftCore(pin, on: hostID) else { throw self.leftCoreError(on: hostID) }
+                return try await projection.chatCandidates(paneID: paneID, program: program)
+            },
+            confirm: { [weak self] candidate, list, pin in
+                guard let self, let projection = self.projections[hostID], projection.usesProcessBoundChat else {
+                    throw TransportError.cancelled
+                }
+                guard !self.hasLeftCore(pin, on: hostID) else { throw self.leftCoreError(on: hostID) }
+                try await projection.writeChatPick(candidate, of: list, paneID: paneID)
+            },
+            drop: { [weak self] in
+                guard let projection = self?.projections[hostID], projection.usesProcessBoundChat else { return }
+                projection.dropChatPick(paneID: paneID, scope: scope, program: program)
+            },
+            cannotTell: { [weak self] in
+                guard let projection = self?.projections[hostID], projection.usesProcessBoundChat else {
+                    return .cannotTellSession(program)
+                }
+                return projection.chatCannotTell(program)
+            })
+    }
+
+    private func checkChatSession(
+        paneID: String, program: ChatProgram, on hostID: Host.ID
+    ) async throws -> ChatSessionEvidence {
+        guard let projection = projections[hostID], projection.usesProcessBoundChat else {
+            throw TransportError.cancelled
+        }
+        return try await projection.checkChatSession(paneID: paneID, program: program)
+    }
+
+    nonisolated static let backgroundPrefetchReadChunk = 1 << 20
+
+    private func isBackgroundPrefetchRead(for agentID: ConsoleAgent.ID, on hostID: Host.ID) -> Bool {
+        chatPrefetchActiveAgent[hostID] == agentID && chatStores[agentID]?.isVisible != true
+    }
+
+    /// Chat's transcript reads and store queries on the Host's live
+    /// connection, resolved on every call like `sessionFileReader(for:)`.
+    func chatHostFiles(for hostID: Host.ID, agentID: ConsoleAgent.ID? = nil) -> ChatHostFiles {
+        var files = ChatHostFiles(
+            status: { [weak self] path in
+                try Task.checkCancellation()
+                guard let self else { throw TransportError.cancelled }
+                return try await liveChatHostFiles(for: hostID).status(path)
+            },
+            list: { [weak self] request in
+                try Task.checkCancellation()
+                guard let self else { throw TransportError.cancelled }
+                return try await liveChatHostFiles(for: hostID).list(request)
+            },
+            read: { [weak self] range in
+                try Task.checkCancellation()
+                guard let self else { throw TransportError.cancelled }
+                var boundedRange = range
+                if let agentID,
+                    boundedRange.maxBytes > Self.backgroundPrefetchReadChunk,
+                    await self.isBackgroundPrefetchRead(for: agentID, on: hostID)
+                {
+                    boundedRange = RemoteFileRange(
+                        path: range.path,
+                        offset: range.offset,
+                        maxBytes: Self.backgroundPrefetchReadChunk)
+                }
+                return try await liveChatHostFiles(for: hostID).read(boundedRange)
+            },
+            home: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                return try await liveChatHostFiles(for: hostID).home()
+            },
+            queryDevin: { [weak self] query in
+                guard let self, let read = try await liveChatHostFiles(for: hostID).queryDevin else { throw TransportError.cancelled }
+                return try await read(query)
+            },
+            queryOpenCode: { [weak self] query in
+                guard let self else { throw TransportError.cancelled }
+                guard let queryOpenCode = try await liveChatHostFiles(for: hostID).queryOpenCode else {
+                    throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+                }
+                return try await queryOpenCode(query)
+            },
+            accountDirectories: { [weak self] kind in
+                guard let self else { throw TransportError.cancelled }
+                return try await self.cachedAccountDirectories(for: kind, on: hostID)
+            },
+            retrySFTP: { [weak self] in
+                guard let host = self?.projections[hostID]?.host else { return }
+                HostSFTPRefusals.shared.refusal(for: HostMachine.Connection(host)).forget()
+            })
+        files.scanConversations = { [weak self] request in
+            try Task.checkCancellation()
+            guard let self, let scan = try await liveChatHostFiles(for: hostID).scanConversations else {
+                throw TransportError.hostFeatureUnavailable(feature: String(localized: "Resume Conversation"))
+            }
+            return try await scan(request)
+        }
+        return files
+    }
+
+    private func liveChatHostFiles(for hostID: Host.ID) throws -> ChatHostFiles {
+        try projection(for: hostID).chatHostFiles()
+    }
+
+    private static let accountDirectoriesCacheTTL: Duration = .seconds(60)
+
+    private func invalidateCachedAccountDirectories(on hostID: Host.ID) {
+        accountDirectoriesRevisions[hostID, default: 0] &+= 1
+        accountDirectoriesCache = accountDirectoriesCache.filter { $0.key.hostID != hostID }
+        accountDirectoriesInFlight = accountDirectoriesInFlight.filter { $0.key.hostID != hostID }
+    }
+
+    private func cachedAccountDirectories(
+        for kind: SupportedAgentKind, on hostID: Host.ID
+    ) async throws -> [String] {
+        let generation = try projection(for: hostID).transportGeneration
+        let revision = accountDirectoriesRevisions[hostID, default: 0]
+        let key = AccountDirectoriesCacheKey(
+            hostID: hostID, generation: generation, revision: revision, kind: kind)
+        accountDirectoriesCache = accountDirectoriesCache.filter {
+            $0.key.hostID != hostID || ($0.key.generation == generation && $0.key.revision == revision)
+        }
+        if let hit = accountDirectoriesCache[key],
+            ContinuousClock.now - hit.loadedAt < Self.accountDirectoriesCacheTTL
+        {
+            return hit.directories
+        }
+        if let inFlight = accountDirectoriesInFlight[key] {
+            let directories = try await inFlight.value
+            try Task.checkCancellation()
+            return directories
+        }
+        let task = Task<[String], any Error> { [weak self] in
+            guard let self else { throw TransportError.cancelled }
+            return try await self.liveChatHostFiles(for: hostID).accountDirectories(kind)
+        }
+        accountDirectoriesInFlight[key] = task
+        defer {
+            if accountDirectoriesInFlight[key] != nil {
+                accountDirectoriesInFlight[key] = nil
+            }
+        }
+        let directories = try await task.value
+        try Task.checkCancellation()
+        if projections[hostID]?.transportGeneration == generation,
+            accountDirectoriesRevisions[hostID, default: 0] == revision
+        {
+            accountDirectoriesCache[key] = (directories, ContinuousClock.now)
+        }
+        return directories
+    }
+
+    func hasVisibleChat(on hostID: Host.ID) -> Bool {
+        chatStores.contains { $0.key.hostID == hostID && $0.value.isVisible }
+    }
+
+    func hasForegroundChatInitialLoad(on hostID: Host.ID) -> Bool {
+        chatStores.contains {
+            $0.key.hostID == hostID
+                && ($0.value.isPerformingForegroundInitialLoad || $0.value.isPerformingVisibleStep)
+        }
+    }
+
+    nonisolated static let foregroundChatLoadYieldCap: Duration = .seconds(60)
+
+    func yieldToForegroundChatLoad(
+        on hostID: Host.ID,
+        maximumWait: Duration = foregroundChatLoadYieldCap
+    ) async {
+        guard !Task.isCancelled, isActive, hasForegroundChatInitialLoad(on: hostID) else { return }
+        let waiterID = UUID()
+        let timeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: maximumWait)
+            guard !Task.isCancelled else { return }
+            self?.resumeForegroundChatLoadWaiter(waiterID, on: hostID)
+        }
+        defer { timeoutTask.cancel() }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                guard !Task.isCancelled, isActive, hasForegroundChatInitialLoad(on: hostID) else {
+                    continuation.resume()
+                    return
+                }
+                foregroundChatLoadWaiters[hostID, default: [:]][waiterID] = continuation
+                armForegroundChatLoadObserver(on: hostID)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.resumeForegroundChatLoadWaiter(waiterID, on: hostID)
+            }
+        }
+    }
+
+    func notifyForegroundChatLoadStateChanged(on hostID: Host.ID) {
+        guard foregroundChatLoadWaiters[hostID]?.isEmpty == false else { return }
+        if !isActive || !hasForegroundChatInitialLoad(on: hostID) {
+            resumeAllForegroundChatLoadWaiters(on: hostID)
+        } else {
+            armForegroundChatLoadObserver(on: hostID)
+        }
+    }
+
+    private func armForegroundChatLoadObserver(on hostID: Host.ID) {
+        guard foregroundChatLoadWaiters[hostID]?.isEmpty == false else { return }
+        let stores = Set(chatStores.keys.filter { $0.hostID == hostID })
+        var stillLoading = hasForegroundChatInitialLoad(on: hostID)
+        if foregroundChatLoadObservers[hostID]?.stores != stores {
+            let observerID = UUID()
+            foregroundChatLoadObservers[hostID] = ForegroundChatLoadObserver(id: observerID, stores: stores)
+            stillLoading = withObservationTracking {
+                var loading = false
+                for (id, store) in chatStores where id.hostID == hostID {
+                    if store.isPerformingForegroundInitialLoad || store.isPerformingVisibleStep {
+                        loading = true
+                    }
+                }
+                return loading
+            } onChange: { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.foregroundChatLoadObservers[hostID]?.id == observerID else { return }
+                    self.foregroundChatLoadObservers[hostID] = nil
+                    self.notifyForegroundChatLoadStateChanged(on: hostID)
+                }
+            }
+        }
+        if !stillLoading || !isActive {
+            resumeAllForegroundChatLoadWaiters(on: hostID)
+            return
+        }
+        let onlyVisibleStep = !chatStores.contains {
+            $0.key.hostID == hostID && $0.value.isPerformingForegroundInitialLoad
+        }
+        if onlyVisibleStep, foregroundChatLoadPolledHosts.insert(hostID).inserted {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                guard let self else { return }
+                self.foregroundChatLoadPolledHosts.remove(hostID)
+                self.notifyForegroundChatLoadStateChanged(on: hostID)
+            }
+        }
+    }
+
+    private func resumeForegroundChatLoadWaiter(_ waiterID: UUID, on hostID: Host.ID) {
+        guard let continuation = foregroundChatLoadWaiters[hostID]?.removeValue(forKey: waiterID) else { return }
+        if foregroundChatLoadWaiters[hostID]?.isEmpty == true {
+            foregroundChatLoadWaiters[hostID] = nil
+            foregroundChatLoadObservers[hostID] = nil
+        }
+        continuation.resume()
+    }
+
+    private func resumeAllForegroundChatLoadWaiters(on hostID: Host.ID) {
+        foregroundChatLoadObservers[hostID] = nil
+        guard let waiters = foregroundChatLoadWaiters.removeValue(forKey: hostID) else { return }
+        for continuation in waiters.values {
+            continuation.resume()
+        }
+    }
+
+    private func resumeAllForegroundChatLoadWaiters() {
+        foregroundChatLoadObservers.removeAll()
+        let allWaiters = foregroundChatLoadWaiters
+        foregroundChatLoadWaiters.removeAll()
+        for waiters in allWaiters.values {
+            for continuation in waiters.values {
+                continuation.resume()
+            }
+        }
+    }
+
+    /// Cancels an in-flight background `prefetch()` of another Agent on the
+    /// same Host when a Chat opens on screen or performs a visible read and
+    /// needs the SFTP channel immediately, resuming background prefetches once
+    /// foreground work settles.
+    private func preemptBackgroundPrefetchForVisibleChat(_ visibleAgentID: ConsoleAgent.ID) {
+        let hostID = visibleAgentID.hostID
+        guard let chat = chatStores[visibleAgentID],
+            chat.isPerformingForegroundInitialLoad || chat.isPerformingVisibleStep
+        else { return }
+        var preemptedPrefetch = false
+        if let runningTask = chatPrefetchTasks[hostID],
+            let activePrefetch = chatPrefetchActiveAgent[hostID],
+            activePrefetch != visibleAgentID
+        {
+            runningTask.cancel()
+            chatPrefetchTasks[hostID] = nil
+            chatPrefetchActiveAgent[hostID] = nil
+            chatPrefetched[activePrefetch] = nil
+            preemptedPrefetch = true
+        }
+        let preemptedAgyTitles =
+            chat.isPerformingForegroundInitialLoad ? agyTitles.cancelInFlight(on: hostID) : false
+        guard preemptedPrefetch || preemptedAgyTitles else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.yieldToForegroundChatLoad(on: hostID)
+            guard self.isActive else { return }
+            if preemptedPrefetch {
+            self.reconcileChatPrefetches(self.projections[hostID].map { [$0] } ?? [])
+        }
+            if preemptedAgyTitles { self.reconcileAgyAnnotationTitles() }
+        }
+    }
+
+    private func liveChatAgentInfo(hostID: Host.ID, paneID: String) async throws -> Agent {
+        let origin = try projection(for: hostID)
+        let generation = origin.transportGeneration
+        let snapshot = origin.agentsByPane[paneID]
+        let fresh = try await origin.agentInfo(paneID: paneID)
+        guard projections[hostID] === origin, origin.transportGeneration == generation,
+            !origin.isAwaitingSnapshot else { throw TransportError.cancelled }
+        let agentID = ConsoleAgent.ID(hostID: hostID, paneID: paneID)
+        let defersUncachedAgyLocate =
+            chatStores[agentID]?.isPerformingForegroundInitialLoad == true
+            && !agyTitles.hasCachedResolution(for: fresh, paneID: paneID, on: hostID, generation: generation)
+        var snapshotRowForAgy = snapshot
+        snapshotRowForAgy?.agent = fresh
+        let skipsSteadyIdleAgyRecheck =
+            snapshotRowForAgy.map { row in
+                fresh.kind == ChatProgram.agy.rawValue
+                    && fresh.agentSession != nil
+                    && fresh.agentSession == snapshot?.agent.agentSession
+                    && agyTitles.hasResolvedState(for: row)
+                    && titleRenamesInFlight[agentID] == nil
+            } ?? false
+        let enriched: Agent
+        if defersUncachedAgyLocate {
+            enriched = fresh
+        } else if skipsSteadyIdleAgyRecheck {
+            enriched =
+                agyTitles.knownTitle(for: fresh, id: agentID).map(fresh.applyingConversationTitle)
+                ?? (snapshotRowForAgy.map(agyTitles.isKnownUntitled) == true
+                    ? fresh.clearingUntrackedConversationTitle()
+                    : fresh)
+        } else {
+            enriched = await readAgyTitleForRename(
+                fresh: fresh, paneID: paneID, hostID: hostID, generation: generation)
+        }
+        guard projections[hostID] === origin, origin.transportGeneration == generation,
+            !origin.isAwaitingSnapshot else { throw TransportError.cancelled }
+        if hostPlatforms[hostID] == .posix, let snapshot,
+            origin.agentsByPane[paneID]?.agent.agentSession == snapshot.agent.agentSession,
+            origin.agentsByPane[paneID]?.agent.terminalID == snapshot.agent.terminalID,
+            origin.agentsByPane[paneID]?.agent.workspaceID == snapshot.agent.workspaceID,
+            origin.agentsByPane[paneID]?.agent.tabID == snapshot.agent.tabID {
+            var freshRow = snapshot
+            freshRow.agent = fresh
+            let resolvedTitle =
+                agyTitles.knownTitle(for: fresh, id: agentID)
+                ?? (agyTitles.hasResolvedState(for: freshRow)
+                    ? nil
+                    : cachedChats.cachedConversationTitle(for: fresh, on: origin.host))
+            let cachedFresh = resolvedTitle.map(fresh.applyingConversationTitle) ?? fresh
+            cachedChats.confirm(
+                cachedFresh, for: snapshot, conversationTitle: resolvedTitle, on: origin.host)
+            if defersUncachedAgyLocate {
+                return cachedFresh
+            }
+        }
+        return enriched
     }
 
     /// A latest-value view of the existing `pane.agent_status_changed`
@@ -471,7 +2184,9 @@ final class ConsoleStore {
         let (stream, continuation) = AsyncStream.makeStream(
             of: AgentStatusUpdate.self, bufferingPolicy: .bufferingNewest(1))
         agentStatusObservers[id, default: [:]][observerID] = continuation
-        continuation.yield(agentStatusUpdate(for: id))
+        let initial = agentStatusUpdate(for: id, agent: agents.first(where: { $0.id == id }))
+        lastPublishedAgentStatuses[id] = initial
+        continuation.yield(initial)
         continuation.onTermination = { [weak self] _ in
             Task { @MainActor in
                 self?.removeAgentStatusObserver(observerID, for: id)
@@ -480,29 +2195,44 @@ final class ConsoleStore {
         return stream
     }
 
+    func resumeSeed(for id: ConsoleAgent.ID) -> AgentSessionInfo? {
+        endedResumes.seeds[id]
+    }
+
     @discardableResult
     func startAgent(
         _ request: AgentLaunchRequest,
         on hostID: Host.ID
     ) async throws -> Agent {
-        try await projection(for: hostID).startAgent(request)
+        let request = DevinSession.localLaunch(request, platform: hostPlatforms[hostID])
+        let agent = try await projection(for: hostID).startAgent(request)
+        flushScheduledRebuild()
+        return agent
     }
 
     func refreshTerminalInventory(on hostID: Host.ID) async {
         await projections[hostID]?.refreshTerminalInventory()
+        flushScheduledRebuild()
+        agyTitles.bumpRefreshEpoch(for: hostID)
+        reconcileAgyAnnotationTitles()
     }
 
     func createShellTerminal(
         _ request: ShellTerminalCreationRequest,
         on hostID: Host.ID
     ) async throws -> ShellTerminalIdentity {
-        try await projection(for: hostID).createShellTerminal(request)
+        let identity = try await projection(for: hostID).createShellTerminal(request)
+        flushScheduledRebuild()
+        return identity
     }
 
     func createShellWorkspace(
         _ workspace: NewWorkspaceSpec, tabLabel: String?, on hostID: Host.ID
     ) async throws -> ShellTerminalIdentity {
-        try await projection(for: hostID).createShellWorkspace(workspace, tabLabel: tabLabel)
+        let identity = try await projection(for: hostID).createShellWorkspace(
+            workspace, tabLabel: tabLabel)
+        flushScheduledRebuild()
+        return identity
     }
 
     func recallShellTerminal(
@@ -538,7 +2268,11 @@ final class ConsoleStore {
         worktree: WorktreeSpec,
         on hostID: Host.ID
     ) async throws -> Agent {
-        try await projection(for: hostID).startAgentInNewWorktree(request, worktree: worktree)
+        let request = DevinSession.localLaunch(request, platform: hostPlatforms[hostID])
+        let agent = try await projection(for: hostID).startAgentInNewWorktree(
+            request, worktree: worktree)
+        flushScheduledRebuild()
+        return agent
     }
 
     @discardableResult
@@ -547,23 +2281,32 @@ final class ConsoleStore {
         workspace: NewWorkspaceSpec,
         on hostID: Host.ID
     ) async throws -> Agent {
-        try await projection(for: hostID).startAgentInNewWorkspace(
+        let request = DevinSession.localLaunch(request, platform: hostPlatforms[hostID])
+        let agent = try await projection(for: hostID).startAgentInNewWorkspace(
             request, workspace: workspace)
+        flushScheduledRebuild()
+        return agent
     }
 
-    /// Suspends until `id` is reported by its Host's sync machinery, or the
-    /// timeout elapses. The new-agent flow (#12) opens the started Agent's
+    /// Suspends until `id` is reported by its Host's sync machinery, its program
+    /// has ended for good, or the timeout elapses. The new-agent flow (#12) opens the started Agent's
     /// terminal, and the row it navigates to exists only once the post-start
     /// resync lands — waiting keeps the detail column from flashing its
-    /// missing-Agent placeholder over a launch that just succeeded.
+    /// missing-Agent placeholder over a launch that just succeeded. A row
+    /// whose launch shell has not started the program yet is not reported.
     func waitForAgent(_ id: ConsoleAgent.ID, timeout: Duration = .seconds(5)) async {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: timeout)
-        while !agents.contains(where: { $0.id == id }) {
+        while !hasStarted(id), programExit(of: id) == nil {
             guard clock.now < deadline,
                 (try? await Task.sleep(for: .milliseconds(50))) != nil
             else { return }
         }
+    }
+
+    /// Listed, and past the shell its launch runs the program through.
+    private func hasStarted(_ id: ConsoleAgent.ID) -> Bool {
+        agents.contains { $0.id == id } && projections[id.hostID]?.isStartingProgram(ofPane: id.paneID) != true
     }
 
     /// Suspends until a shell created on `hostID` is in the terminal
@@ -588,8 +2331,32 @@ final class ConsoleStore {
         }
     }
 
-    func closePane(_ paneID: String, on hostID: Host.ID) async throws {
+    /// `corePin` is a detail's: a row acts on the inventory it came from.
+    func closePane(
+        _ paneID: String, on hostID: Host.ID, keepingTo corePin: TerminalCorePin? = nil
+    ) async throws {
+        guard !hasLeftCore(corePin, on: hostID) else { throw leftCoreError(on: hostID) }
+        let closing = terminalIDs(of: agents.filter { $0.hostID == hostID && $0.agent.paneID == paneID })
         try await projection(for: hostID).closePane(paneID)
+        forgetFiles(openedBy: closing, on: hostID)
+        flushScheduledRebuild()
+    }
+
+    /// Moves an Agent's or a Terminal's Pane to another Workspace of its Host
+    /// and answers the id it has there, carrying its pin along. The
+    /// projection's resync brings the row to its new Workspace.
+    func movePane(
+        _ paneID: String, on hostID: Host.ID, to destination: PaneMoveDestination,
+        keepingTo instance: String? = nil, from workspace: String? = nil
+    ) async throws -> String {
+        if let instance, hostCores[hostID] != instance { throw leftCoreError(on: hostID) }
+        if instance != nil, let workspace, terminals.first(where: { $0.hostID == hostID && $0.paneID == paneID })?.workspaceID != workspace {
+            throw TransportError.malformedResponse(String(localized: "The Pane has left this Workspace."))
+        }
+        let movedPaneID = try await projection(for: hostID).movePane(paneID, to: destination)
+        pins.movePin(hostID: hostID, from: paneID, to: movedPaneID)
+        rebuild()
+        return movedPaneID
     }
 
     /// Whether the Console row's close takes the Agent's whole tab: only
@@ -617,19 +2384,55 @@ final class ConsoleStore {
             let paneID = agent.agent.paneID
             try await projection(for: hostID).closePane(paneID)
             pins.removePin(hostID: hostID, paneID: paneID)
+            forgetFiles(openedBy: [agent.agent.terminalID], on: hostID)
             rebuild()
             return
         }
         let tabID = agent.agent.tabID
-        let pinnedPaneIDs = agents
-            .filter { $0.hostID == hostID && $0.agent.tabID == tabID }
+        let closing = agents.filter { $0.hostID == hostID && $0.agent.tabID == tabID }
+        let pinnedPaneIDs = closing
             .map(\.agent.paneID)
             .filter { pins.isPinned(hostID: hostID, paneID: $0) }
         try await projection(for: hostID).closeTab(tabID)
         for paneID in pinnedPaneIDs {
             pins.removePin(hostID: hostID, paneID: paneID)
         }
+        forgetFiles(openedBy: terminalIDs(of: closing + [agent]), on: hostID)
         rebuild()
+    }
+
+    private func terminalIDs(of agents: [ConsoleAgent]) -> Set<String> {
+        Set(agents.map(\.agent.terminalID))
+    }
+
+    /// Deletes the Host files these Agents (by terminal id) opened that no
+    /// other Agent opened too. Only closing an Agent or removing its saved
+    /// Chat forgets: one that ends on the Host leaves its copies to age out.
+    private func forgetFiles(openedBy terminalIDs: Set<String>, on hostID: Host.ID) {
+        guard !terminalIDs.isEmpty else { return }
+        Task { [hostFileCache] in await hostFileCache.forget(openers: terminalIDs, on: hostID) }
+    }
+
+    /// What a Close Agent dialog opened now asks for.
+    func closeRequest(for id: ConsoleAgent.ID) -> AgentCloseRequest {
+        isSavedChat(id) ? .removeSavedChat : .closeAgent
+    }
+
+    /// Removes a saved Chat entry from this device, which needs no Host and
+    /// never asks one to close anything. False, with nothing changed, once
+    /// the entry is no longer saved: a Host that connected behind the
+    /// confirmation lists the live Agent, which only `closeAgent` closes.
+    @discardableResult
+    func removeSavedChat(_ agent: ConsoleAgent) -> Bool {
+        guard isSavedChat(agent.id), let host = projections[agent.hostID]?.host else { return false }
+        if let store = chatStores[agent.id] {
+            shedHiddenChatStore(agent.id, store: store)
+        }
+        cachedChats.remove(paneID: agent.agent.paneID, on: host)
+        pins.removePin(hostID: agent.hostID, paneID: agent.agent.paneID)
+        forgetFiles(openedBy: [agent.agent.terminalID], on: agent.hostID)
+        rebuild()
+        return true
     }
 
     /// Whether a Terminals row's close takes the shell's whole tab: only when
@@ -683,7 +2486,13 @@ final class ConsoleStore {
             hostID: terminal.hostID,
             identity: ShellTerminalIdentity(
                 paneID: terminal.paneID, tabID: terminal.tabID, terminalID: terminal.terminalID))
+        flushScheduledRebuild()
     }
+
+    /// A close nobody answered may have happened, so it is left to the user to
+    /// check, and nothing sends it again.
+    static let closeUnconfirmedMessage =
+        String(localized: "The Host did not confirm the close. The Terminal may already have ended, so check it before trying again.")
 
     /// User-facing copy for a failed `tab.close`. `TransportError` is not a
     /// `LocalizedError`, so `localizedDescription` would read as an opaque
@@ -691,15 +2500,20 @@ final class ConsoleStore {
     static func tabCloseFailureMessage(for error: any Error) -> String {
         switch error {
         case TransportError.sshUnreachable:
-            "The Host is not connected."
+            String(localized: "The Host is not connected.")
         case TransportError.timedOut:
-            "The Host did not answer in time."
+            String(localized: "The Host did not answer in time.")
+        case TransportError.coreMutationOutcomeUnknown:
+            closeUnconfirmedMessage
+        case let refusal as HerdrCoreCloseRefusal:
+            String(localized: "Herdr Core rejected the close: \(refusal.message)")
         case let apiError as HerdrAPIError:
-            "herdr rejected the close: \(apiError.message)"
+            String(localized: "Herdr rejected the close: \(apiError.message)")
         case TransportError.apiRejected(_, let message):
-            "herdr rejected the close: \(message)"
+            String(localized: "Herdr rejected the close: \(message)")
         default:
-            "Closing failed: \(error)"
+            TransportError.herdrCoreLinkMessage(for: error)
+                ?? String(localized: "Closing failed: \(String(describing: error))")
         }
     }
 
@@ -710,67 +2524,793 @@ final class ConsoleStore {
     }
 
     func removeWorktree(
-        _ request: WorktreeRemovalRequest, on hostID: Host.ID
+        _ request: WorktreeRemovalRequest, on hostID: Host.ID, keepingTo corePin: TerminalCorePin? = nil
     ) async throws -> WorktreeRemovalReceipt {
-        try await projection(for: hostID).removeWorktree(request)
+        guard !hasLeftCore(corePin, on: hostID) else { throw leftCoreError(on: hostID) }
+        let receipt = try await projection(for: hostID).removeWorktree(request)
+        flushScheduledRebuild()
+        return receipt
+    }
+
+    /// Where a core Host's close or removal says how it ended once the screen that
+    /// asked has gone. Nil on a Herdr TUI Host, whose screens stay as they were.
+    func outcomeReporter(on hostID: Host.ID, title: String) -> ((String) -> Void)? {
+        guard catalog.contains(where: { $0.id == hostID && $0.serverKind == .herdrCore }) else {
+            return nil
+        }
+        return { [weak self] message in
+            self?.outcomeNotices.append(ConsoleOutcomeNotice(title: title, message: message))
+        }
+    }
+
+    func dismissOutcomeNotice(_ notice: ConsoleOutcomeNotice) {
+        outcomeNotices.removeAll { $0.id == notice.id }
+    }
+
+    /// The other Workspaces on this Worktree's checkout. Removing it ends only its
+    /// own Workspace (ADR 0032), so the confirmation names these.
+    func workspaceLabels(sharingCheckoutOf identity: WorktreeIdentity) -> [String] {
+        workspaces(for: identity.hostID)
+            .filter { $0.id != identity.workspaceID && $0.checkoutPath == identity.checkoutPath }
+            .map(\.label)
+    }
+
+    func worktreeRemovalRisk(
+        _ request: WorktreeRemovalRequest, on hostID: Host.ID
+    ) async throws -> WorktreeRemovalRisk? {
+        try await projection(for: hostID).worktreeRemovalRisk(request)
     }
 
     func focusAgent(_ paneID: String, on hostID: Host.ID) async throws {
         try await projection(for: hostID).focusAgent(paneID)
     }
 
+    /// Which Agent one Agent detail shows now, on either surface, nil once it
+    /// shows none. On a core, tmux or Rex Host this is what Done per device
+    /// reads: a shown Agent's turns are seen as they end, whichever window
+    /// shows it.
+    func setAgentShown(_ agent: ConsoleAgent.ID?, viewer: UUID, scene: UUID?) {
+        // A window that ended may still run a late update.
+        let shown = scene.map(endedScenes.contains) == true ? nil : agent
+        let previous = agentViewers[viewer]?.agent
+        guard previous != shown else { return }
+        agentViewers[viewer] = shown.map { AgentViewer(agent: $0, scene: scene) }
+        for hostID in Set([previous?.hostID, shown?.hostID].compactMap(\.self)) {
+            projections[hostID]?.setShownAgents(shownAgents(on: hostID))
+        }
+        flushScheduledRebuild()
+    }
+
+    private func shownAgents(on hostID: Host.ID) -> Set<String> {
+        Set(agentViewers.values.lazy.filter { $0.agent.hostID == hostID }.map(\.agent.paneID))
+    }
+
+    private var titleRenamesInFlight: [ConsoleAgent.ID: UUID] = [:]
+
+    private func requireNoTitleRename(_ id: ConsoleAgent.ID) throws {
+        guard titleRenamesInFlight[id] == nil else {
+            throw AgentTitleRenameError(message: String(localized: "Wait for the title rename to finish before sending input."))
+        }
+    }
+
+    func offersTitleRename(for agent: ConsoleAgent) -> Bool {
+        capabilities(for: agent.hostID).renamesConversationTitles
+            && ChatProgram(rawValue: agent.agent.kind).map(AgentTitleNaming.supportsRename) == true
+    }
+
+    func titleRenameStore(for agent: ConsoleAgent) -> AgentTitleRenameStore? {
+        guard offersTitleRename(for: agent), let program = ChatProgram(rawValue: agent.agent.kind),
+            let origin = try? projection(for: agent.hostID) else { return nil }
+        let generation = origin.transportGeneration
+        func connection() throws -> any ConsoleHostProjection {
+            try requireReadyForInput(agent.hostID)
+            let current = try projection(for: agent.hostID)
+            guard current === origin, current.transportGeneration == generation else {
+                throw AgentTitleRenameError(message: String(localized: "The Host connection changed. Reopen Rename."))
+            }
+            return current
+        }
+        var seeded = applyingClientTitles(to: agent).agent
+        if !pendingTitleRenames.hasUndispatched(for: agent), agyTitles.isKnownUntitled(for: agent) {
+            seeded = seeded.clearingUntrackedConversationTitle()
+        }
+        let lockID = UUID()
+        let paneID = agent.agent.paneID
+        let isProcessBound = origin.usesProcessBoundChat
+        var io = AgentTitleRenameIO(
+            agent: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                let current = try connection()
+                let fresh = try await current.titleRenameAgentInfo(paneID: paneID)
+                return await self.readAgyTitleForRename(
+                    fresh: fresh, paneID: paneID,
+                    hostID: agent.hostID, generation: generation)
+            },
+            screen: { try await connection().readAgentScreen(paneID) },
+            prompt: { text in
+                try await connection().titleRenamePrompt(text, paneID: paneID)
+            },
+            keys: { try await connection().sendAgentKeys($0, to: paneID) },
+            paste: { try await connection().pasteIntoAgent($0, paneID: paneID) },
+            refresh: { [weak self] in
+                self?.agyTitles.bumpRefreshEpoch(for: agent.hostID)
+                self?.reconcileAgyAnnotationTitles()
+                await origin.refreshSidebarMetadata()
+            },
+            initialTitle: (program == .agy || origin is TmuxConsoleProjection) ? { [weak self] in
+                guard let self, let current = try? connection() else { return nil }
+                guard let fresh = try? await current.titleRenameAgentInfo(paneID: paneID) else {
+                    return nil
+                }
+                let updated = await self.readAgyTitleForRename(
+                    fresh: fresh, paneID: paneID,
+                    hostID: agent.hostID, generation: generation)
+                return AgentTitleNaming.title(of: updated, program: program)
+            } : nil,
+            isBusyInConsole: { [weak self] in
+                self?.isAgentBusyInConsole(agent.id) == true
+            },
+            queueWhenIdle: { [weak self] liveAgent, title in
+                self?.enqueuePendingTitleRename(
+                    for: agent.id, liveAgent: liveAgent, program: program, title: title)
+            },
+            clearQueued: { [weak self] in
+                self?.clearPendingTitleRename(for: agent.id)
+            },
+            hasQueuedRename: { [weak self] in
+                guard let self else { return false }
+                let current = self.projections[agent.hostID]?.agentsByPane[paneID] ?? agent
+                return self.pendingTitleRenames.hasUndispatched(for: current)
+            },
+            shouldSuppressBusyNotice: { [weak self] in
+                self?.pendingTitleRenames.suppressBusyNotice == true
+            },
+            setSuppressBusyNotice: { [weak self] suppress in
+                self?.pendingTitleRenames.suppressBusyNotice = suppress
+            },
+            acquire: { [weak self] in
+                guard let self else { return false }
+                if self.pendingTitleRenameTasks[agent.id] != nil,
+                    !self.pendingTitleRenames.isDispatched(agent.id)
+                {
+                    self.pendingTitleRenameTasks.removeValue(forKey: agent.id)?.task.cancel()
+                    self.titleRenamesInFlight[agent.id] = nil
+                }
+                guard self.titleRenamesInFlight[agent.id] == nil else { return false }
+                self.titleRenamesInFlight[agent.id] = lockID
+                return true
+            },
+            release: { [weak self] in
+                guard let self else { return }
+                if self.titleRenamesInFlight[agent.id] == lockID {
+                    self.titleRenamesInFlight[agent.id] = nil
+                }
+                if !self.isRebuilding {
+                    self.reconcilePendingTitleRenames()
+                }
+            },
+            sleep: pendingTitleRenameSleep)
+        if isProcessBound {
+            io.sessionToken = { (try? connection())?.titleRenameSessionToken(paneID: paneID) }
+        }
+        io.queueWhenIdleWithToken = { [weak self] liveAgent, title, token in
+            self?.enqueuePendingTitleRename(
+                for: agent.id, liveAgent: liveAgent, program: program, title: title, sessionToken: token)
+        }
+        return AgentTitleRenameStore(agent: seeded, program: program, io: io)
+    }
+
+    private func applyingAgyAnnotationTitle(to row: ConsoleAgent) -> ConsoleAgent {
+        let resolved = agyTitles.applying(to: row)
+        if resolved != row || row.agent.kind != ChatProgram.agy.rawValue
+            || agyTitles.hasResolvedState(for: row)
+        {
+            return resolved
+        }
+        guard let host = projections[row.hostID]?.host,
+            let saved = cachedChats.cachedConversationTitle(for: row.agent, on: host)
+        else { return row }
+        var copy = row
+        copy.agent = copy.agent.applyingConversationTitle(saved)
+        return copy
+    }
+
+    private func applyingClientTitles(to row: ConsoleAgent) -> ConsoleAgent {
+        pendingTitleRenames.applying(to: applyingAgyAnnotationTitle(to: row))
+    }
+
+    private func isAgentBusyInConsole(_ id: ConsoleAgent.ID) -> Bool {
+        guard let row = projections[id.hostID]?.agentsByPane[id.paneID] else { return false }
+        let status = applyingBackgroundWork(to: row).agent.status
+        return status == .working || status == .blocked
+    }
+
+    private func enqueuePendingTitleRename(
+        for id: ConsoleAgent.ID, liveAgent: Agent, program: ChatProgram, title: String,
+        sessionToken: String? = nil
+    ) {
+        cancelPendingTitleRenameWork(for: id)
+        var item = PendingAgentTitleRename(
+            hostID: id.hostID,
+            paneID: liveAgent.paneID,
+            terminalID: liveAgent.terminalID,
+            workspaceID: liveAgent.workspaceID,
+            tabID: liveAgent.tabID,
+            program: program,
+            session: liveAgent.agentSession,
+            title: title)
+        item.sessionToken = sessionToken
+        pendingTitleRenames.enqueue(item)
+        if !isRebuilding {
+            rebuild()
+        }
+    }
+
+    private func clearPendingTitleRename(for id: ConsoleAgent.ID) {
+        cancelPendingTitleRenameWork(for: id)
+        if pendingTitleRenames.remove(id), !isRebuilding {
+            rebuild()
+        }
+    }
+
+    private func cancelPendingTitleRenameWork(for id: ConsoleAgent.ID) {
+        pendingTitleRenameTasks.removeValue(forKey: id)?.task.cancel()
+        pendingTitleRenameCleanupTasks.removeValue(forKey: id)?.task.cancel()
+        pendingTitleRenameDeclinedKeys[id] = nil
+    }
+
+    private func cancelPendingTitleRenameWork(on hostID: Host.ID) {
+        for id in Array(pendingTitleRenameTasks.keys) where id.hostID == hostID {
+            pendingTitleRenameTasks.removeValue(forKey: id)?.task.cancel()
+        }
+        for id in Array(pendingTitleRenameCleanupTasks.keys) where id.hostID == hostID {
+            pendingTitleRenameCleanupTasks.removeValue(forKey: id)?.task.cancel()
+        }
+        pendingTitleRenameDeclinedKeys = pendingTitleRenameDeclinedKeys.filter { $0.key.hostID != hostID }
+    }
+
+    private func cancelAllPendingTitleRenameWork() {
+        for entry in pendingTitleRenameTasks.values { entry.task.cancel() }
+        pendingTitleRenameTasks.removeAll()
+        for entry in pendingTitleRenameCleanupTasks.values { entry.task.cancel() }
+        pendingTitleRenameCleanupTasks.removeAll()
+        pendingTitleRenameDeclinedKeys.removeAll()
+    }
+
+    private func pruneStalePendingTitleRenames() {
+        guard !pendingTitleRenames.entries.isEmpty else { return }
+        for (id, pending) in Array(pendingTitleRenames.entries) {
+            guard let projection = projections[id.hostID],
+                projection.status == .connected,
+                !projection.isAwaitingSnapshot
+            else { continue }
+            guard let liveRow = projection.agentsByPane[id.paneID],
+                pending.matchesIdentity(of: liveRow.agent)
+            else {
+                cancelPendingTitleRenameWork(for: id)
+                pendingTitleRenames.remove(id)
+                continue
+            }
+            if pending.session == nil, let observed = liveRow.agent.agentSession {
+                pendingTitleRenames.noteObservedSession(observed, for: id)
+            }
+            if pendingTitleRenameTasks[id] == nil {
+                let hostTitled = agyTitles.applying(to: liveRow).agent
+                if AgentTitleNaming.matches(hostTitled, program: pending.program, title: pending.title) {
+                    cancelPendingTitleRenameWork(for: id)
+                    pendingTitleRenames.remove(id)
+                }
+            }
+        }
+    }
+
+    private func reconcilePendingTitleRenames() {
+        guard isActive, !pendingTitleRenames.entries.isEmpty else { return }
+        for (id, pending) in Array(pendingTitleRenames.entries) {
+            guard !pendingTitleRenames.isDispatched(id),
+                pendingTitleRenameTasks[id] == nil,
+                titleRenamesInFlight[id] == nil,
+                isHostReadyForInput(id.hostID),
+                let origin = projections[id.hostID],
+                !origin.isAwaitingSnapshot,
+                let liveRow = origin.agentsByPane[id.paneID],
+                pending.matchesIdentity(of: liveRow.agent),
+                offersTitleRename(for: liveRow)
+            else { continue }
+            let effectiveStatus = applyingBackgroundWork(to: liveRow).agent.status
+            guard effectiveStatus == .idle || effectiveStatus == .done else {
+                pendingTitleRenameDeclinedKeys[id] = nil
+                continue
+            }
+            let attemptKey =
+                "\(origin.transportGeneration):\(liveRow.agent.terminalID):\(effectiveStatus):\(liveRow.agent.agentSession?.value ?? pending.sessionToken ?? ""):\(pending.title)"
+            guard pendingTitleRenameDeclinedKeys[id] != attemptKey else { continue }
+            startPendingTitleRenameFlush(
+                id: id, pending: pending, liveRow: liveRow, origin: origin, attemptKey: attemptKey)
+        }
+    }
+
+    private func startPendingTitleRenameFlush(
+        id: ConsoleAgent.ID,
+        pending: PendingAgentTitleRename,
+        liveRow: ConsoleAgent,
+        origin: any ConsoleHostProjection,
+        attemptKey: String
+    ) {
+        let generation = origin.transportGeneration
+        func connection() throws -> any ConsoleHostProjection {
+            try requireReadyForInput(id.hostID)
+            let current = try projection(for: id.hostID)
+            guard current === origin, current.transportGeneration == generation else {
+                throw AgentTitleRenameError(message: String(localized: "The Host connection changed. Reopen Rename."))
+            }
+            return current
+        }
+        var expectedAgent = liveRow.agent
+        if let pinnedSession = pending.session {
+            expectedAgent = Agent(
+                terminalID: expectedAgent.terminalID,
+                kind: expectedAgent.kind,
+                title: expectedAgent.title,
+                status: expectedAgent.status,
+                workspaceID: expectedAgent.workspaceID,
+                tabID: expectedAgent.tabID,
+                paneID: expectedAgent.paneID,
+                cwd: expectedAgent.cwd,
+                revision: expectedAgent.revision,
+                name: expectedAgent.name,
+                terminalTitle: expectedAgent.terminalTitle,
+                terminalTitleStripped: expectedAgent.terminalTitleStripped,
+                paneTitle: expectedAgent.paneTitle,
+                agentSession: pinnedSession,
+                tokens: expectedAgent.tokens,
+                stateLabels: expectedAgent.stateLabels,
+                stateChangeSeq: expectedAgent.stateChangeSeq,
+                foregroundCwd: expectedAgent.foregroundCwd)
+        }
+        let lockID = UUID()
+        let isProcessBound = origin.usesProcessBoundChat
+        var io = AgentTitleRenameIO(
+            agent: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                let current = try connection()
+                let fresh = try await current.titleRenameAgentInfo(paneID: id.paneID)
+                return await self.readAgyTitleForRename(
+                    fresh: fresh, paneID: id.paneID,
+                    hostID: id.hostID, generation: generation)
+            },
+            screen: { try await connection().readAgentScreen(id.paneID) },
+            prompt: { text in
+                try await connection().titleRenamePrompt(text, paneID: id.paneID)
+            },
+            keys: { try await connection().sendAgentKeys($0, to: id.paneID) },
+            paste: { try await connection().pasteIntoAgent($0, paneID: id.paneID) },
+            refresh: { [weak self] in
+                self?.agyTitles.bumpRefreshEpoch(for: id.hostID)
+                self?.reconcileAgyAnnotationTitles()
+                await origin.refreshSidebarMetadata()
+            },
+            isBusyInConsole: { [weak self] in
+                self?.isAgentBusyInConsole(id) == true
+            },
+            onWillDispatch: { [weak self] in
+                self?.pendingTitleRenames.markDispatched(id)
+            },
+            waitForSendableScreen: true,
+            acquire: { [weak self] in
+                guard let self, self.titleRenamesInFlight[id] == nil else { return false }
+                self.titleRenamesInFlight[id] = lockID
+                return true
+            },
+            release: { [weak self] in
+                guard let self else { return }
+                if self.titleRenamesInFlight[id] == lockID {
+                    self.titleRenamesInFlight[id] = nil
+                }
+            },
+            sleep: pendingTitleRenameSleep)
+        if isProcessBound {
+            io.sessionToken = { (try? connection())?.titleRenameSessionToken(paneID: id.paneID) }
+        }
+        io.expectedSessionToken = pending.sessionToken
+        let flusher = AgentTitleRenameStore(
+            agent: expectedAgent,
+            program: pending.program,
+            io: io)
+        flusher.input = pending.title
+        let taskToken = UUID()
+        let task = Task { @MainActor [weak self] in
+            await flusher.save()
+            guard let self, self.pendingTitleRenameTasks[id]?.token == taskToken else { return }
+            self.pendingTitleRenameTasks[id] = nil
+            if flusher.state == .renamed {
+                self.pendingTitleRenameDeclinedKeys[id] = nil
+                if let currentRow = self.projections[id.hostID]?.agentsByPane[id.paneID],
+                    AgentTitleNaming.matches(
+                        self.agyTitles.applying(to: currentRow).agent,
+                        program: pending.program,
+                        title: pending.title)
+                {
+                    self.pendingTitleRenames.remove(id)
+                } else {
+                    self.pendingTitleRenames.markCompleted(id)
+                    self.scheduleCompletedPendingTitleRenameCleanup(for: id)
+                }
+                if !self.isRebuilding { self.rebuild() }
+                return
+            }
+            if self.pendingTitleRenames.isDispatched(id) {
+                self.pendingTitleRenameDeclinedKeys[id] = nil
+                self.pendingTitleRenames.remove(id)
+                if !self.isRebuilding { self.rebuild() }
+                return
+            }
+            guard !Task.isCancelled else { return }
+            if let projection = self.projections[id.hostID],
+                projection.status == .connected,
+                !projection.isAwaitingSnapshot
+            {
+                if let currentRow = projection.agentsByPane[id.paneID],
+                    pending.matchesIdentity(of: currentRow.agent)
+                {
+                    let status = self.applyingBackgroundWork(to: currentRow).agent.status
+                    if status == .idle || status == .done {
+                        self.pendingTitleRenameDeclinedKeys[id] = attemptKey
+                    }
+                } else {
+                    self.pendingTitleRenames.remove(id)
+                    if !self.isRebuilding { self.rebuild() }
+                }
+            }
+        }
+        pendingTitleRenameTasks[id] = (taskToken, task)
+    }
+
+    private func scheduleCompletedPendingTitleRenameCleanup(for id: ConsoleAgent.ID) {
+        pendingTitleRenameCleanupTasks.removeValue(forKey: id)?.task.cancel()
+        let token = UUID()
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            try? await self.pendingTitleRenameSleep(.seconds(5))
+            guard !Task.isCancelled, self.pendingTitleRenameCleanupTasks[id]?.token == token else { return }
+            self.pendingTitleRenameCleanupTasks[id] = nil
+            if self.pendingTitleRenames.isCompleted(id), self.pendingTitleRenames.remove(id), !self.isRebuilding {
+                self.rebuild()
+            }
+        }
+        pendingTitleRenameCleanupTasks[id] = (token, task)
+    }
+
+    /// The presented sheet keeps the block and foreground it was opened for.
+    func agentNameStore(for agent: ConsoleAgent, keepingTo pin: TerminalCorePin?) -> RenameStore {
+        let rex = projections[agent.hostID] as? RexConsoleProjection
+        let block = rex?.renameBlockAction(for: agent.agent.paneID)
+        return RenameStore(subject: .agent(detectedKind: agent.agent.kind), currentValue: agent.agent.name ?? "") { name in
+            if let rex {
+                guard !self.hasLeftCore(pin, on: agent.hostID) else { throw self.leftCoreError(on: agent.hostID) }
+                guard self.projections[agent.hostID] === rex, let block else { throw TransportError.rexServerGone }
+                try await block(name)
+            } else {
+                try await self.renameAgent(agent.agent.paneID, name: name, on: agent.hostID, keepingTo: pin)
+            }
+        }
+    }
+
     func renameAgent(
-        _ paneID: String, name: String?, on hostID: Host.ID
+        _ paneID: String, name: String?, on hostID: Host.ID, keepingTo corePin: TerminalCorePin? = nil
     ) async throws {
+        guard !hasLeftCore(corePin, on: hostID) else { throw leftCoreError(on: hostID) }
         try await projection(for: hostID).renameAgent(paneID, name: name)
+        flushScheduledRebuild()
     }
 
     func renameWorkspace(
-        _ workspaceID: String, label: String, on hostID: Host.ID
+        _ workspaceID: String, label: String, on hostID: Host.ID, keepingTo corePin: TerminalCorePin? = nil
     ) async throws {
+        guard !hasLeftCore(corePin, on: hostID) else { throw leftCoreError(on: hostID) }
         try await projection(for: hostID).renameWorkspace(workspaceID, label: label)
+        flushScheduledRebuild()
+    }
+
+    func renameTab(
+        _ tabID: String, label: String, on hostID: Host.ID, keepingTo instance: String?
+    ) async throws {
+        guard let instance, hostCores[hostID] == instance else { throw leftCoreError(on: hostID) }
+        try await projection(for: hostID).renameTab(tabID, label: label)
+        flushScheduledRebuild()
+    }
+
+    /// Asks a core Host whether its desktop app is running now, for a surface
+    /// about to offer a name.
+    func checkDesktopApp(on hostID: Host.ID) async {
+        await (projections[hostID] as? HerdrCoreConsoleProjection)?.checkDesktopApp()
+        flushScheduledRebuild()
+    }
+
+    /// What New Agent offers a core Host waits on its platform (Worktrees) and
+    /// its desktop app (names), so the form asks for both as it opens.
+    func checkNewAgentOffers(on hostID: Host.ID) async {
+        guard projections[hostID] is HerdrCoreConsoleProjection else { return }
+        await resolveHostPlatform(hostID)
+        await checkDesktopApp(on: hostID)
     }
 
     private func startProjection(for host: Host) {
-        let session = makeSession(
-            host,
-            HostConsoleProjection.subscriptions(paneIDs: []))
-        let projection = HostConsoleProjection(
-            host: host,
-            session: session,
-            snapshotRetryDelay: snapshotRetryDelay
-        ) { [weak self] in
-            self?.rebuild()
+        let onChange: @MainActor @Sendable () -> Void = { [weak self, id = host.id] in
+            self?.scheduleRebuild(hostID: id)
         }
+        let onLatencyChange: @MainActor @Sendable () -> Void = { [weak self, id = host.id] in
+            self?.updateHostLatency(for: id)
+        }
+        let projection: any ConsoleHostProjection =
+            if let makeProjection {
+                makeProjection(host)
+            } else {
+                switch host.serverKind {
+                case .herdrCore:
+                    HerdrCoreConsoleProjection(
+                        host: host, session: makeCoreSession(host), memory: coreHostMemory, pins: pins,
+                        gitGate: gitExecGate(for: host.id), herdrAppRename: herdrAppRename,
+                        chatTypingClock: coreSendClock,
+                        isNativeWindows: { [weak self] in
+                            self?.capabilities(for: host.id).isNativeWindowsCore == true
+                        },
+                        stopClock: coreStopClock,
+                        onSeenMarksChanged: { [weak self, id = host.id] core, marks in
+                            self?.onCoreSeenMarksChanged?(id, core, marks)
+                        },
+                        onLatencyChange: onLatencyChange,
+                        onChange: onChange)
+                case .tmux:
+                    TmuxConsoleProjection(
+                        host: host, session: makeTmuxSession(host), memory: coreHostMemory, pins: pins,
+                        gitGate: gitExecGate(for: host.id),
+                        sendClock: coreSendClock,
+                        onPathsResolved: { [weak self, id = host.id] paths in
+                            self?.onTmuxPathsResolved?(id, paths)
+                        },
+                        onSeenMarksChanged: { [weak self, id = host.id] core, marks in
+                            self?.onCoreSeenMarksChanged?(id, core, marks)
+                        },
+                        onLatencyChange: onLatencyChange,
+                        onChange: onChange)
+                case .rex:
+                    RexConsoleProjection(
+                        host: host, session: makeRexSession(host), memory: coreHostMemory, pins: pins,
+                        gitGate: gitExecGate(for: host.id),
+                        onSeenMarksChanged: { [weak self, id = host.id] core, marks in
+                            self?.onCoreSeenMarksChanged?(id, core, marks)
+                        },
+                        onLatencyChange: onLatencyChange,
+                        onChange: onChange)
+                case .herdrTUI, .unconfirmed:
+                    HostConsoleProjection(
+                        host: host,
+                        session: makeSession(host, HostConsoleProjection.subscriptions(paneIDs: [])),
+                        snapshotRetryDelay: snapshotRetryDelay,
+                        onLatencyChange: onLatencyChange,
+                        onChange: onChange)
+                }
+            }
         projections[host.id] = projection
+        projection.setShownAgents(shownAgents(on: host.id))
         projection.start(isActive: isActive)
     }
 
-    private func rebuild() {
+    private func updateHostLatency(for hostID: Host.ID) {
+        guard let projection = projections[hostID] else { return }
+        let latest = projection.latency
+        if hostLatencies[hostID] != latest {
+            hostLatencies[hostID] = latest
+        }
+    }
+
+    #if DEBUG
+    func requestRebuildForBench() {
+        scheduleRebuild()
+    }
+    #endif
+
+    private func scheduleRebuild(hostID: Host.ID? = nil) {
+        if let hostID {
+            dirtyHostIDs.insert(hostID)
+        } else {
+            needsFullRebuild = true
+        }
+        guard rebuildCoalesceTask == nil else { return }
+        rebuildCoalesceTask = Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self, !Task.isCancelled else { return }
+            self.rebuildCoalesceTask = nil
+            self.rebuildFromScheduled()
+        }
+    }
+
+    private func flushScheduledRebuild() {
+        guard rebuildCoalesceTask != nil else { return }
+        rebuildFromScheduled()
+    }
+
+    private func rebuildFromScheduled() {
+        let scoped: Set<Host.ID>? = needsFullRebuild || dirtyHostIDs.isEmpty ? nil : dirtyHostIDs
+        rebuild(scopedHostIDs: scoped)
+    }
+
+    private func rebuild(scopedHostIDs: Set<Host.ID>? = nil) {
+        dirtyHostIDs.removeAll()
+        needsFullRebuild = false
+        for (id, check) in rexAntigravityChecks where !antigravityCheckHolds(check, at: id) {
+            rexAntigravityChecks.removeValue(forKey: id)
+        }
+        rebuildCoalesceTask?.cancel()
+        rebuildCoalesceTask = nil
+        #if DEBUG
+        rebuildCountForTesting += 1
+        #endif
+        let span = PerfTrace.begin("console.rebuild")
+        isRebuilding = true
+        defer {
+            isRebuilding = false
+            PerfTrace.end(span)
+        }
         let current = Array(projections.values)
-        reconcileTerminalConnections(current)
-        hostStatuses = Dictionary(
+        let targetProjections: [any ConsoleHostProjection] =
+            scopedHostIDs.map { ids in current.filter { ids.contains($0.host.id) } } ?? current
+        let nextCoreKernels = Dictionary(
             uniqueKeysWithValues: current.compactMap { projection in
-                projection.status.map { (projection.host.id, $0) }
+                projection.kernel.map { (projection.host.id, $0) }
             })
-        hostStandingFailures = Dictionary(
+        if hostCoreKernels != nextCoreKernels { hostCoreKernels = nextCoreKernels }
+        for projection in targetProjections {
+            let hostID = projection.host.id
+            switch projection.host.serverKind {
+            case .tmux:
+                if hostPlatforms[hostID] != .posix {
+                    hostPlatforms[hostID] = .posix
+                }
+            case .rex:
+                let inferred: HostPlatform? =
+                    switch projection.kernel {
+                    case HerdrCoreLocator.macOSKernel, HerdrCoreLocator.linuxKernel: .posix
+                    case HerdrCoreLocator.windowsKernel: .nativeWindows
+                    default: projection.host.rexSocket?.isWindowsPipe == true ? .nativeWindows : nil
+                    }
+                if let inferred, hostPlatforms[hostID] != inferred {
+                    hostPlatforms[hostID] = inferred
+                }
+            case .herdrTUI, .herdrCore, .unconfirmed:
+                break
+            }
+        }
+        let nextCores = Dictionary(
+            uniqueKeysWithValues: current.compactMap { projection in
+                projection.inventoryCore.map { (projection.host.id, $0) }
+            })
+        if hostCores != nextCores { hostCores = nextCores }
+        endedResumes.retainSeeds(listed: listedAgentIDs)
+        reconcileTerminalConnections(targetProjections)
+        requestHostPlatforms(targetProjections)
+        // A configured Host without a session update is awaiting its first
+        // activation, not gone. Publish that pending connection to every
+        // surface, including the list and saved Chat banners. Removed Hosts
+        // have no projection; explicit ended and suspended states stay intact.
+        let previousStatuses = hostStatuses
+        let nextStatuses = Dictionary(
+            uniqueKeysWithValues: current.map { projection in
+                (projection.host.id, projection.status ?? .connecting)
+            })
+        if hostStatuses != nextStatuses { hostStatuses = nextStatuses }
+        revalidateHostsLosingAServer(from: previousStatuses, to: nextStatuses, among: current)
+        for (id, store) in agentUsageStores
+        where nextStatuses[id] == .connected && previousStatuses[id] != .connected {
+            store.connectionBecameUsable()
+        }
+        // A Host the widgets have no figures for names why: connected or not.
+        if nextStatuses.mapValues({ $0 == .connected }) != previousStatuses.mapValues({ $0 == .connected }) {
+            publishUsageWidgets()
+            refreshStaleWidgetUsage()
+        }
+        let nextStandingFailures = Dictionary(
             uniqueKeysWithValues: current.compactMap { projection in
                 projection.standingFailure.map { (projection.host.id, $0) }
             })
-        hostLatencies = Dictionary(
+        if hostStandingFailures != nextStandingFailures {
+            hostStandingFailures = nextStandingFailures
+        }
+        let nextLatencies = Dictionary(
             uniqueKeysWithValues: current.compactMap { projection in
                 projection.latency.map { (projection.host.id, $0) }
             })
-        hostSyncErrors = Dictionary(
+        if hostLatencies != nextLatencies { hostLatencies = nextLatencies }
+        let nextCheckingConnection = Set(current.filter(\.isCheckingConnection).map(\.host.id))
+        if hostsCheckingConnection != nextCheckingConnection {
+            hostsCheckingConnection = nextCheckingConnection
+        }
+        let nextRouteIDs = Dictionary(
+            uniqueKeysWithValues: current.compactMap { projection in
+                projection.routeID.map { (projection.host.id, $0) }
+            })
+        if hostRouteIDs != nextRouteIDs { hostRouteIDs = nextRouteIDs }
+        let nextSyncErrors = Dictionary(
             uniqueKeysWithValues: current.compactMap { projection in
                 projection.syncError.map { (projection.host.id, $0) }
             })
-        hostConnectionGenerations = Dictionary(
+        if hostSyncErrors != nextSyncErrors { hostSyncErrors = nextSyncErrors }
+        let nextEnvironmentNotices = Dictionary(
+            uniqueKeysWithValues: current.compactMap { projection in
+                HerdrCoreEnvironmentNotice(names: projection.leakedEnvironmentNames)
+                    .map { (projection.host.id, $0) }
+            })
+        if hostCoreEnvironmentNotices != nextEnvironmentNotices {
+            hostCoreEnvironmentNotices = nextEnvironmentNotices
+        }
+        let nextExplanations = Dictionary(
+            uniqueKeysWithValues: current.lazy.flatMap { projection in
+                projection.statusExplanations.map {
+                    (ConsoleAgent.ID(hostID: projection.host.id, paneID: $0.key), $0.value)
+                }
+            })
+        if coreStatusExplanations != nextExplanations {
+            coreStatusExplanations = nextExplanations
+        }
+        let nextDesktopAppNaming = Dictionary(
+            uniqueKeysWithValues: current.lazy.compactMap { $0 as? HerdrCoreConsoleProjection }
+                .compactMap { projection in
+                    projection.desktopAppNaming.map { (projection.host.id, $0) }
+                })
+        if hostDesktopAppNaming != nextDesktopAppNaming {
+            hostDesktopAppNaming = nextDesktopAppNaming
+        }
+        let nextGenerations = Dictionary(
             uniqueKeysWithValues: current.map {
                 ($0.host.id, $0.transportGeneration)
             })
-        hostsAwaitingSnapshot = Set(
+        if hostConnectionGenerations != nextGenerations {
+            hostConnectionGenerations = nextGenerations
+        }
+        let nextAwaitingSnapshot = Set(
             current.lazy.filter(\.isAwaitingSnapshot).map(\.host.id))
+        if hostsAwaitingSnapshot != nextAwaitingSnapshot {
+            hostsAwaitingSnapshot = nextAwaitingSnapshot
+        }
+        if !dismissedLaunchNotices.isEmpty {
+            for projection in targetProjections {
+                let hostID = projection.host.id
+                guard hostStatuses[hostID] == .connected,
+                    !hostsAwaitingSnapshot.contains(hostID),
+                    dismissedLaunchNotices.hasEntries(for: hostID)
+                else { continue }
+                let liveTerminalIDs = Set(projection.agentsByPane.values.map(\.agent.terminalID))
+                dismissedLaunchNotices.retainTerminals(hostID: hostID, terminalIDs: liveTerminalIDs)
+            }
+        }
+        reconcileFollowRecords(targetProjections)
+        let nextAwaitingForeground = Set(
+            current.lazy.flatMap { projection in
+                projection.panesAwaitingForeground.map { ConsoleAgent.ID(hostID: projection.host.id, paneID: $0) }
+            })
+        if panesAwaitingForeground != nextAwaitingForeground {
+            panesAwaitingForeground = nextAwaitingForeground
+        }
+        let nextAwaitingFreshSnapshot = Set(
+            current.lazy.filter(\.isAwaitingFreshSnapshot).map(\.host.id))
+        if hostsAwaitingFreshSnapshot != nextAwaitingFreshSnapshot {
+            hostsAwaitingFreshSnapshot = nextAwaitingFreshSnapshot
+        }
+        rebuildCapabilities()
+        rebuildHostIssues()
+        for (id, session) in composerSessions where scopedHostIDs == nil || scopedHostIDs?.contains(id.hostID) == true {
+            let ready = isHostReadyForInput(id.hostID)
+            if session.composer.isConnectionAvailable != ready {
+                session.composer.isConnectionAvailable = ready
+            }
+        }
+        for entry in agentTerminals.entries.values where scopedHostIDs == nil || scopedHostIDs?.contains(entry.agentID.hostID) == true {
+            let ready = isHostReadyForInput(entry.agentID.hostID)
+            if entry.attach.input.isEnabled != ready {
+                entry.attach.input.isEnabled = ready
+            }
+        }
         let nextWorkspacesByHost = Dictionary(
             uniqueKeysWithValues: current.map {
                 ($0.host.id, $0.workspaces)
@@ -786,11 +3326,12 @@ final class ConsoleStore {
         }
         let sidebarConnections = Dictionary(uniqueKeysWithValues: current.compactMap { projection
             -> (Host.ID, HerdrSidebarSnapshotStore.Connection)? in
-            guard isActive, projection.status == .connected, !projection.isAwaitingSnapshot,
+            guard projection.host.capabilities.syncLayoutFromPlugin, isActive,
+                projection.status == .connected, !projection.isAwaitingSnapshot,
                 let generation = hostConnectionGenerations[projection.host.id]
             else { return nil }
             return (projection.host.id, HerdrSidebarSnapshotStore.Connection(
-                generation: generation, revision: projection.sidebarRevision))
+                generation: generation, revision: projection.sidebarLayoutRevision))
         })
         sidebarSnapshots.reconcile(sidebarConnections, transports: self) { [weak self] in
             self?.rebuildAgentOrder()
@@ -810,16 +3351,45 @@ final class ConsoleStore {
             return lhs.paneID < rhs.paneID
         }
         if terminals != nextTerminals { terminals = nextTerminals }
+        pruneStalePendingTitleRenames()
+        // Ahead of the Agents: a detail must never find its Agent in neither.
+        let nextDeparted = current.flatMap { $0.departedAgentsByPane.values }
+            .map { applyingClientTitles(to: $0) }
+            .sorted { ($0.hostID.uuidString, $0.agent.paneID) < ($1.hostID.uuidString, $1.agent.paneID) }
+        if departedAgents != nextDeparted { departedAgents = nextDeparted }
+        publishChatAgents(scopedHostIDs: scopedHostIDs, targetProjections: targetProjections)
+        syncCachedChats(targetProjections)
         rebuildAgentOrder()
-        publishAgentStatuses()
-        // A reconnecting Host's empty projection is not proof its Agents
-        // exited, so their row totals stay until its snapshot says so.
+        pruneComposerSessions(scopedHostIDs: scopedHostIDs)
+        publishAgentStatuses(scopedHostIDs: scopedHostIDs)
+        reconcileChatPrefetches(targetProjections)
+        reconcileAgyAnnotationTitles()
+        reconcilePendingTitleRenames()
         let liveAgents = Set(agents.map(\.id))
         let awaiting = hostsAwaitingSnapshot
         rowChanges.retain { liveAgents.contains($0) || awaiting.contains($0.hostID) }
     }
 
-    private func reconcileTerminalConnections(_ current: [HostConsoleProjection]) {
+    private func pruneComposerSessions(scopedHostIDs: Set<Host.ID>?) {
+        guard !composerSessions.isEmpty else { return }
+        let departedIDs = Set(departedAgents.map(\.id))
+        let shownIDs = Set(agentViewers.values.map(\.agent))
+        for (id, session) in Array(composerSessions) {
+            if let scopedHostIDs, !scopedHostIDs.contains(id.hostID) { continue }
+            guard hostStatuses[id.hostID] == .connected,
+                !hostsAwaitingSnapshot.contains(id.hostID),
+                !listedAgentIDs.contains(id),
+                !departedIDs.contains(id),
+                !panesAwaitingForeground.contains(id),
+                !shownIDs.contains(id),
+                !session.composer.hasUnsentDraft
+            else { continue }
+            session.end()
+            composerSessions[id] = nil
+        }
+    }
+
+    private func reconcileTerminalConnections(_ current: [any ConsoleHostProjection]) {
         for projection in current {
             let hostID = projection.host.id
             let generation = projection.transportGeneration
@@ -845,13 +3415,23 @@ final class ConsoleStore {
                 terminalSnapshotRevisions[hostID] != projection.sidebarRevision
             else { continue }
             terminalSnapshotRevisions[hostID] = projection.sidebarRevision
+            // An Agent's terminal is its detail's, on a Rex Host too (ADR 0056):
+            // each block has one holder.
             let identities = Set(
                 projection.terminalsByPane.values.filter { !$0.isAgent }.map {
                     ShellTerminalIdentity(
                         paneID: $0.paneID, tabID: $0.tabID, terminalID: $0.terminalID)
                 })
             let revision = projection.sidebarRevision
+            // A tmux or Rex Host can restart its server on the same SSH connection,
+            // and a tmux one reuse an address such as `%0`, without bumping
+            // `transportGeneration`.
+            let kind = projection.host.serverKind
+            let serverInstance = kind == .tmux || kind == .rex ? projection.inventoryCore : nil
+            let tmuxServerInstance = kind == .tmux ? serverInstance : nil
+            // A detail stays on a departed Agent, and so does its terminal.
             let agents = Array(projection.agentsByPane.values)
+                + Array(projection.departedAgentsByPane.values)
             let isCurrent: @MainActor () -> Bool = { [weak self, weak projection] in
                 guard let self, let projection else { return false }
                 return projections[hostID] === projection && !projection.isAwaitingSnapshot
@@ -859,10 +3439,45 @@ final class ConsoleStore {
             }
             Task {
                 await terminalConnections.reconcile(
-                    hostID: hostID, identities: identities, isCurrent: isCurrent)
-                await agentTerminals.reconcile(hostID: hostID, agents: agents, isCurrent: isCurrent)
+                    hostID: hostID, identities: identities, serverInstance: serverInstance,
+                    isCurrent: isCurrent)
+                await agentTerminals.reconcile(
+                    hostID: hostID, agents: agents, tmuxServerInstance: tmuxServerInstance, isCurrent: isCurrent)
             }
         }
+    }
+
+    /// Chat needs each Host's platform before it can offer itself. Asking as
+    /// soon as a connection lists a Claude or Codex Agent means a detail
+    /// opening on Chat rarely has to show the terminal first. The answer is
+    /// usually already known to the transport, which learned it connecting.
+    /// A core Host's Add needs it too, once an Agent has a Composer to show it.
+    private func requestHostPlatforms(_ current: [any ConsoleHostProjection]) {
+        for projection in current
+        where projection.status == .connected && !projection.isAwaitingSnapshot {
+            let hostID = projection.host.id
+            // A Rex Host is POSIX without a probe (ADR 0056).
+            guard projection.host.serverKind != .rex,
+                projection.host.serverKind != .tmux,
+                hostPlatformGenerations[hostID] != projection.transportGeneration,
+                mayOfferChat(on: projection)
+                    || (projection.host.serverKind == .herdrCore
+                        && (herdrAppRename || composerSessions.keys.contains { $0.hostID == hostID }))
+            else { continue }
+            Task { [weak self] in await self?.resolveHostPlatform(hostID) }
+        }
+    }
+
+    private func mayOfferChat(on projection: any ConsoleHostProjection) -> Bool {
+        let chat =
+            projection.host.serverKind == .herdrCore
+            ? prefetchesProcessBoundChats
+                && (projection.kernel == HerdrCoreLocator.linuxKernel || projection.kernel == HerdrCoreLocator.macOSKernel)
+            : projection.host.capabilities.chat
+        return chat
+            && projection.agentsByPane.values.contains(where: {
+                AgentChatAvailability.mayOfferChat(for: $0.agent, hasAdapter: { chatAdapter($0) != nil })
+            })
     }
 
     /// All current terminal Panes, including Agents, across the Workspace's Tabs.
@@ -870,9 +3485,47 @@ final class ConsoleStore {
         terminals.filter { $0.hostID == hostID && $0.workspaceID == workspaceID }
     }
 
+    private func effectiveSidebarSnapshot(for hostID: Host.ID) -> AgentRowLayoutSnapshot? {
+        if let snapshot = sidebarSnapshots.snapshot(for: hostID) {
+            return snapshot
+        }
+        guard let host = projections[hostID]?.host,
+            let cached = cachedChats.sidebarSnapshot(on: host),
+            isActive || !cachedChats.agents(on: host).isEmpty
+        else { return nil }
+        if case .loaded(nil) = sidebarSnapshots.states[hostID] {
+            return nil
+        }
+        return cached
+    }
+
+    /// A core, tmux or Rex Host follows no plugin, and starts from
+    /// `rowLayoutWithoutPlugin`.
     func rowLayout(for hostID: Host.ID) -> AgentRowLayout {
-        rowLayouts.resolvedLayout(
-            for: hostID, pluginSnapshot: sidebarSnapshots.snapshot(for: hostID))
+        let kind = catalog.first { $0.id == hostID }?.serverKind
+        return rowLayouts.resolvedLayout(
+            for: hostID, pluginSnapshot: effectiveSidebarSnapshot(for: hostID),
+            followsPlugin: kind == nil || kind == .herdrTUI, withoutPlugin: .withoutPlugin(on: kind))
+    }
+
+    /// Where the rows of a Host that follows no plugin start until it saves
+    /// its own, which Agent List Fields starts editing from too.
+    func rowLayoutWithoutPlugin(for hostID: Host.ID) -> AgentRowLayout {
+        .withoutPlugin(on: catalog.first { $0.id == hostID }?.serverKind)
+    }
+
+    /// The fields this Host's Live Activity carries. Label fields are only for
+    /// a core Host, whose Helper reads them: a Herdr TUI Host has no label to
+    /// show, and plugin 0.8.0 reads a field it does not know as a malformed
+    /// layout, which costs that Host all of its Live Activity rows.
+    func liveActivityRowLayout(for hostID: Host.ID) -> AgentRowLayout {
+        let layout = rowLayout(for: hostID)
+        return coreHost(hostID) == nil ? layout.droppingTerminalLabels() : layout
+    }
+
+    /// The labels on the Host's Terminals right now, offered as row fields.
+    func terminalLabelKeys(on hostID: Host.ID) -> [String] {
+        projections[hostID]?.terminalLabelKeys ?? []
     }
 
     func refreshSidebarLayouts() async {
@@ -882,8 +3535,282 @@ final class ConsoleStore {
                 group.addTask { await projection.refreshSidebarMetadata() }
             }
         }
+        flushScheduledRebuild()
+        agyTitles.bumpRefreshEpoch()
+        reconcileAgyAnnotationTitles()
         await sidebarSnapshots.refresh(transports: self) { [weak self] in
             self?.rebuildAgentOrder()
+        }
+    }
+
+    func agentUsageStore(for hostID: Host.ID) -> AgentUsageStore {
+        if let store = agentUsageStores[hostID] { return store }
+        let store = AgentUsageStore(hostID: hostID, reader: .init { [weak self] timeZone, claudeLimits, codexLimits, agyLimits in
+            guard let self else { throw TransportError.cancelled }
+            if let host = self.coreHost(hostID) {
+                return try await self.withCoreConnection(host) { transport in
+                    try await AgentUsageStore.reading(
+                        overHelper: transport.hostHelperHost, session: host.sessionName,
+                        timeZone: timeZone, claudeLimits: claudeLimits,
+                        codexLimits: codexLimits, agyLimits: agyLimits)
+                }
+            }
+            if let host = self.tmuxHost(hostID) {
+                return try await self.withTmuxConnection(host) { transport in
+                    try await AgentUsageStore.reading(
+                        overHelper: transport.hostHelperHost, tmuxSocket: host.tmuxSocketName,
+                        tmuxPaths: host.storedTmuxPaths, timeZone: timeZone,
+                        claudeLimits: claudeLimits, codexLimits: codexLimits, agyLimits: agyLimits)
+                }
+            }
+            if let host = self.rexHost(hostID) {
+                return try await self.withRexHelperConnection(host) { helperHost, _, rexSocket in
+                    try await AgentUsageStore.reading(
+                        overHelper: helperHost, rexSocket: rexSocket,
+                        timeZone: timeZone, claudeLimits: claudeLimits,
+                        codexLimits: codexLimits, agyLimits: agyLimits)
+                }
+            }
+            return try await self.withNotificationTransport(for: hostID) { transport in
+                try await AgentUsageStore.reading(
+                    over: transport, timeZone: timeZone, claudeLimits: claudeLimits,
+                    codexLimits: codexLimits, agyLimits: agyLimits)
+            }
+        }, limits: usageSettings.choice(for: usageRecordIDs(sharingHostWith: hostID)).limits)
+        store.didChange = { [weak self] in self?.publishUsageWidgets() }
+        agentUsageStores[hostID] = store
+        return store
+    }
+
+    func agentUsageStoreIfRead(for hostID: Host.ID) -> AgentUsageStore? {
+        guard isUsageEnabled, usageSettings.choice(for: usageRecordIDs(sharingHostWith: hostID)).readsUsage else {
+            return nil
+        }
+        return agentUsageStore(for: hostID)
+    }
+
+    func usageChoice(for host: AgentUsageHost) -> AgentUsageHostChoice {
+        usageSettings.choice(for: host.records.map(\.id))
+    }
+
+    func setUsageChoice(_ choice: AgentUsageHostChoice, for host: AgentUsageHost) {
+        let records = host.records.map(\.id)
+        guard choice != usageSettings.choice(for: records) else { return }
+        usageSettings.setChoice(choice, for: records)
+        applyUsageChoice(choice, to: records)
+        publishUsageWidgets()
+        refreshStaleWidgetUsage()
+    }
+
+    private func applyUsageChoice(_ choice: AgentUsageHostChoice, to records: [Host.ID]) {
+        for id in records {
+            if choice.readsUsage {
+                agentUsageStores[id]?.limits = choice.limits
+            } else {
+                widgetUsageRefreshes.removeValue(forKey: id)?.task.cancel()
+                agentUsageStores.removeValue(forKey: id)?.invalidate()
+            }
+        }
+    }
+
+    private func applyUsageChoices() {
+        for machine in HostMachine.grouped(catalog.filter(\.serverKind.hasHostIntegrations)) {
+            let records = machine.members.map(\.id)
+            applyUsageChoice(usageSettings.choice(for: records), to: records)
+        }
+    }
+
+    private func usageRecordIDs(sharingHostWith id: Host.ID) -> [Host.ID] {
+        HostMachine.grouped(catalog.filter(\.serverKind.hasHostIntegrations))
+            .first { $0.members.contains { $0.id == id } }?.members.map(\.id) ?? [id]
+    }
+
+    var usageHosts: [AgentUsageHost] {
+        AgentUsageHost.grouped(catalog.filter(\.serverKind.hasHostIntegrations))
+    }
+
+    var everyUsageHostIsOff: Bool {
+        let hosts = usageHosts
+        return !hosts.isEmpty && hosts.allSatisfy { !usageChoice(for: $0).readsUsage }
+    }
+
+    func readsUsageOverHostHelper(_ host: AgentUsageHost) -> Bool {
+        Self.readsUsageOverHostHelper(usageRecord(of: host))
+    }
+
+    func claudeAccountsRequirement(for host: AgentUsageHost) -> String? {
+        agentUsageStores[usageRecord(of: host).id]?.claudeAccountsRequirement
+    }
+
+    private static func readsUsageOverHostHelper(_ record: Host) -> Bool {
+        record.serverKind == .herdrCore || record.serverKind == .tmux || record.serverKind == .rex
+    }
+
+    func agentUsageEntries(for records: [Host]) -> [AgentUsageHostEntry] {
+        AgentUsageHost.grouped(records).filter { usageChoice(for: $0).readsUsage }.map { host in
+            let record = usageRecord(of: host)
+            let store = agentUsageStore(for: record.id)
+            return AgentUsageHostEntry(
+                id: host.id, name: host.name, store: store,
+                isConnected: usageHasConnection(record, state: store.state),
+                readsOverHostHelper: Self.readsUsageOverHostHelper(record),
+                recordID: record.id,
+                servers: host.records.map { .init(id: $0.id, store: agentUsageStore(for: $0.id)) })
+        }
+    }
+
+    func usageRecord(of host: AgentUsageHost) -> Host {
+        let chosen = AgentUsageHost.chosen(among: host.records.map { record in
+            let state = agentUsageStores[record.id]?.state ?? .idle
+            return (state, usageHasConnection(record, state: state))
+        })
+        return host.records[chosen]
+    }
+
+    private func usageHasConnection(_ host: Host, state: AgentUsageStore.State) -> Bool {
+        if hostStatuses[host.id] == .connected { return true }
+        return (host.serverKind == .herdrCore || host.serverKind == .tmux || host.serverKind == .rex) && !state.couldNotReachHost
+    }
+
+    func hostAccountsStore(for hostID: Host.ID) -> HostAccountsStore {
+        if let store = hostAccountsStores[hostID] { return store }
+        let store = HostAccountsStore(
+            hostID: hostID,
+            onHost: { [weak self] operation in
+                guard let self else { throw TransportError.cancelled }
+                try await self.withUsageHost(for: hostID, operation)
+            },
+            fileGate: usageAccountFileGate,
+            usage: { [weak self] in self?.agentUsageStoreIfRead(for: hostID) })
+        hostAccountsStores[hostID] = store
+        return store
+    }
+
+    func accountVariable(for kind: SupportedAgentKind, on hostID: Host.ID) async throws -> String? {
+        if projections[hostID] is RexConsoleProjection, isNativeWindows(hostID) {
+            return kind.configDirectoryVariable
+        }
+        let store = hostAccountsStore(for: hostID)
+        try await store.load()
+        return store.variable(for: kind)
+    }
+
+    /// One Account a Launch Preset can name: its folder with `~` for the
+    /// home, so one preset serves every Host that keeps it there.
+    struct PresetAccountChoice: Hashable, Identifiable {
+        let name: String
+        let directory: String
+        let hostName: String
+        var id: String { directory }
+    }
+
+    /// Loads every Host's Accounts, for a preset's Account picker.
+    func loadAllHostAccounts() async {
+        for host in catalog { try? await hostAccountsStore(for: host.id).load() }
+    }
+
+    /// The Accounts of `kind` the Hosts loaded so far keep, each folder once.
+    func presetAccountChoices(for kind: SupportedAgentKind) -> [PresetAccountChoice] {
+        var choices: [PresetAccountChoice] = []
+        for host in catalog {
+            guard let store = hostAccountsStores[host.id] else { continue }
+            for account in store.file.accounts(for: kind) {
+                let directory = AccountsListing.displayDirectory(account.directory, home: store.hostHome)
+                guard !choices.contains(where: { $0.directory == directory }) else { continue }
+                choices.append(.init(name: account.name, directory: directory, hostName: host.displayName))
+            }
+        }
+        return choices
+    }
+
+    /// Whether Usage is on: its tab, its Host section, and its reads.
+    var isUsageEnabled: Bool { usageSettings.isEnabled }
+
+    /// Turning Usage off ends its reads and forgets its figures, here and in
+    /// the widgets. Each Host's Usage choices stay for when it returns, and
+    /// the widgets read again then if any is installed.
+    func setUsageEnabled(_ enabled: Bool) {
+        guard enabled != isUsageEnabled else { return }
+        usageSettings.setEnabled(enabled)
+        if !enabled {
+            for refresh in widgetUsageRefreshes.values { refresh.task.cancel() }
+            widgetUsageRefreshes.removeAll()
+            for store in agentUsageStores.values { store.invalidate() }
+            agentUsageStores.removeAll()
+        }
+        publishUsageWidgets()
+        refreshStaleWidgetUsage()
+    }
+
+    var isGitHubEnabled: Bool { gitHub.settings.isEnabled }
+
+    /// Turning GitHub off stops its reads and removes every list, here and
+    /// on the device; the chosen Host stays for when it returns.
+    func setGitHubEnabled(_ enabled: Bool) {
+        guard enabled != isGitHubEnabled else { return }
+        gitHub.settings.setEnabled(enabled)
+        if !enabled {
+            gitHub.reset()
+            gitHubDesktopRoutes.removeAll()
+        }
+    }
+
+    /// Hands every catalog Host's current Usage reading to the widgets, each
+    /// Host once through the Server it is read through now.
+    private func publishUsageWidgets() {
+        guard let usageWidgets else { return }
+        guard isUsageEnabled else {
+            usageWidgets.publishUsageOff(hosts: usageCatalog)
+            return
+        }
+        usageWidgets.publish(AgentUsageHost.grouped(usageCatalog).map { host in
+            let record = usageRecord(of: host)
+            let store = agentUsageStores[record.id]
+            let state = store?.state ?? .idle
+            return AgentUsageWidgetReading(
+                id: host.id, name: host.name, state: state, readAt: store?.readAt,
+                isConnected: usageHasConnection(record, state: state),
+                keepsLastAnswerUntilRead: record.serverKind == .herdrCore || record.serverKind == .tmux || record.serverKind == .rex)
+        })
+    }
+
+    private var usageCatalog: [Host] {
+        HostMachine.grouped(catalog.filter(\.serverKind.hasHostIntegrations)).flatMap { machine in
+            usageSettings.choice(for: machine.members.map(\.id)).readsUsage ? machine.members : []
+        }
+    }
+
+    private func canReadUsageForWidgets(_ id: Host.ID) -> Bool {
+        hostStatuses[id] == .connected || coreHost(id) != nil || tmuxHost(id) != nil || rexHost(id) != nil
+    }
+
+    /// Reads Usage again for each Host that can be read and whose widget figures
+    /// went stale, so returning to the app updates the widgets without opening
+    /// Usage. A stale Host is read through every one of its Servers, so the
+    /// widgets follow whichever one answers. Nothing is read while no Usage
+    /// widget is installed.
+    private func refreshStaleWidgetUsage() {
+        guard let usageWidgets, isActive, isUsageEnabled else { return }
+        let recordIDs = AgentUsageHost.grouped(usageCatalog).flatMap { host -> [Host.ID] in
+            let readAt = host.records.compactMap { agentUsageStores[$0.id]?.figuresReadAt }.max()
+            guard usageWidgets.isStale(host.id, readAt: readAt) else { return [] }
+            return host.records.map(\.id).filter { id in
+                canReadUsageForWidgets(id) && widgetUsageRefreshes[id] == nil
+                    && agentUsageStores[id]?.isLoading != true
+            }
+        }
+        for id in recordIDs {
+            let refresh = UUID()
+            let task = Task { [weak self] in
+                defer {
+                    if self?.widgetUsageRefreshes[id]?.id == refresh { self?.widgetUsageRefreshes[id] = nil }
+                }
+                guard await usageWidgets.widgetsInstalled(), !Task.isCancelled, let self,
+                    canReadUsageForWidgets(id)
+                else { return }
+                await agentUsageStore(for: id).refresh()
+            }
+            widgetUsageRefreshes[id] = (refresh, task)
         }
     }
 
@@ -901,41 +3828,1106 @@ final class ConsoleStore {
         }
     }
 
+    /// Antigravity CLI and Claude Code report `Idle` or `Done` once a
+    /// foreground turn finishes, even while their Subagents, Workflows,
+    /// Swarm task workers, background commands, or Monitors keep running.
+    /// Present the Agent as `Working` across Console and Composer surfaces
+    /// while a live connected transcript confirms running, non-stale
+    /// Background Work.
+    private func applyingBackgroundWork(to row: ConsoleAgent) -> ConsoleAgent {
+        guard let program = ChatProgram(rawValue: row.agent.kind),
+            program.promotesBackgroundWorkToWorking,
+            row.agent.status == .idle || row.agent.status == .done,
+            hostStatuses[row.hostID] == .connected,
+            !hostsAwaitingSnapshot.contains(row.hostID),
+            let store = chatStores[row.id],
+            store.program == program,
+            store.hasRunningBackgroundWork,
+            store.agent.terminalID == row.agent.terminalID,
+            store.agent.workspaceID == row.agent.workspaceID,
+            store.agent.tabID == row.agent.tabID,
+            store.agent.paneID == row.agent.paneID
+        else {
+            return row
+        }
+        var copy = row
+        copy.agent.status = .working
+        return copy
+    }
+
+    private func catalogServerOrder() -> [Host.ID: Int] {
+        Dictionary(catalog.enumerated().map { ($0.element.id, $0.offset) }) { first, _ in first }
+    }
+
     private func rebuildAgentOrder() {
+        let span = PerfTrace.begin("console.rebuild.order")
+        defer { PerfTrace.end(span) }
         let unsorted = projections.values.flatMap { $0.agentsByPane.values }
-        let sorts = Dictionary(uniqueKeysWithValues: projections.keys.compactMap { id in
-            sidebarSnapshots.snapshot(for: id).map { (id, $0.agentPanelSort) }
-        })
+            .map { applyingBackgroundWork(to: applyingClientTitles(to: $0)) }
+        let serverOrder = catalogServerOrder()
         let pinRanks = Dictionary(uniqueKeysWithValues: unsorted.compactMap { agent in
             pins.pinRank(hostID: agent.hostID, paneID: agent.agent.paneID)
                 .map { (agent.id, $0) }
         })
-        agents = unsorted.consoleSorted(sortByHost: sorts) { pinRanks[$0.id] }
+        let nextAgents = unsorted.consoleSorted(serverOrder: serverOrder) { pinRanks[$0.id] }
+        if agents != nextAgents { agents = nextAgents }
+        let listed = Set(unsorted.map(\.id))
+        if listedAgentIDs != listed { listedAgentIDs = listed }
+        rebuildChatDisplayAgents()
     }
 
-    private func publishAgentStatuses() {
+    private func rebuildCapabilities() {
+        var next: [Host.ID: HostCapabilities] = [:]
+        next.reserveCapacity(catalog.count)
+        for host in catalog {
+            next[host.id] = HostCapabilities(
+                serverKind: host.serverKind,
+                platform: hostPlatforms[host.id],
+                desktopAppNaming: hostDesktopAppNaming[host.id],
+                coreKernel: hostCoreKernels[host.id],
+                coreLinuxChatPrograms: coreLinuxChatPrograms,
+                coreMacOSChatPrograms: coreMacOSChatPrograms,
+                coreWindowsChatPrograms: coreWindowsChatPrograms,
+                isLocatingCore: hostStatuses[host.id] == .connecting,
+                rexAcceptsCommand: (projections[host.id] as? RexConsoleProjection)?.acceptsAgentCommand == true,
+                rexAPIRevision: (projections[host.id] as? RexConsoleProjection)?.apiRevision)
+        }
+        if hostCapabilities != next {
+            let beganReading = Set(next.compactMap { id, offers in
+                offers.rowsReadChanges && hostCapabilities[id]?.rowsReadChanges == false ? id : nil
+            })
+            hostCapabilities = next
+            gitHub.refreshHosts()
+            if !beganReading.isEmpty {
+                rowChanges.readsBegan(for: chatDisplayAgents.filter { beganReading.contains($0.hostID) })
+            }
+        }
+    }
+
+    private func rebuildHostIssues() {
+        let next = PerfTrace.span("console.host-issues") {
+            catalog.compactMap { host in
+                ConsoleHostStatusPresentation(
+                    host: host,
+                    status: hostStatuses[host.id],
+                    standingFailure: hostStandingFailures[host.id],
+                    isAwaitingSnapshot: hostsAwaitingSnapshot.contains(host.id),
+                    syncError: hostSyncErrors[host.id])
+            }
+        }
+        if hostIssues != next {
+            hostIssues = next
+        }
+        let nextMachines = perHostIssues(for: catalog)
+        if machineIssues != nextMachines {
+            machineIssues = nextMachines
+        }
+    }
+
+    /// One condition for each Host among `hosts`, reusing `machineIssues`
+    /// when `hosts` matches the synced `catalog`.
+    func machineIssues(for hosts: [Host]) -> [ConsoleHostStatusPresentation] {
+        hosts == catalog ? machineIssues : perHostIssues(for: hosts)
+    }
+
+    private func perHostIssues(for hosts: [Host]) -> [ConsoleHostStatusPresentation] {
+        PerfTrace.span("console.machine-issues") {
+            ConsoleHostStatusPresentation.perHost(
+                hosts, statuses: hostStatuses, standingFailures: hostStandingFailures,
+                awaitingSnapshot: hostsAwaitingSnapshot, syncErrors: hostSyncErrors)
+        }
+    }
+
+    /// Actionable status presentations for `hosts`, reusing `hostIssues` when
+    /// `hosts` matches the synced `catalog`.
+    func hostIssues(for hosts: [Host]) -> [ConsoleHostStatusPresentation] {
+        if hosts == catalog {
+            return hostIssues
+        }
+        return PerfTrace.span("console.host-issues") {
+            hosts.compactMap { host in
+                ConsoleHostStatusPresentation(
+                    host: host,
+                    status: hostStatuses[host.id],
+                    standingFailure: hostStandingFailures[host.id],
+                    isAwaitingSnapshot: hostsAwaitingSnapshot.contains(host.id),
+                    syncError: hostSyncErrors[host.id])
+            }
+        }
+    }
+
+    private func showsSavedChats(for projection: any ConsoleHostProjection) -> Bool {
+        guard projection.status != .connected || projection.isAwaitingSnapshot else { return false }
+        let host = projection.host
+        return capabilities(for: host.id).chat || !cachedChats.agents(on: host).isEmpty
+    }
+
+    private func rebuildChatDisplayAgents() {
+        let span = PerfTrace.begin("console.chat-display-agents")
+        defer { PerfTrace.end(span) }
+        let live = listedAgentIDs
+        let savedPairs = projections.values.flatMap {
+            projection -> [(agent: ConsoleAgent, readiness: HostReadiness)] in
+            guard showsSavedChats(for: projection) else { return [] }
+            let saved = cachedChats.agents(on: projection.host)
+                .filter { !live.contains($0.id) }
+                .map { pendingTitleRenames.applying(to: $0) }
+            guard !saved.isEmpty else { return [] }
+            let hostReadiness = readiness(of: projection.host)
+            return saved.map { ($0, hostReadiness) }
+        }
+        let nextDisplay: [ConsoleAgent]
+        let nextSavedEntries: [ConsoleAgent.ID: HostReadiness]
+        if savedPairs.isEmpty {
+            nextDisplay = agents
+            nextSavedEntries = [:]
+        } else {
+            let serverOrder = catalogServerOrder()
+            nextDisplay =
+                agents
+                + savedPairs.map(\.agent).consoleSorted(serverOrder: serverOrder) { [pins] in
+                    pins.pinRank(hostID: $0.id.hostID, paneID: $0.id.paneID)
+                }
+            nextSavedEntries = Dictionary(savedPairs.map { ($0.agent.id, $0.readiness) }) {
+                first, _ in first
+            }
+        }
+        if chatDisplayAgents != nextDisplay { chatDisplayAgents = nextDisplay }
+        if savedChatEntries != nextSavedEntries { savedChatEntries = nextSavedEntries }
+        var nextStructures: [Host.ID: [ChatCachedWorkspace]] = [:]
+        for projection in projections.values where showsSavedChats(for: projection) {
+            let structure = cachedChats.structure(on: projection.host)
+            if !structure.isEmpty { nextStructures[projection.host.id] = structure }
+        }
+        if savedWorkspaceStructures != nextStructures {
+            savedWorkspaceStructures = nextStructures
+        }
+    }
+
+    /// What a detail column shows for this selection: an Agent on the list, the
+    /// Agent as last listed while its Host recovers, a saved Chat, or a departed
+    /// Agent, which no list shows. A selected terminal stays mounted through
+    /// automatic recovery, without stale metadata reading as live inventory on
+    /// other surfaces.
+    func detailAgent(for id: ConsoleAgent.ID) -> ConsoleAgent? {
+        if let live = agents.first(where: { $0.id == id }) { return live }
+        if let projection = projections[id.hostID] {
+            let isRecovering: Bool
+            switch hostStatuses[id.hostID] {
+            // Leaving past the grace period tears the terminal down, not the
+            // screen: the detail acquires a new one when the app is active.
+            case .connecting, .reconnecting, .suspended:
+                isRecovering = true
+            case .connected:
+                isRecovering = hostsAwaitingSnapshot.contains(id.hostID)
+            default:
+                isRecovering = false
+            }
+            if isRecovering, let previous = projection.lastKnownAgentsByPane[id.paneID] {
+                return applyingClientTitles(to: previous)
+            }
+        }
+        if let shown = chatDisplayAgents.first(where: { $0.id == id }) ?? departedAgents.first(where: { $0.id == id }) {
+            return shown
+        }
+        guard panesAwaitingForeground.contains(id), let projection = projections[id.hostID] else { return nil }
+        return cachedChats.agents(on: projection.host).first { $0.id == id }.map { pendingTitleRenames.applying(to: $0) }
+    }
+
+    func hostName(for hostID: Host.ID) -> String? {
+        catalogHost(hostID)?.displayName
+    }
+
+    func isRestoringSavedChats(on hostID: Host.ID) -> Bool {
+        cachedChats.restoringHosts.contains(hostID)
+    }
+
+    /// What became of an Agent a detail stays open on, for its Chat to say. Nil
+    /// while the Agent is there.
+    func chatDeparture(of id: ConsoleAgent.ID) -> ChatAgentDeparture? {
+        guard departedAgents.contains(where: { $0.id == id }) else { return nil }
+        // The Console hides a finished Terminal.
+        guard let terminal = terminals.first(where: { $0.hostID == id.hostID && $0.paneID == id.paneID }) else {
+            return .ended
+        }
+        return terminal.isRestarting ? .restarting : .shell
+    }
+
+    func isHostReadyForInput(_ hostID: Host.ID) -> Bool {
+        hostStatuses[hostID] == .connected && !hostsCheckingConnection.contains(hostID)
+            && !hostsAwaitingFreshSnapshot.contains(hostID)
+    }
+
+    /// Replaces a detail's title while its Host is not ready for input.
+    func connectionRecoveryTitle(for hostID: Host.ID) -> String? {
+        if hostsCheckingConnection.contains(hostID) { return String(localized: "Connection slow…") }
+        switch hostStatuses[hostID] {
+        case .connecting, .reconnecting:
+            return String(localized: "Reconnecting…")
+        case .connected where hostsAwaitingFreshSnapshot.contains(hostID):
+            return String(localized: "Updating session…")
+        default:
+            return nil
+        }
+    }
+
+    /// One row's answer to `savedChatEntries`, cheap enough for a detail
+    /// screen to ask on every render. It asks who is listed, not what they
+    /// are doing, so a detail that asks is left alone by other Agents'
+    /// status changes.
+    func isSavedChat(_ id: ConsoleAgent.ID) -> Bool {
+        guard let projection = projections[id.hostID], showsSavedChats(for: projection),
+            !listedAgentIDs.contains(id)
+        else { return false }
+        return cachedChats.agents(on: projection.host).contains { $0.id == id }
+    }
+
+    /// The branch the latest Changes read of the Host's checkout at `path`
+    /// found, saved with the Workspace structure, so a card titles the
+    /// checkout as it last did until a read of this launch lands.
+    func savedBranch(on hostID: Host.ID, atCheckoutPath path: String?) -> CheckoutHead.Branch? {
+        guard let path, let host = projections[hostID]?.host else { return nil }
+        return cachedChats.structure(on: host).first { $0.checkout.checkoutPath == path }?.branch
+    }
+
+    /// What the Host's section header says of it, from the same inputs.
+    private func readiness(of host: Host) -> HostReadiness {
+        let isAwaitingSnapshot = hostsAwaitingSnapshot.contains(host.id)
+        let issue = ConsoleHostStatusPresentation(
+            host: host, status: hostStatuses[host.id],
+            standingFailure: hostStandingFailures[host.id],
+            isAwaitingSnapshot: isAwaitingSnapshot, syncError: hostSyncErrors[host.id])
+        return ConsoleHostSectionHeaderPresentation.readiness(
+            connectionStatus: hostStatuses[host.id], isAwaitingSnapshot: isAwaitingSnapshot,
+            statusSeverity: issue?.severity, isEmpty: false, inventoryNoun: "Agents")
+    }
+
+    /// A window closed, or the system disconnected it. What it shows still
+    /// reads as selected, so its screens never let go of a core Terminal on
+    /// their own, and one that did not would stay a viewer the Terminal sizes
+    /// to. A Herdr TUI Host keeps its window rules, which go through
+    /// `HostTerminalOwnership`.
+    func sceneDidEnd(_ sceneID: UUID) {
+        endedScenes.insert(sceneID)
+        for (viewer, shown) in agentViewers where shown.scene == sceneID {
+            setAgentShown(nil, viewer: viewer, scene: sceneID)
+        }
+        agentTerminals.sceneDidEnd(sceneID)
+        terminalConnections.sceneDidEnd(sceneID) { [self] hostID in
+            !capabilities(for: hostID).takeOver
+        }
+    }
+
+    /// SwiftUI can pair a window's root `onDisappear` with an `onAppear`.
+    func sceneDidStart(_ sceneID: UUID) {
+        endedScenes.remove(sceneID)
+    }
+
+    /// A window that ended may still run a load it started or a late update.
+    /// Its screens ask this before showing a core Terminal again.
+    func hasSceneEnded(_ sceneID: UUID?, on hostID: Host.ID) -> Bool {
+        guard let sceneID, endedScenes.contains(sceneID) else { return false }
+        return !capabilities(for: hostID).takeOver
+    }
+
+    /// What the Host offers. A detail can outlive its Host's catalog entry for
+    /// a moment; its actions stay as they were and fail as not connected.
+    func capabilities(for hostID: Host.ID) -> HostCapabilities {
+        hostCapabilities[hostID] ?? HostCapabilities(serverKind: .herdrTUI)
+    }
+
+    func capabilities(for host: Host) -> HostCapabilities {
+        hostCapabilities[host.id] ?? HostCapabilities(serverKind: host.serverKind)
+    }
+
+    /// Add Host found a native Windows machine here. A Unix Host says nothing until
+    /// its first attempt has, as nothing could start before that attempt. This one's
+    /// first attempt may never reach it, and offers must not wait.
+    func noteWindowsCore(on hostID: Host.ID) {
+        coreHostMemory.noteKernel(HerdrCoreLocator.windowsKernel, for: hostID)
+    }
+
+    // MARK: Harness configuration edits
+
+    /// The Grok Build edit an Unknown Grok Build Agent offers. `process` is the
+    /// Agent's, whose `GROK_HOME` says which file its program reads.
+    /// The edit this explanation may offer, where its Host can make it: it reads
+    /// the Agent's environment and writes a POSIX path, neither of which a native
+    /// Windows core Host serves (ADRs 0033 and 0046).
+    func grokBuildEditFlow(
+        for explanation: HerdrCoreStatusExplanation, on hostID: Host.ID
+    ) -> HarnessConfigEditFlow? {
+        guard explanation.offersGrokBuildEdit, capabilities(for: hostID).readsProjects else {
+            return nil
+        }
+        return grokBuildEditFlow(on: hostID, process: explanation.agentProcess)
+    }
+
+    func grokBuildEditFlow(on hostID: Host.ID, process: Int?) -> HarnessConfigEditFlow {
+        HarnessConfigEditFlow(
+            hostID: hostID, editID: GrokBuildProgramStatusEdit.id, store: harnessEdits,
+            services: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                if let rex = self.projections[hostID] as? RexConsoleProjection {
+                    return try await rex.grokBuildEditFiles()
+                }
+                return try await self.harnessEditServices(on: hostID)
+            },
+            makeEdit: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                return try await self.grokBuildEdit(on: hostID, process: process)
+            })
+    }
+
+    /// What a Chat that can't bind a Pi or Oh My Pi offers where no Host Helper
+    /// brings Heeler's extension: a Rex Host's flow, else a native Windows core
+    /// Host's.
+    func heelersExtensionFlow(
+        for agentID: ConsoleAgent.ID, keepingTo corePin: TerminalCorePin? = nil
+    ) -> HeelersExtensionFlow {
+        projections[agentID.hostID] is RexConsoleProjection
+            ? rexExtensionFlow(for: agentID, keepingTo: corePin)
+            : windowsExtensionFlow(for: agentID, keepingTo: corePin)
+    }
+
+    /// Heeler's extension for the Pi or Oh My Pi in a Rex terminal (ADR 0056): the one
+    /// folder that Agent loads its extensions from, found from its own process, and
+    /// one file written there over SFTP once the user confirms. A detail keeps to its
+    /// own server: one that has moved on writes nothing.
+    func rexExtensionFlow(
+        for agentID: ConsoleAgent.ID, keepingTo corePin: TerminalCorePin? = nil
+    ) -> HeelersExtensionFlow {
+        let hostID = agentID.hostID
+        func rex(of store: ConsoleStore) throws -> RexConsoleProjection {
+            guard !store.hasLeftCore(corePin, on: hostID) else { throw store.leftCoreError(on: hostID) }
+            guard let rex = store.projections[hostID] as? RexConsoleProjection else {
+                throw TransportError.cancelled
+            }
+            return rex
+        }
+        return HeelersExtensionFlow(
+            readyFooter: String(
+                localized: "Expect this Agent's program to load what is in this folder for every session on this Host. In a Rex terminal the extension keeps which conversation a session is in, in a small file of its own under heeler-session beside this folder, and Chat reads it there."),
+            locate: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                return [try await rex(of: self).chatExtensionFolder(paneID: agentID.paneID)]
+            },
+            write: { [weak self] folders in
+                guard let self else { throw TransportError.cancelled }
+                guard let contents = try self.hostHelperBundle().files[HostHelperScript.extensionPath] else {
+                    throw HostHelperBundle.LoadError.unreadable(HostHelperScript.extensionPath)
+                }
+                for folder in folders {
+                    try await rex(of: self).placeChatExtension(contents, inFolder: folder, keepingTo: corePin)
+                }
+            })
+    }
+
+    /// Heeler's extension on a native Windows core Host (ADR 0033). A detail keeps to
+    /// its own core: a Host that has moved on writes nothing more, even part way.
+    func windowsExtensionFlow(
+        for agentID: ConsoleAgent.ID, keepingTo corePin: TerminalCorePin? = nil
+    ) -> HeelersExtensionFlow {
+        let hostID = agentID.hostID
+        func core(of store: ConsoleStore) throws -> HerdrCoreConsoleProjection {
+            guard !store.hasLeftCore(corePin, on: hostID) else { throw store.leftCoreError(on: hostID) }
+            guard let core = store.projections[hostID] as? HerdrCoreConsoleProjection else {
+                throw TransportError.cancelled
+            }
+            return core
+        }
+        return HeelersExtensionFlow(
+            locate: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                return try await core(of: self).windowsExtensionFolders()
+            },
+            write: { [weak self] folders in
+                guard let self else { throw TransportError.cancelled }
+                guard let contents = try self.hostHelperBundle().files[HerdrCoreWindowsExtensions.bundlePath] else {
+                    throw HostHelperBundle.LoadError.unreadable(HerdrCoreWindowsExtensions.bundlePath)
+                }
+                for folder in folders {
+                    try await core(of: self).writeWindowsExtension(contents, to: folder)
+                }
+            })
+    }
+
+    /// The OpenCode edit a Chat that can't bind offers. It keeps to `corePin`, as
+    /// anything a detail does: past that core there is no Agent left to do it for.
+    func openCodePluginEditFlow(
+        for agentID: ConsoleAgent.ID, keepingTo corePin: TerminalCorePin? = nil
+    ) -> HarnessConfigEditFlow {
+        let hostID = agentID.hostID
+        return HarnessConfigEditFlow(
+            hostID: hostID, editID: OpenCodePluginEdit.id, store: harnessEdits,
+            services: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                guard !self.hasLeftCore(corePin, on: hostID) else { throw self.leftCoreError(on: hostID) }
+                return try await self.harnessConfigFileAccess(on: hostID)
+            },
+            makeEdit: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                guard !self.hasLeftCore(corePin, on: hostID) else { throw self.leftCoreError(on: hostID) }
+                return try await self.openCodePluginEdit(paneID: agentID.paneID, on: hostID)
+            })
+    }
+
+    /// A Host detail row's own way to its edit, which can only undo it.
+    func harnessEditFlow(for edit: HarnessConfigAppliedEdit, on hostID: Host.ID) -> HarnessConfigEditFlow {
+        HarnessConfigEditFlow(
+            hostID: hostID, listing: edit, store: harnessEdits,
+            services: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                return try await self.harnessConfigFileAccess(on: hostID)
+            })
+    }
+
+    /// Host detail's Claude Code hooks on a tmux Host (ADR 0046): it reads and
+    /// writes through the harness edit seam, and finds and places Heeler's script
+    /// through the Host's tmux projection.
+    func claudeCodeHooksFlow(on hostID: Host.ID) -> ClaudeCodeHooksFlow {
+        func tmux(of store: ConsoleStore) throws -> TmuxConsoleProjection {
+            guard let tmux = store.projections[hostID] as? TmuxConsoleProjection else {
+                throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+            }
+            return tmux
+        }
+        return ClaudeCodeHooksFlow(
+            services: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                return try await self.harnessEditServices(on: hostID)
+            },
+            locate: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                return try await tmux(of: self).claudeCodeHookLocations()
+            },
+            place: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                _ = try await tmux(of: self).placeClaudeCodeHooks()
+            })
+    }
+
+    func configureDroidChatHook(_ action: DroidChatHook.Action, on hostID: Host.ID, keepingTo pin: TerminalCorePin?) async throws {
+        guard capabilities(for: hostID).offersDroidChatHook else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Droid Chat hooks"))
+        }
+        guard !hasLeftCore(pin, on: hostID) else {
+            throw leftCoreError(on: hostID)
+        }
+        if let rex = projections[hostID] as? RexConsoleProjection {
+            return try await rex.configureDroidChatHook(action, keepingTo: pin)
+        }
+        if let tmux = projections[hostID] as? TmuxConsoleProjection {
+            _ = try await tmux.configureDroidChatHook(action, keepingTo: pin)
+            return
+        }
+        let services = try await harnessEditServices(on: hostID)
+        guard !hasLeftCore(pin, on: hostID) else { throw leftCoreError(on: hostID) }
+        _ = try await services.prepareDroidChatHook(action)
+    }
+
+    private func harnessEditServices(on hostID: Host.ID) async throws -> any HostServices {
+        try await projection(for: hostID).withHostServices { $0 }
+    }
+
+    private func harnessConfigFileAccess(on hostID: Host.ID) async throws -> any HarnessConfigFileAccess {
+        if let rex = projections[hostID] as? RexConsoleProjection {
+            return try await rex.openCodeEditServices()
+        }
+        return try await harnessEditServices(on: hostID)
+    }
+
+    private func reconcileAgyAnnotationTitles() {
+        agyTitles.reconcile(
+            projections: projections,
+            isActive: isActive,
+            hostPlatforms: hostPlatforms,
+            offersAgyChat: { [weak self] hostID in
+                self?.capabilities(for: hostID).offersChat(for: .agy) == true
+            },
+            files: { [weak self] hostID in
+                guard let self else {
+                    return ChatHostFiles(
+                        status: { _ in throw TransportError.cancelled },
+                        list: { _ in throw TransportError.cancelled },
+                        read: { _ in throw TransportError.cancelled },
+                        home: { throw TransportError.cancelled })
+                }
+                return self.chatHostFiles(for: hostID)
+            },
+            isProjectionCurrent: { [weak self] hostID, expected, generation in
+                guard let self else { return false }
+                return self.isActive
+                    && self.projections[hostID] === expected
+                    && expected.status == .connected
+                    && !expected.isAwaitingSnapshot
+                    && expected.transportGeneration == generation
+            },
+            awaitForegroundReady: { [weak self] hostID in
+                await self?.yieldToForegroundChatLoad(on: hostID)
+            },
+            onReconcileNeeded: { [weak self] in
+                self?.reconcileAgyAnnotationTitles()
+            })
+    }
+
+    private func readAgyTitleForRename(
+        fresh: Agent, paneID: String, hostID: Host.ID, generation: UInt64
+    ) async -> Agent {
+        guard fresh.kind == ChatProgram.agy.rawValue,
+            capabilities(for: hostID).offersChat(for: .agy),
+            hostPlatforms[hostID] == .posix
+        else { return fresh }
+        let files = chatHostFiles(for: hostID)
+        do {
+            let outcome = try await agyTitles.readLive(
+                for: fresh, paneID: paneID, hostID: hostID, generation: generation, files: files,
+                isCurrent: { [weak self] in
+                    guard let self, let projection = self.projections[hostID] else { return false }
+                    return projection.transportGeneration == generation
+                        && !projection.isAwaitingSnapshot
+                })
+            switch outcome {
+            case .titled(_, _, let title):
+                return fresh.applyingConversationTitle(title)
+            case .untitled:
+                return fresh.clearingUntrackedConversationTitle()
+            case .unresolved:
+                return fresh
+            }
+        } catch {
+            return fresh
+        }
+    }
+
+    private func grokBuildEdit(on hostID: Host.ID, process: Int?) async throws -> HarnessConfigEdit {
+        let grokHome: String?
+        let home: String
+        if let core = projections[hostID] as? HerdrCoreConsoleProjection {
+            guard let process else { throw HarnessConfigEditError.agentEnvironmentUnavailable }
+            switch await core.processVariable("GROK_HOME", pid: process) {
+            case .value(let value): grokHome = value
+            case .unset: grokHome = nil
+            case .unavailable: throw HarnessConfigEditError.agentEnvironmentUnavailable
+            }
+            home = try await harnessEditServices(on: hostID).hostHomeDirectory()
+        } else if let tmux = projections[hostID] as? TmuxConsoleProjection {
+            guard let process else { throw HarnessConfigEditError.agentEnvironmentUnavailable }
+            switch await tmux.grokBuildProcessVariable("GROK_HOME", paneProcessID: process) {
+            case .value(let value): grokHome = value
+            case .unset: grokHome = nil
+            case .unavailable: throw HarnessConfigEditError.agentEnvironmentUnavailable
+            }
+            home = try await harnessEditServices(on: hostID).hostHomeDirectory()
+        } else if let rex = projections[hostID] as? RexConsoleProjection {
+            guard let process else { throw HarnessConfigEditError.agentEnvironmentUnavailable }
+            let context = try await rex.grokBuildEditContext(process: process)
+            grokHome = context.grokHome
+            home = context.home
+        } else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Editing Host files"))
+        }
+        guard let path = GrokBuildProgramStatusEdit.configPath(grokHome: grokHome, home: home) else {
+            throw HarnessConfigEditError.unresolvedPath
+        }
+        return GrokBuildProgramStatusEdit.edit(path: path)
+    }
+
+    private func openCodePluginEdit(paneID: String, on hostID: Host.ID) async throws -> HarnessConfigEdit {
+        let version: String?
+        let home: String
+        let xdgConfigHome: String?
+        if let core = projections[hostID] as? HerdrCoreConsoleProjection {
+            guard let foreground = core.foreground(of: paneID), let process = foreground.pid else {
+                throw HarnessConfigEditError.agentEnvironmentUnavailable
+            }
+            let path: String?
+            switch await core.processVariable("PATH", pid: process) {
+            case .value(let value): path = value
+            case .unset: path = nil
+            case .unavailable: throw HarnessConfigEditError.agentEnvironmentUnavailable
+            }
+            version = try await core.openCodeVersion(
+                running: OpenCodePluginEdit.program(running: foreground.argv), path: path, directory: foreground.cwd)
+            let services = try await harnessEditServices(on: hostID)
+            switch await core.processVariable("HOME", pid: process) {
+            case .value(let value): home = value
+            case .unset: home = try await services.hostHomeDirectory()
+            case .unavailable: throw HarnessConfigEditError.agentEnvironmentUnavailable
+            }
+            switch await core.processVariable("XDG_CONFIG_HOME", pid: process) {
+            case .value(let value): xdgConfigHome = value
+            case .unset: xdgConfigHome = nil
+            case .unavailable: throw HarnessConfigEditError.agentEnvironmentUnavailable
+            }
+        } else if let tmux = projections[hostID] as? TmuxConsoleProjection {
+            let context = try await tmux.openCodeEditContext(paneID: paneID)
+            version = context.version
+            home = context.home
+            xdgConfigHome = context.xdgConfigHome
+        } else if let rex = projections[hostID] as? RexConsoleProjection {
+            let context = try await rex.openCodeEditContext(paneID: paneID)
+            version = context.version
+            home = context.home
+            xdgConfigHome = context.xdgConfigHome
+        } else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Editing Host files"))
+        }
+        guard let form = OpenCodePluginEdit.ConfigForm.of(version: version) else {
+            throw HarnessConfigEditError.openCodeVersionUnknown
+        }
+        let files = try await harnessConfigFileAccess(on: hostID)
+        guard let directory = OpenCodePluginEdit.configDirectory(xdgConfigHome: xdgConfigHome, home: home) else {
+            throw HarnessConfigEditError.unresolvedPath
+        }
+        return OpenCodePluginEdit.edit(
+            configDirectory: directory,
+            fileName: try await OpenCodePluginEdit.fileName(in: directory, form: form, over: files),
+            form: form, files: try OpenCodePluginEdit.pluginFiles(from: try hostHelperBundle()))
+    }
+
+    /// The foreground detail asks about its own pane. A lock can change in
+    /// the same process without Rex announcing a new foreground.
+    func refreshAntigravityBinding(for agent: ConsoleAgent) async {
+        let id = agent.id
+        guard let rex = projections[id.hostID] as? RexConsoleProjection else {
+            rexAntigravityChecks.removeValue(forKey: id)
+            return
+        }
+        guard rex.isInventoryCurrent, rex.departedAgentsByPane[id.paneID] == nil else { return }
+        guard let instance = rex.server?.instanceID, let pid = rex.antigravityForeground(in: id.paneID) else {
+            if let check = rexAntigravityChecks[id], !antigravityCheckHolds(check, at: id) {
+                rexAntigravityChecks.removeValue(forKey: id)
+            }
+            return
+        }
+        let evidence: ChatSessionEvidence
+        do {
+            evidence = try await rex.checkChatSession(paneID: id.paneID, program: .agy)
+        } catch {
+            return
+        }
+        guard !Task.isCancelled, projections[id.hostID] === rex, rex.server?.instanceID == instance,
+              rex.antigravityForeground(in: id.paneID) == pid else { return }
+        let opensChat =
+            switch evidence {
+            case .bound, .unavailable(.noConversationYet): true
+            default: false
+            }
+        let check = RexAntigravityCheck(instance: instance, pid: pid, opensChat: opensChat)
+        if rexAntigravityChecks[id] != check { rexAntigravityChecks[id] = check }
+    }
+
+    func awaitsAntigravityCheck(_ id: ConsoleAgent.ID) -> Bool {
+        capabilities(for: id.hostID).checksAntigravityChat && antigravityChat(for: id) == .checking
+    }
+
+    private func backgroundChatProgram(for agent: ConsoleAgent) -> ChatProgram? {
+        guard agent.agent.kind != ChatProgram.agy.rawValue || !awaitsAntigravityCheck(agent.id) else { return nil }
+        return chatProgram(for: agent)
+    }
+
+    private func opensAntigravityChat(_ agent: ConsoleAgent) -> Bool {
+        antigravityChat(for: agent.id) == .opens
+    }
+
+    private func antigravityChat(for id: ConsoleAgent.ID) -> RexAntigravityChat {
+        guard let rex = projections[id.hostID] as? RexConsoleProjection else { return .unavailable }
+        if let check = rexAntigravityChecks[id], antigravityCheckHolds(check, at: id) {
+            return check.opensChat ? .opens : .unavailable
+        }
+        guard rex.departedAgentsByPane[id.paneID] == nil else { return .unavailable }
+        guard rex.isInventoryCurrent, !rex.awaitsForeground(in: id.paneID) else { return .checking }
+        return rex.antigravityForeground(in: id.paneID) == nil ? .unavailable : .checking
+    }
+
+    private func antigravityCheckHolds(_ check: RexAntigravityCheck, at id: ConsoleAgent.ID) -> Bool {
+        guard let rex = projections[id.hostID] as? RexConsoleProjection else { return false }
+        guard rex.isInventoryCurrent, rex.departedAgentsByPane[id.paneID] == nil else { return true }
+        guard check.instance == rex.server?.instanceID else { return false }
+        return check.pid == rex.antigravityForeground(in: id.paneID) || rex.mayStillHoldAntigravity(check.pid, in: id.paneID)
+    }
+
+    func chatProgram(for agent: ConsoleAgent, keepingTo corePin: TerminalCorePin? = nil) -> ChatProgram? {
+        guard !hasLeftCore(corePin, on: agent.hostID) else { return nil }
+        if isSavedChat(agent.id) {
+            return AgentChatAvailability.program(
+                for: agent.agent, platform: .posix, hasAdapter: { chatAdapter($0) != nil })
+        }
+        let capabilities = capabilities(for: agent.hostID)
+        guard capabilities.chat else { return nil }
+        if capabilities.checksAntigravityChat, agent.agent.kind == ChatProgram.agy.rawValue,
+            antigravityChat(for: agent.id) == .unavailable
+        {
+            return nil
+        }
+        if let program = ChatProgram(rawValue: agent.agent.kind), !capabilities.offersChat(for: program) {
+            return nil
+        }
+        if let platform = chatPlatform(on: agent.hostID) {
+            return AgentChatAvailability.program(
+                for: agent.agent, platform: platform,
+                readsChatOnNativeWindows: readsChatOnNativeWindows(on: agent.hostID, capabilities),
+                hasAdapter: { chatAdapter($0) != nil })
+        }
+        guard let host = projections[agent.hostID]?.host,
+            cachedChats.agents(on: host).contains(where: { $0.id == agent.id }) else { return nil }
+        return AgentChatAvailability.program(
+            for: agent.agent, platform: .posix, hasAdapter: { chatAdapter($0) != nil })
+    }
+
+    private func chatPlatform(on hostID: Host.ID) -> HostPlatform? {
+        let host = catalog.first(where: { $0.id == hostID })
+        let kind = host?.serverKind
+        if kind == .rex, host?.rexSocket?.isWindowsPipe == true { return .nativeWindows }
+        return hostPlatforms[hostID] ?? (kind == .tmux || kind == .rex ? .posix : nil)
+    }
+
+    private func readsChatOnNativeWindows(on hostID: Host.ID, _ capabilities: HostCapabilities) -> Bool {
+        capabilities.isNativeWindowsCore || capabilities.isNativeWindowsTUI
+            || catalog.first(where: { $0.id == hostID })?.serverKind == .rex
+    }
+
+    private func syncCachedChats(_ targetProjections: [any ConsoleHostProjection]) {
+        for projection in targetProjections {
+            let host = projection.host
+            guard capabilities(for: host.id).chat, isActive,
+                projection.status == .connected, !projection.isAwaitingSnapshot
+            else { continue }
+            guard hostPlatforms[host.id] == .posix else { continue }
+            if chatCacheValidatedGenerations[host.id] != projection.transportGeneration {
+                chatCacheValidatedGenerations[host.id] = projection.transportGeneration
+                cachedChats.revalidate(on: host)
+            }
+            var conversationTitles: [ConsoleAgent.ID: String] = [:]
+            let observed = projection.agentsByPane.values.map { row -> ConsoleAgent in
+                if let title = agyTitles.knownTitle(for: row.agent, id: row.id) {
+                    conversationTitles[row.id] = title
+                    var copy = row
+                    copy.agent = copy.agent.applyingConversationTitle(title)
+                    return copy
+                }
+                if row.agent.kind == ChatProgram.agy.rawValue, !agyTitles.hasResolvedState(for: row),
+                    let saved = cachedChats.cachedConversationTitle(for: row.agent, on: host)
+                {
+                    conversationTitles[row.id] = saved
+                    var copy = row
+                    copy.agent = copy.agent.applyingConversationTitle(saved)
+                    return copy
+                }
+                return row
+            }
+            cachedChats.observe(
+                observed, conversationTitles: conversationTitles,
+                coreScope: projection.chatCacheScope,
+                awaitingPaneIDs: projection.panesAwaitingForeground, on: host)
+        }
+    }
+
+    private func reconcileChatPrefetches(_ targetProjections: [any ConsoleHostProjection]) {
+        let span = PerfTrace.begin("console.rebuild.chat-cache")
+        defer { PerfTrace.end(span) }
+        for projection in targetProjections {
+            let host = projection.host
+            let processBound = projection.usesProcessBoundChat
+            let scope = processBound ? projection.chatCacheScope : nil
+            let prefetches =
+                processBound
+                ? prefetchesProcessBoundChats && capabilities(for: host.id).chat && scope != nil
+                : host.capabilities.chat
+            guard prefetches, isActive,
+                projection.status == .connected, !projection.isAwaitingSnapshot else {
+                chatPrefetchTasks[host.id]?.cancel()
+                chatPrefetchTasks[host.id] = nil
+                chatPrefetchActiveAgent[host.id] = nil
+                chatPrefetched = chatPrefetched.filter { $0.key.hostID != host.id }
+                chatPrefetchRetries = chatPrefetchRetries.filter { $0.key.hostID != host.id }
+                chatPrefetchAwaitingTurnStatus = chatPrefetchAwaitingTurnStatus.filter {
+                    $0.key.hostID != host.id
+                }
+                continue
+            }
+            guard hostPlatforms[host.id] == .posix else { continue }
+            for agent in projection.agentsByPane.values {
+                if let priorStatus = chatPrefetchAwaitingTurnStatus[agent.id],
+                    priorStatus != agent.agent.status
+                {
+                    chatPrefetchAwaitingTurnStatus[agent.id] = nil
+                    chatPrefetched[agent.id] = nil
+                    chatPrefetchRetries[agent.id] = nil
+                }
+            }
+            guard chatPrefetchTasks[host.id] == nil else { continue }
+            let generation = projection.transportGeneration
+            let candidates = projection.agentsByPane.values.filter { agent in
+                let offered =
+                    processBound
+                    ? backgroundChatProgram(for: agent) != nil
+                    : AgentChatAvailability.mayOfferChat(for: agent.agent, hasAdapter: { chatAdapter($0) != nil })
+                guard offered else { return false }
+                guard ChatProgram(rawValue: agent.agent.kind).flatMap(chatAdapter)?.readsByQuery != true
+                else { return false }
+                return chatPrefetched[agent.id] != chatPrefetchKey(agent, generation: generation, scope: scope)
+            }
+            guard !candidates.isEmpty else { continue }
+            chatPrefetchTasks[host.id] = Task { [weak self, weak projection] in
+                guard let self, let projection else { return }
+                var needsRetry = false
+                for agent in candidates {
+                    guard !Task.isCancelled, isActive, projections[host.id] === projection,
+                        projection.status == .connected, !projection.isAwaitingSnapshot,
+                        projection.transportGeneration == generation, projection.chatCacheScope == scope else { break }
+                    guard let program = ChatProgram(rawValue: agent.agent.kind) else { continue }
+                    if processBound, chatStores[agent.id]?.isVisible != true {
+                        await yieldToForegroundChatLoad(on: host.id)
+                        guard !Task.isCancelled, isActive, projections[host.id] === projection,
+                            projection.status == .connected, !projection.isAwaitingSnapshot,
+                            projection.transportGeneration == generation, projection.chatCacheScope == scope,
+                            backgroundChatProgram(for: agent) == program else { break }
+                    }
+                    guard projection.agentsByPane[agent.agent.paneID]?.agent.kind == agent.agent.kind else { continue }
+                    let existing = chatStores[agent.id]
+                    guard let chat = chatStore(for: agent, program: program) else { continue }
+                    if !processBound, !chat.isVisible {
+                        await yieldToForegroundChatLoad(on: host.id)
+                        guard !Task.isCancelled, isActive, projections[host.id] === projection,
+                            projection.status == .connected, !projection.isAwaitingSnapshot,
+                            projection.transportGeneration == generation else { break }
+                    }
+                    let key = chatPrefetchKey(agent, generation: generation, scope: scope)
+                    chatPrefetched[agent.id] = key
+                    chatPrefetchActiveAgent[host.id] = agent.id
+                    let read = PerfTrace.beginInterval("chat.prefetch", "pane=\(agent.agent.paneID)")
+                    let outcome: AgentChatStore.BindingPrefetch =
+                        if processBound { await chat.prefetchBinding() } else { .read(await chat.prefetch()) }
+                    PerfTrace.endInterval(
+                        read, "outcome=\(outcome) entries=\(chat.conversation.transcript.entries.count)")
+                    if chatPrefetchActiveAgent[host.id] == agent.id {
+                        chatPrefetchActiveAgent[host.id] = nil
+                    }
+                    guard chatStores[agent.id] === chat else {
+                        chatPrefetched[agent.id] = nil
+                        continue
+                    }
+                    let prefetched: Bool?
+                    switch outcome {
+                    case .read(let completed):
+                        prefetched = completed
+                    case .unchecked, .unbound:
+                        prefetched = nil
+                        if existing !== chat, !chat.hasBeenShown {
+                            shedHiddenChatStore(agent.id, store: chat)
+                        }
+                    }
+                    guard !Task.isCancelled else { return }
+                    let latestStatus = projection.agentsByPane[agent.agent.paneID]?.agent.status ?? agent.agent.status
+                    if case .unbound(let evidence) = outcome {
+                        chatPrefetchAwaitingTurnStatus[agent.id] =
+                            Self.chatPrefetchBindsAfterATurn(evidence) ? latestStatus : nil
+                        chatPrefetchRetries[agent.id] = nil
+                        continue
+                    }
+                    let snapshot = chat.conversation
+                    if prefetched != nil {
+                        chatPrefetchAwaitingTurnStatus[agent.id] =
+                            Self.chatPrefetchRearmsOnStatusChange(snapshot) ? latestStatus : nil
+                    }
+                    let retries = chatPrefetchRetries[agent.id].flatMap { $0.key == key ? $0.count : nil } ?? 0
+                    if prefetched != true {
+                        if processBound {
+                            chatPrefetchRetries[agent.id] = (key, retries + 1)
+                            if retries < Self.processBoundPrefetchRetries {
+                                chatPrefetched[agent.id] = nil
+                                needsRetry = true
+                            }
+                        } else {
+                            chatPrefetched[agent.id] = nil
+                            needsRetry = true
+                        }
+                    } else {
+                        let tracksRetry = snapshot.readFailure != nil || Self.chatPrefetchWaits(on: snapshot.phase)
+                        chatPrefetchRetries[agent.id] = tracksRetry ? (key, retries + 1) : nil
+                        if Self.chatPrefetchRetries(after: retries, snapshot: snapshot) {
+                            chatPrefetched[agent.id] = nil
+                            needsRetry = true
+                        }
+                    }
+                    pruneHiddenChatStores(limit: Self.maximumHiddenChatStores)
+                }
+                if needsRetry { try? await Task.sleep(for: chatPrefetchRetryDelay) }
+                guard !Task.isCancelled, projections[host.id] === projection else { return }
+                chatPrefetchTasks[host.id] = nil
+                reconcileChatPrefetches([projection])
+            }
+        }
+    }
+
+    nonisolated static let processBoundPrefetchRetries = 3
+
+    nonisolated static func chatPrefetchBindsAfterATurn(_ evidence: ChatSessionEvidence) -> Bool {
+        switch evidence {
+        case .launching, .unavailable(.noConversationYet): true
+        default: false
+        }
+    }
+
+    /// Whether a subsequent Agent status change should re-arm a completed
+    /// background prefetch: only when the Host answered cleanly
+    /// (`readFailure == nil`) and the bound conversation is genuinely awaiting
+    /// its transcript file to be created by a turn — never on SFTP/read
+    /// timeouts or sessionless (`.noSession` / deferred `.locating`) panes.
+    nonisolated static func chatPrefetchRearmsOnStatusChange(
+        _ snapshot: ChatConversationSnapshot
+    ) -> Bool {
+        guard snapshot.readFailure == nil else { return false }
+        switch snapshot.phase {
+        case .unavailable(.awaitingFirstMessage), .unavailable(.notFound):
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Whether a prefetch that ended in `phase` looks again in a while: the
+    /// session or its transcript may still appear. A new conversation's file
+    /// comes only with a turn, whose status change prefetches again.
+    nonisolated static func chatPrefetchWaits(on phase: ChatConversationSnapshot.Phase) -> Bool {
+        switch phase {
+        case .locating: true
+        case .unavailable(.noSession), .unavailable(.notFound): true
+        default: false
+        }
+    }
+
+    /// Whether a prefetch that ended in `phase`, after `retries` earlier
+    /// ones for the same key, looks again. A conversation still missing
+    /// after a few looks waits for a change to its Agent, a new connection,
+    /// or its Chat, which keeps looking while it shows.
+    nonisolated static func chatPrefetchRetries(after retries: Int, phase: ChatConversationSnapshot.Phase) -> Bool {
+        chatPrefetchWaits(on: phase) && retries < 3
+    }
+
+    /// Whether a completed prefetch pass for `snapshot` should retry in the
+    /// background after `retries` earlier attempts for the same key.
+    nonisolated static func chatPrefetchRetries(
+        after retries: Int,
+        snapshot: ChatConversationSnapshot
+    ) -> Bool {
+        if let failure = snapshot.readFailure {
+            if case .hostFeatureUnavailable = failure { return false }
+            return retries < 3
+        }
+        return chatPrefetchRetries(after: retries, phase: snapshot.phase)
+    }
+
+    private func chatPrefetchKey(_ agent: ConsoleAgent, generation: UInt64, scope: String?) -> String {
+        let key = "\(generation):\(agent.agent.terminalID):\(agent.agent.kind):\(agent.agent.agentSession?.value ?? "")"
+        return scope.map { "\(key):\($0)" } ?? key
+    }
+
+    private func publishChatAgents(
+        scopedHostIDs: Set<Host.ID>?,
+        targetProjections: [any ConsoleHostProjection]
+    ) {
+        guard !chatStores.isEmpty else { return }
+        let span = PerfTrace.begin("console.rebuild.chat-agents")
+        defer { PerfTrace.end(span) }
+        let current = Dictionary(
+            targetProjections.flatMap { $0.agentsByPane.values }
+                .map { row in
+                    let titled = applyingAgyAnnotationTitle(to: row)
+                    return (titled.id, titled)
+                }
+        ) { first, _ in first }
+        let departedByID = Dictionary(departedAgents.map { ($0.id, $0.agent) }) { first, _ in first }
+        var affectedWaiterHosts: Set<Host.ID> = []
+        for (id, store) in Array(chatStores) {
+            if let scopedHostIDs, !scopedHostIDs.contains(id.hostID) { continue }
+            let connected = hostStatuses[id.hostID] == .connected
+            store.hostConnectionChanged(connected)
+            if !connected { affectedWaiterHosts.insert(id.hostID) }
+            let processBound = projections[id.hostID].flatMap { $0.usesProcessBoundChat ? $0 : nil }
+            if let processBound, let liveScope = processBound.chatCacheScope,
+                !Self.coreScope(store.coreScope, belongsTo: liveScope)
+            {
+                let viewers = store.viewerTokens
+                shedHiddenChatStore(id, store: store)
+                affectedWaiterHosts.insert(id.hostID)
+                if !viewers.isEmpty, let agent = current[id],
+                    let next = chatStore(for: agent, program: store.program)
+                {
+                    for viewer in viewers { next.show(viewer) }
+                }
+                continue
+            }
+            if let processBound {
+                let revision = processBound.sessionEventRevision(of: id.paneID)
+                if chatSessionEventRevisions.updateValue(revision, forKey: id) != revision {
+                    store.sessionEvidenceMayHaveChanged()
+                }
+            }
+            if let agent = current[id]?.agent ?? departedByID[id] {
+                store.agentDidChange(agent)
+            } else if connected,
+                !hostsAwaitingSnapshot.contains(id.hostID),
+                !panesAwaitingForeground.contains(id)
+            {
+                shedHiddenChatStore(id, store: store)
+                affectedWaiterHosts.insert(id.hostID)
+                if store.hasBeenShown { processBound?.settleChatPick(paneID: id.paneID, program: store.program) }
+            }
+        }
+        for hostID in affectedWaiterHosts {
+            notifyForegroundChatLoadStateChanged(on: hostID)
+        }
+    }
+
+    private static func coreScope(_ storeScope: String?, belongsTo liveScope: String) -> Bool {
+        guard let storeScope else { return false }
+        return storeScope == liveScope || storeScope.hasPrefix(liveScope + "/")
+    }
+
+    private func publishAgentStatuses(scopedHostIDs: Set<Host.ID>?) {
+        guard !agentStatusObservers.isEmpty else { return }
+        let agentsByID = Dictionary(agents.map { ($0.id, $0) }) { first, _ in first }
         for (id, observers) in agentStatusObservers {
-            let update = agentStatusUpdate(for: id)
+            if let scopedHostIDs, !scopedHostIDs.contains(id.hostID) { continue }
+            let update = agentStatusUpdate(for: id, agent: agentsByID[id])
+            guard lastPublishedAgentStatuses[id] != update else { continue }
+            lastPublishedAgentStatuses[id] = update
             for continuation in observers.values {
                 continuation.yield(update)
             }
         }
     }
 
-    private func agentStatusUpdate(for id: ConsoleAgent.ID) -> AgentStatusUpdate {
-        let status = agents.first(where: { $0.id == id })?.agent.status
+    private func agentStatusUpdate(for id: ConsoleAgent.ID, agent: ConsoleAgent?) -> AgentStatusUpdate {
+        let status = agent?.agent.status
         return AgentStatusUpdate(
             status: status,
             liveUpdatesAvailable: status != nil
                 && hostStatuses[id.hostID] == .connected
                 && !hostsAwaitingSnapshot.contains(id.hostID),
-            connectionGeneration: hostConnectionGenerations[id.hostID])
+            connectionGeneration: hostConnectionGenerations[id.hostID],
+            isWorkingInBackgroundOnly: isWorkingInBackgroundOnly(id, agent: agent))
+    }
+
+    func isWorkingInBackgroundOnly(_ id: ConsoleAgent.ID) -> Bool {
+        isWorkingInBackgroundOnly(id, agent: agents.first(where: { $0.id == id }))
+    }
+
+    private func isWorkingInBackgroundOnly(_ id: ConsoleAgent.ID, agent: ConsoleAgent?) -> Bool {
+        guard agent?.agent.status == .working,
+            let reported = projections[id.hostID]?.agentsByPane[id.paneID]?.agent.status
+        else { return false }
+        return reported == .idle || reported == .done
     }
 
     private func removeAgentStatusObserver(_ observerID: UUID, for id: ConsoleAgent.ID) {
         agentStatusObservers[id]?[observerID] = nil
         if agentStatusObservers[id]?.isEmpty == true {
             agentStatusObservers[id] = nil
+            lastPublishedAgentStatuses[id] = nil
         }
     }
 }
@@ -943,39 +4935,498 @@ final class ConsoleStore {
 extension ConsoleStore: NotificationTransportProvider {
     /// Notification Registration work borrows the Host's live Console
     /// connection (#75) instead of dialing a second one; an unconnected Host
-    /// fails loudly like every other Host-scoped RPC here.
+    /// fails loudly like every other Host-scoped RPC here. A herdr-core Host's
+    /// projection says it has no plugin, and its plugin surfaces say so.
     func withNotificationTransport<Value: Sendable>(
         for hostID: Host.ID,
         _ operation: @escaping @Sendable (any Transport) async throws -> Value
     ) async throws -> Value {
-        try await projection(for: hostID).session.withTransport(operation)
+        try await projection(for: hostID).withNotificationTransport(operation)
+    }
+
+    /// The root follows the Server Kind: a herdr-core or tmux Host's files are
+    /// the Host Helper's, every other Host's the plugin's, over its live connection.
+    func withNotificationFiles<Value: Sendable>(
+        for hostID: Host.ID,
+        _ operation: @escaping @Sendable (any HostNotificationFiles) async throws -> Value
+    ) async throws -> Value {
+        if let host = coreHost(hostID) {
+            return try await withCoreConnection(host) { transport in
+                try await operation(HostHelperFiles(host: transport.hostHelperHost, session: host.sessionName))
+            }
+        }
+        if let host = tmuxHost(hostID) {
+            let projectionPaths = (projections[hostID] as? TmuxConsoleProjection)?.host.storedTmuxPaths
+            return try await withTmuxConnection(host) { transport in
+                let paths = await transport.hostFacts().paths ?? projectionPaths ?? host.storedTmuxPaths
+                return try await operation(
+                    HostHelperFiles(
+                        host: transport.hostHelperHost, tmuxSocket: host.tmuxSocketName,
+                        tmuxPaths: paths))
+            }
+        }
+        if let host = rexHost(hostID) {
+            return try await withRexHelperConnection(host) { helperHost, _, rexSocket in
+                try await operation(HostHelperFiles(host: helperHost, rexSocket: rexSocket))
+            }
+        }
+        return try await projection(for: hostID).withNotificationTransport { transport in
+            try await operation(transport)
+        }
+    }
+
+    fileprivate func withUsageHost(
+        for hostID: Host.ID,
+        _ operation: @escaping @Sendable (any HostServices & HostNotificationFiles) async throws -> Void
+    ) async throws {
+        defer { invalidateCachedAccountDirectories(on: hostID) }
+        if let host = coreHost(hostID) {
+            try await withCoreConnection(host) { transport in
+                try await operation(HostHelperUsageHost(
+                    services: transport.hostServices,
+                    files: HostHelperFiles(host: transport.hostHelperHost, session: host.sessionName)))
+            }
+            return
+        }
+        if let host = tmuxHost(hostID) {
+            let projectionPaths = (projections[hostID] as? TmuxConsoleProjection)?.host.storedTmuxPaths
+            try await withTmuxConnection(host) { transport in
+                let paths = await transport.hostFacts().paths ?? projectionPaths ?? host.storedTmuxPaths
+                try await operation(HostHelperUsageHost(
+                    services: transport.hostServices,
+                    files: HostHelperFiles(
+                        host: transport.hostHelperHost, tmuxSocket: host.tmuxSocketName,
+                        tmuxPaths: paths)))
+            }
+            return
+        }
+        if let host = rexHost(hostID) {
+            try await withRexHelperConnection(host) { helperHost, services, rexSocket in
+                try await operation(HostHelperUsageHost(
+                    services: services,
+                    files: HostHelperFiles(host: helperHost, rexSocket: rexSocket)))
+            }
+            return
+        }
+        try await withNotificationTransport(for: hostID) { try await operation($0) }
+    }
+
+    func coreSeenMarks(on hostID: Host.ID) -> (core: String, marks: [String: HerdrCoreTurnState.Mark])? {
+        if let core = (projections[hostID] as? HerdrCoreConsoleProjection)?.currentSeenMarks {
+            return core
+        }
+        if let tmux = (projections[hostID] as? TmuxConsoleProjection)?.currentSeenMarks {
+            return tmux
+        }
+        return (projections[hostID] as? RexConsoleProjection)?.currentSeenMarks
+    }
+
+    func canReachNotificationFiles(_ hostID: Host.ID) -> Bool {
+        switch hostStatuses[hostID] {
+        case .connected: true
+        case .reconnecting(_, _, .herdrCoreNotRunning): coreHost(hostID) != nil
+        case .reconnecting(_, _, .tmuxServerNotRunning): tmuxHost(hostID) != nil
+        case .reconnecting(_, _, .rexServerNotRunning): rexHost(hostID) != nil
+        default: false
+        }
+    }
+
+    /// The server a tmux Host's socket answers with, while one does. Nil on any
+    /// other Host.
+    func tmuxServer(on hostID: Host.ID) -> TmuxServerStatus? {
+        (projections[hostID] as? TmuxConsoleProjection)?.server
+    }
+
+    /// Whether links to this Host's loopback interface open in a preview,
+    /// and its menus list Ports. A native Windows machine waits for a test
+    /// there, as its Files do.
+    func offersPortPreview(for hostID: Host.ID) -> Bool {
+        connectPortPreview != nil && !isNativeWindows(hostID)
+            && !capabilities(for: hostID).isNativeWindowsCore
+            && catalog.contains { $0.id == hostID }
+    }
+
+    /// The connection a port preview keeps to this Host while it is open.
+    /// Each dial reads the catalog again, so a route edited meanwhile is the
+    /// one it takes.
+    func portPreviewLink(for hostID: Host.ID) -> PortPreviewLink? {
+        guard let connectPortPreview, offersPortPreview(for: hostID) else { return nil }
+        return PortPreviewLink { [weak self] in
+            guard let host = await self?.catalogHost(hostID) else {
+                throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
+            }
+            return try await connectPortPreview(host)
+        }
+    }
+
+    /// A port preview of this Host: `target`'s page, or Ports alone when it
+    /// is nil. `directory` is where the Agent or terminal it opens from works.
+    func portPreviewSession(
+        for hostID: Host.ID, directory: String?, target: PortPreviewTarget?
+    ) -> PortPreviewSession? {
+        guard let link = portPreviewLink(for: hostID), let host = catalogHost(hostID) else { return nil }
+        return PortPreviewSession(link: link, hostName: host.machineName, directory: directory, target: target)
+    }
+
+    private func catalogHost(_ hostID: Host.ID) -> Host? {
+        catalog.first { $0.id == hostID }
+    }
+
+    fileprivate func coreHost(_ hostID: Host.ID) -> Host? {
+        catalog.first { $0.id == hostID && $0.serverKind == .herdrCore }
+    }
+
+    fileprivate func tmuxHost(_ hostID: Host.ID) -> Host? {
+        catalog.first { $0.id == hostID && $0.serverKind == .tmux }
+    }
+
+    fileprivate func rexHost(_ hostID: Host.ID) -> Host? {
+        catalog.first { $0.id == hostID && $0.serverKind == .rex }
+    }
+
+    private struct RexHelperLink: Sendable {
+        let helperHost: any HostHelperHost
+        let services: any HostServices
+        let socket: RexSocket
+    }
+
+    fileprivate func withRexHelperConnection<Value: Sendable>(
+        _ host: Host,
+        _ operation: @escaping @Sendable (any HostHelperHost, any HostServices, RexSocket?) async throws -> Value
+    ) async throws -> Value {
+        let projection = projections[host.id] as? RexConsoleProjection
+        let fallbackSocket = projection?.host.rexSocket ?? host.rexSocket
+        if let session = projection?.session,
+            let live = (try? await session.withConnection({ connection -> RexHelperLink? in
+                guard await connection.transport.isConnected,
+                    let helperHost = connection.transport.hostHelperHost,
+                    let services = connection.transport.hostServices
+                else { return nil }
+                return RexHelperLink(
+                    helperHost: helperHost, services: services, socket: connection.transport.socket)
+            })) ?? nil
+        {
+            return try await operation(live.helperHost, live.services, live.socket)
+        }
+        let transport = try await connectCore(host)
+        do {
+            let value = try await operation(transport.hostHelperHost, transport.hostServices, fallbackSocket)
+            try? await transport.close()
+            return value
+        } catch {
+            try? await transport.close()
+            throw error
+        }
+    }
+
+    /// A core Host's connection for one operation: the Console's own while it
+    /// has one, else one dialed for the operation, since a Helper answers
+    /// whether or not a core runs.
+    fileprivate func withCoreConnection<Value: Sendable>(
+        _ host: Host,
+        _ operation: @escaping @Sendable (any HerdrCoreTransport) async throws -> Value
+    ) async throws -> Value {
+        if let session = (projections[host.id] as? HerdrCoreConsoleProjection)?.session,
+            let live = try? await session.withTransport({ $0 }), await live.isConnected
+        {
+            return try await operation(live)
+        }
+        let transport = try await connectCore(host)
+        do {
+            let value = try await operation(transport)
+            try? await transport.close()
+            return value
+        } catch {
+            try? await transport.close()
+            throw error
+        }
+    }
+
+    /// The tmux Hosts' equivalent: the Console's connection while it has one,
+    /// else one dialed for the operation, since a Helper answers whether or not
+    /// a tmux server runs.
+    fileprivate func withTmuxConnection<Value: Sendable>(
+        _ host: Host,
+        _ operation: @escaping @Sendable (any TmuxTransport) async throws -> Value
+    ) async throws -> Value {
+        if let session = (projections[host.id] as? TmuxConsoleProjection)?.session,
+            let live = try? await session.withTransport({ $0 }), await live.isConnected
+        {
+            return try await operation(live)
+        }
+        let transport = try await connectTmux(host)
+        do {
+            let value = try await operation(transport)
+            try? await transport.close()
+            return value
+        } catch {
+            try? await transport.close()
+            throw error
+        }
     }
 }
 
 extension ConsoleStore {
+    /// A core Host's connection, from the catalog's credentials. As for the
+    /// session factory, a key that still needs trusting is declined.
+    static func sshCoreConnector(
+        connector: any TransportConnector = SSHTransportConnector(),
+        knownHosts: any KnownHostsStore = UserDefaultsKnownHostsStore.shared,
+        credentials: HostCredentialsProvider = HostCredentialsProvider(),
+        overlays: OverlayNetworkRuntime = .shared
+    ) -> @Sendable (Host) async throws -> any HerdrCoreTransport {
+        { host in
+            try await connector.connectCore(
+                settings: consoleSettings(
+                    for: host, knownHosts: knownHosts, credentials: credentials, overlays: overlays))
+        }
+    }
+
+    /// The tmux Hosts' equivalent, with the same trust rules.
+    static func sshTmuxConnector(
+        connector: any TransportConnector = SSHTransportConnector(),
+        knownHosts: any KnownHostsStore = UserDefaultsKnownHostsStore.shared,
+        credentials: HostCredentialsProvider = HostCredentialsProvider(),
+        overlays: OverlayNetworkRuntime = .shared
+    ) -> @Sendable (Host) async throws -> any TmuxTransport {
+        { host in
+            try await connector.connectTmux(
+                settings: consoleSettings(
+                    for: host, knownHosts: knownHosts, credentials: credentials, overlays: overlays))
+        }
+    }
+
+    /// A Host's connection for a port preview, with the same trust rules.
+    static func sshPortPreviewConnector(
+        connector: any TransportConnector = SSHTransportConnector(),
+        knownHosts: any KnownHostsStore = UserDefaultsKnownHostsStore.shared,
+        credentials: HostCredentialsProvider = HostCredentialsProvider(),
+        overlays: OverlayNetworkRuntime = .shared
+    ) -> @Sendable (Host) async throws -> any PortPreviewConnection {
+        { host in
+            try await connector.connectForPortPreview(
+                settings: consoleSettings(
+                    for: host, knownHosts: knownHosts, credentials: credentials, overlays: overlays))
+        }
+    }
+
+    /// Which of a Host's routes, by index, reaches it now, under the
+    /// Console's trust rules: a key that still needs trusting is declined
+    /// (ADR 0058).
+    static func sshRouteProbe(
+        connector: any TransportConnector = SSHTransportConnector(),
+        knownHosts: any KnownHostsStore = UserDefaultsKnownHostsStore.shared,
+        credentials: HostCredentialsProvider = HostCredentialsProvider(),
+        overlays: OverlayNetworkRuntime = .shared
+    ) -> @Sendable (Host, [Int]) async -> Int? {
+        { host, candidates in
+            guard
+                let settings = try? consoleSettings(
+                    for: host, knownHosts: knownHosts, credentials: credentials, overlays: overlays)
+            else { return nil }
+            return await connector.reachableRoute(among: candidates, settings: settings)
+        }
+    }
+
     /// The production session factory: SSH transports built from the Host
     /// catalog's credentials. TOFU is restricted to already-trusted
     /// fingerprints; the Console never prompts.
     static func sshSessionFactory(
         connector: any TransportConnector = SSHTransportConnector(),
         knownHosts: any KnownHostsStore = UserDefaultsKnownHostsStore.shared,
-        credentials: HostCredentialsProvider = HostCredentialsProvider()
+        credentials: HostCredentialsProvider = HostCredentialsProvider(),
+        overlays: OverlayNetworkRuntime = .shared
     ) -> @Sendable (Host, [EventSubscription]) -> EventsSession {
         { host, subscriptions in
             EventsSession(subscriptions: subscriptions) {
-                let resolved: SSHCredentials
-                do {
-                    resolved = try credentials.credentials(for: host)
-                } catch HostCredentialsError.passwordNotSet {
-                    throw TransportError.authenticationFailed
-                }
-                let policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
-                return try await connector.connect(
-                    settings: SSHTransportSettings(
-                        host: host,
-                        credentials: resolved,
-                        hostKeyPolicy: policy))
+                try await connector.connect(
+                    settings: consoleSettings(
+                        for: host, knownHosts: knownHosts, credentials: credentials, overlays: overlays))
             }
         }
+    }
+
+    /// The herdr-core Hosts' equivalent, with the same trust rules.
+    static func coreSessionFactory(
+        connector: any TransportConnector = SSHTransportConnector(),
+        knownHosts: any KnownHostsStore = UserDefaultsKnownHostsStore.shared,
+        credentials: HostCredentialsProvider = HostCredentialsProvider(),
+        overlays: OverlayNetworkRuntime = .shared
+    ) -> @Sendable (Host) -> HerdrCoreHostSession {
+        { host in
+            HerdrCoreHostSession {
+                try await connector.connectCore(
+                    settings: consoleSettings(
+                        for: host, knownHosts: knownHosts, credentials: credentials, overlays: overlays))
+            }
+        }
+    }
+
+    /// The tmux Hosts' equivalent, with the same trust rules. Each connection
+    /// starts from the paths the session holds, which it keeps as they move.
+    static func tmuxSessionFactory(
+        connector: any TransportConnector = SSHTransportConnector(),
+        knownHosts: any KnownHostsStore = UserDefaultsKnownHostsStore.shared,
+        credentials: HostCredentialsProvider = HostCredentialsProvider(),
+        overlays: OverlayNetworkRuntime = .shared
+    ) -> @Sendable (Host) -> TmuxHostSession {
+        { host in
+            TmuxHostSession(storedPaths: host.storedTmuxPaths) { paths in
+                var settings = try consoleSettings(
+                    for: host, knownHosts: knownHosts, credentials: credentials, overlays: overlays)
+                settings.tmuxPaths = paths
+                return try await connector.connectTmux(settings: settings)
+            }
+        }
+    }
+
+    /// The Rex Hosts' equivalent, with the same trust rules. Each connection
+    /// starts from the socket the session holds: the catalog's, then the one
+    /// a connection found.
+    static func rexSessionFactory(
+        connector: any TransportConnector = SSHTransportConnector(),
+        knownHosts: any KnownHostsStore = UserDefaultsKnownHostsStore.shared,
+        credentials: HostCredentialsProvider = HostCredentialsProvider(),
+        overlays: OverlayNetworkRuntime = .shared
+    ) -> @Sendable (Host) -> RexHostSession {
+        { host in
+            RexHostSession(storedSocket: host.rexSocket) { socket, previous in
+                var settings = try consoleSettings(
+                    for: host, knownHosts: knownHosts, credentials: credentials, overlays: overlays)
+                settings.rexSocket = socket
+                return try await connector.connectRex(settings: settings, resuming: previous)
+            }
+        }
+    }
+
+    nonisolated private static func consoleSettings(
+        for host: Host, knownHosts: any KnownHostsStore, credentials: HostCredentialsProvider,
+        overlays: OverlayNetworkRuntime
+    ) throws -> SSHTransportSettings {
+        let resolved: SSHCredentials
+        do {
+            resolved = try credentials.credentials(for: host)
+        } catch HostCredentialsError.passwordNotSet {
+            throw TransportError.authenticationFailed
+        }
+        return SSHTransportSettings(
+            host: host,
+            credentials: resolved,
+            hostKeyPolicy: HostKeyPolicy(knownHosts: knownHosts) { _ in false },
+            overlays: overlays)
+    }
+}
+
+// MARK: - gh on the Hosts (ADR 0065)
+extension ConsoleStore: GitHubHostAccess {
+    func isConnected(_ recordID: Host.ID) -> Bool {
+        hostStatuses[recordID] == .connected && projections[recordID] != nil
+    }
+
+    /// A Rex Host reached by a Windows named pipe (ADR 0049) is one from
+    /// its record: its connection reports no platform of its own.
+    func isNativeWindows(_ recordID: Host.ID) -> Bool {
+        catalog.first(where: { $0.id == recordID })?.rexSocket?.isWindowsPipe == true
+            || hostPlatforms[recordID] == .nativeWindows
+            || hostCoreKernels[recordID] == HerdrCoreLocator.windowsKernel
+    }
+
+    /// Straight to the desktop session on a connection whose gh needed it
+    /// before; the exec first otherwise. A write is sent once. git always
+    /// tries the exec first and leaves the route as it was: a fetch over
+    /// ssh, or of a public repository, needs no desktop session where gh
+    /// does.
+    func runGitHub(_ request: GitHubCLIRequest, on recordID: Host.ID) async throws -> GitHubCLIOutcome {
+        let projection = try projection(for: recordID)
+        let generation = projection.transportGeneration
+        let isGH = request.program == .gh
+        let mode: GitHubCLIScript.Mode = isGH && gitHubDesktopRoutes[recordID] == generation ? .desktop : .auto
+        let nonce = GitProbe.makeNonce()
+        let result = try await projection.runGitHubScript(
+            GitHubCLIScript.script(for: request, mode: mode, nonce: nonce), isMutation: request.isMutation)
+        guard let outcome = GitHubCLIOutcome(stdout: result.stdout, nonce: nonce) else {
+            throw GitHubCLIError.unreadableOutput
+        }
+        guard isGH, projections[recordID] === projection else { return outcome }
+        switch outcome.run?.route {
+        case .ran(.desktop):
+            gitHubDesktopRoutes[recordID] = generation
+        case .ran(.exec), .desktopUnavailable:
+            gitHubDesktopRoutes[recordID] = nil
+        case .desktopTimedOut, .failed, nil:
+            break
+        }
+        return outcome
+    }
+
+    func runGitHubSeamScript(_ script: Data, on recordID: Host.ID) async throws -> GitExecResult {
+        try await projection(for: recordID).runGitHubScript(script, isMutation: false)
+    }
+
+    func forgetGitHubRoutes(_ recordIDs: [Host.ID]) {
+        for id in recordIDs { gitHubDesktopRoutes[id] = nil }
+    }
+
+    /// The Agents GitHub's Send to Agent offers on a Host: the live ones on
+    /// any of its Servers whose Composer can send.
+    func gitHubSendTargets(on records: [Host.ID]) -> [ConsoleAgent] {
+        agents.filter { agent in
+            records.contains(agent.hostID) && !isSavedChat(agent.id) && capabilities(for: agent.hostID).composerSend
+        }
+    }
+}
+
+extension ConsoleStore {
+    func chatTranscriptAdapter(for program: ChatProgram) -> ChatTranscriptAdapter? {
+        chatAdapter(program)
+    }
+
+    func knowsHostPlatform(_ hostID: Host.ID) -> Bool {
+        chatPlatform(on: hostID) != nil
+    }
+
+    func readsConversations(of program: ChatProgram, on hostID: Host.ID) -> Bool {
+        let capabilities = capabilities(for: hostID)
+        guard capabilities.offersChat(for: program) else { return false }
+        return AgentChatAvailability.reads(
+            program, platform: chatPlatform(on: hostID),
+            readsChatOnNativeWindows: readsChatOnNativeWindows(on: hostID, capabilities),
+            hasAdapter: { chatAdapter($0) != nil })
+    }
+
+    func conversationHolders(on hostID: Host.ID) async -> [ResumableConversation.ID: ConsoleAgent] {
+        guard let projection = projections[hostID] else { return [:] }
+        let host = projection.host
+        let coreScope = projection.usesProcessBoundChat ? projection.chatCacheScope : nil
+        var holders: [ResumableConversation.ID: ConsoleAgent] = [:]
+        for row in projection.agentsByPane.values {
+            guard let chatProgram = ChatProgram(rawValue: row.agent.kind),
+                let program = ResumableProgram(chatProgram)
+            else { continue }
+            var sessions: [String] = []
+            if program == .agy, let root = agyTitles.rootConversationID(for: row) { sessions.append(root) }
+            if let followed = chatStores[row.id]?.followedConversation, followed.program == chatProgram {
+                sessions.append(followed.sessionID)
+            }
+            for session in [row.agent.agentSession, resumeSeed(for: row.id)] {
+                if case .bound(let reported) = ConversationReference.resolve(session), reported.program == chatProgram {
+                    sessions.append(reported.sessionID)
+                }
+            }
+            if !projection.usesProcessBoundChat || coreScope != nil,
+                case .bound(let cached) = ConversationReference.resolve(
+                    await cachedChats.cachedSession(for: row.agent, on: host, coreScope: coreScope)),
+                cached.program == chatProgram
+            {
+                sessions.append(cached.sessionID)
+            }
+            for session in sessions {
+                let id = ResumableConversation(
+                    program: program, sessionID: ConversationReference.canonicalUUID(session) ?? session
+                ).id
+                if holders[id] == nil { holders[id] = row }
+            }
+        }
+        return holders
     }
 }

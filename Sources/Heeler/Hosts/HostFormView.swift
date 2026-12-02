@@ -1,137 +1,51 @@
 import SwiftUI
 
-/// Add/edit form for a Host. Device-key auth shows the copyable
-/// `authorized_keys` line (generated on device, never exported beyond its
-/// public half); the password goes straight to the Keychain via `HostStore`.
+/// Edit Host: its name, account, Routes and authentication. A save reaches
+/// every record of the Host, one for each Server that is on (ADR 0047); its
+/// Servers are turned on and off in Host detail, never here, and a Host is
+/// added by `NewHostWizardView`. The password goes straight to the Keychain
+/// via `HostStore`.
 struct HostFormView: View {
     let store: HostStore
-    var editing: Host?
-    var onSaved: ((Host) -> Void)?
+    /// One of the Host's records, under the name the Host goes by
+    /// (`HostMachine.formRecord`).
+    let editing: Host
 
     @State private var draft: HostDraft
-    @State private var authorizedKeysLine: String?
-    @State private var rsaPublicKeyLine: String?
-    @State private var didCopyKeyLine = false
-    @State private var saveFailed = false
-    @State private var deviceKeyIsCorrupt = false
-    @State private var rsaKeyIsCorrupt = false
-    @State private var isConfirmingDeviceKeyReplacement = false
-    @State private var isConfirmingRSAKeyReplacement = false
-    @State private var deviceKeyReplacementError: String?
-    @State private var rsaKeyReplacementError: String?
+    @State private var saveErrorMessage: String?
+    @State private var routePath: [HostRoutePage] = []
+    @State private var isEditingRoutes = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let credentials = HostCredentialsProvider()
-
-    init(store: HostStore, editing: Host? = nil, onSaved: ((Host) -> Void)? = nil) {
+    init(store: HostStore, editing: Host) {
         self.store = store
         self.editing = editing
-        self.onSaved = onSaved
-        _draft = State(initialValue: editing.map(HostDraft.init) ?? HostDraft())
+        _draft = State(initialValue: HostDraft(host: editing))
     }
 
-    /// Adds a new Host starting from `prefill`, as Duplicate does: saving
-    /// never touches the Host the draft was copied from.
-    init(store: HostStore, prefill: HostDraft, onSaved: ((Host) -> Void)? = nil) {
-        self.store = store
-        self.editing = nil
-        self.onSaved = onSaved
-        _draft = State(initialValue: prefill)
+    private var hasUnsavedChanges: Bool {
+        draft != HostDraft(host: editing)
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $routePath) {
             Form {
-                Section("Host") {
-                    TextField("Name (optional)", text: $draft.name)
-                    TextField("Address", text: $draft.address)
-                        .textContentType(.URL)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                    TextField("Port", text: $draft.port)
-                        .keyboardType(.numberPad)
-                    TextField("User", text: $draft.username)
-                        .textContentType(.username)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                }
-
-                Section {
-                    Picker("Method", selection: $draft.authMethod) {
-                        Text("Device Key").tag(Host.AuthMethod.deviceKey)
-                        Text("RSA Key").tag(Host.AuthMethod.rsaKey)
-                        Text("Password").tag(Host.AuthMethod.password)
-                    }
-                    .onChange(of: draft.authMethod) {
-                        didCopyKeyLine = false
-                        if draft.authMethod == .rsaKey,
-                           rsaPublicKeyLine == nil,
-                           !rsaKeyIsCorrupt
-                        {
-                            loadRSAKey()
-                        }
-                    }
-                    switch draft.authMethod {
-                    case .deviceKey:
-                        deviceKeySection
-                    case .rsaKey:
-                        rsaKeySection
-                    case .password:
-                        SecureField(
-                            editing == nil ? "Password" : "Password (blank keeps current)",
-                            text: $draft.password)
-                    }
-                } header: {
-                    Text("Authentication")
-                } footer: {
-                    switch draft.authMethod {
-                    case .deviceKey:
-                        Text(
-                            "Add this line to ~/.ssh/authorized_keys on the Host. "
-                                + "The private key never leaves this device.")
-                    case .rsaKey:
-                        Text(
-                            "Register this public key wherever the Host accepts SSH identities. "
-                                + "The private key never leaves this device.")
-                    case .password:
-                        EmptyView()
-                    }
-                }
-
-                Section {
-                    TextField("Session name", text: $draft.sessionName)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                } header: {
-                    Text("herdr Session")
-                } footer: {
-                    Text("Leave blank for the default herdr session.")
-                }
-
-                Section {
-                    TextField("Jump Host address (optional)", text: $draft.jumpAddress)
-                        .textContentType(.URL)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                    if draft.usesJumpHost {
-                        TextField("Jump Host port", text: $draft.jumpPort)
-                            .keyboardType(.numberPad)
-                        TextField("Jump Host user (blank = same as Host)", text: $draft.jumpUsername)
-                            .textContentType(.username)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                    }
-                } header: {
-                    Text("Jump Host")
-                } footer: {
-                    if draft.usesJumpHost {
-                        Text(jumpHostFooter)
-                    } else {
-                        Text("Leave blank to connect to the Host directly.")
-                    }
+                formSections
+            }
+            .environment(\.editMode, .constant(isEditingRoutes ? .active : .inactive))
+            .onChange(of: draft.routes.count) { _, count in
+                if count < 2 { isEditingRoutes = false }
+            }
+            .navigationDestination(for: HostRoutePage.self) { page in
+                switch page {
+                case .route(let routeID):
+                    HostRouteFormView(draft: $draft, routeID: routeID, otherHosts: otherHosts)
+                case .newRoute:
+                    NewHostRouteView(draft: $draft, otherHosts: otherHosts)
                 }
             }
-            .navigationTitle(editing == nil ? "Add Host" : "Edit Host")
+            .navigationTitle("Edit Host")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -142,203 +56,119 @@ struct HostFormView: View {
                         .disabled(!draft.canSave(editing: editing))
                 }
             }
-            .alert("Could not save the Host", isPresented: $saveFailed) {
-                Button("OK", role: .cancel) {}
-            }
             .alert(
-                "Could not replace the Device Key",
+                "Could not save the Host",
                 isPresented: Binding(
-                    get: { deviceKeyReplacementError != nil },
-                    set: { if !$0 { deviceKeyReplacementError = nil } })
+                    get: { saveErrorMessage != nil },
+                    set: { if !$0 { saveErrorMessage = nil } })
             ) {
-                Button("OK", role: .cancel) {}
+                Button("OK", role: .cancel) { saveErrorMessage = nil }
             } message: {
-                Text(deviceKeyReplacementError ?? "")
-            }
-            .alert(
-                "Could not replace the RSA Key",
-                isPresented: Binding(
-                    get: { rsaKeyReplacementError != nil },
-                    set: { if !$0 { rsaKeyReplacementError = nil } })
-            ) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(rsaKeyReplacementError ?? "")
-            }
-            .confirmationDialog(
-                "Replace the Device Key?",
-                isPresented: $isConfirmingDeviceKeyReplacement,
-                titleVisibility: .visible
-            ) {
-                Button("Replace Device Key", role: .destructive) { replaceDeviceKey() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(
-                    "Every Host using Device Key authentication will reject the replacement "
-                        + "until you add its new public key to ~/.ssh/authorized_keys.")
-            }
-            .confirmationDialog(
-                "Replace the RSA Key?",
-                isPresented: $isConfirmingRSAKeyReplacement,
-                titleVisibility: .visible
-            ) {
-                Button("Replace RSA Key", role: .destructive) { replaceRSAKey() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(
-                    "Every Host using RSA Key authentication will reject the replacement "
-                        + "until you register its new public key on that Host.")
-            }
-            .task {
-                loadDeviceKey()
-                if draft.authMethod == .rsaKey {
-                    loadRSAKey()
-                }
+                Text(saveErrorMessage ?? "")
             }
         }
+        .interactiveDismissDisabled(hasUnsavedChanges)
     }
 
-    private var jumpHostFooter: String {
-        let credentialRequirement =
-            switch draft.authMethod {
-            case .deviceKey:
-                "Both machines must authorize the Device Key."
-            case .rsaKey:
-                "Both machines must authorize the RSA Key."
-            case .password:
-                "Both machines must accept the same password; separate passwords are not supported."
-            }
-        return "The Host's Address and Port are resolved from the Jump Host, usually through "
-            + "a loopback-only reverse tunnel. \(credentialRequirement) You confirm each "
-            + "machine's host key fingerprint independently on first connect."
-    }
-
+    /// Split out of `body` so the type checker sees two smaller
+    /// expressions instead of one very long modifier chain.
     @ViewBuilder
-    private var deviceKeySection: some View {
-        if let authorizedKeysLine {
-            Text(authorizedKeysLine)
-                .font(.caption.monospaced())
-                .lineLimit(3)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-            Button {
-                UIPasteboard.general.string = authorizedKeysLine
-                didCopyKeyLine = true
-            } label: {
-                Label(
-                    didCopyKeyLine ? "Copied" : "Copy authorized_keys Line",
-                    systemImage: didCopyKeyLine ? "checkmark" : "doc.on.doc")
-            }
-        } else {
-            Label(
-                deviceKeyIsCorrupt ? "Device key is corrupted" : "Device key unavailable",
-                systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.red)
-            if deviceKeyIsCorrupt {
-                Button("Replace Device Key", role: .destructive) {
-                    isConfirmingDeviceKeyReplacement = true
-                }
-            } else {
-                Button("Try Again") { loadDeviceKey() }
-            }
+    private var formSections: some View {
+        Section("Host") {
+            TextField("Name (optional)", text: $draft.name)
+            TextField("User", text: $draft.username)
+                .textContentType(.username)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
         }
+
+        routesSection
+
+        HostAuthenticationSection(
+            authMethod: $draft.authMethod, password: $draft.password,
+            passwordPrompt: String(localized: "Password (blank keeps current)"))
     }
 
-    @ViewBuilder
-    private var rsaKeySection: some View {
-        if let rsaPublicKeyLine {
-            Text(rsaPublicKeyLine)
-                .font(.caption.monospaced())
-                .lineLimit(3)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-            Button {
-                UIPasteboard.general.string = rsaPublicKeyLine
-                didCopyKeyLine = true
-            } label: {
-                Label(
-                    didCopyKeyLine ? "Copied" : "Copy RSA Public Key",
-                    systemImage: didCopyKeyLine ? "checkmark" : "doc.on.doc")
+    /// Every route, one row each opening its own page, then Add Route.
+    private var routesSection: some View {
+        Section {
+            ForEach(draft.routes) { @Sendable [routeCount = draft.routes.count] route in
+                NavigationLink(value: HostRoutePage.route(route.id)) {
+                    HostRouteRow(route: route)
+                }
+                .deleteDisabled(routeCount < 2)
             }
-        } else {
-            Label(
-                rsaKeyIsCorrupt ? "RSA Key is corrupted" : "RSA Key unavailable",
-                systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.red)
-            if !rsaKeyIsCorrupt {
-                Button("Try Again") { loadRSAKey() }
-            } else {
-                Button("Replace RSA Key", role: .destructive) {
-                    isConfirmingRSAKeyReplacement = true
+            .onDelete { draft.removeRoutes(atOffsets: $0) }
+            .onMove { draft.moveRoutes(fromOffsets: $0, toOffset: $1) }
+            if !isEditingRoutes {
+                addRouteButton
+            }
+        } header: {
+            HStack {
+                Text("Routes")
+                Spacer()
+                if draft.routes.count > 1 {
+                    Button(isEditingRoutes ? "Done" : "Edit") {
+                        withAnimation(reduceMotion ? nil : .default) { isEditingRoutes.toggle() }
+                    }
+                    .font(.subheadline)
+                    .textCase(nil)
+                    .accessibilityLabel(isEditingRoutes ? String(localized: "Done Editing Routes") : String(localized: "Edit Routes"))
                 }
             }
+        } footer: {
+            if draft.routes.isEmpty {
+                Text(
+                    String(localized: "Add the address Heeler connects to: directly, over an overlay network, or through a Jump Host."))
+            } else if draft.routes.count > 1 {
+                Text(
+                    String(localized: "Heeler tries every route when it connects, and every server on the Host uses the first that reaches it. Routes over this device's own network start first, and Heeler moves to one of them when it comes into reach."))
+            } else {
+                Text(
+                    String(localized: "Add another way to reach this Host, such as its LAN address at home and an overlay network or Jump Host elsewhere."))
+            }
         }
     }
 
-    private func loadDeviceKey() {
-        do {
-            let key = try credentials.deviceKey()
-            authorizedKeysLine = key.authorizedKeysLine(comment: "heeler")
-            deviceKeyIsCorrupt = false
-        } catch DeviceKeyStoreError.storedKeyCorrupt {
-            authorizedKeysLine = nil
-            deviceKeyIsCorrupt = true
-        } catch {
-            authorizedKeysLine = nil
-            deviceKeyIsCorrupt = false
+    private var addRouteButton: some View {
+        Button {
+            routePath.append(.newRoute)
+        } label: {
+            Label("Add Route", systemImage: "plus")
         }
     }
 
-    private func loadRSAKey() {
-        do {
-            let key = try credentials.rsaKey()
-            rsaPublicKeyLine = key.authorizedKeysLine(comment: "heeler rsa")
-            rsaKeyIsCorrupt = false
-        } catch RSAKeyStoreError.storedKeyCorrupt {
-            rsaPublicKeyLine = nil
-            rsaKeyIsCorrupt = true
-        } catch {
-            rsaPublicKeyLine = nil
-            rsaKeyIsCorrupt = false
-        }
-    }
-
-    private func replaceDeviceKey() {
-        do {
-            let key = try credentials.replaceDeviceKey()
-            authorizedKeysLine = key.authorizedKeysLine(comment: "heeler")
-            deviceKeyIsCorrupt = false
-            didCopyKeyLine = false
-        } catch {
-            deviceKeyReplacementError = "The replacement could not be saved to the Keychain."
-        }
-    }
-
-    private func replaceRSAKey() {
-        do {
-            let key = try credentials.replaceRSAKey()
-            rsaPublicKeyLine = key.authorizedKeysLine(comment: "heeler rsa")
-            rsaKeyIsCorrupt = false
-            didCopyKeyLine = false
-        } catch {
-            rsaKeyReplacementError = "The replacement could not be saved to the Keychain."
-        }
+    /// The Host being edited, in each of its records, is not another Host for
+    /// the peer picker to tag.
+    private var otherHosts: [Host] {
+        guard let machine = store.machine(containing: editing.id) else { return store.hosts }
+        return store.hosts.filter { !machine.contains($0.id) }
     }
 
     private func save() {
-        guard draft.canSave(editing: editing) else { return }
-        guard let host = draft.makeHost(id: editing?.id ?? UUID()) else { return }
+        guard draft.canSave(editing: editing), let host = draft.makeHost(id: editing.id) else { return }
         do {
-            if editing == nil {
-                try store.add(host, password: draft.passwordUpdate)
-            } else {
-                try store.update(host, password: draft.passwordUpdate)
-            }
+            try store.updateHost(with: host, password: draft.passwordUpdate)
         } catch {
-            saveFailed = true
+            saveErrorMessage = Self.saveFailureMessage(for: error)
             return
         }
         dismiss()
-        onSaved?(host)
+    }
+
+    private static func saveFailureMessage(for error: any Error) -> String {
+        switch error {
+        case HostStoreError.unknownHost:
+            return String(localized: "This Host is no longer in the catalog.")
+        case HostStoreError.catalogUnreadable:
+            return String(localized: "The Host catalog could not be read, so changes were not saved.")
+        case HostStoreError.sessionNameRefused(let reason):
+            return reason
+        default:
+            let description = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+            return description.isEmpty
+                ? String(localized: "The changes could not be saved.")
+                : description
+        }
     }
 }

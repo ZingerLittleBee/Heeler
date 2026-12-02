@@ -1,7 +1,5 @@
 import Foundation
-import SwiftUI
 import Testing
-import UIKit
 
 @testable import Heeler
 
@@ -75,84 +73,6 @@ struct ShellTerminalStoreTests {
                         workspaceID: "workspace-1",
                         cwd: "/repo/current task")
                 ])
-    }
-
-    @Test func shellSurfaceEnablesDirectTerminalInputAndShellAppropriateKeys() async throws {
-        let transport = ScriptedTransport()
-        let store = ShellTerminalStore(
-            identity: ShellTerminalIdentity(
-                paneID: "w1:p-shell",
-                tabID: "w1:t-shell",
-                terminalID: "term-shell"),
-            transportGeneration: 1,
-            isOnStage: { true },
-            runTerminal: terminalRunner(transport))
-        let defaults = UserDefaults(suiteName: "shell-terminal-\(UUID())") ?? .standard
-        let settings = TerminalSettings(
-            themes: TerminalThemeSettings(defaults: defaults),
-            zoom: TerminalZoomSettings(defaults: defaults),
-            fonts: TerminalFontSettings(defaults: defaults),
-            snippets: SnippetStore(defaults: defaults))
-        // The screen that opened this terminal left the keyboard up.
-        let keyboardHandoff = TerminalKeyboardHandoff()
-        keyboardHandoff.armShellTerminal()
-        let controller = UIHostingController(
-            rootView: ShellTerminalView(
-                store: store,
-                agentID: ConsoleAgent.ID(hostID: UUID(), paneID: "w1:p-agent"),
-                terminal: settings,
-                activity: AppActivityCoordinator(),
-                isReturning: false,
-                keyboardHandoff: keyboardHandoff,
-                onBack: {}))
-        let window = AgentSurfaceReplacementTests.makeLocalTestWindow(
-            frame: CGRect(x: 0, y: 0, width: 402, height: 874),
-            rootViewController: controller)
-        defer { window.isHidden = true }
-
-        controller.view.layoutIfNeeded()
-        try #require(
-            await eventually {
-                controller.view.layoutIfNeeded()
-                return await transport.attachRequests.count == 1
-            })
-        #expect(await transport.emitAttachOutput(Data("shell".utf8)))
-        try #require(await eventually { store.terminalStatus == .live })
-        let terminal = try #require(
-            AgentSurfaceReplacementTests.terminals(in: controller.view).first)
-
-        #expect(terminal.isLocalInputEnabled)
-        // The keyboard state travels with the user: the armed handoff makes
-        // the surface claim first responder as it reaches the window, and
-        // the one-shot is spent so a later open starts from its own screen.
-        #expect(terminal.isFirstResponder)
-        #expect(terminal.keyboardMode == .text)
-        #expect(!keyboardHandoff.consumeShellTerminal())
-        // No title bar: navigation lives behind the input row's More button,
-        // which is present while the keyboard is down. The app test runner
-        // enables simulator accessibility before launching the host; polling
-        // here only waits for layout to publish the row's elements.
-        var labels = Set<String>()
-        _ = await eventually {
-            controller.view.layoutIfNeeded()
-            labels = AgentSurfaceReplacementTests.accessibilityLabels(in: controller.view)
-            return labels.contains("More") && labels.contains("Paste")
-        }
-        #expect(labels.contains("More"))
-        #expect(labels.contains("Paste"))
-        #expect(!labels.contains("Insert New Line"), "Shift+Enter lives on the Keys keyboard")
-        // No Snippets or Skills on a shell terminal: its Keys dock offers the
-        // full keyboard and Appearance alone.
-        #expect(ShellTerminalKeysDock.tabs == [.controls, .appearance])
-        let keyboard = TerminalKeyboardControl()
-        keyboard.terminal = terminal
-        keyboard.sendTerminalKey(.enter)
-        try #require(
-            await eventually {
-                await transport.attachInputs.contains(.keystrokes(Data([0x0D])))
-            })
-
-        await store.leave().value
     }
 
     @Test func createdIdentityBecomesALocalDestinationWithoutChangingRouterPath() async throws {
@@ -804,6 +724,74 @@ struct ShellTerminalStoreTests {
         #expect(!store.isClosingTerminal)
     }
 
+    /// Nothing went: this shell's core is gone, whose tab is no longer there to
+    /// be still open.
+    @Test func closeTerminalSaysSoWhenItsCoreIsGone() async throws {
+        let transport = ScriptedTransport()
+        var forgets = 0
+        let store = makeOpenStore(
+            agent: makeAgent(),
+            transport: transport,
+            forgetTerminal: { forgets += 1 },
+            closeRemoteTerminal: { _ in throw TransportError.herdrCoreTerminalGone })
+        store.open()
+        _ = try await shell(in: store)
+
+        store.closeTerminal()
+
+        try #require(await eventually { store.closeFailureMessage != nil })
+        #expect(
+            store.closeFailureMessage
+                == "This Terminal belongs to a core that is gone: Nothing was sent. Open it again from the list.")
+        #expect(store.shell != nil)
+        #expect(forgets == 0)
+    }
+
+    /// A close nobody answered may have happened, so it does not say the tab
+    /// is still open, and sends nothing more.
+    @Test func closeTerminalSaysSoWhenTheHostDidNotConfirm() async throws {
+        let transport = ScriptedTransport()
+        var forgets = 0
+        let store = makeOpenStore(
+            agent: makeAgent(),
+            transport: transport,
+            forgetTerminal: { forgets += 1 },
+            closeRemoteTerminal: { _ in throw TransportError.coreMutationOutcomeUnknown })
+        store.open()
+        _ = try await shell(in: store)
+
+        store.closeTerminal()
+
+        try #require(await eventually { store.closeFailureMessage != nil })
+        #expect(
+            store.closeFailureMessage
+                == "The Host did not confirm the close. The Terminal may already have ended, "
+                + "so check it before trying again.")
+        #expect(store.shell != nil)
+        #expect(forgets == 0)
+    }
+
+    /// A core that refused the kill left the Shell running. A Herdr TUI answer of
+    /// the same kind means the tab is gone, which the test above keeps.
+    @Test func closeTerminalStaysInTheShellWhenTheCoreRefusedTheKill() async throws {
+        let transport = ScriptedTransport()
+        var forgets = 0
+        let store = makeOpenStore(
+            agent: makeAgent(),
+            transport: transport,
+            forgetTerminal: { forgets += 1 },
+            closeRemoteTerminal: { _ in throw HerdrCoreCloseRefusal(message: "no") })
+        store.open()
+        _ = try await shell(in: store)
+
+        store.closeTerminal()
+
+        try #require(await eventually { store.closeFailureMessage != nil })
+        #expect(store.closeFailureMessage == "Herdr Core rejected the close: no")
+        #expect(store.shell != nil)
+        #expect(forgets == 0)
+    }
+
     private func makeOpenStore(
         agent: ConsoleAgent,
         transport: ScriptedTransport,
@@ -835,6 +823,87 @@ struct ShellTerminalStoreTests {
             forgetTerminal: forgetTerminal,
             verifyTerminal: verifyTerminal,
             closeRemoteTerminal: closeRemoteTerminal)
+    }
+
+    @Test func aReattachWaitingForItsTransportKeepsItsTerminalWhenTheHostRedials() async throws {
+        let (transport, generation, store) = try await liveStoreWithGenerationSource()
+        let surface = store.terminalID
+        let waiting = ScriptedTransportCallGate()
+        await generation.gateNextAcquisition(using: waiting)
+
+        await transport.failAttachStream(.sshUnreachable(detail: "connection lost"))
+        try #require(await eventually { store.terminalStatus == .reconnecting })
+        store.transportGenerationDidChange(2)
+        await generation.set(2)
+        await waiting.open()
+
+        try #require(await eventually { await transport.hasLiveAttachSession })
+        #expect(await transport.emitAttachOutput(Data("recovered".utf8)))
+        try #require(await eventually { store.terminalStatus == .live })
+        #expect(store.terminalID == surface)
+        #expect(await transport.attachRequests.count == 2)
+    }
+
+    @Test func aReattachHoldingAnOlderTransportIsReplacedWhenTheHostRedials() async throws {
+        let (transport, _, store) = try await liveStoreWithGenerationSource()
+        let surface = store.terminalID
+        let opening = ScriptedTransportCallGate()
+        await transport.gateNextAttachSession(using: opening)
+
+        await transport.failAttachStream(.sshUnreachable(detail: "connection lost"))
+        await opening.waitForEntry()
+        #expect(store.terminalStatus == .reconnecting)
+        store.transportGenerationDidChange(2)
+        await opening.open()
+
+        try #require(await eventually { store.terminalID != surface })
+    }
+
+    @Test func inputDuringAReattachWaitsForTheNewOutput() async throws {
+        let (transport, _, store) = try await liveStoreWithGenerationSource()
+        let opening = ScriptedTransportCallGate()
+        await transport.gateNextAttachSession(using: opening)
+
+        await transport.failAttachStream(.sshUnreachable(detail: "connection lost"))
+        await opening.waitForEntry()
+        store.viewDidResize(cols: 100, rows: 30)
+        await opening.open()
+        // The catch-up resize follows the point a writer used to be installed.
+        try #require(await eventually {
+            await transport.attachInputs.contains(.resize(cols: 100, rows: 30))
+        })
+        #expect(store.terminalStatus == .reconnecting)
+        // The channel is open, but the screen still shows the lost session.
+        store.send(Data("y".utf8))
+        store.requestPaste("y", bracketedPaste: false)
+
+        #expect(await transport.emitAttachOutput(Data("recovered".utf8)))
+        try #require(await eventually { store.terminalStatus == .live })
+        store.send(Data("n".utf8))
+        func keystrokes() async -> [Data] {
+            await transport.attachInputs.compactMap {
+                if case .keystrokes(let bytes) = $0 { bytes } else { nil }
+            }
+        }
+        try #require(await eventually { await !keystrokes().isEmpty })
+        #expect(await keystrokes() == [Data("n".utf8)])
+    }
+
+    private func liveStoreWithGenerationSource() async throws -> (
+        ScriptedTransport, ShellTerminalGenerationSource, ShellTerminalStore
+    ) {
+        let transport = ScriptedTransport()
+        let generation = ShellTerminalGenerationSource(1)
+        let store = makeShellStore { request, handler in
+            await handler.transportDidBecomeReady(await generation.acquire())
+            let session = try await transport.attachTerminal(request)
+            try await handler.runEndingSession(session)
+        }
+        store.viewDidResize(cols: 80, rows: 24)
+        try #require(await eventually { await transport.hasLiveAttachSession })
+        #expect(await transport.emitAttachOutput(Data("shell".utf8)))
+        try #require(await eventually { store.terminalStatus == .live })
+        return (transport, generation, store)
     }
 
     private func terminalRunner(_ transport: ScriptedTransport) -> TerminalSessionRunner {
@@ -892,10 +961,11 @@ struct ShellTerminalStoreTests {
         timeout: Duration = .seconds(2),
         _ condition: () async -> Bool
     ) async -> Bool {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
             if await condition() { return true }
             try? await Task.sleep(for: .milliseconds(5))
+            budget.charge()
         }
         return await condition()
     }

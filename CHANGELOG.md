@@ -9,10 +9,1215 @@ Entries reference the pull request that made the change.
 
 ### Added
 
-- Detailed Alerts, a per-Host notification setting that is off by default.
-  When it is on, an Agent Notification shows `workspace · tab` as its title,
-  the status, Agent kind, and launch directory as its body, and an Open
-  action that names the Agent. Requires the updated Heeler plugin. (#429)
+- Detailed Alerts, a per-Host notification setting that is off by default. When it is on, an Agent Notification shows `workspace · tab` as its title, the status, Agent kind, and launch directory as its body, and an Open action that names the Agent. Requires the updated Heeler plugin. (PR #429)
+- Open an HTML file in **Files** as a web page, such as a report an Agent wrote, instead of reading its source. Choose **View Source** from the **More** menu to read the HTML, and **View Rendered** to go back. Pictures and styles the page loads from other files next to it don't show; ones written into the page do. Links to websites open in your browser. (PR #967)
+- Resume a Claude Code, Codex or Antigravity CLI conversation saved on a Host. Choose **Resume** from the Agents tab's **+** menu or under **No Agents**, or press ⌥⌘N, to see the Host's conversations from the last 30 days grouped by directory, read one, and resume it in the Workspace already open at its directory, or in a new one there. A conversation that an Agent already has open opens that Agent instead. (PR #966)
+- Switch a running Claude Code, Codex or Antigravity CLI Agent to another of its conversations from **Chat**: type `/resume`, pick a conversation and read it, then switch. The Agent switches in its own terminal and Chat follows, noting the conversation you left, or says so when it can't confirm the switch and offers the terminal. Not offered on native Windows Hosts. (PR #966)
+- Read the new [Herdr page](https://heelerapp.com/herdr) on the website, on using Heeler with Herdr TUI and the Herdr desktop app, and the new [Agent Notifications guide](https://docs.heelerapp.com/notifications) in the docs, in English and Chinese. (PR #958)
+- Open an Antigravity CLI Agent's **Chat** on macOS and Linux Rex Hosts before its first conversation. Answer its folder trust prompt from a card, send the first message from Chat, and answer its approvals there afterwards instead of switching to its terminal. This works for an `agy` started with no arguments; commands still go through the terminal. (PR #956)
+- See Claude Code's notices, such as a plugin's messages, in **Chat** as small gray lines, and tap a command's output that ends in "…", such as `/context`, to see all of it. (PR #946)
+
+### Changed
+
+- Show the Terminals and Agents lists waiting for a Host to connect, reconnect or list what it runs as the link from your iPhone or iPad to the Host that an Agent detail shows, with no buttons under it and no search field above it, where they showed a spinner with **Show Host Issues** and **Retry**. Tap the Host's status in the corner to see what went wrong or retry. (PR #968)
+- Show the buttons under **No Agents**, **No Hosts**, **No Terminals** and **Agent Gone** as the capsule buttons on **Chat**'s status screens, with **New Agent**, **Add Host** and **New Terminal** first. The Agents tab's **+** menu also offers **New Terminal**. (PR #966)
+- Find the website at [heelerapp.com](https://heelerapp.com) and the docs at [docs.heelerapp.com](https://docs.heelerapp.com). Links to the old addresses open the same page there, and the app's docs links use the new address. (PR #958)
+- Show a Devin CLI or Droid conversation's session ID in the **Chat** header title beside the model, with **Copy Session ID** in the **More** menu, instead of in a separate strip below the header. (PR #957)
+- Show every status in the Dynamic Island with its count, and the computer's letter when you have two or more computers. Touch and hold shows up to three Agent cards and the rest counted by status. With several computers, the one with an Agent that needs you shows first; otherwise the one that changed most recently. (PR #848)
+- See up to two Agent tasks on a Host's Lock Screen Live Activity, with the remaining Agents counted by status in the footer. Tap a task to open its Agent. (PR #848)
+- Read a **Chat** turn's text before its image thumbnails: a thumbnail waits while the Chat reads its conversation, showing a spinner in its place. Tap a thumbnail that is still loading to open the image at once; its read goes before every other thumbnail. (PR #951)
+
+### Fixed
+
+- Load **Chat** again on the next read when the SFTP channel it reads the conversation through fails, showing **Connection dropped** meanwhile. Chat said "The conversation file cannot be read" with "SFTP status 0" and advice to check the file's permissions on the Host, which were never the cause, and kept reading over the channel that had just failed, so the error could repeat until the channel closed on its own. (PR #960)
+- Show a Claude Code background command that is still running above the Composer in **Chat**, even when it started so long ago that Chat has not loaded the message that started it. In a long, busy conversation, a server or driver started earlier could keep running with nothing listed. (PR #964)
+- Show a reply's formatting, such as bold text and lists, when you read a conversation under **Choose a Conversation** in **Chat**. The preview showed Markdown's marks, such as `**`, as text. (PR #966)
+- End a web address an Agent writes in **Chat** without Markdown where the address ends, before punctuation such as `）`, `。` or `，` and the words after it. In Chinese text the link took in everything up to the next space, so tapping it opened a page that doesn't exist. (PR #955)
+- Show **No Messages Yet** in about 2 seconds when you open **Chat** for a Claude Code Agent you just started on a Rex, tmux or herdr-core Host, instead of **Looking for the conversation…** for about 14 seconds on a Host with many projects, and show the reply to a message sent meanwhile soon after Claude Code saves it. The banner saying Claude Code saves the conversation once it has a first message no longer shows above it. (PR #954)
+- Keep Heeler responsive while a **Chat** on screen spends several seconds reading, such as over a slow connection. Work waiting for it could pile up until the app froze for seconds at a time. (PR #954)
+- Expand a step or notice at the bottom of **Chat** on the first tap right after making the text size larger. The tap registered, but the row stayed drawn collapsed until you scrolled it away and back. (PR #953)
+- Keep the link from your iPhone or iPad to the Host moving while an Agent detail shows **Loading Agents…** right after launch, and let its change to a solid line with a ring on the Host draw. On a Rex Host its dots froze for about half a second while the Agent detail was being built, and the status could stay dim. (PR #947)
+- Show each folder's own contents in **Files** and **Choose a Folder…** after a listing was cut short over a slow connection, for example by closing **Choose a Folder…** under **Accounts** while it loaded. The next folder Heeler listed could show names from the unfinished one mixed in with its own. (PR #945)
+- Clear "Sent. It hasn't appeared in the conversation yet." under a new Agent's first message in **Chat** when the Agent wrote more than 8 MiB before Chat first read the conversation: Chat now reads back up to 32 MiB to find it. (PR #944)
+- Keep a message sent from **Chat** before the Agent reported its conversation: it now shows above the reply once the Agent records it, or says "Sent. It hasn't appeared in the conversation yet." if it never does, instead of disappearing. (PR #944)
+- Stop receiving Agent Notifications that read only "Agent update" and open nothing when tapped. When Heeler connects to a Host, it now removes this device's registrations there that carry a Notification Key the device no longer holds, such as one left behind when the Host was removed while unreachable. (PR #942)
+- See an Oh My Pi installed with `bun add -g` in **Chat** on a Mac, and its status on tmux Hosts. Chat said **Can't Tell the Conversation**, and the status read Unknown because Heeler's extension made Bun download Pi from npm inside Oh My Pi; the status fix comes with Host Helper 0.5.16. (PR #943)
+- Keep an Agent's terminal updating over a slow connection while **Files** lists a folder or Heeler uploads an attachment. Each step of the listing or upload held up the whole connection until its reply had arrived behind the terminal's output, so the terminal could stop for seconds and then show everything at once. (PR #941)
+- Submit a multi-question Claude Code ask from the **Chat** card when Claude's review page wraps long questions or answers on a phone, or quotes checked options that contain commas. Heeler stopped on **Waiting for Input** saying the review listed other answers. When the review really differs, the notice now names the question. (PR #940)
+- See a Claude Code Code Mode script's result only in its tool rows in **Chat**. Chat showed each result as a Queued message from you until the turn ended. (PR #937)
+- Send from **Chat** to a fullscreen Claude Code on a herdr-core Host when the terminal had text on its screen before Claude started. Chat could hold every message with "Claude's input box is not on screen." while the input box was empty and showing. (PR #936)
+- Load a conversation left open in **Chat** when Heeler comes back after a long time away. Chat could keep loading until you switched to the terminal and back. (PR #935)
+- Improve SSH, tmux, Rex, and Chat reliability: prevent Jump Host outbound stalls and busy-spins, bound slow-link SFTP write chunks to 128 KiB so cancelled uploads keep the SSH session healthy, clamp jittered reconnect delays to `maxDelay`, flush tmux control-client writes before acknowledging pane input, serialize Rex terminal size-ownership leaves ahead of later takes, flush Console rebuilds immediately after Composer Stop, avoid flushing stale cached Chat directories before host-key revalidation, guard cached Chat restore against evidence-rejected sessions while preserving offline Saved Chats, and treat an Amp foreground change during plugin installation as a foreground change rather than an unidentified error. (PR #920)
+
+## [0.1.25]
+
+### Added
+
+- Tap **Stop** in an Antigravity CLI Agent's **Chat** on macOS and Linux Rex Hosts once Heeler has identified its conversation, as on other Hosts. Stop interrupts the turn and then ends the background commands that turn started, through Antigravity CLI's `/tasks`. A command Heeler can't end is named under the Composer with how to stop it in the terminal. (PR #917)
+- See Changes totals in the Agents list, the branch and totals on the Agent detail's status line, and the branch on **By Workspace** repository cards for Rex Agents on macOS and Linux. (PR #909)
+- Use **Copy Pane ID** on Rex Hosts. It copies the terminal's block id (`block:<uuid>`), which `rex send -b`, `rex capture -b` and `rex focus` take; add `-s <session>` when running them from a Rex terminal in another session. (PR #909)
+- See each tmux Pane's terminal title in Agent and Terminal rows, with status glyphs stripped as on Herdr TUI, and find it with search. A change to the title alone can take up to five seconds to show. A window you named still leads its Terminal rows, as a named Tab does on Herdr TUI. (PR #909)
+- Open an Agent's **Chat** with its history already read on herdr-core, tmux and Rex Hosts on macOS and Linux. Heeler checks each Agent's conversation in the background after connecting, keeps a saved Chat for it, and shows Claude Code and Antigravity CLI Agents as **Working** while their Background Work runs. On herdr-core, an Antigravity CLI Agent's tasks and subagents hold it at **Working** only once you've opened its Chat. Heeler reads a conversation only when it can tell which one the terminal is in. (PR #909)
+- See **Connection slow…** with input paused on herdr-core and Rex Hosts while a health check waits on a slow link, as on Herdr TUI Hosts, and recover without reconnecting once it answers. A herdr-core Host shows it during its regular check, and the check on a return to the foreground reconnects after 5 seconds instead, as on Herdr TUI Hosts. On a Rex Host it shows only when the check Heeler makes on a return to the foreground or a network change is still unanswered after 15 seconds while the server keeps sending other data, such as events or a terminal's redraw. A Rex link that goes quiet during the check reconnects after about 5 seconds instead (3 after a network change). A Rex Host's latency also refreshes when Heeler returns to the foreground. (PR #909)
+- Turn **Usage** off for one Host from its page in **Settings › Usage**. A Host that is off leaves the Usage tab, the iPad sidebar, Host detail and the widgets, and Heeler reads nothing from it, in the background either. (PR #894)
+- Install and update the **Host Helper** on macOS and Linux Rex Hosts to enable encrypted **Agent Notifications**, **Live Activities**, **Usage** (Token Usage, Usage Limits, and widgets), and **Accounts**. (PR #884)
+- Rename a Rex Tab (`session.set_window_label`), create and remove Git worktrees from **New Agent**, inspect **Unknown** status explanations and apply Grok Build's `program_status = "on"` configuration edit, and pick Antigravity CLI models and effort levels (`agy models`) once bound in Chat on macOS and Linux Rex Hosts. (PR #884)
+- Close a Rex Agent or Terminal (undoable `block.close` / `session.close_window` on Rex servers offering API revision 20 or newer) and **Move to Workspace** (transferring a single-pane window to another existing or new Rex session via `session.transfer_window` on servers offering revision 22 or newer). (PR #884)
+- Rename an Agent's conversation title across `herdr-core`, `tmux`, and POSIX Rex Hosts (including deferred queueing while the Agent is working), and keep process-bound offline **Saved Chats** across `herdr-core`, `tmux`, and Rex Hosts. (PR #884)
+- Use **Copy Pane ID**, **Rename Agent** (console management alias), and **Move to Workspace** (between desktop spaces or into a new desktop space) on `herdr-core` Hosts. (PR #884)
+- Start a stopped Linux `tmux` server from its Server page with **Start tmux**, read OSC 7501 status for **Oh My Pi** and **Antigravity CLI** through the `tmux` Host Helper `pipe-pane` reader, and track **Droid** `done` status on `tmux` and `herdr-core` Hosts. (PR #884)
+- Show Oh My Pi's live context-window usage strip in the Agent terminal across backends, resolving the session file automatically when the backend does not report a direct path. (PR #884)
+- Expand Native Windows support: launch Agents from **New Agent** on Native Windows Rex Hosts over PowerShell, open Native Windows Rex **Chat** for **Grok Build**, **Pi**, and **Oh My Pi** alongside **Claude Code**, browse **Files** on Native Windows Rex Hosts, and open file-backed **Chat** over SFTP on Native Windows Herdr TUI Hosts (Claude Code, Codex, Grok Build, Pi, Oh My Pi, Antigravity CLI, and Droid). (PR #884)
+- Start an Agent in a new worktree of a browsed directory's repository from **New Agent** on Herdr TUI, tmux, Rex, and macOS or Linux herdr-core Hosts, without first picking an existing Workspace in that repository. (PR #881)
+- Show each Rex Workspace's directory, with the home folder as `~`, under its session name in the Workspace menu of **New Agent** and **New Terminal**, shortened in the middle when it is long, and under the selected Workspace. (PR #881)
+- Read and send messages from **Chat** for **Amp** and **OpenCode** on macOS and Linux across herdr-core, tmux, and Rex Hosts, refresh outdated OpenCode plugin files from Chat when the plugin is already configured, and attach images and files from Chat in Antigravity CLI on macOS and Linux Rex Hosts. [Chat guide](docs/guides/chat.md), [Rex guide](docs/guides/rex.md#chat) (PR #879)
+- Read Antigravity CLI history and send plain text from Chat on a macOS Rex Host after the first message in Terminal. [Rex guide](docs/guides/rex.md#chat) (PR #877)
+- Choose from Herdr TUI, Herdr Core, Tmux and Rex in New Agent. A configured Rex Server stays visible while Heeler checks launch support. Start an Agent from a preset in a Rex Workspace or a new Git worktree on supported macOS and Linux Hosts. Name a new Tab, rename a Workspace or Agent, open Changes and Skills from an Agent, and see the supported Chat programs on the Rex Server page. Open Grok Build Chat or browse read-only OpenCode histories on supported POSIX Rex Hosts. Read the active Amp thread in Chat on macOS and Linux Rex Hosts. On Linux, open Antigravity text Chat after its first message in the terminal. Where several conversations fit, open the selected history for reading and continue in Terminal. Tap Stop only for the verified foreground turn. Enable optional foreground alerts in Notifications. Update Heeler’s Pi extension from Chat for Rex versions that only set `REX_BLOCK`. [Rex guide](docs/guides/rex.md) (PR #875)
+- Move a running tmux Pane to another Workspace from Heeler, name its Agent in the Console, and name its Tab when creating it or later from its menu. A split keeps its other Panes and the Agent keeps its running process. Devin Chat also restores background commands whose shell IDs were assigned at launch. (PR #868)
+- Open a running local Devin CLI in native Chat on macOS and Linux. Follow its active session, answer verified prompts, and inspect its shell commands and background agents. (PR #866)
+- Open a Factory Droid conversation in **Chat** on macOS and Linux with Herdr TUI, herdr-core, tmux or Rex. See its session ID, review verified trust and tool prompts, answer questions and review plans. Background commands and sub-Droids keep their own results. Commands launched inside a Factory Script show their recorded output and exit code in Background Work. Returning to a conversation restores its draft. **New Agent** on core and tmux supplies process-only hook settings. For a Droid already running on core, tmux or Rex, Chat can register the hook. Herdr TUI uses its own Droid integration. (PR #864, #875)
+
+### Changed
+
+- Show an Agent detail that is waiting for its Host to connect, reconnect or list its Agents as a link from your iPhone or iPad to the Host, where it was a card over the terminal background. The header already sits where Chat and the terminal put theirs, with the Host's name and server kind where the Agent's title will be and room kept for the Agent's buttons, so nothing in it moves when the Agent arrives. Right after launch the detail shows only its background while Heeler reads saved Chats, so a saved Chat no longer opens after a moment of **Connecting…**. An Agent's or Terminal's own **Connecting…**, **Reconnecting…**, **Restarting…** and **Opening Terminal…** show the same link in place of their card, and states with buttons, such as **Session Ended**, keep theirs. (PR #927)
+- Send from **Chat** and answer Blocked cards in a conversation picked with **Choose a Conversation** on a Rex Host, as on herdr-core and tmux. Each write first checks that the same Agent and conversation still hold the terminal, and Heeler drops the choice if a message you send doesn't appear in it. **Stop** still needs a conversation Heeler identified on its own. (PR #909)
+- Check before **Stop** in **Chat** on herdr-core and tmux Hosts that the turn Chat shows is still running in that conversation, as on Rex Hosts, including a conversation picked with **Choose a Conversation** unless it is a Codex one, since Codex can run a side chat's turn in the same terminal. If the terminal moved to another conversation or the turn ended, Stop presses nothing and says so. A Chat that shows no turn yet stops as before. (PR #909, PR #916)
+- Show the generic card, with its numbered options and keys, for a prompt Heeler can't recognize on a Rex Host, and the keys on a Blocked screen with no prompt, as on herdr-core and tmux. (PR #909)
+- Open `heeler://agent?host=…&session=…&pane=…` links from other apps on herdr-core, tmux and Rex Hosts. The pane id picks the kind of Server, so a tmux or Rex link opens its Host even beside a Herdr TUI Host at the same address: a tmux pane id is `%` and a number, with `session` naming its socket, and a Rex link leaves `session` out and names the pane as `<session id>/<block id>`. Any other pane id opens a herdr-core Host on that `session` only when no Herdr TUI Host matches. A link that matches more than one Host still opens the Console. (PR #909)
+- When reading a conversation times out, **Chat** says the Host is slow to answer and counts down to its next try, waiting longer after each timeout up to 30 seconds, with **Retry Now** and **Show Agent Terminal**. Saved messages stay on screen under a banner. (PR #910)
+- Improve Console responsiveness, network recovery, and memory use: pipeline Rex inventory reads, batch tmux environment and inventory commands, switch SSH and overlay connections from polling to event-driven blocking I/O, recycle active Tailscale and ZeroTier tunnels on network changes, and shed hidden Chat memory under memory pressure. (PR #902)
+- Move the **Claude Code limits**, **Codex limits** and **Antigravity limits** switches from **Usage Limits** to each Host's page in **Settings › Usage**, kept once for the Host rather than for each of its Servers. **Usage Limits** opens these settings from its gear button and from a program whose limits are off. (PR #894)
+- Show **Close Agent**'s trash icon in red, like its title, in an Agent's **More** menus. (PR #884)
+- Speak Rex API revisions 12 to 24 (raising the protocol ceiling from 19 while staying compatible with older servers offering revisions 12 to 23). (PR #884)
+- Allow leaving **Branch** empty in **New Agent** worktrees on `herdr-core`, `tmux`, and Rex Hosts to auto-generate a `worktree/` branch, and optionally specify a custom **Base** ref instead of always branching from `HEAD`. (PR #884)
+- Browse for a directory with **New Workspace** in the **Workspace** menu of **New Agent** and **New Terminal**, which replaces the separate **Browse Directory…** button and shows the chosen directory under its name. On a Rex Host, the chosen directory shows the home folder as `~`. (PR #881)
+- Keep the selected directory on one line in **New Agent** and **New Terminal**, put the **Workspace** picker at the trailing edge of the first line above the full-width path (which **New Agent** no longer repeats in a folder row below), reopen **Browse Directories** at each Host's last selected folder (falling back to home if it is gone), and remember each Agent harness's **Launch Preset** (selecting a harness's sole preset by default while respecting an explicit **None** choice). (PR #878)
+- Show a Codex subagent in Chat as one line like the Agent's other steps, with its name, latest event and event count, where it was a card. Tap the line to see its path and events. Its robot icon, also shown on other Agents' subagent calls, is now as large as the icons beside it. (PR #869)
+
+### Fixed
+
+- Answer Oh My Pi 19.2.1's HTML `<form>` `ask` prompts directly from the **Chat** Blocked card, including radio and checkbox groups, `<select>` dropdowns and multi-select lists, single-line text and number inputs, multi-line textareas, custom `Other` answers, adding or editing a radio or checkbox option's note from the card, multi-question review pages, and two-step **Stop** cancellation. (PR #930)
+- Preserve cached **Chat** messages, downloaded Host files, and the saved **Host** catalog when Heeler launches before protected data is available or when the Host catalog cannot be read, showing **Hosts Unavailable** with pairing and adding disabled until the catalog loads again instead of clearing caches or overwriting saved Hosts. (PR #924)
+- Give a Herdr TUI pane's size back to desktop clients as soon as you leave its Agent or Shell Terminal (going back to the list, switching to Chat, opening Changes, or switching to another terminal) instead of holding the phone's viewport size while the attach stayed retained off-screen. (refs #918)
+- Keep an Antigravity CLI Agent's **Chat** showing its conversation when Heeler returns to the foreground and reconnects to a macOS or Linux Rex Host, with **Reconnecting…** and **Updating session…** in the title. Chat switched to the terminal and then to **Looking for the conversation…** until the Agent's status was read again. (PR #927)
+- Keep an Antigravity CLI Agent's **Chat** showing its saved conversation when Heeler launches or returns to the foreground on a macOS or Linux Rex Host, with **Reconnecting…**, **Updating session…** and then **Checking conversation…** in the title while Heeler checks which conversation the terminal is in. Chat switched to the terminal, **Not Connected** or **Looking for the conversation…** until the check finished, and could briefly say it couldn't tell which conversation the Agent was in. While Chat reads its saved copy, it no longer says **Nothing Saved Yet**. (PR #927)
+- Stop **Chat** showing another terminal's conversation for a Codex Agent on a Herdr TUI Host. Chat now shows a conversation Herdr reports only when the Agent's own Codex has it open. A Codex started without `--no-daemon` shows **Codex Started Without --no-daemon** instead, and a `--no-daemon` Codex that Herdr reports another terminal's conversation for shows **Another Terminal's Conversation**. (PR #914)
+- Show an Antigravity CLI Agent's **Background Work** (background commands, timers and subagents) above the **Chat** Composer on macOS and Linux Rex Hosts, as on other Hosts. Chat showed the Agent as **Working** while that work ran, without listing it. (PR #913)
+- Show a Rex Agent's saved messages as soon as its **Chat** opens after Heeler launches, instead of **Looking for the conversation…** while the Rex Host reads each terminal's foreground program. (PR #912)
+- Drop a dead connection to a Herdr TUI Host about 3 seconds after the network changes, even when it changes again during that check, as on herdr-core and Rex Hosts. Each further change restarted the check, so the Host held a dead link until 3 seconds after the last one. (PR #909)
+- Keep checking an idle Herdr TUI Host's connection in the background after the network changes during one of those checks. Heeler stopped checking until the Host reconnected, so a link that died later could look connected until you returned to Heeler or a request timed out. (PR #909)
+- Clear a notice under the **Chat** Composer about the conversation, such as **Claude Code now shows another conversation. Chat is switching to it; check it, then send again.**, once Chat stops following that conversation and shows only its saved messages, as when it can't tell which conversation the Agent is in. A notice given while Chat follows none clears once it follows one again. (PR #909)
+- Scroll, step through messages with **Earlier message** and **Newer message**, and tap in a program that tracks the mouse on a tmux Host. Heeler dropped every mouse report on tmux, so the program never moved while the jump buttons acted as if it had. A program that asks for focus reports now gets them too. Nothing reaches a Pane while it is in tmux copy mode or another tmux mode. (PR #909)
+- Restore the Agent detail header title pill to its compact 44 pt height, centered layout, and fixed typography without a trailing model switcher chevron while keeping Large Content Viewer support on long press. (PR #907)
+- Allow sending messages to Antigravity CLI after a turn that created or edited an unreviewed artifact on Rex, `herdr-core`, and `tmux` Hosts. Antigravity CLI 1.5.18 reports `blocked` (`Approve plan`) while showing `1 artifact · /artifact to review` above its open prompt box, which previously marked the Agent Blocked and refused Composer Send. (PR #904)
+- Give **Rename Tab** its own icon in an Agent's **More** menu, keep the compact **Back** button and terminal top gradient scrim visible, clamp floating Agent header and switcher Dynamic Type sizes with Large Content Viewer support on long press, and remove hidden accessibility elements over the Agent switcher. (PR #902)
+- Show an offline empty state with retry and issues actions in **Agents** when every enabled Host is offline, return cleanly from stale restored Agent routes, and finish **Usage** refreshes without lingering when a Host has mixed Server states. (PR #902)
+- Respect **Reduce Motion** on overlay network status and Chat jump controls, enlarge compact touch targets across Hosts and Composer controls, keep the **New Host** wizard footer clear of the Connect bar, add clipboard feedback and manual fallback in **Pairing** and screenshot feedback in **Port Preview**, and allow accessible swipe-up dismissal of notification banners. (PR #902)
+- Keep **Chat** open on a Rex Agent's conversation when the Agent exits while you are viewing it, as on herdr-core Hosts. Chat says the Agent is gone, or ended once its terminal closed, where the Agent detail used to show only Agent Gone. (PR #903)
+- Keep an Antigravity CLI Agent on a macOS or Linux Rex Host in **Chat** while Heeler checks its conversation, such as after Heeler launches, while the Host is too busy to answer in time, or while Heeler reconnects after returning from the background. Chat shows that it is looking for the conversation, where the Agent detail used to show the Terminal until a check succeeded. (PR #903)
+- Show both **Rename** and **Rename Tab** in an Agent's **More** menu on Rex and tmux Hosts, where the menu showed **Rename Tab** twice. (PR #903)
+- Stop Heeler from crashing when an iPhone Air or Pro Max turns to landscape while you type in **Chat** with a third-party keyboard. Bringing up that keyboard could free part of the message field while the screen was still moving it into the wider layout. (PR #900)
+- Stop Heeler from crashing on iPhone when going back from an Agent to the list. Going back cleared the list's selection while SwiftUI was still updating the navigation, and Heeler's answer to it updated the navigation again at once. (PR #901)
+- Stop Heeler from crashing when a Host connection closes or drops, most often as Heeler returns from the background. Heeler closed the connection's socket while the system was still watching it. (PR #899)
+- Put a message back in the **Chat** draft, with its images, when **Stop** withdraws it from Claude Code before the reply starts. Claude Code returns such a message to its input box, where it stayed while Chat showed it as sent. Chat now empties the box only while it shows exactly that message. If the box keeps other text, the next send says Stop may have put a message back. (PR #897)
+- Show **Send** instead of **Stop** in **Chat** when Claude Code or Antigravity CLI shows Working only because of Background Work, which Stop cannot end. (PR #897)
+- Answer Claude Code's questions from **Chat** on a Rex Host. Claude Code records a question only once it is answered, so Chat found no open request to check and sent every question to the terminal. (PR #891)
+- Clear "Sent. It hasn't appeared in the conversation yet." under a message sent from **Chat** once the Agent recorded it, when Chat was left or Heeler went to the background right after sending and the Agent then wrote more than Chat reads at first. Chat now loads earlier messages until it reaches the one you sent, which also shows again above the reply. (PR #890)
+- Show an unused Antigravity CLI Usage Limits window, such as Claude & GPT before its first use, at 0% instead of "Expired · current usage unknown". Antigravity CLI reports such a window's reset time as 1 January 1970. (PR #892)
+- Read Claude Code, Codex and Antigravity CLI Usage Limits on a Rex Host whose Rex Server the Rex app started. The Host Helper took its `PATH` from the server, which holds only the system folders, so a program installed elsewhere showed as not installed; it now takes the environment of a terminal running one of these programs. (PR #892)
+- Stop opening Antigravity CLI's browser sign-in page on a Mac each time Usage reads Antigravity limits through the Host Helper. Over SSH, `agy` could not reach the login keychain and asked for a new sign-in; the Helper now reads the limits in the Mac's desktop session, and says they need your own login on the Mac when nobody is logged in there. (PR #887)
+- Return a new Rex terminal's size to the Rex server when the connection drops or the server is slow to answer right after **New Terminal** or **New Workspace**. Until Heeler disconnected, a terminal nobody opened on the phone kept the phone's size on other devices. (PR #883)
+- Open a new terminal on the first tap of **Open Terminal** on an Agent, or of **New Terminal** in a terminal's drawer, on a Rex Host. Heeler said the Workspace hadn't refreshed yet and opened the terminal only on a second tap. (PR #880, PR #881)
+- A macOS Rex Host reports when SSH refuses to forward its running socket under either `/tmp` or `/private/tmp`. (PR #875)
+- Show words such as `PreToolUse`, `self.view`, KB/s or `/compact` in an Agent's Chat message as text instead of links to files. A path opens in Files only when it looks like one: an absolute path with a folder such as `/tmp/log`, a path starting with `~/`, `./` or `../`, or a path through a folder to a file with an extension, such as `docs/README.md`, or to a file like `Makefile`. A path followed by a line number, such as `Sources/App.swift:12`, now opens its file too, and so does a link with a line or heading anchor, such as `[Faqs.tsx](file:///…/Faqs.tsx#L65-L75)` or `[app.ts](src/app.ts#L12)`. (PR #872)
+- Show a terminal's output as it arrives after Heeler reconnects over a slow connection. A request Heeler made while reconnecting held up the whole connection until the terminal's output had arrived, so a program that redraws its history, such as Antigravity CLI, showed only its status line for seconds and then everything at once. (PR #870)
+- Send from Chat to an Antigravity CLI that uses another color scheme, such as `tokyo night`. Chat held every message with **Heeler can't find the Agent's input box on screen.**, and showed agy's trust and permission prompts without their buttons. (PR #867)
+- Send from Chat to a Devin CLI in its light theme. Chat held every message, saying Devin's message field could contain a draft. (PR #867)
+- Say which Agent's input box Chat can't find, and why, such as **Heeler can't find Antigravity CLI's input box on screen.** or **Codex's composer is not on screen.**, where it said **Heeler can't find the Agent's input box on screen.** for every Agent. (PR #867)
+- When a user closes a tmux status pipe while Host Helper is starting its reader, give the reader time to record the closure before attempting to attach again. (PR #868)
+
+## [0.1.24]
+
+### Added
+
+- See the pictures and videos in a pull request's or an issue's description in the **GitHub** tab, where its author put them: on their own lines, side by side, in a table or inside HTML. Tap a picture to zoom it, or a video to play it; an animated GIF moves unless Reduce Motion is on. Uploads to a private repository show too: Heeler loads each from the address GitHub gives a browser, signed for a few minutes, and still never sees your token. A picture that can't be shown, such as an SVG badge, shows its name and opens its link. A description's HTML now shows as its text, without its tags. [ADR 0065](docs/adr/0065-the-github-tab-runs-gh-on-a-host-and-holds-no-token.md) (PR #862)
+- Read and reply to the thread open in an Amp terminal on a macOS or Linux Herdr TUI Host. Open **Chat**, choose **Install Amp Plugin**, confirm the Host and reload plugins in Amp. Chat confirms long prompts, preserves emoji and file references, and lets you expand tool output. You can continue after an answer with a table or a diagram. If Chat cannot recognize Amp's input box, including while Amp is working, choose **Send Anyway** to send the draft to the displayed thread. Replies in live and saved Chats hide Amp's suggestion markup. [ADR 0066](docs/adr/0066-amp-chat-follows-the-active-thread-in-its-terminal.md) (PR #857)
+- Open a Host file again without downloading it. Files and Chat keep each file you open from a Host, such as an image, a video or a document, on this device for up to 7 days within 500 MB, and download it again only once it changed on the Host. Closing an Agent or removing its saved Chat deletes the copies only it opened; **Settings** › **Files** shows their size with **Clear Downloaded Files**, and **Clear Chat Cache** clears them too. (PR #855)
+- Tap a Host file path in an Agent's Chat message to open its Files preview, share or save it, or add its path to the draft. Absolute paths, home paths and paths from the Agent's working directory work, including files without an extension. (PR #852)
+- Dismiss Chat's **This may be another terminal's conversation.** banner for a Codex running on its shared background server. Dismissal stays remembered for that live terminal instance across reconnects and app restarts, and resets once the warning clears, the terminal ends, or a new terminal starts. (PR #851)
+- See the open pull requests and issues that involve you in a new **GitHub** tab: the pull requests you opened or that wait for your review, and the issues assigned to you or that you created, each as one list across repositories, with checks, review state, labels and comments. Filter either list by state, person, repository and label, such as merged pull requests, what someone else opened or is asked to review, one repository or every repository an owner has; each list keeps its own filters, and **Show More** reads past the first 30, or says in its place why that read failed, with **Try Again**. Heeler reads them by running `gh` on a Host you choose over its SSH connection and never sees your GitHub token. On a Mac whose `gh` keeps its token in the login keychain, Heeler runs `gh` in your desktop session, and a new worktree's fetch too when git's credentials are in that keychain. The last list shows at once and refreshes when you open the tab or pull down. When the Host is offline, GitHub's rate limit is reached or `gh` fails, the title bar says so and when the list was read, and the Host menu shows what `gh` said. Open a pull request or an issue to see its description, branch, checks, review, changes, labels and assignees. **Send to Agent** there puts a request in a running Agent's Composer, to review it, fix its failing checks, address review comments, work on or investigate an issue, or just read it, with the Agents working in a checkout of that repository listed first; nothing is sent until you send it. **New Agent…** there opens the New Agent form in that repository's checkout, and **Start in a new worktree** puts the new Agent on the pull request's branch at its latest commits, or on a new branch from it or from the default branch for an issue, fetched first. The **⋯** menu there comments, approves a pull request, merges it with a method its repository allows, and closes a pull request or an issue, each as one `gh` command on the Host under the account `gh` is signed in to. Heeler reads the item again before and after, shows what `gh` printed when GitHub refuses, and never runs a command a second time: when the connection ends before `gh` answers, it says the outcome is unknown and leaves the check to you. Turn the tab off with the **GitHub** switch in Settings; with both GitHub and Usage on, Settings opens from the gear on the Hosts tab. (PR #842)
+- Connect Rex on a Windows Host. Heeler found Rex only on macOS and Linux, where it listens on a Unix socket; on Windows it listens on a named pipe, which SSH cannot forward. Adding or scanning a Windows Host now lists **Rex** when its server runs for the account you sign in as, and Heeler reaches it the way the `rex` command does over SSH, through Rex's own stdio bridge, which never starts a server. Terminals, Agents and their status work as on a Mac. Tried against Rex 0.1.0-preview.23 on Windows 11. (PR #845)
+- Start a terminal on a Rex Host. **New Terminal** at the end of a Workspace's card, or **+** in **Terminals**, starts a shell in a new window of that Rex session, in the Workspace's directory, and opens it here; the Rex app on your Mac keeps showing the window it had. **New Workspace** starts one in a new Rex session, named as you type it or after its directory. Heeler sends each request once, and gives the new terminal's size back so it fits whichever screen shows it. A session whose terminals all run Agents now has a card in **Terminals** to start one from. New Agent, Rename and Close are still not offered for Rex. Tried against Rex 0.1.0-preview.23 on macOS. (PR #846)
+- Read a Claude Code's conversation in **Chat** when it runs in Rex on a Windows Host, with **Send**, **Stop** and the buttons on **Blocked** prompts as on a Mac. Heeler finds the Agent's process and its conversation over the Host's SSH connection as it does for herdr-core on Windows, and installs nothing. **Add Image**, **Paste Image** and **Add File** work there too, uploading over SFTP into a new folder in the account's `AppData\Local\Temp`. Codex, Pi and Oh My Pi in Rex on Windows still open on their terminal. Tried against Rex 0.1.0-preview.23 on Windows 11. (PR #846)
+- Offer **Send Anyway** beside **Open in Terminal** when Chat's screen check cannot confirm an unobstructed input box (such as an unrecognized menu overlay or box shape), while still holding on Blocked prompts, dialogs, existing drafts, shell mode, setting switches, and session mismatches. (PR #844)
+
+### Changed
+
+- Speed up the Agents list, switcher, and Chat while scrolling and over high-latency connections: hold scrolled Agent row and Workspace card order steady while updating live statuses in place until you return to Row 1, pre-position newly opened Chats directly to the latest messages instead of sizing top-of-history rows first, hold timeline updates during active drags and momentum scrolling while stabilizing mid-history anchors, precompute Chat row extents, image links, and settled turn projections off the main thread, offload Working arcs to Core Animation, and hold background Chat prefetches and automatic row Changes reads while a foreground Chat loads. (PR #861)
+- Leave out a program from the Usage Limits widget if its Usage Limits are off or if it isn't installed or can't run, unless you choose that program or every program would be left out. (PR #859)
+- Speak Rex API revision 19, the newest Rex 0.1.0-preview.23 offers, and keep working with Rex servers that offer revisions 12 to 18. Heeler worked with revision 12 only. Checked against Rex 0.1.0-preview.23 on macOS and Windows. (PR #846)
+- A terminal on a Rex Host now wears its own colors, as Rex shows it, rather than your Heeler theme, and follows them when they change there; Heeler's theme stays for any color Rex keeps built in. Tried against Rex 0.1.0-preview.23 on macOS. (PR #846)
+- Streamline Chat's **Can't Tell the Conversation** screen into concise actionable guidance with a **Learn More** link to the troubleshooting guide, separate multi-session (`/new`) notices for Codex and Grok Build from first-message states, and show **No Messages Yet** (allowing the first message to be sent directly from Chat) for a fresh `--no-daemon` Codex at its prompt, matching Claude Code and Antigravity CLI. (PR #850)
+- Show a Markdown task list's boxes in Chat and in GitHub descriptions, which VoiceOver reads as Checked or Unchecked. `- [ ]` and `- [x]` items showed their brackets as typed. (PR #842)
+- Switch between **Pull Requests** and **Issues** in the **GitHub** tab from the list's title, which names the list it shows, rather than from a picker over the filters. A row puts the repository, number, author, age and status on one line over the full-width title, so more of a list fits on screen. (PR #849)
+- See everyone's open pull requests or issues in a repository you choose with the **GitHub** tab's Repository filter, as its page on GitHub shows them; across repositories a list still holds yours. The Person filter says which it shows, **Yours** or **Anyone**, where it read All. The next page reads by itself as you near the end of a list, and offline a list still says how many it shows of how many there are. (PR #849)
+
+### Fixed
+
+- Open large Chat conversations reliably over slow cellular connections and recover cleanly from SFTP timeouts: read transcripts in 256 KiB chunks so multi-megabyte files open within the request deadline at 64 KiB/s, retire timed-out or failed shared SFTP handles immediately so **Retry** and concurrent reads open a fresh channel instead of failing with SFTP status 4, stop status changes from re-arming background Chat prefetches after timeouts or on sessionless panes, clear read-failure banners automatically once the next poll succeeds, and show a quiet canvas rather than **No Messages Yet** under the **Retry** banner when an initial Chat read times out. (PR #861)
+- Name a new worktree's Workspace on a Herdr TUI Host after its branch instead of the new Agent's name (such as `claude-2` or `agy-3`). (PR #860)
+- Keep a Rex Host's open terminals and Agents, pins, Done and Chat when Rex restarts and brings back its sessions, as Rex 0.1.0-preview.25 does after it stops or crashes. Heeler read every restart as another Rex server: open terminals said **This Terminal belongs to a Rex server that is gone**, and pins and Done were cleared. A restored terminal reconnects and shows a fresh screen. Tried against Rex 0.1.0-preview.25 on macOS. (PR #854)
+- Keep Antigravity CLI Swarm Board and worker detail rows visible when scrolling offscreen and back, instead of leaving blank gaps or an empty screen over an expanded Assignment card, and show each Brief's leading addressee on the Board and in its worker's Assignment card rather than an earlier Brief that only mentions the worker in its body. (PR #853)
+- Read Chat for Claude Code and Codex in Rex 0.1.0-preview.23. That release no longer gives the programs in a terminal `REX_SESSION`, which Heeler required to tell the Agent's process was in that terminal, so Chat could not tell the conversation; Heeler now goes by the terminal's `REX_BLOCK`, which still names it. (PR #846)
+- Start an Agent in a new worktree of a partial clone on herdr-core and tmux Hosts. `git worktree add` failed there with "could not fetch … from promisor remote", because Heeler kept git from fetching the files a blobless clone leaves out. It now fetches them, and answers without waiting for the background maintenance that fetch can start. (PR #842)
+- Send messages from Chat to Antigravity CLI (`agy`) when a finished Swarm tray row (`● Swarm  Done · ...`) or a custom `/statusline` (including `stack_with_default`) shows under the input box, instead of holding with **A menu is open over the Agent's input box. Close it in the terminal first.** (PR #844)
+- Keep Chat's Composer at the bottom of the screen when you come back from the Notification Center. Pulling it down over Chat with the keyboard put away could leave the Composer open and raised about 60 pt, with an empty band under it and no keyboard on screen. Once Heeler is active again it checks where the keyboard really is and puts the Composer back. Tried in the Simulator on an iPhone by replaying the keyboard frame that was left behind; not yet on a device. (PR #843)
+- Read error and failure messages in light mode. They took the system red, about 3:1 on light backgrounds, and now take a deeper red that reads 5:1 or more, in forms, sheets, Chat and the Hosts tab. In **New Agent**, an error also sits under the field it is about and scrolls into view above the keyboard, where a section footer had left it covered. (PR #842)
+- See a long branch name whole in **New Agent**'s Worktree at accessibility text sizes: Branch and Base wrap instead of cutting it to one line. (PR #842)
+- Learn why a new Agent on a tmux Host is not there when its program ends right after it starts. **New Agent** now says so, with or without a new worktree, where it opened the Agent on **Agent Gone** or showed tmux's raw "no such session" error. (PR #842)
+- Open **New Agent** from Hand Off on iPad at full height. It opened shorter than Hand Off, which showed below it, and resizing the window closed it. (PR #842)
+- Keep a command Heeler runs on a Host within its time limit after the connection drops. Changes, worktree git, GitHub and Heeler's other short commands on a Host stop at a limit, which a dropped connection disarmed, so the command ran on until it ended by itself. (PR #842)
+- Hear a Markdown table with VoiceOver in Chat and in GitHub descriptions: each value is read after its column's name, and a table too wide for a Chat message is read too. Each header cell, and a Chat message holding a table, had been announced as a heading, and a wide table was not read at all. (PR #842)
+- Set a code block in Chat in a fixed-width face under every Chat font. Under System, Rounded and Serif it took the conversation's proportional face. (PR #842)
+- Keep the **GitHub** list and a pull request's or issue's page still when the Host goes offline or a read runs or fails. The line under the title is always there, saying when the list was read or what is wrong, where it came and went and moved the list; on iOS 26 a page no longer opens a banner above its details. (PR #849)
+- Show the **GitHub** tab's Host button as one capsule. When its Host had a status, it drew an amber capsule inside the toolbar's own. (PR #849)
+
+## [0.1.23]
+
+### Added
+
+- List Claude Code teammates, the agents an Agent starts with a name (which Claude Code shows under its input box beside `main`), in Chat's Background Work strip and sheet with their task and `@name`. Chat showed none of them, so an Agent running several in parallel looked idle. A teammate's row runs while it works, reads **Done** when it goes idle, and runs again with a fresh clock when the Agent or another teammate sends it the next task; one that failed, was interrupted, shut down or was stopped reads **Failed** or **Stopped**. Chat follows each teammate in its own transcript on the Host, so a row reads **Done** as soon as the teammate's turn ends rather than once the Agent's own turn does, and a teammate started too far back for Chat to read its start is still listed while it runs. A running teammate also keeps the Agent in **Working**, as a Subagent does. (PR #840)
+- Choose **Volcengine (China)** in Settings › Voice Input to transcribe Composer recordings with Doubao speech recognition 2.0 and your own Volcengine API Key. **As You Speak** shows the text while you talk and sends the whole recording instead if the connection drops; **After Recording** sends it once you stop. Your Keywords go along as hotwords at no extra charge. (PR #837)
+
+### Changed
+
+- Stop a Voice Input recording right after starting it, or say nothing, and the Composer simply goes back to how it was, with no **No speech was recognized** or **The recording was too short** notice. (PR #837)
+- Answer a Claude Code question whose options have previews from Chat. Claude Code draws such a question with the options beside a box holding one option's preview, which Chat showed as raw terminal rows under **Waiting for Input**, wrapped past reading on a phone, with only a key pad to answer. The card now lists the options, shows the preview of the one you choose under them in lines that scroll sideways rather than wrap, takes notes to send with the answer, and answers with **Submit**. Choosing an option moves the terminal's focus to it, since Claude Code 2.1.330 keeps the question out of its transcript until it is answered and draws one preview at a time; where its box cuts a long preview to fit the terminal, the card says how much is hidden. The card also shows when herdr reports the Agent idle on such a question, as it does once the question's footer wraps on a phone-width pane. A question that wraps over several rows in Claude Code 2.1.330 also keeps its card: its quote bar no longer reads as part of the question. Tried in the Simulator on an iPhone against a Herdr TUI Host with Claude Code 2.1.330. (PR #836)
+
+### Fixed
+
+- Open **New Agent** from the Agents list on iOS 27.3 without Heeler freezing. Opening it remembered the Host the form picks for you, and on iOS 27.3 that made the list build the form again without end, so the sheet never appeared and Heeler stopped responding until it was closed. The Host you pick yourself is still remembered. Tried on an iPhone with iOS 27.3 beta. (PR #839)
+- Show the newest messages at once when you come back to a long Chat. After you had left Chat, Heeler had been in the background or the connection had dropped while the Agent kept working, Chat read what was written meanwhile from where it had stopped, 2 MB at a time with a pause between reads, so the latest messages could take minutes to appear. When more is waiting than one read takes, Chat now opens at the newest messages, as it does the first time, and loads what came before as you scroll up. Tried in the Simulator on an iPhone against a Herdr TUI Host, after leaving Chat and after Heeler had been in the background; not yet on a device. (PR #841)
+
+## [0.1.22]
+
+### Added
+
+- Show Antigravity CLI (`agy`) non-daemon `schedule` timers and recurring crons in Chat's Background Work strip and sheet with their prompt and duration or cron badge, keeping the Agent in **Working** while they run until they fire, hit `MaxIterations`, are cancelled early by `TimerCondition`, or stop, while continuing to skip standing `IsDaemon: true` crons. (PR #831)
+- Choose **ElevenLabs** in Settings › Voice Input to transcribe Composer recordings with Scribe v3 and your own API key. Turn on **Send Keywords** there to have it spell your Keywords, which ElevenLabs bills extra. (PR #810)
+
+### Changed
+
+- Speed up route switching and reconnect recovery when your network changes (such as Wi-Fi ↔ cellular): shorten path-change settle delay to 350 ms, probe live connections with a 3-second deadline and abandon dead sockets immediately instead of waiting on stalled SSH teardown, skip the initial reconnect backoff after a failed path-change probe, wake reconnecting Hosts out of backoff as soon as a new network path arrives, redial all Servers of a Host in parallel when upgrading back to a direct route, and use RFC 8305 Happy Eyeballs (250 ms stagger) for dual-stack IPv6/IPv4 TCP connects. (PR #835)
+- Speed up terminal bursts, multi-Agent lists, reconnects, cold launch, and file uploads: coalesce buffered terminal output with SSH backpressure, share fresh Changes totals across Agents in the same Checkout, coalesce rapid Console updates, run read-only Rex Send and herdr-core startup checks concurrently, remember each Host's last winning route on reconnect so off-LAN dials skip the 400 ms stagger, decode the Host catalog in one pass while skipping ZeroTier Keychain reads when unused, and cut SFTP attachment staging round trips with a reusable staging channel and live ACK progress. (PR #834)
+- Speed up SSH, Chat, Changes, and tmux over high-latency connections: compress Host-to-App SSH traffic with delayed post-auth zlib (leaving Client-to-Host and Jump Host outer hops uncompressed), enable `TCP_NODELAY`, yield the SSH session during SFTP waits so interactive terminal input and output stay ahead of background reads, cut SFTP round trips in Chat loading, polling, and prefetch, prioritize tapped file diffs ahead of background Changes reads while preparing diff rows off the main thread, and reuse captured tmux history across disturbed first-paint retries. (PR #833)
+- Show a Claude Code Agent as Working across the Agents list, switcher, detail, and Composer while a live connected read confirms non-stale running Background Work (Subagents, Workflows, background commands, or Monitors), matching Antigravity CLI, and return to Idle or Done once that work finishes. (PR #828)
+
+### Fixed
+
+- Keep a Host's shared SFTP connection in sync when an in-flight read or status check is cancelled, draining the pending reply (or retiring that SFTP handle after two seconds) so the next request cannot receive the cancelled request's response. (PR #833)
+- Open the Agent a notification is about when its Host is slow to reconnect. After Heeler had been in the background, tapping an Agent Notification went back to the list and waited up to 15 seconds for the Host, so a Host that took longer left you on the list, or on **No Agent Selected** on iPad, with the Agent you had open closed. The tap now opens the Agent at once, which shows **Connecting…** or **Reconnecting…** and picks the Agent up when the Host is back, however long that takes. A notification for an Agent that has gone since shows **Agent Gone** there. Tried in the Simulator on an iPhone and an iPad against a Herdr TUI Host; not yet on a device. (PR #832)
+
+## [0.1.21]
+
+### Added
+
+- Open a page that a program on the Host serves on its own `localhost` without leaving Heeler. Tap a link such as `http://localhost:4100/` in Chat or in a terminal's **Links**, or choose **Ports** in the More menu at the top of an Agent or a Terminal: it lists the ports the Host's programs are listening on, those working in the Agent's directory first, and takes a port or an address you type. The page opens in a sheet with Back, Forward, **Reload**, **Copy Link**, **Request Desktop Website** and **Send Screenshot to Agent**, which puts a picture of the page in the Agent's message for you to send. Pages travel over a second SSH connection to the Host that closes with the sheet, so nothing is installed or left listening there, and only the Host's own `localhost` is reached through it. While the sheet is open, Heeler listens on the page's port on this device, where the page looks for `localhost`: a port something else here already uses can't be shown, and the sheet says so. Links written with `127.0.0.1` or `[::1]` open the same way, a `localhost` page over HTTPS loads with the certificate the Host made for itself, and a link to anywhere else still opens in the browser. The sheet says so when nothing is listening on a port, when the Host's SSH server forbids forwarding (with the setting to change), and while it reconnects to the Host. Sign-ins on a page last until the sheet closes. Not offered on native Windows Hosts yet. Tried on an iPhone against a Host on macOS for opening pages, in the Simulator on an iPhone against a tmux Host on Linux, and in an earlier form in the Simulator on an iPhone and an iPad against a Herdr TUI Host on macOS; not yet on iOS 18 or against the other Server Kinds. (PR #825)
+- Pre-fill **New Agent**'s worktree **Branch** field with a random `<adjective>-<noun>-<4hex>` name when **Start in a new worktree** is turned on, with inline clear and regenerate buttons, and lead each row in **Settings › Agents & Accounts**' **Launch Presets** list with its harness's mark. (PR #826)
+- Preview attached videos as thumbnail pills above the Composer input (with a play badge, duration, file size, upload progress, and local playback when tapped) instead of inserting raw staged paths into the draft, and shorten sent staged video paths in Chat bubbles and pending echoes to clickable `Video #n` links that download and play from the Host via the system video player while keeping full-text Copy intact. (PR #817)
+- Pick videos as well as photos from **Add Image** in the Composer. Photos and Live Photos continue to attach as image pills, while videos export straight to disk and upload through file staging (up to 64 MiB on macOS and Linux Hosts, 8 MiB on native Windows `herdr-core` Hosts) with their Host paths inserted into the draft. (PR #815)
+- Fold Chat's Background Work strip into one line. With two or more items, the strip over the Composer gains a line that counts them by state, such as `2 running · 1 failed · 1 done`: tap it to fold the rows away, and tap it again to bring them back. The choice holds for every Agent and across launches, and a failure turns its count red without unfolding the rows. While the keyboard is up or a Blocked card shows, the one line the strip condenses to counts the same way, where it used to name the first running item. (PR #802)
+- Reach a Host through [tailcat](https://github.com/tailscale/tailcat), a tunnel to one machine with no account and no network to manage. Run `tailcat serve 22` on the machine, add a tailcat network in Settings › Overlay Networks by pasting the address it prints, and choose that network on the Host's route: Heeler fills in the address, and the port is the one you served. The network's screen shows whether the machine is reached directly or through a relay. The address is kept in the Keychain, because anyone who has it can reach that port. Add Network now lists its four types in one row and describes the chosen one below. (PR #744)
+- Copy a Pane's id on Herdr TUI and tmux Hosts with **Copy Pane ID**, which shows the id under its title: long-press an Agent or a Terminal in the lists, or open the More menu at the top of an Agent or the More menu of a Terminal. It is the id the server's own command line takes, such as `herdr pane read w1:p2` or `tmux send-keys -t %3`, so one Agent can be told which Pane to read or type into. (PR #782)
+- Give an Agent's work to another Agent with **Hand Off**: long-press an Agent in **Agents**, or open the More menu at the top of the Agent, choose **Take Over** or **Second Opinion**, then pick another Agent on the same Host or **New Agent…**. Heeler writes the conversation to a file on the Host, without tool output or reasoning, and puts a message about that file in the other Agent's message box. Nothing is sent until you send it. Offered for an Agent whose conversation Chat shows, on a Host that takes **Add File**. (PR #782)
+- Move an Agent or a Terminal to another Workspace on a Herdr TUI Host with **Move to Workspace**, from the same menus: pick one of the Host's other Workspaces, where it gets a new Tab, or **New Workspace**. What runs in it keeps running, a pinned Agent stays pinned, and an open Agent follows the move. (PR #782)
+- Browse an Agent's Host from **Files** in the Agent detail's menu, on macOS and Linux Hosts of every Server Kind: a read-only sheet that opens in the Agent's directory, one page a folder, with **Sort By** (Name, Date Modified, Size), **Show Hidden Files**, a filter, **Home**, **Go to Folder…** (which also takes a file's path), pull to refresh, and a green mark on anything changed in the last ten minutes. Text and Markdown open in place, a megabyte at a time for a long log; images, video, sound, PDFs and other documents open from a copy that is removed when the preview closes; any file up to 64 MiB can be shared or saved to the Files app, and **Add Path to Message** puts its path in the Agent's message. A file arrives in pieces sized to the connection, so a download over a slow one holds the terminal's output for a second or two at a time rather than for as long as it runs. While the Host is not connected a folder keeps its listing, dimmed, and reads itself again when the connection returns. Nothing on the Host is changed, and a Host whose SSH server offers no SFTP says **Files Unavailable** without retrying on its own. Not offered on native Windows Hosts yet. Tried in the Simulator against Herdr TUI, herdr-core, tmux and Rex Hosts on macOS, and over links held to 250, 50 and 15 kB/s; not yet on an iPhone or iPad. (PR #781)
+- Show Claude Code's background commands and Monitors in Chat's Background Work strip and sheet, beside its Subagents and Workflows: a Bash command the Agent runs in the background, one that outran its timeout, and a Monitor each get a row with the command, what the Agent said it does, and how long it has run, until it finishes, fails, or is stopped. The command's row in the conversation reads as running until then, with the exit code when it fails, and a Monitor's event now shows what it reported. Claude Code doesn't say which commands are servers meant to keep running, so those are listed too. (PR #780)
+- Show each Agent's mark in **New Agent**'s **Agent** and **Preset** pickers and in **Launch Preset**'s **Harness** picker without the parenthesized executable name, and add official marks for Pi and Oh My Pi across the Console, Agent detail, and **New Agent**. (PR #776)
+- Send a `/command` that Chat's `/` menu doesn't offer, such as Claude Code's `/clear`, with **Send Anyway** on the notice that refuses it. The draft goes once as typed, after the same input box check as any message; everything else Chat refuses still can't be sent. (PR #774)
+- Move a Host back to a direct route by itself. When a Host is connected through an overlay network or a Jump Host and one of its direct routes comes into reach, such as its LAN address when you get home, Heeler reconnects the Host's Servers over the direct route. It checks when the device's network changes and when you return to Heeler, and **Reconnect** still tries every route again. (PR #773)
+- Pair a machine that runs herdr-core or tmux without herdr by scanning a code. Run `npx -y heeler-pair@latest` in a terminal on the macOS or Linux machine (Node 20 or newer), check the addresses your device can reach, and scan the Pairing Code with **Scan to Pair**: this device's key is enrolled and the machine's key fingerprint is pinned, with no address to type and no key to copy by hand. `--port` and `--address` cover a machine behind a port mapping, and the Setup Guide shows the command. (PR #770)
+- Show Antigravity CLI (`agy`) Swarms in Chat on macOS and Linux Hosts with a live Swarm bar above the Composer, a 3-tab Swarm sheet (**Board**, **Members**, and **Overview**), read-only worker sub-conversation views, `/swarm` in the `/` skill menu, and Working status promotion while task workers actively run. (PR #763)
+- Connect to a running Rex server on macOS and Linux over SSH, as an experimental Server Kind built and tested against Rex 0.1.0-preview.14 (API revision 12) on macOS; a Rex that does not offer revision 12 is refused, with the revision it offers when Rex says. A Host lists its Rex server among its Servers when Heeler looks at it, as running where it finds a socket this account may use and as not running where Rex is installed without one, and turning it on keeps the socket it found; Add by Name does not offer Rex. Neither detecting nor connecting starts a Rex server or runs the `rex` command. Linux follows where Rex keeps its socket, but has not yet been tried against a Linux Rex server. (#759)
+- See Rex sessions as Workspaces, windows as Tabs, and terminals as Panes in the Console, with a session's terminals outside any window under a Detached Tab, kept current as they change in Rex. A Rex terminal running Claude Code, Codex, or another coding Agent Heeler knows is listed under Agents with the status the Agent reports to Rex, read from events on the connection Heeler already keeps, and opens in the Agent detail with its terminal and the Composer; a Rex Agent that finishes a turn reads Done until you look at it on this device, in Chat or its terminal, as on the other Server Kinds; a session whose terminals are all Agents is listed under Agents only, and a connected Rex Host with nothing to list leaves By Host instead of showing a bare heading; a status from a program that has since exited reads Unknown, and an Agent started as a terminal's own command or with `exec` stays under Terminals. Settings › Agent List Fields lists a Rex Host beside the others, starting from Heeler's default fields, so its rows also take fields such as `backend`, which reads `rex`. Rex has no Agent Notifications, Live Activities, Usage, or Changes, and nothing is started, renamed, or closed from Heeler yet. (#759)
+- Open a live terminal that already exists on a Rex Host while other Rex clients keep showing it, painted from Rex's own redraw of the screen and its history, and type, paste, and send Snippets into it; after a dropped connection, nothing you typed is sent twice. Opening a terminal from Terminals, or an Agent's terminal, fits it to this screen before it appears, and leaving it or sending Heeler to the background gives the size back to the device that had it; coming back fits it again. A terminal another device sizes while you have it open, or one that could not be fitted, keeps that size, its lines wider than the screen wrapping, under a notice whose Fit to Screen takes the size back. So far this has been tried only in the iOS Simulator, not on an iPhone or iPad or with the Rex desktop app showing the same terminal. (#759)
+- Use Chat with Claude Code and Codex running in Rex on macOS and Linux, with nothing installed on the machine: Heeler finds the conversation from the Agent's own process over the Host's SSH connection, or from the one you choose, which it keeps on this device, and a Codex started without `--no-daemon` gets the same notice as on other Hosts. Heeler types your messages, Stop, and Blocked card answers into the terminal through Rex without resizing it, never sending one twice. The Composer under the terminal sends the same way, and its Stop presses Esc only while the Agent still holds the terminal. Attach images and files from Chat or the Composer: Heeler uploads them over the Host's SSH connection, not through Rex, and types their paths with your message once; an attachment for an Agent opened before Rex restarted never reaches the new server's terminal, since an upload begun after the restart fails and Send refuses a path staged before it. Stop and Blocked cards follow the status the Agent reports to Rex, so an Agent that reports none reads Unknown and offers neither. Tried in the iOS Simulator against a running Rex server, with stand-in programs and with a real Claude Code and Codex, uploads included; there, Stop did nothing while Claude Code waited on a command it had put in the background. On an iPhone, a build from before Chat read hyperlinks sent one message from Chat to a real Codex 0.169.0 running in Rex, which answered it, then refused every later Send because that answer drew links. This build has not been tried on an iPhone or iPad. (#759)
+- Use Chat with Pi and Oh My Pi running in Rex on macOS and Linux (Host Helper 0.5.10). They name their conversation through Heeler's extension, which Rex has no Host Helper to bring, so Chat says what is missing and offers Add Heeler's Extension…: it shows the one folder that Agent loads its extensions from and, only when you confirm, writes the one file there over the Host's SSH connection, replacing an older copy. Start the Agent again and Chat follows its conversation by itself, with Send and Stop as for Claude Code; without the extension, Oh My Pi is followed after its first message. In a Rex terminal the extension keeps one small file per running Agent in a `heeler-session` folder beside its own, and removes it when the Agent quits. Hosts with a Host Helper are offered the 0.5.10 update, which changes nothing outside Rex. Tried in the iOS Simulator with Pi 1.5.2 and Oh My Pi 18.12.3 in a running Rex server on macOS; not yet on an iPhone or iPad, on Linux, or with an Oh My Pi profile. (#759)
+
+### Changed
+
+- Show the empty-conversation **No Messages Yet** screen in Chat for a newly opened Antigravity CLI Agent before its first message, matching a new Claude Code conversation instead of showing **Waiting for Conversation** with **Show Agent Terminal** and **Check Again** buttons. (PR #822)
+- Let Chat's conversation show beneath the Composer and the Background Work strip. Both are now glass in the theme's background instead of opaque cards, so the rows scrolling under them stay faintly visible, and they fade into the background toward the bottom of the screen where a grey band used to end in a hard edge. The Agent's status line, with its branch, changes, and latency, moves inside the Composer's card, where it no longer lies over the conversation's text. (PR #813)
+- Browse large Antigravity CLI (`agy`) Swarm boards as a compact directory and read long posts in a dedicated **Post Detail** view: short posts still appear inline, while long posts preview two lines with a line count and open full Markdown on tap, expanding the sheet to full height with copy, `#seq` citation jumps, author-to-worker links, and a bottom previous/next pager. The Board filter bar now filters by **All**, channel, **Done**, **Stall**, and member, **Overview** Key Updates open directly in Post Detail, and long replies in a worker's sub-conversation fold behind a three-line preview card until expanded. (PR #812)
+- Restyle Chat's Blocked cards, Background Work, and the Antigravity CLI Swarm sheet as quiet lists. A Blocked card puts its decline beside one filled button and folds the answers that also save a rule or switch the permission mode under **More Options**, with the command, file, or diff it asks about in a black terminal block. Background Work is one strip above the Composer and a sheet of grouped sections, where a glyph tells each row's state in place of a coloured pill. The Swarm's **Board** is a feed without cards, and **Members**, **Overview**, and a worker's sub-conversation are grouped lists with the same glyphs and terminal blocks. (PR #794)
+- Open an Agent ready to type when a hardware keyboard is attached: the caret goes to the Composer, in the terminal and in Chat, and Direct Input takes its keys at once, so the first key reaches the Agent's terminal. Putting the keyboard away with the keyboard button or a pull keeps it away on the Agents you open after, until you raise it again or connect a keyboard. Without a hardware keyboard, and under a Blocked card, Agents open with nothing focused as before. (PR #784)
+- Default Agent List Fields to two rows (`terminal_title_stripped` on the left and `host` on the right on Row 1, `workspace` on the left and `changes` on the right on Row 2, and Row 3 empty) on `herdr-core`, `tmux`, and `Rex` Hosts and when a Herdr TUI Host has no plugin snapshot; Herdr TUI Hosts with a `sidebar.json` snapshot still follow herdr's first two rows, keeping Row 3 empty until configured and placing `host` on Row 1 and `changes` on Row 2 by default. (PR #779)
+- List each Host once by its Host name alone in **New Agent** and **New Terminal**, show a **Server** picker below **Host** only when the selected Host has more than one Server that can start the item, and remember the last selected Host and Server in **New Agent**. (PR #778)
+- Show a Host's connection in one place, on the Host's page, and keep every Server of a Host on the same route: the first Server to connect picks the route and the rest follow it. **Routes** on the Host's page marks that route **In Use**, or each route **Failed** with its own reason when none reached the Host, and carries one **Reconnect** (**Stop** while connecting) for all of the Host's Servers. A Server's row there says only that Server's own state, such as **Running** with its version or why the Server itself stopped. When a route is waiting on a key nobody has confirmed, such as a new Jump Host's, the Host's page asks about it and reconnects once you trust it. A Server's page keeps its checks, plugin and Host Helper and drops the connection card, its copy of the Routes, the Host, Server Kind and Session or Socket rows, and the **Show in Heeler** switch, which is the Server's switch on the Host's page; opened from elsewhere in the app, it now has its Host's page behind it. (PR #773)
+- Finish Scan to Pair on Add Host's Servers step. After a Pairing Code enrolls the device, Heeler looks at the machine and lists its Herdr TUI, herdr-core, and tmux Servers for you to turn on, instead of always adding one Herdr TUI Server. Pairing a machine that is already a Host turns the checked Servers on there rather than adding a second entry, replaces a host key that changed since it was added, and reconnects it. A code from a herdr outside `~/.config/herdr` still opens that Server's page. (PR #770)
+- Sort the Agents list by Pin and Agent Status priority (`Blocked` / `Error`, `Done`, `Working`, `Idle`) across every Server Kind, ignoring Herdr TUI's `agent_panel_sort = "spaces"` plugin setting and keeping equal-status rows in stable Server and Workspace order across `All Agents`, `By Host`, `By Workspace`, and Host or Status filters. (PR #762)
+- Say what to do when Codex shows that its conversation is open in another app, instead of only that Chat can't find the input box. Chat holds a message there and says to close the conversation in the other app and press R in the terminal or, when no other app has it, to stop Codex's shared server with `codex app-server daemon stop`, which also ends any other Codex on that server. (#759)
+- Say that a machine can run herdr, tmux or Rex on the empty **Hosts** screen, in the empty Agents sidebar, and at the top of the **Setup Guide**, which named only herdr. (#786)
+- Price `gemini-4-neon`, `gpt-6.2-astra`, `gpt-6.2-astra-law`, and `gpt-6.2-sol` in Token Usage, and use the current rates for `gpt-6-rosalind` and for `gpt-6-astra-law` above 272,000 tokens of context (price table 2026-11-21, in plugin 0.10.1 and Host Helper 0.5.12). (PR #805)
+- Count each Host once in the corner status tile on **Agents** and **Terminals** and in the list it opens, whatever Servers the Host has on. A Host with several Servers is one row under its name alone and reads connected once any of its Servers is, and **Retry Now** and **Stop Connecting** on its connection sheet reach all of its Servers. A Server that fails on its own beside a connected one shows on the Host's row in **Hosts**. (PR #808)
+
+### Fixed
+
+- Bring the tab bar back when you go back from an Agent whose list has emptied behind it. Heeler reopens on the Agent you last had open, and when that Agent was gone and its Host listed no other, going back from **Agent Gone** often showed **No Agents** without the tab bar, which left Terminals, Usage, Hosts and Settings out of reach. An iPhone's list hears that you went back through its rows, and an empty list has none, so the Agent stayed open behind it. Going back is now also taken from the split view itself. Tried in the Simulator on an iPhone; not yet on a device. (PR #827)
+- Keep a Host connected when you leave an Agent soon after opening it. Leaving cancels what the Agent's screen was still asking the Host, and a request cancelled while its SSH channel was being opened took the whole connection with it, so the Host showed **Reconnecting…** and came back, more often the slower the link and the faster you moved between Agents. The channel now finishes opening and only that channel is closed. A connection the server has stopped answering is still replaced, up to two seconds later than before. Tried in the Simulator against a Herdr TUI Host over links with 120 and 300 ms of latency each way; not yet on an iPhone or iPad. (PR #824)
+- Keep the Agent strip under the Composer where you scrolled it when you switch Agents. Each switch started the strip again from its first chip and then brought the open Agent's chip into view, so a chip that was fully on screen when you tapped it jumped to the strip's edge. The strip now starts where the last one stood, and moves only when the open Agent's chip is cut off. (PR #823)
+- Keep the Agent strip under the Composer to the Hosts the lists are filtered to. With a Host filter on, an open Agent's strip still offered every Host's Agents, in the terminal and in Chat; it now offers the filtered Hosts' Agents, and keeps the open Agent's chip when that Agent runs on another Host. (PR #823)
+- Keep the Composer's status line the same height in Chat whether or not it shows Claude Code's permission mode. The mode's menu took its whole touch height in the line, so a Claude Code Agent's Composer stood about 15 points taller above the input than another Agent's, and its top edge moved as you switched between them. The menu keeps its touch height. (PR #820)
+- Open Changes from an Agent's status line only when you tap the branch or the changes totals. The blank stretch between them opened it too, and with nothing changed that stretch runs from the branch to the latency, right above the message box and under the keyboard grabber, so a stray touch landed in Changes. (PR #818)
+- Upload the original video file when you paste a video copied from iOS Photos into the Composer (through the text box's Paste action or **Paste Image**) or drag a video onto the Composer, instead of uploading its preview thumbnail as a static `image.jpg`. (PR #814)
+- Keep the bottom of Chat covered while the Background Work strip folds. The fade under the Composer kept its old height for the first frames of the fold, so the conversation showed at full strength along the screen's bottom edge for a moment. The fade now belongs to the Composer and moves with it, through the fold, the keyboard, and a growing draft. (PR #813)
+- Show Antigravity CLI (`agy`) subagents in Chat's Background Work strip, mark their `invoke_subagent` tool rows as running until they reply or stop, and keep the Agent in **Working** while a subagent runs. Antigravity CLI appends a note after the closing brace of `invoke_subagent`'s JSON block, which caused Heeler to drop the subagent id from real transcripts. (PR #811)
+- Stop an Antigravity CLI Agent's terminal on a herdr-core Host from jumping through its history when the keyboard comes up or goes away, or right after the Agent opens. Antigravity CLI prints its whole conversation again every time its terminal changes size, and on a slow connection that reprint was drawn piece by piece as it arrived, so old lines flashed past for seconds. It is now drawn once, when all of it has arrived. Until then the terminal stays as it was, after a keyboard change and when an Agent opens. (PR #804, PR #806, PR #807)
+- Point at the Host's route when a route names an address its overlay network can never reach, such as a name on ZeroTier or another machine through a tailcat tunnel. The Host's page and the checks said the network was misconfigured and sent you to Settings › Overlay Networks; they now say **Overlay network “…” cannot reach this address** and to change the address in the Host's route. In **Routes**, an address stays on one line beside **In Use** or **Failed** while it fits, and a longer one wraps before a dot or its port, never inside a number. **New Host** names the overlay network a route already uses under **More Options**, where it suggested adding one. (PR #797)
+- Show an Antigravity CLI tool call's command, path, or search pattern in the monospaced face in Chat, and the Agent's own line about the call in the text face. The two were set the other way round, so a command read as prose and its description as code. (PR #795)
+- List Agents and keep their status moving on a Host that runs tmux 3.8 (Host Helper 0.5.11). tmux 3.8 prints braces, tabs, and newlines in a Pane's options with a backslash, and prints no process id for a Pane kept after its program exited (`remain-on-exit`); Heeler took both for a damaged line and dropped the Pane. An Agent whose conversation Heeler's Claude Code hooks, its Pi and Oh My Pi extension, or a Chat pick had recorded on the Pane left **Agents** and **Terminals**, and the hooks wrote no status after a session's first event. Heeler, the Host Helper, and the hook script now read both forms. The hook script on a Host is replaced the next time Heeler starts Claude Code there, or when you add the hooks again. (PR #793)
+- Deliver Live Activity updates and Agent Notifications to a device whose push token is longer than 200 characters (Host Helper 0.5.11). An iOS 27 Simulator issues a 256-character Live Activity token, and both the Host and the Push Relay dropped it without a word, so its Live Activity never updated. Both now accept up to 1024 characters. A self-hosted Push Relay needs a redeploy, and a herdr TUI Host picks its side up with plugin 0.10.1. (PR #789)
+- Keep a Host in **Connected** on the **Hosts** tab, on its **By Host** header in **Agents** and **Terminals**, and on **Routes** (**In Use**) while any of its enabled Servers is connected, even when another enabled Server on the same Host is stopped or not running; each Server's own badge and row still show its individual state. (PR #790)
+- Float Host connection and recovery status in the bottom-right corner tile across **Terminals** (**By Workspace** and **By Host**) and **Agents**' **By Host** view as well, removing the inline reconnecting and unavailable rows that pushed Agents and Workspace cards down. (PR #790)
+- Keep a Host's connection steady when its SSH server offers no SFTP. With Chat open on such a Host, Heeler replaced the connection over and over and showed **Reconnecting…** each time, because every new connection asked for SFTP again and a refusal costs the connection. Heeler now asks once and remembers the refusal while the app runs: Chat says it needs SFTP, Files says **Files Unavailable**, and nothing asks again until you tap **Retry** in Chat, **Check Again** in Files or **Reconnect** on the Host, or attach a file. Turning SFTP on later recovers without restarting the app. (PR #788)
+- Answer Claude Code 2.1.328 Blocked cards in Chat when the prompt draws a left quote bar or an unattended auto-block countdown: wrapped descriptions, commands, and reasons drop the `│` bar and match their pending call in the Transcript, Edit and Create diff boxes leave post-diff warnings outside the diff, and a ticking countdown no longer resets Amend drafts or refuses answers with **This prompt changed. Check it before answering.** (PR #783)
+- Scope **New Agent**'s **Preset** picker to the currently selected Agent so another harness's presets never appear under it, and list all installed harnesses' **Launch Presets** inside the **Agent** menu so choosing one there jumps **Agent** to that harness and selects the preset. (PR #777)
+- Scroll large Antigravity CLI (`agy`) Swarm boards and worker conversations smoothly without stutter or position jumps while workers actively run: Board posts and worker steps parse Markdown off the main thread, recycle off-screen cells in a `UICollectionView` timeline with preserved row heights and Copy / Select Text menus, incrementally append board posts and worker transcripts instead of re-scanning or re-downloading `1 MiB` tails every second, and keep worker ticks from invalidating the Chat timeline. (PR #771)
+- Clear an Agent's Done status to Idle reliably after opening it on iPhone, even when SwiftUI sends a spurious disappear while Chat stays on screen or when you return to the Agents list while background SSH reads are still queued on the Host. (PR #761)
+- A Claude Code on a Rex Host that has finished its turn while a command it put in the background still runs reads Done or Idle, and Chat and the Composer offer Send. It read Working for as long as the command ran, with a Stop that did nothing. Stop still never ends that command; end it in the terminal. (PR #775)
+- A Rex Agent's detail restored when Heeler starts again shows Loading Agents… until the Host has said what its terminal runs, instead of Agent Gone for a moment before the Agent appears. (PR #775)
+- Read a part of a file on the Host without the Host sending up to 256 KiB more than was asked for. Chat's older history and its images, which read a part of a file away from its end, each pulled that much extra over the Host's connection: slower on a slow link, with the terminal's output waiting behind it. (PR #781)
+- Show **More Options** on **Add Host** in the app's language under Japanese, Simplified Chinese, and Traditional Chinese. It stayed in English. (PR #794)
+- Show the hint under **More Options** on **Add Host** in the app's language under Japanese, Simplified Chinese, and Traditional Chinese: the route's port, the overlay network or Jump Host it goes through, and where to add one. It stayed in English. (PR #798)
+- Show the rest of **Add Host** in the app's language under Japanese, Simplified Chinese, and Traditional Chinese: its title, the step names, the Trust and Servers steps, and the failure it shows. The buttons at its bottom, such as **Connect** and **Trust and Continue**, were never passed to translation and now are. (PR #799)
+- Put no space after a full-width full stop where Heeler sets sentences side by side, so Chinese and Japanese text has no wide gap there: the **Add Host** hint, the confirmations for removing a Host or a worktree, a connection error followed by what to do, the coverage note in Usage, and why a Hand Off cannot start. (PR #799)
+- Keep your Agent List Fields in the Live Activity updates a Herdr TUI Host pushes when they include `backend` (plugin 0.10.1). The older plugin took a layout that held the field for malformed and pushed updates without rows, so the Live Activity showed each Agent's default lines. Update the Heeler plugin on the Host; nothing is registered again. (PR #805)
+- Show the Pairing Code in herdr's pairing popup only where it fits (plugin 0.10.1). A code cut by a short or narrow pane looked whole and never scanned; the popup now says how many rows and columns the code needs, shows it once the pane is large enough, and redraws it when the pane is resized. (PR #805)
+
+## [0.1.20]
+
+### Added
+
+- Add an optional `backend` field in Settings › Agent List Fields that renders the Server backend (`core`, `tui`, `rex`, or `tmux`) separately from the Host name in Agent rows and Live Activities. (PR #758)
+- Save a conversation title in Rename even while an Agent is running: Heeler confirms with an optional **Save and Don’t Show Again** choice, shows the new title on this device right away, and sends the native rename command automatically once the same Agent and conversation stop. (PR #752)
+- Clear the prefilled title or name in Rename, Rename Agent, and Rename Workspace in one tap with the trailing clear button, keeping focus in the field. (PR #752)
+- See which Hosts hold an older Heeler Plugin or Host Helper than the app carries without opening each Server's page. A card above the Hosts list counts the updates, the Hosts tab shows the count as a badge, each Host's row carries a tag, and Host detail lists the Host's Plugin and Helper versions. **Update All**, on the card and on the new Updates page, updates every Host's installed Plugin and Helper, Hosts side by side, and Updates opens once after an app update that brings newer versions. A first install still goes through its Server's page. An update that fails says whether nothing changed, whether the Host never answered (Heeler then reads it again), or whether the Helper needs **Repair**, and keeps **Try Again** with the Host's own words to copy and a link to the new [updates guide](https://docs.heeler.bybee.dev/updates) for updating on the Host by hand. (PR #751)
+- Turn a Host's Codex Usage Limits on or off in Usage Limits, enabled by default (Host Helper 0.5.9). Turning Codex limits off hides Codex plan windows across Usage and widgets, omits turned-off Usage Limits entries from the Usage overview list and iPad strip, skips `codex app-server` rate-limit reads on updated Helpers and plugins, and keeps local Codex Token Usage counted. (PR #749)
+- Show Antigravity CLI (`agy`) Token Usage, Usage Limits, and Accounts in Usage, widgets, and Settings › Agents & Accounts on macOS and Linux Hosts (plugin 0.10.0, Host Helper 0.5.8). Token Usage scans local `transcript_full.jsonl` files without network requests; Usage Limits ask the Host's `agy` CLI (`1.1.11` or newer) for its Gemini and Claude & GPT plan windows without reading credentials or Keychain items directly, and are enabled by default per Host with a toggle in Usage Limits to turn them off. Added Antigravity Accounts report their own Token Usage while keeping the Host's single sign-in Usage Limits on the Default Account. (PR #748)
+- Show Antigravity CLI Subagents, Workflows, and non-daemon background commands in Chat's Background Work strip and sheet on macOS and Linux Hosts, and keep an Idle or Done Antigravity CLI Agent shown as Working in the Console while a live connected transcript read confirms non-stale running Background Work, returning to Idle once that work finishes without masking idle permission cards or foreground turn state. (PR #743)
+- Step backward or forward through your prompts and command bubbles in Chat with the bottom-right Liquid Glass jump capsule: tap `↑` or `↓` to move one message earlier or newer (returning to live output after the last prompt), or long-press `↑` or `↓` to jump straight to the top or bottom of the conversation. (PR #735)
+- Show and switch a Codex conversation's model and reasoning effort from Chat's header title pill (`<Model> · <effort>`), matching Claude Code's header menu. Choices load from the Host's `$CODEX_HOME/models_cache.json` with built-in presets as a fallback, and selecting a model or effort sends `/model <slug>` or `/model --reasoning=<level>` for the current session once the terminal confirms the change. (PR #734)
+- See and switch an Antigravity CLI conversation's model and effort from Chat's header title pill, as Claude Code's Chat already offers. The pill reads the active model and effort from the live footer, the startup banner, and the transcript's setting changes and planner replies, groups models offered on the Host (`agy models`, with a built-in fallback catalog) by family and effort, and sends `/model` or `/effort` into an idle empty input box while confirming the screen reply. (PR #733)
+- Upload images and files over SFTP from the Composer, Direct Input, and Chat on macOS and Linux tmux Hosts, inspect uncommitted Git changes in Changes, and browse or insert Host skills from Skills and the `/` menu. (PR #731)
+- Connect to macOS and Linux tmux 3.3 or newer Hosts over SSH. Adding a Host by hand detects a running tmux server alongside Herdr TUI and herdr-core so you can confirm Server Kind and pick the tmux socket name. Connecting never starts a server; Host detail warns if variables from an agent session leaked into tmux and shows how to clear them. (#726)
+- See tmux sessions as Workspaces, windows as Tabs, and panes as Panes in the Console, with Pins and seen marks kept per server run. Start Agents, Terminals, and Workspaces from Heeler, rename Workspaces, close panes, windows, or sessions cleanly, and check out or remove Worktrees at `~/.heeler/worktrees/<repository>/<branch>`. On Linux, New Workspace can start a stopped tmux server; on macOS, Heeler asks you to start tmux on the Mac first. (#726)
+- Open a live terminal on one tmux Pane alongside your desktop clients, sizing the window to fit your screen and staying within an open desktop terminal on the same window, then handing sizing back when you leave. Direct Input withholds modified Return and Escape chords that tmux or the Agent has not enabled extended keys for, so their names are never typed as text; Control-J and Option-Return insert a new line without extra setup. (#726)
+- Send and Stop from the Composer on tmux Hosts, pasting and submitting only while the same Agent holds the pane, and stopping Grok Build or a Blocked Agent too. Open Chat on macOS and Linux tmux Hosts for Claude Code, Codex (`--no-daemon`), Grok Build, Pi, and Oh My Pi (OpenCode stays terminal-only), with Send, Stop, Blocked prompt buttons that do not resize the window, and Choose a Conversation. (#726)
+- See Agent Status on tmux Hosts from Claude Code hooks (passed automatically for New Agent, and reviewable or removable per Account under **Claude Code Hooks** on Host detail), Grok Build's status edit from **Unknown** (undoable under **Harness Edits**), and the optional Host Helper, which adds status reading for Codex, Grok Build, and OpenCode (OpenCode from source review), Pi and Oh My Pi extensions for status and Chat binding, desktop Esc cleanup for Claude Code, Agent Notifications, Live Activities, and Usage. (#726)
+- Show Antigravity CLI conversation titles from each conversation's annotation file on macOS and Linux Herdr TUI and herdr-core Hosts, including after `/rename` in the terminal or from Heeler, without configuring `settings.json` or window-title scripts. (PR #730)
+- Turn speech into text on the device with Voice Input's On Device service, from iOS 26. While you speak, the Composer becomes a recorder outlined in red that shows the text as it is heard; Stop puts it in the draft and Send sends the draft with it. It needs no API key, listens for one chosen language with English words inside it, and uses your Keywords as hints. Its speech model downloads from Settings › Voice Input, or from the recorder when it is missing. (PR #727)
+- Rename an Antigravity CLI conversation from its More menu or the Agents list's long-press menu on Herdr TUI Hosts. Save sends `/rename <title>` and confirms the rename from Antigravity CLI's screen reply or updated terminal title; automatic title generation stays disabled because `/rename` with no title is not supported by Antigravity CLI. (PR #723)
+- Fill a password into a Shell Terminal with iOS Password AutoFill. When the last line on screen asks for one, such as `[sudo] password for zeng:` or an SSH key's passphrase, a Fill Password button floats over the terminal, and Enter Password… in the More menu opens the same secure field at any time. Its eye button shows the password while you check it. The password is typed in without Return, so you submit it yourself; it does not go through the clipboard and Heeler does not keep it. (#703)
+- Open an image whose path an Agent writes on a line of its own in a code block, by tapping the line or with Preview Image in the message's menu, as a path written as inline code already opens. The line shows in the tint color without a photo symbol, so the block's lines stay aligned; code that only mentions an image, such as `cp a.png b.png`, stays as it is. (PR #710)
+- Chat shows Antigravity CLI conversations on macOS and Linux Herdr TUI
+  Hosts: messages, reasoning, tools with their file changes, background
+  commands and compactions. Chat sends prompts and the skills Antigravity
+  CLI offers as commands, stops a turn with Esc and then the background
+  commands that turn left running, holding a message sent meanwhile from
+  Chat or the terminal, and answers its command, file edit and file
+  creation permissions, its questions (several at once, multi-select or
+  written) and its trust prompt from cards. It holds a
+  message, with the reason, while Antigravity CLI's screen
+  shows no empty input box, since a permission dialog on screen would
+  take it as its answer. macOS and Linux herdr-core
+  Hosts offer it too, following the conversation from its first message,
+  sent from Chat or the terminal. Windows herdr-core Hosts don't offer it.
+  (PR #705)
+
+### Changed
+
+- Float Host connection and recovery status as a compact corner tile in the Agents list (`All Agents` and `By Workspace`) instead of placing a row above the inventory: the rounded-square tile expands briefly to name the Host or summary when a condition begins or escalates to a failure, settles into a `server.rack` tile with a linear bottom progress bar (or a static red bar and `!` badge when stopped, and a count badge when multiple Hosts have issues) so it never shifts Agent rows or resembles circular Agent Status Rings, and opens the Host's connection details or issue summary on tap. (PR #760)
+- Show the Host's own name without its Server Kind in the Agents and Terminals lists, Workspace cards, By Host headings, and the Host filter: choosing a Host in the filter shows every Server it has on, and By Host lists each Host once with all of its Servers' Agents or Workspaces and a Server-named status row under the heading for each Server with a problem. (PR #758)
+- Keep loading earlier Chat messages while holding Jump to Top (`↑`): reaching the top of loaded history pauses 500 ms, gives haptic feedback, loads the next earlier page, and continues scrolling upward as updates arrive until you let go or reach the start of the conversation. (PR #750)
+- Show staged images in sent Chat user bubbles and pending echoes as numbered `Image #n` links instead of raw temporary Host paths, while keeping tap-to-preview, context-menu preview, and full-text Copy intact. (PR #746)
+- Draw the Hosts list with compact inset-grouped rows and color-coded Server badges: each row aligns its status icon, content column, centered latency, Retry button, and chevron along one horizontal axis, omits a duplicate subtitle when an unnamed Host already reads as its account and address, middle-truncates long names and badges while giving connection errors up to two lines, and caps inline active badges at four with a `+N more` summary before newly discovered Servers. Server badges drop inner status dots in favor of state-colored capsules and format names compactly (`Herdr Core`, `Tmux`, `Herdr TUI` for the default session, and the session name alone for named Herdr TUI sessions), while Host detail omits trailing latency from Connected Server rows. (PR #745)
+- Present Chat's Background Work as structured activity cards painted in `AgentStatusPalette`: the strip over the Composer and the Background Work sheet lead with each item's human summary alongside status and kind badges (`Command`, `Subagent`, `Workflow`) and tabular elapsed time, and place shell commands in a recessed two-line terminal box that expands on tap to inspect or copy the full command. (PR #743)
+- Preview images attached in the Composer as a horizontal strip of compact thumbnail pills above the text input instead of inserting raw staged Host paths into the draft. Each pill keeps a fixed size while showing upload progress, dimensions and file size, and a remove button, scrolls edge-to-edge across the card while keeping end margins at rest, scrolls to newly added or completed uploads at the end, and opens a full-screen zoomable preview when tapped; Send appends the staged Host paths automatically. (PR #742)
+- Add a computer once, however many servers it runs. A Host is now the machine, and Host detail lists its Servers (Herdr TUI sessions, herdr-core, tmux sockets) with a switch each. Add Host is three steps, Connect, Trust and Servers, and finds what the machine runs, so there is no kind to confirm afterwards; a Host can also be saved with nothing on, or when it cannot be reached yet. Each Server that is on keeps its own page with its connection, checks, plugin, Host Helper and sessions. Hosts added once per kind before now show as one Host with those Servers, and nothing has to be added again. Servers that turn up later are marked in the Hosts list and stay off until you switch them on. Duplicate is gone from a Host's menu, since another Server is a switch on the same Host. (PR #739)
+- Show only the working directory's folder name in the Agents list's `directory` field, and add a `path` field in Settings › Agent List Fields for the full directory path, with `~` for the Host account's home. Live Activities render both fields once the Host's plugin or Host Helper updates. (PR #732)
+- Stack Chat's unavailable-conversation actions vertically as equal-width primary and secondary capsules, shorten Codex's shared-server placeholder message to an inline monospaced resume command, and move its troubleshooting guide link below the capsules as Learn More. (PR #728)
+- Keep music and other audio playing where it plays while Voice Input records, including on a Bluetooth speaker or headphones, instead of stopping it. Recordings are kept in memory only, never in a temporary file. (PR #727)
+- Send a Chat message to Antigravity CLI while a turn is running whenever its terminal shows an empty input box, so Antigravity CLI queues the message for the turn instead of holding it until Idle; dialogs, drafts, bash mode and open panels still hold with the reason. (PR #725)
+- Keep the Console's Host filter across app launches alongside its Status filter, and shorten Antigravity CLI's Waiting for Conversation message in Chat to match Codex's. (PR #724)
+- Draw Chat's tool groups and tool calls as single-line rows like its reasoning rows, with a vertical guide line beside the calls inside an open group, instead of full-width cards; a tool call's output still opens in a raised box below its line. (PR #722)
+- Put More at the left end of a Shell Terminal's input row, before a smaller paste button that is a bare glyph like the row's others. (#703)
+- Read one status mark per Agent in the Dynamic Island, with bounded overflow, Host tiles when multiple Hosts are configured, and the full Host name above expanded Agent rows. (PR #719)
+- Identify each Lock Screen Live Activity by its Host name on the system material, with status glyphs and Working, Needs you, or Done beside the configured Agent fields. Counts-only summaries and overflow keep the full inventory visible. (PR #718)
+- Rank Hosts' Live Activities by Agent Status on the Lock Screen and in the Dynamic Island, with Blocked above Working, Working above Done, and empty activities last. (PR #720)
+- Mark a Chat message Queued, with a clock, only while the Agent's program holds it undelivered, as Claude Code and OpenCode record. Once delivered, it reads like any other message inside the turn it reached, instead of keeping Sent while working for good. (PR #711)
+- See Chat, its diffs and the app around it in the terminal theme of the mode in force. Heeler is drawn light or dark as that theme is, so a dark theme for Light Mode darkens the whole app, sheets included; the Composer, its Agent strip and the sidebar's cards become neutral veils over the theme. Settings > Appearance gathers Mode and the Light Mode and Dark Mode themes in a Theme section of their own, and Light Mode now defaults to Default. (PR #679)
+- Codex's question card names its page beside its title, `1 of 2` as a
+  question form does, and none for a single question, instead of a
+  `Question 1/2` line above the question. (PR #705)
+- When a command in a Shell Terminal starts an Agent, the Agent's terminal
+  keeps the keyboard up as it takes the screen over, as Back and the
+  Terminals drawer already do. An Agent that opens on Chat, whether it
+  starts in the shell, is chosen from the Terminals drawer of a Shell
+  Terminal or an Agent's terminal, or comes from the Agent switcher or New
+  Agent on an Agent's terminal, takes over once the keyboard has gone down,
+  so Chat's own buttons, such as Choose a Conversation, are not left under
+  the keyboard. (PR #705)
+- Say what the Host Helper is before it is installed: its sheet now reads as
+  a background service for Agent Notifications, Live Activity, Usage, and Pi
+  and Oh My Pi Chat, rather than naming only the first three. (PR #709)
+
+### Fixed
+
+- Cache every Agent row layout field (`terminal_title`, `terminal_title_stripped`, plugin `$custom` and `label:<key>` tokens, and Antigravity CLI `.pbtxt` conversation titles) alongside each Herdr TUI Host's `sidebar.json` layout and `agent_panel_sort` in saved Chat directories, so the Agents list keeps the same rows, fields, and ordering before and after a Host connects. (PR #757)
+- Open Chat faster and without layout jumps across visits and slow links: Heeler keeps each Agent's built timeline and measured row heights across visits, warms timelines after background prefetches, confirms unchanged saved transcripts from their size, start, and trailing bytes instead of re-downloading a `1 MiB` tail window, clears offline open backoff as soon as a Host reconnects, and gives foreground Chat priority ahead of background SFTP prefetches, Antigravity CLI title scans, and Git change reads. (PR #756)
+- Retire Claude Code Workflows and Subagents in Chat's Background Work when they stop or abort without a `<task-notification>`, using `TaskStop` results, `turn_duration` pending background counts, off-chain ends, and `<session>/workflows/<runId>.json` run files, and hide the floating Background Work strip over the Composer once both the foreground turn and all Background Work have ended. (PR #755)
+- Keep `[Image #n]` placeholders tappable and previewable in Claude Code Chat bubbles while a message is Queued, after it is absorbed mid-turn into a running turn, and when Claude Code resizes a pasted image and appends dimension metadata to its `[Image: source: …]` transcript note. (PR #754)
+- Confirm live Antigravity CLI Background Work on the Host so multi-hour background commands and Subagents stay Running with a moving timer and keep the Agent Working instead of dropping to Idle and `No recent updates` after three hours of transcript silence, while tasks stopped in `/tasks`, Subagents finishing after an interrupted turn, or sessions exiting on the Host retire cleanly before Antigravity CLI writes to the parent transcript. Quiet or unconfirmed items in the Background Work sheet now group under `Not updating` rather than `Running`, and Background Work cards and Chat tool rows omit the disclosure chevron whenever they have no hidden details or truncated text to expand. (PR #747)
+- Date the Usage widgets by when the Host last read its figures, not by when Heeler asked. The first answer after a quiet spell is the Host's cached report while it refreshes, which can be hours old, so a widget could show an earlier 5-hour window as current and skip the next re-read. The background refresh also waits up to 18 seconds for that refresh instead of 9. (PR #736)
+- Start a new Live Activity when you open Heeler with Agents still working after iOS ended the last one, such as at its eight-hour limit. Heeler used to take over the ended activity, which shows no more updates, and wait for an Agent to change. Opening Heeler also retries a start iOS refused while Heeler was in the background. An activity you swipe away still stays away until an Agent changes. (PR #737)
+- Keep the Workspace drawer handle clear of the message-jump buttons on an Agent terminal's trailing edge. With the keyboard open, the terminal was short enough for the two to overlap. The handle now steps above the buttons, or below them when they sit at the top, without landing on the Attach Links button, and goes back to where you left it once there is room. (PR #738)
+- End Check Again's spinner in Chat on iPhone once Heeler has checked for the conversation, instead of leaving it spinning after SwiftUI's spurious disappear stops the view's task. (PR #728)
+- Align Chat's notice rows, such as finished background commands, with its reasoning and tool rows: their icons and titles now share the same column and text size, their details indent under the title, and every inline row icon fits a uniform square so wide symbols match narrower ones. (PR #729)
+- Keep an Antigravity CLI Chat on the main conversation while Antigravity CLI runs subagents. On Herdr TUI Hosts each subagent step reported the subagent's own session id, so Chat switched to the subagent's steps instead of the conversation shown in the terminal. (PR #721)
+- Scroll the Agents list without stutter while an offline or slow Host retries in the background. Each connection attempt had re-evaluated the Console's tabs and every visible Agent row across Hosts, built lifted card previews upfront, and read credentials and Notification Keys from the Keychain on the main thread. Now other Hosts' rows stay untouched, row menus build only when opened, and Keychain reads stay off the main thread. (PR #717)
+- Scroll the Agents list, and read or type in a Chat, without stutter while Agents change status or a Chat streams. Each status change had rebuilt the whole Console, every row of the list and the open Chat with it. Now only the rows that change are rebuilt, and an open Chat is left alone by other Agents' changes. (PR #715)
+- Open a long Chat with less of a pause. It built about twenty messages, most of them long answers above the screen, where it now builds the few that show. (PR #715)
+- Pull down in Chat for earlier messages and have the list bounce back when you let go, rather than snap to the top. Earlier messages that arrive while you still hold the pull no longer move what is under your finger, and arrive with a shorter pause. (PR #715)
+- Keep a Host connected when a command, a file read or a terminal's exit is cut short as it finishes. Heeler could then send one message more for a channel the server had already closed, and OpenSSH dropped the connection, which showed as a reconnect. (PR #715)
+- Draw the paste button in a Shell Terminal's input row and in Direct Input's keys in the terminal theme's light or dark. With a dark theme and the system in light mode, it showed as a white circle. (#703)
+- List an Agent typed into a PowerShell terminal on a Windows herdr-core Host in Agents while it runs, and return it to Terminals when its exit puts PowerShell's path back in the title. Because PowerShell stays the terminal's foreground process on Windows, an Agent started at the prompt had stayed in Terminals. (PR #678)
+- Open a herdr-core Agent or Terminal at its latest screen. A long session that never leaves the main screen, such as Antigravity's, scrolled through its history for seconds before it could be used, because that history was drawn piece by piece as it arrived. It now appears once it has all arrived, with Connecting… shown until then. (PR #684)
+- Start a New Agent, New Terminal or Template in a Herdr desktop space on a herdr-core Host where the space's shell is now, as the desktop app does, rather than in the folder the space was made in. A space made while another was shown had started them in that other space's folder, and a new Worktree had come from that folder's repository. (PR #677)
+- Hold a Chat message at once while Oh My Pi or OpenCode reports Working, instead of showing it as Sending until Heeler has read the Agent's screen. The notice clears on the next status change. (PR #705)
+- On a herdr-core Host, a Chat that can't tell the conversation and shows none refuses a message at once, instead of showing it as Sending while Heeler checks the Host. (PR #705)
+- Fade a Blocked card's options where they run past its scroll edge, and flash its scroll bar as they start to, instead of cutting an option off flat with no sign of the answers below it. (PR #705)
+- Show why a Send or Retry was held even while an earlier message's failure shows. A held Retry keeps its own failure, instead of showing the passing reason as its error after the hold ended. (PR #705)
+- Replace Chat's Composer with a progress indicator as soon as an Agent reports Blocked, or as soon as a new Antigravity CLI shows before herdr reports its status, until Chat has read the dialog for its card, instead of showing the Composer for a few seconds first, as before Antigravity CLI's trust prompt. (PR #705)
+- When a Blocked card's answer can't read the Agent's screen, as a herdr-core Host's first read can miss its time limit over a slow link, read it once more instead of refusing the first tap. A second failure still says nothing was sent. (PR #705)
+- Keep Chat's messages and its Collapse Steps and Jump to Latest buttons clear of the Workspace terminals handle, instead of the handle covering their right-hand ends, such as a tool's check mark or Allowed. (PR #705)
+- Open the Workspace terminals handle, and pick from the panel it or the header's Terminals menu opens, on an Agent Ended, Terminal Ended or Session Ended page, instead of the page's dimmed background taking every tap and drag. (PR #705)
+- On herdr-core Hosts, an Agent started by typing its command in a Terminal shows the directory it runs in, in its Agents row and its header, rather than the one the Terminal started in. Its Workspace still follows where the Terminal started. (PR #705)
+- On herdr-core Hosts, the Core Environment notice also names a variable the core's Terminals inherit from its `herdr-core hold`, which can carry the environment of whoever started the core when the core's own process does not, as on a Mac whose core launchd runs. Heeler checks again when a Terminal starts, so a hold that came with the first Terminal is read without reconnecting. (PR #705)
+- The Host Helper is set up on a Node.js install, passing over another program's bundled runtime that a version manager's shim or the `PATH` leads to first, as mise's did to cursor-agent's, for one later on the `PATH`. It names fnm's default alias, Homebrew's `bin`, `/usr/bin` or another manager's stable link where it finds one, rather than the versioned binary that link leads to, so an upgrade no longer strands it on a removed version. A plugin install likewise goes on past an `npm` on the `PATH` whose Node.js is too old. A Helper already installed changes at its next Install, Update or Repair. When the Node.js the Helper recorded has gone, Usage runs its query with the service's Node.js, but the Helper still starts its background refresh with the recorded one, so once the last refresh is a minute old Token Usage reads as failed and Usage counts nothing for that Host, until the Helper restarts, as a Repair makes it. Keeping that refresh running needs the Helper's next version. (PR #705)
+- Usage counts a Host once however many of its Servers can read it. The Usage tab, its widgets and Accounts in Settings list the Host a single time instead of once for each Server, so All Hosts no longer adds the same tokens and estimated cost up again for every Server, and a Host is "Not included" only when none of its Servers can read Usage. (PR #741)
+
+## [0.1.19]
+
+### Added
+
+- Open an image you sent to Claude Code or Codex by tapping its `[Image #N]` in your message, or with Preview Image in the message's menu, when it was pasted from a file, as Heeler's attached images are. (PR #674)
+- Read Heeler in Traditional Chinese (Taiwan). On a Traditional Chinese device, or with Traditional Chinese chosen as Heeler's language, everything Japanese and Simplified Chinese cover presents in Traditional Chinese, permission prompts included. (PR #668)
+- Read Heeler in Simplified Chinese. On a Simplified Chinese device, or with Simplified Chinese chosen as Heeler's language, everything Japanese covers presents in Chinese, permission prompts included. (PR #662)
+- Find Heeler's language in Settings > Language, which names the language Heeler shows and opens Heeler's page in iOS Settings, where iOS keeps each app's language. (PR #662)
+- Switch Claude Code's model and effort through Chat's title menu, under Model, with the current model on its second line beside a folder icon and the launch directory's last component. Permission mode stays beside the Composer. The native menu opens locally with fixed Opus, Sonnet, Haiku and Fable shortcuts, without probing the session or adding `/model` to the conversation merely by opening it. The title remains tappable while busy or switching; choices are enabled only while the Agent is Idle or Done and no send or switch is underway. Selecting sends `/model <alias>`; Claude Code resolves any user-configured third-party mapping and saves the selection as it normally does. Heeler does not configure mappings or verify provider availability. Permission modes cycle with Shift+Tab, bypass asks first, and effort uses `/effort`. The label changes only once the terminal confirms. (PR #647)
+- Filter the Agents list from its filter icon, with a height-limited, independently scrolling Host section above Agent Status and a double-down chevron while more Hosts remain below. Hosts support multiple selections across Agents and Terminals; All Hosts clears only the Host selection. All Status clears only the status selection; Blocked, Working, Done and Idle show counts and allow multiple selections. The status filter is kept across launches, and a list it empties offers Show All. (PR #647)
+- Pick up to 10 images at once in the Composer, staged one after another. The note that an image path was inserted and copied goes by itself after 2 seconds. (PR #647)
+- Read Heeler in Japanese. On a Japanese device, or with Japanese chosen in the app's per-app language setting, the Console's tabs and lists, Chat, Changes, Usage, Settings, alerts, permission prompts, widgets, notifications and Live Activity labels present in Japanese. Terminal theme and font names, program names, commands, what Agents write, and the Agent rows a Host sends to a Live Activity keep their original form. Translations live in String Catalogs (`Localizable.xcstrings` and `InfoPlist.xcstrings`). (PR #652)
+- Choose Voice Input languages independently of the device language, with automatic detection by default, multiple OpenAI hints and one optional DeepInfra language. Custom services gain per-URL/model request fields with multiple values, validation and migration of the previous Send Language setting. (PR #643)
+- Rename an Agent's conversation from its existing More menu or the Agents list's long-press menu on Herdr TUI Hosts. Save a manual title for Claude Code, Codex, Pi, Oh My Pi, Grok Build, or OpenCode; generate and apply a new title with Claude Code, Codex, or Oh My Pi. Busy Agents, existing terminal drafts, changed conversations, and unconfirmed results are reported without retrying the command. (#645)
+
+### Changed
+
+- Lead the Host Helper sheet with its status and a prominent Install, and list what it writes as Helper, LaunchAgent or systemd Unit, and Pi & Oh My Pi with file counts. Each opens one folder at a time, subfolders first, with the folder's path below, instead of every absolute path in one list. (PR #661)
+- Show each Host in Settings > Notifications as one row with its switch and a line saying what is on or what it needs. Done Notifications, Live Activity and their notes move to the Host's own page, which on a herdr-core Host also shows the Host Helper's status and opens its sheet on the Host's page in Hosts. (PR #661)
+- Select terminal text inline with handles and the system edit menu, using libghostty-spm 2.2.2026103001. Chat's Select Text sheet is unchanged. (PR #650)
+- Show user commands in Chat with the same right-aligned bubble and text size
+  as other user messages, keeping command output below the bubble. (#648)
+
+### Fixed
+
+- Settle a Chat message whose attached image path stood on a line of its own. Claude Code records the image before the text, and Chat kept showing the message as sent but not yet in the conversation. (PR #674)
+- Find links on an Agent's terminal after a line with a character such as Claude Code's `❯` prompt. The link button stayed hidden for any link printed after it. (PR #672)
+- Center a checkout's icon on its title in the Agents list's By Workspace cards. A pinned Agent's card no longer lifts the icon above the title. (PR #669)
+- Show in the app's language the text that stayed in English under Japanese: each Host's line in Settings > Notifications, the Host Helper sheet's file counts, and a finished Grok Build subagent's tool calls, turns and duration. Short lists, such as a Host's Agent counts, join with the language's own separator, and a sentence closes with its own full stop. (PR #662)
+- Keep the sidebar hidden when Heeler returns from the background in portrait on an iPhone Duo's inner screen, an iPad, or another regular-width layout. It had slid back open on its own each time. (PR #663)
+- Keep Settings > Notifications steady while Hosts reconnect. A Host being read again keeps showing its last state, and one Host's connection retries no longer read every other Host again. (PR #661)
+- Show the Host detail's 30-day Usage cost on its own line with the token count beneath it, so a large figure no longer wraps its last digit. The Usage widgets keep every cost whole: a long Host or program name truncates first, and a cost that still does not fit shrinks, drops its cents, then reads in thousands or millions, rather than ending in an ellipsis. The large widget no longer lists the Hosts it leaves out. (PR #660)
+- Switch between the Composer and Direct Input when the keyboard is slow to move: the switch now waits up to two seconds for the other input to take the keyboard, rather than dropping the tap after one, and a handoff that times out or is cancelled settles the input on the keyboard actually on screen instead of leaving it above or behind it. (PR #657)
+- Size the Tools keyboard to the system keyboard on screen when switching to Tools while that keyboard is still changing height, rather than to the keyboard before it. (PR #657)
+- Release a herdr-core terminal's focus when its window closes while the attach is still opening, so a retained terminal does not keep claiming the closed window's size. (PR #654)
+- Keep Chat's task title in its original foreground color without a dropdown arrow, and increase the header glass opacity from 80% to 90%. The second line leads with the harness's Agent List mark in plain gray, without its background or status ring, followed by a middle dot, the folder and any reported model and effort in matching secondary gray. Compensate for the Claude Code mark's padding so its visible height matches the folder icon. Without model information, omit the model text and its separator rather than substituting the harness name or a placeholder. (PR #647)
+- Align Chat's permission, model and effort menus with native selection checkmarks in a separate leading column, keeping unselected labels aligned. Match Claude Code's standard light and dark permission colors, label the default mode Manual, offer Auto, and hide bypass unless the running Claude Code process opts in or its live footer shows bypass. Permission switches show an inline loading indicator over the current mode's symbol until they finish, wait for each terminal update, and stop at the original mode when a full cycle cannot reach the requested mode. Launch flags are a hint, not a guarantee against runtime policy restrictions; unreadable launches stay hidden. (PR #647)
+- Show a new Claude Code session's permission mode and welcome-banner model before its first reply. An unpainted terminal no longer reads as Manual, and Chat retries the screen without sending input. (PR #647)
+- A Send of an image path followed by text settles once Claude Code records it, rather than staying as not yet in the conversation. (PR #647)
+- A Claude Code scheduled task shows as a small notice opening its own turn, rather than its reply folding into the turn before, and no longer waits as an unsent message. (PR #647)
+- Clear an unsaved Voice Input API key when its service or Custom URL changes, and report Keychain deletion failures without switching the saved destination or withdrawing its agreement. (PR #643)
+
+## [0.1.18]
+
+### Added
+
+- Connect to herdr-core Hosts over SSH. Adding a Host by hand detects what the machine runs and offers herdr-core to confirm, without starting anything; a Linux Host whose core is not running offers Start herdr-core after a confirmation. The Console follows the Herdr desktop app's spaces and tabs, read-only, and places other Terminals by launch directory. Known coding programs, also when `npx` or `npm exec` starts them, and programs that report a status are Agents with their Program Status, and Pins are kept per Host. Live terminals share one connection, reach any number of viewers and pass every key to the program. A kept Terminal that loses its program shows Restarting and reattaches to the restored shell by itself, a program that exits shows ended with its exit code and no reattach, New Agent stays open and says so when an agent's program has already ended, another core answering at the same socket ends an open terminal rather than joining its Terminal at the same address and refuses what a detail still open on the old core sends by address, through a reconnect until its row is opened again, and Host detail names variables leaked into the core. Staged Images and Files work on macOS and Linux core Hosts. Agents cannot be renamed on these Hosts. (#535; PR #538)
+- Agent List Fields on a herdr-core Host starts from the terminal's title, then its directory, and offers the Terminals' labels as fields, with no Sync from plugin. (#555; PR #538)
+- Read a Claude Code Agent's conversation in Chat on a Linux herdr-core Host. Heeler finds the conversation from the Agent's own process when Chat opens and when its status, turn or foreground program changes, never on a timer and never by guessing, follows `/clear` and `/resume`, and reads from the `CLAUDE_CONFIG_DIR` the Agent itself runs with. Without that evidence Chat says it can't tell, and an Agent that keeps no conversation says which variable stops it. A Chat open when its Agent ends or restarts stays on the conversation, says what became of the Agent, and follows the next Claude Code at that address. (#579; PR #538)
+- Open Chat for Codex and Grok Build on a Linux herdr-core Host, each of which passed its check there with a signed-in account (Codex 0.165.0 started with `--no-daemon` and Grok Build 1.0.70, on herdr-core 0.1.13). Heeler binds the conversation from the rollout a `--no-daemon` Codex holds open, Grok Build's one matching session row, or the id Heeler started OpenCode 2.1 or later with, reading under the Agent's own `CODEX_HOME` or `GROK_HOME`. A Codex on the shared daemon says to reopen it with `codex resume --no-daemon`, after `codex app-server daemon stop` if Codex says the conversation is open in another app, and anything without that exact evidence says Chat can't tell. Grok Build writes its session row just after it reports idle, so while Chat can't tell it checks once more a few seconds after that report. OpenCode stays off there, offering the terminal alone: 2.2.2 passed, but on OpenCode 1.19.5 a Send from Chat found no input box and Chat kept the last turn working. (#581; PR #538)
+- Choose a conversation for Chat on a Linux herdr-core Host when Heeler can't tell it. Choose a Conversation lists what the Agent's process holds open, what its status names and the newest conversations in its directory. You read a conversation before choosing it, and your choice applies on every device that opens that Agent's Chat. It is dropped when another process takes over the terminal, when the program names a session for itself, or when a message you sent from Chat is missing from the conversation once the next turn ends. A choice whose save got no answer says so and is not sent again. Codex on its shared daemon gets no list, only `codex resume --no-daemon`, an OpenCode database Heeler can't read says why instead, and Herdr TUI Hosts offer none. Without the Host Helper's extension or OpenCode's plugin, a choice can't see a `/new` inside the program, and Chat shows the old conversation until a Send drops it. (#583; PR #538)
+- When Chat can't tell an OpenCode Agent's conversation on a herdr-core Host, it can offer the one edit that loads Heeler's OpenCode plugin: a folder of its own under OpenCode's configuration and one entry in the plugin list of the OpenCode release the Agent itself runs. Shown exactly, written only on your word and undoable, and the folder's last Undo also takes the entry out of any other OpenCode file that came to name it. Removing the Host Helper from the device that applied it undoes it too, `cli.json` last so a running OpenCode 2.x has no `tui.json` entry to copy back, unless the file refuses, when the edit stays listed with its Undo. Offered over a conversation Chat keeps too. Off with OpenCode's Chat until it passes its check. (#584; PR #538)
+- Open Chat for Pi and Oh My Pi on a Linux herdr-core Host, each of which passed its check there with a real model provider behind an API key (Pi 1.4.0 and Oh My Pi 18.13.3, on herdr-core 0.1.13). Chat binds from the extension the Host Helper installs and follows `/new`, reads from the folders the Agent's own environment names, and also binds a Pi Heeler started from its session id, which without the extension it drops, as it would a chosen conversation, once a message sent from Chat is missing after `/new`, and an Oh My Pi once its first message opens the file its breadcrumb names, checking once more about 10 seconds after it reports idle. Without that evidence Chat says it can't tell and points to installing the Host Helper, or, when the extension is installed but the Agent did not load it, as with `--no-extensions`, says so. Known limit: without the extension, an Oh My Pi whose title model gives no title never opens its file, so Chat can't tell its conversation until you choose it. (#582; PR #538)
+- Open Chat on a native Windows herdr-core Host for Claude Code, Grok Build, Pi and Oh My Pi, which passed their check on a Windows machine (Windows build 26200, herdr-core 0.1.16, Claude Code 2.1.286 and 2.1.316, Grok Build 1.0.70, Pi 1.4.0, Oh My Pi 18.13.3): each showed its conversation and sent from Chat, and Stop and a Blocked card worked on Claude Code 2.1.316. Chat binds a conversation from the Agent's process and its creation time, and Grok Build's, which records no process start there, from when it opened its session row against that creation time. It reads the Transcript over SFTP and never offers the Host Helper: Pi and Oh My Pi get Heeler's extension from **Add Heeler's Extension…**, which names each folder before it writes. Codex and OpenCode stay without Chat there, as do native Windows Herdr TUI Hosts. A Claude Code started through `npx` now lists as an Agent and opens in Chat. (#590; PR #538)
+- Open Chat on a macOS herdr-core Host for Claude Code, Codex, Grok Build, Pi and Oh My Pi, each of which passed its check on a Mac with SIP on and a signed-in account. OpenCode stays off there until it passes, and a Linux Host keeps its own list. Heeler binds each from the same evidence as on Linux, read the macOS way, with one exec per check and at most one read, past a Codex holding several conversation files, which reads the start of each, up to eight, and a Pi or Oh My Pi it can't tell, which also looks for Heeler's extension, by variable name only and never a `.key` file. A program whose evidence can't be read goes to Choose a Conversation, one behind an Apple binary macOS won't let Heeler read says to start it directly and offers no list, a Codex on its shared background server shows only `codex resume --no-daemon`, and the user guide lists each program. Binding was checked in a macOS 26.5 virtual machine with SIP off, then on a Mac with macOS 27, SIP on and signed-in programs; neither ran OpenCode 2.1 or later, a Template or Grok Build's `/new`. (#585; PR #538)
+- Send, Stop and answer Blocked cards from Chat on a Linux herdr-core Host. Send checks the Agent's input box and which conversation it shows, pastes the message, and submits it only if the same Agent still holds the terminal within two seconds of the paste. Otherwise nothing is submitted, the draft stays and a notice says whether the text may still be in the terminal, and a Send the Host did not answer is never sent again. The first Send after Chat moved to another conversation by itself, as after `/clear`, is held once so you can check it, unless you changed the draft since. The next Send pastes nothing until the Host answers, then says the last message may still be in the Agent's input. Such a message shows as may or may not have reached the Agent, and settles once the conversation records it. Stop presses the program's stop keys, or the Template's on a Template's Terminal. A Blocked card answers only while its dialog is on screen and the Agent holds the terminal. Typing from Chat never changes the terminal's size. (#580; PR #538)
+- Send from the Composer on a herdr-core Agent on macOS and Linux. Send pastes the draft into the terminal you are viewing, opening it if it has to, and submits it only if the same Agent still holds the terminal within two seconds of the paste. Otherwise nothing is submitted, the draft stays in the Composer and a notice says whether the text may still be in the terminal, or stayed in the Agent's input unsubmitted. A program that is not accepting a paste gets nothing, and neither does a Blocked Agent, whose dialog would take the next Enter as its answer, or an Agent that has ended: the draft stays at once with a notice saying why. A Send the Host did not answer is never sent again. The next Send pastes nothing until the Host answers, then says the last message may still be in the Agent's input. (#568; PR #538)
+- See Done per device on a herdr-core Host: an Agent shows Done when it finished a turn this device was not showing and still reports idle or done. Opening it clears Done here, and your other devices still show it. A program that never reports done shows Done when it goes from Working to Idle, unless it is one Heeler knows reports done, such as Claude Code, Codex or Grok Build. (#561; PR #538)
+- Start Agents and Terminals on a herdr-core Host. New Agent lists the programs your own shell can run, not its aliases or functions, and starts one through that shell, so it has the `PATH` and variables your startup files set, on bash, zsh and fish. A launch into a desktop space opens a new tab there; a launch into a directory's Workspace starts in that Workspace's directory; and both pickers browse the Host's folders. A Launch Preset's Account and variables apply there too. Known limit: with zsh and no startup files, a launch waits at zsh's new-user wizard until you answer it in the terminal. (#562; PR #538)
+- Start a Template from New Agent on a herdr-core Host. The Host's saved roles appear beside the agents your shell can run, land where any other Agent would, and run as the core runs them, without your shell. A Template's first start can take up to 35 seconds, and New Agent shows it starting until the program first reports. A start the Host never answers reads as not confirmed and is not sent again, a program that ends right away reads as an error with its exit code, and a Template removed since the form opened is not started. (#564; PR #538)
+- Create a Workspace on a herdr-core Host with New Workspace, from New Agent or New Terminal. Its first Terminal starts in the directory you pick, as a new space a running desktop app can show, and it is named for that Terminal's checkout folder until the desktop app names it. While the Herdr desktop app runs on a macOS or Linux Host, New Workspace takes a name, which the app gives the space once it shows it, and Rename Workspace in an Agent's More menu renames that Agent's space through the app, in its window and in the Console. Heeler never writes the desktop app's layout. (#565; PR #538)
+- Close Agents and Terminals on a herdr-core Host, from a row, an Agent detail or a Shell Terminal. Closing a Tab or a Pane on a core Host ends its Terminals for good, so a kept Terminal does not come back as a shell, and an Agent closed from its row, with any Agent closed in the same Tab, loses its Pin. If the Host does not confirm a close, Heeler says so and does not send it again. (#563; PR #538)
+- Start an Agent in a new Worktree on a macOS or Linux herdr-core Host. New Agent asks for a branch, checks it out at `~/.herdr/worktrees/<repository>/<branch>` as the Herdr desktop app does, and opens it as a new Workspace. Worktree Details removes it: Heeler ends every Terminal of that Workspace first, warns about uncommitted changes and submodules, keeps the branch, and leaves the checkout in place if a Terminal cannot be confirmed ended or the checkout holds something new once they have. Its confirmation names any other Workspace on that checkout, which keeps running. A removal or an Agent's Close that ends badly after its screen has gone, as when the connection drops, says so over the Console, and a removal whose connection drops before any Terminal ended says nothing was removed. (#566; PR #538)
+- Stop a Working herdr-core Agent from the Composer. Stop takes Send's place on a blank draft and asks the core to press the Terminal's own stop key, the stop key of its Template where it has one, then reads whether the program still runs. It shows only while the Agent holds the terminal, and a Grok Build Agent keeps Send, as on Herdr TUI, since Esc does not stop its turns. (#569; PR #538)
+- Install, check and remove the Host Helper on a Linux herdr-core Host from the Host's detail. The sheet lists every file the install writes, including the systemd user unit, and offers to turn on systemd linger. Heeler replaces a Helper only with a newer version, or when it is missing or damaged. Removal stops the service and deletes what the install recorded, and leaves systemd linger and the Grok Build edit as they are. The Helper follows the core of each session registered with it and never starts one: while none runs it waits. Native Windows Hosts offer no install. A first install that fails takes back what it wrote, what one cut off by a dropped link leaves is cleared at the Host's next check, and a Host with no hash tool still reads as installed. (#570, #571; PR #538)
+- Install, check and remove the Host Helper on a macOS herdr-core Host from the same sheet, without the linger row. It runs as a LaunchAgent, which outlived an SSH session and a desktop logout in a macOS 26.5 virtual machine, keeps its files in `~/Library/Application Support/heeler/host-helper`, and logs to `helper.log` there. Checking takes about eleven seconds, since one look at launchd cannot tell a Helper that runs from one that keeps dying, and one that keeps failing, as after Node.js moved, reads **Service Failed** with **Repair**. If a restart of the Mac leaves it stopped, Heeler starts it again the next time it reads the Helper: from the Host's detail, or as the Host connects on a device that allows Heeler's notifications. Claude Code's Usage Limits there say they need your own login on the Mac, as neither the Helper nor SSH reached the login keychain in that virtual machine, with a dummy credential. On a real Mac with Claude Code signed in, the read over SSH said the same. (#577; PR #538)
+- The Host Helper brings extensions for Pi and Oh My Pi, placed in `~/.pi/agent/extensions` and each Oh My Pi profile's `agent/extensions` folder with no configuration change, listed in the install sheet and deleted again on removal. They do nothing outside a herdr-core Terminal; inside one they label the Terminal with the program's session for Chat, and report status for Pi before 1.1.0. (#575; PR #538)
+- See Usage for a herdr-core Host through its Host Helper, in the app and in the widgets. The Default Account comes from the core's own environment, read from the core process by variable name, so a `CLAUDE_CONFIG_DIR` the SSH login lacks counts. Heeler suggests the directories of the core's running Claude Code and Codex Agents as Accounts, and Settings › Agents & Accounts keeps the Host's Accounts with the Helper. A Host without the Helper says Usage needs it, and a native Windows Host says Usage comes with it and is not available there yet. A Helper still running on a Node.js that has since gone, as after a Homebrew upgrade, reads **Node.js Moved** with **Repair** on the Host's detail, and Usage asks for that repair instead of waiting for the core. (#574; PR #538)
+- Get Agent Notifications from a herdr-core Host through its Host Helper, with Heeler killed. Turn them on per Host in Settings, as on any Host: Blocked, Error and Done reach each device registered for the Host's core session, encrypted with that device's key, and a tap opens the Agent. A device that has already seen a turn, because it had the Agent open or opened it since, gets no Done for it, and your other devices still do. A send the Push Relay did not take is tried again by itself a limited number of times, for the devices that missed it and only while it still holds. Settings shows what the Host Helper still needs when it is missing, failed or has no Node.js, and a native Windows Host says these come with the Helper and are not available there yet. Removing a Host whose core has stopped still removes this device's entry there. (#572; PR #538)
+- See a herdr-core Host's Agents in the in-app banners and the Live Activity once this device is registered with its Host Helper, on the same switches as any Host. Banners cover Blocked, Error and this device's Done. After Heeler suspends, the Helper keeps the Live Activity current and ends it through the Push Relay, counting Done for this device; Error counts under Blocked there. A Host without the Helper, or without this device's registration, gets neither, and removing the Helper from the Host's page stops both. Terminal labels chosen as Agent List Fields show in the Live Activity too. (#573; PR #538)
+- Tap **Unknown** on a herdr-core Agent to see why it has no status: the first release of each program that reports one, or that it has not reported a state yet. On a Grok Build Agent, the sheet offers the one edit that turns its status on, `program_status = "on"` under `[ui.notifications]`. It shows the exact change first, writes nothing if the file changed after Heeler read it, and can be undone there or from the Host's detail. (#535; PR #538)
+- Connect to a herdr-core Host on native Windows, and see its Agents and Terminals in the Console with Direct Input and Shell Terminals. Heeler finds the core where its installer puts it, under your profile folder even when a PowerShell profile changes the start folder, and connects only once its named pipe exists, so a stopped core reads not running, with the command to start it in your desktop session. The one exception is a core that stops in the one round trip between that check and the connection, which the connection starts. A core that is there but does not answer is tried again rather than read as not installed, and the Host form refuses a session name the core's connection can't carry, saying why, before you save. Rename, Worktrees, Changes, Skills and Grok Build's status edit are not offered there yet, and Chat opens only for the programs that passed there. Host detail reads the core's environment for leaked variables by name. Heeler's own probe, connection and this read have run on one Windows machine so far (build 26200, herdr-core 0.1.16). (#587; PR #538)
+- Start Agents, Terminals and Workspaces on a native Windows herdr-core Host. New Agent lists what Windows PowerShell can run and starts it through PowerShell, and its Terminal ends when the agent exits. New Workspace creates a space at the directory you pick, with no name field. Add in the Composer stages an image or file of up to 8 MiB through the core and puts its path in your draft; a larger one is refused before anything is sent. The file inherits its access from your profile, which on the one Windows machine checked so far was SYSTEM, Administrators and your account, and it stays after you close the Terminal. Heeler's own launch, discovery and staging have run on one Windows machine so far. (#588; PR #538)
+- Send and Stop from the Composer on a native Windows herdr-core Host, built on the same steps as on macOS and Linux and run on one Windows machine so far, with Claude Code: Send pastes, checks that the same Agent still holds the terminal, and submits within two seconds or not at all, keeping the draft and saying whether the text may remain. A Terminal that keeps a shell open after its Agent exits, as one the Herdr desktop app started does, gets nothing from Send, and the notice says why, since Heeler sees that Agent leave only by the Terminal's title: once the title names PowerShell again, the Terminal lists under Terminals. If an Agent's bracketed paste does not reach Heeler through Windows' pseudo console, which has not been seen yet, every Send there says it is not accepting a paste and keeps the draft. Stop presses the Terminal's own stop key, and an Agent that finishes at the key leaves the list at once. (#589; PR #538)
+- **Settings › Agents & Accounts** is the one place to keep Accounts and
+  Launch Presets. Each Host lists its Accounts by harness; add one from the
+  folders Heeler finds, or choose any folder, for Claude Code, Codex, Grok,
+  Pi, Gemini CLI or any other harness Heeler supports. Usage and Chat both
+  read them. (#632)
+- Chat finds an Agent's conversation in any of its harness's Accounts, not
+  only the Default one, so an Agent started with its own config folder opens
+  in Chat. (#632)
+- Usage counts Codex Accounts too, each with its own Token Usage and Usage
+  Limits card. Needs plugin 0.9.0. (#632)
+- Launch Presets save a harness with its Account, arguments and environment
+  variables under a name, ready to pick in New Agent. `~` and `$HOME` in a
+  preset are each Host's home folder. (#632)
+
+### Changed
+
+- Accounts moved out of Usage into Settings › Agents & Accounts. Usage's
+  notice about Account folders it found opens the same screen. (#632)
+
+- The banner warning that a Codex conversation may be another terminal's
+  now offers **Read More**, which opens the guide on what is happening and
+  how to fix it, instead of Show Agent Terminal. (#627)
+- Keep a staged file's own name on the Host, with each character other than
+  a letter, a digit, `.`, `-` or `_` replaced, instead of `file.<ext>`.
+  Images still arrive as `image.<ext>`. (#567; PR #538)
+- Read an OpenCode 1.x conversation in Chat from 1.x's own tables, where
+  Chat said it reads only OpenCode 2.x. Checked against a live OpenCode
+  1.19.5 session, whose last turn Chat still shows as working. (#584; PR #538)
+
+### Fixed
+
+- Herdr TUI terminals no longer lose bracketed paste, cursor keys, mouse
+  tracking or the alternate screen when a program queries, saves or restores
+  a mode. (#545; PR #538)
+- Put a space between a staged path and the word before it in the draft,
+  instead of running the path into that word. (#567; PR #538)
+- Say why a draft came back when its Send was refused as the Agent's status
+  changed, such as an OpenCode draft sent as its prompt appeared, instead of
+  returning it with no notice. (#580; PR #538)
+- End a refused Send's notice in Chat once Chat follows another
+  conversation. (#583; PR #538)
+- Keep Chat's placeholders, such as Conversation Not Found, clear of the
+  Composer's status row while the keyboard is up, and keep VoiceOver from
+  reading the rows they cover. (#583; PR #538)
+- Add `codex app-server daemon stop` to Chat's advice for a Codex on its
+  shared background server, for when Codex says the conversation is open in
+  another app and won't resume it. (#581; PR #538)
+- Name `C:\ProgramData\ssh\administrators_authorized_keys` for an
+  administrator account on Windows wherever Heeler says where a Device Key's
+  public key goes. (#587; PR #538)
+- Show only Connecting… on a Host's page while it reconnects, without the
+  last attempt's error. (#587; PR #538)
+- Forget a removed Host's trusted host key, which Remove Host's confirmation
+  now names, and the Workspace New Agent last chose there, and stop writing
+  an empty Live Activity list for a Host that never had one. (#541; PR #538)
+- Offer Refresh on an empty Skills list. (#558; PR #538)
+
+- Launch Presets read the Host's current Account variables before starting;
+  an unreadable Account file blocks the launch and shows the error. Accounts
+  keeps the last loaded list visible when a refresh fails. (#632)
+- Codex Chat continues to later Accounts when a matching rollout refuses
+  reads. Token Usage matches copied forks to parents within the same Account
+  and rebuilds older scan caches to correct cross-account totals. (#632)
+
+## [0.1.17]
+
+### Added
+
+- Paste an image from the clipboard into a message: tap **+**, then **Paste
+  Image**, or paste into the Composer from the keyboard or the edit menu.
+  Heeler uploads it to the Host and adds its path, as Add Image does.
+  (#617)
+- Paths to images in Chat messages open the image. A path to a picture on the
+  Host, written as code, as a link or in the text of your messages or the
+  Agent's, shows in the tint color after a photo symbol; tap it, or choose
+  Preview Image from the message's menu, to open it with zoom. Paths relative
+  to the Agent's folder and paths starting at `~` open too. (#618)
+- Touch and hold an Agent on a By Workspace card and tap New Agent to start
+  one in its Workspace and directory, as the Agent's own New Agent does.
+  (#616)
+- Browse Directories hides folders whose names start with a dot. Tap the eye
+  button beside Select to list them again; Heeler remembers the choice.
+  (#609)
+- The Shell Terminal can show the shortcut row from Direct Input (Esc, Tab,
+  arrows, Backspace and Enter) above its input row, so you can reach those
+  keys while typing on the iOS keyboard. Turn it on with the new button beside
+  the keyboard button. It's off by default, and the row and its button
+  hide in Keys mode. (#611)
+- New Agent opens on the Agent you started last, when the Host has it
+  installed. (#608)
+- Chat shows the images Agents read or make as thumbnails under their rows;
+  tap one to open it with zoom. Claude Code, Codex, Grok Build, Pi, Oh My Pi
+  and OpenCode are covered, and image rows no longer fold into tool groups.
+  Images over 8 MB load on a tap, and a deleted image or an offline Host says
+  so in the thumbnail's place. (#600)
+- Turn Usage off in Settings to hide its tab and each Host's Usage section and
+  stop reading usage from your Hosts. Usage widgets clear their figures and say
+  so until you turn it back on. (#597)
+- Pull the grabber on the Composer's top edge down to hide the keyboard.
+  (#594)
+- Pair a herdr that runs with its own config home, such as a per-project
+  instance or a profile started by a wrapper script. Its pairing popup now
+  shows a Pairing Code v2 that names its socket and a launcher the plugin
+  writes and tests itself, so the phone lists, attaches to and wakes that
+  herdr instead of the one in `~/.config/herdr`. `launcher` in the plugin's
+  `pair.json` overrides the generated one. Update the Heeler plugin to 0.7.1
+  on the Host. (#521)
+- Check a changed host key before trusting it: the Host's page shows the new
+  key and a command to copy that prints it on the Host or Jump Host. (#531)
+- Choose what ends each Agent row on the right in Agent List Fields: any
+  field, the Host name, the status capsule (`status_badge`), or the
+  Checkout's Changes totals, per Host. Sync from plugin keeps them. (#591)
+- Give every Host the same Agent row fields: Apply to All Hosts on a Host's
+  page in Agent List Fields copies its rows, right sides included, to the
+  other Hosts. (#591)
+- Count several Claude Code sign-ins on one Host. Usage shows each Claude
+  Code Account, one config directory each, with its own Usage Limits and
+  its share of Token Usage, in the app and in the Usage Limits widgets.
+  Heeler suggests directories that running Agents or your home folder use,
+  and you can choose another; a Host has up to four Accounts. When herdr's
+  environment sets `CLAUDE_CONFIG_DIR`, `~/.claude` no longer counts toward
+  it until you add it as an Account. Update the Heeler plugin to 0.8.0 on
+  the Host. (#529; PR #533)
+- Open the documentation from About in Settings. (#594)
+- Speak to the Composer: tap the mic beside Send to record, tap again, and the
+  text lands at the caret for you to review and send. While it listens, a bar
+  shows your voice level and the time, with Cancel to drop the recording, and
+  Send hides so a stray tap cannot send. AirPods record only when they support
+  high-quality recording, otherwise the iPhone does, and Settings can keep it
+  on the iPhone. Keywords and a Prompt in Settings help the service spell the
+  names and terms you say. Voice Input uses your own API key with OpenAI,
+  DeepInfra, SiliconFlow, or any service that takes OpenAI's
+  audio/transcriptions request, set up in Settings › Voice Input. Recordings
+  go only to the service you agree to. (#620)
+- Find SSH machines on the local network with Bonjour when adding a Route;
+  Heeler saves the machine's IP address. (#624)
+
+### Changed
+
+- Raise and lower the Shell Terminal's input row with the keyboard, in step
+  with it, as the Composer does, instead of jumping ahead of it. (#611)
+- Keep the answers on Claude Code's and Codex's folder trust cards in view
+  below the folder, as a row of capsules with leaving on the left and
+  trusting on the right, instead of below the card's fold on a phone.
+  (#619)
+- Show Chat's Show Agent Terminal and Check Again side by side as glass
+  capsules while it waits for a conversation. (#619)
+- Spin Check Again while Chat looks for the conversation, for at least a
+  moment, then ease into what it found instead of switching at once.
+  (#619)
+- Give an Agent's title on a By Workspace card one size and color, whether
+  the Agent shares its checkout or stands alone under the checkout's title,
+  and set a repository's checkout titles apart from it in a quieter color.
+  (#598)
+- Raise and lower the Composer with the keyboard, in step with it, and move
+  Chat's conversation and fold along instead of jumping ahead of it. (#594)
+- Run animation at up to 120Hz on iPhones with ProMotion. (#594)
+- Lead each Agents list row with its program's mark, such as Claude Code's
+  or Codex's, inside a ring that shows its status, the Working ring turning,
+  in place of the status capsule; add `status_badge` to a row's right side
+  in Agent List Fields to bring the capsule back. A row no longer repeats
+  the program's name beside other fields, or after a title it shares with
+  another Agent's; programs without a mark show their initial and keep
+  their name. (#591)
+- Set the Agents list's rows closer together, without rules between them;
+  By Workspace cards keep only the rules between checkouts. (#591)
+- Show the Agents list By Workspace as cards, with Workspaces on a linked
+  git worktree in their repository's card: the main checkout under its
+  current branch, each worktree beneath it, and a collapsed card still
+  shows which checkouts need you. (#522)
+- On a hardware keyboard, Return sends the Composer draft, in Chat and above
+  the Agent's terminal, and Shift-Return starts a new line. Command-Return
+  still sends. (#512; PR #528)
+
+### Fixed
+
+- Show Codex's Folder access prompt in Chat as a card with Trust and continue
+  and Quit. On a phone, where herdr reports Codex idle on that prompt, Chat
+  used to wait for a conversation instead, and on a wider screen the generic
+  card's `1` did nothing. (#619)
+- By Workspace keeps each repository's card while Heeler connects: saved
+  Chats from a main checkout and its worktrees open under the same card the
+  running Agents had, instead of as separate cards that regroup once the Host
+  answers. Each checkout keeps the branch it was last read on as its title
+  until Heeler reads it again. (#618)
+- Round the bottom corners of a collapsed By Workspace card with nothing to
+  summarize, such as a Workspace whose Agents are all idle, instead of ending
+  it in a square-cornered strip under its header. (#616)
+- Put Show Chat or Show Agent Terminal and More with Back in iPhone Duo's
+  side controls, using the system overflow menu instead of leaving their
+  capsule over the content. Horizontal layouts keep their existing controls.
+  (#612)
+- Put Back with the system controls along an iPhone Duo's side on Agent Chat,
+  Agent Terminal and Shell Terminal details, instead of leaving it floating at
+  the opposite top corner. (#610)
+- Give the website and bilingual docs clean search URLs, sitemaps, app metadata,
+  browser icons, landscape sharing cards, and permanent canonical redirects.
+  Keep error pages, raw guides, and search data out of search results, and add
+  direct App Store links to both docs home pages. Explain remote Claude Code
+  and Codex use on iPhone and iPad, with setup, Chat, notification, and Usage
+  widget guidance on the existing pages, and identify Heeler as an independent
+  herdr mobile client. (#605)
+- Chat fills in earlier messages page by page and keeps up with the Agent while
+  it does, so returning to a long conversation no longer shows a few old rows
+  under a spinner and a blank screen until a whole turn has loaded. Messages
+  above a compaction show as they load rather than all at once at the end, and
+  one Load Earlier Messages is enough in a long conversation reopened from the
+  device. (#598)
+- An Agent's Changes totals end the line above when the card already shows the
+  directory field beside them, instead of holding a line of their own. (#598)
+- Keep the Host connection row atop the Agents and Terminals lists one
+  height while Hosts connect, so the list below no longer jumps. Statuses
+  stay on one line; those that do not fit fold into a count, and the row's
+  sheet lists every Host. (#594)
+- Keep an Agent's terminal and draft on screen while its connection recovers,
+  with the status and a loading indicator in the title, even when the title is
+  folded. New input waits until the Host is ready, and the keyboard stays up.
+  A stall no longer replaces a connection that still answers, unless a request
+  timed out opening a channel on it, and a send whose reply was lost is never
+  sent twice. Scrolling still queued on the phone after 200 ms is dropped;
+  rows already sent can arrive when the connection comes back. Typing or
+  scrolling through a stall no longer reattaches the terminal when the link
+  returns. A cut connection on a Unix Host now shows Reconnecting… on a Shell
+  instead of flashing Session Ended, and a terminal that is reattaching ignores
+  input until the new session paints. Chat shows a query lost to the link only
+  when the next one is lost too. (#523; PR #595)
+- Bring out the Agents list when swiping in from the left edge of an
+  Agent or Shell Terminal beside a hidden sidebar, such as on an iPhone
+  Duo's inner display or a Pro Max in landscape, instead of closing it to
+  No Agent Selected. The sidebar now follows the finger, on iPad too. (#592)
+- Remove a Saved Chat while its Host is not connected. Closing one always
+  failed with "The Host is not connected"; its row and More menu now offer
+  Remove, which takes it and its saved messages off this device and leaves
+  the Host alone. (#594)
+- Keep each row's fields in Agent List Fields on their own line. The last
+  one, often the add button, could drop below the row onto the next.
+  (#591)
+- Keep the Composer, Direct Input and Shell Terminal input rows on top of
+  the keyboard on an iPhone Duo's inner display, where the Console's tab
+  bar stays below them. A gap the height of the tab bar opened between
+  them. (#534)
+- Keep the paste button on a terminal's keyboard row visible: it could
+  appear as an empty space when the terminal opened. In light mode it is
+  now a plain glyph like the row's other buttons, without a gray backing.
+  (#536)
+- Show a new Claude Code Agent's Chat, such as one started in a new
+  worktree, as No Messages Yet until its first message, instead of
+  Conversation Not Found. (#530)
+- Ask to trust the new host key as soon as an edit to a Host's routes
+  reaches a machine whose key changed, and show Trust New Host Key under
+  the Host's connection status instead of at the bottom of its page. (#531)
+- Offer to trust a Jump Host's new key after it changes, which Heeler had
+  no way to accept before. (#531)
+- Scroll the Agent and Shell terminals with a trackpad or a mouse wheel on
+  iPad, not only by touch. (#512; PR #528)
+- Reattach a terminal on its own when the Host's connection drops under it,
+  such as on a stalled Tailscale route soon after returning to Heeler. The
+  terminal shows Reconnecting… while Heeler redials, instead of Session
+  Ended. (#523; PR #527)
+- Stop a healthy Host from briefly showing Connecting… on its own. A
+  background check that finished could sit unnoticed until it timed out,
+  and Heeler then redialled the Host. (#523; PR #527)
+- Play a sound with Agent Notifications instead of showing a silent banner.
+  To silence them, turn off Sounds under Settings > Notifications > Heeler.
+  (#526)
+- Send from Chat while Claude Code shows a prompt suggestion in its input
+  box, instead of holding the message with "Heeler can't find the Agent's
+  input box on screen." (#525)
+- On iPhone Duo, Heeler fills the inner display again, with the wide layout,
+  instead of sitting in a phone-sized window in the middle of it. (#626)
+
+## [0.1.16] - 2026-10-27
+
+### Added
+
+- See Usage Limits and Token Usage on a new Usage tab, across all Hosts or
+  one at a time: reset times, up to 30 days of local token totals, a daily
+  chart and calendar, model and directory breakdowns, and estimated API
+  cost. Usage Limits stay per Host. On iPad, Usage is also a sidebar list.
+  Requires plugin 0.7.0. (#506, #517)
+- Add Usage and Usage Limits widgets to the Home Screen and Lock Screen:
+  estimated cost or tokens on All Hosts or one Host, and a Host's Usage
+  Limits with their time to reset. They update when Heeler returns to the
+  foreground and, with Background App Refresh on, while it is closed. (#517)
+- Update the Heeler plugin from a Host's page: when the plugin is missing,
+  outdated or turned off, the plugin sheet runs the fix on the Host over SSH
+  and says why when it cannot finish. The install finds Node.js from nvm,
+  fnm, Volta, asdf, mise and other version managers, system packages, or the
+  login shell's setup, and does not start over a plugin newer than the
+  published one. (#516)
+- Pairing Codes can advertise addresses the plugin cannot see on the
+  machine's interfaces, such as a NAS address for herdr running in a Docker
+  container behind a published port, via `addresses` in the plugin's
+  `pair.json`. They are listed first in the checklist and pre-checked.
+  Update the Heeler plugin to 0.6.2 on the Host. (#489)
+- Read a guide on why SELinux blocks Heeler's herdr socket on Fedora, RHEL,
+  CentOS Stream, AlmaLinux and Rocky Linux, how to confirm it from the audit
+  log, and the small policy module that allows it, in English or Simplified
+  Chinese. (#477)
+- Read how to use Chat, including setting up the Host for each program,
+  sending messages, and answering a Blocked Agent, and look up what each Chat
+  message means, in English or Simplified Chinese. (#511)
+- See the Agent's task title in the detail header, with its harness and
+  working directory on a second line. (#480)
+- Chat shows Grok Build conversations on macOS and Linux Hosts: messages,
+  reasoning, tools with their file changes, subagents and compactions. Chat
+  sends prompts and skills, stops a turn with Ctrl+C while Grok Build shows
+  it working, answers its permission and single-choice question cards, and
+  holds a message, with the reason, when Grok Build shows a draft, a menu,
+  its dashboard or another session. In an agent opened from the dashboard,
+  Chat sends only when the screen shows this conversation's newest message.
+  A message Grok Build recorded in another session says so, and Chat holds
+  later ones until you switch back. (#482)
+- Read OpenCode 2.x conversations in Chat on macOS and Linux Hosts, with
+  sends, Stop and cards for its permission and question dialogs. Chat reads
+  OpenCode's own database with a short read-only query on the Host, which
+  needs sqlite3 or python3, and says when OpenCode has left the
+  conversation it shows. (#483)
+- Reach a Mac through Cloudflare Tunnel instead of an overlay network: a
+  Cloudflare client on the phone carries the connection, so the Mac opens no
+  port, and a Host connects through either a private network route or a VPS
+  running the tunnel client. English or Simplified Chinese. (#487)
+- Chat says when a Codex Agent was started without `--no-daemon` while
+  Codex's shared background server runs: Chat explains how to restart it,
+  with a link to the guide, and a banner over a conversation warns that it
+  may be another terminal's. (#513)
+
+### Changed
+
+- Install the Heeler plugin with
+  `herdr plugin install ZingerLittleBee/Heeler --ref plugin --yes`. It
+  downloads about 3 MB instead of the whole 150 MB repository. The Setup
+  Guide and the plugin update notice use the new command; a Host installed
+  with the old one keeps updating from it until it runs the new one, which
+  replaces the old install. (#514)
+- A working Grok Build Agent's terminal Composer keeps Send instead of
+  showing Stop, because Esc doesn't stop a Grok Build turn. Stop it with
+  Chat's Stop, which presses Ctrl+C, or with Ctrl+C in the terminal. (#482)
+- The Agent detail header shows one button for the surface not on screen,
+  Chat or the Agent terminal, instead of a two-segment switch. (#480)
+- The detail header's Workspace Terminals, Changes and Hide Header buttons
+  move into a More menu at its trailing end, as Terminals, Changes and
+  Collapse, so the header covers less output. (#480)
+- Chat's Collapse Steps and Jump to Latest buttons are glass icons like the
+  detail header's, and Collapse Steps uses a clearer collapse glyph. (#480)
+- Saved Chats from a Host that is not connected read as saved in the
+  Agents list: a Saved badge instead of a status, a quieter title, and the
+  Host's name marked with its connection state, and they open on Chat. By
+  Host headers say when their Host is connecting, reconnecting or
+  unavailable. (#486)
+- Chat loads earlier messages when you pull down past the top of a
+  conversation and let go, instead of as soon as you scroll near the top.
+  The top of the list says Pull, then Release with a tap of haptic
+  feedback once the pull goes far enough, then shows a spinner while they
+  load. Pushing back before you let go cancels it. A conversation too short
+  to fill the screen still loads them by itself. (#507)
+- Chat's Collapse Steps and Jump to Latest buttons are smaller, so they
+  cover less of the conversation; they are as easy to tap. (#507)
+- The expanded Agent title centres on the screen. (#485, #510)
+
+### Fixed
+
+- Leave Agent tabs available to automatic title plugins when the optional
+  tab name is blank, including launches in new Workspaces and Worktrees.
+  Explicit tab names are still applied. (#519)
+- On iPad, Show Chat and the More menu at the top of an Agent or Shell
+  Terminal respond to taps again; they now sit in the bar beside Show
+  Sidebar, and Chat's buttons sit in the same place. Show Chat uses a
+  single text bubble drawn at the bar's own icon size and weight, and
+  Show Agent Terminal a chat bubble with code; Open Terminal now shows a
+  window with a plus so the two stay apart in the More menu. (#510)
+- Show Connecting and saved Chats on cold launch while configured Hosts
+  start connecting, instead of briefly showing Agent Gone or No Agents.
+  (#504)
+- Keep Blocked card answers reachable by scrolling at large text sizes
+  when the keyboard leaves less room, including from sidebar search. (#505)
+- Line up a running tool's spinner in Chat with the first line of its
+  title, instead of below it. (#507)
+- Stop Chat from jumping when you pull past the newest message, the list
+  bounces back from it, or you catch it mid-bounce, such as while the Agent
+  is working. (#507, #510)
+- Prevent a freeze when returning from a Shell Terminal to the Agent while
+  the outgoing terminal surface is still updating. (#481)
+- Center the subagent glyph on its Chat row's title instead of riding
+  above it. (#480)
+- Stop Chat freezing, then closing, when the keyboard comes up under a
+  tall Composer and Background Work strip. (#480)
+- Rest Chat's newest rows just above the Composer, instead of out of
+  sight while the keyboard is up or partly under it once it goes down. (#480)
+- Show five whole lines of a long Composer draft, with the line being
+  typed clear of the edge, instead of the last line cut off; the draft
+  fades out at the edge it scrolls past. (#480)
+- Show long Composer notices whole, up to six lines, instead of cutting
+  them after three, which could hide what to do next. (#482)
+- Move the Agents and Terminals filter, presentation and new-item controls
+  to the bottom right of the sidebar, on an iPhone Duo's inner display and in
+  landscape on large iPhones, so they are within reach and the sidebar title
+  stays whole. On those layouts, the sidebar can also be dragged wider, up
+  to 600 points. (#485)
+
+## [0.1.15] - 2026-10-19
+
+### Added
+
+- Collapse the current turn's expanded reasoning and tool details from a
+  floating Chat button, bringing its header back into view without adding
+  blank space below a short last turn. (#464)
+- Extend native Chat to Pi and Oh My Pi Agents, with messages, reasoning,
+  paired tool results, edit diffs, current-branch history and compaction
+  boundaries. Reads the JSONL session path reported by herdr, including custom
+  session directories, and shows a new conversation as empty until its first
+  reply is saved, instead of as missing. Skill invocations show as `/name`
+  commands; Oh My Pi questions keep their options and answers, denied
+  approvals and dismissed questions read as declined, Stop during a Pi tool
+  reads as an interruption, and an Oh My Pi plan proposal reads as ready for
+  review. A message that steers a running turn shows inside it, marked Sent
+  while working, and an Oh My Pi conversation survives Oh My Pi rewriting its
+  session file. Oh My Pi's `$` Python runs show as notices, a file it writes
+  shows its text as added lines ("Wrote 1 file"), its plan hand-off adds no
+  file row, and compaction and branch summaries preview as plain text.
+  Unrecognized input surfaces remain available in the terminal. Extends the
+  Chat infrastructure in #425. (#464)
+- Send to Pi and Oh My Pi from Chat. Chat recognizes Oh My Pi 18.11's
+  nerd-font status band and Pi's editor in any project directory. Pi takes
+  messages while it works, which steer the turn, and a steer that Stop puts
+  back in the input box shows as not delivered; for Oh My Pi, Chat holds a
+  message while a turn runs or an approval or question panel is open. Sending
+  refuses Oh My Pi's exit words, `$` Python, Continue and queue shorthands,
+  and pastes of 100 lines or more. The `/` menu and Skills list offer only
+  skills, sent as `/skill:name`, including Oh My Pi's `.omp/skills`,
+  `~/.omp/agent/skills`, `~/.agents/skills` and `~/.agent/skills`; prompt
+  templates stay in the terminal. (#464)
+- Answer Oh My Pi tool approvals and single-select questions from native
+  Blocked cards. Approve presses ctrl+q once Oh My Pi accepts it and Deny
+  presses Esc; questions are answered with arrow keys, page by page through
+  the review, and the card says so when a draft in Oh My Pi's prompt would
+  take the keys. Multi-select questions and typed answers stay in the
+  terminal. (#464)
+- Approve an Oh My Pi 18.12 tool for the rest of the session from its
+  Blocked card when the approval offers it ("Approve edit for this session").
+  The card moves to that row one arrow key at a time, checking the selection
+  after each, and stops without answering if it doesn't move; a draft in Oh
+  My Pi's prompt leaves this choice to the terminal. (#425)
+- Chat for Claude Code and Codex Agents: the Agent's conversation as native
+  rows in the terminal's place, read from the transcript its program writes on
+  the Host, with nothing installed there. Chat folds finished turns, groups
+  tool calls, shows file changes as diffs, answers Blocked dialogs with native
+  cards, lists background agents and Workflows, and stays readable offline
+  from its cache. Sending checks the Agent's input box before and after and
+  never resends. Chat and the terminal swap from a pair of buttons beside
+  Show Header. Settings › Appearance sets Chat's font (System, Rounded,
+  Serif or Monospaced) and text size, a little smaller than the system's by
+  default. (#425)
+- Pair a Host whose herdr runs outside your own config, such as one bundled
+  in a desktop app, from a version 2 Pairing Code. The Host keeps that
+  herdr's socket and launcher, shows them in Host detail, and runs every
+  connection and herdr command through them, including the commands Heeler
+  suggests for plugin management and forced Worktree removal. macOS and
+  Linux Hosts only. Such a code without a one-time key waits for you to tap
+  Pair, since pairing runs its launcher on the Host. A Pairing Code version
+  this app does not know now asks you to update Heeler. (#432)
+
+### Changed
+
+- Settings › Appearance gathers the app's theme, the terminal's font, text
+  size and themes, and Chat's appearance, in place of the separate
+  Appearance picker and Terminal Appearance page. (#425)
+- The terminal font "System" is now named JetBrains Mono, the face it
+  always drew, and the duplicate JetBrains Mono choice folds into it. Menlo
+  and Courier New join IBM Plex Mono as other choices. (#425)
+- Chat's conversation runs edge to edge: messages scroll under the status
+  bar and behind the Composer down to the home indicator, softening under
+  the chrome instead of stopping at a blank band. (#425)
+- The Agent detail header's Agent Terminal segment shows a code glyph and
+  Workspace Terminals shows stacked terminals, so the two buttons no longer
+  share one icon. (#425)
+- Where Agent detail is pushed over the list (iPhone, or a compact iPad
+  window), Open Terminal in an Agent's More menu opens the Shell Terminal over
+  the Agent, so Back in the terminal's header, or the edge swipe, returns to
+  the Agent's Chat or terminal instead of the Agents list. The Agent's notifications still show as banners there, and
+  tapping one returns to the Agent. Beside the list it still selects the
+  terminal there. (#425)
+- On a connected Host, Agent Gone says the Agent may have exited while its
+  pane stays open, and that the Agent shows again once one starts in that
+  pane. (#425)
+- Chat shows Claude Code narration that its transcript records as thinking as
+  the Agent's text, as the terminal does, rather than as a collapsed Reasoning
+  row. (#425)
+- Chat titles Claude Code task rows by their subject and status ("Task #2:
+  completed") and ToolSearch rows by the tools they loaded ("Loaded
+  WebFetch"). A spawned teammate reads Started, not Done, and choosing "Chat
+  about this" reads Chat Instead, not Declined. (#425)
+- Chat counts a directory listing as a listed folder rather than a search,
+  counts images in a step group without calling them viewed, counts every
+  file a Codex patch touched rather than one per patch, counts a file changed
+  more than once in a group once, under its first change (a file created and
+  then edited reads "Created 1 file"), and folds Codex's waits for subagents
+  into the turn instead of pinning a row for each. (#425)
+- A message that reached a running turn is marked Sent while working instead
+  of Queued, which stays true once the turn ends or is stopped. (#425)
+
+### Fixed
+
+- Chat for an Agent whose Host is offline, with nothing of its conversation
+  saved on the device, says it waits for the Host instead of looking for the
+  conversation forever. (#425)
+- Chat renders Markdown tables as aligned columns with wrapping cells, inline
+  formatting and header styling; wide tables scroll within the message. (#464)
+- Chat restores a saved conversation when a live Agent temporarily omits its
+  session ID, including while the local directory is still loading. (#425)
+- Chat keeps disclosure headers in place while expanding downward, including
+  short conversations, and aligns tool icons with the first title line. (#425)
+- Opening a short last turn no longer leaves its newest rows under the
+  floating Collapse Steps button, where a tap meant for a row collapsed the
+  turn; the list moves up just enough to show them above it. (#425)
+- Chat preloads conversations after connecting, restores saved conversations
+  before contacting the Host, and keeps them available from the Agent list
+  after an offline relaunch while reconnecting. (#425)
+- Chat previews recorded image files on long press, including images a Claude
+  Code Read showed, opens them with zoom, and aligns tool icons with their
+  titles above subtitles. (#425)
+- Chat groups each Subagent's activity into one card per turn, with
+  a Lucide Bot icon beside its title and expandable history, and no longer marks message exchanges
+  as completed work. (#425)
+- Chat explains a missing session ID without incorrectly suggesting that the
+  integration needs installing, and shows failed session queries with a retry
+  while keeping messages already loaded. (#425)
+- Two Agents whose Agents list title or switcher chip reads the same, such as
+  different programs in one Workspace, now show which program each one is
+  ("proj · Pi"). (#425)
+- The app no longer hangs when the Agent switcher reorders its chips after
+  an Agent's status changes, and the strip keeps the open Agent's chip in
+  view when it reorders, such as after an Agent restarts in its pane. (#425)
+- The app no longer hangs on iPhone when going back to the Agents list from
+  an Agent the app reopened at launch. (#425)
+- Chat explains a `/` command the running Claude Code doesn't know, such as a
+  skill added after the Agent started, instead of leaving the message waiting
+  with no reason, and its `/` menu leaves out skills marked
+  `user-invocable: false`, which Claude Code refuses as commands. A
+  `/compact` that Pi or Oh My Pi refuses with nothing to compact now says so,
+  and one still compacting no longer reads as not yet in the conversation.
+  (#425)
+- Context compacted previews skip Claude Code's fixed preamble, every
+  program's compaction summary and Pi's branch summaries show without their
+  Markdown marks, and VoiceOver reads only a compaction's preview lines. Inline
+  code is tinted, so it stands out in Chinese text too. (#425)
+- An expanded Declined, Interrupted or Stopped row no longer says "No output."
+  for a call that never ran. (#425)
+- Codex rows show a failed turn's API error message instead of its JSON, read
+  a patch aborted before it applied as Interrupted instead of Failed, also
+  when Codex 0.163 declines it in code mode without recording the patch, and
+  show an answer's note without its `user_note:` key. (#425)
+- Oh My Pi rows show a `write` as a written file with its text and line
+  counts, show `$` Python runs as notices, and no longer show the plan
+  hand-off to `xd://propose` as a created file. An edit of its plan file
+  reads by its `local://` name rather than the account's session path.
+  (#425)
+- Blocked cards appear for Claude Code's question review page and questions
+  with previews, which herdr reports as idle, with the question row reading
+  Waiting rather than "No result", and Claude Code's Read file
+  dialog gets its own card. After "The Agent hasn't responded yet." the
+  answers stay off on the same dialog, so a second tap can't send the key
+  again; Stop and the terminal still work. (#425)
+- A Claude Code question form that stops on a page Heeler can't read names the
+  next question rather than the one already answered, the folder-access option
+  says it lasts the session instead of saving a rule, and the folded card's
+  buttons stay on one line. (#425)
+- Generic cards for Codex lists show only the option labels, an Oh My Pi
+  panel's text shows without borders or private-use glyphs, an Oh My Pi
+  question's answers are off while a draft would take the keys, and a Codex
+  asynchronous answer confirms as soon as its question leaves the screen and
+  is marked on the question asked in the running turn, not on an earlier
+  turn's question with the same title. (#425)
+- A send that Codex holds names its "Implement this plan?" selector or a
+  message Stop put back in the input box, and Waiting for Conversation
+  explains that Codex reports a resumed conversation after its first prompt.
+  (#425)
+- Chat follows Claude Code's `/clear` and Pi's and Oh My Pi's `/new` or
+  `/resume` typed in the terminal within about ten seconds while the Agent
+  stays idle, and a steer cleared in the terminal no
+  longer stays under a newer turn. (#425)
+- While the Host is away or the conversation comes from the cache, the newest
+  turn no longer ticks "Working for" and running rows read Running when last
+  seen instead of spinning; the connecting banner says it shows saved
+  messages. (#425)
+- The Console stops looking for a hidden Agent's missing conversation after a
+  few tries, until the Agent's status or session changes, instead of searching
+  the Host every half minute. (#425)
+- A command Codex leaves running after a turn ends no longer unfolds that
+  turn when it finishes, below the answer; it joins the turn's folded steps.
+  (#425)
+- Chat stops reading an Agent's conversation once you leave it on iPhone,
+  instead of reading it every few seconds in the background until the app
+  relaunches. (#425)
+- Hosts no longer stay Paused after you return to Heeler while an overlay
+  network is still shutting down from the previous trip to the background.
+  Hosts reconnect right away. Hosts reached through that overlay network
+  say it is still shutting down and keep retrying until it has, instead of
+  waiting without a word. Heeler now closes its connections 15 seconds
+  after you leave it instead of 20, so they finish closing before iOS
+  takes back its background time. (#476)
+- Closing a connection through a Tailscale network no longer risks shutting
+  down an unrelated connection that reused its file descriptor. Tailscale
+  networks now run libtailscale 0.2.0 with Tailscale v1.104.1. (#463)
+- Gboard and other third-party keyboards no longer drop doubled letters
+  (`https` became `htps`) or leave the misspelled word behind when they
+  paste or autocorrect in Direct Input and shell terminals. (#461)
+- On iOS 18, Heeler no longer crashes while it shows an Agent's Changes as
+  file counts, as it does when the Checkout has changes but no added or
+  removed lines (only untracked files, for example). (#473)
+- Heeler no longer risks being terminated by iOS when it is still
+  disconnecting from its Hosts as its time in the background runs out.
+  (#473)
+
+## [0.1.14] - 2026-10-15
+
+### Added
+
+- Read and search Heeler's connection guides in English or Simplified Chinese
+  on the new documentation site, with navigation for overlay networks, Jump
+  Hosts, Host Routes, and Windows setup, and copy any guide as Markdown. (#442)
+- Group the Agents list By Workspace from its presentation menu. Collapse
+  Workspaces to focus on one project while keeping status counts visible;
+  the choice and collapsed Workspaces persist across launches. (refs #364)
+- Return to the Console from an Agent's More menu. Back to Console does
+  what swiping in from the left edge does, so the way back no longer
+  depends on knowing the gesture; the Agent keeps running on the Host. (#439)
+- Give a Host more than one route — its LAN address for home, say, and an
+  overlay network or Jump Host for everywhere else. Add Route in Edit Host;
+  Heeler tries every route each time it connects and keeps the first that
+  reaches the Host, starting routes over this device's own network a moment
+  ahead, so at home the LAN address wins without an overlay network ever
+  starting. Pairing adds every address the Pairing Code offers. A Host's key
+  is trusted once for all of its routes: another machine answering one of
+  its addresses is refused, and adding an overlay address no longer asks to
+  confirm the key again. (#437)
+- See which route a Host is connected through. Its detail page opens with
+  the connection's status and a Reconnect or Stop button, lists every route
+  with the one in use marked, and when no route reaches the Host shows why
+  each one failed. Edit Host lists routes as rows that each open their own
+  page, and a new Host starts from Add Route. Run Checks Again moves beside
+  the Preflight heading. (#438)
+- Reach a Host through Tailscale, ZeroTier, or EasyTier without turning on a
+  VPN. Add a network in Settings › Overlay Networks, then choose it under
+  Network when editing the Host. Heeler joins the network itself while it is
+  open, and only for its own connections. A network's screen shows this
+  device's addresses and node ID (copyable, for authorizing on ZeroTier) and
+  its peers; Tailscale networks can sign out, ZeroTier networks can orbit
+  moons or use a custom planet of their own (so networks on ZeroTier Central
+  and on self-hosted roots connect side by side), and EasyTier can use a
+  fixed address or take its networks from an EasyTier config server (web
+  console). Several EasyTier networks, manual or from config servers, run
+  side by side, even on the same subnet; a config server may assign up to
+  eight, listed on its network's screen, and a Host reaches the one its
+  address or name is on. A config server must offer EasyTier's encrypted
+  connection unless Require Encryption is turned off for it; the form warns
+  about clear-text and unverified transports. ZeroTier networks that give
+  this device the same address stay apart too, each Host reaching the peer
+  on its own network. A Host address that is not on the tailnet, or that its
+  ZeroTier network has no route to, fails at once instead of waiting for the
+  connection timeout. (#426)
+- Pick a Host from a Tailscale or EasyTier network instead of typing its
+  address: Choose from Tailnet… in the Host form connects the network if
+  needed and lists its peers to search, filling in the peer's IP address
+  (or Tailscale machine name) and a blank Host name; the form then names
+  the chosen machine and the list marks it. Add beside a machine on a
+  network's screen in Settings adds it as a Host too, and machines that
+  already are a Host say so. (#426)
+- A ZeroTier network's screen has Diagnostics: the network's status,
+  addresses, routes, roots and members with their paths, and recent events,
+  with Copy All for reporting a problem. Its peers are listed as members and
+  roots. A device awaiting authorization shows as Waiting and keeps trying
+  until an admin approves it. (#426)
+- Stop waiting for a network that is slow to connect: Connect on a
+  network's screen, Choose from Tailnet…, a Host's checks, and a Host the
+  Console is still connecting each offer Cancel (or Stop Connecting), which
+  returns at once without a timeout error. A ZeroTier network stays joined
+  so a later authorization still applies; a stopped Host stays paused until
+  you reconnect it. (#426)
+
+### Changed
+
+- The solving orb on working Agents draws at 30 frames per second and pauses while it is off screen or Heeler is in the background, so a working Agent keeps the main thread far less busy and the phone cooler; the animation looks the same. (#436)
+- Settings › About › Acknowledgements shows each component's source and, where recorded, its version, and a distributed build names the commit it was made from, with a link to that source. (#426)
+- Redesign Settings › Overlay Networks: each network has a switch to connect or disconnect it (Cancel while it connects, Sign In before its first login), a status card with this device's address to copy, and its machines with Add or Host beside each, searchable. Adding a Tailscale network picks the kind from cards, keeps the coordination server and auth key under Advanced, and goes straight to browser sign-in (or connects with its auth key); Edit, Sign Out and Delete sit in the network's menu. A Tailscale device awaiting admin approval shows Waiting for approval and joins once approved, and the Host form puts Network first once an overlay network exists. ZeroTier and EasyTier networks connect as soon as they are added, keep moons, custom planets, fixed addresses and encryption under Advanced, and show the ZeroTier node ID or EasyTier machine ID to authorize on the status card (ZeroTier creates its node ID on the first connect, not when its form opens, so an unused one no longer sits in the network list); a ZeroTier network waiting for authorization offers Open ZeroTier Central, its roots move to Diagnostics, and an EasyTier config server's networks each list their address and peers, or why they don't run. (#426)
+
+### Fixed
+
+- Removing a Host now ends its Live Activity and forgets its Live Activity
+  setting, and Heeler no longer keeps retrying Live Activity updates for the
+  removed Host. (#444)
+- Removing a connected Host now also stops its notifications to this
+  device: Heeler first takes this device off the Host's notification list,
+  then deletes the Host's Notification Key along with its saved password. If
+  the Host isn't connected, the confirmation says so and suggests connecting
+  first; a Host removed without being reached may keep sending this device
+  generic "Agent update" notifications. (#445)
+- When a Host's Heeler plugin is turned off, the steps on the Host's page
+  now always end with the command that turns it back on: after updating an
+  outdated plugin, which herdr 0.9.4 leaves off, and after removing a copy
+  left under the plugin's former name. That command names the Host's herdr
+  session, so it works when the default session isn't running.
+  Notification settings now say the plugin is missing or turned off and
+  point to the Host's page. (#458)
+- Close Agent and Close Terminal now ask from the More button you tapped,
+  instead of a bubble floating in the middle of the terminal. (#440)
+- New Agent with long Arguments on a macOS Host running herdr 0.9.4 now
+  waits for the new shell to take the launch command instead of failing at
+  once and removing what it created. If the shell never takes it, as with
+  dash, New Agent asks you to shorten the Arguments. (#458)
+- When attaching to an Agent or terminal on a macOS or Linux Host fails
+  because herdr exits, the message now quotes herdr's own error, such as an
+  older herdr earlier on the SSH PATH losing its connection to the server,
+  instead of only an exit status. (#443)
+- On a macOS or Linux Host with herdr 0.9.4, opening an Agent or a Shell
+  Terminal over a slow connection no longer types stray characters into
+  the Agent or shell: Heeler no longer answers the terminal query herdr
+  sends when it attaches, whose late answer herdr passed on as typing.
+  (#458)
+- Start Tailscale browser authorization with one Sign In button and reconnect automatically after returning from the browser. (#426)
+- Show Connected and remove the sign-in prompt when Tailscale browser authorization completes, without requiring another Connect. (#426)
+- Open a Host's connection checks after adding it from an overlay network's peer list, so its SSH host key can be trusted on the first connection. (#426)
+- Agent cards keep a Host's herdr sidebar fields and Agent order when its
+  herdr sidebar settings use the letta agent, the machine field, field
+  rules, or a UTF-8 byte-order mark, instead of falling back to herdr's
+  defaults. Update the Heeler plugin to 0.6.1 on each Host. Sync from
+  plugin no longer blames herdr when the plugin can't read a Host's
+  settings. (#458)
+- Type Korean straight into the terminal with the iOS Korean keyboard:
+  syllables now compose as typed instead of arriving as repeated or loose
+  jamo ("한글 지원", not "한한한글글글글지지지원"), with the software keyboard
+  and a hardware keyboard alike, including after Backspace. (#441)
+- Removing a Worktree that has checked-out submodules now says that the
+  submodules block it, instead of blaming modified or untracked files.
+  Show Changes stays, and Copy Command hands you the herdr command that
+  forces the removal. While herdr is still loading restored Worktrees
+  after a restart, the message gives herdr's own reason instead of
+  saying a worktree change is already underway. (#458)
 
 ## [0.1.13] - 2026-10-07
 

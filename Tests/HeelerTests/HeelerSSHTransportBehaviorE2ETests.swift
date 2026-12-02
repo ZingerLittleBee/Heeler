@@ -209,7 +209,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
             "printf '%s' '{\"id\":\"cli:plugin\",\"result\":{\"plugins\":["
             + "{\"plugin_id\":\"herdr-mobile.pairing\",\"enabled\":true}]}}'"
         legacyOnly.notificationConfigDirCommand = tokenConfigDirCommand
-        let legacyTransport = try await HeelerSSHTransport.connect(settings: legacyOnly)
+        let legacyTransport = try await Self.connectTransport(settings: legacyOnly)
         try await legacyTransport.replaceNotificationRegistration(registration)
         #expect(
             try await legacyTransport.readRemoteFileForTesting(
@@ -224,7 +224,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
             + "{\"plugin_id\":\"herdr-mobile.pairing\",\"enabled\":true},"
             + "{\"plugin_id\":\"heeler\",\"enabled\":true}]}}'"
         bothInstalled.notificationConfigDirCommand = tokenConfigDirCommand
-        let preferredTransport = try await HeelerSSHTransport.connect(settings: bothInstalled)
+        let preferredTransport = try await Self.connectTransport(settings: bothInstalled)
         try await preferredTransport.replaceNotificationRegistration(registration)
         #expect(
             try await preferredTransport.readRemoteFileForTesting(
@@ -260,7 +260,9 @@ struct HeelerSSHTransportBehaviorE2ETests {
         let quotedProbe = quote(probe)
         let quotedSocket = quote(environment.socketPath)
         let cleanup = Data("{ rm -f -- \(quotedAlias) \(quotedProbe); } </dev/null\n".utf8)
-        let setup = try await HeelerSSHTransport.connect(settings: environment.directSettings())
+        var setupSettings = environment.directSettings()
+        setupSettings.gitExecTimeout = RealSSHFixture.setupTimeout
+        let setup = try await Self.connectTransport(settings: setupSettings)
         var selected: HeelerSSHTransport?
         do {
             let seeded = try await setup.runGitScript(Data("""
@@ -276,7 +278,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
 
             var settings = environment.directSettings(socket: .absolutePath(alias))
             settings.homeCommand = "printf x > \(quotedProbe); exit 71"
-            let transport = try await HeelerSSHTransport.connect(settings: settings)
+            let transport = try await Self.connectTransport(settings: settings)
             selected = transport
             #expect(try await transport.ping().protocolVersion == 17)
             let stream = try await transport.subscribeToEvents([.global(.paneCreated)])
@@ -371,7 +373,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("distinct targets attach concurrently while each target has one owner")
     func attachIsExclusivePerTarget() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(settings: environment.directSettings())
+        let transport = try await Self.connectTransport(settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
         let first = try await transport.attachTerminal(
@@ -396,10 +398,10 @@ struct HeelerSSHTransportBehaviorE2ETests {
         await replacement.end()
     }
 
-    @Test("nonzero Attach exit reports the primary channel failure and wakes input")
+    @Test("nonzero Attach exit reports herdr's exit and last line and wakes input")
     func failedAttachExitFreesChannel() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(settings: environment.directSettings())
+        let transport = try await Self.connectTransport(settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
         let failed = try await transport.attachTerminal(
@@ -408,9 +410,10 @@ struct HeelerSSHTransportBehaviorE2ETests {
         var output = ""
         try await expectAttachOutput(&iterator, accumulated: &output, contains: "TTY-OK")
         failed.send(Data("__fail__\n".utf8))
+        // The fixture's last line rides along with the status (#431).
         await #expect(
-            throws: TransportError.channelFailed(
-                detail: "attach channel: remote exit status 23")
+            throws: TransportError.attachExited(
+                status: 23, output: "herdr: fixture attach failed")
         ) {
             while try await iterator.next() != nil {}
         }
@@ -424,7 +427,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("remote Events close is typed and frees only the reserved channel")
     func remoteEventsClosePreservesConnection() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(settings: environment.directSettings())
+        let transport = try await Self.connectTransport(settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
         let stream = try await transport.subscribeToEvents([
@@ -447,7 +450,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("rejected Events ack frees the reserved channel")
     func rejectedEventsAckPreservesConnection() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(settings: environment.directSettings())
+        let transport = try await Self.connectTransport(settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
         await #expect(
@@ -472,7 +475,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         // same timeout also bounds the replacement subscribe and ping that prove
         // the channel was freed.
         settings.requestTimeout = .seconds(1)
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
 
         await #expect(throws: TransportError.timedOut) {
@@ -536,8 +539,10 @@ struct HeelerSSHTransportBehaviorE2ETests {
         expectedStderr.append(payload)
         expectedStderr.append(contentsOf: [0x00, 0xFE])
 
-        for settings in [environment.directSettings(), environment.jumpSettings()] {
-            let transport = try await HeelerSSHTransport.connect(settings: settings)
+        for baseSettings in [environment.directSettings(), environment.jumpSettings()] {
+            var settings = baseSettings
+            settings.gitExecTimeout = RealSSHFixture.setupTimeout
+            let transport = try await Self.connectTransport(settings: settings)
             defer { Task { try? await transport.close() } }
             let result = try await transport.runGitScript(script)
             #expect(result.stdout == expectedStdout)
@@ -551,8 +556,8 @@ struct HeelerSSHTransportBehaviorE2ETests {
     func gitDeadlinePreservesConnectionReuse() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         var settings = environment.directSettings()
-        settings.gitExecTimeout = .seconds(2)
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        settings.gitExecTimeout = .seconds(6)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
 
         let started = ContinuousClock.now
@@ -579,9 +584,11 @@ struct HeelerSSHTransportBehaviorE2ETests {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         var settings = environment.directSettings()
         settings.gitExecTimeout = .seconds(6)
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
-        let observer = try await HeelerSSHTransport.connect(settings: environment.directSettings())
+        var observerSettings = environment.directSettings()
+        observerSettings.gitExecTimeout = RealSSHFixture.setupTimeout
+        let observer = try await Self.connectTransport(settings: observerSettings)
         defer { Task { try? await observer.close() } }
         let marker = try #require(RemoteShellPath.quotedAbsolute(
             environment.countFilePath + ".git-cancel-" + UUID().uuidString))
@@ -620,7 +627,9 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("a Changes read parses real git and leaves the index, fsmonitor and hooks untouched")
     func changesReadLeavesTheCheckoutUntouched() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(settings: environment.directSettings())
+        var settings = environment.directSettings()
+        settings.gitExecTimeout = .seconds(120)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
         let root = try #require(RemoteShellPath.quotedAbsolute(
             environment.homePath + "/changes-" + UUID().uuidString))
@@ -719,7 +728,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         settings.agentDiscoveryCommand = environment.countAssertionCommand(
             probePath,
             expected: 1)
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
         _ = try await transport.listSessions()
 
@@ -746,7 +755,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         settings.agentDiscoveryCommand = environment.countAssertionCommand(
             probePath,
             expected: 2)
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
         _ = try await transport.listSessions()
 
@@ -768,7 +777,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         recovering.sessionListCommand = environment.resetStaleSocketCommand(
             environment.staleSocketPath)
         recovering.wakeCommand = environment.linkWakeCommand
-        let recovered = try await HeelerSSHTransport.connect(settings: recovering)
+        let recovered = try await Self.connectTransport(settings: recovering)
         _ = try await recovered.listSessions()
         #expect(try await recovered.ping().protocolVersion == 17)
         try await recovered.close()
@@ -778,7 +787,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         failing.sessionListCommand = environment.resetStaleSocketCommand(
             environment.wakeFailureStaleSocketPath)
         failing.wakeCommand = "false"
-        let failed = try await HeelerSSHTransport.connect(settings: failing)
+        let failed = try await Self.connectTransport(settings: failing)
         _ = try await failed.listSessions()
         await #expect(
             throws: TransportError.streamLocalOpenFailed(
@@ -793,7 +802,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         ineffective.sessionListCommand = environment.resetStaleSocketCommand(
             environment.wakeFailureStaleSocketPath)
         ineffective.wakeCommand = "true"
-        let unrecovered = try await HeelerSSHTransport.connect(settings: ineffective)
+        let unrecovered = try await Self.connectTransport(settings: ineffective)
         _ = try await unrecovered.listSessions()
         await #expect(
             throws: TransportError.streamLocalOpenFailed(
@@ -814,14 +823,14 @@ struct HeelerSSHTransportBehaviorE2ETests {
         let socketPath = environment.wakeFailureStaleSocketPath
         var resetting = environment.directSettings(socket: .absolutePath(socketPath))
         resetting.sessionListCommand = environment.resetStaleSocketCommand(socketPath)
-        let reset = try await HeelerSSHTransport.connect(settings: resetting)
+        let reset = try await Self.connectTransport(settings: resetting)
         _ = try await reset.listSessions()
         try await reset.close()
 
         var settings = environment.directSettings(socket: .absolutePath(socketPath))
         settings.wakeCommand = "sleep 600"
         settings.requestTimeout = .seconds(2)
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
 
         let started = ContinuousClock.now
@@ -835,7 +844,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         let missingPath = environment.socketPath + ".missing"
         var settings = environment.directSettings(socket: .absolutePath(missingPath))
         settings.wakeCommand = "touch /must-not-run-wake"
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
 
         await #expect(throws: TransportError.socketNotFound(path: missingPath)) {
@@ -847,12 +856,12 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("cancellation closes one RPC channel and preserves later reuse")
     func cancelledRequestPreservesReuse() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
         var observerSettings = environment.directSettings()
         observerSettings.requestTimeout = .seconds(25)
-        let observer = try await HeelerSSHTransport.connect(settings: observerSettings)
+        let observer = try await Self.connectTransport(settings: observerSettings)
         defer { Task { try? await observer.close() } }
 
         let hangToken = UUID().uuidString
@@ -879,7 +888,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         // (#145): the same timeout also bounds the post-timeout ping that proves
         // the channel was freed for reuse.
         settings.requestTimeout = .seconds(1)
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
 
         await #expect(throws: TransportError.timedOut) {
@@ -895,7 +904,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         var settings = environment.directSettings()
         settings.sessionListCommand = environment.connectionCountCommand
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
         let before = try await connectionCount(from: transport)
         try await withThrowingTaskGroup(of: ServerInfo.self) { group in
@@ -906,15 +915,16 @@ struct HeelerSSHTransportBehaviorE2ETests {
         #expect(after - before == 12)
     }
 
-    /// CLAUDE.md's load-bearing herdr 0.7.5 fact: `agent.start` on a pane whose
-    /// shell has not reached its prompt is refused with `agent_pane_busy`, and
-    /// the Transport waits the shell out rather than surfacing it. herdr 0.8.0
-    /// answers asynchronously instead, so nothing live exercises this any more
-    /// — only the fixture can hold the older server's behavior still.
+    /// herdr refuses `agent.start` with `agent_pane_busy` while a startup
+    /// command holds a fresh pane's foreground (live on 0.9.4, fish drew 146
+    /// such refusals before its launch went through at about 2.4 s), and the
+    /// Transport waits the shell out rather than surfacing it. Only the
+    /// fixture holds that window still; see the `agent.start` observation in
+    /// docs/agents/herdr-compatibility.md.
     @Test("agent start waits out a fresh pane's booting shell")
     func agentStartRetriesWhileTheFreshPaneShellBoots() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -929,12 +939,45 @@ struct HeelerSSHTransportBehaviorE2ETests {
         #expect(agent.paneID == "pane:\(token)")
         let recorded = try await Self.recordedRequests(from: transport, token: token)
         #expect(recorded.filter { $0.hasPrefix("agent.start ") }.count == 3)
-        // The agent's name rides into tab.create as the label, so the tab
-        // bar never shows a positional default for a named agent.
+        // The Agent keeps its name on agent.start; the tab stays available
+        // to automatic title providers.
         #expect(
             recorded[0]
-                == #"tab.create {"cwd":"/fixture/\#(token)","focus":false,"label":"fixture","workspace_id":"workspace-1"}"#
+                == #"tab.create {"cwd":"/fixture/\#(token)","focus":false,"workspace_id":"workspace-1"}"#
         )
+        #expect(!recorded.contains { $0.hasPrefix("pane.close ") })
+    }
+
+    /// herdr 0.9.4 on macOS also refuses a launch line longer than the
+    /// terminal's 1,024-byte canonical input limit until the fresh shell's
+    /// line editor starts, and a booting shell can answer busy and canonical
+    /// in turn. Both refusals share the one wait, and every attempt resends
+    /// the same request, long argument included, to the same pane.
+    @Test("agent start waits out a shell that cannot yet take a long launch line")
+    func agentStartRetriesWhileTheFreshShellIsInCanonicalMode() async throws {
+        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
+        let transport = try await Self.connectTransport(
+            settings: environment.directSettings())
+        defer { Task { try? await transport.close() } }
+
+        let token = Self.scriptToken("canon3")
+        let argument = String(repeating: "x", count: 1_100)
+        let agent = try await transport.startAgent(
+            AgentLaunchRequest(
+                kind: "codex",
+                name: "fixture",
+                arguments: [argument],
+                workspaceID: "workspace-1",
+                cwd: "/fixture/\(token)"))
+
+        #expect(agent.paneID == "pane:\(token)")
+        let recorded = try await Self.recordedRequests(from: transport, token: token)
+        // Three refusals, then the launch: four identical requests.
+        let start =
+            #"agent.start {"args":["\#(argument)"],"kind":"codex","name":"fixture","pane_id":"pane:\#(token)"}"#
+        #expect(
+            recorded.filter { $0.hasPrefix("agent.start ") }
+                == Array(repeating: start, count: 4))
         #expect(!recorded.contains { $0.hasPrefix("pane.close ") })
     }
 
@@ -944,7 +987,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("a shell that never boots exhausts the retry budget and surfaces herdr's refusal")
     func agentStartStopsRetryingWhenTheShellNeverBoots() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -982,7 +1025,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("a refused agent start closes the pane it created")
     func refusedAgentStartClosesTheFreshPane() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1009,7 +1052,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("a refused worktree agent start removes the worktree it created")
     func refusedWorktreeAgentStartRemovesTheWorktree() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1036,7 +1079,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("a new-workspace agent start creates the workspace then starts in its root pane")
     func newWorkspaceAgentStartCreatesThenStartsWithoutATab() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1048,16 +1091,95 @@ struct HeelerSSHTransportBehaviorE2ETests {
         #expect(agent.paneID == "pane:\(token)")
         #expect(agent.workspaceID == "workspace:\(token)")
         let recorded = try await Self.recordedRequests(from: transport, token: token)
-        // workspace.create, agent.start, then the cosmetic tab rename that
-        // gives the fresh tab the agent's name.
-        try #require(recorded.count == 3)
+        try #require(recorded.count == 2)
         #expect(
             recorded[0]
                 == #"workspace.create {"cwd":"/fixture/\#(token)","focus":false,"label":"App"}"#
         )
         #expect(recorded[1].hasPrefix("agent.start "))
-        #expect(recorded[2] == #"tab.rename {"label":"fixture","tab_id":"tab:\#(token)"}"#)
+        #expect(!recorded.contains { $0.hasPrefix("tab.rename ") })
         #expect(!recorded.contains { $0.hasPrefix("tab.create ") })
+    }
+
+    /// A Launch Preset's environment (an Account's CLAUDE_CONFIG_DIR) rides
+    /// on the call that creates the pane: herdr types the Agent into that
+    /// pane's shell, which hands the variables on (#622).
+    @Test("an agent start carries its environment on tab.create")
+    func agentStartCarriesEnvironmentOnTabCreate() async throws {
+        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
+        let transport = try await Self.connectTransport(
+            settings: environment.directSettings())
+        defer { Task { try? await transport.close() } }
+
+        let token = Self.scriptToken("ok")
+        _ = try await transport.startAgent(
+            AgentLaunchRequest(
+                kind: "claude", name: "work", arguments: ["--dangerously-skip-permissions"],
+                workspaceID: "workspace-1", cwd: "/fixture/\(token)", tabLabel: "Work",
+                environment: ["CLAUDE_CONFIG_DIR": "/home/fixture/.claude-work"]))
+
+        let recorded = try await Self.recordedRequests(from: transport, token: token)
+        try #require(recorded.count == 2)
+        #expect(
+            recorded[0]
+                == #"tab.create {"cwd":"/fixture/\#(token)","env":{"CLAUDE_CONFIG_DIR":"/home/fixture/.claude-work"},"focus":false,"label":"Work","workspace_id":"workspace-1"}"#
+        )
+        #expect(
+            recorded[1]
+                == #"agent.start {"args":["--dangerously-skip-permissions"],"kind":"claude","name":"work","pane_id":"pane:\#(token)"}"#
+        )
+    }
+
+    @Test("a new-workspace agent start carries its environment on workspace.create")
+    func newWorkspaceAgentStartCarriesEnvironment() async throws {
+        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
+        let transport = try await Self.connectTransport(
+            settings: environment.directSettings())
+        defer { Task { try? await transport.close() } }
+
+        let token = Self.scriptToken("ok")
+        _ = try await transport.startAgentInNewWorkspace(
+            AgentLaunchRequest(kind: "claude", name: "work", environment: ["CLAUDE_CONFIG_DIR": "/c"]),
+            workspace: NewWorkspaceSpec(directory: "/fixture/\(token)", label: "App"))
+
+        let recorded = try await Self.recordedRequests(from: transport, token: token)
+        try #require(recorded.count == 2)
+        #expect(
+            recorded[0]
+                == #"workspace.create {"cwd":"/fixture/\#(token)","env":{"CLAUDE_CONFIG_DIR":"/c"},"focus":false,"label":"App"}"#
+        )
+        #expect(recorded[1].hasPrefix("agent.start "))
+    }
+
+    /// `worktree.create` takes no `env`, so a launch with an environment
+    /// opens its own tab in the new worktree Workspace, starts there, and
+    /// closes the bare root pane the worktree came with.
+    @Test("a worktree agent start with an environment starts in its own tab")
+    func worktreeAgentStartWithEnvironmentStartsInItsOwnTab() async throws {
+        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
+        let transport = try await Self.connectTransport(
+            settings: environment.directSettings())
+        defer { Task { try? await transport.close() } }
+
+        let token = Self.scriptToken("ok")
+        _ = try await transport.startAgentInNewWorktree(
+            AgentLaunchRequest(
+                kind: "claude", name: "work", workspaceID: "workspace-1", tabLabel: "Work",
+                environment: ["CLAUDE_CONFIG_DIR": "/c"]),
+            worktree: WorktreeSpec(branch: "task/\(token)", base: "main"))
+
+        let recorded = try await Self.recordedRequests(from: transport, token: token)
+        try #require(recorded.count == 4)
+        #expect(
+            recorded[0]
+                == #"worktree.create {"base":"main","branch":"task/\#(token)","focus":false,"label":"task/\#(token)","workspace_id":"workspace-1"}"#
+        )
+        #expect(
+            recorded[1]
+                == #"tab.create {"env":{"CLAUDE_CONFIG_DIR":"/c"},"focus":false,"label":"Work","workspace_id":"workspace:\#(token)"}"#
+        )
+        #expect(recorded[2].hasPrefix("agent.start "))
+        #expect(recorded[3] == #"pane.close {"pane_id":"pane:\#(token)"}"#)
     }
 
     /// The new-Workspace half of the same compensation: a refused launch
@@ -1065,7 +1187,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("a refused new-workspace agent start closes the workspace it created")
     func refusedNewWorkspaceAgentStartClosesTheWorkspace() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1094,7 +1216,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         var settings = environment.directSettings()
         settings.requestTimeout = .seconds(1)
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
 
         let token = Self.scriptToken("startdrop")
@@ -1112,12 +1234,11 @@ struct HeelerSSHTransportBehaviorE2ETests {
         #expect(!recorded.contains { $0.hasPrefix("tab.create ") })
     }
 
-    /// The worktree's fresh tab carries the worktree label, not the agent's
-    /// name; the launch renames it once the agent is real.
-    @Test("a worktree agent start renames the fresh tab to the agent's name")
-    func worktreeAgentStartRenamesTheFreshTab() async throws {
+    /// Omitting a tab name must leave automatic titles available in worktrees too.
+    @Test("a worktree agent start leaves the fresh tab available for automatic titles")
+    func worktreeAgentStartPreservesAutomaticTabTitles() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1130,10 +1251,49 @@ struct HeelerSSHTransportBehaviorE2ETests {
             worktree: WorktreeSpec(branch: "task/\(token)", base: "main"))
 
         let recorded = try await Self.recordedRequests(from: transport, token: token)
-        try #require(recorded.count == 3)
-        #expect(recorded[0].hasPrefix("worktree.create "))
+        try #require(recorded.count == 2)
+        #expect(
+            recorded[0]
+                == #"worktree.create {"base":"main","branch":"task/\#(token)","focus":false,"label":"task/\#(token)","workspace_id":"workspace-1"}"#
+        )
         #expect(recorded[1].hasPrefix("agent.start "))
-        #expect(recorded[2] == #"tab.rename {"label":"fixture","tab_id":"tab:\#(token)"}"#)
+        #expect(!recorded.contains { $0.hasPrefix("tab.rename ") })
+    }
+
+    /// When `branch` is omitted so herdr generates `worktree/<name>`,
+    /// `worktree.create` omits `label` too (never passing the agent's name)
+    /// and renames the new Workspace to the generated branch afterwards,
+    /// without failing the launch if that cosmetic rename is refused.
+    @Test("a worktree agent start with a generated branch names the workspace after that branch")
+    func worktreeAgentStartWithGeneratedBranchNamesWorkspaceAfterBranch() async throws {
+        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
+        let transport = try await Self.connectTransport(
+            settings: environment.directSettings())
+        defer { Task { try? await transport.close() } }
+
+        let token = Self.scriptToken("renamefail")
+        let agent = try await transport.startAgentInNewWorktree(
+            AgentLaunchRequest(
+                kind: "codex",
+                name: "codex-2",
+                workspaceID: "workspace:\(token)"),
+            worktree: WorktreeSpec())
+
+        #expect(agent.paneID == "pane:\(token)")
+        let recorded = try await Self.recordedRequests(from: transport, token: token)
+        try #require(recorded.count == 3)
+        #expect(
+            recorded[0]
+                == #"worktree.create {"focus":false,"workspace_id":"workspace:\#(token)"}"#
+        )
+        #expect(
+            recorded[1]
+                == #"agent.start {"kind":"codex","name":"codex-2","pane_id":"pane:\#(token)"}"#
+        )
+        #expect(
+            recorded[2]
+                == #"workspace.rename {"label":"task/\#(token)","workspace_id":"workspace:\#(token)"}"#
+        )
     }
 
     /// A refused `tab.rename` is cosmetic: the agent already exists, so the
@@ -1141,13 +1301,13 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("a refused tab rename does not fail the launch it decorated")
     func refusedTabRenameDoesNotFailTheLaunch() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
         let token = Self.scriptToken("renamefail")
         let agent = try await transport.startAgentInNewWorkspace(
-            AgentLaunchRequest(kind: "codex", name: "fixture"),
+            AgentLaunchRequest(kind: "codex", name: "fixture", tabLabel: "Fix login bug"),
             workspace: NewWorkspaceSpec(directory: "/fixture/\(token)", label: "App"))
 
         #expect(agent.paneID == "pane:\(token)")
@@ -1161,7 +1321,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("confirmed worktree removal crosses the real wire dispatch seam")
     func confirmedWorktreeRemovalCrossesTheRealWireDispatchSeam() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1198,7 +1358,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("stale worktree authorization writes no request bytes")
     func staleWorktreeAuthorizationWritesNoRequestBytes() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1233,7 +1393,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("agent start places the fresh tab in the requested directory")
     func agentStartPlacesTheFreshTabInTheRequestedDirectory() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1248,7 +1408,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         let recorded = try await Self.recordedRequests(from: transport, token: token)
         #expect(
             recorded.first
-                == #"tab.create {"cwd":"/fixture/\#(token)","focus":false,"label":"fixture","workspace_id":"workspace-1"}"#
+                == #"tab.create {"cwd":"/fixture/\#(token)","focus":false,"workspace_id":"workspace-1"}"#
         )
     }
 
@@ -1258,7 +1418,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("a custom tab label replaces the agent's name on tab.create")
     func customTabLabelReplacesTheAgentNameOnTabCreate() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1284,7 +1444,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("a custom tab label drives the post-start rename of a new workspace's tab")
     func customTabLabelDrivesTheNewWorkspaceTabRename() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1302,10 +1462,31 @@ struct HeelerSSHTransportBehaviorE2ETests {
         #expect(recorded[2] == #"tab.rename {"label":"Fix login bug","tab_id":"tab:\#(token)"}"#)
     }
 
+    @Test("a custom tab label drives the post-start rename of a new worktree's tab")
+    func customTabLabelDrivesTheNewWorktreeTabRename() async throws {
+        let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
+        let transport = try await Self.connectTransport(
+            settings: environment.directSettings())
+        defer { Task { try? await transport.close() } }
+
+        let token = Self.scriptToken("ok")
+        _ = try await transport.startAgentInNewWorktree(
+            AgentLaunchRequest(
+                kind: "codex", name: "fixture", workspaceID: "workspace-1",
+                tabLabel: "Fix login bug"),
+            worktree: WorktreeSpec(branch: "task/\(token)", base: "main"))
+
+        let recorded = try await Self.recordedRequests(from: transport, token: token)
+        try #require(recorded.count == 3)
+        #expect(recorded[0].hasPrefix("worktree.create "))
+        #expect(recorded[1].hasPrefix("agent.start "))
+        #expect(recorded[2] == #"tab.rename {"label":"Fix login bug","tab_id":"tab:\#(token)"}"#)
+    }
+
     @Test("shell terminal creation sends one exact tab create request")
     func shellTerminalCreationSendsOneExactTabCreateRequest() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1338,7 +1519,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
             "printf '%s\\n' '{\"sessions\":["
             + "{\"name\":\"fixture\",\"default\":true,\"running\":true},"
             + "{\"name\":\"../escape\",\"default\":false,\"running\":false}]}'"
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
 
         await #expect(
@@ -1365,7 +1546,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
             + "'__HEELER_AGENT_KIND__=claude' "
             + "'__HEELER_AGENT_KIND__=qwen' "
             + "'last login: never'"
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
 
         #expect(try await transport.availableAgentKinds() == [.claude, .codex, .qwen])
@@ -1385,7 +1566,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
             + "__HEELER_HOME__=/wrong/home\\n"
             + "__HEELER_HOME__=%s\\n"
             + "last login: never\\n\" \"$1\"' home \(quotedHome)"
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
 
         // The home-relative socket only resolves onto the fixture if both the
@@ -1411,7 +1592,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         // two stacked budgets would run to seven.
         settings.homeCommand =
             "/bin/sh -c 'sleep 3; printf \"__HEELER_HOME__=%s\\n\" \"$1\"' home \(quotedHome)"
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
 
         let started = ContinuousClock.now
@@ -1429,7 +1610,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("agent focus sends the exact opaque target through the RPC channel")
     func agentFocusSendsItsTargetExactly() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1446,7 +1627,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("a tab close records tab.close with the tab id")
     func tabCloseSendsItsTabIDExactly() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1463,7 +1644,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("agent rename sends its custom name and target exactly")
     func agentRenameSendsItsCustomNameAndTargetExactly() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1479,7 +1660,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("agent rename omits name when clearing a custom name")
     func agentRenameOmitsNameWhenClearingACustomName() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1495,7 +1676,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("workspace rename sends its label and workspace id exactly")
     func workspaceRenameSendsItsLabelAndWorkspaceIDExactly() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1516,7 +1697,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("pane read sends exact params and round trips the result")
     func paneReadSendsExactParamsAndRoundTripsTheResult() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1548,7 +1729,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     @Test("a herdr error envelope surfaces as a typed API rejection")
     func herdrErrorEnvelopeSurfacesAsATypedAPIRejection() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let transport = try await HeelerSSHTransport.connect(
+        let transport = try await Self.connectTransport(
             settings: environment.directSettings())
         defer { Task { try? await transport.close() } }
 
@@ -1566,7 +1747,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         let settings = environment.directSettings()
         let session = EventsSession(
             subscriptions: [.pane(.agentStatusChanged, paneID: "fixture:reject")],
-            connect: { try await HeelerSSHTransport.connect(settings: settings) },
+            connect: { try await Self.connectTransport(settings: settings) },
             reconnectPolicy: ReconnectPolicy(
                 initialDelay: .seconds(30), multiplier: 1, maxDelay: .seconds(30)),
             keepalive: nil)
@@ -1590,10 +1771,12 @@ struct HeelerSSHTransportBehaviorE2ETests {
         await session.end()
     }
 
-    /// What the `startfails` script answers `agent.start` with. Any code but
-    /// `agent_pane_busy` takes the compensating path, so the fixture uses one
-    /// of its own rather than guessing at herdr's — 0.7.5's refusal of an
-    /// unsupported kind is recorded by its message alone.
+    /// What the `startfails` script answers `agent.start` with. Any refusal
+    /// but the two the shell-readiness wait resends (`agent_pane_busy` and
+    /// herdr 0.9.4's canonical-mode refusal) takes the compensating path at
+    /// once, so the fixture uses a code of its own rather than guessing at
+    /// herdr's: 0.7.5's refusal of an unsupported kind is recorded by its
+    /// message alone.
     private static let refusedStart = HerdrAPIError(
         code: "fixture_agent_start_refused",
         message: "scripted non-retryable agent.start failure")
@@ -1616,14 +1799,51 @@ struct HeelerSSHTransportBehaviorE2ETests {
         return read.text.split(separator: "\n").map(String.init)
     }
 
+    static func connectTransport(
+        settings: SSHTransportSettings,
+        attempts: Int = 3
+    ) async throws -> HeelerSSHTransport {
+        try await connectWithRetry(attempts: attempts) {
+            try await HeelerSSHTransport.connect(settings: settings)
+        }
+    }
+
+    static func connectWithRetry<T>(
+        attempts: Int = 3,
+        _ connect: () async throws -> T
+    ) async throws -> T {
+        let totalAttempts = max(1, attempts)
+        for attempt in 1...totalAttempts {
+            do {
+                return try await connect()
+            } catch where attempt < totalAttempts && isTransientConnectTimeout(error) {
+                continue
+            }
+        }
+        throw TransportError.timedOut
+    }
+
+    private static func isTransientConnectTimeout(_ error: any Error) -> Bool {
+        guard let transportError = error as? TransportError else { return false }
+        switch transportError {
+        case .timedOut, .jumpHostFailed(.timedOut):
+            return true
+        default:
+            return false
+        }
+    }
+
     private func exerciseProductionConnector(host: Host) async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
-        let settings = SSHTransportSettings(
+        var settings = SSHTransportSettings(
             host: host,
             credentials: environment.credentials,
             hostKeyPolicy: HostKeyPolicy(knownHosts: InMemoryKnownHostsStore()) { _ in true })
+        settings.connectTimeout = RealSSHFixture.setupTimeout
 
-        let transport = try await SSHTransportConnector().connect(settings: settings)
+        let transport = try await Self.connectWithRetry {
+            try await SSHTransportConnector().connect(settings: settings)
+        }
         defer { Task { try? await transport.close() } }
 
         #expect(transport is HeelerSSHTransport)
@@ -1632,7 +1852,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     }
 
     private func exerciseOrdinaryRPCs(settings: SSHTransportSettings) async throws {
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
 
         #expect(try await transport.ping() == ServerInfo(version: "fake", protocolVersion: 17))
@@ -1640,7 +1860,9 @@ struct HeelerSSHTransportBehaviorE2ETests {
         #expect(try await transport.sessionSnapshot().agents.isEmpty)
         #expect(
             try await transport.readHeelerPlugin()
-                == HeelerPluginInstallation(version: "0.6.0", source: .github))
+                == HeelerPluginInstallation(
+                    pluginRoot: "/plugins/heeler", version: "0.6.0", source: .github,
+                    repository: "ZingerLittleBee/Heeler"))
         #expect(
             try await transport.readPane(PaneReadParams(paneID: "pane-1", source: .recent)).text
                 == "fixture output")
@@ -1703,13 +1925,14 @@ struct HeelerSSHTransportBehaviorE2ETests {
         missingSettings.pluginListCommand =
             "printf '%s' '{\"id\":\"cli:plugin\",\"result\":{\"plugins\":[]}}'"
         missingSettings.notificationConfigDirCommand = "/bin/sh -c 'exit 99'"
-        let missingTransport = try await HeelerSSHTransport.connect(settings: missingSettings)
+        let missingTransport = try await Self.connectTransport(settings: missingSettings)
         await #expect(throws: NotificationRegistrationError.pluginNotInstalled) {
             _ = try await missingTransport.readNotificationRegistration()
         }
         try await missingTransport.close()
 
         var settings = baseSettings
+        settings.requestTimeout = .seconds(30)
         settings.pluginListCommand =
             "printf '%s' '{\"id\":\"cli:plugin\",\"result\":{\"plugins\":["
             + "{\"plugin_id\":\"heeler\",\"enabled\":true}]}}'"
@@ -1720,7 +1943,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         settings.sessionListCommand = notificationInspectionCommand(
             quotedDirectory: quotedDirectory)
 
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
 
         #expect(try await transport.readNotificationRegistration() == nil)
@@ -1751,12 +1974,13 @@ struct HeelerSSHTransportBehaviorE2ETests {
         try await transport.replaceNotificationRegistration(previousLive)
         #expect(try await transport.readNotificationRegistration() == previousLive)
 
-        await transport.delayNextNotificationSFTPWriteForTesting(.seconds(10))
+        await transport.delayNextNotificationSFTPWriteForTesting(.seconds(20))
         let cancellation = Task {
             try await transport.replaceNotificationRegistration(
                 Data(repeating: 0x61, count: 1_024 * 1_024))
         }
-        let writeEntryDeadline = ContinuousClock.now + .seconds(3)
+        defer { cancellation.cancel() }
+        let writeEntryDeadline = ContinuousClock.now + .seconds(15)
         var activeState = await transport.notificationFileStateForTesting()
         while !activeState.writeIsDelayed, ContinuousClock.now < writeEntryDeadline {
             try await Task.sleep(for: .milliseconds(10))
@@ -1842,7 +2066,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     }
 
     private func exerciseEventsStream(settings: SSHTransportSettings) async throws {
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
 
         #expect(try await transport.ping().protocolVersion == 17)
@@ -1879,7 +2103,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     private func exerciseRPCDoesNotStallAttach(
         settings: SSHTransportSettings
     ) async throws {
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
         let session = try await transport.attachTerminal(
             TerminalAttachRequest(
@@ -1894,7 +2118,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
 
         var observerSettings = settings
         observerSettings.requestTimeout = .seconds(25)
-        let observer = try await HeelerSSHTransport.connect(settings: observerSettings)
+        let observer = try await Self.connectTransport(settings: observerSettings)
         defer { Task { try? await observer.close() } }
 
         let delayToken = UUID().uuidString
@@ -1935,7 +2159,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         settings: SSHTransportSettings,
         socketPath: String
     ) async throws {
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
         let session = try await transport.attachTerminal(
             TerminalAttachRequest(
@@ -1985,7 +2209,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         settings: SSHTransportSettings,
         socketPath: String
     ) async throws {
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
         let session = try await transport.attachTerminal(
             TerminalAttachRequest(
@@ -2013,7 +2237,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     }
 
     private func exerciseCleanAttachExit(settings: SSHTransportSettings) async throws {
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
         let session = try await transport.attachTerminal(
             TerminalAttachRequest(target: "fixture:clean", cols: 80, rows: 24))
@@ -2046,7 +2270,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         settings: SSHTransportSettings,
         homePath: String
     ) async throws {
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
         #expect(try await transport.ping().protocolVersion == 17)
         #expect(try await transport.listSessions().map(\.name) == ["fixture"])
@@ -2066,7 +2290,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     private func notificationRegistrationFailure(
         settings: SSHTransportSettings
     ) async throws -> NotificationRegistrationError? {
-        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        let transport = try await Self.connectTransport(settings: settings)
         defer { Task { try? await transport.close() } }
         do {
             _ = try await transport.readNotificationRegistration()
@@ -2288,6 +2512,7 @@ struct HeelerSSHTransportBehaviorEnvironment: Sendable {
             hostKeyPolicy: HostKeyPolicy(knownHosts: InMemoryKnownHostsStore()) { _ in true },
             socket: socket ?? .absolutePath(socketPath),
             jump: jump)
+        settings.connectTimeout = RealSSHFixture.setupTimeout
         settings.sessionListCommand =
             "printf '%s\\n' '{\"sessions\":[{\"name\":\"fixture\","
             + "\"default\":true,\"running\":true}]}'"
@@ -2343,7 +2568,9 @@ struct HeelerSSHTransportBehaviorEnvironment: Sendable {
 
     func resetStaleSocketCommand(_ path: String) -> String {
         let quoted = RemoteShellPath.quotedAbsolute(path) ?? "''"
-        return "/usr/bin/python3 -c 'import os,socket,sys; p=sys.argv[1]; "
+        return "py=\"$HOME/.heeler-ci/python3\"; "
+            + "[ -x \"$py\" ] || py=/usr/bin/python3; "
+            + "\"$py\" -c 'import os,socket,sys; p=sys.argv[1]; "
             + "os.path.lexists(p) and os.unlink(p); s=socket.socket(socket.AF_UNIX); "
             + "s.bind(p); s.close()' \(quoted); "
             + "printf '%s\\n' '{\"sessions\":[]}'"

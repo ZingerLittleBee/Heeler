@@ -17,36 +17,56 @@ struct ContentView: View {
     @State private var notificationRouter = AgentNotificationRouter()
     @State private var sceneID = UUID()
     @State private var window = WindowReference()
-    /// A dragged row's Agent that reached this scene before it restored.
     @State private var incomingActivityRoute: AgentRoute?
     @State private var hasRestoredRoute = false
-    /// Replaced once restoration knows whether this window is new.
+    @State private var pendingRestoredAgentID: ConsoleAgent.ID?
     @State private var activation = SceneActivationTracker(isRestored: false)
     /// `AgentRoute.sceneStorageValue`; nil while the window shows the Console.
     @SceneStorage("dev.bybee.heeler.agentRoute") private var storedRoute: String?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        ConsoleView(
-            hosts: app.hostStore, console: app.console, terminal: app.terminal,
-            inputMode: app.inputMode,
-            appearance: app.appearance,
-            pushRegistration: app.pushRegistration,
-            notificationPreferences: app.notificationPreferences,
-            relaySettings: app.relaySettings,
-            notificationRouter: notificationRouter,
-            bannerStore: app.bannerStore,
-            liveActivities: app.liveActivities,
-            activity: app.activity
-        )
+        // Every navigation runs this body three times: for the router's
+        // path, for `windowRoute` written back, and for the window handing
+        // that value in again. The Console is handed the same stores each
+        // time, so it is built once; a new one would rebuild every row and
+        // the detail on screen.
+        KeyedContent(key: ConsoleKey(app: ObjectIdentifier(app), router: ObjectIdentifier(notificationRouter))) {
+            ConsoleView(
+                hosts: app.hostStore, console: app.console, terminal: app.terminal,
+                inputMode: app.inputMode,
+                detailSurface: app.detailSurface,
+                appearance: app.appearance,
+                pushRegistration: app.pushRegistration,
+                notificationPreferences: app.notificationPreferences,
+                relaySettings: app.relaySettings,
+                notificationRouter: notificationRouter,
+                bannerStore: app.bannerStore,
+                liveActivities: app.liveActivities,
+                activity: app.activity
+            )
+        }
+        .equatable()
+        // Settings › Overlay Networks and the Host form read the catalog here.
+        .environment(app.overlayNetworks)
+        // The Composer's mic and Settings › Voice Input.
+        .environment(app.voiceInput)
+        // Settings › Overlay Networks adds a Host from a network's peer.
+        .environment(app.hostStore)
+        // The Hosts list's removal reaches app-wide state.
+        .environment(\.hostRemovalDependencies, app.hostRemoval)
+        // Host detail's Helper actions reach what follows the Helper.
+        .environment(\.hostOnboardingDependencies, app.hostOnboarding)
+        // The Hosts tab's badge, card and Updates page.
+        .environment(app.hostUpdates)
         .environment(\.sceneWindow, window)
         .environment(
             \.agentSceneRouting,
             AgentSceneRouting(directory: app.sceneDirectory, sceneID: sceneID))
-        // The one place the app's light/dark override is applied: it lands on
-        // the window, so sheets, pushed screens, and the UIKit terminal
-        // surfaces all resolve against the chosen appearance.
-        .preferredColorScheme(app.appearance.preferredColorScheme)
+        // The one place the app's light or dark is applied: it lands on the
+        // window, so sheets, pushed screens, and the UIKit terminal surfaces
+        // all resolve against it.
+        .appAppearance(app.appearance, themes: app.terminal.themes)
         .background {
             WindowReader { window.attach($0) }
                 .allowsHitTesting(false)
@@ -58,6 +78,11 @@ struct ContentView: View {
             // registers. A dragged row's Agent needs the registration to
             // route through the single-window rule, so it goes last.
             let draggedRoute = restoreRoute()
+            app.console.sceneDidStart(sceneID)
+            // Set before registering, which may hand over a waiting tap.
+            notificationRouter.awaitsHostReport = { [console = app.console, hosts = app.hostStore] in
+                MissingAgentPresentation(agentID: $0, console: console, hosts: hosts).awaitsHost
+            }
             app.sceneDirectory.register(
                 sceneID: sceneID, router: notificationRouter, window: window,
                 activate: { activateWindow() })
@@ -74,6 +99,7 @@ struct ContentView: View {
         }
         .onDisappear {
             app.sceneDirectory.unregister(sceneID: sceneID)
+            app.console.sceneDidEnd(sceneID)
         }
         // A foreground return is not the user choosing this window; see
         // `SceneActivationTracker`. Moving between windows arrives through
@@ -84,12 +110,17 @@ struct ContentView: View {
             }
         }
         // Feeds the Console's Agent list to this window's router, so a
-        // notification tap that arrived before the Hosts synced (killed-state
-        // launch) routes the moment its pane appears.
-        .onChange(of: app.console.agents, initial: true) {
-            notificationRouter.agentsDidChange(app.console.agents)
+        // notification tap for a pane its Host does not list yet routes the
+        // moment the pane appears.
+        .modifier(ConsoleAgentsFeed(console: app.console) { agents in
+            notificationRouter.agentsDidChange(agents)
             app.sceneDirectory.sceneRouteDidChange(sceneID: sceneID)
-        }
+        })
+        .modifier(RestoredAgentReconciler(
+            pendingRestoredAgentID: $pendingRestoredAgentID,
+            console: app.console,
+            hosts: app.hostStore,
+            router: notificationRouter))
         // Every navigation is written back, so a relaunch restores the Agent
         // this window was last on.
         .onChange(of: notificationRouter.path) { _, path in
@@ -154,6 +185,7 @@ struct ContentView: View {
         guard let restoration else { return nil }
         switch restoration.source {
         case .sceneStorage, .windowValue:
+            pendingRestoredAgentID = restoration.route.agentID
             notificationRouter.path = [restoration.route.agentID]
             return nil
         case .userActivity:
@@ -170,6 +202,72 @@ struct ContentView: View {
         UIApplication.shared.activateSceneSession(
             for: UISceneSessionActivationRequest(session: scene.session),
             errorHandler: nil)
+    }
+}
+
+/// What the window hands its Console: the app's stores and its own router,
+/// the same objects for as long as the window lives.
+private struct ConsoleKey: Equatable, Sendable {
+    let app: ObjectIdentifier
+    let router: ObjectIdentifier
+}
+
+/// Hands the Console's Agents on as they change, from a body of its own.
+///
+/// Read in `ContentView.body`, the Agents would re-evaluate the window's root
+/// on every status change, and each pass builds a `ConsoleView` whose state
+/// defaults are new objects: SwiftUI takes that for a changed view and
+/// re-evaluates the whole Console.
+private struct ConsoleAgentsFeed: ViewModifier {
+    let console: ConsoleStore
+    let agentsDidChange: @MainActor ([ConsoleAgent]) -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: console.agents, initial: true) { _, agents in
+            agentsDidChange(agents)
+        }
+    }
+}
+
+private struct RestoredAgentReconciler: ViewModifier {
+    @Binding var pendingRestoredAgentID: ConsoleAgent.ID?
+    let console: ConsoleStore
+    let hosts: HostStore
+    let router: AgentNotificationRouter
+
+    private var reconciliation: (shouldPop: Bool, shouldClearPending: Bool) {
+        guard let id = pendingRestoredAgentID, router.path.last == id else {
+            return (false, pendingRestoredAgentID != nil && router.path.last != pendingRestoredAgentID)
+        }
+        if console.detailAgent(for: id) != nil {
+            return (false, true)
+        }
+        let catalogsClean = !hosts.isAwaitingProtectedData
+            && hosts.catalogLoadError == nil
+            && hosts.coreCatalogLoadError == nil
+            && hosts.tmuxCatalogLoadError == nil
+            && hosts.rexCatalogLoadError == nil
+        let hostListed = hosts.consoleHosts.contains { $0.id == id.hostID }
+        let confirmedAbsent = console.hostStatuses[id.hostID] == .connected
+            && !console.hostsAwaitingSnapshot.contains(id.hostID)
+            && !console.panesAwaitingForeground.contains(id)
+        let hostRemoved = catalogsClean && !hostListed
+        let shouldPop = confirmedAbsent || hostRemoved
+        return (shouldPop, shouldPop)
+    }
+
+    func body(content: Content) -> some View {
+        let state = reconciliation
+        content
+            .onChange(of: state.shouldPop, initial: true) { _, pop in
+                guard pop, let id = pendingRestoredAgentID, router.path.last == id else { return }
+                pendingRestoredAgentID = nil
+                router.path = []
+            }
+            .onChange(of: state.shouldClearPending, initial: true) { _, clear in
+                guard clear, !state.shouldPop else { return }
+                pendingRestoredAgentID = nil
+            }
     }
 }
 

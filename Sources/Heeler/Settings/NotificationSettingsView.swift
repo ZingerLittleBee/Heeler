@@ -11,13 +11,11 @@ struct NotificationSettingsView: View {
     let liveActivities: HostLiveActivityCoordinator
     let pluginStatuses: HeelerPluginStatusStore
     let refreshPluginStatuses: @MainActor ([Host.ID]) async -> Void
+    /// Opens a core Host's page in Hosts with its Host Helper sheet up; nil
+    /// leaves the Host pages without that row.
+    var openHostHelper: (@MainActor (Host.ID) -> Void)? = nil
     @Environment(\.openURL) private var openURL
     @State private var isShowingExplainer = false
-    /// Detailed alerts (#428) live in the shared app group, not in the
-    /// registration file: only this device's Notification Service Extension
-    /// reads them. Toggles echo here so the switch redraws at once.
-    @State private var detailedAlerts: [Host.ID: Bool] = [:]
-    private let detailPreferences = AgentNotificationDetailPreferences()
 
     var body: some View {
         Form {
@@ -30,10 +28,25 @@ struct NotificationSettingsView: View {
             }
 
             // Per-Host preferences (#75): registration on/off plus the
-            // separate Done flag, once this device holds a push token.
-            if pushRegistration.deviceToken != nil {
-                ForEach(notificationPreferences.hosts) { host in
-                    hostNotificationSection(host)
+            // separate Done flag, once this device holds a push token. One
+            // steady row per Host; its page has the rest.
+            if pushRegistration.deviceToken != nil, !notificationPreferences.hosts.isEmpty {
+                Section("Hosts") {
+                    ForEach(notificationPreferences.hosts) { @Sendable host in
+                        MainActorContent { HostNotificationRow(model: settings(for: host)) }
+                    }
+                }
+            }
+
+            if !notificationPreferences.rexBannerHosts.isEmpty {
+                Section {
+                    ForEach(notificationPreferences.rexBannerHosts) { @Sendable host in
+                        MainActorContent { rexBannerToggles(for: host) }
+                    }
+                } header: {
+                    Text("Rex In-App Banners")
+                } footer: {
+                    Text("While Heeler is open, show a banner when an Agent is blocked or reports an error.")
                 }
             }
 
@@ -120,130 +133,25 @@ struct NotificationSettingsView: View {
         }
     }
 
-    private func hostNotificationSection(_ host: Host) -> some View {
-        Section {
-            switch notificationPreferences.states[host.id] {
-            case nil, .loading:
-                HStack {
-                    Text("Checking this Host")
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    ProgressView()
-                }
-            case .unavailable(let message):
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(message)
-                        .foregroundStyle(.secondary)
-                    Button("Check Again") {
-                        Task { await notificationPreferences.refresh() }
-                    }
-                }
-            case .idle(let settings):
-                hostToggles(host: host, settings: settings, isUpdating: false)
-            case .updating(let settings):
-                hostToggles(host: host, settings: settings, isUpdating: true)
-            case .failed(_, let settings):
-                hostToggles(host: host, settings: settings, isUpdating: false)
-            }
-        } header: {
-            Text(host.displayName)
-        } footer: {
-            hostSectionFooter(host)
-        }
+    private func settings(for host: Host) -> HostNotificationSettings {
+        HostNotificationSettings(
+            host: host, preferences: notificationPreferences, liveActivities: liveActivities,
+            pluginStatuses: pluginStatuses, openHostHelper: openHostHelper)
     }
 
     @ViewBuilder
-    private func hostToggles(
-        host: Host,
-        settings: NotificationPreferencesStore.HostSettings,
-        isUpdating: Bool
-    ) -> some View {
-        Toggle(
-            "Notifications",
-            isOn: Binding(
-                get: { settings.isRegistered },
-                set: { enabled in
-                    Task {
-                        await notificationPreferences.setNotificationsEnabled(
-                            enabled, for: host)
-                    }
-                }))
-            .disabled(isUpdating)
-        if settings.isRegistered {
-            Toggle(
-                "Done Notifications",
-                isOn: Binding(
-                    get: { settings.notify.done },
-                    set: { enabled in
-                        Task {
-                            await notificationPreferences.setDoneEnabled(enabled, for: host)
-                        }
-                    }))
-                .disabled(isUpdating)
-            Toggle(
-                "Live Activity",
-                isOn: Binding(
-                    get: { liveActivities.isEnabled(for: host.id) },
-                    set: { liveActivities.setEnabled($0, for: host.id) }))
-                .disabled(isUpdating)
-            Toggle(
-                "Detailed Alerts",
-                isOn: Binding(
-                    get: {
-                        detailedAlerts[host.id]
-                            ?? detailPreferences.isEnabled(forHost: host.id)
-                    },
-                    set: { enabled in
-                        detailPreferences.setEnabled(enabled, forHost: host.id)
-                        detailedAlerts[host.id] = enabled
-                    }))
-                .disabled(isUpdating)
-                .accessibilityIdentifier(
-                    "settings.notifications.detailedAlerts.\(host.id.uuidString)")
+    private func rexBannerToggles(for host: Host) -> some View {
+        let triggers = notificationPreferences.rexBannerTriggers(for: host.id)
+        Toggle(host.displayName, isOn: Binding(
+            get: { triggers != nil },
+            set: { notificationPreferences.setRexBannersEnabled($0, for: host.id) }))
+            .accessibilityIdentifier("settings.notifications.rexBanners.\(host.id.uuidString)")
+        if let triggers {
+            Toggle("Include Done", isOn: Binding(
+                get: { triggers.done },
+                set: { notificationPreferences.setRexDoneEnabled($0, for: host.id) }))
+                .accessibilityIdentifier("settings.notifications.rexDone.\(host.id.uuidString)")
         }
-    }
-
-    @ViewBuilder
-    private func hostSectionFooter(_ host: Host) -> some View {
-        let registered: Bool = {
-            switch notificationPreferences.states[host.id] {
-            case .idle(let settings), .updating(let settings), .failed(_, let settings):
-                settings.isRegistered
-            case .loading, .unavailable, nil:
-                false
-            }
-        }()
-        VStack(alignment: .leading, spacing: 6) {
-            if registered {
-                Text(NotificationPrivacyCopy.liveActivityFooter)
-                Text(NotificationPrivacyCopy.detailedAlertsFooter)
-                if !liveActivities.areActivitiesEnabled {
-                    Text(NotificationPrivacyCopy.liveActivityDisabledHint)
-                }
-                if liveActivities.isEnabled(for: host.id),
-                    let note = liveActivities.reconcileNotes[host.id]
-                {
-                    Text("Live Activity: \(note)")
-                }
-                ForEach(pluginRequirements(for: host), id: \.feature) { requirement in
-                    PluginRequirementNote(text: requirement.note)
-                        .accessibilityIdentifier(
-                            "settings.notifications.pluginRequirement.\(host.id.uuidString)"
-                                + ".\(requirement.feature)")
-                }
-            }
-            // Fail loudly (#75): a toggle that could not reach the Host
-            // says so and stays on the Host's confirmed value.
-            if case .failed(let message, _) = notificationPreferences.states[host.id] {
-                Text(message)
-                    .foregroundStyle(.red)
-            }
-        }
-    }
-
-    private func pluginRequirements(for host: Host) -> [HeelerPluginRequirement] {
-        pluginStatuses.status(for: host.id)?.notificationRequirements(
-            liveActivityEnabled: liveActivities.isEnabled(for: host.id)) ?? []
     }
 
     @ViewBuilder
@@ -274,11 +182,10 @@ struct NotificationSettingsView: View {
             if relaySettings.hasInvalidEntry {
                 Text("Enter a valid HTTP or HTTPS URL.")
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.errorInk)
             } else if relaySettings.hasInsecureHTTPEntry {
                 Text(
-                    "HTTP exposes the device token and notification metadata. "
-                        + "Use HTTPS except for local development."
+                    String(localized: "HTTP exposes the device token and notification metadata. Use HTTPS except for local development.")
                 )
                 .font(.caption)
                 .foregroundStyle(.orange)
@@ -287,8 +194,7 @@ struct NotificationSettingsView: View {
             Text("Custom Push Relay")
         } footer: {
             Text(
-                "Leave blank to use \(NotificationRelayEndpoint.productionBaseURLString). "
-                    + NotificationPrivacyCopy.customRelayCaveat)
+                "Leave blank to use \(NotificationRelayEndpoint.productionBaseURLString). \(NotificationPrivacyCopy.customRelayCaveat)")
         }
     }
 }

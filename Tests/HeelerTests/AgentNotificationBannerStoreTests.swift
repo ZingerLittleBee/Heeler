@@ -48,8 +48,7 @@ struct AgentNotificationBannerStoreTests {
             hostID: hostID ?? self.hostID, hostName: "mac-studio",
             agent: Agent(.fixture(paneID: paneID, status: status, kind: kind)),
             workspaceLabel: workspaceLabel,
-            repositoryCheckout: nil,
-            lastOutputSnippet: nil)
+            repositoryCheckout: nil)
     }
 
     /// Polls until `condition` holds, yielding so the store's tasks progress.
@@ -119,6 +118,30 @@ struct AgentNotificationBannerStoreTests {
         #expect(
             store.banner?.alert
                 == AgentNotificationAlert(title: "Codex", body: "Done"))
+    }
+
+    @Test func errorTransitionBannersWithTheErrorCopyUnderTheBlockedTrigger() async throws {
+        world.triggers[hostID] = NotificationTriggerPreferences(blocked: true, done: false)
+        let store = makeStore()
+        store.agentsDidChange([agent("wV:p1", .working)])
+
+        store.agentsDidChange([agent("wV:p1", .error)])
+
+        try await waitUntil("the Error banner should show") { store.banner != nil }
+        #expect(
+            store.banner?.alert
+                == AgentNotificationAlert(title: "Claude", body: "Error"))
+    }
+
+    @Test func errorStaysSilentWithTheBlockedTriggerOff() async throws {
+        world.triggers[hostID] = NotificationTriggerPreferences(blocked: false, done: true)
+        let store = makeStore()
+        store.agentsDidChange([agent("wV:p1", .working)])
+
+        store.agentsDidChange([agent("wV:p1", .error)])
+
+        try await waitPastHold()
+        #expect(store.banner == nil)
     }
 
     /// The first sight of a pane is baseline, not a transition: a killed-state

@@ -3,9 +3,10 @@ import Observation
 
 /// Pins the user has chosen on Console rows, keyed by `(hostID, paneID)` —
 /// the same identity as `ConsoleAgent.ID`. Array order is recency: most
-/// recently pinned first. Entries are never pruned; a pane that has closed
-/// leaves a dangling pin so the same pane id coming back after a herdr
-/// restart is still pinned.
+/// recently pinned first. A Herdr TUI Host's entries are never pruned; a pane
+/// that has closed leaves a dangling pin so the same pane id coming back after
+/// a herdr restart is still pinned. A herdr-core Host's projection prunes its
+/// own, since an address is never reused (ADR 0031).
 @MainActor
 @Observable
 final class PinnedAgentsStore {
@@ -23,6 +24,7 @@ final class PinnedAgentsStore {
     }
 
     private var entries: [Entry]
+    @ObservationIgnored private var ranksByAgent: [ConsoleAgent.ID: Int] = [:]
     /// Increments on every pin toggle so observers (Live Activity) can
     /// rebuild without waiting for the Console list to change identity.
     private(set) var revision: UInt64 = 0
@@ -43,6 +45,7 @@ final class PinnedAgentsStore {
                 return
             }
             entries = blob.entries
+            rebuildRanks()
         } catch {
             entries = []
         }
@@ -60,6 +63,7 @@ final class PinnedAgentsStore {
         } else {
             pin(hostID: hostID, paneID: paneID)
         }
+        rebuildRanks()
         persist()
         revision += 1
     }
@@ -72,21 +76,78 @@ final class PinnedAgentsStore {
     /// Position in the global pin recency order (lower = more recent).
     /// Comparable across Hosts; not an index into `pinnedPaneIDs(for:)`.
     func pinRank(hostID: Host.ID, paneID: String) -> Int? {
-        entries.firstIndex { $0.hostID == hostID && $0.paneID == paneID }
+        _ = revision
+        return ranksByAgent[ConsoleAgent.ID(hostID: hostID, paneID: paneID)]
     }
 
     /// Drops one pin because the user destroyed its pane on purpose (tab
     /// close). Unlike a pane that vanishes on its own, an explicitly closed
-    /// tab should not resurrect as a pin if herdr reuses the id later.
+    /// tab should not resurrect as a pin if herdr reuses the id later. A
+    /// herdr-core Host also calls this when the core removes a Terminal.
     func removePin(hostID: Host.ID, paneID: String) {
         guard isPinned(hostID: hostID, paneID: paneID) else { return }
         entries.removeAll { $0.hostID == hostID && $0.paneID == paneID }
+        rebuildRanks()
+        persist()
+        revision += 1
+    }
+
+    /// Carries a pin to the id its pane has after a move to another
+    /// Workspace, keeping its place in the recency order. Without it the pin
+    /// would stay on the id the pane left, and the moved Agent would lose it.
+    func movePin(hostID: Host.ID, from paneID: String, to movedPaneID: String) {
+        guard paneID != movedPaneID,
+            let index = entries.firstIndex(where: { $0.hostID == hostID && $0.paneID == paneID })
+        else { return }
+        let moved = Entry(hostID: hostID, paneID: movedPaneID)
+        entries[index] = moved
+        // A pin left on the new id by an earlier pane would now be a second one.
+        var isKept = false
+        entries.removeAll { entry in
+            guard entry == moved else { return false }
+            defer { isKept = true }
+            return isKept
+        }
+        rebuildRanks()
+        persist()
+        revision += 1
+    }
+
+    /// Drops this Host's pins on panes outside `paneIDs`. Only herdr-core, tmux
+    /// and Rex Hosts call this: their addresses and pane ids never return once gone.
+    func retainPins(hostID: Host.ID, paneIDs: Set<String>) {
+        drop { $0.hostID == hostID && !paneIDs.contains($0.paneID) }
+    }
+
+    /// Drops all of this Host's pins. Only herdr-core, tmux and Rex Hosts call
+    /// this: another core's addresses, or another server's pane ids, are not these.
+    func removePins(hostID: Host.ID) {
+        drop { $0.hostID == hostID }
+    }
+
+    private func drop(where shouldDrop: (Entry) -> Bool) {
+        let kept = entries.filter { !shouldDrop($0) }
+        guard kept.count != entries.count else { return }
+        entries = kept
+        rebuildRanks()
         persist()
         revision += 1
     }
 
     private func pin(hostID: Host.ID, paneID: String) {
         entries.insert(Entry(hostID: hostID, paneID: paneID), at: 0)
+    }
+
+    private func rebuildRanks() {
+        var next: [ConsoleAgent.ID: Int] = [:]
+        next.reserveCapacity(entries.count)
+        for (index, entry) in entries.enumerated() {
+            let id = ConsoleAgent.ID(hostID: entry.hostID, paneID: entry.paneID)
+            if next[id] == nil {
+                next[id] = index
+            }
+        }
+        ranksByAgent = next
     }
 
     private func persist() {

@@ -6,24 +6,45 @@ import VisionKit
 /// Scan to Pair (#62, #66, #204): the camera entry for Pairing Codes, with
 /// a paste path for the same string, the permission prompt, and a usable
 /// denied path. Once a code parses, the pairing ceremony runs immediately —
-/// one scan or paste, no confirmation step — and on success the persisted
-/// Host is handed to `onPaired`, entering the same preflight a manually
-/// added Host does.
+/// one scan or paste, no confirmation step, except for a code that names a
+/// launcher without a Bootstrap Key (ADR 0023). On success the sheet looks
+/// for the machine's Servers and becomes Add Host's last step, which saves
+/// the Host with the ones the user checks (ADR 0057). A code with a Herdr
+/// Endpoint names its one Server instead: its persisted Host is handed to
+/// `onPaired`, entering the same preflight a manually added Host does.
 struct PairingScanView: View {
     let onPaired: (Host) -> Void
+    /// Called with a record of the Host that Add Host's last step saved.
+    let onAdded: @MainActor (Host.ID) -> Void
     let onAddManually: () -> Void
+    private let catalog: HostStore
+    private let discoveries: HostServerDiscoveryStore
+    private let dependencies: HostOnboardingDependencies
     @State private var store: PairingScanStore
+    /// Add Host for the machine just paired, once its look has ended.
+    @State private var wizard: NewHostWizard?
     @State private var cameraAccess: CameraAccess = .undetermined
+    @State private var emptyPasteFeedback: String?
+    @State private var emptyPasteDismissTask: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
 
     init(
         catalog: HostStore,
+        discoveries: HostServerDiscoveryStore = .shared,
+        dependencies: HostOnboardingDependencies = HostOnboardingDependencies(),
         onPaired: @escaping (Host) -> Void = { _ in },
+        onAdded: @escaping @MainActor (Host.ID) -> Void = { _ in },
         onAddManually: @escaping () -> Void = {}
     ) {
+        self.catalog = catalog
+        self.discoveries = discoveries
+        self.dependencies = dependencies
         self.onPaired = onPaired
+        self.onAdded = onAdded
         self.onAddManually = onAddManually
-        _store = State(initialValue: PairingScanStore(catalog: catalog))
+        _store = State(
+            initialValue: PairingScanStore(
+                catalog: catalog, knownHosts: dependencies.knownHosts, credentials: dependencies.credentials))
     }
 
     private enum CameraAccess {
@@ -33,6 +54,19 @@ struct PairingScanView: View {
     }
 
     var body: some View {
+        Group {
+            if let wizard {
+                NewHostWizardView(
+                    wizard: wizard, catalog: catalog, discoveries: discoveries, dependencies: dependencies,
+                    onAdded: onAdded)
+            } else {
+                scanAndPair
+            }
+        }
+        .task(id: store.pairedMachine) { await findServers() }
+    }
+
+    private var scanAndPair: some View {
         NavigationStack {
             Group {
                 if let code = store.pairingCode {
@@ -49,12 +83,28 @@ struct PairingScanView: View {
                 }
             }
             .task { await resolveCameraAccess() }
+            .onDisappear { emptyPasteDismissTask?.cancel() }
             .onChange(of: store.pairedHost) { _, paired in
                 guard let paired else { return }
                 dismiss()
                 onPaired(paired)
             }
         }
+    }
+
+    /// Looks for the paired machine's Servers, then shows Add Host where the
+    /// look left it: on its last step, or on its first with why the Host did
+    /// not answer.
+    private func findServers() async {
+        guard let machine = store.pairedMachine, wizard == nil else { return }
+        let wizard = NewHostWizard(catalog: catalog, dependencies: dependencies, paired: machine)
+        await wizard.connect()
+        guard !Task.isCancelled else {
+            // The sheet went away mid-look, and the pinned key with it.
+            await wizard.close()
+            return
+        }
+        self.wizard = wizard
     }
 
     @ViewBuilder
@@ -67,7 +117,7 @@ struct PairingScanView: View {
             ContentUnavailableView {
                 Label("Camera Access Needed", systemImage: "camera")
             } description: {
-                Text(store.scanFailureMessage ?? deniedCameraCopy)
+                Text(emptyPasteFeedback ?? store.scanFailureMessage ?? deniedCameraCopy)
             } actions: {
                 pastePairingCodeButton
                 Button("Open Settings") { openSettings() }
@@ -81,9 +131,9 @@ struct PairingScanView: View {
                     Label("Scanning Unavailable", systemImage: "camera")
                 } description: {
                     Text(
-                        store.scanFailureMessage
-                            ?? "This device cannot scan QR codes. "
-                            + "Paste a Pairing Code, or add the Host manually instead.")
+                        emptyPasteFeedback
+                            ?? store.scanFailureMessage
+                            ?? String(localized: "This device cannot scan QR codes. Paste a Pairing Code, or add the Host manually instead."))
                 } actions: {
                     pastePairingCodeButton
                     Button("Add Manually") { addManually() }
@@ -92,48 +142,76 @@ struct PairingScanView: View {
         }
     }
 
-    /// The manual fallback: hand off to the presenter (which owns the manual
-    /// Host form) and close this sheet, mirroring the `onPaired` hand-off.
     private func addManually() {
         onAddManually()
         dismiss()
     }
 
     private var scannerViewport: some View {
-        PairingCodeScanner { store.submit(scannedCode: $0) }
-            .ignoresSafeArea(edges: .bottom)
-            .overlay(alignment: .bottom) {
-                VStack(spacing: 12) {
-                    pastePairingCodeButton
-                    Text(
-                        store.scanFailureMessage
-                            ?? "Point the camera at the Pairing Code shown by herdr.")
-                        .font(.callout)
-                        .multilineTextAlignment(.center)
-                        .padding(12)
-                        .background(.regularMaterial, in: .rect(cornerRadius: 12))
+        PairingCodeScanner {
+            emptyPasteDismissTask?.cancel()
+            emptyPasteFeedback = nil
+            store.submit(scannedCode: $0)
+        }
+        .ignoresSafeArea(edges: .bottom)
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        pastePairingCodeButton
+                        addManuallyOverlayButton
+                    }
+                    VStack(spacing: 10) {
+                        pastePairingCodeButton
+                        addManuallyOverlayButton
+                    }
                 }
-                .padding()
+                Text(
+                    emptyPasteFeedback
+                        ?? store.scanFailureMessage
+                        ?? String(localized: "Point the camera at the Pairing Code shown on the computer."))
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .padding(12)
+                    .background(.regularMaterial, in: .rect(cornerRadius: 12))
             }
+            .padding()
+        }
     }
 
-    /// User-initiated paste so iOS can show its pasteboard prompt against a
-    /// tap, not against a background read (#204). Feeds the same `submit`
-    /// path a scan uses; empty clipboard is a no-op, not a new error.
     private var pastePairingCodeButton: some View {
         Button("Paste Pairing Code") { pastePairingCode() }
             .buttonStyle(.borderedProminent)
     }
 
+    private var addManuallyOverlayButton: some View {
+        Button("Add Manually") { addManually() }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .background(.regularMaterial, in: Capsule())
+    }
+
     private var deniedCameraCopy: String {
-        "Scanning a Pairing Code uses the camera. Allow camera access in Settings, "
-            + "paste a Pairing Code, or add the Host manually instead."
+        String(localized: "Scanning a Pairing Code uses the camera. Allow camera access in Settings, paste a Pairing Code, or add the Host manually instead.")
     }
 
     private func pastePairingCode() {
         let pasted = UIPasteboard.general.string?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !pasted.isEmpty else { return }
+        guard !pasted.isEmpty else {
+            let message = String(localized: "No text on the clipboard to paste.")
+            emptyPasteFeedback = message
+            AccessibilityNotification.Announcement(message).post()
+            emptyPasteDismissTask?.cancel()
+            emptyPasteDismissTask = Task {
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { return }
+                emptyPasteFeedback = nil
+            }
+            return
+        }
+        emptyPasteDismissTask?.cancel()
+        emptyPasteFeedback = nil
         store.submit(scannedCode: pasted)
     }
 
@@ -157,18 +235,35 @@ struct PairingScanView: View {
 
 /// The ceremony in flight (#66): the scanned Host, per-step progress, and on
 /// failure that step's copy with its recovery actions. The ceremony starts on
-/// arrival; Try Again reruns it with the same code while its TTL holds, so a
-/// network blip never forces a rescan.
+/// arrival, or on Pair for a code that needs confirmation; Try Again reruns it
+/// with the same code while its TTL holds, so a network blip never forces a
+/// rescan.
 private struct PairingCeremonyView: View {
     let code: PairingCode
     let store: PairingScanStore
     @State private var attempt = 0
+    @State private var confirmed: Bool
+
+    init(code: PairingCode, store: PairingScanStore) {
+        self.code = code
+        self.store = store
+        _confirmed = State(initialValue: !code.needsConfirmation)
+    }
 
     private enum StepStatus {
         case pending
         case active
         case done
         case failed
+
+        var accessibilityStatus: String {
+            switch self {
+            case .pending: String(localized: "Pending")
+            case .active: String(localized: "In progress")
+            case .done: String(localized: "Complete")
+            case .failed: String(localized: "Failed")
+            }
+        }
     }
 
     var body: some View {
@@ -178,15 +273,40 @@ private struct PairingCeremonyView: View {
                 LabeledContent(
                     "Address",
                     value: code.addresses.count == 1
-                        ? code.addresses[0] : "\(code.addresses.count) candidates")
+                        ? code.addresses[0]
+                        : String(localized: "\(code.addresses.count) candidates"))
                 if code.port != 22 {
                     LabeledContent("Port", value: String(code.port))
+                }
+                // A version 2 code names a launcher the app will run on the
+                // Host; show it, and the socket, while pairing.
+                if let endpoint = code.endpoint {
+                    LabeledContent("Herdr Socket", value: endpoint.socketPath)
+                    LabeledContent("Herdr Launcher", value: endpoint.executablePath)
+                }
+            }
+
+            if !confirmed {
+                Section {
+                    Button("Pair", systemImage: "link") {
+                        confirmed = true
+                        attempt += 1
+                    }
+                } footer: {
+                    Text(
+                        String(localized: "Pairing runs this launcher as \(code.username) on the Host. Pair only with a code your own Host showed you."))
                 }
             }
 
             Section {
-                ForEach(ceremonySteps, id: \.self) { step in
-                    stepRow(step)
+                ForEach(ceremonySteps, id: \.self) { @Sendable step in
+                    MainActorContent { stepRow(step) }
+                }
+                // Add Host's last step follows a code that names no Server.
+                if code.endpoint == nil {
+                    progressRow(
+                        String(localized: "Find servers"),
+                        status: store.pairedMachine == nil ? .pending : .active)
                 }
             } header: {
                 Text("Pairing")
@@ -210,7 +330,10 @@ private struct PairingCeremonyView: View {
                 }
             }
         }
-        .task(id: attempt) { await store.pair() }
+        .task(id: attempt) {
+            guard confirmed else { return }
+            await store.pair()
+        }
     }
 
     /// The steps this code's ceremony performs. A config-only code carries no
@@ -222,10 +345,14 @@ private struct PairingCeremonyView: View {
     }
 
     private func stepRow(_ step: PairingStep) -> some View {
+        progressRow(title(for: step), status: status(for: step))
+    }
+
+    private func progressRow(_ title: String, status: StepStatus) -> some View {
         HStack {
-            Text(title(for: step))
+            Text(title)
             Spacer()
-            switch status(for: step) {
+            switch status {
             case .pending:
                 Image(systemName: "circle")
                     .foregroundStyle(.tertiary)
@@ -239,20 +366,23 @@ private struct PairingCeremonyView: View {
                     .foregroundStyle(.red)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(status.accessibilityStatus)
     }
 
     private func title(for step: PairingStep) -> String {
         switch step {
-        case .parse: "Read the code"
-        case .reach: "Reach the Host"
-        case .authenticate: "Authenticate with the Pairing Code"
-        case .enroll: "Enroll this device"
-        case .verify: "Verify the new key"
+        case .parse: String(localized: "Read the code")
+        case .reach: String(localized: "Reach the Host")
+        case .authenticate: String(localized: "Authenticate with the Pairing Code")
+        case .enroll: String(localized: "Enroll this device")
+        case .verify: String(localized: "Verify the new key")
         }
     }
 
     private func status(for step: PairingStep) -> StepStatus {
-        if store.pairedHost != nil {
+        if store.pairedHost != nil || store.pairedMachine != nil {
             return .done
         }
         if let failure = store.failure {
@@ -293,9 +423,14 @@ private struct PairingCodeScanner: UIViewControllerRepresentable {
 
     func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {
         guard !scanner.isScanning else { return }
-        // Fails only when capture is unavailable (already gated on
-        // authorization and isSupported); the denied path covers the rest.
         try? scanner.startScanning()
+    }
+
+    static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
+        if scanner.isScanning {
+            scanner.stopScanning()
+        }
+        scanner.delegate = nil
     }
 
     @MainActor

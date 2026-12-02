@@ -9,11 +9,22 @@ final class ComposerStagingStore {
     enum Source: Sendable {
         case photo(any ImageSelection)
         case file(URL)
+        case fileSelection(any FileSelection)
 
         fileprivate var medium: Medium {
             switch self {
             case .photo: .image
-            case .file: .file
+            case .file, .fileSelection: .file
+            }
+        }
+
+        /// Media pill kind when this source renders as a Composer attachment
+        /// pill above the input (images and videos).
+        fileprivate var pillKind: ComposerImageAttachment.MediaKind? {
+            switch self {
+            case .photo: .image
+            case .file(let url): HostFileKind(name: url.lastPathComponent) == .video ? .video : nil
+            case .fileSelection(let selection): selection.isVideo ? .video : nil
             }
         }
     }
@@ -47,10 +58,76 @@ final class ComposerStagingStore {
         case image
         case file
 
-        fileprivate var displayName: String {
-            switch self {
-            case .image: "Image"
-            case .file: "File"
+        // Each message is one whole sentence per medium, so a translation
+        // can place and inflect the noun as its language needs.
+
+        fileprivate var preparing: String {
+            self == .image ? String(localized: "Preparing Image…") : String(localized: "Preparing File…")
+        }
+
+        fileprivate var preparingAccessibilityLabel: String {
+            self == .image ? String(localized: "Preparing Image") : String(localized: "Preparing File")
+        }
+
+        /// `percent` is already formatted, as "40%".
+        fileprivate func uploading(_ percent: String) -> String {
+            self == .image
+                ? String(localized: "Uploading Image… \(percent)")
+                : String(localized: "Uploading File… \(percent)")
+        }
+
+        fileprivate func uploadingAccessibilityLabel(_ percentage: Int) -> String {
+            self == .image
+                ? String(localized: "Uploading Image, \(percentage) percent")
+                : String(localized: "Uploading File, \(percentage) percent")
+        }
+
+        fileprivate var uploadPaused: String {
+            self == .image
+                ? String(localized: "Image upload paused when Heeler moved to the background.")
+                : String(localized: "File upload paused when Heeler moved to the background.")
+        }
+
+        fileprivate var overCoreFileLimit: String {
+            self == .image
+                ? String(localized: "This image is over the 8 MiB limit on a native Windows Host. Nothing was sent.")
+                : String(localized: "This file is over the 8 MiB limit on a native Windows Host. Nothing was sent.")
+        }
+
+        fileprivate var unconfirmed: String {
+            self == .image
+                ? String(localized: "The Host did not confirm the image. Retry sends another copy.")
+                : String(localized: "The Host did not confirm the file. Retry sends another copy.")
+        }
+
+        fileprivate var terminalEnded: String {
+            self == .image
+                ? String(localized: "This Terminal has ended, so the image was not sent.")
+                : String(localized: "This Terminal has ended, so the file was not sent.")
+        }
+
+        /// `reason` is the Host's refusal message, as it sent it.
+        fileprivate func refused(_ reason: String) -> String {
+            self == .image
+                ? String(localized: "The Host refused the image: \(reason)")
+                : String(localized: "The Host refused the file: \(reason)")
+        }
+
+        fileprivate var uploadFailed: String {
+            self == .image ? String(localized: "Image upload failed.") : String(localized: "File upload failed.")
+        }
+
+        fileprivate var preparationFailed: String {
+            self == .image
+                ? String(localized: "Image preparation failed.") : String(localized: "File preparation failed.")
+        }
+
+        fileprivate func inserted(copied: Bool) -> String {
+            switch (self, copied) {
+            case (.image, true): String(localized: "Image path inserted and copied.")
+            case (.image, false): String(localized: "Image path inserted, but couldn't be copied.")
+            case (.file, true): String(localized: "File path inserted and copied.")
+            case (.file, false): String(localized: "File path inserted, but couldn't be copied.")
             }
         }
 
@@ -98,16 +175,11 @@ final class ComposerStagingStore {
     private struct ImageAdapter: Sendable {
         let preparer: any ImagePreparing
         let stage: ImageStager
-        #if DEBUG
-        var preparationObserverForTesting: (@Sendable (String) -> Void)?
-        #endif
 
         func prepare(_ selection: any ImageSelection) async throws -> PreparedSource {
-            #if DEBUG
-            preparationObserverForTesting?("started")
-            defer { preparationObserverForTesting?("finished") }
-            #endif
-            return .image(try await preparer.prepare(selection))
+            let prepared = try await preparer.prepare(selection)
+            let preview = ComposerImageAttachment.makePreview(from: prepared)
+            return .image(prepared, preview)
         }
 
         func upload(
@@ -122,8 +194,13 @@ final class ComposerStagingStore {
         let preparer: any FilePreparing
         let stage: FileStager
 
-        func prepare(_ sourceURL: URL) async throws -> PreparedSource {
-            .file(try await preparer.prepare(sourceURL))
+        func prepare(_ sourceURL: URL, generatesVideoPreview: Bool) async throws -> PreparedSource {
+            let prepared = try await preparer.prepare(sourceURL)
+            let preview: ComposerImageAttachment.Preview? =
+                generatesVideoPreview && prepared.isVideo
+                ? await ComposerImageAttachment.makeVideoPreview(from: prepared)
+                : nil
+            return .file(prepared, preview)
         }
 
         func upload(
@@ -135,8 +212,8 @@ final class ComposerStagingStore {
     }
 
     private enum PreparedSource: Sendable {
-        case image(PreparedImage)
-        case file(PreparedFile)
+        case image(PreparedImage, ComposerImageAttachment.Preview)
+        case file(PreparedFile, ComposerImageAttachment.Preview?)
 
         var medium: Medium {
             switch self {
@@ -147,15 +224,22 @@ final class ComposerStagingStore {
 
         var byteCount: Int64 {
             switch self {
-            case .image(let image): image.byteCount
-            case .file(let file): file.byteCount
+            case .image(let image, _): image.byteCount
+            case .file(let file, _): file.byteCount
+            }
+        }
+
+        var imagePreview: ComposerImageAttachment.Preview? {
+            switch self {
+            case .image(_, let preview): preview
+            case .file(_, let preview): preview
             }
         }
 
         func remove() throws {
             switch self {
-            case .image(let image): try image.remove()
-            case .file(let file): try file.remove()
+            case .image(let image, _): try image.remove()
+            case .file(let file, _): try file.remove()
             }
         }
     }
@@ -180,6 +264,9 @@ final class ComposerStagingStore {
     }
 
     private(set) var state: State = .idle
+    /// True while the current or most recently settled operation is represented
+    /// in the Composer's media pill strip (images and videos).
+    private(set) var activeOperationIsPill = false
 
     var canBegin: Bool { !state.isBusy }
 
@@ -187,7 +274,7 @@ final class ComposerStagingStore {
         Self.presentation(for: state)
     }
 
-    private var imageAdapter: ImageAdapter
+    private let imageAdapter: ImageAdapter
     private let fileAdapter: FileAdapter
     private let clipboard: any AttachmentClipboard
     private let composer: any ComposerDraftOperations
@@ -197,6 +284,8 @@ final class ComposerStagingStore {
     private var operationID: UInt64 = 0
     private var cancellationDisposition: CancellationDisposition?
     private var insertsPathIntoComposer = true
+    /// A core or Rex Host's upload says a transport failure in the transport's words.
+    private let saysTransportFailures: Bool
     /// Optional per-operation terminal events. The picker path does not set this.
     @ObservationIgnored
     var onOperationEvent: (@MainActor (OperationEvent) -> Void)?
@@ -207,19 +296,15 @@ final class ComposerStagingStore {
         stageImage: @escaping ImageStager,
         stageFile: @escaping FileStager,
         clipboard: any AttachmentClipboard = SystemAttachmentClipboard(),
-        composer: any ComposerDraftOperations
+        composer: any ComposerDraftOperations,
+        saysTransportFailures: Bool = false
     ) {
+        self.saysTransportFailures = saysTransportFailures
         imageAdapter = ImageAdapter(preparer: imagePreparer, stage: stageImage)
         fileAdapter = FileAdapter(preparer: filePreparer, stage: stageFile)
         self.clipboard = clipboard
         self.composer = composer
     }
-
-    #if DEBUG
-    func observeImagePreparationForTesting(_ observer: (@Sendable (String) -> Void)?) {
-        imageAdapter.preparationObserverForTesting = observer
-    }
-    #endif
 
     /// Starts one attachment. Returns the operation id, or `nil` when busy.
     /// Retry keeps that same id. The picker keeps the default path insertion.
@@ -228,7 +313,10 @@ final class ComposerStagingStore {
         guard !state.isBusy, operationTask == nil else { return nil }
         switch state {
         case .failed, .backgroundInterrupted:
-            publish(.dismissed(id: operationID))
+            if activeOperationIsPill {
+                composer.imageStagingDidDismiss(operationID: operationID)
+            }
+            publish(.dismissed(id: operationID), advancesQueue: false)
         case .idle, .completed, .preparing, .uploading:
             break
         }
@@ -237,12 +325,27 @@ final class ComposerStagingStore {
         insertsPathIntoComposer = insertPathIntoComposer
         operationID &+= 1
         let currentID = operationID
+        let pillKind = composer.retainsImageAttachments ? source.pillKind : nil
+        activeOperationIsPill = pillKind != nil
         state = .preparing(source.medium)
+        if let pillKind {
+            composer.imageStagingDidBegin(operationID: currentID, kind: pillKind)
+        }
         operationTask = Task { [weak self] in
             guard let self else { return }
             await self.runSelection(source, operationID: currentID)
         }
         return currentID
+    }
+
+    /// Stages several picks one after another, as if each were picked once
+    /// the last was in the draft; stops at the first that does not complete.
+    func beginAll(_ sources: [Source]) async {
+        for source in sources {
+            guard begin(source) != nil else { return }
+            await operationTask?.value
+            guard case .completed = state else { return }
+        }
     }
 
     func perform(_ command: Command) {
@@ -274,12 +377,20 @@ final class ComposerStagingStore {
         task?.cancel()
         await task?.value
         discardRetainedPreparedSource()
+        let wasPill = activeOperationIsPill
+        activeOperationIsPill = false
         state = .idle
         switch previous {
         case .preparing, .uploading:
+            if wasPill {
+                composer.imageStagingDidCancel(operationID: abandonedID)
+            }
             publish(.cancelled(id: abandonedID))
         case .failed, .backgroundInterrupted:
-            publish(.dismissed(id: abandonedID))
+            if wasPill {
+                composer.imageStagingDidDismiss(operationID: abandonedID)
+            }
+            publish(.dismissed(id: abandonedID), advancesQueue: false)
         case .idle, .completed:
             break
         }
@@ -306,11 +417,16 @@ final class ComposerStagingStore {
         cancellationDisposition = nil
         // Keep the failed operation's id so Composer can match Retry.
         let currentID = operationID
-        state = .uploading(
-            preparedSource.medium,
-            AttachmentStageProgress(
-                transferredBytes: 0,
-                totalBytes: preparedSource.byteCount))
+        let initialProgress = AttachmentStageProgress(
+            transferredBytes: 0,
+            totalBytes: preparedSource.byteCount)
+        state = .uploading(preparedSource.medium, initialProgress)
+        if let preview = preparedSource.imagePreview {
+            composer.imageStagingDidPrepare(
+                operationID: currentID,
+                preview: preview,
+                progress: initialProgress)
+        }
         operationTask = Task { [weak self] in
             guard let self else { return }
             await self.runUpload(preparedSource, operationID: currentID)
@@ -331,11 +447,16 @@ final class ComposerStagingStore {
     private func dismiss() {
         guard !state.isBusy else { return }
         let previous = state
+        let wasPill = activeOperationIsPill
         let id = operationID
         discardRetainedPreparedSource()
+        activeOperationIsPill = false
         state = .idle
         switch previous {
         case .failed, .backgroundInterrupted:
+            if wasPill {
+                composer.imageStagingDidDismiss(operationID: id)
+            }
             publish(.dismissed(id: id))
         case .idle, .preparing, .uploading, .completed:
             break
@@ -343,9 +464,6 @@ final class ComposerStagingStore {
     }
 
     private func runSelection(_ source: Source, operationID: UInt64) async {
-        #if DEBUG
-        imageAdapter.preparationObserverForTesting?("selection started")
-        #endif
         var unclaimedSource: PreparedSource?
         do {
             let prepared = try await prepare(source)
@@ -357,11 +475,16 @@ final class ComposerStagingStore {
             }
             preparedSource = prepared
             unclaimedSource = nil
-            state = .uploading(
-                prepared.medium,
-                AttachmentStageProgress(
-                    transferredBytes: 0,
-                    totalBytes: prepared.byteCount))
+            let initialProgress = AttachmentStageProgress(
+                transferredBytes: 0,
+                totalBytes: prepared.byteCount)
+            state = .uploading(prepared.medium, initialProgress)
+            if let preview = prepared.imagePreview {
+                composer.imageStagingDidPrepare(
+                    operationID: operationID,
+                    preview: preview,
+                    progress: initialProgress)
+            }
             await runUploadBody(prepared, operationID: operationID)
         } catch {
             try? unclaimedSource?.remove()
@@ -370,11 +493,16 @@ final class ComposerStagingStore {
     }
 
     private func prepare(_ source: Source) async throws -> PreparedSource {
+        let generatesVideoPreview = activeOperationIsPill
         switch source {
         case .photo(let selection):
-            try await imageAdapter.prepare(selection)
+            return try await imageAdapter.prepare(selection)
         case .file(let sourceURL):
-            try await fileAdapter.prepare(sourceURL)
+            return try await fileAdapter.prepare(sourceURL, generatesVideoPreview: generatesVideoPreview)
+        case .fileSelection(let selection):
+            let materialized = try await selection.materialize()
+            defer { materialized.cleanup() }
+            return try await fileAdapter.prepare(materialized.url, generatesVideoPreview: generatesVideoPreview)
         }
     }
 
@@ -389,9 +517,9 @@ final class ComposerStagingStore {
             }
             let staged: StagedSource
             switch source {
-            case .image(let image):
+            case .image(let image, _):
                 staged = try await imageAdapter.upload(image, reporter: reporter)
-            case .file(let file):
+            case .file(let file, _):
                 staged = try await fileAdapter.upload(file, reporter: reporter)
             }
             try Task.checkCancellation()
@@ -406,6 +534,9 @@ final class ComposerStagingStore {
             case .uploading(let medium, _) = state
         else { return }
         state = .uploading(medium, progress)
+        if activeOperationIsPill {
+            composer.imageStagingDidProgress(operationID: operationID, progress: progress)
+        }
     }
 
     private func finishSuccess(_ staged: StagedSource, operationID: UInt64) {
@@ -416,19 +547,46 @@ final class ComposerStagingStore {
         }
         operationTask = nil
         cancellationDisposition = nil
-        discardRetainedPreparedSource()
+        let isPill = activeOperationIsPill && composer.retainsImageAttachments
+        let retainedPreview: ComposerImageAttachment.Preview?
+        if isPill {
+            retainedPreview = preparedSource?.imagePreview
+            preparedSource = nil
+        } else {
+            retainedPreview = nil
+            discardRetainedPreparedSource()
+        }
 
         var copied = false
         do {
             try clipboard.copy(staged.path)
             copied = true
         } catch {}
-        if insertsPathIntoComposer {
-            composer.insertIntoDraft("\(staged.path) ")
-        }
         state = .completed(
             Outcome(medium: staged.medium, path: staged.path, copied: copied))
+        if isPill {
+            composer.imageStagingDidComplete(
+                operationID: operationID,
+                path: staged.path,
+                preview: retainedPreview)
+        } else if insertsPathIntoComposer {
+            composer.insertPathIntoDraft(staged.path)
+        }
+        // Nothing is left to do with a path that was copied: the line goes by itself.
+        if copied { dismissCompleted(operationID, after: Self.completedLinger) }
         publish(.completed(id: operationID, path: staged.path))
+    }
+
+    /// How long a copied path's line stays before it goes by itself.
+    static let completedLinger: Duration = .seconds(2)
+
+    private func dismissCompleted(_ id: UInt64, after delay: Duration) {
+        Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, id == self.operationID, case .completed(let outcome) = self.state, outcome.copied
+            else { return }
+            self.dismiss()
+        }
     }
 
     private func finish(error: any Error, medium: Medium, operationID: UInt64) {
@@ -440,30 +598,54 @@ final class ComposerStagingStore {
             case .background:
                 let failure = Failure(
                     medium: medium,
-                    message:
-                        "\(medium.displayName) upload paused when Heeler moved to the background.",
+                    message: medium.uploadPaused,
                     isRetryable: preparedSource != nil)
+                let preview = preparedSource?.imagePreview
                 state = .backgroundInterrupted(failure)
+                if activeOperationIsPill {
+                    composer.imageStagingDidFail(
+                        operationID: operationID,
+                        failure: failure,
+                        preview: preview)
+                }
                 publish(.failed(id: operationID, retryable: failure.isRetryable))
             case .user, .none:
                 discardRetainedPreparedSource()
+                let wasPill = activeOperationIsPill
+                activeOperationIsPill = false
                 state = .idle
+                if wasPill {
+                    composer.imageStagingDidCancel(operationID: operationID)
+                }
                 publish(.cancelled(id: operationID))
             }
             cancellationDisposition = nil
             return
         }
 
-        let failure = Self.failure(for: error, medium: medium)
-        if !failure.isRetryable {
+        let failure = Self.failure(for: error, medium: medium, saysTransportFailures: saysTransportFailures)
+        let preview: ComposerImageAttachment.Preview?
+        if failure.isRetryable {
+            preview = preparedSource?.imagePreview
+        } else {
+            preview = nil
             discardRetainedPreparedSource()
         }
         state = .failed(failure)
+        if activeOperationIsPill {
+            composer.imageStagingDidFail(
+                operationID: operationID,
+                failure: failure,
+                preview: preview)
+        }
         publish(.failed(id: operationID, retryable: failure.isRetryable))
     }
 
-    private func publish(_ event: OperationEvent) {
+    private func publish(_ event: OperationEvent, advancesQueue: Bool = true) {
         onOperationEvent?(event)
+        if advancesQueue {
+            composer.stagingDidSettle()
+        }
     }
 
     private func discardRetainedPreparedSource() {
@@ -475,7 +657,7 @@ final class ComposerStagingStore {
         error is CancellationError || (error as? AttachmentStagingError) == .cancelled
     }
 
-    private static func failure(for error: any Error, medium: Medium) -> Failure {
+    private static func failure(for error: any Error, medium: Medium, saysTransportFailures: Bool) -> Failure {
         if let transportError = error as? TransportError,
             case .hostFeatureUnavailable = transportError
         {
@@ -488,64 +670,111 @@ final class ComposerStagingStore {
         case TransportError.sshUnreachable:
             Failure(
                 medium: medium,
-                message: "The Host is not connected. Reconnect, then retry the upload.",
+                message: String(localized: "The Host is not connected. Reconnect, then retry the upload."),
                 isRetryable: true)
+        case AttachmentStagingError.exceedsCoreFileLimit:
+            Failure(
+                medium: medium,
+                message: medium.overCoreFileLimit,
+                isRetryable: false)
+        case TransportError.coreMutationOutcomeUnknown:
+            Failure(
+                medium: medium,
+                message: medium.unconfirmed,
+                isRetryable: true)
+        case let refusal as HerdrAPIError where refusal.code == "finished" || refusal.code == "not_found":
+            Failure(
+                medium: medium,
+                message: medium.terminalEnded,
+                isRetryable: false)
+        case let refusal as HerdrAPIError:
+            Failure(
+                medium: medium,
+                message: medium.refused(refusal.message),
+                isRetryable: false)
+        case let transportError as TransportError where saysTransportFailures && !isSSHUnreachable(transportError):
+            Failure(
+                medium: medium,
+                message: transportError.presentation.message,
+                isRetryable: transportError.isRetryable)
         case AttachmentStagingError.sftpUnavailable:
             Failure(
                 medium: medium,
-                message: "SFTP is unavailable on this Host. Enable its SSH SFTP subsystem.",
+                message: String(localized: "SFTP is unavailable on this Host. Enable its SSH SFTP subsystem."),
                 isRetryable: false)
         case let staging as AttachmentStagingError:
             Failure(
                 medium: medium,
-                message: "\(medium.displayName) upload failed.",
+                message: medium.uploadFailed,
                 isRetryable: staging.isRetryable)
+        case ImagePreparationError.clipboardHasNoImage:
+            Failure(
+                medium: medium,
+                message: String(localized: "The clipboard has no image. Copy one, then tap Paste Image."),
+                isRetryable: false)
+        case ImagePreparationError.clipboardUnreadable:
+            Failure(
+                medium: medium,
+                message:
+                    String(localized: "Heeler couldn't read the clipboard. Tap Allow Paste when asked, or check Paste from Other Apps in Settings."),
+                isRetryable: false)
         case ImagePreparationError.selectionUnavailable:
             Failure(
                 medium: medium,
-                message: "The selected photo is no longer available.",
+                message: String(localized: "The selected photo is no longer available."),
                 isRetryable: false)
         case ImagePreparationError.sourceTooLarge:
             Failure(
                 medium: medium,
-                message: "The selected image is too large to decode safely.",
+                message: String(localized: "The selected image is too large to decode safely."),
                 isRetryable: false)
         case ImagePreparationError.invalidImage:
             Failure(
                 medium: medium,
-                message: "The selected item is not a readable image.",
+                message: String(localized: "The selected item is not a readable image."),
                 isRetryable: false)
         case ImagePreparationError.unableToProduceBoundedOutput:
             Failure(
                 medium: medium,
-                message: "The image could not be reduced below the 16 MiB upload limit.",
+                message: String(localized: "The image could not be reduced below the 16 MiB upload limit."),
                 isRetryable: false)
         case ImagePreparationError.localStorageFailed:
             Failure(
                 medium: medium,
-                message: "Heeler couldn't prepare the image in protected local storage.",
+                message: String(localized: "Heeler couldn't prepare the image in protected local storage."),
                 isRetryable: false)
         case FilePreparationError.selectionUnavailable:
             Failure(
                 medium: medium,
-                message: "The selected file is no longer available.",
+                message: String(localized: "The selected file is no longer available."),
+                isRetryable: false)
+        case FilePreparationError.clipboardUnreadable:
+            Failure(
+                medium: medium,
+                message:
+                    String(localized: "Heeler couldn't read the clipboard. Tap Allow Paste when asked, or check Paste from Other Apps in Settings."),
                 isRetryable: false)
         case FilePreparationError.sourceTooLarge:
             Failure(
                 medium: medium,
-                message: "The selected file exceeds the 64 MiB upload limit.",
+                message: String(localized: "The selected file exceeds the 64 MiB upload limit."),
                 isRetryable: false)
         case FilePreparationError.localStorageFailed:
             Failure(
                 medium: medium,
-                message: "Heeler couldn't prepare the file in protected local storage.",
+                message: String(localized: "Heeler couldn't prepare the file in protected local storage."),
                 isRetryable: false)
         default:
             Failure(
                 medium: medium,
-                message: "\(medium.displayName) preparation failed.",
+                message: medium.preparationFailed,
                 isRetryable: false)
         }
+    }
+
+    private static func isSSHUnreachable(_ error: TransportError) -> Bool {
+        if case .sshUnreachable = error { return true }
+        return false
     }
 
     private static func presentation(for state: State) -> Presentation? {
@@ -555,15 +784,16 @@ final class ComposerStagingStore {
         case .preparing(let medium):
             return Presentation(
                 icon: medium.preparationIcon,
-                title: "Preparing \(medium.displayName)…",
-                accessibilityLabel: "Preparing \(medium.displayName)",
+                title: medium.preparing,
+                accessibilityLabel: medium.preparingAccessibilityLabel,
                 commands: [.cancel])
         case .uploading(let medium, let progress):
             let percentage = Int(progress.fractionCompleted * 100)
             return Presentation(
                 icon: "arrow.up.circle",
-                title: "Uploading \(medium.displayName)… \(percentage)%",
-                accessibilityLabel: "Uploading \(medium.displayName), \(percentage) percent",
+                title: medium.uploading(
+                    (Double(percentage) / 100).formatted(.percent.precision(.fractionLength(0)))),
+                accessibilityLabel: medium.uploadingAccessibilityLabel(percentage),
                 commands: [.cancel])
         case .failed(let failure), .backgroundInterrupted(let failure):
             return Presentation(
@@ -572,10 +802,7 @@ final class ComposerStagingStore {
                 accessibilityLabel: failure.message,
                 commands: failure.isRetryable ? [.retry, .dismiss] : [.dismiss])
         case .completed(let outcome):
-            let title =
-                outcome.copied
-                ? "\(outcome.medium.displayName) path inserted and copied."
-                : "\(outcome.medium.displayName) path inserted, but couldn't be copied."
+            let title = outcome.medium.inserted(copied: outcome.copied)
             return Presentation(
                 icon: outcome.copied ? "checkmark.circle" : "info.circle",
                 title: title,

@@ -6,7 +6,9 @@ import Observation
 /// and `replaceWithPluginFields` wrap that session around a single change so
 /// the Agent List Fields screen can edit inline and persist immediately.
 /// Hosts without a saved choice show their herdr fields, or Heeler's
-/// fallback when the plugin has none.
+/// fallback when the plugin has none. A Host that does not follow a plugin
+/// starts from Heeler's own fields for its kind (`withoutPlugin`) and never
+/// asks for plugin fields.
 @MainActor
 @Observable
 final class AgentListFieldsEditor {
@@ -24,7 +26,7 @@ final class AgentListFieldsEditor {
     }
 
     enum LayoutSource: Equatable {
-        case draft, saved, plugin, pluginDefaults, loading, missing, unavailable
+        case draft, saved, plugin, pluginDefaults, loading, missing, unavailable, heeler
     }
 
     typealias Fetch = @MainActor (Host.ID) async -> HerdrSidebarSnapshotStore.HostState?
@@ -32,22 +34,45 @@ final class AgentListFieldsEditor {
     let layouts: AgentRowLayoutStore
     let snapshots: HerdrSidebarSnapshotStore
     private let fetch: Fetch
+    private let followsPlugin: @MainActor (Host.ID) -> Bool
+    private let withoutPlugin: @MainActor (Host.ID) -> AgentRowLayout
     private(set) var isEditing = false
     private(set) var drafts: [Host.ID: AgentRowLayout] = [:]
     private(set) var syncStates: [Host.ID: SyncState] = [:]
     var errorMessage: String?
     @ObservationIgnored private var syncRequests: [Host.ID: UUID] = [:]
 
-    init(layouts: AgentRowLayoutStore, snapshots: HerdrSidebarSnapshotStore, fetch: @escaping Fetch) {
+    init(
+        layouts: AgentRowLayoutStore,
+        snapshots: HerdrSidebarSnapshotStore,
+        fetch: @escaping Fetch,
+        followsPlugin: @escaping @MainActor (Host.ID) -> Bool = { _ in true },
+        withoutPlugin: @escaping @MainActor (Host.ID) -> AgentRowLayout = { _ in .hostWithoutPluginDefault }
+    ) {
         self.layouts = layouts
         self.snapshots = snapshots
         self.fetch = fetch
+        self.followsPlugin = followsPlugin
+        self.withoutPlugin = withoutPlugin
+    }
+
+    /// The editor Settings › Agent List Fields opens on the Console's
+    /// layouts: a Host that follows no plugin starts from the rows the
+    /// Console starts it from (`ConsoleStore.rowLayoutWithoutPlugin`).
+    convenience init(console: ConsoleStore) {
+        self.init(
+            layouts: console.rowLayouts, snapshots: console.sidebarSnapshots,
+            fetch: { [console] hostID in await console.refreshSidebarLayout(for: hostID) },
+            followsPlugin: { [console] hostID in console.capabilities(for: hostID).syncLayoutFromPlugin },
+            withoutPlugin: { [console] hostID in console.rowLayoutWithoutPlugin(for: hostID) })
     }
 
     /// The Console's layout for this Host, or its draft while editing.
     func layout(for hostID: Host.ID) -> AgentRowLayout {
         if isEditing, let draft = drafts[hostID] { return draft }
-        return layouts.resolvedLayout(for: hostID, pluginSnapshot: snapshots.snapshot(for: hostID))
+        return layouts.resolvedLayout(
+            for: hostID, pluginSnapshot: snapshots.snapshot(for: hostID),
+            followsPlugin: followsPlugin(hostID), withoutPlugin: withoutPlugin(hostID))
     }
 
     func source(for hostID: Host.ID) -> LayoutSource {
@@ -58,6 +83,7 @@ final class AgentListFieldsEditor {
     /// Saved or snapshot provenance, ignoring an in-memory draft. Never `.draft`.
     func underlyingSource(for hostID: Host.ID) -> LayoutSource {
         if layouts.hostLayouts[hostID] != nil { return .saved }
+        guard followsPlugin(hostID) else { return .heeler }
         switch snapshots.states[hostID] {
         case .loading: return .loading
         case .loaded(let snapshot?): return snapshot.diagnostics.isEmpty ? .plugin : .pluginDefaults
@@ -159,10 +185,45 @@ final class AgentListFieldsEditor {
         return !isEditing
     }
 
+    /// Saves the source Host's layout, as its screen shows it, as each other
+    /// Host's own, right sides included, in one validated step. The source
+    /// keeps where its fields come from, and later edits stay on it. Returns
+    /// how many Hosts changed, zero where each already saved these fields,
+    /// or nil where nothing could be written, keeping the message in
+    /// `errorMessage` as `commit` does. Inside an open draft session the
+    /// copies join it and `save` writes every dirty Host.
+    @discardableResult
+    func applyToOtherHosts(from sourceID: Host.ID, among hostIDs: [Host.ID]) -> Int? {
+        let wasEditing = isEditing
+        if !wasEditing { beginEditing() }
+        let source = layout(for: sourceID)
+        let targets = hostIDs.filter { $0 != sourceID }
+        for hostID in targets {
+            update(hostID) { $0 = source }
+        }
+        if errorMessage != nil {
+            if !wasEditing { discardKeepingError() }
+            return nil
+        }
+        let dirty = dirtyHostIDs
+        let changed = targets.filter(dirty.contains).count
+        guard changed > 0 else {
+            if !wasEditing { cancel() }
+            return 0
+        }
+        save()
+        guard !isEditing else {
+            if !wasEditing { discardKeepingError() }
+            return nil
+        }
+        return changed
+    }
+
     /// Inline Sync from plugin: fills the Host from its plugin snapshot and
     /// saves immediately. The resulting `syncStates` entry survives the save
     /// so the screen can report what happened; the next change clears it.
-    func replaceWithPluginFields(_ hostID: Host.ID, hostName: String = "this Host") async {
+    func replaceWithPluginFields(_ hostID: Host.ID, hostName: String? = nil) async {
+        guard followsPlugin(hostID) else { return }
         let wasEditing = isEditing
         if !wasEditing { beginEditing() }
         await syncFromPlugin(hostID, hostName: hostName)
@@ -180,36 +241,46 @@ final class AgentListFieldsEditor {
     }
 
     /// Fetches the Host's first two plugin rows, row gap, and token styles,
-    /// preserving its Heeler row. A missing snapshot fills fallback fields; a failed
+    /// preserving its Heeler row and every row's right side, which herdr has
+    /// no say in. A missing snapshot fills fallback fields; a failed
     /// read leaves the draft unchanged. Results are dropped once editing
     /// ended or the draft was edited since. Draft-only; the screen uses
     /// `replaceWithPluginFields`.
     ///
-    /// `hostName` is only interpolated into the unread-snapshot failure copy.
-    /// The one-argument call stays valid and uses "this Host".
-    func syncFromPlugin(_ hostID: Host.ID, hostName: String = "this Host") async {
-        guard isEditing else { return }
+    /// `hostName` only names the Host in the unread-snapshot failure copy.
+    /// The one-argument call stays valid and says "this Host" instead.
+    func syncFromPlugin(_ hostID: Host.ID, hostName: String? = nil) async {
+        guard isEditing, followsPlugin(hostID) else { return }
         let request = UUID()
         syncRequests[hostID] = request
         syncStates[hostID] = .syncing
-        let thirdRow = AgentRowSlot.slotRows(layout(for: hostID).rows)[AgentRowSlot.herdrRowCount]
+        let current = layout(for: hostID)
+        let thirdRow = AgentRowSlot.slotRows(current.rows)[AgentRowSlot.herdrRowCount]
+        func kept(_ synced: AgentRowLayout) -> AgentRowLayout {
+            var synced = synced
+            synced.rows = AgentLayoutTokensEditing.keepingRightSides(synced.rows, of: current.trailing)
+            synced.trailing = current.trailing
+            return synced
+        }
         let state = await fetch(hostID)
         guard isEditing, syncRequests[hostID] == request else { return }
         syncRequests[hostID] = nil
         switch state {
         case .loaded(let snapshot?):
-            drafts[hostID] = snapshot.layout.withHeelerRow(thirdRow)
+            drafts[hostID] = kept(snapshot.layout.withHeelerRow(thirdRow))
             syncStates[hostID] = .filled(snapshot.diagnostics.isEmpty
-                ? "Replaced with plugin fields."
-                : "herdr reported a configuration problem, so its default fields were used.")
+                ? String(localized: "Replaced with plugin fields.")
+                : AgentListFieldsCopy.syncDiagnostics)
         case .loaded(nil):
-            drafts[hostID] = AgentRowLayout.heelerDefault.withHeelerRow(thirdRow)
+            drafts[hostID] = kept(AgentRowLayout.consoleDefault.withHeelerRow(thirdRow))
             syncStates[hostID] = .filled(
-                "This Host has no plugin fields snapshot, so Heeler's fallback fields were used.")
+                String(localized: "This Host has no plugin fields snapshot, so Heeler's fallback fields were used."))
         case .unavailable:
-            syncStates[hostID] = .failed("Couldn't reach \(hostName). Rows unchanged.")
+            syncStates[hostID] = .failed(
+                hostName.map { String(localized: "Couldn't reach \($0). Rows unchanged.") }
+                    ?? String(localized: "Couldn't reach this Host. Rows unchanged."))
         case .loading, nil:
-            syncStates[hostID] = .failed("You're offline. Rows unchanged.")
+            syncStates[hostID] = .failed(String(localized: "You're offline. Rows unchanged."))
         }
         errorMessage = nil
     }
@@ -243,6 +314,6 @@ final class AgentListFieldsEditor {
     private func report(_ error: any Error) {
         errorMessage = error is AgentRowLayoutStoreError
             ? AgentListFieldsCopy.unreadableCatalogEdit
-            : "This layout could not be saved. Use at most 3 rows and 16 fields per row, with valid field names."
+            : String(localized: "This layout could not be saved. Use at most 3 rows and 16 fields per row, with valid field names.")
     }
 }

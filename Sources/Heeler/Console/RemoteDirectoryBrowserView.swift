@@ -1,11 +1,72 @@
 import SwiftUI
 
-/// Browses remote folders and selects a Workspace draft. Starting the Agent
-/// remains a separate action on the owning New Agent form.
+/// Browses remote folders and selects a Workspace draft, or an Account's
+/// directory. Starting the Agent remains a separate action on the
+/// owning New Agent form.
 struct RemoteDirectoryBrowserView: View {
+    /// What the chosen folder is for, which sets the sheet's words.
+    enum Purpose {
+        /// A new Workspace's or Terminal's directory, filled into a form.
+        case workspace
+        /// A harness's Account, added as soon as it is chosen.
+        case account(SupportedAgentKind)
+
+        var title: String {
+            switch self {
+            case .workspace: String(localized: "Browse Directories")
+            case .account: String(localized: "Choose Directory")
+            }
+        }
+
+        var useTitle: String {
+            switch self {
+            case .workspace: String(localized: "Select")
+            case .account: String(localized: "Add")
+            }
+        }
+
+        var useLabel: String {
+            switch self {
+            case .workspace: String(localized: "Select folder")
+            case .account: String(localized: "Add folder as an Account")
+            }
+        }
+
+        var emptyDescription: String {
+            switch self {
+            case .workspace: String(localized: "You can select this folder for the new Workspace.")
+            case .account(let kind): String(localized: "You can add this folder as a \(kind.displayName) Account.")
+            }
+        }
+
+        /// Whether the sheet offers to hide dot folders. An Account's
+        /// directory usually is one, so its sheet always lists them.
+        var offersHidingDotFolders: Bool {
+            if case .workspace = self { true } else { false }
+        }
+    }
+
+    /// The defaults key for hiding dot folders while browsing for a
+    /// Workspace. Hidden unless the user shows them.
+    static let hidesDotFoldersKey = "directory-browser.hides-dot-folders"
+
+    /// One listed folder, read before the rows are built.
+    private struct Row: Hashable, Sendable {
+        let name: String
+        let isSymbolicLink: Bool
+    }
+
     @Bindable var browser: RemoteDirectoryBrowser
+    var purpose = Purpose.workspace
+    /// The owner is still acting on the folder it was given.
+    var isUsing = false
     var onUse: (String) -> Void
     @State private var isFiltering = false
+    @AppStorage(Self.hidesDotFoldersKey) private var prefersHidingDotFolders = true
+
+    private var hidesDotFolders: Bool {
+        purpose.offersHidingDotFolders && prefersHidingDotFolders
+    }
 
     var body: some View {
         NavigationStack {
@@ -13,6 +74,15 @@ struct RemoteDirectoryBrowserView: View {
                 if let currentPath = browser.currentPath {
                     Section {
                         locationRow(currentPath)
+                    } footer: {
+                        if let refusal = browser.refusal {
+                            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                                Text(refusal)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("directory-browser-refusal")
+                        }
                     }
                 }
 
@@ -36,11 +106,16 @@ struct RemoteDirectoryBrowserView: View {
                     }
                     .accessibilityElement(children: .combine)
                 } else if browser.currentPath != nil {
+                    let visibleDirectories = browser.visibleDirectories(hidingDotFolders: hidesDotFolders)
                     Section {
-                        if browser.visibleDirectories.isEmpty {
+                        if visibleDirectories.isEmpty {
                             emptyState
                         } else {
-                            ForEach(browser.visibleDirectories, id: \.self) { name in
+                            let rows = visibleDirectories.map {
+                                Row(name: $0, isSymbolicLink: browser.isSymbolicLink($0))
+                            }
+                            ForEach(rows, id: \.self) { @Sendable row in
+                                let name = row.name
                                 Button {
                                     browser.enter(name)
                                 } label: {
@@ -51,6 +126,12 @@ struct RemoteDirectoryBrowserView: View {
                                         Text(name)
                                             .foregroundStyle(.primary)
                                             .fixedSize(horizontal: false, vertical: true)
+                                        if row.isSymbolicLink {
+                                            Image(systemName: "link")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .accessibilityLabel("Symbolic link")
+                                        }
                                         Spacer(minLength: 8)
                                         Image(systemName: "chevron.forward")
                                             .font(.caption.weight(.semibold))
@@ -60,11 +141,13 @@ struct RemoteDirectoryBrowserView: View {
                                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
                                 .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                                 .accessibilityHint("Open folder")
                                 .accessibilityIdentifier("directory-browser-folder-\(name)")
                             }
+                            // Not on the rows: their content is Sendable, and `.plain`
+                            // is isolated to the main actor.
+                            .buttonStyle(.plain)
                         }
                     } header: {
                         Text("Folders")
@@ -82,25 +165,48 @@ struct RemoteDirectoryBrowserView: View {
                 text: $browser.filter,
                 isPresented: $isFiltering,
                 placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "Filter folders")
+                prompt: String(localized: "Filter folders"))
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: browser.currentPath) { _, _ in
                 isFiltering = false
             }
-            .navigationTitle("Browse Directories")
+            .navigationTitle(purpose.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Select") {
-                        if let currentPath = browser.currentPath {
-                            onUse(currentPath)
+                if purpose.offersHidingDotFolders {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        // Not a button-style Toggle: on iOS 26.5 its selected
+                        // fill was lost whenever the bar redrew, such as after
+                        // the filter closed, leaving a white symbol on white.
+                        Button("Hide Dot Folders",
+                            systemImage: prefersHidingDotFolders ? "eye.slash" : "eye"
+                        ) {
+                            prefersHidingDotFolders.toggle()
                         }
+                        .accessibilityValue(prefersHidingDotFolders ? "On" : "Off")
+                        .accessibilityAddTraits(.isToggle)
+                        .accessibilityIdentifier("directory-browser-hide-dot-folders")
                     }
-                    .accessibilityLabel("Select folder")
-                    .accessibilityIdentifier("directory-browser-select")
-                    .disabled(browser.currentPath == nil || browser.isLoading)
+                    // A view option, so it does not share Select's glass.
+                    if #available(iOS 26.0, *) {
+                        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if isUsing {
+                        ProgressView()
+                    } else {
+                        Button(purpose.useTitle) {
+                            if let currentPath = browser.currentPath {
+                                onUse(currentPath)
+                            }
+                        }
+                        .accessibilityLabel(purpose.useLabel)
+                        .accessibilityIdentifier("directory-browser-select")
+                        .disabled(browser.currentPath == nil || browser.isLoading)
+                    }
                 }
             }
         }
@@ -112,7 +218,7 @@ struct RemoteDirectoryBrowserView: View {
     private func locationRow(_ path: String) -> some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(path.split(separator: "/").last.map(String.init) ?? "/")
+                Text(browser.currentFolderName ?? path)
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Text(path)
@@ -139,11 +245,23 @@ struct RemoteDirectoryBrowserView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if browser.filter.isEmpty {
+        if hidesDotFolders, !browser.visibleDirectories(hidingDotFolders: false).isEmpty {
+            ContentUnavailableView {
+                Label(browser.filter.isEmpty ? String(localized: "Dot Folders Hidden") : String(localized: "No Matching Folders"),
+                    systemImage: "eye.slash")
+            } description: {
+                Text(browser.filter.isEmpty
+                    ? String(localized: "Every folder here starts with a dot.")
+                    : String(localized: "Only dot folders match “\(browser.filter)”."))
+            } actions: {
+                Button("Show Dot Folders") { prefersHidingDotFolders = false }
+                    .accessibilityIdentifier("directory-browser-show-dot-folders")
+            }
+        } else if browser.filter.isEmpty {
             ContentUnavailableView {
                 Label(browser.truncated ? "No Loaded Folders" : "No Subfolders", systemImage: "folder")
             } description: {
-                Text("You can select this folder for the new Workspace.")
+                Text(purpose.emptyDescription)
             }
         } else {
             ContentUnavailableView {

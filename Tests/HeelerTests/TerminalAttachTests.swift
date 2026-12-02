@@ -1,6 +1,6 @@
 import Foundation
 import GhosttyTerminal
-import SwiftUI
+import HeelerSSH
 import Synchronization
 import Testing
 import UIKit
@@ -20,12 +20,6 @@ struct TerminalAttachTests {
 
     private enum FakeAttachChannelError: Error {
         case rejectedWrite
-    }
-
-    @MainActor
-    private final class KeyboardFinger: UITouch {
-        var point = CGPoint.zero
-        override func location(in view: UIView?) -> CGPoint { point }
     }
 
     private struct ReportedGrid: Equatable {
@@ -258,7 +252,8 @@ struct TerminalAttachTests {
             channel: channel,
             input: input,
             output: source.gate,
-            requestTimeout: .seconds(1))
+            requestTimeout: .seconds(1),
+            dropsStartupProbe: true)
         source.gate.finish()
 
         var iterator = source.output.makeAsyncIterator()
@@ -282,7 +277,8 @@ struct TerminalAttachTests {
                     channel: channel,
                     input: input,
                     output: source.gate,
-                    requestTimeout: .seconds(1))
+                    requestTimeout: .seconds(1),
+                    dropsStartupProbe: true)
                 return "clean"
             } catch {
                 return String(describing: error)
@@ -314,7 +310,8 @@ struct TerminalAttachTests {
                     channel: channel,
                     input: input,
                     output: source.gate,
-                    requestTimeout: .seconds(1))
+                    requestTimeout: .seconds(1),
+                    dropsStartupProbe: true)
                 return false
             } catch is CancellationError {
                 return true
@@ -354,9 +351,11 @@ struct TerminalAttachTests {
         source.gate.yield(second)
         source.gate.finish()
 
-        #expect(try await iterator.next() == first)
-        #expect(try await iterator.next() == second)
-        #expect(try await iterator.next() == nil)
+        var drained = Data()
+        while let chunk = try await iterator.next() {
+            drained.append(chunk)
+        }
+        #expect(drained == first + second)
     }
 
     /// How an Attach output consumer finished, flattened so one `#expect`
@@ -610,58 +609,6 @@ struct TerminalAttachTests {
         return nil
     }
 
-    @MainActor
-    private static func firstAccessibleFrame(in root: UIView, labeled label: String) -> CGRect? {
-        guard let element = firstAccessible(in: root, labeled: label) else { return nil }
-        return accessibleFrame(of: element, in: root)
-    }
-
-    @MainActor
-    private static func accessibleFrame(of element: NSObject, in root: UIView) -> CGRect {
-        if let view = element as? UIView {
-            return view.convert(view.bounds, to: root)
-        }
-        return root.convert(element.accessibilityFrame, from: nil)
-    }
-
-    @MainActor
-    private static func firstAccessible(in root: UIView, labeled label: String) -> NSObject? {
-        // Hosted SwiftUI can expose different children through its array and
-        // indexed accessibility APIs. Visit both, without revisiting objects.
-        var visited = Set<ObjectIdentifier>()
-        func visit(_ node: NSObject) -> NSObject? {
-            guard visited.insert(ObjectIdentifier(node)).inserted,
-                  !node.accessibilityElementsHidden else { return nil }
-            if node.accessibilityLabel == label {
-                let frame = accessibleFrame(of: node, in: root)
-                if frame.width > 0, frame.height > 0 { return node }
-            }
-            if let elements = node.accessibilityElements {
-                for element in elements {
-                    if let object = element as? NSObject, let match = visit(object) {
-                        return match
-                    }
-                }
-            }
-            let count = node.accessibilityElementCount()
-            if count > 0, count != NSNotFound {
-                for index in 0..<count {
-                    if let object = node.accessibilityElement(at: index) as? NSObject,
-                       let match = visit(object) {
-                        return match
-                    }
-                }
-            }
-            if let view = node as? UIView {
-                for subview in view.subviews {
-                    if let match = visit(subview) { return match }
-                }
-            }
-            return nil
-        }
-        return visit(root)
-    }
-
     @Test func writerPropagatesResizeFailure() async {
         let input = TerminalAttachInputQueue()
         input.resize(cols: 120, rows: 40)
@@ -673,66 +620,85 @@ struct TerminalAttachTests {
         }
     }
 
-    /// A slow SSH writer must not let lossy momentum-scroll input hold
-    /// reliable keyboard input hostage. Sixty rows model one ordinary flick;
-    /// the 20 ms drain delay makes the old unbounded FIFO take about 1.2 s.
-    @MainActor
-    @Test func weakNetworkScrollBacklogDoesNotDelayKeyboardInput() async throws {
-        let (output, outputContinuation) = AsyncThrowingStream<Data, any Error>.makeStream()
+    /// An acknowledged write answers when the writer has written it, in the
+    /// order of everything else in the queue.
+    @Test func anAcknowledgedWriteReturnsOnceWrittenAndInOrder() async throws {
         let input = TerminalAttachInputQueue()
-        let session = TerminalAttachSession(
-            output: { output },
-            input: input,
-            ender: { outputContinuation.finish() })
-        let inputController = TerminalInputController()
-        let generation = inputController.beginSession(
-            writer: { session.send($0) },
-            scroller: { sequence, rows in session.scroll(sequence, rows: rows) })
-        defer { inputController.endSession(generation) }
-
-        let marker = Data("x".utf8)
-        var markerArrival: ContinuousClock.Instant?
-        let writer = Task { @MainActor in
-            while let item = await input.next() {
-                switch item {
-                case .keystrokes(let data):
-                    if data == marker {
-                        markerArrival = .now
-                        return
-                    }
-                case .scroll:
-                    try? await Task.sleep(for: .milliseconds(20))
-                case .resize:
-                    break
-                }
-            }
+        let (written, onWrite) = AsyncStream.makeStream(of: Data.self)
+        let (releases, release) = AsyncStream.makeStream(of: Void.self)
+        let pump = Task {
+            var nextRelease = releases.makeAsyncIterator()
+            try await input.pump(
+                write: { data in
+                    onWrite.yield(data)
+                    await nextRelease.next()
+                },
+                resize: { _, _ in })
         }
-        defer { writer.cancel() }
+        defer { pump.cancel() }
 
-        var emitted = 0
-        let terminal = TerminalScreenView.makeConfiguredTerminal(
-            onSend: { inputController.send($0) },
-            onScroll: { sequence, rows in
-                emitted += rows
-                inputController.scroll(sequence, rows: rows)
-            })
-        terminal.receive(Data("\u{1B}[?1049h\u{1B}[?1000;1006h".utf8))
-        #expect(terminal.scrollTouch(translationY: 960) == 60)
-        #expect(emitted == 60)
+        input.send(Data("a".utf8))
+        let acknowledged = Task { try await input.sendAcknowledged(Data("b".utf8)) }
+        var seen = written.makeAsyncIterator()
+        #expect(await seen.next() == Data("a".utf8))
+        release.yield()
+        #expect(await seen.next() == Data("b".utf8))
+        release.yield()
+        try await acknowledged.value
+        input.finish()
+    }
 
-        let typedAt = ContinuousClock.now
-        terminal.terminalSession.sendInput(marker)
-        let arrivalDeadline = typedAt + .seconds(3)
-        while markerArrival == nil, ContinuousClock.now < arrivalDeadline {
-            try await Task.sleep(for: .milliseconds(5))
+    @Test func anAcknowledgedWriteThrowsWhatTheWriterThrew() async {
+        let input = TerminalAttachInputQueue()
+        let pump = Task {
+            try await input.pump(
+                write: { _ in throw TransportError.coreMutationOutcomeUnknown }, resize: { _, _ in })
         }
+        defer { pump.cancel() }
+        await #expect(throws: TransportError.coreMutationOutcomeUnknown) {
+            try await input.sendAcknowledged(Data("a".utf8))
+        }
+    }
 
-        let arrivedAt = try #require(markerArrival)
-        let latency = typedAt.duration(to: arrivedAt)
-        #expect(
-            latency < .milliseconds(250),
-            "keyboard input waited behind scroll backlog: \(latency)")
-        await session.end()
+    /// Bytes no writer will take: queued behind a write that failed, or sent
+    /// after the session ended, hear so rather than wait.
+    @Test func anAcknowledgedWriteThatNeverLeftSaysSo() async {
+        let input = TerminalAttachInputQueue()
+        let (entered, onEnter) = AsyncStream.makeStream(of: Void.self)
+        let (fails, fail) = AsyncStream.makeStream(of: Void.self)
+        let pump = Task {
+            var nextFailure = fails.makeAsyncIterator()
+            try await input.pump(
+                write: { _ in
+                    onEnter.yield()
+                    await nextFailure.next()
+                    throw WriterProbeError.rejectedResize
+                },
+                resize: { _, _ in })
+        }
+        defer { pump.cancel() }
+
+        let writing = Task { try await input.sendAcknowledged(Data("a".utf8)) }
+        var didEnter = entered.makeAsyncIterator()
+        await didEnter.next()
+        let queued = Task { try await input.sendAcknowledged(Data("b".utf8)) }
+        // The second write has joined the queue once this one follows it.
+        await Task.yield()
+        fail.yield()
+
+        await #expect(throws: WriterProbeError.self) { try await writing.value }
+        await #expect(throws: TerminalAttachInputError.self) { try await queued.value }
+        await #expect(throws: TerminalAttachInputError.sessionEnded) {
+            try await input.sendAcknowledged(Data("c".utf8))
+        }
+    }
+
+    @Test func anAcknowledgedWriteAfterFinishIsRefused() async {
+        let input = TerminalAttachInputQueue()
+        input.finish()
+        await #expect(throws: TerminalAttachInputError.sessionEnded) {
+            try await input.sendAcknowledged(Data("a".utf8))
+        }
     }
 
     @Test func reliableInputDiscardsPendingScrollMomentum() async {
@@ -774,232 +740,20 @@ struct TerminalAttachTests {
         #expect(await input.next() == nil)
     }
 
-    @MainActor
-    @Test func attachStartsWithTheIOSInputMethodAndKeyboardSwitcher() {
-        let terminal = TerminalScreenView.makeConfiguredTerminal()
-        #expect(terminal.keyboardMode == .text)
-        #expect(terminal.inputView == nil)
-        // The input row is app content (see `ShellTerminalInputRow`); an
-        // accessory here would ride the keyboard and die with a mode switch.
-        #expect(terminal.inputAccessoryView == nil)
-    }
+    @Test func coalescedScrollKeepsItsOriginalExpiry() async {
+        let clock = Mutex(ContinuousClock.now)
+        let input = TerminalAttachInputQueue(now: { clock.withLock { $0 } })
+        defer { input.finish() }
+        let wheel = Data("wheel".utf8)
+        input.scroll(wheel, rows: 5)
+        clock.withLock { $0 += .milliseconds(199) }
+        input.scroll(wheel, rows: 2)
+        #expect(await input.next() == .scroll(wheel + wheel + wheel))
 
-    @MainActor
-    @Test func pasteControlAndHardwarePasteUseTheReviewedPasteCallback() {
-        var pastes: [String] = []
-        let terminal = TerminalScreenView.makeConfiguredTerminal(
-            onPaste: { text, _ in pastes.append(text) })
-
-        terminal.requestPaste("one\n two")
-        #expect(pastes == ["one\n two"])
-
-        terminal.setLocalInputEnabled(false)
-        terminal.requestPaste("blocked")
-        #expect(pastes == ["one\n two"])
-
-        // The input row's paste routes through the same reviewed path and
-        // honours the same gate.
-        let control = TerminalKeyboardControl()
-        control.terminal = terminal
-        control.paste("still blocked")
-        #expect(pastes == ["one\n two"])
-        terminal.setLocalInputEnabled(true)
-        control.paste("routed")
-        #expect(pastes == ["one\n two", "routed"])
-    }
-
-    @MainActor
-    @Test func systemPasteControlLoadsTextFromItsItemProvider() async throws {
-        var pastes: [String] = []
-        let terminal = TerminalScreenView.makeConfiguredTerminal(
-            onPaste: { text, _ in pastes.append(text) })
-
-        terminal.paste(
-            itemProviders: [NSItemProvider(object: "provider paste" as NSString)])
-        let deadline = ContinuousClock.now + .seconds(2)
-        while pastes.isEmpty, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-
-        #expect(pastes == ["provider paste"])
-    }
-
-    @MainActor
-    @Test func keyboardPasteSynchronizesTheTextInputContext() {
-        var events: [String] = []
-        let clipboard = TerminalClipboard(
-            string: { "keyboard suggestion" },
-            hasStrings: { true })
-        let terminal = TerminalScreenView.makeConfiguredTerminal(
-            onPaste: { text, _ in events.append("paste:\(text)") },
-            clipboard: clipboard)
-        let inputDelegate = TextInputDelegateRecorder(events: { events.append($0) })
-        terminal.inputDelegate = inputDelegate
-
-        #expect(
-            terminal.canPerformAction(
-                #selector(UIResponderStandardEditActions.paste(_:)),
-                withSender: nil))
-
-        terminal.paste(nil)
-
-        #expect(
-            events == [
-                "textWillChange",
-                "paste:keyboard suggestion",
-                "textDidChange",
-            ])
-    }
-
-    @MainActor
-    @Test func systemKeyboardBackspaceSynchronizesTheTextInputContext() async throws {
-        var sent = Data()
-        var events: [String] = []
-        let terminal = TerminalScreenView.makeConfiguredTerminal(
-            onSend: { sent.append($0) })
-        let inputDelegate = TextInputDelegateRecorder(events: { events.append($0) })
-        terminal.inputDelegate = inputDelegate
-
-        // GhosttyTerminal 1.4.0 routes backspace through the core's key
-        // encoder, which needs a live surface — and a surface needs a window.
-        terminal.frame = CGRect(x: 0, y: 0, width: 390, height: 720)
-        let controller = UIViewController()
-        controller.view = terminal
-        let window = try await makeTestWindow(
-            frame: terminal.bounds,
-            rootViewController: controller)
-        defer { window.isHidden = true }
-        try await waitForGhosttyContentLayer(in: terminal)
-
-        terminal.terminalSession.sendInput(Data("abc".utf8))
-        let insertDeadline = ContinuousClock.now + .seconds(1)
-        while sent != Data("abc".utf8), ContinuousClock.now < insertDeadline {
-            await Task.yield()
-        }
-        #expect(sent == Data("abc".utf8))
-        sent.removeAll()
-        events.removeAll()
-
-        terminal.deleteBackward()
-        let deleteDeadline = ContinuousClock.now + .seconds(1)
-        while sent.isEmpty, ContinuousClock.now < deleteDeadline {
-            await Task.yield()
-        }
-
-        #expect(sent == Data([0x7F]))
-        #expect(
-            events == [
-                "textWillChange",
-                "selectionWillChange",
-                "selectionDidChange",
-                "textDidChange",
-            ])
-        #expect(terminal.offset(
-            from: terminal.beginningOfDocument,
-            to: terminal.endOfDocument) == 2)
-    }
-
-    @MainActor
-    @Test func pausedTerminalControlsDoNotEmitInput() async throws {
-        var sent = Data()
-        let terminal = TerminalScreenView.makeConfiguredTerminal(
-            onSend: { sent.append($0) })
-
-        let window = try await Self.host(terminal)
-        defer { window.isHidden = true }
-        terminal.setLocalInputEnabled(false)
-        terminal.insertText("\n")
-        terminal.terminalSession.waitForPendingOutput()
-        await Task.yield()
-
-        #expect(sent.isEmpty)
-    }
-
-    @MainActor
-    @Test func terminalTouchPolicyKeepsKeyboardBehindTheCurrentInputRow() {
-        let terminal = TerminalScreenView.makeConfiguredTerminal()
-        let directTouch = NSNumber(value: UITouch.TouchType.direct.rawValue)
-
-        #expect(!terminal.canBecomeFirstResponder)
-        #expect(
-            terminal.gestureRecognizers?.contains { gesture in
-                guard let pan = gesture as? UIPanGestureRecognizer else { return false }
-                return pan.allowedTouchTypes.contains(
-                    directTouch)
-            } == true)
-        #expect(
-            terminal.gestureRecognizers?.contains { gesture in
-                guard let tap = gesture as? UITapGestureRecognizer else { return false }
-                return tap.isEnabled && tap.allowedTouchTypes.contains(directTouch)
-            } == true)
-
-        terminal.requestKeyboard()
-        #expect(terminal.canBecomeFirstResponder)
-
-        terminal.dismissKeyboard()
-        #expect(!terminal.canBecomeFirstResponder)
-    }
-
-    /// UIKit resigns the first responder on its own — backgrounding the app,
-    /// presenting a sheet — and restores it afterwards by asking the view to
-    /// become first responder again. If those resigns also cleared the user's
-    /// intent, the view would refuse, and the accessory bar would come back
-    /// with no keyboard behind it and no way to type (the >20s-in-background
-    /// report). Only an explicit dismiss ends the session.
-    @MainActor
-    @Test func aSystemResignLeavesTheKeyboardRecoverable() {
-        let terminal = TerminalScreenView.makeConfiguredTerminal()
-        terminal.requestKeyboard()
-
-        _ = terminal.resignFirstResponder()
-
-        #expect(terminal.canBecomeFirstResponder)
-    }
-
-    /// Ghostty's `UITerminalView` raises the keyboard from `touchesBegan` and
-    /// takes it down from `touchesEnded` — on any body touch. Once the user
-    /// had raised the keyboard once, that turned every body tap into a
-    /// keyboard toggle, bypassing the input-row policy entirely. Responder
-    /// changes arriving mid-touch are Ghostty's and are refused; the same
-    /// requests pass again once the touch ends (UIKit's restore path).
-    @MainActor
-    @Test func bodyTouchesCannotToggleTheKeyboard() {
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
-        let terminal = TerminalScreenView.makeConfiguredTerminal()
-        window.addSubview(terminal)
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true }
-        terminal.requestKeyboard()
-        #expect(terminal.isFirstResponder)
-
-        // Ghostty's touchesEnded dismisses the keyboard after any body tap;
-        // that resign lands mid-touch and must be refused.
-        let touch = UITouch()
-        terminal.touchesBegan([touch], with: nil)
-        #expect(!terminal.resignFirstResponder())
-        #expect(terminal.isFirstResponder)
-        // A short backgrounding hides the keyboard but keeps the first
-        // responder, and UIKit answers a re-assert on the current first
-        // responder without consulting canBecomeFirstResponder. The override
-        // swallows it mid-touch; the swallowed re-present itself is only
-        // observable on a device, so this pins down status and return value.
-        #expect(terminal.becomeFirstResponder())
-        #expect(terminal.isFirstResponder)
-        terminal.touchesEnded([touch], with: nil)
-
-        // A UIKit-style resign outside any touch still goes through, keeping
-        // sheets and backgrounding working.
-        _ = terminal.resignFirstResponder()
-        #expect(!terminal.isFirstResponder)
-
-        // Ghostty's touchesBegan re-raises the keyboard on the next body tap;
-        // with no user request driving it the surface refuses.
-        terminal.touchesBegan([touch], with: nil)
-        #expect(!terminal.becomeFirstResponder())
-        terminal.touchesEnded([touch], with: nil)
-
-        // Outside the touch, UIKit's restore-after-resign path still passes.
-        #expect(terminal.canBecomeFirstResponder)
+        // Neither coalescing nor sending a batch may renew the remaining rows.
+        clock.withLock { $0 += .milliseconds(1) }
+        input.scroll(wheel, rows: 2)
+        #expect(await input.next() == .scroll(wheel + wheel))
     }
 
     @Test func responderGateRefusesGhosttysTouchDrivenChanges() {
@@ -1078,460 +832,6 @@ struct TerminalAttachTests {
         #expect(TerminalKeyboardTapTarget.alternateScreenBottomRegion(in: .zero).isNull)
     }
 
-    @MainActor
-    @Test func ghosttyCursorProvidesAVisibleKeyboardTapTarget() async throws {
-        let terminal = TerminalScreenView.makeConfiguredTerminal()
-        terminal.frame = CGRect(x: 0, y: 0, width: 390, height: 720)
-        let controller = UIViewController()
-        controller.view = terminal
-        let window = try await makeTestWindow(
-            frame: terminal.bounds,
-            rootViewController: controller)
-        defer { window.isHidden = true }
-
-        terminal.receive(Data("$ ".utf8))
-        terminal.layoutIfNeeded()
-        await Task.yield()
-
-        #expect(!terminal.keyboardActivationRegion.isNull)
-        #expect(terminal.bounds.contains(terminal.keyboardActivationRegion))
-    }
-
-    @MainActor
-    @Test func renderedOutputReportsViewportTextToTheHost() async throws {
-        var snapshots: [String] = []
-        let terminal = TerminalScreenView.makeConfiguredTerminal(
-            onViewportTextChanged: { snapshots.append($0) })
-        terminal.frame = CGRect(x: 0, y: 0, width: 390, height: 720)
-        let controller = UIViewController()
-        controller.view = terminal
-        let window = try await makeTestWindow(
-            frame: terminal.bounds,
-            rootViewController: controller)
-        defer { window.isHidden = true }
-
-        terminal.receive(
-            Data("\u{001B}[2J\u{001B}[Hhttps://viewport.example/result\n".utf8))
-        terminal.layoutIfNeeded()
-
-        let deadline = ContinuousClock.now + .seconds(2)
-        while !snapshots.contains(where: { $0.contains("https://viewport.example/result") }),
-            ContinuousClock.now < deadline
-        {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-
-        #expect(
-            snapshots.contains {
-                $0.contains("https://viewport.example/result")
-            })
-    }
-
-    /// The shell above is not what Attach actually shows: every agent is a
-    /// full-screen TUI that takes the alternate screen and grabs the mouse, and
-    /// the keyboard has exactly one entry point. If the cursor stopped yielding
-    /// a caret under those modes the target would silently vanish, and the only
-    /// symptom would be a user tapping a terminal that never answers.
-    @MainActor
-    @Test func aMouseGrabbingTUIStillOffersTheKeyboardTapTarget() async throws {
-        let terminal = TerminalScreenView.makeConfiguredTerminal()
-        terminal.frame = CGRect(x: 0, y: 0, width: 390, height: 720)
-        let controller = UIViewController()
-        controller.view = terminal
-        let window = try await makeTestWindow(
-            frame: terminal.bounds,
-            rootViewController: controller)
-        defer { window.isHidden = true }
-
-        // Alternate screen + SGR mouse tracking, then a prompt parked on a low
-        // row: an agent's input box, in as few bytes as it takes.
-        terminal.receive(Data("\u{1B}[?1049h\u{1B}[?1000;1006h".utf8))
-        terminal.receive(Data("\u{1B}[20;3H> ".utf8))
-        terminal.layoutIfNeeded()
-        await Task.yield()
-
-        let region = terminal.keyboardActivationRegion
-        #expect(!region.isNull)
-        #expect(terminal.bounds.contains(region))
-        // Reaches the visible prompt above the parked caret (#90), or the
-        // single entry point is unhittable in practice.
-        // CGRect intersection can round an exact-height band down by one ULP
-        // when Ghostty reports fractional caret metrics.
-        #expect(
-            region.height
-                >= TerminalKeyboardTapTarget.alternateScreenMinimumHeight.nextDown)
-        // Full width: the row is the target, not the glyph the cursor sits on.
-        #expect(region.width == terminal.bounds.width)
-    }
-
-    /// #90 measured Claude Code's visible `>` prompt 16–40 pt above the parked
-    /// caret, so the alternate screen keeps the caret anchor but triples the
-    /// band to cover the whole bordered input box. The output area stays
-    /// inert: #92's whole-screen activation answered every output-area tap
-    /// with a keyboard nobody asked for.
-    @MainActor
-    @Test func aTUITapRaisesTheKeyboardOnlyAroundItsInputBox() async throws {
-        let terminal = TerminalScreenView.makeConfiguredTerminal()
-        terminal.frame = CGRect(x: 0, y: 0, width: 390, height: 720)
-        let controller = UIViewController()
-        controller.view = terminal
-        let window = try await makeTestWindow(
-            frame: terminal.bounds,
-            rootViewController: controller)
-        defer { window.isHidden = true }
-
-        // A TUI on the alternate screen with its prompt parked on row 20.
-        // `receive` only enqueues; the caret the region is anchored on moves
-        // once Ghostty has parsed the cursor move, so wait for that.
-        terminal.receive(Data("\u{1B}[?1049h\u{1B}[20;3H> ".utf8))
-        terminal.terminalSession.waitForPendingOutput()
-        terminal.layoutIfNeeded()
-        await Task.yield()
-
-        let region = terminal.keyboardActivationRegion
-        let insideTheBand = CGPoint(x: 195, y: region.midY)
-        let outputArea = CGPoint(x: 195, y: 20)
-        // Chat TUIs pin the input box to the bottom rows; a tap there must
-        // answer even when the caret band sits elsewhere.
-        let bottomQuarter = CGPoint(x: 195, y: 700)
-        #expect(!region.contains(outputArea))
-        #expect(terminal.tapAction(at: insideTheBand) == .report(raisesKeyboard: true))
-        #expect(terminal.tapAction(at: outputArea) == .report(raisesKeyboard: false))
-        #expect(terminal.tapAction(at: bottomQuarter) == .report(raisesKeyboard: true))
-    }
-
-    /// The normal buffer keeps the old contract: scrollback is scrolled by
-    /// touch, and a stray tap must not answer with a viewport resize.
-    @MainActor
-    @Test func theNormalBufferStillOnlyAnswersTheInputRow() {
-        let terminal = TerminalScreenView.makeConfiguredTerminal()
-        terminal.frame = CGRect(x: 0, y: 0, width: 390, height: 720)
-
-        terminal.receive(Data("\u{1B}[?1049h\u{1B}[?1049l".utf8))
-
-        #expect(terminal.tapAction(at: CGPoint(x: 195, y: 120)) == .report(raisesKeyboard: false))
-    }
-
-    /// Tapping to stop a flick is the oldest gesture on the platform. Now that
-    /// a tap can raise the keyboard, that tap must be spent on the halt alone —
-    /// otherwise stopping a scroll costs you the bottom half of the screen.
-    @MainActor
-    @Test func theTapThatHaltsAFlickDoesNothingElse() {
-        let terminal = TerminalScreenView.makeConfiguredTerminal()
-        terminal.frame = CGRect(x: 0, y: 0, width: 390, height: 720)
-        terminal.receive(Data("\u{1B}[?1049h".utf8))
-
-        terminal.startTouchScrollMomentum(velocityY: 2_000)
-        #expect(terminal.isTouchScrollMomentumRunning)
-
-        // The same tap that raises the keyboard in the test above.
-        terminal.handleTap(at: CGPoint(x: 195, y: 120))
-
-        #expect(!terminal.isTouchScrollMomentumRunning)
-        #expect(!terminal.canBecomeFirstResponder)
-    }
-
-    @MainActor
-    @Test func terminalTouchPanEmitsSemanticRemoteTUIMouseWheelInput() {
-        var scrolledSequence = Data()
-        var scrolledRows = 0
-        let terminal = TerminalScreenView.makeConfiguredTerminal(
-            onScroll: { sequence, rows in
-                scrolledSequence = sequence
-                scrolledRows += rows
-            })
-        let directTouch = NSNumber(value: UITouch.TouchType.direct.rawValue)
-        let enabledTouchPans: [UIPanGestureRecognizer] =
-            terminal.gestureRecognizers?.compactMap { gesture in
-                guard let pan = gesture as? UIPanGestureRecognizer,
-                    pan.isEnabled,
-                    pan.allowedTouchTypes.contains(directTouch)
-                else { return nil }
-                return pan
-            } ?? []
-        #expect(enabledTouchPans.count == 1)
-
-        terminal.receive(Data("\u{1B}[?1049h\u{1B}[?1000;1006h".utf8))
-        #expect(terminal.scrollTouch(translationY: 32) == 2)
-
-        #expect(scrolledSequence == Data("\u{1B}[<64;40;12M".utf8))
-        #expect(scrolledRows == 2)
-    }
-
-    /// The keyboard toggle rides the Agent strip, which outlives the keyboard,
-    /// so it has to work both ways — and a dismissal has to leave the keyboard
-    /// recoverable, or the toggle is a one-way trip out of typing.
-    @MainActor
-    @Test func theKeyboardToggleRaisesAndLowersTheTerminalsKeyboard() {
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
-        let terminal = TerminalScreenView.makeConfiguredTerminal()
-        window.addSubview(terminal)
-        window.makeKeyAndVisible()
-        let control = TerminalKeyboardControl()
-        control.terminal = terminal
-
-        #expect(!control.isKeyboardUp)
-        control.toggleKeyboard()
-        #expect(terminal.isFirstResponder)
-        #expect(control.isKeyboardUp)
-
-        control.toggleKeyboard()
-        #expect(!terminal.isFirstResponder)
-        #expect(!control.isKeyboardUp)
-
-        control.toggleKeyboard()
-        #expect(terminal.isFirstResponder)
-    }
-
-    /// An Agent switch rebuilds the terminal under the strip that survives it.
-    /// A toggle still pointing at the replaced surface would raise a keyboard
-    /// on a terminal that is no longer on screen.
-    @MainActor
-    @Test func theKeyboardToggleForgetsAReplacedTerminal() {
-        let control = TerminalKeyboardControl()
-        do {
-            let replaced = TerminalScreenView.makeConfiguredTerminal()
-            control.terminal = replaced
-            #expect(control.terminal != nil)
-        }
-        #expect(control.terminal == nil)
-        #expect(!control.isKeyboardUp)
-        // Nothing to drive, and nothing to crash on.
-        control.toggleKeyboard()
-    }
-
-    /// A SwiftUI update must not write back into the state that drove it.
-    /// Reporting the viewport text from `updateUIView` fed the Attach Link
-    /// index, whose observers include this very view, so every update queued
-    /// the next one — measured on device at 18,871 updates in a few seconds,
-    /// with the app wedged for as long as the terminal stayed on screen.
-    /// Terminal output schedules its own snapshot (see
-    /// `renderedOutputReportsViewportTextToTheHost`); nothing else may.
-    @MainActor
-    @Test(.timeLimit(.minutes(1)))
-    func aSwiftUIUpdateDoesNotReportTheViewportBack() async throws {
-        final class Counters {
-            var updates = 0
-            var reports = 0
-        }
-        struct Harness: View {
-            let counters: Counters
-            let keyboardControl: TerminalKeyboardControl
-            let feed: TerminalByteFeed
-            /// Some state the terminal is sized by, exactly as the keyboard
-            /// inset is when the keyboard comes and goes.
-            let fontSize: Float
-
-            var body: some View {
-                counters.updates += 1
-                var screen = TerminalScreenView(feed: feed)
-                screen.onViewportTextChanged = { _ in counters.reports += 1 }
-                screen.keyboardControl = keyboardControl
-                screen.fontSize = fontSize
-                return screen
-            }
-        }
-
-        let counters = Counters()
-        let keyboardControl = TerminalKeyboardControl()
-        let feed = TerminalByteFeed()
-        func harness(fontSize: Float) -> Harness {
-            Harness(
-                counters: counters, keyboardControl: keyboardControl,
-                feed: feed, fontSize: fontSize)
-        }
-        let controller = UIHostingController(rootView: harness(fontSize: 13))
-        let window = try await makeTestWindow(
-            frame: CGRect(x: 0, y: 0, width: 402, height: 874),
-            rootViewController: controller)
-        defer { window.isHidden = true }
-        controller.view.layoutIfNeeded()
-
-        let rounds = 10
-        for round in 1...rounds {
-            controller.rootView = harness(fontSize: round.isMultiple(of: 2) ? 13 : 15)
-            controller.view.setNeedsLayout()
-            controller.view.layoutIfNeeded()
-            await Task.yield()
-        }
-        // Long enough for a snapshot one of those updates had scheduled to fire.
-        try await Task.sleep(for: .milliseconds(200))
-
-        // Every one of those rounds reached the terminal, and not one of them
-        // asked it for its viewport.
-        #expect(counters.updates > rounds)
-        #expect(keyboardControl.terminal != nil, "the terminal never took an update")
-        #expect(
-            counters.reports == 0,
-            "a SwiftUI update reported the viewport \(counters.reports) times")
-    }
-
-    /// A keyboard changing hands passes through several transient heights —
-    /// both terminals' accessories ride it at once while it does. Forwarding
-    /// each one to Ghostty and the remote PTY makes a full-screen TUI redraw
-    /// per step, so only the settled geometry may escape the handoff.
-    @MainActor
-    @Test func aKeyboardHandoffCoalescesItsTransientGridsIntoOneResize() async throws {
-        var reportedGrids: [(columns: Int, rows: Int)] = []
-        // The terminal's own center, so a keyboard settling in a neighbouring
-        // test cannot end the handoff inside the freeze window below (#157).
-        let center = NotificationCenter()
-        let terminal = TerminalScreenView.makeConfiguredTerminal(
-            onSizeChanged: { columns, rows in
-                reportedGrids.append((columns, rows))
-            },
-            notificationCenter: center)
-        let host = UIViewController()
-        let window = try await makeTestWindow(
-            frame: CGRect(x: 0, y: 0, width: 390, height: 700),
-            rootViewController: host)
-        defer {
-            terminal.removeFromSuperview()
-            window.isHidden = true
-        }
-        terminal.frame = CGRect(x: 0, y: 0, width: 390, height: 360)
-        host.view.addSubview(terminal)
-        window.layoutIfNeeded()
-
-        try await waitForGridReportsToSettle { reportedGrids.count }
-        let initialRows = try #require(reportedGrids.last?.rows)
-        reportedGrids.removeAll()
-
-        // The handoff itself: the replacement surface claims the keyboard as
-        // it reaches the window, and freezes its grid until that settles.
-        // This test drives the settle explicitly, so the wall-clock fallback
-        // must stay out of it: on a loaded runner the steps below stretched
-        // past its 500ms and it thawed the freeze mid-handoff (#225).
-        terminal.keyboardTransitionFallbackDelay = 60
-        terminal.removeFromSuperview()
-        terminal.raisesKeyboardWhenReady = true
-        host.view.addSubview(terminal)
-        // The freeze below belongs to a keyboard this terminal actually
-        // claimed: a refused claim gives it up on the spot, and would leave
-        // the coalescing assertions measuring nothing.
-        #expect(terminal.isFirstResponder)
-
-        for height: CGFloat in [440, 520, 600] {
-            terminal.frame.size.height = height
-            terminal.setNeedsLayout()
-            terminal.layoutIfNeeded()
-            try await Task.sleep(for: .milliseconds(30))
-        }
-
-        #expect(reportedGrids.isEmpty)
-        terminal.finishKeyboardTransitionLayout()
-        try await waitForGridReportsToSettle { reportedGrids.count }
-
-        #expect(reportedGrids.count == 1)
-        #expect(reportedGrids.last?.rows ?? 0 > initialRows)
-    }
-
-    /// The freeze must hold for as long as the handoff actually takes — a
-    /// loaded CI runner stretched one past half a second and the transient
-    /// grids escaped (#225). The stall here is the deterministic version of
-    /// that runner.
-    @MainActor
-    @Test func aSlowKeyboardHandoffStillCoalescesIntoOneResize() async throws {
-        var reportedGrids: [(columns: Int, rows: Int)] = []
-        let center = NotificationCenter()
-        let terminal = TerminalScreenView.makeConfiguredTerminal(
-            onSizeChanged: { columns, rows in
-                reportedGrids.append((columns, rows))
-            },
-            notificationCenter: center)
-        let host = UIViewController()
-        let window = try await makeTestWindow(
-            frame: CGRect(x: 0, y: 0, width: 390, height: 700),
-            rootViewController: host)
-        defer {
-            terminal.removeFromSuperview()
-            window.isHidden = true
-        }
-        terminal.frame = CGRect(x: 0, y: 0, width: 390, height: 360)
-        host.view.addSubview(terminal)
-        window.layoutIfNeeded()
-
-        try await waitForGridReportsToSettle { reportedGrids.count }
-        let initialRows = try #require(reportedGrids.last?.rows)
-        reportedGrids.removeAll()
-
-        terminal.keyboardTransitionFallbackDelay = 60
-        terminal.removeFromSuperview()
-        terminal.raisesKeyboardWhenReady = true
-        host.view.addSubview(terminal)
-        // The freeze below belongs to a keyboard this terminal actually
-        // claimed: a refused claim gives it up on the spot, and would leave
-        // the coalescing assertions measuring nothing.
-        #expect(terminal.isFirstResponder)
-
-        // A transient height, then a stall longer than the production
-        // fallback, then another — the shape of the handoff on the runner
-        // that leaked.
-        terminal.frame.size.height = 440
-        terminal.setNeedsLayout()
-        terminal.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(600))
-        terminal.frame.size.height = 600
-        terminal.setNeedsLayout()
-        terminal.layoutIfNeeded()
-
-        #expect(reportedGrids.isEmpty)
-        terminal.finishKeyboardTransitionLayout()
-        try await waitForGridReportsToSettle { reportedGrids.count }
-
-        #expect(reportedGrids.count == 1)
-        #expect(reportedGrids.last?.rows ?? 0 > initialRows)
-    }
-
-    /// The freeze's other edge: a handoff whose settle signal never arrives
-    /// must not stay frozen forever. The fallback thaws it after its delay,
-    /// and the thaw itself still coalesces — one report, not one per
-    /// transient.
-    @MainActor
-    @Test func anUnsettledHandoffThawsThroughTheFallbackInOneResize() async throws {
-        var reportedGrids: [(columns: Int, rows: Int)] = []
-        let center = NotificationCenter()
-        let terminal = TerminalScreenView.makeConfiguredTerminal(
-            onSizeChanged: { columns, rows in
-                reportedGrids.append((columns, rows))
-            },
-            notificationCenter: center)
-        let host = UIViewController()
-        let window = try await makeTestWindow(
-            frame: CGRect(x: 0, y: 0, width: 390, height: 700),
-            rootViewController: host)
-        defer {
-            terminal.removeFromSuperview()
-            window.isHidden = true
-        }
-        terminal.frame = CGRect(x: 0, y: 0, width: 390, height: 360)
-        host.view.addSubview(terminal)
-        window.layoutIfNeeded()
-
-        try await waitForGridReportsToSettle { reportedGrids.count }
-        let initialRows = try #require(reportedGrids.last?.rows)
-        reportedGrids.removeAll()
-
-        terminal.keyboardTransitionFallbackDelay = 0.1
-        terminal.removeFromSuperview()
-        terminal.raisesKeyboardWhenReady = true
-        host.view.addSubview(terminal)
-        // The freeze below belongs to a keyboard this terminal actually
-        // claimed: a refused claim gives it up on the spot, and would leave
-        // the coalescing assertions measuring nothing.
-        #expect(terminal.isFirstResponder)
-
-        terminal.frame.size.height = 600
-        terminal.setNeedsLayout()
-        terminal.layoutIfNeeded()
-
-        // No settle signal, no explicit finish — only the fallback ends this.
-        try await waitForGridReportsToSettle { reportedGrids.count }
-
-        #expect(reportedGrids.count == 1)
-        #expect(reportedGrids.last?.rows ?? 0 > initialRows)
-    }
-
     /// A dismissal is the case that has to be exact, so it does not wait on
     /// anything: SwiftUI's own avoidance retracted in two stages, the second
     /// landing a third of a second after the keyboard had gone, which cost the
@@ -1563,15 +863,13 @@ struct TerminalAttachTests {
     @MainActor
     @Test func aConfirmedDismissalReleasesTheSystemPinUntilTheNextPresentation() async throws {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(notificationCenter: center) { frame in
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { frame in
             frame.height == 403 ? 383 : 48.5
         }
-        inset.dismissalConfirmationDelay = .milliseconds(30)
         let fullFrame = CGRect(x: 0, y: 973, width: 1032, height: 403)
 
-        center.post(
-            name: UIResponder.keyboardWillShowNotification, object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: fullFrame])
+        try await Self.present(fullFrame, on: center, clock: clock)
         try #require(await Self.eventually { inset.height == 383 })
         #expect(Self.systemContentInset(inset) == 383)
 
@@ -1588,6 +886,7 @@ struct TerminalAttachTests {
         #expect(inset.isConfirmingDismissal)
         #expect(Self.systemContentInset(inset) == 383)
 
+        try #require(await clock.pass(TerminalKeyboardInset.dismissalConfirmationDelay))
         try #require(await Self.eventually { inset.isSoftwareKeyboardDismissed })
         #expect(Self.systemContentInset(inset) == 0)
         #expect(inset.lastPresentedHeight == 383)
@@ -1598,6 +897,7 @@ struct TerminalAttachTests {
         #expect(!inset.isSoftwareKeyboardDismissed)
         #expect(!inset.isConfirmingDismissal)
         #expect(Self.systemContentInset(inset) == 383)
+        try #require(await clock.pass(TerminalKeyboardInset.coalesceDelay))
         try #require(await Self.eventually { inset.height == 383 })
         #expect(Self.systemContentInset(inset) == 383)
     }
@@ -1608,23 +908,21 @@ struct TerminalAttachTests {
     @MainActor
     @Test func aWillHideAnsweredByAPresentationKeepsTheSystemPin() async throws {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(notificationCenter: center) { _ in 383 }
-        inset.dismissalConfirmationDelay = .milliseconds(30)
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { _ in 383 }
         let frame = CGRect(x: 0, y: 973, width: 1032, height: 403)
 
-        center.post(
-            name: UIResponder.keyboardWillShowNotification, object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: frame])
+        try await Self.present(frame, on: center, clock: clock)
         try #require(await Self.eventually { inset.height == 383 })
         center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
         #expect(inset.isConfirmingDismissal)
-        center.post(
-            name: UIResponder.keyboardWillShowNotification, object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: frame])
+        try #require(await clock.parks(for: TerminalKeyboardInset.dismissalConfirmationDelay))
+        try await Self.present(frame, on: center, clock: clock)
 
         // The presentation cancelled the only timer that could confirm.
         #expect(!inset.isConfirmingDismissal)
         try #require(await Self.eventually { inset.height == 383 })
+        #expect(clock.advance(TerminalKeyboardInset.dismissalConfirmationDelay) == 0)
         #expect(!inset.isSoftwareKeyboardDismissed)
         #expect(Self.systemContentInset(inset) == 383)
     }
@@ -1637,21 +935,18 @@ struct TerminalAttachTests {
     @MainActor
     @Test func expectingTheSoftwareKeyboardRestoresThePinUntilItFailsToPresent() async throws {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(notificationCenter: center) { _ in 383 }
-        inset.dismissalConfirmationDelay = .milliseconds(30)
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { _ in 383 }
 
-        center.post(
-            name: UIResponder.keyboardWillShowNotification, object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: CGRect(
-                x: 0, y: 973, width: 1032, height: 403)])
-        try #require(await Self.eventually { inset.height == 383 })
-        center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
+        try await Self.presentThenHide(inset, center: center, clock: clock)
+        try #require(await clock.pass(TerminalKeyboardInset.dismissalConfirmationDelay))
         try #require(await Self.eventually { inset.isSoftwareKeyboardDismissed })
 
         inset.expectSoftwareKeyboard()
         #expect(!inset.isSoftwareKeyboardDismissed)
         #expect(Self.systemContentInset(inset) == 383)
 
+        try #require(await clock.pass(TerminalKeyboardInset.dismissalConfirmationDelay))
         try #require(await Self.eventually { inset.isSoftwareKeyboardDismissed })
         #expect(Self.systemContentInset(inset) == 0)
     }
@@ -1664,22 +959,26 @@ struct TerminalAttachTests {
     @MainActor
     @Test func aHideBeforeAHandoffIsSettledByItsFallback() async throws {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(notificationCenter: center) { _ in 383 }
-        inset.dismissalConfirmationDelay = .milliseconds(30)
-        inset.responderHandoffFallbackDelay = .milliseconds(30)
-        try await Self.presentThenHide(inset, center: center)
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { _ in 383 }
+        try await Self.presentThenHide(inset, center: center, clock: clock)
 
         var expiredID: UUID?
         let handoffID = inset.beginResponderHandoff(currentHeight: { 0 }) {
             expiredID = $0
         }
+        // The Composer takes first responder, but with a hardware keyboard
+        // no frame settles it.
+        inset.acceptResponderHandoff(handoffID)
         #expect(!inset.isConfirmingDismissal)
         #expect(!inset.isSoftwareKeyboardDismissed)
         // Composer's `.system` pin still holds while the freeze is active.
         #expect(Self.systemContentInset(inset) == 383)
 
+        try #require(await clock.pass(TerminalKeyboardInset.responderHandoffFallbackDelay))
         try #require(await Self.eventually { expiredID == handoffID })
         #expect(!inset.isHoldingHandoffHeight)
+        try #require(await clock.pass(TerminalKeyboardInset.dismissalConfirmationDelay))
         try #require(await Self.eventually { inset.isSoftwareKeyboardDismissed })
         #expect(inset.height == 0)
         #expect(Self.systemContentInset(inset) == 0)
@@ -1690,10 +989,10 @@ struct TerminalAttachTests {
     @MainActor
     @Test func aConfirmationExpiringWhileHoldingIsSettledOnCancel() async throws {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(notificationCenter: center) { _ in 383 }
-        inset.dismissalConfirmationDelay = .milliseconds(30)
-        inset.responderHandoffFallbackDelay = .seconds(60)
-        try await Self.presentThenHide(inset, center: center)
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { _ in 383 }
+        try await Self.presentThenHide(inset, center: center, clock: clock)
+        try #require(await clock.pass(TerminalKeyboardInset.dismissalConfirmationDelay))
         try #require(await Self.eventually { inset.isSoftwareKeyboardDismissed })
 
         let handoffID = inset.beginResponderHandoff()
@@ -1701,12 +1000,14 @@ struct TerminalAttachTests {
         // with a hardware keyboard nothing presents.
         inset.expectSoftwareKeyboard()
         #expect(inset.isConfirmingDismissal)
+        try #require(await clock.pass(TerminalKeyboardInset.dismissalConfirmationDelay))
         try #require(await Self.eventually { !inset.isConfirmingDismissal })
         #expect(inset.isHoldingHandoffHeight)
         #expect(!inset.isSoftwareKeyboardDismissed)
 
         inset.cancelResponderHandoff(handoffID, currentHeight: { 0 })
         #expect(!inset.isHoldingHandoffHeight)
+        try #require(await clock.pass(TerminalKeyboardInset.dismissalConfirmationDelay))
         try #require(await Self.eventually { inset.isSoftwareKeyboardDismissed })
         #expect(Self.systemContentInset(inset) == 0)
     }
@@ -1721,10 +1022,9 @@ struct TerminalAttachTests {
         measured: CGFloat?
     ) async throws {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(notificationCenter: center) { _ in 383 }
-        inset.dismissalConfirmationDelay = .milliseconds(30)
-        inset.destinationResponderHandoffFallbackDelay = .seconds(60)
-        try await Self.presentThenHide(inset, center: center)
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { _ in 383 }
+        try await Self.presentThenHide(inset, center: center, clock: clock)
 
         // Entry precondition, checked in the same synchronous section as
         // the begin: the dismissal is still pending, not already confirmed.
@@ -1745,6 +1045,7 @@ struct TerminalAttachTests {
             // The end re-armed the confirmation the begin had carried.
             #expect(inset.isConfirmingDismissal)
             #expect(!inset.isSoftwareKeyboardDismissed)
+            try #require(await clock.pass(TerminalKeyboardInset.dismissalConfirmationDelay))
             try #require(await Self.eventually { inset.isSoftwareKeyboardDismissed })
             #expect(Self.systemContentInset(inset) == 0)
         }
@@ -1761,11 +1062,10 @@ struct TerminalAttachTests {
         exit: String
     ) async throws {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(notificationCenter: center) { _ in 383 }
-        inset.dismissalConfirmationDelay = .milliseconds(30)
-        inset.responderHandoffFallbackDelay = exit == "fallback" ? .milliseconds(30) : .seconds(60)
-        inset.destinationResponderHandoffFallbackDelay = .seconds(60)
-        try await Self.presentThenHide(inset, center: center)
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { _ in 383 }
+        try await Self.presentThenHide(inset, center: center, clock: clock)
+        try #require(await clock.pass(TerminalKeyboardInset.dismissalConfirmationDelay))
         try #require(await Self.eventually { inset.isSoftwareKeyboardDismissed })
         #expect(!inset.isConfirmingDismissal)
 
@@ -1787,6 +1087,7 @@ struct TerminalAttachTests {
         case "cancel":
             inset.cancelResponderHandoff(handoffID, currentHeight: { 383 })
         default:
+            try #require(await clock.pass(TerminalKeyboardInset.responderHandoffAcceptanceDelay))
             try #require(await Self.eventually { !inset.isHoldingHandoffHeight })
         }
 
@@ -1806,11 +1107,11 @@ struct TerminalAttachTests {
         async throws
     {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(
-            notificationCenter: center, measure: Self.iPadProPortraitCoverage)
-        inset.dismissalConfirmationDelay = .milliseconds(30)
+        let clock = ManualClock()
+        let inset = Self.makeInset(
+            center: center, clock: clock, measure: Self.iPadProPortraitCoverage)
 
-        try await Self.focusWithHardwareKeyboard(inset, center: center)
+        try await Self.focusWithHardwareKeyboard(inset, center: center, clock: clock)
 
         let softwareKeyboard = CGRect(x: 0, y: 973, width: 1032, height: 403)
         center.post(
@@ -1821,6 +1122,7 @@ struct TerminalAttachTests {
             userInfo: [UIResponder.keyboardFrameEndUserInfoKey: softwareKeyboard])
         #expect(!inset.isSoftwareKeyboardDismissed)
         #expect(!inset.isConfirmingDismissal)
+        try #require(await clock.pass(TerminalKeyboardInset.coalesceDelay))
         try #require(await Self.eventually { inset.height == 383 })
         #expect(!inset.isSoftwareKeyboardDismissed)
         #expect(Self.systemContentInset(inset) == 383)
@@ -1840,14 +1142,14 @@ struct TerminalAttachTests {
         async throws
     {
         let center = NotificationCenter()
+        let clock = ManualClock()
         var windowKeyboardHeight: CGFloat? = 0
-        let inset = TerminalKeyboardInset(
-            notificationCenter: center,
+        let inset = Self.makeInset(
+            center: center, clock: clock,
             measure: Self.iPadProPortraitCoverage,
             measureWindowKeyboard: { windowKeyboardHeight })
-        inset.dismissalConfirmationDelay = .milliseconds(30)
 
-        try await Self.focusWithHardwareKeyboard(inset, center: center)
+        try await Self.focusWithHardwareKeyboard(inset, center: center, clock: clock)
 
         windowKeyboardHeight = 383
         center.post(
@@ -1867,59 +1169,21 @@ struct TerminalAttachTests {
             inset: inset, presentation: .system).contentInset == 383)
     }
 
-    /// A screen that comes up under a keyboard the previous screen left up
-    /// lays out against it from the first frame instead of starting at zero
-    /// and riding up on the next notification; a keyboard-free window and a
-    /// window that does not own the keyboard leave the inset untouched.
-    @MainActor
-    @Test func anInheritedKeyboardIsAdoptedFromTheLayoutGuideOnAppear() async throws {
-        let window = try await makeTestWindow(
-            frame: CGRect(x: 0, y: 0, width: 390, height: 700),
-            rootViewController: UIViewController())
-        defer { window.isHidden = true }
-        var windowKeyboardHeight: CGFloat? = 301
-        let inset = TerminalKeyboardInset(
-            notificationCenter: NotificationCenter(),
-            measure: Self.iPadProPortraitCoverage,
-            measureWindowKeyboard: { windowKeyboardHeight })
-        inset.dismissalConfirmationDelay = .milliseconds(30)
-        inset.expectSoftwareKeyboard()
-
-        inset.inheritPresentedKeyboard(in: window)
-        #expect(inset.height == 301)
-        #expect(inset.lastPresentedHeight == 301)
-        try await Task.sleep(for: .milliseconds(80))
-        #expect(!inset.isSoftwareKeyboardDismissed, "an adopted keyboard is not an unanswered will-hide")
-
-        let untouched = TerminalKeyboardInset(
-            notificationCenter: NotificationCenter(),
-            measure: Self.iPadProPortraitCoverage,
-            measureWindowKeyboard: { windowKeyboardHeight })
-        windowKeyboardHeight = 0
-        untouched.inheritPresentedKeyboard(in: window)
-        windowKeyboardHeight = nil
-        untouched.inheritPresentedKeyboard(in: window)
-        #expect(untouched.height == 0)
-        #expect(untouched.lastPresentedHeight == 0)
-    }
-
     /// The did-show reconciliation is only for a dropped presentation. A
     /// measured frame stays authoritative over the layout guide, and a
     /// below-screen frame answered by a will-hide is a dismissal.
     @MainActor
     @Test func aDidShowLeavesMeasuredPresentationsAndDismissalsAlone() async throws {
         let center = NotificationCenter()
+        let clock = ManualClock()
         var windowKeyboardHeight: CGFloat? = 300
-        let inset = TerminalKeyboardInset(
-            notificationCenter: center,
+        let inset = Self.makeInset(
+            center: center, clock: clock,
             measure: Self.iPadProPortraitCoverage,
             measureWindowKeyboard: { windowKeyboardHeight })
-        inset.dismissalConfirmationDelay = .milliseconds(30)
 
-        center.post(
-            name: UIResponder.keyboardWillShowNotification, object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: CGRect(
-                x: 0, y: 973, width: 1032, height: 403)])
+        try await Self.present(
+            CGRect(x: 0, y: 973, width: 1032, height: 403), on: center, clock: clock)
         try #require(await Self.eventually { inset.height == 383 })
         center.post(name: UIResponder.keyboardDidShowNotification, object: nil)
         #expect(inset.height == 383)
@@ -1935,119 +1199,31 @@ struct TerminalAttachTests {
         #expect(inset.isConfirmingDismissal)
     }
 
-    /// The did-show reconciliation reads the real keyboard layout guide. On
-    /// the iPad a `UIWindow`'s own `keyboardLayoutGuide` kept a `.zero`
-    /// layout frame under a visible keyboard, so the dropped presentation
-    /// settled at nothing; the window's root view tracks the keyboard. Needs
-    /// a device that presents the software keyboard.
+    /// Back from the Notification Center, an iPhone kept a frame covering the
+    /// bottom of the window with no keyboard on screen and nothing after it.
+    /// The scene's activation settles the inset against the window.
     @MainActor
-    @Test func aDroppedPresentationSettlesAgainstTheWindowsLiveKeyboardLayoutGuide()
-        async throws
-    {
-        let controller = UIViewController()
-        let field = UITextField(frame: CGRect(x: 20, y: 80, width: 240, height: 44))
-        controller.view.addSubview(field)
-        let window = try await makeTestWindow(
-            frame: UIScreen.main.bounds, rootViewController: controller)
-        defer {
-            field.resignFirstResponder()
-            window.isHidden = true
-        }
+    @Test func activationDismissesAHeightTheWindowShowsNoKeyboardFor() async throws {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(notificationCenter: center)
-        inset.attach(to: window)
+        let clock = ManualClock()
+        let phone = CGRect(x: 0, y: 0, width: 402, height: 874)
+        let inset = Self.makeInset(
+            center: center, clock: clock,
+            measure: {
+                TerminalKeyboardInset.insetHeight(
+                    covered: phone.intersection($0).height, bottomSafeArea: 34)
+            },
+            measureWindowKeyboard: { 0 })
 
-        #expect(field.becomeFirstResponder())
-        try #require(await Self.eventually {
-            (TerminalKeyboardInset.layoutGuideHeight(in: window) ?? 0) > 0
-        })
-        let keyboardHeight = try #require(TerminalKeyboardInset.layoutGuideHeight(in: window))
+        try await Self.present(
+            CGRect(x: 0, y: 781, width: 402, height: 328), on: center, clock: clock)
+        try #require(await Self.eventually { inset.height == 59 })
+        #expect(inset.keyboardRideTarget > 0)
 
-        center.post(
-            name: UIResponder.keyboardWillShowNotification, object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: CGRect(
-                x: 0, y: window.bounds.maxY, width: window.bounds.width,
-                height: keyboardHeight + window.safeAreaInsets.bottom)])
+        center.post(name: UIScene.didActivateNotification, object: nil)
         #expect(inset.height == 0)
-
-        center.post(name: UIResponder.keyboardDidShowNotification, object: nil)
-        #expect(inset.height == keyboardHeight)
-        #expect(!inset.isSoftwareKeyboardDismissed)
-    }
-
-    /// The Composer ends its keyboard handoff when a settled frame matches
-    /// the keyboard layout guide. Matched against the window's own guide,
-    /// which never leaves `.zero`, no frame ever matched and every handoff
-    /// waited out its fallback. Needs a device that presents the software
-    /// keyboard.
-    @MainActor
-    @Test func theComposerSettlesItsHandoffAgainstTheLiveKeyboardLayoutGuide()
-        async throws
-    {
-        let controller = UIViewController()
-        let composer = AgentComposerUITextView(
-            frame: CGRect(x: 20, y: 80, width: 240, height: 44))
-        composer.updateKeyboard(presentation: .system)
-        controller.view.addSubview(composer)
-        let window = try await makeTestWindow(
-            frame: UIScreen.main.bounds, rootViewController: controller)
-        defer {
-            composer.resignFirstResponder()
-            window.isHidden = true
-        }
-        var settledIDs: [UUID] = []
-        composer.onKeyboardHandoffSettled = { settledIDs.append($0) }
-
-        let id = UUID()
-        #expect(composer.requestKeyboardHandoff(id: id))
-        try #require(await Self.eventually { !settledIDs.isEmpty })
-        #expect(settledIDs == [id])
-        #expect((TerminalKeyboardInset.layoutGuideHeight(in: window) ?? 0) > 0)
-    }
-
-    /// iOS 26 publishes the settled frame from inside `becomeFirstResponder`
-    /// when the keyboard changes hands. The requester only records the
-    /// handoff once the request returns, so the settle must reach it after.
-    @MainActor
-    @Test func aSettleRaisedInsideTheComposersRequestIsReportedAfterItReturns()
-        async throws
-    {
-        let controller = UIViewController()
-        let previousOwner = UITextField(frame: CGRect(x: 20, y: 20, width: 240, height: 44))
-        let composer = AgentComposerUITextView(
-            frame: CGRect(x: 20, y: 80, width: 240, height: 44))
-        composer.updateKeyboard(presentation: .system)
-        controller.view.addSubview(previousOwner)
-        controller.view.addSubview(composer)
-        let window = try await makeTestWindow(
-            frame: UIScreen.main.bounds, rootViewController: controller)
-        defer {
-            composer.resignFirstResponder()
-            previousOwner.resignFirstResponder()
-            window.isHidden = true
-        }
-        previousOwner.becomeFirstResponder()
-        try #require(await Self.eventually {
-            (TerminalKeyboardInset.layoutGuideHeight(in: window) ?? 0) > 0
-        })
-        let guideFrame = try #require(TerminalKeyboardInset.keyboardLayoutGuideFrame(in: window))
-        let settledFrame = window.convert(guideFrame, to: window.screen.coordinateSpace)
-        let observer = NotificationCenter.default.addObserver(
-            forName: UITextView.textDidBeginEditingNotification, object: composer, queue: nil
-        ) { _ in
-            NotificationCenter.default.post(
-                name: UIResponder.keyboardDidChangeFrameNotification, object: nil,
-                userInfo: [UIResponder.keyboardFrameEndUserInfoKey: settledFrame])
-        }
-        defer { NotificationCenter.default.removeObserver(observer) }
-        var settledIDs: [UUID] = []
-        composer.onKeyboardHandoffSettled = { settledIDs.append($0) }
-
-        let id = UUID()
-        #expect(composer.requestKeyboardHandoff(id: id))
-        #expect(settledIDs.isEmpty)
-        try #require(await Self.eventually { !settledIDs.isEmpty })
-        #expect(settledIDs == [id])
+        #expect(inset.keyboardRideTarget == 0)
+        #expect(inset.isConfirmingDismissal)
     }
 
     /// Focusing the Composer with a hardware keyboard attached, as the iPad
@@ -2055,7 +1231,7 @@ struct TerminalAttachTests {
     /// will-hide, confirmed.
     @MainActor
     private static func focusWithHardwareKeyboard(
-        _ inset: TerminalKeyboardInset, center: NotificationCenter
+        _ inset: TerminalKeyboardInset, center: NotificationCenter, clock: ManualClock
     ) async throws {
         center.post(
             name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
@@ -2063,6 +1239,7 @@ struct TerminalAttachTests {
                 x: 0, y: 1376, width: 1032, height: 0)])
         center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
         #expect(inset.height == 0)
+        try #require(await clock.pass(TerminalKeyboardInset.dismissalConfirmationDelay))
         try #require(await eventually { inset.isSoftwareKeyboardDismissed })
         #expect(systemContentInset(inset) == 0)
     }
@@ -2078,16 +1255,48 @@ struct TerminalAttachTests {
 
     @MainActor
     private static func presentThenHide(
-        _ inset: TerminalKeyboardInset, center: NotificationCenter
+        _ inset: TerminalKeyboardInset, center: NotificationCenter, clock: ManualClock
     ) async throws {
-        center.post(
-            name: UIResponder.keyboardWillShowNotification, object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: CGRect(
-                x: 0, y: 973, width: 1032, height: 403)])
+        try await present(
+            CGRect(x: 0, y: 973, width: 1032, height: 403), on: center, clock: clock)
         try #require(await eventually { inset.height == 383 })
         center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
         #expect(inset.height == 0)
         #expect(inset.isConfirmingDismissal)
+    }
+
+    /// A terminal destination's own handoff timeout, which the Agent passes
+    /// on when the terminal accepts.
+    private static let terminalLeash = HeelerTerminalView.keyboardTransitionFallbackDelay
+
+    /// An inset whose timers all wait on `clock`, so only the test moves
+    /// time: a deadline it does not pass never fires, however slow the
+    /// runner.
+    @MainActor
+    private static func makeInset(
+        center: NotificationCenter,
+        clock: ManualClock,
+        measure: @escaping @MainActor (CGRect) -> CGFloat?,
+        measureWindowKeyboard: (@MainActor () -> CGFloat?)? = nil
+    ) -> TerminalKeyboardInset {
+        TerminalKeyboardInset(
+            notificationCenter: center,
+            measure: measure,
+            measureWindowKeyboard: measureWindowKeyboard,
+            sleep: clock.parkedSleep(for:),
+            handoffSleep: clock.parkedSleep(for:))
+    }
+
+    /// Presents a keyboard ending at `frame` and passes the presentation's
+    /// coalesce. The height lands once the inset's timer runs.
+    @MainActor
+    private static func present(
+        _ frame: CGRect, on center: NotificationCenter, clock: ManualClock
+    ) async throws {
+        center.post(
+            name: UIResponder.keyboardWillShowNotification, object: nil,
+            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: frame])
+        try #require(await clock.pass(TerminalKeyboardInset.coalesceDelay))
     }
 
     @MainActor
@@ -2107,10 +1316,11 @@ struct TerminalAttachTests {
         timeout: Duration = .seconds(5),
         _ condition: @MainActor () -> Bool
     ) async -> Bool {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
             if condition() { return true }
             try? await Task.sleep(for: .milliseconds(5))
+            budget.charge()
         }
         return condition()
     }
@@ -2122,23 +1332,24 @@ struct TerminalAttachTests {
     @MainActor
     @Test func toolsModeIgnoresCandidateRowTransitionFrames() async throws {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(notificationCenter: center) { frame in
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { frame in
             frame.height == 436 ? 402 : 365
         }
         let completeFrame = CGRect(x: 0, y: 554, width: 440, height: 436)
         let withoutCandidateRow = CGRect(x: 0, y: 591, width: 440, height: 399)
 
-        center.post(
-            name: UIResponder.keyboardWillShowNotification, object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: completeFrame])
-        try await Task.sleep(for: .milliseconds(120))
-        #expect(inset.height == 402)
+        try await Self.present(completeFrame, on: center, clock: clock)
+        try #require(await Self.eventually { inset.height == 402 })
 
         inset.pauseHeightCapture()
         center.post(
             name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
             userInfo: [UIResponder.keyboardFrameEndUserInfoKey: withoutCandidateRow])
-        try await Task.sleep(for: .milliseconds(120))
+        // The shorter frame is dropped as it arrives: nothing rides it, and
+        // no coalesce waits to land it.
+        #expect(inset.keyboardRideTarget == 402)
+        #expect(clock.advance(TerminalKeyboardInset.coalesceDelay) == 0)
         #expect(inset.height == 402)
         #expect(inset.lastPresentedHeight == 402)
 
@@ -2147,11 +1358,38 @@ struct TerminalAttachTests {
         #expect(inset.lastPresentedHeight == 402)
 
         inset.resumeHeightCapture()
+        try await Self.present(completeFrame, on: center, clock: clock)
+        try #require(await Self.eventually { inset.height == 402 })
+    }
+
+    /// A presentation moves the ride at once and the height only after its
+    /// coalesce. Switching to Tools inside that window lands the presentation
+    /// instead of dropping it, so the dock keeps the keyboard that was on
+    /// screen and the ride stays with the height.
+    @MainActor
+    @Test func pausingCaptureLandsAPresentationStillCoalescing() async throws {
+        let center = NotificationCenter()
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { frame in
+            frame.height == 436 ? 402 : 365
+        }
+        let completeFrame = CGRect(x: 0, y: 554, width: 440, height: 436)
+        let withoutCandidateRow = CGRect(x: 0, y: 591, width: 440, height: 399)
+
+        try await Self.present(withoutCandidateRow, on: center, clock: clock)
+        try #require(await Self.eventually { inset.height == 365 })
+
         center.post(
-            name: UIResponder.keyboardWillShowNotification, object: nil,
+            name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
             userInfo: [UIResponder.keyboardFrameEndUserInfoKey: completeFrame])
-        try await Task.sleep(for: .milliseconds(120))
+        try #require(await clock.parks(for: TerminalKeyboardInset.coalesceDelay))
+        #expect(inset.keyboardRideTarget == 402)
+        #expect(inset.height == 365)
+
+        inset.pauseHeightCapture()
         #expect(inset.height == 402)
+        #expect(inset.lastPresentedHeight == 402)
+        #expect(inset.keyboardRideTarget == 402)
     }
 
     /// Moving a visible system keyboard between Composer and Direct Input can
@@ -2169,8 +1407,7 @@ struct TerminalAttachTests {
         center.post(
             name: UIResponder.keyboardWillShowNotification, object: nil,
             userInfo: [UIResponder.keyboardFrameEndUserInfoKey: completeFrame])
-        try await Task.sleep(for: .milliseconds(120))
-        #expect(inset.height == 402)
+        try #require(await Self.eventually { inset.height == 402 })
 
         let handoffID = inset.beginResponderHandoff()
         center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
@@ -2201,14 +1438,11 @@ struct TerminalAttachTests {
     @Test(arguments: [CGFloat(375), 402, 429])
     func endingAHandoffAdoptsTheSettledKeyboardHeight(measured: CGFloat) async throws {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(notificationCenter: center) { _ in 402 }
-        inset.destinationResponderHandoffFallbackDelay = .seconds(60)
-        center.post(
-            name: UIResponder.keyboardWillShowNotification, object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: CGRect(
-                x: 0, y: 554, width: 440, height: 436)])
-        try await Task.sleep(for: .milliseconds(120))
-        #expect(inset.height == 402)
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { _ in 402 }
+        try await Self.present(
+            CGRect(x: 0, y: 554, width: 440, height: 436), on: center, clock: clock)
+        try #require(await Self.eventually { inset.height == 402 })
 
         let handoffID = inset.beginDestinationOwnedResponderHandoff()
         center.post(
@@ -2227,20 +1461,21 @@ struct TerminalAttachTests {
     }
 
     /// A scene transition can emit will-hide without a matching did-frame.
-    /// The safety leash must release the hold, notify its owner, and reconcile
-    /// a hide that never received a destination frame.
+    /// The Composer has no timeout of its own once it accepts, so the owner's
+    /// fallback must release the hold, notify its owner, and reconcile a hide
+    /// that never received a destination frame. With no window to measure,
+    /// the hide is trusted either side of acceptance, as it would be with no
+    /// handoff.
     @MainActor
-    @Test func responderHandoffFallbackReleasesAnUnsettledFreeze() async throws {
+    @Test(arguments: [true, false])
+    func responderHandoffFallbackReleasesAnUnsettledFreeze(accepted: Bool) async throws {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(notificationCenter: center) { _ in 402 }
-        inset.responderHandoffFallbackDelay = .milliseconds(50)
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { _ in 402 }
 
-        center.post(
-            name: UIResponder.keyboardWillShowNotification, object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: CGRect(
-                x: 0, y: 554, width: 440, height: 436)])
-        try await Task.sleep(for: .milliseconds(120))
-        #expect(inset.height == 402)
+        try await Self.present(
+            CGRect(x: 0, y: 554, width: 440, height: 436), on: center, clock: clock)
+        try #require(await Self.eventually { inset.height == 402 })
 
         var ownerHandoffID: UUID?
         var expiredHandoffID: UUID?
@@ -2251,11 +1486,17 @@ struct TerminalAttachTests {
             }
         })
         ownerHandoffID = handoffID
+        if accepted {
+            inset.acceptResponderHandoff(handoffID)
+        }
         center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
-        try await Task.sleep(for: .milliseconds(80))
+        try #require(await clock.pass(
+            accepted
+                ? TerminalKeyboardInset.responderHandoffFallbackDelay
+                : TerminalKeyboardInset.responderHandoffAcceptanceDelay))
+        try #require(await Self.eventually { expiredHandoffID == handoffID })
 
         #expect(!inset.isHoldingHandoffHeight)
-        #expect(expiredHandoffID == handoffID)
         #expect(ownerHandoffID == nil)
         #expect(inset.height == 0)
         #expect(inset.lastPresentedHeight == 402)
@@ -2266,80 +1507,252 @@ struct TerminalAttachTests {
     @MainActor
     @Test func responderHandoffFallbackUsesTheOwningWindowHeight() async throws {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(notificationCenter: center) { _ in 402 }
-        inset.responderHandoffFallbackDelay = .milliseconds(50)
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { _ in 402 }
 
-        center.post(
-            name: UIResponder.keyboardWillShowNotification, object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: CGRect(
-                x: 0, y: 554, width: 440, height: 436)])
-        try await Task.sleep(for: .milliseconds(120))
-        #expect(inset.height == 402)
+        try await Self.present(
+            CGRect(x: 0, y: 554, width: 440, height: 436), on: center, clock: clock)
+        try #require(await Self.eventually { inset.height == 402 })
 
-        _ = inset.beginResponderHandoff(currentHeight: { 402 })
+        let handoffID = inset.beginResponderHandoff(currentHeight: { 402 })
+        inset.acceptResponderHandoff(handoffID)
         center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
-        try await Task.sleep(for: .milliseconds(80))
+        try #require(await clock.pass(TerminalKeyboardInset.responderHandoffFallbackDelay))
+        try #require(await Self.eventually { !inset.isHoldingHandoffHeight })
 
-        #expect(!inset.isHoldingHandoffHeight)
         #expect(inset.height == 402)
         #expect(inset.lastPresentedHeight == 402)
     }
 
-    /// Composer-to-Direct already has the destination terminal's bounded
-    /// fallback. A second inset-owned timer starts earlier and can commit a
-    /// transient hide before the terminal gets its final frame.
+    /// The owner's guard from the switch only waits for the destination to
+    /// accept. On a slow main thread that can take over a second, longer than
+    /// the destination's own timeout, and the destination is then still
+    /// settling: a release there exposes the transient frames the freeze
+    /// holds back (a will-hide applies zero at once) and drops the settle
+    /// that measures the keyboard the destination kept (#634). Accepting
+    /// hands the timing to the destination: the terminal's own leash, and
+    /// for the Composer, which has none, the owner's fallback from then on.
     @MainActor
-    @Test func destinationOwnedFallbackKeepsTheInsetFrozen() async throws {
+    @Test(arguments: ["Composer to Direct Input", "Direct Input to Composer"])
+    func anAcceptedDestinationKeepsTheFreezeUntilItSettles(handoff: String) async throws {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(notificationCenter: center) { _ in 402 }
-        inset.responderHandoffFallbackDelay = .milliseconds(50)
-        inset.destinationResponderHandoffFallbackDelay = .milliseconds(200)
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { _ in 294 }
+        try await Self.present(
+            CGRect(x: 0, y: 546, width: 402, height: 328), on: center, clock: clock)
+        try #require(await Self.eventually { inset.height == 294 })
 
-        center.post(
-            name: UIResponder.keyboardWillShowNotification, object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: CGRect(
-                x: 0, y: 554, width: 440, height: 436)])
-        try await Task.sleep(for: .milliseconds(120))
-        #expect(inset.height == 402)
-
-        let handoffID = inset.beginDestinationOwnedResponderHandoff()
+        var expiredID: UUID?
+        let toDirectInput = handoff == "Composer to Direct Input"
+        let handoffID: UUID
+        if toDirectInput {
+            handoffID = inset.beginDestinationOwnedResponderHandoff(currentHeight: { 267 }) {
+                expiredID = $0
+            }
+        } else {
+            handoffID = inset.beginResponderHandoff(currentHeight: { 267 }) { expiredID = $0 }
+        }
+        // The request reaches the destination a moment before the switch's
+        // guard would expire.
+        let acceptance = TerminalKeyboardInset.responderHandoffAcceptanceDelay
+        try #require(await clock.parks(for: acceptance))
+        clock.advance(acceptance - .milliseconds(1))
+        if toDirectInput {
+            inset.acceptResponderHandoff(handoffID, destinationTimeout: Self.terminalLeash)
+        } else {
+            inset.acceptResponderHandoff(handoffID)
+        }
+        try #require(await clock.parks(
+            for: toDirectInput
+                ? Self.terminalLeash + TerminalKeyboardInset.destinationResponderHandoffGrace
+                : TerminalKeyboardInset.responderHandoffFallbackDelay))
+        // Past the switch's guard, UIKit publishes a transient hide.
+        #expect(clock.advance(.milliseconds(2)) == 0, "the switch's guard outlived the acceptance")
         center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
-        try await Task.sleep(for: .milliseconds(80))
 
+        #expect(expiredID == nil)
         #expect(inset.isHoldingHandoffHeight)
-        #expect(inset.height == 402)
-        inset.endResponderHandoff(handoffID)
+        #expect(inset.height == 294)
+
+        // The destination's settle still ends the handoff, on the keyboard
+        // it kept.
+        inset.endResponderHandoff(handoffID, currentHeight: { 267 })
         #expect(!inset.isHoldingHandoffHeight)
-        #expect(inset.height == 402)
+        #expect(inset.height == 267)
+        #expect(!inset.isConfirmingDismissal)
+        #expect(!inset.isSoftwareKeyboardDismissed)
     }
 
-    /// A destination can disappear before its weakly captured terminal timer
-    /// fires. The inset owner has a later watchdog so that loss cannot leave
-    /// the shared handoff token frozen forever.
+    /// The Composer's request can reach it late too. Its timeout starts when
+    /// it accepts, not at the switch, so a slow request does not undo the
+    /// switch before the Composer could take the keyboard.
     @MainActor
-    @Test func destinationLossFallsBackThroughTheInsetOwner() async throws {
+    @Test func theComposersTimeoutStartsWhenItAccepts() async throws {
         let center = NotificationCenter()
-        let inset = TerminalKeyboardInset(notificationCenter: center) { _ in 402 }
-        inset.destinationResponderHandoffFallbackDelay = .milliseconds(50)
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { _ in 267 }
+        try await Self.present(
+            CGRect(x: 0, y: 573, width: 402, height: 301), on: center, clock: clock)
+        try #require(await Self.eventually { inset.height == 267 })
 
-        center.post(
-            name: UIResponder.keyboardWillShowNotification,
-            object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: CGRect(
-                x: 0, y: 554, width: 440, height: 436)])
-        try await Task.sleep(for: .milliseconds(120))
-        #expect(inset.height == 402)
+        var expiredID: UUID?
+        let handoffID = inset.beginResponderHandoff(currentHeight: { 294 }) {
+            expiredID = $0
+        }
+        // The request arrives a moment before the guard that waits for it
+        // expires, long past the Composer's own timeout from the switch.
+        let acceptance = TerminalKeyboardInset.responderHandoffAcceptanceDelay
+        let timeout = TerminalKeyboardInset.responderHandoffFallbackDelay
+        try #require(await clock.parks(for: acceptance))
+        #expect(clock.advance(acceptance - .milliseconds(1)) == 0)
+        #expect(expiredID == nil)
+        #expect(inset.isHoldingHandoffHeight)
+
+        inset.acceptResponderHandoff(handoffID)
+        try #require(await clock.parks(for: timeout))
+        // Past the switch's guard, which the acceptance replaced.
+        #expect(clock.advance(timeout - .milliseconds(1)) == 0)
+        #expect(inset.isHoldingHandoffHeight)
+        #expect(clock.advance(.milliseconds(1)) == 1)
+        try #require(await Self.eventually { expiredID == handoffID })
+        #expect(!inset.isHoldingHandoffHeight)
+        #expect(inset.height == 294)
+    }
+
+    /// A destination can disappear before it reports an outcome: before it
+    /// ever received the request, or after accepting it, when its weakly
+    /// captured timeout can no longer fire. The owner's guard catches both,
+    /// past the destination's own timeout once it accepted, so that loss
+    /// cannot leave the shared handoff token frozen forever.
+    @MainActor
+    @Test(arguments: ["before accepting", "after accepting"])
+    func destinationLossFallsBackThroughTheInsetOwner(lost: String) async throws {
+        let center = NotificationCenter()
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { _ in 402 }
+        try await Self.present(
+            CGRect(x: 0, y: 554, width: 440, height: 436), on: center, clock: clock)
+        try #require(await Self.eventually { inset.height == 402 })
 
         var expiredID: UUID?
         let handoffID = inset.beginDestinationOwnedResponderHandoff(
             currentHeight: { nil }
         ) { expiredID = $0 }
+        let guardDelay: Duration
+        if lost == "after accepting" {
+            inset.acceptResponderHandoff(handoffID, destinationTimeout: Self.terminalLeash)
+            guardDelay = Self.terminalLeash + TerminalKeyboardInset.destinationResponderHandoffGrace
+        } else {
+            guardDelay = TerminalKeyboardInset.responderHandoffAcceptanceDelay
+        }
         center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
-        try await Task.sleep(for: .milliseconds(80))
+        try #require(await clock.parks(for: guardDelay))
+        #expect(clock.advance(guardDelay - .milliseconds(1)) == 0)
+        #expect(inset.isHoldingHandoffHeight)
+        clock.advance(.milliseconds(1))
+        try #require(await Self.eventually { expiredID == handoffID })
 
-        #expect(expiredID == handoffID)
         #expect(!inset.isHoldingHandoffHeight)
         #expect(inset.height == 402)
+    }
+
+    /// The keyboard can change height inside the freeze (the Composer's
+    /// candidate bar going or coming, #629), and a destination that accepted
+    /// can still be lost before it settles. The frame that changed it was
+    /// discarded while holding, so the fallback adopts the keyboard the
+    /// window measures, as the destination's settle would have.
+    @MainActor
+    @Test(arguments: ["destination watchdog", "owner fallback"])
+    func aFallbackAdoptsTheKeyboardTheWindowMeasures(fallback: String) async throws {
+        let center = NotificationCenter()
+        // Composer to Direct Input drops the candidate bar; the way back
+        // raises it.
+        let (frozen, measured): (CGFloat, CGFloat) =
+            fallback == "owner fallback" ? (267, 294) : (294, 267)
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { _ in frozen }
+        try await Self.present(
+            CGRect(x: 0, y: 546, width: 402, height: 328), on: center, clock: clock)
+        try #require(await Self.eventually { inset.height == frozen })
+
+        var expiredID: UUID?
+        let handoffID: UUID
+        let guardDelay: Duration
+        if fallback == "owner fallback" {
+            handoffID = inset.beginResponderHandoff(currentHeight: { measured }) {
+                expiredID = $0
+            }
+            inset.acceptResponderHandoff(handoffID)
+            guardDelay = TerminalKeyboardInset.responderHandoffFallbackDelay
+        } else {
+            handoffID = inset.beginDestinationOwnedResponderHandoff(
+                currentHeight: { measured }
+            ) { expiredID = $0 }
+            inset.acceptResponderHandoff(handoffID, destinationTimeout: Self.terminalLeash)
+            guardDelay = Self.terminalLeash + TerminalKeyboardInset.destinationResponderHandoffGrace
+        }
+        try #require(await clock.pass(guardDelay))
+        try #require(await Self.eventually { expiredID == handoffID })
+
+        #expect(!inset.isHoldingHandoffHeight)
+        try #require(await Self.eventually { inset.height == measured })
+        #expect(inset.lastPresentedHeight == measured)
+        #expect(!inset.isSoftwareKeyboardDismissed)
+    }
+
+    /// A presentation moves the ride at once and the height only after its
+    /// coalesce. A handoff that begins inside that window drops the
+    /// coalesce, so the ride returns to the height the freeze holds. An end
+    /// that measures that same height then moves nothing; a ride left on the
+    /// dropped frame kept the Agent switcher off the keyboard by the
+    /// difference, 27pt above it (#634). A cancel lands the presentation the
+    /// freeze cut short instead, ride and height together, as it would have
+    /// landed without the handoff.
+    @MainActor
+    @Test(arguments: ["end", "cancel"])
+    func aHandoffInsideAPresentationCoalesceKeepsTheRideWithTheHeight(
+        exit: String
+    ) async throws {
+        let center = NotificationCenter()
+        let clock = ManualClock()
+        let inset = Self.makeInset(center: center, clock: clock) { frame in
+            frame.height == 328 ? 294 : 267
+        }
+        func present(height: CGFloat) {
+            center.post(
+                name: UIResponder.keyboardWillShowNotification, object: nil,
+                userInfo: [
+                    UIResponder.keyboardFrameEndUserInfoKey: CGRect(
+                        x: 0, y: 874 - height, width: 402, height: height),
+                    UIResponder.keyboardAnimationDurationUserInfoKey: 0.0,
+                ])
+        }
+        present(height: 328)
+        try #require(await clock.pass(TerminalKeyboardInset.coalesceDelay))
+        try #require(await Self.eventually { inset.height == 294 })
+        #expect(inset.keyboardRideRaise == 294)
+
+        present(height: 301)
+        #expect(inset.keyboardRideRaise == 267)
+        #expect(inset.height == 294)
+        try #require(await clock.parks(for: TerminalKeyboardInset.coalesceDelay))
+        // An end measures the destination's keyboard, here the frozen
+        // height; a cancel leaves the outgoing responder's.
+        let settled: CGFloat = exit == "end" ? 294 : 267
+        let handoffID = inset.beginResponderHandoff(currentHeight: { settled })
+        if exit == "end" {
+            inset.endResponderHandoff(handoffID, currentHeight: { settled })
+        } else {
+            inset.cancelResponderHandoff(handoffID, currentHeight: { settled })
+        }
+
+        #expect(!inset.isHoldingHandoffHeight)
+        #expect(inset.height == settled)
+        #expect(inset.keyboardRideRaise == settled)
+        // The dropped coalesce does not land later either.
+        #expect(clock.advance(TerminalKeyboardInset.coalesceDelay) == 0)
+        #expect(inset.height == settled)
+        #expect(inset.keyboardRideRaise == settled)
     }
 
     @MainActor
@@ -2350,7 +1763,7 @@ struct TerminalAttachTests {
             name: UIResponder.keyboardWillShowNotification, object: nil,
             userInfo: [UIResponder.keyboardFrameEndUserInfoKey: CGRect(
                 x: 0, y: 554, width: 440, height: 436)])
-        try await Task.sleep(for: .milliseconds(120))
+        try #require(await Self.eventually { inset.height == 402 })
 
         let handoffID = inset.beginResponderHandoff()
         center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
@@ -2438,334 +1851,6 @@ struct TerminalAttachTests {
         #expect(system.contentInset == toolsAfterUIKitHides.contentInset)
     }
 
-    /// The cold Blocked-Send dock is a real view, not just a layout number:
-    /// Enter and Esc have to be on screen and large enough to tap.
-    @MainActor
-    @Test func aColdToolsDockKeepsEnterAndEscapeTappable() async throws {
-        let layout = AgentComposerKeyboardLayout(
-            currentHeight: 0, lastPresentedHeight: 0,
-            presentation: .tools)
-        let width: CGFloat = 402
-        let height = layout.availableToolsHeight
-        let suiteName = "cold-tools-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let controller = Self.makeToolsKeyboardController(
-            size: CGSize(width: width, height: height), defaults: defaults)
-        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-        controller.view.frame = bounds
-        let window = try await makeTestWindow(
-            frame: bounds, rootViewController: controller)
-        defer { window.isHidden = true }
-        controller.view.layoutIfNeeded()
-        await Task.yield()
-
-        #expect(controller.view.bounds.height == height)
-        #expect(height >= 44 * 3)
-        // iOS 26 simulators never materialize hosted SwiftUI accessibility
-        // without an assistive client attached, so the frame probe below is
-        // 27-only; the layout invariants above gate every runtime.
-        guard #available(iOS 27, *) else { return }
-        // Hosted SwiftUI materializes its accessibility tree a run-loop beat
-        // after layout — poll instead of requiring it on the first pass.
-        var frames: [String: CGRect] = [:]
-        for _ in 0..<40 where frames.count < 2 {
-            for label in ["Enter", "Escape"] where frames[label] == nil {
-                frames[label] = Self.firstAccessibleFrame(
-                    in: controller.view, labeled: label)
-            }
-            if frames.count < 2 {
-                try await Task.sleep(nanoseconds: 50_000_000)
-                controller.view.layoutIfNeeded()
-            }
-        }
-        for label in ["Enter", "Escape"] {
-            let frame = try #require(
-                frames[label],
-                "\(label) should be in the cold tools dock")
-            let visible = controller.view.bounds.intersection(frame)
-            #expect(visible.height >= 44, "\(label) frame was \(frame)")
-            #expect(visible.width >= 44, "\(label) frame was \(frame)")
-        }
-    }
-
-    @MainActor
-    private static func makeToolsKeyboardController(
-        size: CGSize, defaults: UserDefaults, inputMode: AgentInputMode = .composer
-    ) -> UIViewController {
-        let composer = AgentComposerStore(target: "w1:p1") { _ in
-            throw TransportError.cancelled
-        }
-        let controller = UIHostingController(
-            rootView: AgentToolsKeyboard(
-                insertText: composer.insertIntoDraft,
-                context: TerminalKeysContext(
-                    settings: TerminalSettings(
-                        themes: TerminalThemeSettings(defaults: defaults),
-                        zoom: TerminalZoomSettings(defaults: defaults),
-                        fonts: TerminalFontSettings(defaults: defaults),
-                        snippets: SnippetStore(defaults: defaults)),
-                    manageSnippets: {}),
-                keyboardControl: TerminalKeyboardControl(),
-                inputMode: inputMode,
-                height: size.height,
-                quickKeysEnabled: true,
-                sendQuickKey: { _ in }
-            )
-            .frame(width: size.width, height: size.height)
-            .transaction { transaction in
-                transaction.animation = nil
-                transaction.disablesAnimations = true
-            }
-            .ignoresSafeArea())
-        controller.view.frame = CGRect(origin: .zero, size: size)
-        return controller
-    }
-
-    @MainActor
-    private static func waitForToolsFrames(
-        in root: UIView, labels: [String], selectedPage: String
-    ) async throws -> [String: CGRect] {
-        for _ in 0..<40 {
-            root.layoutIfNeeded()
-            let selected = firstAccessible(in: root, labeled: selectedPage)?
-                .accessibilityTraits.contains(.selected) == true
-            var frames: [String: CGRect] = [:]
-            if selected {
-                for label in labels {
-                    if let frame = firstAccessibleFrame(in: root, labeled: label),
-                       root.bounds.intersection(frame).width > 0,
-                       root.bounds.intersection(frame).height > 0 {
-                        frames[label] = frame
-                    }
-                }
-                if frames.count == labels.count { return frames }
-            }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        Issue.record("Tools keyboard did not present \(labels) on \(selectedPage)")
-        return [:]
-    }
-
-    @MainActor
-    private static func activateToolsControl(labeled label: String, in root: UIView) throws {
-        let element = try #require(firstAccessible(in: root, labeled: label))
-        if element.accessibilityActivate() {
-            return
-        } else if let control = element as? UIControl {
-            control.sendActions(for: .touchUpInside)
-        } else {
-            Issue.record("Could not activate \(label)")
-        }
-    }
-
-    /// Both pages and their terminal layers must fit the measured keyboard
-    /// footprint, including a compact landscape keyboard below the fallback.
-    @MainActor
-    @Test(.serialized, arguments: [
-        CGSize(width: 402, height: 224),
-        CGSize(width: 402, height: 260),
-        CGSize(width: 402, height: 336),
-        CGSize(width: 700, height: 224),
-        CGSize(width: 768, height: 402),
-    ])
-    func toolsKeyboardPagesAndLayersKeepTheMeasuredFootprint(size: CGSize) async throws {
-        let suiteName = "tools-paging-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let controller = Self.makeToolsKeyboardController(size: size, defaults: defaults)
-        let bounds = CGRect(origin: .zero, size: size)
-        let window = try await makeTestWindow(frame: bounds, rootViewController: controller)
-        defer { window.isHidden = true }
-        controller.view.layoutIfNeeded()
-        #expect(controller.view.bounds == bounds)
-        // As with the cold-dock probe, hosted AX only materializes reliably
-        // on iOS 27. Older runtimes still check the supplied dock footprint.
-        guard #available(iOS 27, *) else { return }
-
-        let agentPage = "Agent controls page"
-        let terminalPage = "Terminal keyboard page"
-        let footerLabel = "Control Keys"
-        let initial = try await Self.waitForToolsFrames(
-            in: controller.view,
-            labels: [footerLabel, agentPage, terminalPage, "Escape", "Enter"],
-            selectedPage: agentPage)
-        let footer = try #require(initial[footerLabel])
-        let header = try #require(initial[agentPage])
-        let dockFrame = controller.view.frame
-
-        let stages: [(action: String, page: String, keys: [String])] = [
-            (terminalPage, terminalPage, ["q", "a", "z", "Space", "Enter", "Backspace", "Function key layer", "Symbol key layer"]),
-            ("Function key layer", terminalPage, ["F1", "F12", "a", "Space", "Enter", "Symbol key layer"]),
-            ("Symbol key layer", terminalPage, ["F12", "/", "[", "Space", "Enter", "Function key layer"]),
-            ("Function key layer", terminalPage, ["Insert", "/", "[", "Space", "Enter"]),
-            (agentPage, agentPage, ["Escape", "Tab", "Shift Tab", "Backspace", "Enter"]),
-        ]
-        for stage in stages {
-            try Self.activateToolsControl(labeled: stage.action, in: controller.view)
-            let frames = try await Self.waitForToolsFrames(
-                in: controller.view, labels: [footerLabel, stage.page] + stage.keys,
-                selectedPage: stage.page)
-            #expect(controller.view.bounds == bounds)
-            #expect(controller.view.frame == dockFrame)
-            #expect(frames[footerLabel] == footer, "\(stage.action) moved or resized the footer at \(size)")
-            #expect(frames[stage.page]?.minY == header.minY)
-            #expect(frames[stage.page]?.height == header.height)
-            for label in stage.keys {
-                let frame = try #require(frames[label], "\(label) is missing at \(size)")
-                #expect(frame.width > 0 && frame.height > 0)
-                #expect(frame.minX >= bounds.minX - 1 && frame.maxX <= bounds.maxX + 1,
-                        "\(label) escaped the dock horizontally: \(frame) at \(size)")
-                #expect(frame.minY >= header.maxY - 1 && frame.maxY <= footer.minY + 1,
-                        "\(label) escaped the available key region: \(frame) at \(size)")
-            }
-        }
-    }
-
-    @MainActor
-    @Test(.serialized, arguments: [
-        CGSize(width: 402, height: 224),
-        CGSize(width: 402, height: 336),
-        CGSize(width: 768, height: 402),
-    ])
-    func directToolsShowOnlyTheFullKeyboardWithinTheMeasuredFootprint(size: CGSize) async throws {
-        let suiteName = "direct-tools-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let controller = Self.makeToolsKeyboardController(
-            size: size, defaults: defaults, inputMode: .direct)
-        let bounds = CGRect(origin: .zero, size: size)
-        let window = try await makeTestWindow(frame: bounds, rootViewController: controller)
-        defer { window.isHidden = true }
-        controller.view.layoutIfNeeded()
-        #expect(controller.view.bounds == bounds)
-        guard #available(iOS 27, *) else { return }
-
-        let footerLabel = "Control Keys"
-        let labels = [footerLabel, "q", "Space", "Backspace", "Enter", "Control modifier", "Function key layer"]
-        let initial = try await Self.waitForToolsFrames(
-            in: controller.view, labels: labels, selectedPage: footerLabel)
-        let footer = try #require(initial[footerLabel])
-        for tab in ["Snippets", "Terminal Appearance"] {
-            try Self.activateToolsControl(labeled: tab, in: controller.view)
-            _ = try await Self.waitForToolsFrames(in: controller.view, labels: [tab], selectedPage: tab)
-            try Self.activateToolsControl(labeled: footerLabel, in: controller.view)
-            let frames = try await Self.waitForToolsFrames(
-                in: controller.view, labels: labels, selectedPage: footerLabel)
-            #expect(Self.firstAccessible(in: controller.view, labeled: "Agent controls page") == nil)
-            #expect(Self.firstAccessible(in: controller.view, labeled: "Terminal keyboard page") == nil)
-            #expect(controller.view.bounds == bounds)
-            #expect(frames[footerLabel] == footer)
-            for key in labels.dropFirst() {
-                let frame = try #require(frames[key])
-                #expect(frame.minX >= -1 && frame.maxX <= size.width + 1)
-                #expect(frame.minY >= -1 && frame.maxY <= footer.minY + 1)
-            }
-        }
-    }
-
-    @MainActor
-    @Test(.serialized, arguments: [
-        CGSize(width: 402, height: 224),
-        CGSize(width: 402, height: 336),
-        CGSize(width: 768, height: 402),
-    ])
-    func shellKeysUseTheFullKeyboardWithinTheMeasuredFootprint(size: CGSize) async throws {
-        let suiteName = "shell-full-keys-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let settings = TerminalSettings(
-            themes: TerminalThemeSettings(defaults: defaults),
-            zoom: TerminalZoomSettings(defaults: defaults),
-            fonts: TerminalFontSettings(defaults: defaults),
-            snippets: SnippetStore(defaults: defaults))
-        var sent = Data()
-        let terminal = TerminalScreenView.makeConfiguredTerminal(onSend: { sent.append($0) })
-        terminal.setLocalInputEnabled(true)
-        let control = TerminalKeyboardControl()
-        control.terminal = terminal
-        let controller = UIHostingController(rootView:
-            ShellTerminalKeysDock(settings: settings, height: size.height, control: control)
-                .frame(width: size.width, height: size.height)
-                .ignoresSafeArea())
-        let bounds = CGRect(origin: .zero, size: size)
-        // The key API needs a live Ghostty surface. Keep it behind the dock
-        // so the fixture still measures only the existing keyboard layout.
-        terminal.frame = bounds
-        terminal.isUserInteractionEnabled = false
-        terminal.accessibilityElementsHidden = true
-        controller.view.insertSubview(terminal, at: 0)
-        let window = try await makeTestWindow(frame: bounds, rootViewController: controller)
-        defer { window.isHidden = true }
-        controller.view.layoutIfNeeded()
-        try await waitForGhosttyContentLayer(in: terminal)
-        #expect(controller.view.bounds == bounds)
-        guard #available(iOS 27, *) else { return }
-
-        let footerLabel = "Control Keys"
-        let initial = try await Self.waitForToolsFrames(
-            in: controller.view,
-            labels: [footerLabel, "q", "a", "z", "Space", "Enter", "Control modifier",
-                     "Option modifier", "Shift modifier", "Function key layer", "Symbol key layer"],
-            selectedPage: footerLabel)
-        let footer = try #require(initial[footerLabel])
-        for label in ["Control modifier", "c", "Shift modifier", "A", "Function key layer",
-                      "Option modifier", "F12", "Symbol key layer", "[", "Backspace", "Enter"] {
-            _ = try await Self.waitForToolsFrames(
-                in: controller.view, labels: [label], selectedPage: footerLabel)
-            try Self.activateToolsControl(labeled: label, in: controller.view)
-            let frames = try await Self.waitForToolsFrames(
-                in: controller.view, labels: [footerLabel, "Space", "Enter", "Backspace"], selectedPage: footerLabel)
-            #expect(controller.view.bounds == bounds)
-            #expect(frames[footerLabel] == footer)
-            for key in ["Space", "Enter", "Backspace"] {
-                let frame = try #require(frames[key])
-                #expect(frame.minX >= -1 && frame.maxX <= size.width + 1)
-                #expect(frame.minY >= -1 && frame.maxY <= footer.minY + 1)
-            }
-        }
-        let expected = Data([3, 65]) + Data("\u{1B}[24;3~[\u{7F}\r".utf8)
-        for _ in 0..<40 where sent != expected {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(sent == expected)
-        #expect(control.pendingModifiers.isEmpty)
-
-        // A held key must continue reaching Ghostty after the first send
-        // updates the keyboard's one-shot modifier state.
-        sent.removeAll()
-        let backspace = try #require(
-            Self.firstAccessible(in: controller.view, labeled: "Backspace")
-                as? TerminalRepeatingBackspaceButton)
-        let finger = KeyboardFinger()
-        finger.point = CGPoint(x: backspace.bounds.midX, y: backspace.bounds.midY)
-        let event = UIEvent()
-        for recognizer in backspace.gestureRecognizers ?? [] {
-            recognizer.touchesBegan([finger], with: event)
-        }
-        let repeatDeadline = ContinuousClock.now + .seconds(1)
-        while sent.count < 3, ContinuousClock.now < repeatDeadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(backspace.isHighlighted)
-        #expect(sent.count >= 3)
-        #expect(sent.allSatisfy { $0 == 0x7F })
-        for recognizer in backspace.gestureRecognizers ?? [] {
-            recognizer.touchesEnded([finger], with: event)
-        }
-        try await Task.sleep(for: .milliseconds(100))
-        let releasedOutput = sent
-        try await Task.sleep(for: .milliseconds(150))
-        #expect(sent == releasedOutput)
-        #expect(!backspace.isHighlighted)
-
-        try Self.activateToolsControl(labeled: "Terminal Appearance", in: controller.view)
-        let appearance = try await Self.waitForToolsFrames(
-            in: controller.view, labels: ["Terminal Appearance"], selectedPage: "Terminal Appearance")
-        #expect(appearance["Terminal Appearance"]?.minY == footer.minY)
-        #expect(controller.view.bounds == bounds)
-    }
-
     /// UIKit measures the input accessory after the keyboard itself, so a
     /// presentation can arrive as two frames. The terminal must not resize
     /// twice on the way up either.
@@ -2813,94 +1898,12 @@ struct TerminalAttachTests {
         #expect(TerminalKeyboardInset.insetHeight(covered: 20, bottomSafeArea: 34) == 0)
     }
 
-    @MainActor
-    private static func host(_ terminal: HeelerTerminalView) async throws -> UIWindow {
-        terminal.frame = CGRect(x: 0, y: 0, width: 390, height: 720)
-        let controller = UIViewController()
-        controller.view = terminal
-        let window = try await makeTestWindow(
-            frame: terminal.bounds, rootViewController: controller)
-        try await waitForGhosttyContentLayer(in: terminal)
-        return window
-    }
-
-    @MainActor
-    private static func expectOutput(
-        _ expected: Data, received: () -> Data
-    ) async {
-        let deadline = ContinuousClock.now + .seconds(1)
-        while received() != expected, ContinuousClock.now < deadline {
-            await Task.yield()
-        }
-        #expect(received() == expected)
-    }
-
-    /// These are observed session bytes, rather than a second implementation
-    /// of the encoder. Both Agent and Shell controls use this key path.
-    @MainActor
-    @Test func terminalQuickKeysFlowThroughTheGhosttySession() async throws {
-        var sent = Data()
-        let terminal = TerminalScreenView.makeConfiguredTerminal(
-            onSend: { sent.append($0) })
-        let window = try await Self.host(terminal)
-        defer { window.isHidden = true }
-        let cases: [(AgentQuickKey, TerminalKeyModifiers, Data)] = [
-            (.escape, [], Data([0x1B])),
-            (.tab, [], Data([0x09])),
-            (.shiftTab, [], Data("\u{1B}[Z".utf8)),
-            (.shiftEnter, [], Data([0x0A])),
-            (.character("c"), .control, Data([0x03])),
-            (.character("d"), .control, Data([0x04])),
-            (.character("z"), .control, Data([0x1A])),
-            (.backspace, [], Data([0x7F])),
-            (.enter, [], Data([0x0D])),
-            (.left, [], Data("\u{1B}[D".utf8)),
-            (.up, [], Data("\u{1B}[A".utf8)),
-            (.down, [], Data("\u{1B}[B".utf8)),
-            (.right, [], Data("\u{1B}[C".utf8)),
-            (.pageUp, [], Data("\u{1B}[5~".utf8)),
-            (.character("a"), .shift, Data("A".utf8)),
-            (.function(.f12), .option, Data("\u{1B}[24;3~".utf8)),
-        ]
-        for (key, modifiers, expected) in cases {
-            sent.removeAll()
-            terminal.sendQuickKey(key, modifiers: modifiers)
-            await Self.expectOutput(expected, received: { sent })
-        }
-
-        sent.removeAll()
-        terminal.receive(Data("\u{1B}[?1h".utf8))
-        terminal.terminalSession.waitForPendingOutput()
-        terminal.sendQuickKey(.up)
-        await Self.expectOutput(Data("\u{1B}OA".utf8), received: { sent })
-    }
-
     @Test func agentQuickKeysKeepTheirLabels() {
         #expect(AgentQuickKey.shiftEnter.title == "⇧Enter")
         #expect(AgentQuickKey.enter.title == "Enter")
         #expect(AgentQuickKey.backspace.title == "Backspace")
         #expect(AgentQuickKey.enter.systemImageName == nil)
         #expect(AgentQuickKey.backspace.systemImageName == nil)
-    }
-
-    @MainActor
-    @Test func agentQuickKeysBypassDisplayOnlyInputWithoutEnablingTyping() async throws {
-        var sent = Data()
-        let terminal = TerminalScreenView.makeConfiguredTerminal(
-            onSend: { sent.append($0) })
-        let window = try await Self.host(terminal)
-        defer { window.isHidden = true }
-        terminal.setLocalInputEnabled(false)
-
-        terminal.insertText("\n")
-        terminal.sendQuickKey(.shiftTab)
-        await Self.expectOutput(Data("\u{1B}[Z".utf8), received: { sent })
-        terminal.receive(Data("\u{1B}[?1h".utf8))
-        terminal.terminalSession.waitForPendingOutput()
-        terminal.sendQuickKey(.up)
-        await Self.expectOutput(Data("\u{1B}[Z\u{1B}OA".utf8), received: { sent })
-        #expect(!terminal.isLocalInputEnabled)
-        #expect(!terminal.isFirstResponder)
     }
 
     @Test func terminalModeTrackerHandlesSplitAndRepeatedModeChanges() {
@@ -2929,6 +1932,14 @@ struct TerminalAttachTests {
                 columns: 80,
                 rows: 24)
                 == Data("\u{1B}[<64;40;12M".utf8))
+        // A pointer aims the report at its own cell.
+        #expect(
+            tracker.remoteScrollSequence(
+                towardOlderContent: false,
+                columns: 80,
+                rows: 24,
+                at: (column: 5, row: 3))
+                == Data("\u{1B}[<65;5;3M".utf8))
 
         tracker.receive(Data("\u{1B}[?1002;1006l".utf8))
         #expect(!tracker.tracksMouse)
@@ -2955,22 +1966,6 @@ struct TerminalAttachTests {
         #expect(accumulator.rows(for: 10, pointsPerRow: 16) == 1)
         #expect(accumulator.rows(for: -15, pointsPerRow: 16) == 0)
         #expect(accumulator.rows(for: -2, pointsPerRow: 16) == -1)
-    }
-
-    @MainActor
-    @Test func terminalSelectionRejectsOutOfBoundsAnchorRanges() {
-        #expect(
-            TerminalTextSelectionViewController.normalizedSelectionRange(
-                NSRange(location: 2, length: 3), textLength: 8)
-                == NSRange(location: 2, length: 3))
-        #expect(
-            TerminalTextSelectionViewController.normalizedSelectionRange(
-                NSRange(location: 7, length: 4), textLength: 8)
-                == NSRange(location: 0, length: 8))
-        #expect(
-            TerminalTextSelectionViewController.normalizedSelectionRange(
-                nil, textLength: 8)
-                == NSRange(location: 0, length: 8))
     }
 
     @Test func injectableAttachCommandRidesThrough() throws {
@@ -3073,26 +2068,152 @@ struct TerminalAttachTests {
                 == .herdrBinaryNotFound)
     }
 
-    @Test func attachExit127OnAnInjectableCommandStaysAChannelFailure() {
+    @Test func attachExit127OnAnInjectableCommandStaysAnAttachExit() {
         #expect(
             HeelerSSHTransport.attachChannelFailure(
                 exitStatus: 127, attachCommand: "/bin/sh /tmp/fake-attach.sh")
-                == .channelFailed(detail: "attach channel: remote exit status 127"))
+                == .attachExited(status: 127, output: nil))
     }
 
-    @Test func attachExit127OnAnAbsoluteHerdrStaysAChannelFailure() {
+    @Test func attachExit127OnAnAbsoluteHerdrStaysAnAttachExit() {
         #expect(
             HeelerSSHTransport.attachChannelFailure(
                 exitStatus: 127,
                 attachCommand: "/nonexistent/herdr agent attach")
-                == .channelFailed(detail: "attach channel: remote exit status 127"))
+                == .attachExited(status: 127, output: nil))
     }
 
-    @Test func attachNonzeroExitBesides127StaysAChannelFailure() {
+    @Test func attachNonzeroExitBesides127IsAnAttachExitWithItsOutput() {
         #expect(
             HeelerSSHTransport.attachChannelFailure(
-                exitStatus: 23, attachCommand: "herdr agent attach")
-                == .channelFailed(detail: "attach channel: remote exit status 23"))
+                exitStatus: 1,
+                output: "herdr: lost connection to server: server closed connection",
+                attachCommand: "herdr agent attach")
+                == .attachExited(
+                    status: 1,
+                    output: "herdr: lost connection to server: server closed connection"))
+    }
+
+    /// A bare `herdr` that is missing stays the PATH problem even when the
+    /// shell said so on the way out (#206).
+    @Test func attachExit127OnBareHerdrIgnoresTheShellsOutput() {
+        #expect(
+            HeelerSSHTransport.attachChannelFailure(
+                exitStatus: 127,
+                output: "sh: 1: exec: herdr: not found",
+                attachCommand: "herdr agent attach")
+                == .herdrBinaryNotFound)
+    }
+
+    /// Today's full ordinary-terminal string, so the endpoint branch cannot
+    /// drift it.
+    @Test func terminalAttachWithoutAnEndpointKeepsItsFullString() throws {
+        let command = try HeelerSSHTransport.attachExecCommand(
+            agentAttachCommand: "herdr agent attach",
+            terminalAttachCommand: "herdr terminal attach",
+            request: TerminalAttachRequest(
+                target: .terminal("terminal-123"),
+                takeover: true,
+                cols: 80,
+                rows: 24),
+            socketPath: "/home/u/.config/herdr/sessions/dev/herdr.sock")
+
+        #expect(
+            command == "/bin/sh -c '\(HerdrHostPath.pathExport); "
+                + "export HERDR_SOCKET_PATH=\"$2\"; "
+                + "printf \"\(AttachBootstrapHandshake.markerPrintfFormat)\"; "
+                + "exec herdr terminal attach \"$1\" --takeover' attach "
+                + "'terminal-123' '/home/u/.config/herdr/sessions/dev/herdr.sock'")
+    }
+
+    private static let endpointSocketPath =
+        "/Users/ada/Library/Application Support/Example/herdr/herdr.sock"
+    private static let endpointLauncherPath =
+        "/Users/ada/Library/Application Support/Example/bin/herdr"
+
+    private func endpointLauncher() throws -> HerdrLauncher {
+        try #require(
+            HerdrLauncher(
+                executablePath: Self.endpointLauncherPath,
+                socketPath: Self.endpointSocketPath))
+    }
+
+    /// A herdr endpoint (ADR 0023) attaches through its own launcher: no PATH
+    /// export, the launcher is `$3`, and the injected command is ignored.
+    @Test func endpointAgentAttachRunsTheLauncher() throws {
+        let launcher = try endpointLauncher()
+        let command = try HeelerSSHTransport.attachExecCommand(
+            agentAttachCommand: "/bin/sh /tmp/fake-attach.sh",
+            terminalAttachCommand: "/bin/sh /tmp/fake-terminal.sh",
+            request: TerminalAttachRequest(target: "w1:p1", cols: 80, rows: 24),
+            socketPath: Self.endpointSocketPath,
+            launcher: launcher)
+
+        #expect(
+            command == "/bin/sh -c 'export HERDR_SOCKET_PATH=\"$2\"; "
+                + "printf \"\(AttachBootstrapHandshake.markerPrintfFormat)\"; "
+                + "exec \"$3\" agent attach \"$1\"' attach 'w1:p1' "
+                + "'/Users/ada/Library/Application Support/Example/herdr/herdr.sock' "
+                + "'/Users/ada/Library/Application Support/Example/bin/herdr'")
+    }
+
+    @Test func endpointTerminalAttachRunsTheLauncherWithTakeover() throws {
+        let launcher = try endpointLauncher()
+        let command = try HeelerSSHTransport.attachExecCommand(
+            agentAttachCommand: "herdr agent attach",
+            terminalAttachCommand: "herdr terminal attach",
+            request: TerminalAttachRequest(
+                target: .terminal("terminal-123"),
+                takeover: true,
+                cols: 80,
+                rows: 24),
+            socketPath: Self.endpointSocketPath,
+            launcher: launcher)
+
+        #expect(
+            command == "/bin/sh -c 'export HERDR_SOCKET_PATH=\"$2\"; "
+                + "printf \"\(AttachBootstrapHandshake.markerPrintfFormat)\"; "
+                + "exec \"$3\" terminal attach \"$1\" --takeover' attach 'terminal-123' "
+                + "'/Users/ada/Library/Application Support/Example/herdr/herdr.sock' "
+                + "'/Users/ada/Library/Application Support/Example/bin/herdr'")
+        #expect(!command.contains(HerdrHostPath.pathExport))
+    }
+
+    @Test func endpointAttachKeepsTheTargetAndSocketValidation() throws {
+        let launcher = try endpointLauncher()
+        for target in ["", "w1'p1", #"w1\p1"#, "w1\np1"] {
+            #expect(throws: TransportError.self) {
+                _ = try HeelerSSHTransport.attachExecCommand(
+                    attachCommand: "herdr agent attach",
+                    request: TerminalAttachRequest(target: target, cols: 80, rows: 24),
+                    socketPath: Self.endpointSocketPath,
+                    launcher: launcher)
+            }
+        }
+        #expect(throws: TransportError.self) {
+            _ = try HeelerSSHTransport.attachExecCommand(
+                attachCommand: "herdr agent attach",
+                request: TerminalAttachRequest(target: "w1:p1", cols: 80, rows: 24),
+                socketPath: "/tmp/it's/herdr/herdr.sock",
+                launcher: launcher)
+        }
+    }
+
+    @Test func endpointAttachExit126Or127IsAMissingLauncher() throws {
+        let launcher = try endpointLauncher()
+        for exitStatus: Int32 in [126, 127] {
+            #expect(
+                HeelerSSHTransport.attachFailure(
+                    HeelerSSHAttachPumpError.remoteExit(exitStatus, output: "not found"),
+                    attachCommand: "herdr agent attach",
+                    launcher: launcher)
+                    == .herdrLauncherNotFound(path: Self.endpointLauncherPath))
+        }
+        #expect(
+            HeelerSSHTransport.attachFailure(
+                HeelerSSHAttachPumpError.remoteExit(23, output: "no such pane"),
+                attachCommand: "herdr agent attach", launcher: launcher)
+                == .attachExited(status: 23, output: "no such pane"))
     }
 
     @Test func attachPumpsReportARemoteExitStatus() async throws {
@@ -3105,11 +2226,349 @@ struct TerminalAttachTests {
                 channel: channel,
                 input: input,
                 output: source.gate,
-                requestTimeout: .seconds(1))
+                requestTimeout: .seconds(1),
+                dropsStartupProbe: true)
             Issue.record("exit 127 should fail the attach pumps")
-        } catch {
-            #expect(String(describing: error) == "remoteExit(127)")
+        } catch HeelerSSHAttachPumpError.remoteExit(let status, let output) {
+            #expect(status == 127)
+            #expect(output == nil)
         }
+    }
+
+    /// An old herdr earlier on the SSH PATH draws its frame, leaves the
+    /// alternate screen, prints why it lost the server, and exits 1. The
+    /// failure quotes that line, and the terminal still got every byte (#431).
+    @Test func attachPumpsQuoteHerdrsLastLineOnANonzeroExit() async throws {
+        let frame = Data("\u{1B}[?1049h\u{1B}[2Jsecret frame".utf8)
+        let farewell = Data(
+            "\u{1B}[?1049l\u{1B}[31mherdr: lost connection to server: server closed connection\u{1B}[0m\r\n"
+                .utf8)
+        let channel = FakeAttachPTYChannel(
+            reads: [AttachBootstrapHandshake.marker + frame, farewell, nil],
+            remoteExitStatus: 1)
+        let input = TerminalAttachInputQueue()
+        let source = HeelerSSHAttachOutputGate.makeStream()
+
+        var thrown: (any Error)?
+        do {
+            _ = try await HeelerSSHTransport.runAttachPumps(
+                channel: channel,
+                input: input,
+                output: source.gate,
+                requestTimeout: .seconds(1),
+                dropsStartupProbe: true)
+            Issue.record("exit 1 should fail the attach pumps")
+        } catch {
+            thrown = error
+        }
+        source.gate.finish()
+
+        let error = try #require(thrown)
+        let expected = "herdr: lost connection to server: server closed connection"
+        guard case .remoteExit(1, let output)? = error as? HeelerSSHAttachPumpError else {
+            Issue.record("unexpected pump failure: \(error)")
+            return
+        }
+        #expect(output == expected)
+        #expect(
+            HeelerSSHTransport.attachFailure(error, attachCommand: "herdr agent attach")
+                == .attachExited(status: 1, output: expected))
+        var iterator = source.output.makeAsyncIterator()
+        var drained = Data()
+        while let chunk = try await iterator.next() {
+            drained.append(chunk)
+        }
+        #expect(drained == frame + farewell)
+    }
+
+    /// A command that dies before the handshake is quoted from the startup
+    /// diagnostic the gate hands back.
+    @Test func attachPumpsQuoteAStartupFailureBeforeTheHandshake() async throws {
+        let diagnostic = Data("bash: /etc/profile.d/x.sh: Permission denied\r\n".utf8)
+        let channel = FakeAttachPTYChannel(reads: [diagnostic, nil], remoteExitStatus: 2)
+        let input = TerminalAttachInputQueue()
+        let source = HeelerSSHAttachOutputGate.makeStream()
+
+        do {
+            _ = try await HeelerSSHTransport.runAttachPumps(
+                channel: channel,
+                input: input,
+                output: source.gate,
+                requestTimeout: .seconds(1),
+                dropsStartupProbe: true)
+            Issue.record("exit 2 should fail the attach pumps")
+        } catch HeelerSSHAttachPumpError.remoteExit(let status, let output) {
+            #expect(status == 2)
+            #expect(output == "bash: /etc/profile.d/x.sh: Permission denied")
+        }
+        source.gate.finish()
+
+        var iterator = source.output.makeAsyncIterator()
+        #expect(try await iterator.next() == diagnostic)
+        #expect(try await iterator.next() == nil)
+    }
+
+    /// With no marker, herdr never ran and the filter is not involved: the
+    /// startup diagnostic reaches the terminal and the failure as it always
+    /// did, probe-shaped bytes included.
+    @Test func aStartupFailureBeforeTheHandshakeKeepsProbeShapedBytes() async throws {
+        let diagnostic = HerdrAttachOutput.probe
+            + Data("bash: /etc/profile.d/x.sh: Permission denied\r\n".utf8)
+        let channel = FakeAttachPTYChannel(reads: [diagnostic, nil], remoteExitStatus: 2)
+        let source = HeelerSSHAttachOutputGate.makeStream()
+
+        do {
+            _ = try await HeelerSSHTransport.runAttachPumps(
+                channel: channel,
+                input: TerminalAttachInputQueue(),
+                output: source.gate,
+                requestTimeout: .seconds(1),
+                dropsStartupProbe: true)
+            Issue.record("exit 2 should fail the attach pumps")
+        } catch HeelerSSHAttachPumpError.remoteExit(let status, let output) {
+            #expect(status == 2)
+            #expect(output == "bash: /etc/profile.d/x.sh: Permission denied")
+        }
+        source.gate.finish()
+
+        #expect(try await Self.joined(source.output) == diagnostic)
+    }
+
+    /// herdr 0.9.4 sets the terminal up, probe included, before its
+    /// handshake, so a handshake failure arrives wrapped in the alternate
+    /// screen. The failure still quotes herdr's last line, and the terminal
+    /// gets everything but the probe, however the reads split it.
+    @Test func herdr094sHandshakeFailureIsStillQuoted() async throws {
+        let expected = #"Error: Custom { kind: Other, error: "lost connection to server: server closed connection" }"#
+        var unexpected: [String] = []
+        let deliveries = Self.deliveries(
+            of: AttachBootstrapHandshake.marker + HerdrAttachOutput.herdr094LostServer)
+        for delivery in deliveries {
+            let channel = FakeAttachPTYChannel(
+                reads: delivery.reads.map(Optional.some) + [nil],
+                remoteExitStatus: 1)
+            let source = HeelerSSHAttachOutputGate.makeStream()
+            var quoted: String?
+            do {
+                _ = try await HeelerSSHTransport.runAttachPumps(
+                    channel: channel,
+                    input: TerminalAttachInputQueue(),
+                    output: source.gate,
+                    requestTimeout: .seconds(1),
+                    dropsStartupProbe: true)
+            } catch HeelerSSHAttachPumpError.remoteExit(1, let output) {
+                quoted = output
+            }
+            source.gate.finish()
+            let output = try await Self.joined(source.output)
+            if quoted != expected || output != HerdrAttachOutput.herdr094LostServerWithoutProbe {
+                unexpected.append(delivery.name)
+            }
+        }
+        #expect(unexpected == [], "\(unexpected.count) of \(deliveries.count): \(unexpected.prefix(3))")
+    }
+
+    /// The Windows controller reports its own reason as a `TransportError`;
+    /// Attach hands it on as is instead of nesting its debug description in
+    /// another channel failure.
+    @Test func aTransportErrorFromTheChannelReachesTheCallerUnwrapped() async throws {
+        let reason = TransportError.channelFailed(detail: "terminal controller: gone")
+        let channel = FakeAttachPTYChannel(reads: [], readError: reason)
+        let input = TerminalAttachInputQueue()
+        let source = HeelerSSHAttachOutputGate.makeStream()
+
+        var thrown: (any Error)?
+        do {
+            _ = try await HeelerSSHTransport.runAttachPumps(
+                channel: channel,
+                input: input,
+                output: source.gate,
+                requestTimeout: .seconds(1),
+                dropsStartupProbe: false)
+            Issue.record("a read failure should fail the attach pumps")
+        } catch {
+            thrown = error
+        }
+        source.gate.finish()
+
+        let error = try #require(thrown)
+        #expect(
+            HeelerSSHTransport.attachFailure(error, attachCommand: "herdr agent attach")
+                == reason)
+        #expect(
+            HeelerSSHTransport.attachFailure(reason, attachCommand: "herdr agent attach")
+                == reason)
+    }
+
+    /// SSH failures take the Transport's operation mapping, not their case
+    /// name; one the mapping leaves unclassified names only the side that
+    /// failed.
+    @Test func attachIOFailuresTakeTheTransportsSSHMapping() {
+        let command = "herdr agent attach"
+        #expect(
+            HeelerSSHTransport.attachFailure(
+                HeelerSSHAttachPumpError.output(SSHError.connectionInvalidated),
+                attachCommand: command)
+                == .sshUnreachable(detail: "The SSH connection is no longer reusable."))
+        #expect(
+            HeelerSSHTransport.attachFailure(
+                HeelerSSHAttachPumpError.input(SSHError.timedOut),
+                attachCommand: command)
+                == .timedOut)
+        #expect(
+            HeelerSSHTransport.attachFailure(
+                HeelerSSHAttachPumpError.output(SSHError.channelFailed),
+                attachCommand: command)
+                == .channelFailed(detail: "attach channel failed"))
+        #expect(
+            HeelerSSHTransport.attachFailure(
+                HeelerSSHAttachPumpError.input(SSHError.connectionFailed),
+                attachCommand: command)
+                == .channelFailed(detail: "attach input failed"))
+        #expect(
+            HeelerSSHTransport.attachFailure(
+                HeelerSSHAttachPumpError.input(FakeAttachChannelError.rejectedWrite),
+                attachCommand: command)
+                == .channelFailed(detail: "attach input: rejectedWrite"))
+    }
+
+    /// A dead SSH connection under a live terminal marks the Transport
+    /// disconnected, as any other operation's failure does; a remote exit or
+    /// an ordinary channel failure leaves the connection alone.
+    @Test func attachIOFailuresOnADeadConnectionInvalidateIt() {
+        #expect(
+            HeelerSSHTransport.invalidatesConnection(
+                HeelerSSHAttachPumpError.output(SSHError.connectionInvalidated)))
+        #expect(
+            HeelerSSHTransport.invalidatesConnection(
+                HeelerSSHAttachPumpError.input(SSHError.connectionInvalidated)))
+        #expect(HeelerSSHTransport.invalidatesConnection(SSHError.connectionInvalidated))
+        #expect(
+            !HeelerSSHTransport.invalidatesConnection(
+                HeelerSSHAttachPumpError.output(SSHError.channelFailed)))
+        #expect(
+            !HeelerSSHTransport.invalidatesConnection(
+                HeelerSSHAttachPumpError.remoteExit(1, output: nil)))
+        #expect(
+            !HeelerSSHTransport.invalidatesConnection(
+                HeelerSSHAttachPumpError.output(
+                    TransportError.channelFailed(detail: "terminal controller: gone"))))
+    }
+
+    @Test func diagnosticQuotesHerdrsLineAfterItLeavesTheAlternateScreen() {
+        var diagnostic = AttachExitDiagnostic()
+        diagnostic.record(Data("chatter before the TUI\r\n".utf8))
+        diagnostic.record(Data("\u{1B}[?1049h\u{1B}[Hpassword: hunter2\r\n".utf8))
+        diagnostic.record(Data("\u{1B}[?1049l".utf8))
+        diagnostic.record(
+            Data("herdr: lost connection to server: server closed connection\r\n".utf8))
+        #expect(diagnostic.line == "herdr: lost connection to server: server closed connection")
+    }
+
+    @Test func diagnosticPrefersClapsErrorLineOverItsHelpHint() {
+        var diagnostic = AttachExitDiagnostic()
+        diagnostic.record(
+            Data(
+                ("\u{1B}[1m\u{1B}[31merror:\u{1B}[0m unrecognized subcommand 'terminal'\n\n"
+                    + "Usage: herdr [OPTIONS] [COMMAND]\n\n"
+                    + "For more information, try '--help'.\n").utf8))
+        #expect(diagnostic.line == "error: unrecognized subcommand 'terminal'")
+    }
+
+    @Test func diagnosticSkipsTheRustBacktraceNote() {
+        var diagnostic = AttachExitDiagnostic()
+        diagnostic.record(
+            Data(
+                ("thread 'main' panicked at src/client.rs:42:9:\n"
+                    + "called `Result::unwrap()` on an `Err` value: BrokenPipe\n"
+                    + "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n")
+                    .utf8))
+        #expect(diagnostic.line == "called `Result::unwrap()` on an `Err` value: BrokenPipe")
+    }
+
+    @Test func diagnosticQuotesNothingFromInsideTheAlternateScreen() {
+        for mode in ["1049", "1047", "47", "1006;1049"] {
+            var diagnostic = AttachExitDiagnostic()
+            diagnostic.record(Data("error: before the screen\r\n".utf8))
+            diagnostic.record(Data("\u{1B}[?\(mode)h".utf8))
+            diagnostic.record(Data("error: token sk-live-123 on screen\r\n".utf8))
+            #expect(diagnostic.line == nil, "mode \(mode)")
+        }
+    }
+
+    @Test func diagnosticQuotesTheLastLineWhenTheScreenWasNeverEntered() {
+        var diagnostic = AttachExitDiagnostic()
+        diagnostic.record(Data("first line\r\nsecond line\r\n\r\n".utf8))
+        #expect(diagnostic.line == "second line")
+    }
+
+    @Test func diagnosticFollowsAModeSwitchSplitAcrossChunks() {
+        let output = Data(
+            "\u{1B}[?1049hscreen\u{1B}[?1049lherdr: server went away\n".utf8)
+        for split in 1..<output.count {
+            var diagnostic = AttachExitDiagnostic()
+            diagnostic.record(Data(output.prefix(split)))
+            diagnostic.record(Data(output.suffix(from: split)))
+            #expect(diagnostic.line == "herdr: server went away", "split at \(split)")
+        }
+        var stillInside = AttachExitDiagnostic()
+        stillInside.record(Data("before\n\u{1B}[?10".utf8))
+        stillInside.record(Data("49hsecret".utf8))
+        #expect(stillInside.line == nil)
+    }
+
+    @Test func diagnosticStripsEscapesControlsAndBidiFormatting() {
+        let output =
+            "\u{1B}]0;title\u{07}\u{1B}]8;;https://x\u{1B}\\herdr:\u{1B}[1m boom\u{1B}[0m"
+            + "\u{1B}P1$r0m\u{1B}\\\u{1B}_apc\u{1B}\\\u{1B}(B\u{08}\u{9B}\u{85}"
+            + " \u{202E}evil\u{202C}\u{2066}\u{200F}\u{061C}done\n"
+        #expect(AttachExitDiagnostic.line(fromOutput: output) == "herdr: boom evildone")
+    }
+
+    @Test func diagnosticKeepsOnlyTheTailOfALongStream() {
+        var diagnostic = AttachExitDiagnostic()
+        diagnostic.record(Data("error: an early line that scrolls away\n".utf8))
+        let filler = Data(String(repeating: "progress line\n", count: 1_000).utf8)
+        #expect(filler.count > 2 * AttachExitDiagnostic.maximumRetainedBytes)
+        diagnostic.record(filler)
+        diagnostic.record(Data("final words\n".utf8))
+        #expect(diagnostic.line == "final words")
+    }
+
+    /// Output from before the TUI is not "since the last leave": a stale
+    /// error line printed before the screen loses to herdr's later farewell,
+    /// even one without an error prefix.
+    @Test func diagnosticForgetsOutputFromBeforeTheScreen() {
+        var diagnostic = AttachExitDiagnostic()
+        diagnostic.record(Data("error: stale warning\r\n".utf8))
+        diagnostic.record(Data("\u{1B}[?1049hscreen".utf8))
+        diagnostic.record(Data("\u{1B}[?1049l".utf8))
+        diagnostic.record(Data("Connection closed\r\n".utf8))
+        #expect(diagnostic.line == "Connection closed")
+    }
+
+    /// Once the tail is trimmed, its first line is a fragment cut mid-way and
+    /// is never quoted, even when it is the only line left.
+    @Test func diagnosticNeverQuotesTheFragmentLeftByTrimming() {
+        var diagnostic = AttachExitDiagnostic()
+        diagnostic.record(Data(String(repeating: "x", count: 9_000).utf8))
+        diagnostic.record(Data("\n".utf8))
+        #expect(diagnostic.line == nil)
+    }
+
+    @Test func diagnosticTruncatesALongLineWithAnEllipsis() {
+        let long = String(repeating: "x", count: 300)
+        let line = AttachExitDiagnostic.line(fromOutput: "herdr: \(long)\n")
+        #expect(line?.count == AttachExitDiagnostic.maximumLineLength)
+        #expect(line?.hasPrefix("herdr: xxx") == true)
+        #expect(line?.hasSuffix("x…") == true)
+    }
+
+    @Test func diagnosticHasNoLineForWhitespaceOnlyOutput() {
+        var diagnostic = AttachExitDiagnostic()
+        diagnostic.record(Data(" \t\r\n\u{1B}[0m\r\n  ".utf8))
+        #expect(diagnostic.line == nil)
+        #expect(AttachExitDiagnostic().line == nil)
     }
 
     @Test func gateWithholdsStartupChatterUntilTheHandshake() {
@@ -3168,6 +2627,274 @@ struct TerminalAttachTests {
         #expect(gate.admit(Data(marker.suffix(from: 3)) + Data("tui".utf8)) == Data("tui".utf8))
     }
 
+    /// herdr 0.9.4's direct attach probes the terminal 138 bytes after the
+    /// marker and types an answer that comes back late into the Pane (#451).
+    /// The probe never reaches the terminal, however the reads split it, and
+    /// nothing else changes: what is left is herdr 0.9.3's preamble, byte for
+    /// byte.
+    @Test func herdr094sStartupProbeNeverReachesTheTerminal() async throws {
+        typealias Output = HerdrAttachOutput
+        let marker = AttachBootstrapHandshake.marker
+        var deliveries = Self.deliveries(of: marker + Output.herdr094)
+        // How herdr 0.9.4's preamble arrived in the recordings: the probe at
+        // the end of a read, and the probe alone.
+        deliveries.append(
+            Delivery(
+                name: "recorded reads, probe last",
+                reads: [
+                    marker, Output.mouseReset, Output.alternateScreen,
+                    Data([Output.mouseReset, Output.colorSchemeReportsOff, Output.probe].joined()),
+                    Output.mouseReset + Output.inputModes, Output.firstFrame,
+                ]))
+        deliveries.append(
+            Delivery(
+                name: "recorded reads, probe alone",
+                reads: [
+                    marker, Output.mouseReset, Output.alternateScreen,
+                    Output.mouseReset + Output.colorSchemeReportsOff, Output.probe,
+                    Output.mouseReset + Output.inputModes, Output.firstFrame,
+                ]))
+
+        try await expectEveryDelivery(deliveries, yields: Output.herdr093, dropsStartupProbe: true)
+    }
+
+    /// herdr's client shell writes the same probe with the kitty keyboard
+    /// query between its two halves. That shape never reaches the terminal
+    /// either, however the reads split it.
+    @Test func theClientShellsStartupProbeNeverReachesTheTerminal() async throws {
+        typealias Output = HerdrAttachOutput
+        let stream = Data(
+            [
+                AttachBootstrapHandshake.marker, Output.mouseReset, Output.alternateScreen,
+                Output.mouseReset, Output.colorSchemeReportsOff, Output.clientShellProbe,
+                Output.mouseReset, Output.inputModes, Output.firstFrame,
+            ].joined())
+        try await expectEveryDelivery(
+            Self.deliveries(of: stream), yields: Output.herdr093, dropsStartupProbe: true)
+    }
+
+    /// herdr 0.9.3 writes no probe, and its output reaches the terminal byte
+    /// for byte, including a mode reset that a read cuts right where it
+    /// stops looking like the probe.
+    @Test func herdr093sOutputReachesTheTerminalUnchanged() async throws {
+        let stream = AttachBootstrapHandshake.marker + HerdrAttachOutput.herdr093
+        let cut = AttachBootstrapHandshake.marker.count + Data("\u{1B}[?1006l\u{1B}[?1016".utf8).count
+        let deliveries = Self.deliveries(of: stream) + [
+            Delivery(
+                name: "a read ending in ESC[?1016, then one starting with l",
+                reads: [Data(stream.prefix(cut)), Data(stream.dropFirst(cut))]),
+        ]
+        try await expectEveryDelivery(
+            deliveries, yields: HerdrAttachOutput.herdr093, dropsStartupProbe: true)
+    }
+
+    /// Only the first probe is herdr's. Whatever follows it, another probe, a
+    /// DECRQM for some other mode or a lone DA1, reaches the terminal.
+    @Test func everythingAfterTheProbeReachesTheTerminal() async throws {
+        let later = HerdrAttachOutput.probe + Data("\u{1B}[?2026$p".utf8) + Data("\u{1B}[c".utf8)
+        try await expectEveryDelivery(
+            Self.deliveries(of: AttachBootstrapHandshake.marker + HerdrAttachOutput.herdr094 + later),
+            yields: HerdrAttachOutput.herdr093 + later, dropsStartupProbe: true)
+    }
+
+    /// Another DECRQM and a lone DA1 ahead of the probe are not the probe:
+    /// they reach the terminal, and the probe after them is still dropped.
+    @Test func otherQueriesAheadOfTheProbeReachTheTerminal() async throws {
+        let earlier = Data("\u{1B}[?2026$p".utf8) + Data("\u{1B}[c".utf8)
+        try await expectEveryDelivery(
+            Self.deliveries(of: AttachBootstrapHandshake.marker + earlier + HerdrAttachOutput.herdr094),
+            yields: earlier + HerdrAttachOutput.herdr093, dropsStartupProbe: true)
+    }
+
+    /// herdr writes its probe within the first 4 KiB after the marker. One
+    /// that starts after them belongs to whatever runs in the Pane and
+    /// reaches the terminal, however the reads split it.
+    @Test func aProbeStartingPastTheFirst4KiBReachesTheTerminal() async throws {
+        let session = Data(repeating: UInt8(ascii: "x"), count: 4096) + HerdrAttachOutput.probe
+        try await expectEveryDelivery(
+            Self.deliveries(of: AttachBootstrapHandshake.marker + session),
+            yields: session, dropsStartupProbe: true)
+    }
+
+    /// What counts is where the probe starts: one whose first byte is the
+    /// window's last is still dropped, though it ends past the window.
+    @Test func aProbeStartingOnTheWindowsLastByteIsDropped() async throws {
+        let filler = Data(repeating: UInt8(ascii: "x"), count: 4095)
+        let tail = Data("after".utf8)
+        let stream = AttachBootstrapHandshake.marker + filler + HerdrAttachOutput.probe + tail
+        try await expectEveryDelivery(
+            Self.deliveries(of: stream), yields: filler + tail, dropsStartupProbe: true)
+    }
+
+    /// The filter holds back the start of what may be a probe until the next
+    /// read settles it. A stream that ends cleanly there hands those bytes
+    /// on rather than dropping them.
+    @Test func aPartialProbeStillHeldWhenTheStreamEndsReachesTheTerminal() async throws {
+        let session = Self.sessionEndingInAPartialProbe
+        try await expectEveryDelivery(
+            Self.deliveries(of: AttachBootstrapHandshake.marker + session),
+            yields: session, dropsStartupProbe: true)
+    }
+
+    /// A nonzero exit hands the held bytes on as well.
+    @Test func aPartialProbeStillHeldReachesTheTerminalOnANonzeroExit() async throws {
+        let session = Self.sessionEndingInAPartialProbe
+        let channel = FakeAttachPTYChannel(
+            reads: [AttachBootstrapHandshake.marker + session, nil],
+            remoteExitStatus: 1)
+        let source = HeelerSSHAttachOutputGate.makeStream()
+
+        do {
+            _ = try await HeelerSSHTransport.runAttachPumps(
+                channel: channel,
+                input: TerminalAttachInputQueue(),
+                output: source.gate,
+                requestTimeout: .seconds(1),
+                dropsStartupProbe: true)
+            Issue.record("exit 1 should fail the attach pumps")
+        } catch HeelerSSHAttachPumpError.remoteExit(let status, _) {
+            #expect(status == 1)
+        }
+        source.gate.finish()
+
+        #expect(try await Self.joined(source.output) == session)
+    }
+
+    /// So does an input failure, which stops the output pump mid-stream.
+    @Test(.timeLimit(.minutes(1)))
+    func aPartialProbeStillHeldReachesTheTerminalWhenInputFails() async throws {
+        let session = Self.sessionEndingInAPartialProbe
+        let channel = FakeAttachPTYChannel(
+            reads: [AttachBootstrapHandshake.marker + session],
+            writeError: FakeAttachChannelError.rejectedWrite,
+            blockAfterReads: true)
+        let input = TerminalAttachInputQueue()
+        let source = HeelerSSHAttachOutputGate.makeStream()
+        let pump = Task {
+            do {
+                _ = try await HeelerSSHTransport.runAttachPumps(
+                    channel: channel,
+                    input: input,
+                    output: source.gate,
+                    requestTimeout: .seconds(1),
+                    dropsStartupProbe: true)
+                return false
+            } catch HeelerSSHAttachPumpError.input(_) {
+                return true
+            } catch {
+                return false
+            }
+        }
+
+        await channel.waitUntilFirstRead()
+        input.send(Data("x".utf8))
+        #expect(await pump.value)
+        source.gate.finish()
+
+        #expect(try await Self.joined(source.output) == session)
+    }
+
+    /// And so does a failed read.
+    @Test func aPartialProbeStillHeldReachesTheTerminalWhenAReadFails() async throws {
+        let session = Self.sessionEndingInAPartialProbe
+        let channel = FakeAttachPTYChannel(
+            reads: [AttachBootstrapHandshake.marker + session],
+            readError: SSHError.channelFailed)
+        let source = HeelerSSHAttachOutputGate.makeStream()
+
+        do {
+            _ = try await HeelerSSHTransport.runAttachPumps(
+                channel: channel,
+                input: TerminalAttachInputQueue(),
+                output: source.gate,
+                requestTimeout: .seconds(1),
+                dropsStartupProbe: true)
+            Issue.record("a read failure should fail the attach pumps")
+        } catch HeelerSSHAttachPumpError.output(_) {}
+        source.gate.finish()
+
+        #expect(try await Self.joined(source.output) == session)
+    }
+
+    /// The native Windows terminal controller never writes the probe, so its
+    /// pumps run with the option off and pass those bytes through like any
+    /// others.
+    @Test func withTheProbeOptionOffTheOutputPassesUntouched() async throws {
+        let marker = AttachBootstrapHandshake.marker
+        try await expectEveryDelivery(
+            Self.deliveries(of: marker + HerdrAttachOutput.herdr094),
+            yields: HerdrAttachOutput.herdr094, dropsStartupProbe: false)
+    }
+
+    /// One way a channel can hand over a stream, named for failure messages.
+    private struct Delivery {
+        let name: String
+        let reads: [Data]
+    }
+
+    /// `stream` in one read, at every two-way split, and byte by byte.
+    private static func deliveries(of stream: Data) -> [Delivery] {
+        var deliveries = [Delivery(name: "whole", reads: [stream])]
+        for cut in 1..<stream.count {
+            deliveries.append(
+                Delivery(
+                    name: "split at \(cut)",
+                    reads: [Data(stream.prefix(cut)), Data(stream.suffix(from: cut))]))
+        }
+        deliveries.append(Delivery(name: "byte by byte", reads: stream.map { Data([$0]) }))
+        return deliveries
+    }
+
+    /// Expects the terminal to get `expected` from every delivery, and names
+    /// the first deliveries that differ.
+    private func expectEveryDelivery(
+        _ deliveries: [Delivery], yields expected: Data, dropsStartupProbe: Bool,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws {
+        var mismatches: [String] = []
+        for delivery in deliveries {
+            let output = try await terminalBytes(
+                from: delivery.reads, dropsStartupProbe: dropsStartupProbe)
+            if output != expected { mismatches.append(delivery.name) }
+        }
+        #expect(
+            mismatches == [], "\(mismatches.count) of \(deliveries.count): \(mismatches.prefix(3))",
+            sourceLocation: sourceLocation)
+    }
+
+    /// Every byte the terminal is handed when the attach output arrives as
+    /// `reads` and the attach then ends cleanly.
+    private func terminalBytes(from reads: [Data], dropsStartupProbe: Bool) async throws -> Data {
+        let channel = FakeAttachPTYChannel(reads: reads.map(Optional.some) + [nil])
+        let source = HeelerSSHAttachOutputGate.makeStream()
+        let cleanEnd = try await HeelerSSHTransport.runAttachPumps(
+            channel: channel,
+            input: TerminalAttachInputQueue(),
+            output: source.gate,
+            requestTimeout: .seconds(1),
+            dropsStartupProbe: dropsStartupProbe)
+        source.gate.finish()
+        #expect(cleanEnd)
+        return try await Self.joined(source.output)
+    }
+
+    /// Everything a finished output stream carried.
+    private static func joined(_ output: AsyncThrowingStream<Data, any Error>) async throws -> Data {
+        var bytes = Data()
+        for try await chunk in output {
+            bytes.append(chunk)
+        }
+        return bytes
+    }
+
+    /// herdr 0.9.4's preamble up to where its probe starts, then the client
+    /// shell's longer probe without its last byte: the 15 bytes the filter
+    /// holds back, left at the end.
+    private static let sessionEndingInAPartialProbe =
+        HerdrAttachOutput.mouseReset + HerdrAttachOutput.alternateScreen
+        + HerdrAttachOutput.mouseReset + HerdrAttachOutput.colorSchemeReportsOff
+        + HerdrAttachOutput.clientShellProbe.dropLast()
+
     @Test func sessionDropsEmptyKeystrokeWrites() async {
         // An empty write must not ride down the channel as an empty
         // SSH_MSG_CHANNEL_DATA.
@@ -3185,6 +2912,7 @@ struct TerminalAttachTests {
 private actor FakeAttachPTYChannel: HeelerSSHAttachChannel {
     private var reads: [Data?]
     private let writeError: (any Error & Sendable)?
+    private let readError: (any Error & Sendable)?
     private let blockAfterReads: Bool
     private let remoteExitStatus: Int32
     private var didReadFirst = false
@@ -3193,11 +2921,13 @@ private actor FakeAttachPTYChannel: HeelerSSHAttachChannel {
     init(
         reads: [Data?],
         writeError: (any Error & Sendable)? = nil,
+        readError: (any Error & Sendable)? = nil,
         blockAfterReads: Bool = false,
         remoteExitStatus: Int32 = 0
     ) {
         self.reads = reads
         self.writeError = writeError
+        self.readError = readError
         self.blockAfterReads = blockAfterReads
         self.remoteExitStatus = remoteExitStatus
     }
@@ -3208,6 +2938,7 @@ private actor FakeAttachPTYChannel: HeelerSSHAttachChannel {
 
     func read(maximumBytes _: Int, timeout _: Duration) async throws -> Data? {
         guard !reads.isEmpty else {
+            if let readError { throw readError }
             if blockAfterReads {
                 try await Task.sleep(for: .seconds(60))
             }
@@ -3235,30 +2966,72 @@ private actor FakeAttachPTYChannel: HeelerSSHAttachChannel {
     }
 }
 
-@MainActor
-private final class TextInputDelegateRecorder: NSObject, UITextInputDelegate {
-    private let record: (String) -> Void
+/// herdr's direct-attach output after Heeler's bootstrap marker (#451). The
+/// preambles match recordings made through Heeler's attach command against
+/// isolated servers, herdr 0.9.4's `terminal attach` and `agent attach` and
+/// herdr 0.9.3's `terminal attach`, byte for byte up to the first frame's
+/// text, which is made up.
+private enum HerdrAttachOutput {
+    /// Every mouse mode off. herdr writes it three times on the way in.
+    static let mouseReset = Data(
+        ("\u{1B}[?1006l\u{1B}[?1016l\u{1B}[?1015l\u{1B}[?1005l"
+            + "\u{1B}[?1003l\u{1B}[?1002l\u{1B}[?1000l\u{1B}[?9l").utf8)
+    static let alternateScreen = Data("\u{1B}[?1049h".utf8)
+    static let colorSchemeReportsOff = Data("\u{1B}[?2031l".utf8)
+    /// herdr 0.9.4's startup probe: a DECRQM for SGR pixel mouse, then DA1.
+    static let probe = Data("\u{1B}[?1016$p\u{1B}[c".utf8)
+    /// The probe of herdr's client shell, which also queries the kitty
+    /// keyboard flags.
+    static let clientShellProbe = Data("\u{1B}[?1016$p\u{1B}[?u\u{1B}[c".utf8)
+    /// Mouse capture and bracketed paste on, line wrap off.
+    static let inputModes = Data(
+        ("\u{1B}[?1000h\u{1B}[?1002h\u{1B}[?1003h\u{1B}[?1015h\u{1B}[?1006h"
+            + "\u{1B}[?2004h\u{1B}[?7l").utf8)
+    /// A synchronized update that hides the cursor, closes any hyperlink,
+    /// clears the screen, homes the cursor and resets the colours, then text.
+    static let firstFrame = Data(
+        ("\u{1B}[?2026h\u{1B}[?25l\u{1B}]8;;\u{1B}\\\u{1B}[2J\u{1B}[1;1H"
+            + "\u{1B}[0;39;49mframe text").utf8)
 
-    init(events record: @escaping (String) -> Void) {
-        self.record = record
-    }
+    /// herdr 0.9.4. The probe starts 138 bytes in.
+    static let herdr094 = Data(
+        [
+            mouseReset, alternateScreen, mouseReset, colorSchemeReportsOff, probe,
+            mouseReset, inputModes, firstFrame,
+        ].joined())
+    /// herdr 0.9.3 writes the same preamble without the probe.
+    static let herdr093 = Data(
+        [
+            mouseReset, alternateScreen, mouseReset, colorSchemeReportsOff,
+            mouseReset, inputModes, firstFrame,
+        ].joined())
 
-    func selectionWillChange(_: (any UITextInput)?) {
-        record("selectionWillChange")
-    }
-
-    func selectionDidChange(_: (any UITextInput)?) {
-        record("selectionDidChange")
-    }
-
-    func textWillChange(_: (any UITextInput)?) {
-        record("textWillChange")
-    }
-
-    func textDidChange(_: (any UITextInput)?) {
-        record("textDidChange")
-    }
-
-    @available(iOS 18.4, *)
-    func conversationContext(_: UIConversationContext?, didChange _: (any UITextInput)?) {}
+    /// herdr 0.9.4's `terminal attach` when the server closes the connection
+    /// during the handshake, recorded against a stand-in server: the setup
+    /// and probe come first, then the terminal is restored and herdr exits 1
+    /// with the error below.
+    static let herdr094LostServer = Data(
+        [
+            mouseReset, alternateScreen, mouseReset, colorSchemeReportsOff, probe,
+            mouseReset, inputModes, restore, lostServer,
+        ].joined())
+    /// `herdr094LostServer` as the terminal gets it: everything but the
+    /// probe.
+    static let herdr094LostServerWithoutProbe = Data(
+        [
+            mouseReset, alternateScreen, mouseReset, colorSchemeReportsOff,
+            mouseReset, inputModes, restore, lostServer,
+        ].joined())
+    /// Line wrap on, focus reports and bracketed paste off, every mouse mode
+    /// off, the main screen back, the cursor shown and its shape reset.
+    private static let restore = Data(
+        [
+            Data("\u{1B}[?7h\u{1B}[?1004l\u{1B}[?2004l".utf8),
+            mouseReset,
+            Data("\u{1B}[?1006l\u{1B}[?1015l\u{1B}[?1003l\u{1B}[?1002l\u{1B}[?1000l".utf8),
+            Data("\u{1B}[?1049l\u{1B}[?25h\u{1B}[0 q".utf8),
+        ].joined())
+    private static let lostServer = Data(
+        (#"Error: Custom { kind: Other, error: "lost connection to server: server closed connection" }"#
+            + "\r\n").utf8)
 }

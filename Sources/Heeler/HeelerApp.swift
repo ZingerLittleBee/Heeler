@@ -12,8 +12,11 @@ struct HeelerApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        try? ImagePreparer.cleanupRemnants()
-        try? FilePreparer.cleanupRemnants()
+        PerfTrace.startIfEnabled()
+        Task.detached(priority: .utility) {
+            try? ImagePreparer.cleanupRemnants()
+            try? FilePreparer.cleanupRemnants()
+        }
     }
 
     var body: some Scene {
@@ -32,6 +35,13 @@ struct HeelerApp: App {
             #endif
         }
         .commands { ConsoleCommands() }
+        // Keeps the Usage widgets current while the app is closed.
+        .backgroundTask(.appRefresh(AgentUsageBackgroundRefresh.identifier)) { [pushDelegate] in
+            #if DEBUG && targetEnvironment(simulator)
+                guard !DemoScreenshotMode.isEnabled else { return }
+            #endif
+            await pushDelegate.appModel.refreshUsageInBackground()
+        }
         .onChange(of: scenePhase) {
             #if DEBUG && targetEnvironment(simulator)
                 guard !DemoScreenshotMode.isEnabled else { return }

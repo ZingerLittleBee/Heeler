@@ -16,30 +16,53 @@ final class RemoteDirectoryBrowser: Identifiable {
     private(set) var currentPath: String?
     /// The current path's subdirectories, as the last listing reported.
     private(set) var directories: [String] = []
+    /// The names in `directories` that are symbolic links.
+    private(set) var symbolicLinks: Set<String> = []
     /// Whether the last listing hit the server-side entry cap.
     private(set) var truncated = false
     private(set) var isLoading = false
     /// User-facing message for the last home or listing failure.
     private(set) var errorMessage: String?
+    /// Why the owner turned down the folder it was offered, shown in place
+    /// until the browser moves to another folder.
+    var refusal: String?
     /// Narrows the current listing only; it never walks the tree.
     var filter = ""
 
+    private let initialPath: String?
     private let resolveHome: ResolveHome
     private let list: ListDirectories
     private var loadTask: Task<Void, Never>?
     private var requestedPath: String?
+    private var requestedFallbackToHome = false
 
-    init(resolveHome: @escaping ResolveHome, list: @escaping ListDirectories) {
+    init(
+        initialPath: String? = nil,
+        resolveHome: @escaping ResolveHome,
+        list: @escaping ListDirectories
+    ) {
+        self.initialPath = initialPath.flatMap { RemoteHostPath.isAbsolute($0) ? $0 : nil }
         self.resolveHome = resolveHome
         self.list = list
     }
 
-    /// The current listing narrowed by the filter, in server order.
-    var visibleDirectories: [String] {
-        guard !filter.isEmpty else { return directories }
-        return directories.filter {
-            $0.localizedCaseInsensitiveContains(filter)
+    /// The current listing narrowed by the filter, in server order. Hiding
+    /// dot folders leaves out names that start with a dot, as `ls` does.
+    func visibleDirectories(hidingDotFolders: Bool) -> [String] {
+        directories.filter { name in
+            !(hidingDotFolders && name.hasPrefix("."))
+                && (filter.isEmpty || name.localizedCaseInsensitiveContains(filter))
         }
+    }
+
+    /// Whether a listed name is a symbolic link to a directory.
+    func isSymbolicLink(_ name: String) -> Bool {
+        symbolicLinks.contains(name)
+    }
+
+    /// The current folder's own name, by the Host's separators. A root keeps its path.
+    var currentFolderName: String? {
+        currentPath.map(RemoteHostPath.lastComponent(of:))
     }
 
     /// Whether Back has a parent to return to. The filesystem root has none.
@@ -48,14 +71,13 @@ final class RemoteDirectoryBrowser: Identifiable {
         return Self.parentPath(of: currentPath) != nil
     }
 
-    /// Resolves the remote home and loads it.
     func start() {
-        load(path: nil)
+        load(path: initialPath, fallbackToHome: initialPath != nil)
     }
 
     /// Retries the failed destination instead of sending the user home.
     func retry() {
-        load(path: requestedPath)
+        load(path: requestedPath, fallbackToHome: requestedFallbackToHome)
     }
 
     /// Enters one of the current listing's subdirectories.
@@ -90,29 +112,49 @@ final class RemoteDirectoryBrowser: Identifiable {
         RemoteHostPath.parentPath(of: path)
     }
 
-    private func load(path: String?) {
+    private func load(path: String?, fallbackToHome: Bool = false) {
         loadTask?.cancel()
         requestedPath = path
+        requestedFallbackToHome = fallbackToHome
         errorMessage = nil
         isLoading = true
         loadTask = Task { [weak self] in
             guard let self else { return }
             do {
                 let target: String
+                let listing: RemoteDirectoryListing
                 if let path {
-                    target = path
+                    do {
+                        listing = try await self.list(path)
+                        target = path
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        guard fallbackToHome, Self.shouldFallBackToHome(after: error) else {
+                            throw error
+                        }
+                        try Task.checkCancellation()
+                        self.requestedPath = nil
+                        self.requestedFallbackToHome = false
+                        let home = try await self.resolveHome()
+                        try Task.checkCancellation()
+                        listing = try await self.list(home)
+                        target = home
+                    }
                 } else {
                     target = try await self.resolveHome()
                     try Task.checkCancellation()
+                    listing = try await self.list(target)
                 }
-                let listing = try await self.list(target)
                 try Task.checkCancellation()
                 guard !Task.isCancelled else { return }
                 if self.currentPath != target {
                     self.filter = ""
+                    self.refusal = nil
                 }
                 self.currentPath = target
                 self.directories = listing.directories
+                self.symbolicLinks = listing.symbolicLinks
                 self.truncated = listing.truncated
                 self.errorMessage = nil
                 self.isLoading = false
@@ -128,10 +170,63 @@ final class RemoteDirectoryBrowser: Identifiable {
         }
     }
 
+    private static func shouldFallBackToHome(after error: any Error) -> Bool {
+        guard let transportError = error as? TransportError else { return true }
+        switch transportError {
+        case .sshUnreachable, .timedOut, .hostFileTimedOut, .hostFeatureUnavailable,
+            .authenticationFailed, .hostKeyRejected, .hostKeyMismatch, .cancelled:
+            return false
+        default:
+            return true
+        }
+    }
+
     private static func message(for error: any Error) -> String {
         if let transportError = error as? TransportError {
             return transportError.presentation.message
         }
-        return "Loading directories failed: \(error)"
+        return String(localized: "Loading directories failed: \(String(describing: error))")
+    }
+}
+
+extension RemoteDirectoryListing {
+    /// Links one listing follows; past them it reads as truncated.
+    static let maximumFollowedLinks = 100
+
+    /// One POSIX Host directory's subdirectories and the symbolic links in
+    /// it that resolve to a directory, sorted by name, over the Host file
+    /// reads. For a folder a program reads by the path it is given, such as
+    /// a Claude Code Account, a link is as good a choice as a directory. A
+    /// link that is broken or cannot be followed is left out.
+    static func followingLinks(at path: String, over transport: any HostServices) async throws -> Self {
+        let request = RemoteFileListingRequest(directory: path, kinds: [.directory, .symlink])
+        guard let listing = try await transport.listFiles(request) else {
+            throw TransportError.invalidDirectoryPath(path: path)
+        }
+        var directories: [String] = []
+        var links: Set<String> = []
+        var truncated = listing.truncated || listing.scanIncomplete
+        var followed = 0
+        for entry in listing.entries {
+            try Task.checkCancellation()
+            switch entry.status.kind {
+            case .directory:
+                directories.append(entry.name)
+            case .symlink:
+                guard followed < maximumFollowedLinks else {
+                    truncated = true
+                    continue
+                }
+                followed += 1
+                let target = try? await transport.fileStatus(
+                    atPath: RemoteHostPath.childPath(path, name: entry.name))
+                guard target?.kind == .directory else { continue }
+                directories.append(entry.name)
+                links.insert(entry.name)
+            default:
+                continue
+            }
+        }
+        return Self(directories: directories, truncated: truncated, symbolicLinks: links)
     }
 }

@@ -17,8 +17,10 @@ public struct SSHSFTPFileSlice: Sendable, Equatable {
 
 /// One SFTP subsystem channel owned by an authenticated SSH connection.
 ///
-/// The surface is intentionally limited to Heeler's atomic file-staging needs.
-/// Native handles and remote paths never leave `SessionDriver` diagnostics.
+/// The surface is intentionally limited to Heeler's atomic file-staging needs
+/// and read-only access to Agent transcripts (stat, filtered listings, ranged
+/// reads). Native handles and remote paths never leave `SessionDriver`
+/// diagnostics.
 public final class SSHSFTPClient: Sendable {
     private let id: UInt64
     private let driver: SessionDriver
@@ -106,6 +108,36 @@ public final class SSHSFTPClient: Sendable {
             timeout: timeout)
     }
 
+    /// Stats one path, following a symlink unless `followSymlinks` is false.
+    /// A missing path is nil, so a follower can tell "gone" from "failed";
+    /// every other SFTP status surfaces as a path-free `SSHError`.
+    public func fileStatus(
+        at path: String,
+        followSymlinks: Bool = true,
+        timeout: Duration
+    ) async throws -> SSHSFTPFileStatus? {
+        try await driver.sftpFileStatus(
+            id: id,
+            path: path,
+            followSymlinks: followSymlinks,
+            timeout: timeout)
+    }
+
+    /// Lists the entries of one directory that match `query`, sorted by name
+    /// and capped by the query. A missing directory is nil. Read-only: it
+    /// exists so a transcript reader can find a session file by name.
+    public func listEntries(
+        at path: String,
+        matching query: SSHSFTPEntryQuery,
+        timeout: Duration
+    ) async throws -> SSHSFTPEntryListing? {
+        try await driver.listSFTPEntries(
+            id: id,
+            path: path,
+            query: query,
+            timeout: timeout)
+    }
+
     public func openFileForWriting(
         at path: String,
         permissions: UInt32,
@@ -147,6 +179,13 @@ public final class SSHSFTPClient: Sendable {
             timeout: timeout)
     }
 
+    /// The server's absolute form of a path, with its symbolic links followed. A
+    /// last component that does not exist is still answered by OpenSSH's server, so
+    /// a link's missing target can be created.
+    public func canonicalPath(_ path: String, timeout: Duration) async throws -> String {
+        try await driver.canonicalSFTPPath(id: id, path: path, timeout: timeout)
+    }
+
     /// Closes only this SFTP subsystem channel. Idempotent.
     public func close(timeout: Duration) async throws {
         let shouldClose = closed.withLock { closed in
@@ -184,12 +223,17 @@ public final class SSHSFTPFile: Sendable {
         self.driver = driver
     }
 
-    public func write(_ data: Data, timeout: Duration) async throws {
+    public func write(
+        _ data: Data,
+        timeout: Duration,
+        onProgress: (@Sendable (Int) async -> Void)? = nil
+    ) async throws {
         try await driver.writeSFTPFile(
             sftpID: sftpID,
             fileID: fileID,
             data: data,
-            timeout: timeout)
+            timeout: timeout,
+            onProgress: onProgress)
     }
 
     /// Closes only this file handle. Idempotent.

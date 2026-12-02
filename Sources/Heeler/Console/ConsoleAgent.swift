@@ -1,8 +1,15 @@
 import Foundation
 
+/// The Server backend an Agent runs under, as the `backend` row field renders it.
+enum AgentBackend: String, Codable, Hashable, Sendable, CaseIterable {
+    case core
+    case tui
+    case rex
+    case tmux
+}
+
 /// One row of the Console (#8): an Agent joined with its Host identity and
-/// workspace context. The list is flat across Hosts; the workspace is a
-/// context tag only, never a grouping level.
+/// workspace context. The Console can group these rows by Host or Workspace.
 struct ConsoleAgent: Identifiable, Sendable, Equatable {
     /// Pane addresses are unique per herdr session, not across Hosts; the
     /// row identity pairs them.
@@ -13,6 +20,7 @@ struct ConsoleAgent: Identifiable, Sendable, Equatable {
 
     let hostID: Host.ID
     let hostName: String
+    let backend: AgentBackend?
     /// SSH account name, used only for conservative presentation of standard
     /// macOS/Linux home paths as `~`. The actual remote path stays unchanged.
     let hostUsername: String?
@@ -35,9 +43,9 @@ struct ConsoleAgent: Identifiable, Sendable, Equatable {
     /// not mean this is removable: the main checkout is reported with
     /// `isLinkedWorktree == false` too.
     let repositoryCheckout: RepositoryCheckout?
-    /// Trailing terminal output (`pane.read`, ANSI stripped), fetched after
-    /// snapshots and status changes; nil until the first read lands.
-    var lastOutputSnippet: String?
+    /// Set for a core or Rex Host's rows: its Terminals can start in a Windows directory.
+    /// A Herdr TUI Host's on Windows have no such offer.
+    var startsTerminalsInWindowsDirectories = false
     /// Only the resolved directory from the latest PaneInfo, so frequent
     /// terminal-title updates do not change the Agent's value.
     private var paneDirectory: String?
@@ -67,7 +75,7 @@ struct ConsoleAgent: Identifiable, Sendable, Equatable {
         agent: Agent,
         workspaceLabel: String?,
         repositoryCheckout: RepositoryCheckout?,
-        lastOutputSnippet: String? = nil,
+        backend: AgentBackend? = nil,
         hostUsername: String? = nil,
         tabLabel: String? = nil,
         tabPosition: Int? = nil,
@@ -78,6 +86,7 @@ struct ConsoleAgent: Identifiable, Sendable, Equatable {
     ) {
         self.hostID = hostID
         self.hostName = hostName
+        self.backend = backend
         self.hostUsername = hostUsername
         self.agent = agent
         self.workspaceLabel = workspaceLabel
@@ -88,7 +97,6 @@ struct ConsoleAgent: Identifiable, Sendable, Equatable {
         self.tabPaneCount = tabPaneCount
         self.snapshotOrder = snapshotOrder
         self.repositoryCheckout = repositoryCheckout
-        self.lastOutputSnippet = lastOutputSnippet
     }
 
     var repoName: String? { repositoryCheckout?.repoName }
@@ -106,7 +114,9 @@ struct ConsoleAgent: Identifiable, Sendable, Equatable {
 
     /// The Agent's current directory: latest pane foreground cwd, then pane
     /// cwd, then its last Agent snapshot, then the workspace checkout path.
-    /// Launch-directory consumers continue to use `agent.cwd`.
+    /// Consumers of where the Agent's program runs use `agent.cwd` instead:
+    /// herdr's launch cwd on a Herdr TUI Host, and on herdr-core the
+    /// foreground's sample, else the Terminal's launch directory.
     var directory: String? {
         paneDirectory ?? nonempty(agent.foregroundCwd) ?? nonempty(agent.cwd)
             ?? nonempty(checkoutPath)
@@ -139,9 +149,10 @@ struct ConsoleAgent: Identifiable, Sendable, Equatable {
     }
 
     /// The directory the skills probe treats as the agent's project root:
-    /// the worktree checkout when the workspace has one, else the agent's
-    /// launch cwd. Deliberately not the live foreground cwd — agents load
-    /// project skills from where they started.
+    /// the worktree checkout when the workspace has one, else `agent.cwd`,
+    /// where its program runs. Deliberately not `directory`, which follows
+    /// the pane's foreground: agents load project skills from where they
+    /// started.
     var skillsProjectRoot: String? {
         if let checkoutPath, !checkoutPath.isEmpty { return checkoutPath }
         return agent.cwd.isEmpty ? nil : agent.cwd
@@ -173,25 +184,28 @@ struct ConsoleAgent: Identifiable, Sendable, Equatable {
         }
     }
 
-    /// The launch directory as a Console row should print it. The snapshot
+    /// `agent.cwd` as a Console row should print it. The snapshot
     /// carries the expanded remote path but not `$HOME`, so only the
     /// account's conventional macOS/Linux homes are shortened to `~`; every
     /// other path stays exactly as the Agent reported it.
-    var displayCwd: String {
-        guard let hostUsername, !hostUsername.isEmpty else { return agent.cwd }
+    var displayCwd: String { displayPath(agent.cwd) }
+
+    /// A path on this Agent's Host, shortened as `displayCwd` is.
+    func displayPath(_ path: String) -> String {
+        guard let hostUsername, !hostUsername.isEmpty else { return path }
         let homes =
             hostUsername == "root"
             ? ["/root"]
             : ["/Users/\(hostUsername)", "/home/\(hostUsername)"]
-        guard let home = homes.first(where: { agent.cwd == $0 || agent.cwd.hasPrefix("\($0)/") })
-        else { return agent.cwd }
-        return agent.cwd == home ? "~" : "~\(agent.cwd.dropFirst(home.count))"
+        guard let home = homes.first(where: { path == $0 || path.hasPrefix("\($0)/") })
+        else { return path }
+        return path == home ? "~" : "~\(path.dropFirst(home.count))"
     }
 }
 
 /// The snapshot's exact git checkout identity for one workspace. Workspace
 /// ids are reusable slots, so destructive actions match this tuple too.
-struct RepositoryCheckout: Sendable, Equatable, Hashable {
+struct RepositoryCheckout: Codable, Sendable, Equatable, Hashable {
     let repoKey: String
     let repoName: String
     let repoRoot: String
@@ -234,26 +248,48 @@ struct ConsoleWorkspace: Identifiable, Hashable, Sendable {
     /// The snapshot's checkout path, when the workspace reported git
     /// metadata: the one directory the Workspace itself vouches for.
     let checkoutPath: String?
+    let launchDirectory: String?
 
-    init(id: String, label: String, order: Int = Int.max, checkoutPath: String? = nil) {
+    init(
+        id: String, label: String, order: Int = Int.max, checkoutPath: String? = nil,
+        launchDirectory: String? = nil
+    ) {
         self.id = id
         self.label = label
         self.order = order
         self.checkoutPath = checkoutPath
+        self.launchDirectory = launchDirectory
     }
 }
 
 extension AgentStatus {
-    /// Console sort bucket: Blocked > Done > Working > Idle. The order tracks
-    /// how much of the user's attention each status is asking for — Blocked
-    /// has stopped and is waiting on an answer, Done has a result to read,
+    /// The status as the UI spells it, or nil when there is nothing to say:
+    /// herdr reports `unknown` for an Agent whose state it cannot read, and
+    /// the word on its own tells the user nothing, so it is left out rather
+    /// than shown. Statuses this build does not recognize are still shown,
+    /// as herdr spells them.
+    var displayTitle: String? {
+        switch self {
+        case .unknown: nil
+        case .idle: String(localized: "Idle")
+        case .working: String(localized: "Working")
+        case .blocked: String(localized: "Blocked")
+        case .done: String(localized: "Agent status Done", defaultValue: "Done", comment: "Agent status, not the button that closes a sheet")
+        case .error: String(localized: "Error")
+        default: rawValue.capitalized
+        }
+    }
+
+    /// Console sort bucket: Blocked/Error > Done > Working > Idle. The order
+    /// tracks how much attention each status asks for: Blocked needs an
+    /// answer, Error reports a failure, Done has a result to read,
     /// Working needs nothing, Idle least of all. Unknown and any status this
     /// build does not recognize (herdr's API has no stability guarantee)
     /// share the bottom bucket — a status we cannot interpret is not
     /// actionable, so it must not outrank one we can.
     var consoleSortBucket: Int {
         switch self {
-        case .blocked: 0
+        case .blocked, .error: 0
         case .done: 1
         case .working: 2
         case .idle: 3
@@ -263,18 +299,14 @@ extension AgentStatus {
 }
 
 extension [ConsoleAgent] {
-    /// Pins always lead by recency. Snapshot policy controls each Host's
-    /// remaining Agents; absent snapshots retain the legacy priority order.
-    /// Space order uses stable Host blocks even in the flat presentation.
+    /// Pins always lead by recency. Remaining Agents sort by status priority
+    /// across every Server Kind, then by Host, catalog Server order, and each
+    /// Server's listed snapshot order so equal-status rows stay stable.
     func consoleSorted(
-        sortByHost: [Host.ID: AgentPanelSort] = [:],
+        serverOrder: [Host.ID: Int] = [:],
         pinRank: (ConsoleAgent) -> Int? = { _ in nil }
     ) -> [ConsoleAgent] {
-        // Space order is meaningful only within a Host. If any Host uses it,
-        // compare Host identities before local policy; selecting a comparator
-        // from just one operand would violate transitivity across mixed Hosts.
-        let usesSpaceOrder = contains { sortByHost[$0.hostID] == .spaces }
-        return sorted { lhs, rhs in
+        sorted { lhs, rhs in
             let lhsRank = pinRank(lhs)
             let rhsRank = pinRank(rhs)
             switch (lhsRank, rhsRank) {
@@ -287,31 +319,19 @@ extension [ConsoleAgent] {
             case (nil, nil):
                 break
             }
-            if usesSpaceOrder && lhs.hostID != rhs.hostID {
-                if lhs.hostName != rhs.hostName { return lhs.hostName < rhs.hostName }
-                return lhs.hostID.uuidString < rhs.hostID.uuidString
-            }
-            let policy = sortByHost[lhs.hostID] ?? .priority
-            if !usesSpaceOrder || policy == .priority {
-                let lhsBucket = lhs.agent.status.consoleSortBucket
-                let rhsBucket = rhs.agent.status.consoleSortBucket
-                if lhsBucket != rhsBucket { return lhsBucket < rhsBucket }
-            }
+            let lhsBucket = lhs.agent.status.consoleSortBucket
+            let rhsBucket = rhs.agent.status.consoleSortBucket
+            if lhsBucket != rhsBucket { return lhsBucket < rhsBucket }
             if lhs.hostName != rhs.hostName { return lhs.hostName < rhs.hostName }
             if lhs.hostID != rhs.hostID {
+                let lhsServer = serverOrder[lhs.hostID] ?? Int.max
+                let rhsServer = serverOrder[rhs.hostID] ?? Int.max
+                if lhsServer != rhsServer { return lhsServer < rhsServer }
                 return lhs.hostID.uuidString < rhs.hostID.uuidString
             }
-            if sortByHost[lhs.hostID] != nil {
-                // State sequences are comparable only within their Host.
-                if policy == .priority {
-                    let lhsSequence = lhs.agent.stateChangeSeq ?? 0
-                    let rhsSequence = rhs.agent.stateChangeSeq ?? 0
-                    if lhsSequence != rhsSequence { return lhsSequence > rhsSequence }
-                }
-                let lhsOrder = lhs.snapshotOrder ?? Int.max
-                let rhsOrder = rhs.snapshotOrder ?? Int.max
-                if lhsOrder != rhsOrder { return lhsOrder < rhsOrder }
-            }
+            let lhsOrder = lhs.snapshotOrder ?? Int.max
+            let rhsOrder = rhs.snapshotOrder ?? Int.max
+            if lhsOrder != rhsOrder { return lhsOrder < rhsOrder }
             let lhsWorkspace = lhs.workspaceLabel ?? ""
             let rhsWorkspace = rhs.workspaceLabel ?? ""
             if lhsWorkspace != rhsWorkspace { return lhsWorkspace < rhsWorkspace }

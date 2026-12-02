@@ -9,8 +9,17 @@ enum HostSetupGuide {
     static let herdrInstallURL = URL(string: "https://herdr.dev/docs/install/")
     static let windowsGuideURL = URL(
         string: "https://github.com/ZingerLittleBee/Heeler/blob/main/docs/guides/windows-setup.md")
-    static let pluginInstallCommand = "herdr plugin install ZingerLittleBee/Heeler/plugin --ref main --yes"
+    /// The GitHub repository the plugin installs from.
+    static let pluginRepository = "ZingerLittleBee/Heeler"
+    /// The generated branch the plugin ships from (ADR 0026).
+    static let pluginBranch = "plugin"
+    static let pluginInstallArguments = [
+        "plugin", "install", pluginRepository, "--ref", pluginBranch, "--yes",
+    ]
+    static let pluginInstallCommand = (["herdr"] + pluginInstallArguments).joined(separator: " ")
     static let pairCommand = "herdr plugin action invoke heeler.pair"
+    /// Shows a Pairing Code on a machine without herdr (ADR 0057).
+    static let machinePairCommand = "npx -y heeler-pair@latest"
 }
 
 /// How the guide hands the user back to the Host list once the machine is
@@ -47,7 +56,7 @@ struct HostSetupGuideView: View {
         Form {
             Section {
                 Picker("Platform", selection: $platform) {
-                    ForEach(HostSetupPlatform.allCases) { platform in
+                    ForEach(HostSetupPlatform.allCases) { @Sendable platform in
                         Text(platform.title).tag(platform)
                     }
                 }
@@ -56,7 +65,7 @@ struct HostSetupGuideView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             } footer: {
-                Text("Heeler connects over SSH to a machine that runs herdr.")
+                Text("Heeler connects over SSH to a machine that runs Herdr, Tmux or Rex.")
             }
 
             switch platform {
@@ -89,11 +98,11 @@ struct HostSetupGuideView: View {
     private var unixSteps: some View {
         Section {
             SetupStep(
-                number: 1, title: "Install herdr",
+                number: 1, title: "Install Herdr",
                 detail: "Version 0.7.5 or newer, with Node 20 or newer."
             ) {
                 if let url = HostSetupGuide.herdrInstallURL {
-                    Link("herdr Install Guide", destination: url)
+                    Link("Herdr Install Guide", destination: url)
                         .font(.subheadline)
                 }
             }
@@ -106,12 +115,17 @@ struct HostSetupGuideView: View {
             ) {
                 CommandBlock(command: HostSetupGuide.pluginInstallCommand)
                 CommandBlock(command: HostSetupGuide.pairCommand)
+                Text("On a machine that runs Herdr Core or Tmux without Herdr, run this one instead.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                CommandBlock(command: HostSetupGuide.machinePairCommand)
             }
             SetupStep(
                 number: 4, title: "Scan It",
                 detail: onAction == nil
-                    ? "In Hosts, tap Scan to Pair and point the camera at the code."
-                    : "Point the camera at the code. The machine is added as a Host."
+                    ? "In Hosts, tap Scan to Pair and point the camera at the code, then choose the machine's servers."
+                    : "Point the camera at the code, then choose the machine's servers. The machine is added as a Host."
             ) {
                 if let onAction {
                     Button {
@@ -132,8 +146,8 @@ struct HostSetupGuideView: View {
     private var windowsSteps: some View {
         Section {
             SetupStep(
-                number: 1, title: "Set Up herdr on Windows",
-                detail: "Native Windows needs herdr 0.9.3 or newer and OpenSSH Server."
+                number: 1, title: "Set Up Herdr on Windows",
+                detail: "Native Windows needs Herdr 0.9.3 or newer and OpenSSH Server."
             ) {
                 if let url = HostSetupGuide.windowsGuideURL {
                     Link("Windows Setup Guide", destination: url)

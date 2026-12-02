@@ -2,8 +2,9 @@ import Foundation
 
 /// The per-Host Notification Registration ceremony (#72, ADR 0008): mint or
 /// reuse the Host's Notification Key, then write this device's entry into
-/// the registration file the Host's notify hook reads. The Transport owns
-/// where that file lives and how it is replaced atomically; this type owns
+/// the registration file the Host reads to notify it: the plugin's on Herdr TUI,
+/// the Host Helper's on herdr-core. `HostNotificationFiles` owns where that file
+/// lives and how it is replaced atomically; this type owns
 /// the read-merge-write and the custody split (key in the device Keychain and
 /// Host registration file, token only in the Host registration file).
 ///
@@ -26,7 +27,7 @@ struct NotificationRegistrationCeremony: Sendable {
     private let hostSession: @MainActor @Sendable (Host.ID) -> String?
 
     init(
-        keys: NotificationKeyStore = NotificationKeyStore(),
+        keys: NotificationKeyStore = .appShared,
         gate: GitExecGate? = nil,
         hostSession: @escaping @MainActor @Sendable (Host.ID) -> String? = { _ in nil }
     ) {
@@ -58,7 +59,7 @@ struct NotificationRegistrationCeremony: Sendable {
         deviceToken: APNSDeviceToken,
         notify: NotificationTriggerPreferences = NotificationTriggerPreferences(),
         relayBaseURL: URL? = nil,
-        over transport: any Transport
+        over files: any HostNotificationFiles
     ) async throws -> NotificationKeyRecord {
         let record = try hostRecord(hostID: host.id, hostName: host.displayName)
         try keys.save(record)
@@ -67,14 +68,14 @@ struct NotificationRegistrationCeremony: Sendable {
             notify: notify)
         try await exclusively {
             let file = try NotificationRegistrationFile.decode(
-                try await transport.readNotificationRegistration())
-            try await transport.replaceNotificationRegistration(
+                try await files.readNotificationRegistration())
+            try await files.replaceNotificationRegistration(
                 try file.registering(entry).encoded())
         }
         if let resolvedRelayURL = NotificationRelayEndpoint.resolve(
             customBaseURL: relayBaseURL)
         {
-            try await applyRelayURL(resolvedRelayURL, over: transport)
+            try await applyRelayURL(resolvedRelayURL, over: files)
         }
         return record
     }
@@ -84,58 +85,105 @@ struct NotificationRegistrationCeremony: Sendable {
     /// the plugin's own knobs (`debounce_ms`, `retry_delay_ms`, and future
     /// fields). The production endpoint is written for the empty/default app
     /// setting; self-builders can still supply an explicit custom URL.
-    private func applyRelayURL(_ relayBaseURL: URL, over transport: any Transport) async throws {
+    private func applyRelayURL(_ relayBaseURL: URL, over files: any HostNotificationFiles) async throws {
         let config = try NotificationConfigFile.decode(
-            try await transport.readNotificationConfig())
+            try await files.readNotificationConfig())
         let updated = config.settingRelayURL(relayBaseURL.absoluteString)
         guard updated != config else { return }
-        try await transport.replaceNotificationConfig(try updated.encoded())
+        try await files.replaceNotificationConfig(try updated.encoded())
     }
 
     /// Revokes this device on one Host: the Host's entries (this device
-    /// token with the Host's Notification Key) leave the registration file,
-    /// then the local Notification Key record is dropped — in that order, so
-    /// a failed remote removal keeps the key that still-armed pushes need.
-    /// Other Hosts' entries of this device stay. Removing a device that was
-    /// never registered is a no-op.
+    /// token with the Host's Notification Key) and its seen marks leave the
+    /// Host in one operation, then the local Notification Key record is
+    /// dropped — in that order, so a failed remote removal keeps the key that
+    /// still-armed pushes need. Other Hosts' entries of this device stay.
+    /// Removing a device that was never registered is a no-op.
     func remove(
         host: Host,
         deviceToken: APNSDeviceToken,
-        over transport: any Transport
+        over files: any HostNotificationFiles
     ) async throws {
         let owner = try registrationOwner(for: host, deviceToken: deviceToken)
-        try await exclusively {
-            guard let data = try await transport.readNotificationRegistration(), let owner
-            else { return }
-            let file = try NotificationRegistrationFile.decode(data)
-            let updated = file.removing(owner)
-            if updated != file {
-                try await transport.replaceNotificationRegistration(try updated.encoded())
-            }
+        let keyID = try keys.record(forHost: host.id)?.keyID
+        try await dropEntries(over: files, seenMarksOf: keyID) { file in
+            owner.map { file.removing($0) } ?? file
         }
         try keys.removeRecord(forHost: host.id)
     }
 
-    /// Writes the normalized registration file (see
-    /// `NotificationRegistrationFile.normalized(for:)`) when the Host's own
-    /// entry predates its current session, and returns the file the Host
-    /// holds afterwards. Re-reads under the gate, so a write that landed
-    /// since the caller's plain read is kept; idempotent.
+    /// Revokes this device on a Host about to be removed (#414): drops every
+    /// entry carrying the Host's Notification Key and keeps the local record.
+    /// It needs no device token, so it works before APNs has answered or
+    /// after notification permission was withdrawn. A Host whose entry
+    /// another Host of the same session already took over (#412) sees no
+    /// write; without a stored key nothing is read. The device's seen marks go
+    /// with its entry.
+    func revoke(host: Host, over files: any HostNotificationFiles) async throws {
+        guard let record = try keys.record(forHost: host.id) else { return }
+        try await dropEntries(over: files, seenMarksOf: record.keyID) { $0.removing(key: record.key) }
+    }
+
+    /// Replaces the registration file with `drop` applied, under the gate, only
+    /// when an entry left it, and removes the seen marks of `keyID` with it: the
+    /// entry first, so a retry after a failure in between still finds the marks.
+    private func dropEntries(
+        over files: any HostNotificationFiles,
+        seenMarksOf keyID: String?,
+        _ drop: @Sendable (NotificationRegistrationFile) -> NotificationRegistrationFile
+    ) async throws {
+        try await exclusively {
+            if let data = try await files.readNotificationRegistration() {
+                let file = try NotificationRegistrationFile.decode(data)
+                let updated = drop(file)
+                if updated != file {
+                    try await files.replaceNotificationRegistration(try updated.encoded())
+                }
+            }
+            if let keyID { try await files.removeSeenMarks(keyID: keyID) }
+        }
+    }
+
+    /// Replaces this device's seen marks on a core Host, under the gate turning
+    /// notifications off holds, and only if `isWanted` still says so there: marks
+    /// written after their removal would stay behind. Returns whether it wrote.
+    func writeSeenMarks(
+        _ contents: Data, keyID: String, over files: any HostNotificationFiles,
+        isWanted: @escaping @MainActor @Sendable () -> Bool
+    ) async throws -> Bool {
+        try await exclusively {
+            guard await isWanted() else { return false }
+            try await files.replaceSeenMarks(contents, keyID: keyID)
+            return true
+        }
+    }
+
+    /// Writes the tidied registration file (see
+    /// `NotificationRegistrationFile.tidied(for:deviceToken:heldKeys:)`) when
+    /// the Host's own entry predates its current session or an entry of this
+    /// device carries a key it no longer holds, and returns the file the Host
+    /// holds afterwards. Re-reads the file and the held keys under the gate,
+    /// so a write that landed since the caller's plain read is kept; idempotent.
     func migrate(
         host: Host,
         deviceToken: APNSDeviceToken,
-        over transport: any Transport
+        over files: any HostNotificationFiles
     ) async throws -> NotificationRegistrationFile {
         let owner = try registrationOwner(for: host, deviceToken: deviceToken)
+        let keys = keys
+        let tokenHex = deviceToken.hex
         return try await exclusively {
             let file = try NotificationRegistrationFile.decode(
-                try await transport.readNotificationRegistration())
-            guard let owner else { return file }
-            let normalized = file.normalized(for: owner)
-            if normalized != file {
-                try await transport.replaceNotificationRegistration(try normalized.encoded())
+                try await files.readNotificationRegistration())
+            let tidied = file.tidied(
+                for: owner, deviceToken: tokenHex,
+                heldKeys: try? keys.allRecords().map(\.key))
+            guard tidied.file != file else { return file }
+            try await files.replaceNotificationRegistration(try tidied.file.encoded())
+            for keyID in tidied.orphanKeyIDs {
+                try? await files.removeSeenMarks(keyID: keyID)
             }
-            return normalized
+            return tidied.file
         }
     }
 
@@ -152,12 +200,12 @@ struct NotificationRegistrationCeremony: Sendable {
         pinnedPaneIDs: [String] = [],
         rowLayout: AgentRowLayout? = nil,
         hostName: String? = nil,
-        over transport: any Transport,
+        over files: any HostNotificationFiles,
         diagnose: (@Sendable (String) async -> Void)? = nil
     ) async throws {
         let owner = try await liveActivityOwner(hostID: hostID, deviceToken: deviceToken)
         try await rewrite(
-            for: owner, over: transport, diagnose: diagnose,
+            for: owner, over: files, diagnose: diagnose,
             prepare: { $0.strippingLiveActivity(token: tokenHex, keepingOwnEntryOf: owner) }
         ) { file in
             guard let owner else { throw NotificationRegistrationError.deviceNotRegistered }
@@ -177,11 +225,11 @@ struct NotificationRegistrationCeremony: Sendable {
         hostName: String? = nil,
         hostID: Host.ID,
         deviceToken: APNSDeviceToken,
-        over transport: any Transport
+        over files: any HostNotificationFiles
     ) async throws {
         guard let owner = try await liveActivityOwner(hostID: hostID, deviceToken: deviceToken)
         else { return }
-        try await rewrite(for: owner, over: transport) { file in
+        try await rewrite(for: owner, over: files) { file in
             var updated = try file.settingLiveActivityPinnedPaneIDs(pinnedPaneIDs, for: owner)
             if let rowLayout {
                 updated = try updated.settingLiveActivityRowLayout(
@@ -200,10 +248,10 @@ struct NotificationRegistrationCeremony: Sendable {
         _ liveActivityToken: String?,
         hostID: Host.ID,
         deviceToken: APNSDeviceToken,
-        over transport: any Transport
+        over files: any HostNotificationFiles
     ) async throws {
         let owner = try await liveActivityOwner(hostID: hostID, deviceToken: deviceToken)
-        try await rewrite(for: owner, over: transport) { file in
+        try await rewrite(for: owner, over: files) { file in
             file.clearingLiveActivity(token: liveActivityToken, for: owner)
         }
     }
@@ -224,7 +272,7 @@ struct NotificationRegistrationCeremony: Sendable {
     /// when that differs, then rethrows.
     private func rewrite(
         for owner: NotificationRegistrationOwner?,
-        over transport: any Transport,
+        over files: any HostNotificationFiles,
         diagnose: (@Sendable (String) async -> Void)? = nil,
         prepare: @escaping @Sendable (NotificationRegistrationFile) -> NotificationRegistrationFile = {
             $0
@@ -234,20 +282,20 @@ struct NotificationRegistrationCeremony: Sendable {
     ) async throws {
         try await exclusively {
             try await rewriteUnderGate(
-                for: owner, over: transport, diagnose: diagnose, prepare: prepare, change: change)
+                for: owner, over: files, diagnose: diagnose, prepare: prepare, change: change)
         }
     }
 
     private func rewriteUnderGate(
         for owner: NotificationRegistrationOwner?,
-        over transport: any Transport,
+        over files: any HostNotificationFiles,
         diagnose: (@Sendable (String) async -> Void)?,
         prepare: (NotificationRegistrationFile) -> NotificationRegistrationFile,
         change: (NotificationRegistrationFile) throws -> NotificationRegistrationFile
     ) async throws {
         try Task.checkCancellation()
         await diagnose?("registration read started")
-        let registration = try await transport.readNotificationRegistration()
+        let registration = try await files.readNotificationRegistration()
         await diagnose?("registration read completed")
         try Task.checkCancellation()
         let file = try NotificationRegistrationFile.decode(registration)
@@ -258,7 +306,7 @@ struct NotificationRegistrationCeremony: Sendable {
             updated = try change(base)
         } catch {
             if base != file {
-                try await transport.replaceNotificationRegistration(try base.encoded())
+                try await files.replaceNotificationRegistration(try base.encoded())
             }
             throw error
         }
@@ -266,7 +314,7 @@ struct NotificationRegistrationCeremony: Sendable {
         let contents = try updated.encoded()
         await diagnose?("registration encoded")
         try Task.checkCancellation()
-        try await transport.replaceNotificationRegistration(contents)
+        try await files.replaceNotificationRegistration(contents)
         await diagnose?("registration replaced")
     }
 
@@ -290,13 +338,129 @@ struct NotificationRegistrationCeremony: Sendable {
 }
 
 extension Host {
-    /// The herdr session value a registration entry carries for this Host:
-    /// "" for the default session, otherwise the session name. A fixed
-    /// socket path (test fixtures only) counts as the default session.
+    /// The session value a registration entry carries for this Host: "" for
+    /// the default Herdr TUI session, otherwise the session name. An endpoint
+    /// Host carries the session its socket names, as its hooks derive it
+    /// (ADR 0023); any other fixed socket path (test fixtures only) counts as
+    /// the default session. A herdr-core Host carries its core session's folder
+    /// name, and a tmux Host carries `tmux/<socket name>`, which is what the
+    /// Host Helper follows (ADRs 0033 and 0046).
     var notificationSession: String {
-        switch socketLocation {
+        if serverKind == .herdrCore {
+            return HerdrCoreSessionName.normalized(sessionName)
+        }
+        if serverKind == .tmux {
+            return "tmux/\(tmuxSocketName)"
+        }
+        if serverKind == .rex {
+            return "rex"
+        }
+        if let herdrEndpoint {
+            return herdrEndpoint.session
+        }
+        return switch socketLocation {
         case .defaultSession, .absolutePath: ""
         case .namedSession(let name): name
+        }
+    }
+}
+
+extension NotificationKeyStore {
+    /// Process-shared store for the main app, backed by an in-memory cache over
+    /// the shared-access-group Keychain so main-actor observers (Live Activities,
+    /// notification preference checks) never block on repeated `SecItemCopyMatching`
+    /// IPC. Extensions keep uncached `NotificationKeyStore()` reads so keys saved
+    /// by the app are visible across processes immediately.
+    static let appShared = NotificationKeyStore(
+        secrets: CachedSecretStore(
+            base: KeychainSecretStore(
+                service: NotificationKeyStore.service,
+                accessGroup: NotificationKeyStore.sharedAccessGroup)))
+}
+
+/// Thread-safe write-through cache over a `SecretStore` whose sole writer is
+/// this process. Errors are never cached.
+final class CachedSecretStore: SecretStore, @unchecked Sendable {
+    private let base: any SecretStore
+    private let lock = NSLock()
+    private var cachedAccounts: [String: Data?] = [:]
+    private var hasLoadedAll = false
+    private var mutationGeneration: UInt64 = 0
+
+    init(base: any SecretStore) {
+        self.base = base
+    }
+
+    func read(account: String) throws -> Data? {
+        let generation: UInt64? = lock.withLock {
+            if cachedAccounts[account] != nil || hasLoadedAll {
+                return nil
+            }
+            return mutationGeneration
+        }
+        guard let generation else {
+            return lock.withLock { cachedAccounts[account] ?? nil }
+        }
+        let value = try base.read(account: account)
+        return lock.withLock {
+            if mutationGeneration == generation, cachedAccounts[account] == nil {
+                cachedAccounts[account] = .some(value)
+            }
+            return cachedAccounts[account] ?? value
+        }
+    }
+
+    func readAll() throws -> [String: Data] {
+        let state: (cached: [String: Data]?, generation: UInt64) = lock.withLock {
+            if hasLoadedAll {
+                return (cachedAccounts.compactMapValues { $0 }, mutationGeneration)
+            }
+            return (nil, mutationGeneration)
+        }
+        if let cached = state.cached {
+            return cached
+        }
+        let all = try base.readAll()
+        lock.withLock {
+            if mutationGeneration == state.generation {
+                cachedAccounts = all.mapValues { Optional($0) }
+                hasLoadedAll = true
+            }
+        }
+        return all
+    }
+
+    func write(_ secret: Data, account: String) throws {
+        do {
+            try base.write(secret, account: account)
+            lock.withLock {
+                mutationGeneration &+= 1
+                cachedAccounts[account] = .some(secret)
+            }
+        } catch {
+            lock.withLock {
+                mutationGeneration &+= 1
+                cachedAccounts.removeValue(forKey: account)
+                hasLoadedAll = false
+            }
+            throw error
+        }
+    }
+
+    func removeSecret(account: String) throws {
+        do {
+            try base.removeSecret(account: account)
+            lock.withLock {
+                mutationGeneration &+= 1
+                cachedAccounts[account] = .some(nil)
+            }
+        } catch {
+            lock.withLock {
+                mutationGeneration &+= 1
+                cachedAccounts.removeValue(forKey: account)
+                hasLoadedAll = false
+            }
+            throw error
         }
     }
 }

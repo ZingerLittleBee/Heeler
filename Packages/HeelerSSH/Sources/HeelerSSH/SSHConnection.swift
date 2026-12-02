@@ -7,6 +7,7 @@ enum SSHConnectionTeardownStep: Sendable, Equatable {
 }
 
 /// Its `deinit`, like those of `SSHPTYChannel`, `SSHStreamLocalChannel`,
+/// `SSHDirectTCPIPChannel` (which closes as a stream-local channel does),
 /// `SSHSFTPClient` and `SSHSFTPFile`, hands remote cleanup to an unstructured
 /// `Task` that nothing retains: `deinit` returns with that work still
 /// outstanding, and no caller can await it. In a test process that reads as
@@ -14,14 +15,14 @@ enum SSHConnectionTeardownStep: Sendable, Equatable {
 /// reference happens to drop — so its cost can land on a later test than the
 /// one whose assertions provoked it.
 ///
-/// The cost is uneven across the five, and this `deinit` is the cheap end. It
+/// The cost is uneven across the six, and this `deinit` is the cheap end. It
 /// invalidates the driver — no operation mutex, no deadline — and only for a
 /// connection opened through a Jump Host does it also abort the forwarding
 /// transport and close the parent, so a direct connection reaches no close at
 /// all. The one close it can reach, `SessionDriver.close`, is cancellable, and
 /// its two-second budget bounds only the native calls: the deadline is computed
 /// after `acquireOperation()` returns, so the wait for the driver's operation
-/// mutex ahead of it is unbounded. The four channel `deinit`s are the expensive
+/// mutex ahead of it is unbounded. The five channel `deinit`s are the expensive
 /// end — they take that same mutex and then run non-cancellably.
 ///
 /// #139 is linked for its timing evidence, not as a cause — nothing here
@@ -40,6 +41,9 @@ public final class SSHConnection: Sendable {
     /// `SSH-2.0-OpenSSH_9.9`, without the trailing CR LF. Nil only if libssh2
     /// did not retain one.
     public let serverIdentification: String?
+    /// Negotiated server-to-client compression method (e.g. `zlib@openssh.com`
+    /// or `none`).
+    public let negotiatedInboundCompression: String?
 
     private let driver: SessionDriver
     private let parent: SSHConnection?
@@ -50,6 +54,7 @@ public final class SSHConnection: Sendable {
         driver: SessionDriver,
         hostKey: SSHHostKey,
         serverIdentification: String?,
+        negotiatedInboundCompression: String? = nil,
         parent: SSHConnection? = nil,
         byteTransport: (any SSHByteTransport)? = nil,
         teardownObserver: (@Sendable (SSHConnectionTeardownStep) -> Void)? = nil
@@ -57,6 +62,7 @@ public final class SSHConnection: Sendable {
         self.driver = driver
         self.hostKey = hostKey
         self.serverIdentification = serverIdentification
+        self.negotiatedInboundCompression = negotiatedInboundCompression
         self.parent = parent
         self.byteTransport = byteTransport
         self.teardownObserver = teardownObserver
@@ -71,13 +77,14 @@ public final class SSHConnection: Sendable {
 
     public static func connect(
         to endpoint: SSHEndpoint,
-        timeout: Duration
+        timeout: Duration,
+        compressInbound: Bool = true
     ) async throws -> SSHConnection {
         let deadline = ContinuousClock.now.advanced(by: timeout)
         var attemptsLeft = handshakeAttemptLimit
         while true {
             attemptsLeft -= 1
-            let driver = SessionDriver()
+            let driver = SessionDriver(compressInbound: compressInbound)
             do {
                 let hostKey = try await driver.handshake(
                     endpoint: endpoint,
@@ -85,7 +92,8 @@ public final class SSHConnection: Sendable {
                 return SSHConnection(
                     driver: driver,
                     hostKey: hostKey,
-                    serverIdentification: await driver.serverIdentification)
+                    serverIdentification: await driver.serverIdentification,
+                    negotiatedInboundCompression: await driver.negotiatedInboundCompression)
             } catch {
                 let retryable = await driver.handshakeFailedInKeyExchange
                 let sinkDuration = await driver.handshakeFailureDiagnosticDuration
@@ -97,7 +105,7 @@ public final class SSHConnection: Sendable {
                     if retryable {
                         noteHandshakeAttempt(
                             endpoint: endpoint,
-                            throughJump: false,
+                            via: nil,
                             attempt: handshakeAttemptLimit - attemptsLeft,
                             sinkDuration: sinkDuration,
                             cleanupDuration: .zero,
@@ -108,12 +116,67 @@ public final class SSHConnection: Sendable {
                 }
                 noteHandshakeAttempt(
                     endpoint: endpoint,
-                    throughJump: false,
+                    via: nil,
                     attempt: handshakeAttemptLimit - attemptsLeft,
                     sinkDuration: sinkDuration,
                     cleanupDuration: .zero,
                     remaining: ContinuousClock.now.duration(to: deadline),
                     canRedial: true)
+            }
+        }
+    }
+
+    /// Opens an SSH connection over a byte stream something outside this
+    /// package dials, such as an in-process overlay network node. `endpoint`
+    /// only names the target for diagnostics; `openStream` decides where the
+    /// bytes go. Each attempt asks for a fresh stream with the time it has
+    /// left, so a key-exchange redial never reuses a stream the failed
+    /// handshake already wrote to. The returned connection releases the
+    /// stream after its session on close.
+    public static func connect(
+        to endpoint: SSHEndpoint,
+        timeout: Duration,
+        transportLabel: String,
+        compressInbound: Bool = true,
+        openStream: @escaping @Sendable (Duration) async throws -> SSHExternalStream
+    ) async throws -> SSHConnection {
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        var attemptsLeft = handshakeAttemptLimit
+        while true {
+            attemptsLeft -= 1
+            let stream = try await openStream(ContinuousClock.now.duration(to: deadline))
+            let driver = SessionDriver(compressInbound: compressInbound)
+            do {
+                let hostKey = try await driver.handshake(
+                    transport: stream,
+                    endpoint: endpoint,
+                    timeout: ContinuousClock.now.duration(to: deadline),
+                    transportLabel: transportLabel)
+                return SSHConnection(
+                    driver: driver,
+                    hostKey: hostKey,
+                    serverIdentification: await driver.serverIdentification,
+                    negotiatedInboundCompression: await driver.negotiatedInboundCompression,
+                    byteTransport: stream)
+            } catch {
+                let retryable = await driver.handshakeFailedInKeyExchange
+                let sinkDuration = await driver.handshakeFailureDiagnosticDuration
+                let cleanupStarted = ContinuousClock.now
+                await driver.invalidate()
+                stream.abort()
+                let cleanupDuration = cleanupStarted.duration(to: ContinuousClock.now)
+                let canRedial = attemptsLeft > 0 && retryable && ContinuousClock.now < deadline
+                if retryable {
+                    noteHandshakeAttempt(
+                        endpoint: endpoint,
+                        via: transportLabel,
+                        attempt: handshakeAttemptLimit - attemptsLeft,
+                        sinkDuration: sinkDuration,
+                        cleanupDuration: cleanupDuration,
+                        remaining: ContinuousClock.now.duration(to: deadline),
+                        canRedial: canRedial)
+                }
+                guard canRedial else { throw error }
             }
         }
     }
@@ -154,6 +217,7 @@ public final class SSHConnection: Sendable {
                     driver: targetDriver,
                     hostKey: hostKey,
                     serverIdentification: await targetDriver.serverIdentification,
+                    negotiatedInboundCompression: await targetDriver.negotiatedInboundCompression,
                     parent: self,
                     byteTransport: transport,
                     teardownObserver: teardownObserver)
@@ -175,7 +239,7 @@ public final class SSHConnection: Sendable {
                     if retryable {
                         Self.noteHandshakeAttempt(
                             endpoint: endpoint,
-                            throughJump: true,
+                            via: "the Jump Host transport",
                             attempt: Self.handshakeAttemptLimit - attemptsLeft,
                             sinkDuration: sinkDuration,
                             cleanupDuration: cleanupDuration,
@@ -186,7 +250,7 @@ public final class SSHConnection: Sendable {
                 }
                 Self.noteHandshakeAttempt(
                     endpoint: endpoint,
-                    throughJump: true,
+                    via: "the Jump Host transport",
                     attempt: Self.handshakeAttemptLimit - attemptsLeft,
                     sinkDuration: sinkDuration,
                     cleanupDuration: cleanupDuration,
@@ -198,7 +262,7 @@ public final class SSHConnection: Sendable {
 
     private static func noteHandshakeAttempt(
         endpoint: SSHEndpoint,
-        throughJump: Bool,
+        via: String?,
         attempt: Int,
         sinkDuration: Duration?,
         cleanupDuration: Duration,
@@ -207,7 +271,7 @@ public final class SSHConnection: Sendable {
     ) {
         SSHDiagnostics.note(
             "handshake with \(endpoint.host):\(endpoint.port)"
-                + (throughJump ? " over the Jump Host transport" : "")
+                + (via.map { " over \($0)" } ?? "")
                 + " [attempt=\(attempt)/\(handshakeAttemptLimit); "
                 + "sink_elapsed=\(sinkDuration.map { String(describing: $0) } ?? "unmeasured"); "
                 + "forwarding_cleanup=\(cleanupDuration); remaining_budget=\(remaining); "
@@ -328,6 +392,20 @@ public final class SSHConnection: Sendable {
             timeout: timeout)
     }
 
+    /// Opens one long-lived direct-tcpip channel to `endpoint` as the server
+    /// reaches it, beside this connection's other channels. A server that
+    /// forbids forwarding throws `forwardingDenied` and one that could not
+    /// connect throws `targetUnreachable`; either leaves this connection
+    /// reusable, as does closing the returned handle.
+    public func openDirectTCPIPStream(
+        endpoint: SSHEndpoint,
+        timeout: Duration
+    ) async throws -> SSHDirectTCPIPChannel {
+        try await driver.openDirectTCPIPStream(
+            endpoint: endpoint,
+            timeout: timeout)
+    }
+
     /// Opens the package's deliberately small SFTP surface on one SSH session
     /// channel. Closing the returned client leaves this connection reusable.
     public func openSFTP(timeout: Duration) async throws -> SSHSFTPClient {
@@ -342,8 +420,22 @@ public final class SSHConnection: Sendable {
     }
 
 #if DEBUG
+    /// A connection that never shook hands, carrying the identification a real
+    /// server would have sent. It is for what the app decides from that string
+    /// alone: `isConnected` is false and nothing can reach a server through it.
+    public static func neverConnectedForTesting(serverIdentification: String) -> SSHConnection {
+        SSHConnection(
+            driver: SessionDriver(),
+            hostKey: SSHHostKey(algorithm: "none", key: Data()),
+            serverIdentification: serverIdentification)
+    }
+
     public func delayNextSFTPWriteForTesting(_ delay: Duration) async {
         await driver.delayNextSFTPWriteForTesting(delay)
+    }
+
+    public func releaseSFTPWriteDelayForTesting() async {
+        await driver.releaseSFTPWriteDelayForTesting()
     }
 
     public var isSFTPWriteDelayedForTesting: Bool {
@@ -354,6 +446,26 @@ public final class SSHConnection: Sendable {
         _ hold: @escaping @Sendable () async throws -> Void
     ) async {
         await driver.holdNextSessionWaitForTesting(hold)
+    }
+
+    func holdOperationForTesting(_ hold: @Sendable () async -> Void) async {
+        await driver.holdOperationForTesting(hold)
+    }
+
+    func waitForInboundBeforeNextExchangeStderrReadForTesting() async {
+        await driver.waitForInboundBeforeNextExchangeStderrReadForTesting()
+    }
+
+    func exchangeStderrReadTookReplyForTesting() async -> Bool {
+        await driver.exchangeStderrReadTookReplyForTesting()
+    }
+
+    func waitForInboundBeforeNextExecStdoutReadForTesting() async {
+        await driver.waitForInboundBeforeNextExecStdoutReadForTesting()
+    }
+
+    func execStdoutReadTookReplyForTesting() async -> Bool {
+        await driver.execStdoutReadTookReplyForTesting()
     }
 
     func failNextExecStderrReadForTesting(_ error: SSHError) async {
@@ -447,6 +559,12 @@ public final class SSHConnection: Sendable {
         await driver.holdNextChannelTeardownForTesting(hold)
     }
 
+    func holdNextChannelCloseSentForTesting(
+        _ hold: @escaping @Sendable () async -> Void
+    ) async {
+        await driver.holdNextChannelCloseSentForTesting(hold)
+    }
+
     func failNextResumedChannelOpenWaiterForTesting(_ error: SSHError) async {
         await driver.failNextResumedChannelOpenWaiterForTesting(error)
     }
@@ -502,6 +620,12 @@ public final class SSHConnection: Sendable {
     }
 #endif
 
+    /// Socket-level encrypted byte counts and operation-mutex contention
+    /// counters accumulated on this connection so far.
+    public func metrics() async -> SSHConnectionMetrics {
+        await driver.metrics()
+    }
+
     public func close(timeout: Duration) async throws {
         var firstError: (any Error)?
         do {
@@ -529,14 +653,32 @@ public final class SSHConnection: Sendable {
         if let firstError { throw firstError }
     }
 
+    /// Immediately invalidates the session and underlying transport without
+    /// waiting for in-flight operations or an SSH disconnect round trip.
+    public func abort() async {
+        await driver.invalidate()
+        byteTransport?.abort()
+        if let parent {
+            await parent.abort()
+        }
+    }
+
     deinit {
         let driver = driver
         let byteTransport = byteTransport
         let parent = parent
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
         Task {
             await driver.invalidate()
             byteTransport?.abort()
-            if let parent { try? await parent.close(timeout: .seconds(2)) }
+            if let parent {
+                let remaining = max(.zero, ContinuousClock.now.duration(to: deadline))
+                do {
+                    try await parent.close(timeout: remaining)
+                } catch {
+                    await parent.abort()
+                }
+            }
         }
     }
 }

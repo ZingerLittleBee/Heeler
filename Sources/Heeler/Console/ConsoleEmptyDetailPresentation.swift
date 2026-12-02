@@ -7,9 +7,9 @@ struct ConsoleEmptyDetailPresentation: Equatable {
         var id: Self { self }
         var title: String {
             switch self {
-            case .showAgents: "Show Agents"
-            case .newAgent: "New Agent"
-            case .hosts: "Add Host"
+            case .showAgents: String(localized: "Show Agents")
+            case .newAgent: String(localized: "New Agent")
+            case .hosts: String(localized: "Add Host")
             }
         }
         var systemImage: String {
@@ -39,32 +39,39 @@ struct ConsoleEmptyDetailPresentation: Equatable {
 
     /// Hosts is a tab right above this screen, so it is offered here only
     /// as the way to add a first Host.
-    init(hasHosts: Bool, showsAgentsAction: Bool = true, listsTerminals: Bool = false) {
-        actions = (showsAgentsAction ? [.showAgents] : []) + [.newAgent]
+    /// `offersNewItem` is false when every Host is one that cannot start what
+    /// this tab lists, and the screen then asks only for a choice.
+    init(
+        hasHosts: Bool, showsAgentsAction: Bool = true, listsTerminals: Bool = false,
+        offersNewItem: Bool = true
+    ) {
+        actions = (showsAgentsAction ? [.showAgents] : []) + (offersNewItem ? [.newAgent] : [])
             + (hasHosts ? [] : [.hosts])
         canStartAgent = hasHosts
         self.listsTerminals = listsTerminals
         if listsTerminals {
-            title = "No Terminal Selected"
+            title = String(localized: "No Terminal Selected")
             systemImage = "terminal"
             message = hasHosts
-                ? "Choose a terminal or open a new one."
-                : "Add a Host to open its terminals."
+                ? (offersNewItem ? String(localized: "Choose a terminal or open a new one.") : String(localized: "Choose a terminal."))
+                : String(localized: "Add a Host to open its terminals.")
         } else {
-            title = "No Agent Selected"
+            title = String(localized: "No Agent Selected")
             systemImage = "rectangle.on.rectangle"
             message = hasHosts
-                ? "Choose an Agent or start a new one to view its live terminal."
-                : "Add a Host to start an Agent and view its live terminal."
+                ? (offersNewItem
+                    ? String(localized: "Choose an Agent or start a new one to view its live terminal.")
+                    : String(localized: "Choose an Agent to view its live terminal."))
+                : String(localized: "Add a Host to start an Agent and view its live terminal.")
         }
     }
 
     func title(for action: Action) -> String {
         guard listsTerminals else { return action.title }
         switch action {
-        case .showAgents: return "Show Terminals"
-        case .newAgent: return "New Terminal"
-        case .hosts: return "Add Host"
+        case .showAgents: return String(localized: "Show Terminals")
+        case .newAgent: return String(localized: "New Terminal")
+        case .hosts: return String(localized: "Add Host")
         }
     }
 
@@ -89,7 +96,7 @@ struct ConsoleEmptyDetailView: View {
         } description: {
             Text(presentation.message)
         } actions: {
-            ForEach(presentation.actions) { action in
+            ForEach(presentation.actions) { @Sendable [minimumActionWidth] action in
                 Button {
                     perform(action)
                 } label: {

@@ -41,6 +41,7 @@ import re
 import shutil
 import signal
 import socket
+import socketserver
 import struct
 import subprocess
 import sys
@@ -157,7 +158,8 @@ def force_command_script(root: Path) -> str:
     ])
 
 
-def sshd_config(root: Path, port: int, user: str, sftp_server: str) -> str:
+def sshd_config(root: Path, port: int, user: str, sftp_server: str, *,
+                use_pam: bool = True, log_level: str = "VERBOSE") -> str:
     """sshd settings mirroring write_common_config in scripts/run-ci-ios-tests.sh."""
     ssh = root / "ssh"
     return "\n".join([
@@ -169,18 +171,21 @@ def sshd_config(root: Path, port: int, user: str, sftp_server: str) -> str:
         "KbdInteractiveAuthentication no",
         "PubkeyAuthentication yes",
         f"AuthorizedKeysFile {ssh / 'authorized_keys'}",
-        "UsePAM yes",
+        "UsePAM yes" if use_pam else "UsePAM no",
+        "UseDNS no",
+        "MaxStartups 100:30:200",
+        "PerSourceMaxStartups none",
         "PermitRootLogin no",
         f"AllowUsers {user}",
         "StrictModes no",
         "PerSourcePenalties no",
         "PrintMotd no",
         "PrintLastLog no",
-        "LogLevel VERBOSE",
+        f"LogLevel {log_level}",
         "AllowStreamLocalForwarding yes",
         f"Subsystem sftp {sftp_server}",
         f"SetEnv HOME={root / 'home'}",
-        f"ForceCommand exec /bin/sh {root / 'force-command.sh'}",
+        f"ForceCommand exec {root / 'force-command.sh'}",
         "",
     ])
 
@@ -509,7 +514,8 @@ def start_server(state: State, session: str) -> None:
         raise BackendError(f"workspace create failed in session {session!r}: {created.stderr or created.stdout}")
 
 
-def start_sshd(state: State, port: int, extra_keys: List[str]) -> None:
+def start_sshd(state: State, port: int, extra_keys: List[str], *,
+               use_pam: bool = True, log_level: str = "VERBOSE") -> None:
     root = Path(state.root)
     ssh = root / "ssh"
     for name in ("host_ed25519", "client_ed25519"):
@@ -525,13 +531,17 @@ def start_sshd(state: State, port: int, extra_keys: List[str]) -> None:
     sftp = next((candidate for candidate in SFTP_SERVER_CANDIDATES if Path(candidate).exists()),
                 SFTP_SERVER_CANDIDATES[0])
     config = ssh / "sshd.conf"
-    config.write_text(sshd_config(root, port, state.user, sftp))
+    config.write_text(sshd_config(root, port, state.user, sftp, use_pam=use_pam, log_level=log_level))
     sshd = shutil.which("sshd", path="/usr/sbin:/usr/local/sbin:/opt/homebrew/sbin") or "/usr/sbin/sshd"
     checked = subprocess.run([sshd, "-t", "-f", str(config)], capture_output=True, text=True, check=False)
     if checked.returncode:
         raise BackendError(f"sshd rejected {config}: {checked.stderr.strip()}")
     log = root / "logs" / "sshd.log"
-    pid = spawn([sshd, "-D", "-e", "-f", str(config)], env=isolated_env(root, state.user),
+    taskpolicy = shutil.which("taskpolicy")
+    sshd_command = [sshd, "-D", "-e", "-f", str(config)]
+    if taskpolicy:
+        sshd_command = [taskpolicy, "-t", "0", "-l", "0", *sshd_command]
+    pid = spawn(sshd_command, env=isolated_env(root, state.user),
                 cwd=root, log=log)
     state.sshd = ProcessRecord(pid=pid, marker=str(config), log=str(log))
     state.ssh_port = port
@@ -781,6 +791,12 @@ def command_relay_serve(args: argparse.Namespace) -> int:
     log = root / "relay.jsonl"
     gone_file = root / "relay-410.txt"
 
+    class RelayServer(http.server.ThreadingHTTPServer):
+        def server_bind(self) -> None:
+            # This loopback fixture needs no hostname; reverse DNS can stall startup.
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = self.server_address
+
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self) -> None:  # noqa: N802
             length = int(self.headers.get("Content-Length") or 0)
@@ -805,7 +821,7 @@ def command_relay_serve(args: argparse.Namespace) -> int:
         def log_message(self, format: str, *values: object) -> None:  # noqa: A002
             sys.stderr.write("relay: " + (format % values) + "\n")
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    server = RelayServer(("127.0.0.1", args.port), Handler)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     print(f"relay listening on 127.0.0.1:{args.port}", flush=True)
     try:

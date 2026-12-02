@@ -63,6 +63,268 @@ struct ConsoleStoreTests {
             tabPaneCount: tabPaneCount)
     }
 
+    /// The Herdr TUI projection speaks herdr's API, which a core does not
+    /// serve, so a core Host gets a session of its own and never that one
+    /// (ADR 0032).
+    @Test func aCoreHostNeverGetsAHerdrTUISession() async throws {
+        let tui = Host.fixture()
+        let core = Host(address: "box.example", username: "dev", serverKind: .herdrCore)
+        let inventory = SessionSnapshot(
+            agents: [.fixture(paneID: "w1:p1")], layouts: [],
+            panes: [
+                PaneInfo(
+                    agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+                    tabID: "w1:t1", terminalID: "term", workspaceID: "w1")
+            ],
+            protocolVersion: 17, tabs: [], version: "0.7.5-fake",
+            workspaces: [.fixture(workspaceID: "w1", label: "Proj")])
+        let scripted = [
+            tui.id: ScriptedTransport(snapshot: inventory),
+            core.id: ScriptedTransport(snapshot: inventory),
+        ]
+        let sessionsMade = Mutex<[Host.ID]>([])
+        let dials = Mutex<[Host.ID]>([])
+        let coreSessionsMade = Mutex<[Host.ID]>([])
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10),
+            makeSession: { host, subscriptions in
+                sessionsMade.withLock { $0.append(host.id) }
+                return EventsSession(
+                    subscriptions: subscriptions,
+                    connect: {
+                        dials.withLock { $0.append(host.id) }
+                        guard let transport = scripted[host.id] else {
+                            throw TransportError.sshUnreachable(detail: "unscripted host")
+                        }
+                        return transport
+                    },
+                    reconnectPolicy: Self.fastPolicy,
+                    keepalive: nil)
+            },
+            makeCoreSession: { host in
+                coreSessionsMade.withLock { $0.append(host.id) }
+                return HerdrCoreHostSession(
+                    connect: { throw TransportError.herdrCoreNotInstalled }, keepalive: nil)
+            })
+        defer { store.setHosts([]) }
+
+        store.setHosts([core, tui])
+        await store.resume()
+        await store.retryHost(core.id)
+        await store.reactivate()
+        try await waitUntil("the Herdr TUI Host is listed") { store.agents.count == 1 }
+        try await waitUntil("the core Host reads its failure") {
+            store.hostStatuses[core.id] == .failed(.herdrCoreNotInstalled)
+        }
+
+        #expect(sessionsMade.withLock { $0 } == [tui.id])
+        #expect(coreSessionsMade.withLock { $0 } == [core.id])
+        #expect(dials.withLock { Set($0) } == [tui.id])
+        #expect(store.agents.map(\.hostID) == [tui.id])
+        #expect(store.terminals.map(\.hostID) == [tui.id])
+        #expect(store.workspaces(for: tui.id).map(\.id) == ["w1"])
+        #expect(store.workspaces(for: core.id).isEmpty)
+    }
+
+    /// Nothing half-configured reaches the Console: an unconfirmed Host is not
+    /// dialed, and confirming it as Herdr TUI brings it in as any other Host.
+    @Test func anUnconfirmedHostStaysOutUntilConfirmedAsHerdrTUI() async throws {
+        let catalog = HostStore(volatileHosts: [
+            Host(address: "box.example", username: "dev", serverKind: .unconfirmed)
+        ])
+        let id = try #require(catalog.hosts.first?.id)
+        let transport = ScriptedTransport(snapshot: SessionSnapshot(
+            agents: [.fixture(paneID: "w1:p1")], layouts: [],
+            panes: [
+                PaneInfo(
+                    agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+                    tabID: "w1:t1", terminalID: "term", workspaceID: "w1")
+            ],
+            protocolVersion: 17, tabs: [], version: "0.7.5-fake",
+            workspaces: [.fixture(workspaceID: "w1", label: "Proj")]))
+        let dials = Mutex<[Host.ID]>([])
+        let store = ConsoleStore(snapshotRetryDelay: .milliseconds(10)) { host, subscriptions in
+            EventsSession(
+                subscriptions: subscriptions,
+                connect: {
+                    dials.withLock { $0.append(host.id) }
+                    return transport
+                },
+                reconnectPolicy: Self.fastPolicy,
+                keepalive: nil)
+        }
+        defer { store.setHosts([]) }
+
+        store.setHosts(catalog.hosts)
+        await store.resume()
+        await store.retryHost(id)
+        await store.reactivate()
+
+        #expect(dials.withLock { $0 }.isEmpty)
+        #expect(store.agents.isEmpty)
+        #expect(store.hostStatuses[id] == nil)
+
+        try catalog.confirmServerKind(.herdrTUI, for: id)
+        store.setHosts(catalog.hosts)
+        await store.resume()
+        try await waitUntil("the confirmed Host is listed") { store.agents.count == 1 }
+
+        #expect(dials.withLock { Set($0) } == [id])
+        #expect(store.agents.map(\.hostID) == [id])
+    }
+
+    /// A core Host has no plugin to read: its Usage comes from its Host Helper,
+    /// and with none it says so rather than blaming the link.
+    @Test func aCoreHostsUsageNeedsTheHostHelper() async {
+        let helper = ScriptedCoreHost(channel: .refused)
+        let core = Host(address: "box.example", username: "dev", serverKind: .herdrCore)
+        let store = ConsoleStore(
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions,
+                    connect: { ScriptedTransport(snapshot: .fixture(agents: [])) }, keepalive: nil)
+            },
+            connectCore: { _ in helper.transport() })
+        defer { store.setHosts([]) }
+        store.setHosts([core])
+
+        let usage = store.agentUsageStore(for: core.id)
+        await usage.refresh()
+
+        #expect(usage.state == .hostHelper(.notInstalled))
+
+        store.setHosts([])
+        #expect(store.agentUsageStore(for: core.id) !== usage)
+    }
+
+    /// A TUI Host beside it still reads its plugin, so the answer is the
+    /// Server Kind's and not a missing connection's.
+    @Test func aCoreHostsPluginStatusIsUnsupportedByServerKind() async {
+        let core = Host(address: "box.example", username: "dev", serverKind: .herdrCore)
+        let tui = Host.fixture()
+        let store = makeStore(transports: [tui.id: ScriptedTransport()])
+        defer { store.setHosts([]) }
+        store.setHosts([core, tui])
+
+        let statuses = HeelerPluginStatusStore()
+        await statuses.refresh([core.id, tui.id], transports: store)
+
+        #expect(statuses.status(for: core.id) == .unsupportedServerKind)
+        #expect(statuses.status(for: tui.id) != .unsupportedServerKind)
+    }
+
+    /// Herdr TUI reports no exit, so its Agent Ended dialog keeps these words.
+    @Test func aHerdrTUIAgentEndedKeepsItsExactWords() {
+        let tui = Host.fixture()
+        let store = makeStore(transports: [tui.id: ScriptedTransport()])
+        defer { store.setHosts([]) }
+        store.setHosts([tui])
+
+        let id = ConsoleAgent.ID(hostID: tui.id, paneID: "w1-1")
+        #expect(store.agentEndedMessage(of: id, keepingTo: store.corePin(on: tui.id)) == nil)
+        #expect(TerminalStatusPresentation.finished.message == "Its program exited, so it will not come back.")
+    }
+
+    /// A Herdr TUI Host has no core, so a window holds nothing for its details: the
+    /// store's session is theirs, and a pick from the list replaces none of them.
+    @Test func aHerdrTUIDetailHasNoCoreToKeepTo() {
+        let tui = Host.fixture()
+        let store = makeStore(transports: [tui.id: ScriptedTransport()])
+        defer { store.setHosts([]) }
+        store.setHosts([tui])
+        let agent = ConsoleAgent(
+            hostID: tui.id, hostName: tui.displayName,
+            agent: Agent(
+                terminalID: "t", kind: "claude", title: "", status: .idle,
+                workspaceID: "w", tabID: "t", paneID: "w1-1", cwd: "", revision: 1),
+            workspaceLabel: nil, repositoryCheckout: nil, snapshotOrder: 0)
+        let cores = ConsoleDetailCores()
+
+        #expect(cores.session(for: agent, console: store) === store.composerSession(for: agent))
+        #expect(cores.listSelection(for: .agent(agent.id), console: store) == .agent(agent.id))
+        #expect(!cores.openAnew(.agent(agent.id), console: store))
+        #expect(cores.session(for: agent, console: store) === store.composerSession(for: agent))
+    }
+
+    /// Antigravity CLI's Stop types `/tasks` and its keys after its Esc, and a
+    /// Composer send's paste would land between them. Its keys queue is the
+    /// Agent's, as the Composer is, so the terminal page's Send waits for that
+    /// work too, in any window or rebuilt Chat. Once it ends the notice says
+    /// to send again, and the next Send goes and ends it.
+    @Test func everySurfaceOfAnAgentSharesItsKeysQueue() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(snapshot: .fixture(agents: [.fixture(paneID: "w1:p1", status: .idle)]))
+        let store = makeStore(transports: [host.id: transport])
+        defer { store.setHosts([]) }
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the Agent should arrive") { store.agents.count == 1 }
+        let agent = try #require(store.agents.first)
+        let session = store.composerSession(for: agent)
+        #expect(store.composerSession(for: agent).agentKeys === session.agentKeys)
+        #expect(await session.agentKeys.deliver(["esc"]) == .sent)
+        #expect(await transport.agentSendKeysParams == [AgentSendKeysParams(keys: ["esc"], target: "w1:p1")])
+
+        let panel = ScriptedTransportCallGate()
+        let followThrough = Task { await session.agentKeys.afterQueued { await panel.waitUntilOpen() } }
+        await panel.waitForEntry()
+        let hold = ComposerRefusal.inputNotReady(AgyBackgroundTaskStop.sendHold)
+        let terminal = session.terminalSendPolicy(attach: nil)
+        session.composer.replaceDraft(with: "and the tests")
+
+        #expect(await session.composer.send(policy: terminal) == .refused(hold))
+        #expect(session.composer.draft == "and the tests")
+        #expect(session.composer.notice == ComposerNotice(refusal: hold, route: .terminal))
+        #expect(await transport.agentPromptParams.isEmpty)
+
+        await panel.open()
+        await followThrough.value
+        #expect(
+            session.composer.notice
+                == ComposerNotice(refusal: .inputNotReady(AgyBackgroundTaskStop.sendHoldEnded), route: .terminal))
+        #expect(await session.composer.send(policy: terminal) == .deliveredViaPrompt)
+        #expect(await transport.agentPromptParams.map(\.text) == ["and the tests"])
+        #expect(session.composer.notice == nil)
+    }
+
+    /// Actions only Herdr TUI can serve are offered by Server Kind, not
+    /// attempted and failed (ADR 0032). Later tickets turn on each core action
+    /// as they build it.
+    @Test func aHerdrTUIHostOffersEveryActionAndACoreHostNone() {
+        let tui = Host.fixture()
+        let core = Host(address: "box.example", username: "dev", serverKind: .herdrCore)
+        let store = makeStore(transports: [:])
+        defer { store.setHosts([]) }
+        store.setHosts([tui, core])
+
+        var expectedTUI = HostCapabilities(
+            startsAgents: true, startsTerminals: true, renameAgent: true, renamesWorkspaces: true, worktrees: true, uploads: true,
+            composerSend: true, chat: true, tabNames: true, closeTab: true,
+            syncLayoutFromPlugin: true, retainsHiddenTerminals: false, copiesPaneID: true, movesPanes: true)
+        expectedTUI.renamesConversationTitles = true
+        #expect(store.capabilities(for: tui.id) == expectedTUI)
+        #expect(store.capabilities(for: tui.id).renameWorkspace(id: "w1"))
+        #expect(!HostCapabilities(serverKind: .herdrTUI, platform: .nativeWindows).retainsHiddenTerminals)
+        #expect(HostCapabilities(serverKind: .tmux).retainsHiddenTerminals)
+        #expect(HostCapabilities(serverKind: .rex).retainsHiddenTerminals)
+        var expectedCore = HostCapabilities(
+            startsAgents: false, startsTerminals: false, renameAgent: true, renamesWorkspaces: false, worktrees: false, uploads: false,
+            composerSend: false, chat: false, tabNames: false, closeTab: true,
+            syncLayoutFromPlugin: false, takeOver: false, composerStop: false,
+            copiesPaneID: true, movesPanes: true)
+        expectedCore.renamesConversationTitles = true
+        #expect(store.capabilities(for: core.id) == expectedCore)
+        #expect(!store.capabilities(for: core.id).renameWorkspace(id: "w1"))
+    }
+
+    /// A detail can outlive its Host's catalog entry for a moment; its actions
+    /// stay as they were and fail as not connected if tried.
+    @Test func aHostOutsideTheCatalogKeepsTheActionsItOffered() {
+        let store = makeStore(transports: [:])
+
+        #expect(store.capabilities(for: UUID()) == HostCapabilities(serverKind: .herdrTUI))
+    }
+
     @Test func theLastTabInAWorkspaceAsksBeforeClosingIt() {
         // (#swipe): the confirmation only stands between the swipe and a
         // close when the tab is the workspace's last one — closing it takes
@@ -115,6 +377,1008 @@ struct ConsoleStoreTests {
             try await Task.sleep(for: .milliseconds(5))
         }
         #expect(await condition(), comment)
+    }
+
+    /// A Host's Servers share its route, so one of them losing its link asks
+    /// the others at once instead of at their next keepalive (ADR 0058).
+    @Test func aServerLosingItsLinkAsksTheHostsOtherServers() async throws {
+        let first = Host(address: "box.example", username: "dev")
+        let second = Host(address: "box.example", username: "dev", sessionName: "work")
+        let elsewhere = Host(address: "other.example", username: "dev")
+        let transports = [
+            first.id: ScriptedTransport(), second.id: ScriptedTransport(),
+            elsewhere.id: ScriptedTransport(),
+        ]
+        let store = makeStore(transports: transports)
+        store.setHosts([first, second, elsewhere])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("every Server connects") {
+            [first, second, elsewhere].allSatisfy { store.hostStatuses[$0.id] == .connected }
+        }
+        let sibling = try #require(transports[second.id])
+        let stranger = try #require(transports[elsewhere.id])
+        let siblingPings = await sibling.pingCount
+        let strangerPings = await stranger.pingCount
+
+        await transports[first.id]?.failEventStream(.sshUnreachable(detail: "link down"))
+
+        try await waitUntil("the Host's other Server is asked") {
+            await sibling.pingCount > siblingPings
+        }
+        #expect(await stranger.pingCount == strangerPings)
+    }
+
+    /// A network change asks every live connection whether it survived
+    /// (ADR 0058).
+    @Test func aNetworkChangeAsksEveryLiveConnection() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport()
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("the Host connects") { store.hostStatuses[host.id] == .connected }
+        let pings = await transport.pingCount
+
+        await store.networkPathDidChange()
+
+        try await waitUntil("the connection is asked") { await transport.pingCount > pings }
+    }
+
+    /// A network change wakes a Host waiting out reconnect backoff immediately
+    /// while leaving failed and suspended Hosts untouched.
+    @Test func aNetworkChangeWakesReconnectingHostsOutOfBackoff() async throws {
+        let reconnecting = Host.fixture(address: "reconnecting.example")
+        let failed = Host.fixture(address: "failed.example")
+        let recovered = ScriptedTransport()
+        let reconnectingQueue = ConnectionAttemptQueue([
+            .failure(.sshUnreachable(detail: "offline")),
+            .success(recovered),
+        ])
+        let failedQueue = ConnectionAttemptQueue([
+            .failure(.authenticationFailed),
+        ])
+        let store = ConsoleStore(
+            makeSession: { host, subscriptions in
+                let queue = host.id == reconnecting.id ? reconnectingQueue : failedQueue
+                return EventsSession(
+                    subscriptions: subscriptions,
+                    connect: { try await queue.next() },
+                    reconnectPolicy: ReconnectPolicy(
+                        initialDelay: .seconds(30), multiplier: 2, maxDelay: .seconds(60)),
+                    keepalive: nil)
+            })
+        store.setHosts([reconnecting, failed])
+        defer { store.setHosts([]) }
+        await store.resume()
+
+        try await waitUntil("reconnecting host enters backoff and failed host stops") {
+            guard case .reconnecting = store.hostStatuses[reconnecting.id],
+                case .failed = store.hostStatuses[failed.id]
+            else { return false }
+            return true
+        }
+
+        let started = ContinuousClock.now
+        await store.networkPathDidChange()
+
+        try await waitUntil("reconnecting host reconnects without waiting 30s backoff") {
+            store.hostStatuses[reconnecting.id] == EventsSessionStatus.connected
+        }
+        #expect(started.duration(to: .now) < .seconds(3))
+        #expect(await failedQueue.attemptCount == 1)
+    }
+
+    @Test func aLaunchReadsTheCurrentAccountVariableAndRefusesAReadFailure() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport()
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("the Host connects") { store.hostStatuses[host.id] == .connected }
+        #expect(try await store.accountVariable(for: .amp, on: host.id) == nil)
+
+        var file = UsageAccountFile()
+        for variable in ["AMP_HOME", "AMP_CONFIG_HOME"] {
+            try file.setVariable(variable, for: .amp)
+            await transport.setUsageAccountFile(try file.encoded())
+            #expect(try await store.accountVariable(for: .amp, on: host.id) == variable)
+        }
+
+        let failure = NotificationRegistrationError.readFailed(detail: "permission denied")
+        await transport.setUsageAccountFileReadFailure(failure)
+        await #expect(throws: failure) { try await store.accountVariable(for: .amp, on: host.id) }
+        await transport.setUsageAccountFileReadFailure(nil)
+        await transport.setUsageAccountFile(nil)
+        #expect(try await store.accountVariable(for: .amp, on: host.id) == nil)
+    }
+
+    @Test func removingAHostDropsItsChatCache() async throws {
+        let cache = VolatileChatTranscriptCache()
+        let kept = Host.fixture()
+        let removed = Host.fixture()
+        let store = ConsoleStore(snapshotRetryDelay: .milliseconds(10), chatCache: cache) {
+            _, subscriptions in
+            EventsSession(
+                subscriptions: subscriptions,
+                connect: { throw TransportError.sshUnreachable(detail: "unscripted host") },
+                keepalive: nil)
+        }
+        func key(_ host: Host) -> ChatCacheKey {
+            ChatCacheKey(
+                hostID: host.id, herdrSession: "", program: .codex,
+                conversationID: "01a10f87-e025-7fb1-8974-8dd09937767a")
+        }
+        for host in [kept, removed] {
+            await cache.save(
+                ChatCacheDocument(
+                    key: key(host), adapterRevision: 1, transcriptPath: "/r.jsonl", head: Data(),
+                    coverageStart: 0, coverageEnd: 0, reachedStart: true, title: nil, entries: [],
+                    savedAt: Date()))
+        }
+
+        store.setHosts([kept, removed])
+        store.setHosts([kept])
+
+        try await waitUntil("the removed Host's Chat cache is deleted") {
+            await cache.load(key(removed)) == .miss
+        }
+        #expect(await cache.load(key(kept)) != .miss)
+        store.setHosts([])
+    }
+
+    /// A new Claude Code, Pi or Oh My Pi conversation has no file until its
+    /// first turn, whose status change prefetches again: looking every few
+    /// seconds in between would find nothing.
+    @Test func awaitingFirstMessageDoesNotRetryPrefetch() {
+        #expect(!ConsoleStore.chatPrefetchWaits(on: .unavailable(.awaitingFirstMessage(.claude))))
+        #expect(!ConsoleStore.chatPrefetchWaits(on: .unavailable(.awaitingFirstMessage(.pi))))
+        #expect(!ConsoleStore.chatPrefetchWaits(on: .unavailable(.awaitingFirstMessage(.omp))))
+        #expect(ConsoleStore.chatPrefetchWaits(on: .unavailable(.notFound(searchedAll: true))))
+        #expect(ConsoleStore.chatPrefetchWaits(on: .unavailable(.noSession(.pi))))
+        #expect(ConsoleStore.chatPrefetchWaits(on: .locating))
+        #expect(!ConsoleStore.chatPrefetchWaits(on: .following(path: "/p.jsonl")))
+    }
+
+    /// A conversation still missing after a few looks waits for a change
+    /// to its Agent instead of sweeping the Host every few seconds while
+    /// its Chat is hidden (SR-02).
+    @Test(arguments: [
+        ChatConversationSnapshot.Phase.unavailable(.notFound(searchedAll: true)), .unavailable(.noSession(.claude)),
+    ])
+    func aMissingConversationStopsPrefetchingAfterThreeRetries(phase: ChatConversationSnapshot.Phase) {
+        #expect((0...4).map { ConsoleStore.chatPrefetchRetries(after: $0, phase: phase) }
+            == [true, true, true, false, false])
+        #expect(!ConsoleStore.chatPrefetchRetries(after: 0, phase: .following(path: "/p.jsonl")))
+    }
+
+    @Test func aStatusChangeRearmsAStoppedPrefetch() async throws {
+        let host = Host.fixture()
+        let session = AgentSessionInfo(
+            agent: "claude", kind: .id, source: "herdr:claude", value: "e951205e-24af-4a5e-baa7-3ccbebd2de2c")
+        let info = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+            tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "claude",
+            agentSession: session, cwd: "/home/dev/proj")
+        let transport = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        // No transcript under the session's name.
+        await transport.scriptChat(files: VirtualHostFiles().hostFiles(), agent: Agent(info))
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10), chatPrefetchRetryDelay: .milliseconds(10),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { transport },
+                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
+            }, chatAdapter: { _ in NumberedChatReducer.adapter() })
+        defer { store.setHosts([]) }
+
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the first look and three retries") { await transport.chatAgentReads.count == 4 }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await transport.chatAgentReads.count == 4)
+
+        await transport.setSnapshot(.fixture(agents: [AgentInfo(
+            agentStatus: .working, focused: false, paneID: "w1:p1", revision: 2,
+            tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "claude",
+            agentSession: session, cwd: "/home/dev/proj")]))
+        try await waitUntil("the status event lands") {
+            _ = await transport.emit(.agentStatusChanged(paneID: "w1:p1", status: .working))
+            return store.agents.first?.agent.status == .working
+        }
+        try await waitUntil("the new status looks again") { await transport.chatAgentReads.count == 8 }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await transport.chatAgentReads.count == 8)
+    }
+
+    @Test func statusTransitionsDoNotReprefetchFollowedChatOrRereadSidebarLayout() async throws {
+        let host = Host.fixture()
+        let sessionID = "e951205e-24af-4a5e-baa7-3ccbebd2de2c"
+        let session = AgentSessionInfo(
+            agent: "claude", kind: .id, source: "herdr:claude", value: sessionID)
+        func makeAgent(_ status: AgentStatus, revision: Int) -> AgentInfo {
+            AgentInfo(
+                agentStatus: status, focused: false, paneID: "w1:p1", revision: revision,
+                tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "claude",
+                agentSession: session, cwd: "/home/dev/proj")
+        }
+        let initial = makeAgent(.idle, revision: 1)
+        let transport = ScriptedTransport(snapshot: .fixture(agents: [initial]))
+        await transport.setSidebarLayout(
+            Data(#"{"v":1,"agent_panel_sort":"priority","sidebar":{"agents":{"rows":[[{"token":"agent"}]]}}}"#.utf8))
+        let files = VirtualHostFiles()
+        let path = "/home/dev/.claude/projects/-home-dev-proj/\(sessionID).jsonl"
+        await files.write(NumberedChatReducer.lines(0..<3), at: path)
+        await transport.scriptChat(files: files.hostFiles(), agent: Agent(initial))
+
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10),
+            chatPrefetchRetryDelay: .milliseconds(15),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { transport },
+                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
+            },
+            chatAdapter: { _ in NumberedChatReducer.adapter() })
+        defer { store.setHosts([]) }
+
+        store.setHosts([host])
+        await store.resume()
+
+        try await waitUntil("initial prefetch read transcript and sidebar layout loaded") {
+            let readTranscript = await files.reads.contains { $0.path == path }
+            return readTranscript && store.sidebarSnapshots.snapshot(for: host.id) != nil
+        }
+        try await Task.sleep(for: .milliseconds(60))
+
+        let readsAfterPrefetch = await files.reads.count
+        let agentReadsAfterPrefetch = await transport.chatAgentReads.count
+        let sidebarReadsAfterConnect = await transport.sidebarLayoutReads
+        #expect(sidebarReadsAfterConnect == 1)
+
+        for (index, nextStatus) in [AgentStatus.working, .blocked, .idle].enumerated() {
+            let snapshotsBefore = await transport.snapshotFetchCount
+            await transport.setSnapshot(.fixture(agents: [makeAgent(nextStatus, revision: index + 2)]))
+            _ = await transport.emit(.agentStatusChanged(paneID: "w1:p1", status: nextStatus))
+            try await waitUntil("status \(nextStatus) and snapshot converged") {
+                let nextFetchCount = await transport.snapshotFetchCount
+                return store.agents.first?.agent.status == nextStatus && nextFetchCount > snapshotsBefore
+            }
+        }
+        try await Task.sleep(for: .milliseconds(80))
+
+        #expect(await files.reads.count == readsAfterPrefetch)
+        #expect(await transport.chatAgentReads.count == agentReadsAfterPrefetch)
+        #expect(await transport.sidebarLayoutReads == 1)
+    }
+
+    @Test func chatPrefetchRearmsOnlyForCleanUnwrittenConversations() {
+        func snapshot(
+            _ phase: ChatConversationSnapshot.Phase,
+            readFailure: TransportError? = nil
+        ) -> ChatConversationSnapshot {
+            var snap = ChatConversationSnapshot()
+            snap.phase = phase
+            snap.readFailure = readFailure
+            return snap
+        }
+
+        #expect(ConsoleStore.chatPrefetchRearmsOnStatusChange(snapshot(.unavailable(.awaitingFirstMessage(.claude)))))
+        #expect(ConsoleStore.chatPrefetchRearmsOnStatusChange(snapshot(.unavailable(.notFound(searchedAll: true)))))
+
+        #expect(!ConsoleStore.chatPrefetchRearmsOnStatusChange(snapshot(.following(path: "/p.jsonl"))))
+        #expect(!ConsoleStore.chatPrefetchRearmsOnStatusChange(snapshot(.locating)))
+        #expect(!ConsoleStore.chatPrefetchRearmsOnStatusChange(snapshot(.unavailable(.noSession(.claude)))))
+        #expect(!ConsoleStore.chatPrefetchRearmsOnStatusChange(snapshot(.unavailable(.noSession(.codex)))))
+
+        for phase: ChatConversationSnapshot.Phase in [
+            .locating,
+            .following(path: "/p.jsonl"),
+            .unavailable(.awaitingFirstMessage(.claude)),
+            .unavailable(.notFound(searchedAll: true)),
+            .unavailable(.noSession(.claude)),
+        ] {
+            #expect(
+                !ConsoleStore.chatPrefetchRearmsOnStatusChange(
+                    snapshot(phase, readFailure: .hostFileTimedOut)))
+            #expect(
+                !ConsoleStore.chatPrefetchRearmsOnStatusChange(
+                    snapshot(phase, readFailure: .hostFileUnreadable(status: 4))))
+        }
+
+        let timedOut = snapshot(.locating, readFailure: .hostFileTimedOut)
+        #expect((0...4).map { ConsoleStore.chatPrefetchRetries(after: $0, snapshot: timedOut) }
+            == [true, true, true, false, false])
+    }
+
+    @Test func timedOutAndSessionlessPrefetchesStopAndDoNotStormAcrossStatusTransitions() async throws {
+        let host = Host.fixture()
+        let claudeSessionID = "e951205e-24af-4a5e-baa7-3ccbebd2de2c"
+        let claudeSession = AgentSessionInfo(
+            agent: "claude", kind: .id, source: "herdr:claude", value: claudeSessionID)
+        func makeAgents(_ status: AgentStatus, revision: Int) -> [AgentInfo] {
+            [
+                AgentInfo(
+                    agentStatus: status, focused: false, paneID: "w1:p1", revision: revision,
+                    tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "claude",
+                    agentSession: claudeSession, cwd: "/home/dev/proj"),
+                AgentInfo(
+                    agentStatus: status, focused: false, paneID: "w1:p2", revision: revision,
+                    tabID: "t2", terminalID: "term-2", workspaceID: "w1", agent: "codex",
+                    agentSession: nil, cwd: "/home/dev/proj"),
+            ]
+        }
+        let initial = makeAgents(.idle, revision: 1)
+        let transport = ScriptedTransport(snapshot: .fixture(agents: initial))
+        let files = VirtualHostFiles()
+        await files.failNext(.home, with: TransportError.hostFileTimedOut, count: 50)
+        for info in initial {
+            await transport.scriptChat(files: files.hostFiles(), agent: Agent(info))
+        }
+
+        var chatTiming = AgentChatStore.Timing()
+        chatTiming.timeoutBackoff = []
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10),
+            chatPrefetchRetryDelay: .milliseconds(10),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { transport },
+                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
+            },
+            chatAdapter: { _ in NumberedChatReducer.adapter() },
+            chatTiming: chatTiming)
+        defer { store.setHosts([]) }
+
+        store.setHosts([host])
+        await store.resume()
+
+        // Each agent performs the initial prefetch plus at most 3 background retries (4 each = 8 total).
+        try await waitUntil("both agents exhaust bounded initial prefetch retries") {
+            await transport.chatAgentReads.count == 8
+        }
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(await transport.chatAgentReads.count == 8)
+
+        // Rapid status churn across both the timed-out agent and the sessionless agent
+        // must NOT wipe `chatPrefetched` or re-launch background prefetches.
+        for (index, nextStatus) in [AgentStatus.working, .blocked, .idle, .working, .idle].enumerated() {
+            let snapshotsBefore = await transport.snapshotFetchCount
+            await transport.setSnapshot(.fixture(agents: makeAgents(nextStatus, revision: index + 2)))
+            _ = await transport.emit(.agentStatusChanged(paneID: "w1:p1", status: nextStatus))
+            _ = await transport.emit(.agentStatusChanged(paneID: "w1:p2", status: nextStatus))
+            try await waitUntil("status \(nextStatus) applied across both panes") {
+                let nextFetchCount = await transport.snapshotFetchCount
+                return store.agents.allSatisfy({ $0.agent.status == nextStatus })
+                    && nextFetchCount > snapshotsBefore
+            }
+        }
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(await transport.chatAgentReads.count == 8)
+    }
+
+    @Test func keepaliveLatencyUpdatesDoNotTriggerConsoleRebuild() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(snapshot: .fixture(agents: []))
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions,
+                    connect: { transport },
+                    reconnectPolicy: Self.fastPolicy,
+                    keepalive: KeepalivePolicy(interval: .milliseconds(25)))
+            })
+        defer { store.setHosts([]) }
+
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("connected and initial snapshot applied") {
+            !store.hostsAwaitingSnapshot.contains(host.id) && store.hostLatencies[host.id] != nil
+        }
+        try await Task.sleep(for: .milliseconds(20))
+        let rebuildsBefore = store.rebuildCountForTesting
+        let pingsBefore = await transport.pingCount
+
+        try await waitUntil("multiple keepalive pings completed") {
+            (await transport.pingCount) >= pingsBefore + 3
+        }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(store.rebuildCountForTesting == rebuildsBefore)
+    }
+
+    @Test func connectingCachesChatWithoutOpeningItsDetail() async throws {
+        let host = Host.fixture()
+        let sessionID = "e951205e-24af-4a5e-baa7-3ccbebd2de2c"
+        let session = AgentSessionInfo(
+            agent: "claude", kind: .id, source: "herdr:claude", value: sessionID)
+        let info = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+            tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "claude",
+            agentSession: session, cwd: "/home/dev/proj")
+        let transport = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        let files = VirtualHostFiles()
+        let path = "/home/dev/.claude/projects/-home-dev-proj/\(sessionID).jsonl"
+        await files.write(NumberedChatReducer.lines(0..<3), at: path)
+        await transport.scriptChat(files: files.hostFiles(), agent: Agent(info))
+        let root = FileManager.default.temporaryDirectory.appending(
+            path: "ConsoleChatPrefetch-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = FileChatTranscriptCache(root: root)
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10), chatCache: cache,
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { transport },
+                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
+            }, chatAdapter: { _ in NumberedChatReducer.adapter() })
+        let key = ChatCacheKey(
+            hostID: host.id, socketLocation: host.socketLocation,
+            reference: ConversationReference(program: .claude, sessionID: sessionID))
+
+        store.setHosts([host])
+        await store.resume()
+        // No detail, chatStore, show or prefetch call: connecting owns this work.
+        try await waitUntil("connecting should persist the unread Chat conversation") {
+            guard case .hit(let document) = await cache.load(key) else { return false }
+            return document.entries.map(\.id.rawValue) == NumberedChatReducer.ids(0..<3)
+        }
+        #expect(store.hostPlatforms[host.id] == .posix)
+        #expect(!store.hostsAwaitingSnapshot.contains(host.id))
+        #expect(await transport.chatAgentReads.count > 0)
+        #expect(await files.reads.contains { $0.path == path })
+        await store.cachedChats.settled()
+        await store.suspend()
+
+        // A new cache actor proves both the page and its entry point were
+        // written to disk, rather than retained only in the first store.
+        let reopened = FileChatTranscriptCache(root: root)
+        guard case .hit(let document) = await reopened.load(key) else {
+            Issue.record("the prefetched conversation should survive relaunch")
+            store.setHosts([])
+            return
+        }
+        #expect(document.entries.map(\.id.rawValue) == NumberedChatReducer.ids(0..<3))
+        let directory = await reopened.loadAgentDirectory(for: host).agents
+        #expect(directory.map(\.paneID) == ["w1:p1"])
+        #expect(directory.first?.agentSession == session)
+        store.setHosts([])
+    }
+
+    /// Antigravity CLI's `PreInvocation` hook reports `Idle` once its foreground
+    /// turn replies, even while its Subagents or background commands keep
+    /// running. ConsoleStore promotes the Agent's displayed status to `Working`
+    /// while a live connected transcript confirms running Background Work,
+    /// keeps `AgentChatStore.agent.status` at the Host's underlying `Idle`
+    /// status so idle permission checks and echo clocks stay accurate, and
+    /// drops back once Background Work finishes.
+    @Test func agyIdleAgentShowsWorkingWhileBackgroundWorkRunsWithoutMaskingChatIdleState() async throws {
+        let host = Host.fixture()
+        let agySessionID = "72f562e4-129f-4e43-87dc-be2f661d5633"
+        let subID = "11111111-1111-4000-8000-000000000001"
+        let claudeInfo = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+            tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "claude",
+            agentSession: AgentSessionInfo(
+                agent: "claude", kind: .id, source: "herdr:claude", value: "e951205e-24af-4a5e-baa7-3ccbebd2de2c"),
+            cwd: "/home/dev/proj")
+        let agyInfo = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p2", revision: 1,
+            tabID: "t1", terminalID: "term-2", workspaceID: "w1", agent: "agy",
+            agentSession: AgentSessionInfo(
+                agent: ChatProgram.agy.sessionNaming.agent,
+                kind: .id,
+                source: ChatProgram.agy.sessionNaming.source,
+                value: agySessionID),
+            cwd: "/home/dev/proj")
+        let transport = ScriptedTransport(snapshot: .fixture(agents: [claudeInfo, agyInfo]))
+        let files = VirtualHostFiles()
+        let agyPath = "/home/dev/.gemini/antigravity-cli/brain/\(agySessionID)/.system_generated/logs/transcript_full.jsonl"
+        let initialSteps: [JSONValue] = [
+            AgyToolActivityTests.step(
+                0, "USER_EXPLICIT", "USER_INPUT", content: "<USER_REQUEST>\nAudit router in background\n</USER_REQUEST>"),
+            AgyToolActivityTests.step(
+                1, "MODEL", "PLANNER_RESPONSE",
+                calls: [
+                    "invoke_subagent": .object([
+                        "TypeName": .string("research"),
+                        "Role": .string("Codebase Researcher"),
+                        "Prompt": .string("Inspect Router.swift"),
+                    ])
+                ]),
+            AgyToolActivityTests.step(
+                2, "MODEL", "GENERIC", content: AgyTranscriptReducerTests.launchedSubagentResult(subID)),
+            AgyToolActivityTests.step(
+                3, "MODEL", "PLANNER_RESPONSE", content: "Launched subagent; standing by."),
+        ]
+        await files.write(AgyToolActivityTests.jsonl(initialSteps), at: agyPath)
+        await transport.scriptChat(files: files.hostFiles(), agent: Agent(agyInfo))
+        let fixedNow = try #require(ISO8601DateFormatter().date(from: "2026-11-07T16:25:00Z"))
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10),
+            chatPrefetchRetryDelay: .milliseconds(10),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { transport },
+                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
+            },
+            chatTiming: AgentChatStore.Timing(activeInterval: .milliseconds(15), idleInterval: .milliseconds(15)),
+            chatNow: { fixedNow })
+        defer { store.setHosts([]) }
+        let agyID = ConsoleAgent.ID(hostID: host.id, paneID: "w1:p2")
+
+        var observedStatuses: [AgentStatus?] = []
+        let observer = Task { @MainActor in
+            for await update in store.agentStatusUpdates(for: agyID) {
+                observedStatuses.append(update.status)
+            }
+        }
+        defer { observer.cancel() }
+
+        store.setHosts([host])
+        await store.resume()
+
+        try await waitUntil("prefetched Antigravity CLI Background Work promotes Console status to Working") {
+            store.agents.first(where: { $0.id == agyID })?.agent.status == .working
+        }
+
+        // Priority sort places Working w1:p2 ahead of Idle w1:p1, and detail + Composer see Working.
+        #expect(store.agents.map(\.agent.paneID) == ["w1:p2", "w1:p1"])
+        #expect(store.detailAgent(for: agyID)?.agent.status == .working)
+        try await waitUntil("Composer status stream receives Working") {
+            observedStatuses.last == .some(.working)
+        }
+
+        // Meanwhile AgentChatStore keeps herdr's underlying Idle status so idle
+        // permission dialogs and echo clocks are never masked.
+        let agyRow = try #require(store.agents.first(where: { $0.id == agyID }))
+        let chat = try #require(store.chatStore(for: agyRow, program: .agy))
+        #expect(chat.agent.status == .idle)
+        #expect(chat.hasRunningBackgroundWork)
+
+        // When the Subagent finishes without any new herdr event, the hidden
+        // watch loop clears the promotion back to Idle.
+        let completionSteps: [JSONValue] = [
+            AgyToolActivityTests.step(
+                4, "SYSTEM_SDK", "SYSTEM_MESSAGE",
+                content: AgyTranscriptReducerTests.systemMessage(
+                    timestamp: "2026-11-07T16:26:00Z", sender: subID,
+                    content: "Found 3 callers in Router.swift.")),
+            AgyToolActivityTests.step(5, "MODEL", "PLANNER_RESPONSE", content: "All callers verified."),
+        ]
+        await files.append(AgyToolActivityTests.jsonl(completionSteps), to: agyPath)
+
+        try await waitUntil("completed Background Work returns Console status to Idle") {
+            store.agents.first(where: { $0.id == agyID })?.agent.status == .idle
+        }
+        #expect(store.detailAgent(for: agyID)?.agent.status == .idle)
+        try await waitUntil("Composer status stream returns to Idle") {
+            observedStatuses.last == .some(.idle)
+        }
+    }
+
+    @Test func agyMultiHourSilentBackgroundCommandStaysWorkingWhenScreenShowsTaskAndIdlesWhenCleared() async throws {
+        let host = Host.fixture()
+        let agySessionID = "88f562e4-129f-4e43-87dc-be2f661d5644"
+        let agyInfo = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+            tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "agy",
+            agentSession: AgentSessionInfo(
+                agent: ChatProgram.agy.sessionNaming.agent,
+                kind: .id,
+                source: ChatProgram.agy.sessionNaming.source,
+                value: agySessionID),
+            cwd: "/home/dev/proj")
+        let transport = ScriptedTransport(snapshot: .fixture(agents: [agyInfo]))
+        let files = VirtualHostFiles()
+        let agyPath = "/home/dev/.gemini/antigravity-cli/brain/\(agySessionID)/.system_generated/logs/transcript_full.jsonl"
+        let pythonCmd = "python3 -c '\nimport subprocess, time\nsubprocess.run([\"python3\", \"scripts/scratch.py\"])\n'"
+        let steps: [JSONValue] = [
+            AgyToolActivityTests.step(
+                0, "USER_EXPLICIT", "USER_INPUT", content: "<USER_REQUEST>\nRun scratch watcher\n</USER_REQUEST>"),
+            AgyToolActivityTests.step(
+                1, "MODEL", "PLANNER_RESPONSE",
+                calls: [
+                    "run_command": .object([
+                        "CommandLine": .string(pythonCmd),
+                        "IsDaemon": .bool(false),
+                    ])
+                ]),
+            AgyToolActivityTests.step(
+                2, "MODEL", "GENERIC", status: "RUNNING",
+                content: AgyToolActivityTests.background(agySessionID, task: 2, "Run scratch watcher")),
+            AgyToolActivityTests.step(3, "MODEL", "PLANNER_RESPONSE", content: "Running in background."),
+        ]
+        await files.write(AgyToolActivityTests.jsonl(steps), at: agyPath)
+        await transport.scriptChat(files: files.hostFiles(), agent: Agent(agyInfo))
+
+        // Pane screen shows the background task strip and `1 task(s)` footer 3h 53m after launch.
+        let rule = String(repeating: "\u{2500}", count: 62)
+        let coloredRunningANSI = [
+            "\u{001B}[38;5;8m\(rule)\u{001B}[0m",
+            "\u{001B}[38;5;12m>\u{001B}[0m",
+            "\u{001B}[38;5;8m\(rule)\u{001B}[0m",
+            "  \u{25CF} [16:00:42] python3 -c ' import subprocess, t... running",
+            "\u{001B}[38;5;8m\(rule)\u{001B}[0m",
+            "? for shortcuts       Gemini 3.1 Pro \u{00B7} high \u{00B7} 1 task(s) \u{00B7} /tasks",
+        ].joined(separator: "\n")
+        await transport.setPaneText(coloredRunningANSI, paneID: "w1:p1")
+
+        // 3h 53m after step 2 (`16:22:00Z`), well past the 3-hour transcript silence limit:
+        let fixedNow = try #require(ISO8601DateFormatter().date(from: "2026-11-07T20:15:00Z"))
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10),
+            chatPrefetchRetryDelay: .milliseconds(10),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { transport },
+                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
+            },
+            chatTiming: AgentChatStore.Timing(
+                activeInterval: .milliseconds(15), idleInterval: .milliseconds(15),
+                agyBackgroundTaskScreenCheckVisible: 0.02, agyBackgroundTaskScreenCheckHidden: 0.02),
+            chatNow: { fixedNow })
+        defer { store.setHosts([]) }
+        let agyID = ConsoleAgent.ID(hostID: host.id, paneID: "w1:p1")
+
+        var observedStatuses: [AgentStatus?] = []
+        let observer = Task { @MainActor in
+            for await update in store.agentStatusUpdates(for: agyID) {
+                observedStatuses.append(update.status)
+            }
+        }
+        defer { observer.cancel() }
+
+        store.setHosts([host])
+        await store.resume()
+
+        try await waitUntil("multi-hour silent background command confirmed by screen promotes Console to Working") {
+            store.agents.first(where: { $0.id == agyID })?.agent.status == .working
+        }
+        #expect(store.detailAgent(for: agyID)?.agent.status == .working)
+        try await waitUntil("Composer status stream receives Working") {
+            observedStatuses.last == .some(.working)
+        }
+
+        let agyRow = try #require(store.agents.first(where: { $0.id == agyID }))
+        let chat = try #require(store.chatStore(for: agyRow, program: .agy))
+        #expect(chat.hasRunningBackgroundWork)
+        #expect(chat.backgroundWork.rows.map(\.isStale) == [false])
+
+        // Once the task leaves the idle screen (e.g., killed via `/tasks` -> `k`),
+        // Console and Composer return to Idle without waiting for a prompt.
+        let idleEmptyANSI = try ChatFixture.text("screens/agy/agy-185-idle-after-tasks-62x46.ansi")
+        await transport.setPaneText(idleEmptyANSI, paneID: "w1:p1")
+        chat.noteAgyBackgroundWorkMayHaveChanged()
+
+        try await waitUntil("cleared screen task returns Console status to Idle") {
+            store.agents.first(where: { $0.id == agyID })?.agent.status == .idle
+        }
+        #expect(store.detailAgent(for: agyID)?.agent.status == .idle)
+        try await waitUntil("Composer status stream returns to Idle") {
+            observedStatuses.last == .some(.idle)
+        }
+    }
+
+    @Test func claudeBackgroundCommandPromotesConsoleAndComposerToWorkingUntilFinished() async throws {
+        let host = Host.fixture()
+        let claudeSessionID = "c4b8e110-129f-4e43-87dc-be2f661d5645"
+        let taskID = "b9876fedc"
+        let idleOther = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+            tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "codex",
+            cwd: "/home/dev/proj")
+        let claudeInfo = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p2", revision: 1,
+            tabID: "t2", terminalID: "term-2", workspaceID: "w1", agent: "claude",
+            agentSession: AgentSessionInfo(
+                agent: ChatProgram.claude.sessionNaming.agent,
+                kind: .id,
+                source: ChatProgram.claude.sessionNaming.source,
+                value: claudeSessionID),
+            cwd: "/home/dev/proj")
+        let transport = ScriptedTransport(snapshot: .fixture(agents: [idleOther, claudeInfo]))
+        let files = VirtualHostFiles()
+        let claudePath = "/home/dev/.claude/projects/-home-dev-proj/\(claudeSessionID).jsonl"
+        let outputPath = "/tmp/claude-501/-home-dev-proj/\(claudeSessionID)/tasks/\(taskID).output"
+        let initial = [
+            #"{"type":"user","uuid":"u1","timestamp":"2026-11-07T16:20:00.000Z","message":{"role":"user","content":"Retry the release"}}"#,
+            #"{"type":"assistant","uuid":"a1","parentUuid":"u1","timestamp":"2026-11-07T16:20:01.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_bg1","name":"Bash","input":{"command":"gh run watch 45026501363","description":"Wait for the second attempt of the release","run_in_background":true}}]}}"#,
+            #"{"type":"user","uuid":"r1","parentUuid":"a1","timestamp":"2026-11-07T16:20:02.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bg1","content":"Command running in background with ID: \#(taskID). Output is being written to: \#(outputPath)"}]},"toolUseResult":{"backgroundTaskId":"\#(taskID)"}}"#,
+            #"{"type":"assistant","uuid":"a2","parentUuid":"r1","timestamp":"2026-11-07T16:20:03.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Retry started."}]}}"#,
+        ].joined(separator: "\n") + "\n"
+        await files.write(initial, at: claudePath)
+        await transport.scriptChat(files: files.hostFiles(), agent: Agent(claudeInfo))
+        let fixedNow = try #require(ISO8601DateFormatter().date(from: "2026-11-07T16:25:00Z"))
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10),
+            chatPrefetchRetryDelay: .milliseconds(10),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { transport },
+                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
+            },
+            chatTiming: AgentChatStore.Timing(activeInterval: .milliseconds(15), idleInterval: .milliseconds(15)),
+            chatNow: { fixedNow })
+        defer { store.setHosts([]) }
+        let claudeID = ConsoleAgent.ID(hostID: host.id, paneID: "w1:p2")
+
+        var observedStatuses: [AgentStatus?] = []
+        let observer = Task { @MainActor in
+            for await update in store.agentStatusUpdates(for: claudeID) {
+                observedStatuses.append(update.status)
+            }
+        }
+        defer { observer.cancel() }
+
+        store.setHosts([host])
+        await store.resume()
+
+        try await waitUntil("prefetched Claude Code Background Work promotes Console status to Working") {
+            store.agents.first(where: { $0.id == claudeID })?.agent.status == .working
+        }
+
+        // Priority sort places Working w1:p2 ahead of Idle w1:p1, and detail + Composer see Working.
+        #expect(store.agents.map(\.agent.paneID) == ["w1:p2", "w1:p1"])
+        #expect(store.detailAgent(for: claudeID)?.agent.status == .working)
+        try await waitUntil("Composer status stream receives Working") {
+            observedStatuses.last == .some(.working)
+        }
+
+        // Meanwhile AgentChatStore keeps herdr's underlying Idle status so the
+        // timeline and foreground turn detection stay accurate.
+        let claudeRow = try #require(store.agents.first(where: { $0.id == claudeID }))
+        let chat = try #require(store.chatStore(for: claudeRow, program: .claude))
+        #expect(chat.agent.status == .idle)
+        #expect(chat.hasRunningBackgroundWork)
+
+        // When the background command finishes without any new herdr event, the
+        // hidden watch loop clears the promotion back to Idle.
+        let completion =
+            #"{"type":"user","uuid":"n1","parentUuid":"a2","timestamp":"2026-11-07T16:26:00.000Z","message":{"role":"user","content":"<task-notification>\n<task-id>\#(taskID)</task-id>\n<tool-use-id>toolu_bg1</tool-use-id>\n<output-file>\#(outputPath)</output-file>\n<status>completed</status>\n<summary>Background command \"Wait for the second attempt of the release\" completed (exit code 0)</summary>\n</task-notification>"}}"#
+            + "\n"
+        await files.append(completion, to: claudePath)
+
+        try await waitUntil("completed Claude Code Background Work returns Console status to Idle") {
+            store.agents.first(where: { $0.id == claudeID })?.agent.status == .idle
+        }
+        #expect(store.detailAgent(for: claudeID)?.agent.status == .idle)
+        try await waitUntil("Composer status stream returns to Idle") {
+            observedStatuses.last == .some(.idle)
+        }
+    }
+
+    /// Each read of a conversation an adapter reads by query is an exec on
+    /// the Host, and the prefetch key changes with every status: only an
+    /// open Chat reads it (ADR 0025).
+    @Test func openCodeAgentsAreNotPrefetched() async throws {
+        let host = Host.fixture()
+        let claudeSession = "e951205e-24af-4a5e-baa7-3ccbebd2de2c"
+        let openCodeSession = "ses_0a1b2c3d4e5fK2mN8pQ4rT6vX9"
+        let claude = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+            tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "claude",
+            agentSession: AgentSessionInfo(agent: "claude", kind: .id, source: "herdr:claude", value: claudeSession),
+            cwd: "/home/dev/proj")
+        let openCode = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p2", revision: 1,
+            tabID: "t1", terminalID: "term-2", workspaceID: "w1", agent: "opencode",
+            agentSession: AgentSessionInfo(
+                agent: "opencode", kind: .id, source: "herdr:opencode", value: openCodeSession),
+            cwd: "/home/dev/proj")
+        let transport = ScriptedTransport(snapshot: .fixture(agents: [claude, openCode]))
+        let files = VirtualHostFiles()
+        await files.write(
+            NumberedChatReducer.lines(0..<3),
+            at: "/home/dev/.claude/projects/-home-dev-proj/\(claudeSession).jsonl")
+        await transport.scriptChat(files: files.hostFiles(), agent: Agent(claude))
+        let records = InMemoryRecordSource.Store()
+        await records.write(NumberedChatReducer.lines(0..<3))
+        let cache = VolatileChatTranscriptCache()
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10), chatPrefetchRetryDelay: .milliseconds(10), chatCache: cache,
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { transport },
+                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
+            },
+            chatAdapter: { program in
+                program == .opencode
+                    ? InMemoryRecordSource.adapter(records, sessionID: openCodeSession) : NumberedChatReducer.adapter()
+            })
+        defer { store.setHosts([]) }
+        let claudeKey = ChatCacheKey(
+            hostID: host.id, socketLocation: host.socketLocation,
+            reference: ConversationReference(program: .claude, sessionID: claudeSession))
+
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the Claude Code conversation is prefetched") {
+            guard case .hit(let document) = await cache.load(claudeKey) else { return false }
+            return document.entries.map(\.id.rawValue) == NumberedChatReducer.ids(0..<3)
+        }
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(Set(await transport.chatAgentReads.map(\.target)) == ["w1:p1"])
+        #expect(await records.calls.isEmpty)
+        let agent = try #require(store.agents.first(where: { $0.agent.paneID == "w1:p2" }))
+        #expect(store.chatProgram(for: agent) == .opencode)
+    }
+
+    /// Chat's availability asks the adapters the store reads with: a program
+    /// it has none for is not offered, and its Agents never ask for the
+    /// Host's platform.
+    @Test func aProgramTheStoreHasNoAdapterForIsNotOffered() async throws {
+        let host = Host.fixture()
+        let info = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+            tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "claude",
+            agentSession: AgentSessionInfo(
+                agent: "claude", kind: .id, source: "herdr:claude", value: "e951205e-24af-4a5e-baa7-3ccbebd2de2c"),
+            cwd: "/home/dev/proj")
+        let transport = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { transport },
+                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
+            }, chatAdapter: { $0 == .claude ? nil : NumberedChatReducer.adapter() })
+        defer { store.setHosts([]) }
+
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the Claude Code Agent is listed") { store.agents.count == 1 }
+        let agent = try #require(store.agents.first)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(store.hostPlatforms[host.id] == nil, "no Agent on the Host may offer Chat")
+        #expect(store.chatProgram(for: agent) == nil)
+
+        await store.resolveHostPlatform(host.id)
+        #expect(store.hostPlatforms[host.id] == .posix)
+        #expect(store.chatProgram(for: agent) == nil)
+        #expect(await transport.chatAgentReads.isEmpty, "nor is it prefetched")
+    }
+
+    /// The user can trust a replaced host key without editing the Host; the
+    /// reconnect that follows must not hand the old machine's saved Chat
+    /// binding to a live Agent that has not reported its session.
+    @Test func reconnectingAfterAReplacedHostKeyDropsSavedChatBindings() async throws {
+        let host = Host.fixture()
+        let info = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+            tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "claude",
+            agentSession: nil, cwd: "/home/dev/proj")
+        let savedSession = AgentSessionInfo(
+            agent: "claude", kind: .id, source: "herdr:claude",
+            value: "e951205e-24af-4a5e-baa7-3ccbebd2de2c")
+        let saved = Agent(AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+            tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "claude",
+            agentSession: savedSession, cwd: "/home/dev/proj"))
+        let knownHosts = InMemoryKnownHostsStore()
+        let trust = HostKeyTrust.hostKey(host.id)
+        func trustKey(_ byte: UInt8) async {
+            await knownHosts.setFingerprint(
+                HostKeyFingerprint(digest: Data(repeating: byte, count: 32), algorithm: "ssh-ed25519"),
+                host: trust.host, port: trust.port)
+        }
+        await trustKey(1)
+        let cache = VolatileChatTranscriptCache(knownHosts: knownHosts)
+        await cache.saveAgentDirectory(
+            [ChatCachedAgent(ConsoleAgent(
+                hostID: host.id, hostName: host.displayName, agent: saved,
+                workspaceLabel: nil, repositoryCheckout: nil))],
+            for: host)
+        let first = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        let second = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        let queue = TransportQueue([first, second])
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10), chatCache: cache,
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { try await queue.next() },
+                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
+            })
+        defer { store.setHosts([]) }
+        let live = Agent(info)
+
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the first connection should keep the saved binding") {
+            guard store.hostStatuses[host.id] == .connected,
+                store.hostPlatforms[host.id] == .posix,
+                store.agents.count == 1
+            else { return false }
+            await store.cachedChats.settled()
+            return await store.cachedChats.cachedSession(for: live, on: host) == savedSession
+        }
+
+        await trustKey(2)
+        try await first.close()
+        try await waitUntil("the reconnect should drop the other machine's binding") {
+            await store.cachedChats.settled()
+            guard store.hostStatuses[host.id] == .connected,
+                store.hostConnectionGenerations[host.id] == 1
+            else { return false }
+            return await store.cachedChats.cachedSession(for: live, on: host) == nil
+        }
+        #expect(await cache.loadAgentDirectory(for: host).agents.isEmpty)
+    }
+
+    /// #414, the app's removal wiring end to end: the revoke borrows the
+    /// Host's live Console connection, which the catalog change then ends,
+    /// so a revoke attempted after it could no longer reach the Host.
+    @Test func hostRemovalRevokesOverTheConnectionTheCatalogChangeEnds() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(snapshot: .fixture(agents: []))
+        let console = makeStore(transports: [host.id: transport])
+        defer { console.setHosts([]) }
+        let (defaults, cleanup) = try makePinDefaults()
+        defer { cleanup() }
+        let hostStore = HostStore(defaults: defaults, secrets: InMemorySecretStore())
+        try hostStore.add(host)
+        let token = APNSDeviceToken(hex: "0a1b2c3d", environment: .sandbox)
+        let keys = NotificationKeyStore(secrets: InMemorySecretStore(), mirror: nil)
+        let ceremony = NotificationRegistrationCeremony(keys: keys)
+        let preferences = NotificationPreferencesStore(
+            transports: console, deviceToken: { token }, ceremony: ceremony)
+        preferences.setHosts(hostStore.hosts)
+        let liveActivities = HostLiveActivityCoordinator(
+            controller: FakeLiveActivityController(),
+            preferences: LiveActivityPreferences(defaults: defaults),
+            transports: console,
+            keys: keys,
+            deviceToken: { token },
+            knownHostIDs: { Set(hostStore.hosts.map(\.id)) },
+            hostDisplayName: { _ in host.displayName },
+            isAwaitingSnapshot: { _ in false },
+            connectionStatus: { console.hostStatuses[$0] })
+        console.setHosts(hostStore.hosts)
+        await console.resume()
+        try await waitUntil("the Host should connect") {
+            console.hostStatuses[host.id] == .connected
+        }
+        try await ceremony.register(host: host, deviceToken: token, over: transport)
+        // Every platform's acceptance cleanup found these left after Remove Host,
+        // and an empty Live Activity list written for a Host never opted in.
+        let knownHosts = InMemoryKnownHostsStore()
+        let trust = HostKeyTrust.hostKey(host.id)
+        await knownHosts.setFingerprint(
+            HostKeyFingerprint(publicKeyBlob: Data("key".utf8)), host: trust.host, port: trust.port)
+        let recents = RecentLaunchStore(defaults: defaults)
+        recents.rememberHost(host.id)
+        recents.rememberWorkspace("w1", for: host.id)
+        let dependencies = HostRemovalDependencies.app(
+            console: console, notificationPreferences: preferences,
+            liveActivities: liveActivities, knownHosts: knownHosts, recentLaunches: recents)
+        let removal = HostRemovalStore(store: hostStore)
+
+        removal.requestRemoval([host.id], dependencies: dependencies)
+        let request = try #require(removal.pendingRequest)
+        #expect(request.deletesNotificationKey)
+        #expect(!request.leavesNotificationsBehind)
+        await removal.confirmRemoval(request, dependencies: dependencies)
+
+        #expect(hostStore.hosts.isEmpty)
+        #expect(removal.errorMessage == nil)
+        #expect(try keys.record(forHost: host.id) == nil)
+        let file = try NotificationRegistrationFile.decode(
+            await transport.notificationRegistration)
+        #expect(file.devices.isEmpty)
+        #expect(await knownHosts.fingerprints(host: trust.host, port: trust.port).isEmpty)
+        #expect(recents.workspaceID(for: host.id) == nil)
+        #expect(recents.preferredHostID(in: [host]) == nil)
+        #expect(defaults.object(forKey: "recent-host-ids") == nil)
+        #expect(defaults.object(forKey: "live-activity.enabled-hosts") == nil)
+
+        // What the app model's catalog observer does next.
+        console.setHosts(hostStore.hosts)
+        await #expect(throws: (any Error).self) {
+            try await console.withNotificationTransport(for: host.id) { _ in () }
+        }
     }
 
     @Test func sortBucketsRankBlockedThenDoneThenWorkingThenIdle() {
@@ -382,16 +1646,12 @@ struct ConsoleStoreTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil("the pane subscription should settle") {
-            let paneReads = await transport.paneReadParams
-            let subscriptions = await transport.capturedSubscriptions
-            return paneReads.count >= 2
-                && subscriptions.last?.contains(
-                    .pane(.agentStatusChanged, paneID: "w1:p1")) == true
+            await transport.capturedSubscriptions.last?.contains(
+                .pane(.agentStatusChanged, paneID: "w1:p1")) == true
         }
 
         let snapshotGate = ScriptedTransportCallGate()
         await transport.gateNextSnapshot(using: snapshotGate)
-        let readsBeforeRace = await transport.paneReadParams.count
         #expect(
             await transport.emit(
                 HerdrEvent(kind: GlobalEventKind.paneAgentDetected.kind, data: .object([:])))
@@ -411,11 +1671,16 @@ struct ConsoleStoreTests {
             store.agents.first?.agent.status == .blocked
         }
 
+        // The status event asked for a follow-up snapshot; holding it proves
+        // the stale response finished applying before the check below.
+        let followUpGate = ScriptedTransportCallGate()
+        await transport.gateNextSnapshot(using: followUpGate)
         await snapshotGate.open()
         try await waitUntil("the stale snapshot response should finish applying") {
-            await transport.paneReadParams.count > readsBeforeRace
+            await followUpGate.entryCount == 1
         }
         #expect(store.agents.first?.agent.status == .blocked)
+        await followUpGate.open()
 
         store.setHosts([])
     }
@@ -579,6 +1844,9 @@ struct ConsoleStoreTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil("the initial agent should arrive") { store.agents.count == 1 }
+        let agent = try #require(store.agents.first)
+        let composer = store.composerStore(for: agent)
+        composer.replaceDraft(with: "keep this unsent draft")
 
         // Publishing the snapshot precedes installing its pane subscription.
         // Inject the failure only after that replacement stream is live.
@@ -592,6 +1860,19 @@ struct ConsoleStoreTests {
         }
 
         #expect(store.agents.isEmpty)
+        #expect(store.detailAgent(for: agent.id) == agent)
+        #expect(!composer.canSend)
+        #expect(await composer.send() == .ignored)
+        #expect(composer.draft == "keep this unsent draft")
+        #expect(await transport.agentPromptParams.isEmpty)
+
+        await transport.setSnapshot(.fixture(agents: []))
+        await store.retryHost(host.id)
+        try await waitUntil("a fresh empty inventory must retire the retained detail") {
+            store.hostStatuses[host.id] == .connected && !store.hostsAwaitingSnapshot.contains(host.id)
+        }
+        #expect(store.detailAgent(for: agent.id) == nil)
+        #expect(composer.draft == "keep this unsent draft")
 
         store.setHosts([])
     }
@@ -632,6 +1913,29 @@ struct ConsoleStoreTests {
 
         #expect(store.agents.isEmpty)
 
+        store.setHosts([])
+    }
+
+    /// The explanation and its edit belong to herdr-core: on a Herdr TUI Host an
+    /// Unknown Grok Build Agent has neither, and no edit reaches its files.
+    @Test func aHerdrTUIAgentHasNoStatusExplanationOrHarnessEdit() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1", status: .unknown, kind: "grok")]))
+        let store = makeStore(transports: [host.id: transport])
+
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the Agent should list") { !store.agents.isEmpty }
+        #expect(store.coreStatusExplanations.isEmpty)
+
+        let flow = store.grokBuildEditFlow(on: host.id, process: 70)
+        await flow.review()
+        #expect(
+            flow.phase
+                == .failed(
+                    TransportError.hostFeatureUnavailable(feature: "Editing Host files").presentation.message))
+        #expect(store.harnessEdits.edits(on: host.id).isEmpty)
         store.setHosts([])
     }
 
@@ -804,75 +2108,33 @@ struct ConsoleStoreTests {
         store.setHosts([])
     }
 
-    @Test func cardsCarryTheLastOutputSnippet() async throws {
-        let host = Host.fixture()
-        let transport = ScriptedTransport(
-            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1", status: .blocked)]))
-        await transport.setPaneText(
-            "\n› Allow Claude to run rm -rf?\n\n  1. Yes  2. No\n", paneID: "w1:p1")
-        let store = makeStore(transports: [host.id: transport])
-
-        store.setHosts([host])
-        await store.resume()
-        try await waitUntil("the snippet should land on the card") {
-            store.agents.first?.lastOutputSnippet == "1. Yes  2. No"
-        }
-        let params = try #require(await transport.paneReadParams.first)
-        #expect(params.source == .recent)
-        #expect(params.stripANSI == true)
-
-        store.setHosts([])
-    }
-
-    @Test func blockedStatusDuringSnippetFetchSchedulesAFollowUpRead() async throws {
+    /// A status change resyncs the Host and nothing more: no `pane.read`
+    /// competes with the Chat card's screen read for the link at a dialog.
+    @Test func aStatusChangeReadsNoPane() async throws {
         let host = Host.fixture()
         let transport = ScriptedTransport(
             snapshot: .fixture(agents: [.fixture(paneID: "w1:p1", status: .working)]))
-        await transport.setPaneText("Ready", paneID: "w1:p1")
         let store = makeStore(transports: [host.id: transport])
 
         store.setHosts([host])
         await store.resume()
-        try await waitUntil("the initial snapshot cycle should settle") {
-            let reads = await transport.paneReadParams
-            let subscriptions = await transport.capturedSubscriptions
-            return reads.count >= 2
-                && subscriptions.last?.contains(
-                    .pane(.agentStatusChanged, paneID: "w1:p1")) == true
-                && store.agents.first?.lastOutputSnippet == "Ready"
+        try await waitUntil("the pane subscription should settle") {
+            await transport.capturedSubscriptions.last?.contains(
+                .pane(.agentStatusChanged, paneID: "w1:p1")) == true
         }
-
-        let staleReadGate = ScriptedTransportCallGate()
-        await transport.setPaneText("Still working", paneID: "w1:p1")
-        await transport.gateNextPaneRead(using: staleReadGate)
-        #expect(
-            await transport.emit(.agentStatusChanged(paneID: "w1:p1", status: .working))
-                == true)
-        try await waitUntil("the stale snippet read should be in flight") {
-            await staleReadGate.entryCount == 1
-        }
-
-        let followUpReadGate = ScriptedTransportCallGate()
-        await transport.setPaneText("Allow this command?", paneID: "w1:p1")
-        await transport.gateNextPaneRead(using: followUpReadGate)
+        let snapshotsBefore = await transport.snapshotFetchCount
         await transport.setSnapshot(
             .fixture(agents: [.fixture(paneID: "w1:p1", status: .blocked)]))
         #expect(
             await transport.emit(.agentStatusChanged(paneID: "w1:p1", status: .blocked))
                 == true)
-        try await waitUntil("the Blocked status should land during the stale read") {
-            store.agents.first?.agent.status == .blocked
+        try await waitUntil("the status change should resync the Host") {
+            await transport.snapshotFetchCount > snapshotsBefore
+                && store.agents.first?.agent.status == .blocked
         }
+        await store.refreshSidebarLayouts()
         for _ in 0..<10 { await Task.yield() }
-
-        await staleReadGate.open()
-        try await waitUntil("the Blocked refresh should start a follow-up read") {
-            await followUpReadGate.entryCount == 1
-        }
-        await followUpReadGate.open()
-        try await waitUntil("the Blocked prompt should replace the stale snippet") {
-            store.agents.first?.lastOutputSnippet == "Allow this command?"
-        }
+        #expect(await transport.paneReadParams.isEmpty)
 
         store.setHosts([])
     }
@@ -1426,6 +2688,100 @@ struct ConsoleStoreTests {
         #expect(store.pins.isPinned(hostID: host.id, paneID: "w2:p1"))
     }
 
+    @Test func aRemovalRequestedOfflineStaysARemovalWhenTheHostConnects() async throws {
+        let host = Host.fixture()
+        let session = AgentSessionInfo(
+            agent: "claude", kind: .id, source: "herdr:claude",
+            value: "e951205e-24af-4a5e-baa7-3ccbebd2de2c")
+        let info = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+            tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "claude",
+            agentSession: session, cwd: "/home/dev/proj")
+        let saved = ConsoleAgent(
+            hostID: host.id, hostName: host.displayName, agent: Agent(info),
+            workspaceLabel: nil, repositoryCheckout: nil)
+        let cache = VolatileChatTranscriptCache()
+        await cache.saveAgentDirectory([ChatCachedAgent(saved)], for: host)
+        let transport = ScriptedTransport(snapshot: .fixture(agents: [info]))
+        let reachability = HostReachability()
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10), chatCache: cache,
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions,
+                    connect: { try await reachability.connect(transport) },
+                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
+            })
+        defer { store.setHosts([]) }
+        store.setHosts([host])
+        await store.resume()
+        await store.cachedChats.settled()
+        #expect(store.isSavedChat(saved.id))
+
+        var removed: Bool?
+        var closed = false
+        let confirmation = AgentCloseConfirmation(
+            title: "claude", isPresented: .constant(true),
+            request: store.closeRequest(for: saved.id),
+            removeSavedChat: { removed = store.removeSavedChat(saved) },
+            closeAgent: { closed = true })
+        #expect(confirmation.question == SavedChatRemovalCopy.question)
+        #expect(confirmation.confirmLabel == SavedChatRemovalCopy.confirm)
+
+        await reachability.comeOnline()
+        try await waitUntil("the Host should list the live Agent") {
+            store.agents.map(\.id) == [saved.id] && !store.isSavedChat(saved.id)
+        }
+        #expect(store.closeRequest(for: saved.id) == .closeAgent)
+
+        confirmation.confirm()
+
+        #expect(removed == false)
+        #expect(!closed)
+        #expect(store.agents.map(\.id) == [saved.id])
+        #expect(await transport.closedPanes.isEmpty)
+        #expect(await transport.closedTabs.isEmpty)
+    }
+
+    @Test func aCloseRequestConfirmsAndClosesTheAgent() {
+        var removed = false
+        var closed = false
+        let confirmation = AgentCloseConfirmation(
+            title: "claude", isPresented: .constant(true), request: .closeAgent,
+            removeSavedChat: { removed = true },
+            closeAgent: { closed = true })
+
+        #expect(confirmation.question == "Close claude?")
+        #expect(confirmation.confirmLabel == "Close Agent")
+        #expect(confirmation.message.contains("closes the pane on the Host"))
+        confirmation.confirm()
+        #expect(closed)
+        #expect(!removed)
+    }
+
+    @Test func aHostConnectingBehindARemovalNeverClosesTheLiveAgent() async throws {
+        // The confirmation promised a removal on this device. Once the Host
+        // lists the Agent, confirming it must neither close nor forget it.
+        let host = Host.fixture()
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1", status: .idle)]))
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("the agent should arrive") { store.agents.count == 1 }
+        store.togglePin(hostID: host.id, paneID: "w1:p1")
+        let live = try #require(store.agents.first)
+
+        #expect(!store.isSavedChat(live.id))
+        #expect(!store.removeSavedChat(live))
+
+        #expect(await transport.closedTabs.isEmpty)
+        #expect(await transport.closedPanes.isEmpty)
+        #expect(store.agents.map(\.id) == [live.id])
+        #expect(store.pins.isPinned(hostID: host.id, paneID: "w1:p1"))
+    }
+
     @Test func aShellPaneBesideTheAgentKeepsItsTabOpen() async throws {
         // Shell panes are not Agents, so only the tab's reported pane count
         // shows the Agent is not alone in it.
@@ -1460,7 +2816,7 @@ struct ConsoleStoreTests {
         #expect(
             ConsoleStore.tabCloseFailureMessage(
                 for: HerdrAPIError(code: "tab_not_found", message: "tab w1:t9 not found"))
-                == "herdr rejected the close: tab w1:t9 not found")
+                == "Herdr rejected the close: tab w1:t9 not found")
         #expect(
             ConsoleStore.tabCloseFailureMessage(for: TransportError.sshUnreachable(detail: ""))
                 == "The Host is not connected.")
@@ -1529,21 +2885,12 @@ struct ConsoleStoreTests {
         await #expect(throws: TransportError.timedOut) {
             try await store.focusAgent("pane", on: host.id)
         }
-        // The single retry rides the replacement, so the focus reaches the
-        // transport once per attempt.
-        #expect(await transport.agentFocuses == [
-            AgentTarget(target: "pane"), AgentTarget(target: "pane"),
-        ])
-        // The redial ends the stale events channel, and the fresh
-        // `.connected` that follows is the consumer's usual re-snapshot
-        // signal: exactly one resync beyond the pre-focus count. A FAILED
-        // focus must not add a success resync on top of it.
-        try await waitUntil("the reconnect resync should land") {
-            await transport.snapshotFetchCount == before + 1
-        }
+        // The Host still answers its health check, so an uncertain focus
+        // delivery is neither replayed nor treated as a new connection.
+        #expect(await transport.agentFocuses == [AgentTarget(target: "pane")])
         // Give an incorrectly scheduled success refresh time to reach the transport.
         try await Task.sleep(for: .milliseconds(25))
-        #expect(await transport.snapshotFetchCount == before + 1)
+        #expect(await transport.snapshotFetchCount == before)
         #expect(store.agents.map(\.agent.status) == [.done])
     }
 
@@ -1588,6 +2935,71 @@ struct ConsoleStoreTests {
         await #expect(throws: TransportError.self) {
             try await store.focusAgent("missing", on: host.id)
         }
+        #expect(await transport.agentFocuses.isEmpty)
+    }
+
+    @Test func leavingDetailWhileFocusIsQueuedStillDeliversFocusAndResnapshots() async throws {
+        let host = Host.fixture()
+        let paneID = "w1N:p5H"
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: paneID, status: .done)]))
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("the Done Agent should arrive") {
+            store.agents.first?.agent.status == .done
+        }
+        await store.refreshSidebarLayouts()
+
+        let focusGate = ScriptedTransportCallGate()
+        await transport.gateNextFocus(using: focusGate)
+        await transport.setSnapshot(.fixture(agents: [.fixture(paneID: paneID, status: .idle)]))
+
+        // Viewer task starts focusAgent, then gets cancelled as the user navigates Back.
+        let viewerTask = Task {
+            try await store.focusAgent(paneID, on: host.id)
+        }
+        await focusGate.waitForEntry()
+        viewerTask.cancel()
+
+        // Re-entry while still queued coalesces onto the same in-flight RPC.
+        let reentryTask = Task {
+            try await store.focusAgent(paneID, on: host.id)
+        }
+        try await Task.sleep(for: .milliseconds(15))
+        await focusGate.open()
+        try await reentryTask.value
+
+        #expect(await transport.agentFocuses == [AgentTarget(target: paneID)])
+        try await waitUntil("the row should transition from Done to Idle") {
+            store.agents.first?.agent.status == .idle
+        }
+    }
+
+    @Test func hostSuspendCancelsQueuedProjectionFocusBeforeDispatch() async throws {
+        let host = Host.fixture()
+        let paneID = "w1N:p5H"
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: paneID, status: .done)]))
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("the Done Agent should arrive") {
+            store.agents.first?.agent.status == .done
+        }
+
+        let focusGate = ScriptedTransportCallGate()
+        await transport.gateNextFocus(using: focusGate)
+        let viewerTask = Task {
+            try await store.focusAgent(paneID, on: host.id)
+        }
+        await focusGate.waitForEntry()
+        viewerTask.cancel()
+        await store.suspend()
+        await focusGate.open()
+        try await Task.sleep(for: .milliseconds(25))
         #expect(await transport.agentFocuses.isEmpty)
     }
 
@@ -1731,6 +3143,30 @@ struct ConsoleStoreTests {
 
         store.setHosts([])
         #expect(store.hostLatencies.isEmpty)
+    }
+
+    /// The route a Host reached (ADR 0022) is published with `.connected`
+    /// and dropped with the connection, like its latency.
+    @Test func hostRouteIDFollowsTheConnectionThatReachedIt() async throws {
+        let host = Host.fixture()
+        let routeID = try #require(host.routes.first?.id)
+        let transport = ScriptedTransport(snapshot: .fixture(), routeID: routeID)
+        let store = makeStore(transports: [host.id: transport])
+
+        store.setHosts([host])
+        await store.resume()
+        try await waitUntil("the Host should report connected") {
+            store.hostStatuses[host.id] == .connected
+        }
+        #expect(store.hostRouteIDs[host.id] == routeID)
+
+        await store.suspend()
+        try await waitUntil("the Host should report suspended") {
+            store.hostStatuses[host.id] == .suspended
+        }
+        #expect(store.hostRouteIDs[host.id] == nil)
+
+        store.setHosts([])
     }
 
     /// A latency belongs to the connection that measured it (#236), and the
@@ -2230,7 +3666,10 @@ struct ConsoleStoreTests {
         let checkout = try #require(agent.repositoryCheckout)
 
         await transport.setWorktreeRemoveFailure(
-            HerdrAPIError(code: "dirty_worktree_requires_force", message: "dirty"))
+            HerdrAPIError(
+                code: "dirty_worktree_requires_force",
+                message:
+                    "fatal: '/work/one-wt' contains modified or untracked files, use --force to delete it"))
         let rejected = WorktreeRemovalRequest(
             identity: WorktreeIdentity(
                 hostID: host.id, workspaceID: "w1", checkout: checkout))
@@ -2321,6 +3760,75 @@ struct ConsoleStoreTests {
         store.setHosts([])
     }
 
+    /// A lost link can be replaced behind a status that never leaves
+    /// `.connected`. The new `.connected` alone proves nothing about the Host.
+    @Test func aSilentReplacementKeepsInputPausedUntilItsSnapshotLands() async throws {
+        let host = Host.fixture()
+        let first = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1")]))
+        let second = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1")]))
+        let snapshotGate = ScriptedTransportCallGate()
+        await second.gateNextSnapshot(using: snapshotGate)
+        let store = makeStore(
+            transportQueues: [host.id: TransportQueue([first, second])])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("the first snapshot should open input") {
+            store.isHostReadyForInput(host.id) && store.agents.count == 1
+        }
+        #expect(store.connectionRecoveryTitle(for: host.id) == nil)
+
+        await first.setAgentPromptFailure(TransportError.sshUnreachable(detail: "connection lost"))
+        await #expect(throws: TransportError.sshUnreachable(detail: "connection lost")) {
+            _ = try await store.promptAgent(
+                AgentPromptParams(target: "w1:p1", text: "once"), on: host.id)
+        }
+        await snapshotGate.waitForEntry()
+        try await waitUntil("the replacement should announce itself") {
+            store.hostConnectionGenerations[host.id] == 1
+                && store.hostStatuses[host.id] == .connected
+                && !store.hostsCheckingConnection.contains(host.id)
+        }
+        #expect(!store.isHostReadyForInput(host.id))
+        #expect(store.connectionRecoveryTitle(for: host.id) == "Updating session…")
+        #expect(store.agents.count == 1, "a silent replacement keeps its rows listed")
+        await #expect(throws: TransportError.self) {
+            try await store.sendAgentKeys(["enter"], to: "w1:p1", on: host.id)
+        }
+        await #expect(throws: TransportError.self) {
+            try await store.pasteIntoAgent("note", paneID: "w1:p1", on: host.id)
+        }
+
+        await snapshotGate.open()
+        try await waitUntil("the replacement's snapshot should reopen input") {
+            store.isHostReadyForInput(host.id)
+        }
+        #expect(store.connectionRecoveryTitle(for: host.id) == nil)
+        #expect(await second.agentPromptParams.isEmpty, "a lost send must not run again")
+    }
+
+    @Test func leavingPastTheGracePeriodKeepsTheDetailsAgent() async throws {
+        let host = Host.fixture()
+        let transport = ScriptedTransport(
+            snapshot: .fixture(agents: [.fixture(paneID: "w1:p1")]))
+        let store = makeStore(transports: [host.id: transport])
+        store.setHosts([host])
+        defer { store.setHosts([]) }
+        await store.resume()
+        try await waitUntil("the Agent should arrive") { store.agents.count == 1 }
+        let agent = try #require(store.agents.first)
+
+        await store.suspend()
+        try await waitUntil("the Host should suspend") {
+            store.hostStatuses[host.id] == .suspended
+        }
+        #expect(store.agents.isEmpty)
+        #expect(store.detailAgent(for: agent.id) == agent)
+        #expect(!store.isHostReadyForInput(host.id))
+    }
+
     @Test func terminalRunnerAndImageStagerSurviveAHostEdit() async throws {
         // The Attach screen holds its runner and stager for its whole
         // lifetime. Editing the Host replaces the projection and ends its
@@ -2338,7 +3846,7 @@ struct ConsoleStoreTests {
             store.hostStatuses[host.id] == .connected
         }
         let runner = store.terminalRunner(for: host.id)
-        let stager = store.imageStager(for: host.id)
+        let stager = store.imageStager(for: host.id, beside: "w1:p1", keepingTo: TerminalCorePin())
 
         var edited = host
         edited.name = "alpha (renamed)"
@@ -2365,10 +3873,237 @@ struct ConsoleStoreTests {
 
         store.setHosts([])
     }
+
+    /// An offline Host retrying in the background must not invalidate observers of
+    /// unchanged `agents`, `capabilities(for:)`, or `savedChatEntries` on connected Hosts.
+    @Test func offlineHostReconnectChurnDoesNotInvalidateConnectedAgentsOrCapabilities() async throws {
+        let online = Host.fixture(name: "online")
+        let offline = Host.fixture(name: "offline")
+        let inventory = SessionSnapshot(
+            agents: [.fixture(paneID: "w1:p1", status: .working)], layouts: [],
+            panes: [
+                PaneInfo(
+                    agentStatus: .working, focused: false, paneID: "w1:p1", revision: 1,
+                    tabID: "w1:t1", terminalID: "term", workspaceID: "w1")
+            ],
+            protocolVersion: 17, tabs: [], version: "0.7.5-fake",
+            workspaces: [.fixture(workspaceID: "w1", label: "Proj")])
+        let onlineTransport = ScriptedTransport(snapshot: inventory)
+        let attempts = ConnectionAttemptQueue([
+            .failure(.sshUnreachable(detail: "offline 1")),
+            .failure(.sshUnreachable(detail: "offline 2")),
+            .failure(.sshUnreachable(detail: "offline 3")),
+        ])
+        let store = ConsoleStore(snapshotRetryDelay: .milliseconds(10)) { host, subscriptions in
+            EventsSession(
+                subscriptions: subscriptions,
+                connect: {
+                    if host.id == online.id { return onlineTransport }
+                    return try await attempts.next()
+                },
+                reconnectPolicy: ReconnectPolicy(
+                    initialDelay: .milliseconds(15), multiplier: 1, maxDelay: .milliseconds(15)),
+                keepalive: nil)
+        }
+        store.setHosts([online, offline])
+        await store.resume()
+        defer { store.setHosts([]) }
+
+        try await waitUntil("online Host lists its Agent and offline Host begins retrying") {
+            let count = await attempts.attemptCount
+            return store.agents.count == 1
+                && store.hostPlatforms[online.id] == .posix
+                && count >= 1
+        }
+        let baselineAttempts = await attempts.attemptCount
+
+        let agentsInvalidated = Mutex(false)
+        let capabilitiesInvalidated = Mutex(false)
+        withObservationTracking {
+            _ = store.agents
+            _ = store.chatDisplayAgents
+            _ = store.savedChatEntries
+        } onChange: {
+            agentsInvalidated.withLock { $0 = true }
+        }
+        withObservationTracking {
+            _ = store.capabilities(for: online.id)
+            _ = store.capabilities(for: offline.id)
+        } onChange: {
+            capabilitiesInvalidated.withLock { $0 = true }
+        }
+
+        try await waitUntil("offline Host runs more reconnect attempts") {
+            await attempts.attemptCount >= baselineAttempts + 2
+        }
+        try await Task.sleep(for: .milliseconds(30))
+
+        #expect(!agentsInvalidated.withLock { $0 })
+        #expect(!capabilitiesInvalidated.withLock { $0 })
+    }
+    @Test func projectionRebuildBurstCoalescesToOneRebuild() async throws {
+        let store = ConsoleStore(snapshotRetryDelay: .milliseconds(10))
+        let hosts = (0..<3).map {
+            Host(name: "host-\($0)", address: "10.0.0.\($0 + 1)", username: "dev", serverKind: .herdrCore)
+        }
+        store.setHosts(hosts)
+        defer { store.setHosts([]) }
+        let before = store.rebuildCountForTesting
+        for _ in 0..<50 {
+            store.requestRebuildForBench()
+        }
+        try await waitUntil("coalesced rebuild should run") {
+            store.rebuildCountForTesting > before
+        }
+        #expect(store.rebuildCountForTesting - before == 1)
+    }
+
+    @Test func foregroundChatInitialLoadHoldsBackgroundPrefetchAndAutomaticRowChangesUntilSettled() async throws {
+        #expect(ConsoleStore.foregroundChatLoadYieldCap == .seconds(60))
+
+        let host = Host.fixture()
+        let firstSessionID = "e951205e-24af-4a5e-baa7-3ccbebd2de2c"
+        let secondSessionID = "9b27a1d4-61c0-45e9-8f12-7ef4120a91b3"
+        let firstAgent = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p1", revision: 1,
+            tabID: "t1", terminalID: "term-1", workspaceID: "w1", agent: "claude",
+            agentSession: AgentSessionInfo(
+                agent: "claude", kind: .id, source: "herdr:claude", value: firstSessionID),
+            cwd: "/home/dev/proj")
+        let secondAgent = AgentInfo(
+            agentStatus: .idle, focused: false, paneID: "w1:p2", revision: 1,
+            tabID: "t2", terminalID: "term-2", workspaceID: "w1", agent: "claude",
+            agentSession: AgentSessionInfo(
+                agent: "claude", kind: .id, source: "herdr:claude", value: secondSessionID),
+            cwd: "/home/dev/proj")
+
+        let firstPath = "/home/dev/.claude/projects/-home-dev-proj/\(firstSessionID).jsonl"
+        let secondPath = "/home/dev/.claude/projects/-home-dev-proj/\(secondSessionID).jsonl"
+        let files = VirtualHostFiles()
+        await files.write(NumberedChatReducer.lines(0..<3), at: firstPath)
+        await files.write(NumberedChatReducer.lines(10..<13), at: secondPath)
+
+        let openGate = ScriptedTransportCallGate()
+        let baseFiles = files.hostFiles()
+        let gatedFiles = ChatHostFiles(
+            status: baseFiles.status,
+            list: baseFiles.list,
+            read: { range in
+                if range.path == firstPath {
+                    await openGate.waitUntilOpen()
+                }
+                return try await baseFiles.read(range)
+            },
+            home: baseFiles.home,
+            queryOpenCode: baseFiles.queryOpenCode,
+            accountDirectories: baseFiles.accountDirectories,
+            retrySFTP: baseFiles.retrySFTP)
+
+        let transport = ScriptedTransport(snapshot: .fixture(agents: [firstAgent]))
+        await transport.scriptChat(files: gatedFiles, agent: Agent(firstAgent))
+        let changesRead = try ChangesStoreTests.read(GitProbeRecordings.hostile)
+        await transport.scriptChangesReads([.success(changesRead), .success(changesRead)])
+
+        let store = ConsoleStore(
+            snapshotRetryDelay: .milliseconds(10),
+            chatPrefetchRetryDelay: .milliseconds(15),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions, connect: { transport },
+                    reconnectPolicy: Self.fastPolicy, keepalive: nil)
+            },
+            chatAdapter: { _ in NumberedChatReducer.adapter() })
+        defer { store.setHosts([]) }
+
+        store.setHosts([host])
+        await store.resume()
+
+        let firstID = ConsoleAgent.ID(hostID: host.id, paneID: firstAgent.paneID)
+        let secondID = ConsoleAgent.ID(hostID: host.id, paneID: secondAgent.paneID)
+        try await waitUntil("first Agent inventory and platform resolved") {
+            store.hostPlatforms[host.id] == .posix && store.agents.contains { $0.id == firstID }
+        }
+        let firstRow = try #require(store.agents.first { $0.id == firstID })
+        let firstChat = try #require(store.chatStore(for: firstRow, program: .claude))
+        let viewer = UUID()
+        firstChat.show(viewer)
+        defer { firstChat.hide(viewer) }
+
+        try await waitUntil("foreground Chat enters gated initial transcript open") {
+            let entered = await openGate.entryCount >= 1
+            return entered && store.hasForegroundChatInitialLoad(on: host.id)
+        }
+
+        // Introduce a second Agent candidate and visible list rows while the foreground
+        // Chat initial open is still in flight.
+        await transport.scriptChat(files: gatedFiles, agent: Agent(secondAgent))
+        await transport.setSnapshot(.fixture(agents: [firstAgent, secondAgent]))
+        await store.refreshTerminalInventory(on: host.id)
+        let secondRow = try #require(store.agents.first { $0.id == secondID })
+
+        store.rowChanges.rowAppeared(firstRow)
+        store.rowChanges.rowAppeared(secondRow)
+        defer {
+            store.rowChanges.rowDisappeared(firstID)
+            store.rowChanges.rowDisappeared(secondID)
+        }
+        let rowChangesStore = try #require(store.rowChanges.store(for: firstRow))
+
+        // Wait well past `ChangesStore.appearanceSettle` (300ms): both automatic row git
+        // reads and background `w1:p2` prefetch must stay yielded without holding `GitExecGate`.
+        try await Task.sleep(for: .milliseconds(380))
+        #expect(store.hasForegroundChatInitialLoad(on: host.id))
+        #expect(rowChangesStore.activeRead == nil)
+        #expect(await transport.changesReadRequests.isEmpty)
+        #expect(await !files.reads.contains { $0.path == secondPath })
+
+        // Explicit user-driven `ChangesStore.refresh()` (`automatic: false`) is never
+        // deferred by `AgentRowChanges`.
+        let explicitReads = Mutex(0)
+        let standaloneRows = AgentRowChanges(
+            defersForForegroundLoad: { _ in true },
+            yieldToForegroundLoad: { _ in try? await Task.sleep(for: .seconds(60)) }
+        ) { _ in
+            ChangesStore(
+                directory: { "/home/dev/proj" },
+                read: { _ in
+                    explicitReads.withLock { $0 += 1 }
+                    return changesRead
+                })
+        }
+        let explicitStore = try #require(standaloneRows.store(for: firstRow))
+        await explicitStore.refresh()
+        #expect(explicitReads.withLock { $0 } == 1)
+        #expect(explicitStore.phase == .loaded(changesRead.changes))
+
+        // As soon as the foreground Chat initial load completes, both automatic `rowChanges`
+        // and background `chat.prefetch` wake immediately without waiting out the 60s cap.
+        await openGate.open()
+        try await waitUntil("foreground Chat open, deferred row Changes, and background prefetch settle") {
+            let prefetchedSecond = await files.reads.contains { $0.path == secondPath }
+            return !store.hasForegroundChatInitialLoad(on: host.id)
+                && firstChat.conversation.phase == .following(path: firstPath)
+                && rowChangesStore.phase == .loaded(changesRead.changes)
+                && prefetchedSecond
+        }
+        #expect(await transport.changesReadRequests.count == 1)
+    }
 }
 
 /// Hands out scripted transports in order, one per `connect`, so tests can
 /// drive SSH-level replacement deterministically.
+/// A Host that refuses every connection until the test brings it up.
+actor HostReachability {
+    private var isOnline = false
+
+    func comeOnline() { isOnline = true }
+
+    func connect(_ transport: ScriptedTransport) throws -> ScriptedTransport {
+        guard isOnline else { throw TransportError.sshUnreachable(detail: "scripted offline") }
+        return transport
+    }
+}
+
 private actor TransportQueue {
     private var remaining: [ScriptedTransport]
 

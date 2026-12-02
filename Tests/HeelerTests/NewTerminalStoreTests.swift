@@ -26,6 +26,13 @@ struct NewTerminalStoreTests {
             snapshotOrder: 0, snapshotAgentKind: nil)
     }
 
+    private func makeRecents() -> RecentLaunchStore {
+        let name = "new-terminal-recents-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return RecentLaunchStore(defaults: defaults)
+    }
+
     private func makeStore(
         hosts: [Host]? = nil,
         workspaces: [ConsoleWorkspace] = [
@@ -35,6 +42,7 @@ struct NewTerminalStoreTests {
         directories: [String: String] = ["w1": "/srv/api"],
         home: String = "/home/dev",
         refreshes: Bool = true,
+        recents: RecentLaunchStore? = nil,
         recorder: Recorder
     ) -> NewTerminalStore {
         let terminal = terminal(for: host)
@@ -50,7 +58,8 @@ struct NewTerminalStoreTests {
                 recorder.destinations.append(destination)
                 return identity
             },
-            awaitTerminal: { _, _ in refreshes ? terminal : nil })
+            awaitTerminal: { _, _ in refreshes ? terminal : nil },
+            recents: recents ?? makeRecents())
     }
 
     @Test func singleHostIsPreselectedWithItsFirstWorkspaceInOrder() {
@@ -62,9 +71,20 @@ struct NewTerminalStoreTests {
     }
 
     @Test func severalHostsWaitForAChoice() {
-        let store = makeStore(hosts: [host, Host.fixture(name: "other")], recorder: Recorder())
+        let store = makeStore(
+            hosts: [host, Host.fixture(name: "other", address: "other.example")],
+            recorder: Recorder())
         #expect(store.selectedHostID == nil)
         #expect(!store.canSubmit)
+    }
+
+    @Test func singleHostWithSeveralServersIsPreselectedAndOffersServerChoice() {
+        let core = Host(name: "studio", address: "host.example", username: "dev", serverKind: .herdrCore)
+        let store = makeStore(hosts: [host, core], recorder: Recorder())
+        #expect(store.hostChoices.map(\.name) == ["studio"])
+        #expect(store.selectedHostID == host.id)
+        #expect(store.offersServerChoice)
+        #expect(store.serversForSelectedHost.map(LaunchHostChoice.serverLabel) == ["Herdr TUI", "Herdr Core"])
     }
 
     @Test func existingWorkspaceOpensInItsDirectoryWithATrimmedTabName() async {
@@ -78,6 +98,28 @@ struct NewTerminalStoreTests {
             ])
         #expect(recorder.homeProbes == 0)
         #expect(store.state == .created(terminal(for: host).id))
+    }
+
+    @Test(arguments: [false, true])
+    func coreCreationDropsLabelsRetainedAfterSwitchingHosts(newWorkspace: Bool) async {
+        let core = Host(address: "box.example", username: "dev", serverKind: .herdrCore)
+        let recorder = Recorder()
+        let store = makeStore(hosts: [host, core], recorder: recorder)
+        store.selectedHostID = host.id
+        #expect(store.offersWorkspaceAndTabNames)
+        store.tabLabel = "legacy tab"
+        store.selectedHostID = core.id
+        #expect(!store.offersWorkspaceAndTabNames)
+        if newWorkspace {
+            store.applyBrowsedDirectory("/srv/new")
+            store.newWorkspaceLabel = "hidden workspace"
+        }
+
+        await store.submit()
+
+        #expect(recorder.destinations == (newWorkspace
+            ? [.newWorkspace(NewWorkspaceSpec(directory: "/srv/new", label: nil), tabLabel: nil)]
+            : [.existing(ShellTerminalCreationRequest(workspaceID: "w1", cwd: "/srv/api", label: nil))]))
     }
 
     @Test func workspaceWithoutADirectoryFallsBackToHome() async {
@@ -154,7 +196,7 @@ struct NewTerminalStoreTests {
     }
 
     @Test func switchingHostsResetsTheWorkspaceChoice() {
-        let other = Host.fixture(name: "other")
+        let other = Host.fixture(name: "other", address: "other.example")
         let store = makeStore(hosts: [host, other], recorder: Recorder())
         store.selectedHostID = host.id
         store.selectExistingWorkspace("w2")
@@ -165,6 +207,27 @@ struct NewTerminalStoreTests {
         #expect(store.newWorkspaceDirectory.isEmpty)
         #expect(store.newWorkspaceLabel.isEmpty)
         #expect(store.selectedWorkspaceID == "w1")
+    }
+
+    @Test func remembersTheLastBrowsedDirectoryPerHostAcrossReopenings() {
+        let rex = Host(name: "studio", address: "host.example", username: "dev", serverKind: .rex)
+        let other = Host.fixture(name: "other", address: "other.example")
+        let recents = makeRecents()
+
+        let first = makeStore(hosts: [host, rex, other], recents: recents, recorder: Recorder())
+        first.selectedHostID = host.id
+        first.applyBrowsedDirectory("/srv/studio-project")
+        #expect(first.initialBrowseDirectory == "/srv/studio-project")
+
+        first.selectedHostID = rex.id
+        #expect(first.initialBrowseDirectory == "/srv/studio-project")
+
+        first.selectedHostID = other.id
+        #expect(first.initialBrowseDirectory == nil)
+
+        let reopened = makeStore(hosts: [host, rex, other], recents: recents, recorder: Recorder())
+        reopened.selectedHostID = rex.id
+        #expect(reopened.initialBrowseDirectory == "/srv/studio-project")
     }
 }
 

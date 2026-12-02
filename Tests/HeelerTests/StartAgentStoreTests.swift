@@ -1,7 +1,6 @@
 import Foundation
 import SwiftUI
 import Testing
-import UIKit
 
 @testable import Heeler
 
@@ -43,13 +42,13 @@ struct StartAgentStoreTests {
         }
     }
 
-    /// A throwaway defaults domain per test, so the remembered-workspace
+    /// A throwaway defaults domain per test, so the remembered-launch
     /// persistence is real but isolated.
-    private func makeRecents() -> RecentWorkspaceStore {
-        let name = "recent-workspace-test-\(UUID().uuidString)"
+    private func makeRecents() -> RecentLaunchStore {
+        let name = "recent-launch-test-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
-        return RecentWorkspaceStore(defaults: defaults)
+        return RecentLaunchStore(defaults: defaults)
     }
 
     private func makeStore(
@@ -62,7 +61,13 @@ struct StartAgentStoreTests {
         remoteHome: @escaping (Host.ID) async throws -> String = { _ in "/home/you" },
         awaitAgentVisible: @escaping (ConsoleAgent.ID) async -> Void = { _ in },
         origin: StartAgentStore.LaunchOrigin? = nil,
-        recents: RecentWorkspaceStore? = nil,
+        recents: RecentLaunchStore? = nil,
+        presets: [LaunchPreset] = [],
+        accountVariable: @escaping (Host.ID, SupportedAgentKind) async throws -> String? = { _, kind in
+            kind.configDirectoryVariable
+        },
+        generateWorktreeBranch: @escaping () -> String = { GitBranchName.generatedWorktreeBranch() },
+        capabilities: @escaping (Host) -> HostCapabilities = \.capabilities,
         recorder: StartRecorder
     ) -> StartAgentStore {
         StartAgentStore(
@@ -75,7 +80,11 @@ struct StartAgentStoreTests {
             },
             awaitAgentVisible: awaitAgentVisible,
             origin: origin,
-            recents: recents ?? makeRecents())
+            recents: recents ?? makeRecents(),
+            capabilities: capabilities,
+            presets: { presets },
+            accountVariable: accountVariable,
+            generateWorktreeBranch: generateWorktreeBranch)
     }
 
     /// The `.started` state a default-recorder submit lands in: the recorder's
@@ -165,6 +174,26 @@ struct StartAgentStoreTests {
         // no directory: switching targets still works.
         store.selectNewWorkspace()
         #expect(store.launchTarget == .newWorkspace)
+    }
+
+    /// Opening the form picks a Host without remembering it; a pick someone
+    /// makes is remembered. Remembering the default wrote the defaults each
+    /// time the Console built the form again, which on iOS 27.3 invalidated
+    /// the Console and built the form again, without end.
+    @Test func remembersOnlyAHostSomeonePicks() throws {
+        let name = "recent-launch-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        let recents = RecentLaunchStore(defaults: defaults)
+        let only = Host.fixture()
+
+        let opened = makeStore(hosts: [only], recents: recents, recorder: StartRecorder())
+        #expect(opened.selectedHostID == only.id)
+        #expect(defaults.object(forKey: "recent-host-ids") == nil)
+
+        opened.selectedHostID = nil
+        opened.selectedHostID = only.id
+        #expect(recents.preferredHostID(in: [only]) == only.id)
     }
 
     @Test func nameOnlyNewWorkspaceFallsBackToHomeDirectory() async {
@@ -258,51 +287,11 @@ struct StartAgentStoreTests {
         #expect(store.parsedArguments == .success(["--yolo", "--label", "code review"]))
     }
 
-    @Test func argumentEditorDisablesEverySmartPunctuationTrait() {
-        let textView = UITextView()
-
-        AgentArgumentsTextView.configure(textView)
-
-        #expect(textView.autocapitalizationType == .none)
-        #expect(textView.autocorrectionType == .no)
-        #expect(textView.spellCheckingType == .no)
-        #expect(textView.smartDashesType == .no)
-        #expect(textView.smartQuotesType == .no)
-        #expect(textView.smartInsertDeleteType == .no)
-    }
-
-    @Test func argumentEditorAtomicallyRejectsASmartDashReplacement() {
-        let recorder = TextBindingRecorder()
-        let coordinator = AgentArgumentsTextView.Coordinator(text: recorder.binding)
-        let textView = UITextView()
-        textView.text = "--"
-
-        let accepted = coordinator.textView(
-            textView, shouldChangeTextIn: NSRange(location: 0, length: 2),
-            replacementText: "\u{2014}")
-
-        #expect(!accepted)
-        #expect(textView.text == "--")
-        #expect(recorder.value == "--")
-        #expect(textView.selectedRange == NSRange(location: 2, length: 0))
-    }
-
     @Test func argumentParserReportsIncompleteAndUnsafeInput() {
         #expect(StartAgentStore.parseArguments(#""unfinished"#) == .failure(.unclosedDoubleQuote))
         #expect(StartAgentStore.parseArguments("'unfinished") == .failure(.unclosedSingleQuote))
         #expect(StartAgentStore.parseArguments(#"--flag\"#) == .failure(.danglingEscape))
         #expect(StartAgentStore.parseArguments("\"line\nbreak\"") == .failure(.controlCharacter))
-    }
-
-    @MainActor
-    private final class TextBindingRecorder {
-        var value = ""
-
-        var binding: Binding<String> {
-            Binding(
-                get: { self.value },
-                set: { self.value = $0 })
-        }
     }
 
     @Test func supportedAgentCatalogListsKnownKinds() {
@@ -621,7 +610,7 @@ struct StartAgentStoreTests {
 
         await store.submit()
 
-        #expect(store.state == .failed("herdr rejected the command: no such directory"))
+        #expect(store.state == .failed("Herdr rejected the command: no such directory"))
         let next = makeStore(
             hosts: [host],
             workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
@@ -757,16 +746,63 @@ struct StartAgentStoreTests {
         let workspaces: (Host.ID) -> [ConsoleWorkspace] = { _ in
             [ConsoleWorkspace(id: "w1", label: "Proj"), ConsoleWorkspace(id: "w2", label: "Other")]
         }
+        let kinds: (Host.ID) async throws -> [SupportedAgentKind] = { _ in [.pi, .codex] }
         let store = makeStore(
-            hosts: [host], workspaces: workspaces, recents: recents, recorder: recorder)
+            hosts: [host], workspaces: workspaces, agentKinds: kinds, recents: recents,
+            recorder: recorder)
         store.selectedWorkspaceID = "w2"
         store.name = "reviewer"
         await store.discoverAgents()
+        store.selectedAgentKind = .codex
         await store.submit()
 
         let next = makeStore(
-            hosts: [host], workspaces: workspaces, recents: recents, recorder: StartRecorder())
+            hosts: [host], workspaces: workspaces, agentKinds: kinds, recents: recents,
+            recorder: StartRecorder())
+        await next.discoverAgents()
         #expect(next.selectedWorkspaceID == "w1")
+        #expect(next.selectedAgentKind == .pi)
+    }
+
+    /// One preference across Hosts (#601): the kind started last is the
+    /// default wherever the Host has it installed.
+    @Test func defaultsToTheAgentKindLastStartedOnAnyHost() async {
+        let host = Host.fixture()
+        let other = Host.fixture(address: "b.example")
+        let recents = makeRecents()
+        let workspaces: (Host.ID) -> [ConsoleWorkspace] = { _ in
+            [ConsoleWorkspace(id: "w1", label: "Proj")]
+        }
+
+        let first = makeStore(
+            hosts: [host], workspaces: workspaces,
+            agentKinds: { _ in [.pi, .claude, .codex] },
+            recents: recents, recorder: StartRecorder())
+        await first.discoverAgents()
+        #expect(first.selectedAgentKind == .pi)
+        first.selectedAgentKind = .codex
+        await first.submit()
+        #expect(first.state == started(on: host))
+
+        let elsewhere = makeStore(
+            hosts: [other], workspaces: workspaces,
+            agentKinds: { _ in [.pi, .codex] },
+            recents: recents, recorder: StartRecorder())
+        await elsewhere.discoverAgents()
+        #expect(elsewhere.selectedAgentKind == .codex)
+    }
+
+    @Test func aHostWithoutTheRememberedKindSelectsItsFirst() async {
+        let host = Host.fixture()
+        let recents = makeRecents()
+        recents.rememberAgentKind(.codex)
+        let store = makeStore(
+            hosts: [host], agentKinds: { _ in [.pi, .claude] }, recents: recents,
+            recorder: StartRecorder())
+
+        await store.discoverAgents()
+
+        #expect(store.selectedAgentKind == .pi)
     }
 
     @Test func submitForwardsTheAssembledParamsAndSucceeds() async {
@@ -796,8 +832,8 @@ struct StartAgentStoreTests {
     }
 
     /// The tab label is free text next to the slug-constrained agent name:
-    /// trimmed on the way out, and dropped when empty so the Transport
-    /// falls back to the agent's name.
+    /// trimmed on the way out, and dropped when empty so automatic tab
+    /// titles stay available.
     @Test func submitForwardsATrimmedTabLabelAndDropsAnEmptyOne() async {
         let host = Host.fixture()
         let recorder = StartRecorder()
@@ -814,14 +850,12 @@ struct StartAgentStoreTests {
 
         #expect(store.state == started(on: host))
         #expect(recorder.params.first?.tabLabel == "Fix login bug")
-        #expect(recorder.params.first?.resolvedTabLabel == "Fix login bug")
 
         store.tabLabel = " \t "
         await store.submit()
 
         #expect(recorder.params.count == 2)
         #expect(recorder.params.last?.tabLabel == nil)
-        #expect(recorder.params.last?.resolvedTabLabel == "reviewer")
     }
 
     @Test func submitDispatchesAgentStartWithQwenKind() async {
@@ -877,10 +911,75 @@ struct StartAgentStoreTests {
         #expect(
             store.state
                 == .failed(
-                    "herdr rejected the command: unsupported interactive agent kind muse. "
-                        + "Update herdr on this Host to v0.9.0 or later for Muse support, "
+                    "Herdr rejected the command: unsupported interactive agent kind muse. "
+                        + "Update Herdr on this Host to v0.9.0 or later for Muse support, "
                         + "or choose another supported Agent."))
         #expect(recorder.params.map(\.kind) == ["muse"])
+    }
+
+    /// herdr 0.9.4 on a macOS Host refuses a long launch line until the fresh
+    /// shell's line editor starts, and the Transport waits that out, so the
+    /// refusal reaches New Agent only when the wait ran out, as it does for
+    /// dash. herdr's own text says to wait for the prompt; the copy says what
+    /// the user can change instead.
+    @Test func submitAsksToShortenArgumentsTheHostsShellNeverAccepted() async {
+        let host = Host.fixture()
+        let recorder = StartRecorder()
+        recorder.error = HerdrAPIError(
+            code: "agent_start_input_failed",
+            message: "input contains a 1108-byte line but the terminal is in canonical mode "
+                + "with a 1024-byte limit; wait for the shell prompt and retry")
+        let store = makeStore(
+            hosts: [host],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
+            recorder: recorder)
+        store.arguments = String(repeating: "x", count: 1_100)
+        await store.discoverAgents()
+
+        await store.submit()
+
+        #expect(
+            store.state
+                == .failed(
+                    "The Host's shell didn't accept a launch command this long within 10 seconds. "
+                        + "On a Mac, Herdr accepts at most 1,024 bytes until the shell's line "
+                        + "editor starts, and some shells, such as dash, never start one. "
+                        + "Shorten the arguments and try again."))
+    }
+
+    /// Only the canonical-mode refusal gets that copy. A wait that ends busy
+    /// says nothing about the launch line's length, and herdr's sibling
+    /// "could not determine canonical input capacity" is a different failure,
+    /// so both keep herdr's own text.
+    @Test func submitKeepsHerdrsTextForOtherShellRefusals() async {
+        let host = Host.fixture()
+        let workspaces: (Host.ID) -> [ConsoleWorkspace] = { _ in
+            [ConsoleWorkspace(id: "w1", label: "Proj")]
+        }
+
+        let busy = StartRecorder()
+        busy.error = HerdrAPIError(
+            code: "agent_pane_busy",
+            message: "agent target pane w1:pA is not an available shell")
+        let first = makeStore(hosts: [host], workspaces: workspaces, recorder: busy)
+        await first.discoverAgents()
+        await first.submit()
+        #expect(
+            first.state
+                == .failed(
+                    "Herdr rejected the command: agent target pane w1:pA is not an available shell"
+                ))
+
+        let capacity = StartRecorder()
+        capacity.error = HerdrAPIError(
+            code: "agent_start_input_failed",
+            message: "could not determine canonical input capacity")
+        let second = makeStore(hosts: [host], workspaces: workspaces, recorder: capacity)
+        await second.discoverAgents()
+        await second.submit()
+        #expect(
+            second.state
+                == .failed("Herdr rejected the command: could not determine canonical input capacity"))
     }
 
     @Test func submitKeepsGenericCopyForUnrelatedAgentStartErrors() async {
@@ -896,7 +995,7 @@ struct StartAgentStoreTests {
 
         await store.submit()
 
-        #expect(store.state == .failed("herdr rejected the command: no such workspace"))
+        #expect(store.state == .failed("Herdr rejected the command: no such workspace"))
     }
 
     @Test func submitKeepsGenericCopyWhenNonMuseKindIsUnsupported() async {
@@ -916,7 +1015,7 @@ struct StartAgentStoreTests {
 
         #expect(
             store.state
-                == .failed("herdr rejected the command: unsupported interactive agent kind qwen"))
+                == .failed("Herdr rejected the command: unsupported interactive agent kind qwen"))
         #expect(recorder.params.map(\.kind) == ["qwen"])
     }
 
@@ -947,8 +1046,8 @@ struct StartAgentStoreTests {
         #expect(
             store.state
                 == .failed(
-                    "herdr rejected the command: unsupported interactive agent kind muse. "
-                        + "Update herdr on this Host to v0.9.0 or later for Muse support, "
+                    "Herdr rejected the command: unsupported interactive agent kind muse. "
+                        + "Update Herdr on this Host to v0.9.0 or later for Muse support, "
                         + "or choose another supported Agent."))
         #expect(recorder.params.map(\.kind) == ["muse"])
     }
@@ -1034,7 +1133,7 @@ struct StartAgentStoreTests {
     @Test func originWorkspaceOutranksTheRememberedAndReportedOnes() async {
         let host = Host.fixture()
         let recents = makeRecents()
-        recents.remember("w7", for: host.id)
+        recents.rememberWorkspace("w7", for: host.id)
         let recorder = StartRecorder()
         let store = makeStore(
             hosts: [host],
@@ -1069,6 +1168,56 @@ struct StartAgentStoreTests {
         #expect(recorder.params.first?.cwd == nil)
     }
 
+    @Test(arguments: [false, true])
+    func coreLaunchDropsHiddenLabelsButKeepsAgentNameAndArguments(newWorkspace: Bool) async {
+        let legacy = Host.fixture()
+        let core = Host(address: "box.example", username: "dev", serverKind: .herdrCore)
+        let recorder = StartRecorder()
+        let store = makeStore(
+            hosts: [legacy, core],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
+            recorder: recorder)
+        store.selectedHostID = legacy.id
+        #expect(store.offersWorkspaceAndTabNames)
+        store.tabLabel = "legacy tab"
+        store.selectedHostID = core.id
+        #expect(!store.offersWorkspaceAndTabNames)
+        store.name = "reviewer"
+        store.arguments = "--model test-model"
+        if newWorkspace {
+            store.applyBrowsedDirectory("/srv/project")
+            store.newWorkspaceLabel = "hidden workspace"
+        }
+        await store.discoverAgents()
+
+        await store.submit()
+
+        #expect(recorder.params.count == 1)
+        #expect(recorder.params.first?.tabLabel == nil)
+        #expect(recorder.params.first?.name == "reviewer")
+        #expect(recorder.params.first?.arguments == ["--model", "test-model"])
+        #expect(recorder.destinations == (newWorkspace
+            ? [.newWorkspace(NewWorkspaceSpec(directory: "/srv/project", label: nil))]
+            : [.existingWorkspace]))
+    }
+
+    @Test func coreLaunchNeverDispatchesALegacyWorktreeCreation() async {
+        let host = Host(address: "box.example", username: "dev", serverKind: .herdrCore)
+        let recorder = StartRecorder()
+        let store = makeStore(
+            hosts: [host],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
+            recorder: recorder)
+        store.name = "reviewer"
+        await store.discoverAgents()
+        store.startsInNewWorktree = true
+
+        await store.submit()
+
+        #expect(!store.offersWorktree)
+        #expect(recorder.destinations == [.existingWorkspace])
+    }
+
     @Test func worktreeSubmitForwardsTheTrimmedSpec() async {
         let host = Host.fixture()
         let recorder = StartRecorder()
@@ -1092,7 +1241,41 @@ struct StartAgentStoreTests {
         #expect(recorder.worktrees == [WorktreeSpec(branch: "task/fix-97", base: "origin/main")])
     }
 
-    @Test func worktreeSubmitWithEmptyFieldsUsesHerdrsDefaults() async {
+    @Test func enablingWorktreePreFillsGeneratedBranchAndRegenerateRollsANewOne() async {
+        let host = Host.fixture()
+        let recorder = StartRecorder()
+        var rolls = [
+            GitBranchName.generatedWorktreeBranch(seed: 0),
+            GitBranchName.generatedWorktreeBranch(seed: 0),
+            GitBranchName.generatedWorktreeBranch(seed: 9),
+        ]
+        let store = makeStore(
+            hosts: [host],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
+            generateWorktreeBranch: { rolls.removeFirst() },
+            recorder: recorder)
+        store.name = "reviewer"
+        await store.discoverAgents()
+
+        store.startsInNewWorktree = true
+        #expect(store.worktreeBranch == "brave-river-0000")
+
+        // Regenerate skips an immediate repeat and lands on the next roll.
+        store.regenerateWorktreeBranch()
+        #expect(store.worktreeBranch == "calm-cloud-0009")
+
+        // Toggling off and back on preserves a non-empty branch.
+        store.worktreeBranch = "feature/custom"
+        store.startsInNewWorktree = false
+        store.startsInNewWorktree = true
+        #expect(store.worktreeBranch == "feature/custom")
+
+        await store.submit()
+        #expect(store.state == started(on: host))
+        #expect(recorder.worktrees == [WorktreeSpec(branch: "feature/custom", base: nil)])
+    }
+
+    @Test func worktreeSubmitWithClearedBranchUsesHerdrsDefaults() async {
         let host = Host.fixture()
         let recorder = StartRecorder()
         let store = makeStore(
@@ -1101,6 +1284,10 @@ struct StartAgentStoreTests {
             recorder: recorder)
         store.name = "reviewer"
         store.startsInNewWorktree = true
+        #expect(!store.worktreeBranch.isEmpty)
+        #expect(!store.worktreeBranch.contains("/"))
+        #expect(GitBranchName.validationError(store.worktreeBranch) == nil)
+        store.worktreeBranch = ""
         await store.discoverAgents()
 
         await store.submit()
@@ -1165,7 +1352,7 @@ struct StartAgentStoreTests {
 
         store.launchTarget = .newWorkspace
 
-        #expect(!store.offersWorktree)
+        #expect(!store.canStartInNewWorktree)
         #expect(store.startsInNewWorktree == false)
         #expect(store.worktreeBranch.isEmpty)
         #expect(store.worktreeBase.isEmpty)
@@ -1312,7 +1499,7 @@ struct StartAgentStoreTests {
 
         await store.submit()
 
-        #expect(store.state == .failed("herdr rejected the command: no such workspace"))
+        #expect(store.state == .failed("Herdr rejected the command: no such workspace"))
     }
 
     @Test func submitIsANoOpWithoutAHostOrDetectedAgent() async {
@@ -1324,5 +1511,410 @@ struct StartAgentStoreTests {
 
         #expect(store.state == .editing)
         #expect(recorder.params.isEmpty)
+    }
+
+    // MARK: Launch Presets (#622)
+
+    private static let work = LaunchPreset(
+        name: "Work", kind: .claude, accountDirectory: "~/.claude-work", arguments: "--dangerously-skip-permissions",
+        environment: [.init(name: "ANTHROPIC_LOG", value: "debug")])
+    private static let yolo = LaunchPreset(name: "YOLO", kind: .codex, arguments: "--yolo")
+
+    /// A Host is offered the presets of the harnesses it has; picking one
+    /// picks its harness, and launching sends its arguments before the
+    /// form's and its environment on the creating call.
+    @Test func aPresetLaunchesItsHarnessWithItsArgumentsAndEnvironment() async {
+        let host = Host.fixture()
+        let recorder = StartRecorder()
+        let store = makeStore(
+            hosts: [host], workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Existing")] },
+            agentKinds: { _ in [.claude, .gemini] }, presets: [Self.work, Self.yolo], recorder: recorder)
+        await store.discoverAgents()
+        #expect(store.availablePresets.map(\.name) == ["Work"])
+
+        store.selectedPresetID = Self.work.id
+        #expect(store.selectedAgentKind == .claude)
+        #expect(store.defaultAgentName == "work")
+        store.arguments = "--resume"
+        await store.submit()
+
+        #expect(store.state == started(on: host))
+        let request = recorder.params.first
+        #expect(request?.kind == "claude")
+        #expect(request?.name == "work")
+        #expect(request?.arguments == ["--dangerously-skip-permissions", "--resume"])
+        #expect(
+            request?.environment
+                == ["CLAUDE_CONFIG_DIR": "/home/you/.claude-work", "ANTHROPIC_LOG": "debug"])
+    }
+
+    @Test func choosingAnotherHarnessLeavesThePresetAndScopesPresetChoices() async {
+        let agyPreset = LaunchPreset(
+            name: "agy", kind: .antigravity, arguments: "--dangerously-skip-permissions")
+        let claudeOther = LaunchPreset(name: "Personal", kind: .claude, arguments: "--model sonnet")
+        let recorder = StartRecorder()
+        let store = makeStore(
+            hosts: [Host.fixture()], workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Existing")] },
+            agentKinds: { _ in [.claude, .antigravity] },
+            presets: [Self.work, claudeOther, agyPreset, Self.yolo], recorder: recorder)
+        await store.discoverAgents()
+        #expect(store.selectedAgentKind == .claude)
+        #expect(store.selectedPresetID == nil)
+        #expect(store.availablePresets.map(\.name) == ["Work", "Personal", "agy"])
+        #expect(store.selectedAgentPresets.map(\.name) == ["Work", "Personal"])
+
+        store.selectedAgent = .preset(agyPreset.id)
+        #expect(store.selectedAgentKind == .antigravity)
+        #expect(store.selectedAgent == .kind(.antigravity))
+        #expect(store.selectedPresetID == agyPreset.id)
+        #expect(store.selectedAgentPresets.map(\.name) == ["agy"])
+
+        store.selectedAgent = .kind(.claude)
+        #expect(store.selectedPresetID == nil)
+        #expect(store.selectedAgentPresets.map(\.name) == ["Work", "Personal"])
+        store.selectedAgent = .preset(Self.yolo.id)
+        #expect(store.selectedPresetID == nil)
+        #expect(store.selectedAgentKind == .claude)
+
+        await store.submit()
+        #expect(recorder.params.first?.kind == "claude")
+        #expect(recorder.params.first?.environment == [:])
+        #expect(recorder.params.first?.arguments == [])
+    }
+
+    /// The Account's folder variable comes from the Host's Accounts; a
+    /// harness without one says so instead of launching the Default Account.
+    @Test func aPresetsAccountUsesTheHostsFolderVariable() async {
+        let amp = LaunchPreset(name: "Amp Work", kind: .amp, accountDirectory: "/srv/amp-work")
+        let recorder = StartRecorder()
+        var variable: String? = nil
+        var readFails = false
+        let store = makeStore(
+            hosts: [Host.fixture()], workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Existing")] },
+            agentKinds: { _ in [.amp] }, presets: [amp], accountVariable: { _, _ in
+                if readFails { throw NotificationRegistrationError.readFailed(detail: "permission denied") }
+                return variable
+            }, recorder: recorder)
+        await store.discoverAgents()
+        store.selectedPresetID = amp.id
+        await store.submit()
+        #expect(store.state == .failed(LaunchPreset.Problem.noFolderVariable(.amp).message))
+        #expect(recorder.params.isEmpty)
+
+        variable = "AMP_HOME"
+        readFails = true
+        await store.submit()
+        #expect(store.state == .failed("Heeler could not read this Host’s Accounts. Try again."))
+        #expect(recorder.params.isEmpty)
+
+        readFails = false
+        await store.submit()
+        #expect(recorder.params.first?.environment == ["AMP_HOME": "/srv/amp-work"])
+        // A name that is no Agent name falls back to the harness's.
+        #expect(recorder.params.first?.name == "amp")
+    }
+
+    /// The form stays editable while a preset reads the Host's home; a
+    /// destination changed meanwhile is not mixed into the old launch.
+    @Test func aDestinationChangedWhileAPresetReadsTheHomeIsNotLaunched() async throws {
+        let gate = ScriptedTransportCallGate()
+        let recorder = StartRecorder()
+        let store = makeStore(
+            hosts: [Host.fixture()],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "One"), ConsoleWorkspace(id: "w2", label: "Two")] },
+            remoteHome: { _ in
+                await gate.waitUntilOpen()
+                return "/home/you"
+            },
+            presets: [Self.work], recorder: recorder)
+        await store.discoverAgents()
+        store.selectExistingWorkspace("w1")
+        store.selectedPresetID = Self.work.id
+        let submit = Task { await store.submit() }
+        try await waitUntil("the preset's home read should reach the gate") { await gate.entryCount == 1 }
+
+        store.selectExistingWorkspace("w2")
+        await gate.open()
+        await submit.value
+        #expect(recorder.params.isEmpty)
+        #expect(store.state == .editing)
+    }
+
+    /// A preset named at herdr's 32-character limit still gets a valid
+    /// fallback name once that name is taken.
+    @Test func aLongPresetNameLeavesRoomForTheSuffix() {
+        let base = String(repeating: "a", count: 32)
+        let name = StartAgentStore.defaultAgentName(base: base, taken: [base])
+        #expect(AgentName.validationError(name) == nil)
+        #expect(name == String(repeating: "a", count: 30) + "-2")
+        let trimmed = StartAgentStore.defaultAgentName(
+            base: String(repeating: "a", count: 29) + "-xy", taken: [String(repeating: "a", count: 29) + "-xy"])
+        #expect(AgentName.validationError(trimmed) == nil)
+    }
+
+    @Test func hostChoicesShowOnlyHostNamesAndShowServerOnlyWithSeveral() throws {
+        let m3TUI = Host(name: "m3", address: "m3.example", username: "dev", serverKind: .herdrTUI)
+        let m3Rex = Host(name: "m3", address: "m3.example", username: "dev", serverKind: .rex)
+        let m3ProCore = Host(
+            name: "MacBook Pro M3", address: "m3pro.example", username: "dev", serverKind: .herdrCore)
+        let box = Host(name: "amux", address: "amux.example", username: "dev", serverKind: .herdrTUI)
+        let m3ProTUI = Host(
+            name: "MacBook Pro M3", address: "m3pro.example", username: "dev", serverKind: .herdrTUI)
+        let catalog = HostStore(volatileHosts: [m3TUI, m3Rex, m3ProCore, box, m3ProTUI])
+        let offered = catalog.consoleHosts.offeringNewItem(listsTerminals: false, capabilities: \.capabilities)
+        // `m3`'s Rex Server gave `m3TUI` a Server label in the catalog, yet only
+        // one Server on `m3` offers New Agent.
+        #expect(offered.first { $0.id == m3TUI.id }?.displayName == "m3 · Herdr TUI")
+
+        let store = makeStore(hosts: offered, recorder: StartRecorder())
+        #expect(store.hostChoices.map(\.name) == ["m3", "MacBook Pro M3", "amux"])
+        #expect(store.selectedHostID == nil)
+        #expect(!store.offersServerChoice)
+
+        let m3Choice = try #require(store.hostChoices.first { $0.name == "m3" })
+        store.selectedHostConnection = m3Choice.id
+        #expect(store.selectedHostID == m3TUI.id)
+        #expect(!store.offersServerChoice)
+
+        let m3ProChoice = try #require(store.hostChoices.first { $0.name == "MacBook Pro M3" })
+        store.selectedHostConnection = m3ProChoice.id
+        #expect(store.selectedHostID == m3ProCore.id)
+        #expect(store.offersServerChoice)
+        #expect(store.serversForSelectedHost.map(LaunchHostChoice.serverLabel) == ["Herdr Core", "Herdr TUI"])
+    }
+
+    @Test func rexStaysInTheServerPickerUntilItsLaunchSupportIsKnown() async throws {
+        let hosts = [ServerKind.herdrTUI, .herdrCore, .tmux, .rex].map {
+            Host(name: "Studio", address: "studio.example", username: "dev", serverKind: $0)
+        }
+        let rex = try #require(hosts.last)
+        var rexCapabilities = rex.capabilities
+        let capabilities: (Host) -> HostCapabilities = { $0.id == rex.id ? rexCapabilities : $0.capabilities }
+        let recorder = StartRecorder()
+        var probes: [Host.ID] = []
+        let available = { hosts.newAgentDestinations(capabilities: capabilities) }
+        let store = makeStore(hosts: Array(available().prefix(3)), workspaces: { _ in [.init(id: "w", label: "Project")] },
+                              agentKinds: { id in
+                                  probes.append(id)
+                                  return [.claude]
+                              }, capabilities: capabilities, recorder: recorder)
+        store.updateHosts(available())
+        #expect(store.serversForSelectedHost.map(LaunchHostChoice.serverLabel) == ["Herdr TUI", "Herdr Core", "Tmux", "Rex"])
+        store.selectedHostID = rex.id
+        store.name = "heeler-lab-picker"
+        for blocked in [rex.capabilities,
+                        HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.windowsKernel, rexAPIRevision: 19),
+                        HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.macOSKernel, rexAPIRevision: 19)] {
+            rexCapabilities = blocked
+            #expect(store.launchUnavailableMessage != nil)
+            await store.discoverAgents()
+            await store.submit()
+            #expect(!store.canSubmit && probes.isEmpty && recorder.hostIDs.isEmpty)
+        }
+        rexCapabilities = HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.windowsKernel, rexAcceptsCommand: true)
+        #expect(store.launchUnavailableMessage == nil && store.offersWorkspaceAndTabNames)
+        rexCapabilities = HostCapabilities(serverKind: .rex, coreKernel: HerdrCoreLocator.macOSKernel, rexAcceptsCommand: true)
+        #expect(store.launchUnavailableMessage == nil && store.offersWorkspaceAndTabNames)
+        await store.discoverAgents()
+        try #require(store.canSubmit)
+        await store.submit()
+        #expect(probes == [rex.id] && recorder.hostIDs == [rex.id])
+        #expect(recorder.params.first?.name == "heeler-lab-picker")
+        store.updateHosts(Array(hosts.dropLast()))
+        #expect(store.selectedHostID == nil && !store.canSubmit)
+    }
+
+    @Test func singleHostWithSeveralServersPreSelectsTheHostAndOffersServerChoice() {
+        let core = Host(name: "Studio", address: "studio.example", username: "dev", serverKind: .herdrCore)
+        let tui = Host(name: "Studio", address: "studio.example", username: "dev", serverKind: .herdrTUI)
+        let store = makeStore(hosts: [core, tui], recorder: StartRecorder())
+
+        #expect(store.hostChoices.map(\.name) == ["Studio"])
+        #expect(store.selectedHostID == core.id)
+        #expect(store.offersServerChoice)
+        #expect(store.serversForSelectedHost.map(\.id) == [core.id, tui.id])
+    }
+
+    @Test func remembersTheLastSelectedHostAndServerAcrossOpenings() async throws {
+        let m3 = Host(name: "m3", address: "m3.example", username: "dev", serverKind: .herdrTUI)
+        let m3ProCore = Host(
+            name: "MacBook Pro M3", address: "m3pro.example", username: "dev", serverKind: .herdrCore)
+        let m3ProTUI = Host(
+            name: "MacBook Pro M3", address: "m3pro.example", username: "dev", serverKind: .herdrTUI)
+        let offered = [m3, m3ProCore, m3ProTUI]
+        let recents = makeRecents()
+
+        let first = makeStore(hosts: offered, recents: recents, recorder: StartRecorder())
+        let m3ProChoice = try #require(first.hostChoices.first { $0.name == "MacBook Pro M3" })
+        first.selectedHostConnection = m3ProChoice.id
+        first.selectedHostID = m3ProTUI.id
+
+        // Reopening without submitting still keeps the Host and Server picked last.
+        let reopened = makeStore(hosts: offered, recents: recents, recorder: StartRecorder())
+        #expect(reopened.selectedHostChoice?.name == "MacBook Pro M3")
+        #expect(reopened.selectedHostID == m3ProTUI.id)
+        #expect(reopened.offersServerChoice)
+
+        // Switching to `m3` and later back to `MacBook Pro M3` keeps `Herdr TUI` on it.
+        let m3Choice = try #require(reopened.hostChoices.first { $0.name == "m3" })
+        reopened.selectedHostConnection = m3Choice.id
+        #expect(reopened.selectedHostID == m3.id)
+
+        let afterM3 = makeStore(hosts: offered, recents: recents, recorder: StartRecorder())
+        #expect(afterM3.selectedHostID == m3.id)
+        afterM3.selectedHostConnection = m3ProChoice.id
+        #expect(afterM3.selectedHostID == m3ProTUI.id)
+
+        // Origin launches keep their own Host without overwriting the picker's.
+        let fromOrigin = makeStore(
+            hosts: offered,
+            origin: StartAgentStore.LaunchOrigin(hostID: m3.id, workspaceID: "w1", cwd: "/work"),
+            recents: recents,
+            recorder: StartRecorder())
+        #expect(fromOrigin.selectedHostID == m3.id)
+        await fromOrigin.discoverAgents()
+        await fromOrigin.submit()
+
+        let afterOrigin = makeStore(hosts: offered, recents: recents, recorder: StartRecorder())
+        #expect(afterOrigin.selectedHostID == m3ProTUI.id)
+    }
+
+    @Test func singleHostSubmitRemembersHostOnceAnotherHostIsAdded() async {
+        let m3 = Host(name: "m3", address: "m3.example", username: "dev", serverKind: .herdrTUI)
+        let win = Host(name: "win", address: "win.example", username: "dev", serverKind: .herdrTUI)
+        let recents = makeRecents()
+
+        let solo = makeStore(
+            hosts: [m3],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
+            recents: recents,
+            recorder: StartRecorder())
+        await solo.discoverAgents()
+        await solo.submit()
+        #expect(solo.state == started(on: m3))
+
+        let withWin = makeStore(hosts: [win, m3], recents: recents, recorder: StartRecorder())
+        #expect(withWin.selectedHostID == m3.id)
+    }
+
+    @Test func remembersTheLastBrowsedDirectoryPerHostAcrossServersAndReopenings() throws {
+        let m3Rex = Host(name: "m3", address: "m3.example", username: "dev", serverKind: .rex)
+        let m3TUI = Host(name: "m3", address: "m3.example", username: "dev", serverKind: .herdrTUI)
+        let linux = Host(name: "linux", address: "linux.example", username: "dev", serverKind: .herdrTUI)
+        let recents = makeRecents()
+
+        let first = makeStore(hosts: [m3Rex, m3TUI, linux], recents: recents, recorder: StartRecorder())
+        first.selectedHostID = m3Rex.id
+        #expect(first.initialBrowseDirectory == nil)
+
+        first.applyBrowsedDirectory("/Users/dev/Documents/Heeler")
+        #expect(first.initialBrowseDirectory == "/Users/dev/Documents/Heeler")
+
+        first.selectedHostID = m3TUI.id
+        #expect(first.newWorkspaceDirectory.isEmpty)
+        #expect(first.initialBrowseDirectory == "/Users/dev/Documents/Heeler")
+
+        first.selectedHostID = linux.id
+        #expect(first.initialBrowseDirectory == nil)
+        first.applyBrowsedDirectory("/srv/work")
+        #expect(first.initialBrowseDirectory == "/srv/work")
+
+        let reopened = makeStore(hosts: [m3Rex, m3TUI, linux], recents: recents, recorder: StartRecorder())
+        #expect(reopened.selectedHostID == linux.id)
+        #expect(reopened.initialBrowseDirectory == "/srv/work")
+        reopened.selectedHostID = m3Rex.id
+        #expect(reopened.initialBrowseDirectory == "/Users/dev/Documents/Heeler")
+    }
+
+    @Test func remembersAndAutoSelectsThePresetPerAgentKind() async throws {
+        let host = Host.fixture(name: "m3", address: "m3.example")
+        let otherHost = Host.fixture(name: "linux", address: "linux.example")
+        let agyWork = LaunchPreset(name: "agy-work", kind: .antigravity, arguments: "--yolo")
+        let agyFast = LaunchPreset(name: "agy-fast", kind: .antigravity, arguments: "--fast")
+        let templates = [AgentTemplate(name: "deploy", description: "Deploy")]
+        let suite = "preset-recents-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let recents = RecentLaunchStore(defaults: defaults)
+
+        let first = StartAgentStore(
+            hosts: [host, otherHost],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
+            existingAgentNames: { _ in [] },
+            discoverAgentKinds: { _ in [.claude, .antigravity] },
+            discoverTemplates: { _ in templates },
+            remoteHome: { _ in "/home/you" },
+            start: { _, _, _ in Agent(.fixture(paneID: "w1:pnew", status: .working)) },
+            awaitAgentVisible: { _ in },
+            recents: recents,
+            presets: { [Self.work, agyWork, agyFast] })
+        first.selectedHostID = host.id
+        await first.discoverAgents()
+        #expect(first.selectedAgentKind == .claude)
+        #expect(first.selectedPresetID == Self.work.id)
+        #expect(defaults.object(forKey: "recent-preset-by-agent-kind") == nil)
+
+        first.selectedAgent = .kind(.antigravity)
+        #expect(first.selectedPresetID == nil)
+        first.selectedAgent = .preset(agyWork.id)
+        #expect(first.selectedAgentKind == .antigravity)
+        #expect(first.selectedPresetID == agyWork.id)
+
+        first.selectedAgent = .kind(.claude)
+        #expect(first.selectedPresetID == Self.work.id)
+        first.selectedAgent = .kind(.antigravity)
+        #expect(first.selectedPresetID == agyWork.id)
+
+        first.selectedAgent = .template(templates[0])
+        #expect(first.selectedPresetID == nil)
+        first.selectedAgent = .kind(.antigravity)
+        #expect(first.selectedPresetID == agyWork.id)
+
+        await first.submit()
+
+        let reopened = makeStore(
+            hosts: [host, otherHost],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
+            agentKinds: { _ in [.claude, .antigravity] },
+            recents: recents,
+            presets: [Self.work, agyWork, agyFast],
+            recorder: StartRecorder())
+        await reopened.discoverAgents()
+        #expect(reopened.selectedAgentKind == .antigravity)
+        #expect(reopened.selectedPresetID == agyWork.id)
+
+        reopened.selectedHostID = otherHost.id
+        await reopened.discoverAgents()
+        #expect(reopened.selectedAgentKind == .antigravity)
+        #expect(reopened.selectedPresetID == agyWork.id)
+
+        reopened.selectedPresetID = nil
+        reopened.selectedAgent = .kind(.claude)
+        #expect(reopened.selectedPresetID == Self.work.id)
+        reopened.selectedPresetID = nil
+
+        let afterNone = makeStore(
+            hosts: [host],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
+            agentKinds: { _ in [.claude, .antigravity] },
+            recents: recents,
+            presets: [Self.work, agyWork, agyFast],
+            recorder: StartRecorder())
+        await afterNone.discoverAgents()
+        #expect(afterNone.selectedAgentKind == .antigravity)
+        #expect(afterNone.selectedPresetID == nil)
+        afterNone.selectedAgent = .kind(.claude)
+        #expect(afterNone.selectedPresetID == nil)
+
+        let afterDelete = makeStore(
+            hosts: [host],
+            workspaces: { _ in [ConsoleWorkspace(id: "w1", label: "Proj")] },
+            agentKinds: { _ in [.antigravity] },
+            recents: recents,
+            presets: [agyFast],
+            recorder: StartRecorder())
+        await afterDelete.discoverAgents()
+        #expect(afterDelete.selectedAgentKind == .antigravity)
+        #expect(afterDelete.selectedPresetID == nil)
     }
 }

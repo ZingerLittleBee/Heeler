@@ -105,20 +105,137 @@ struct TerminalKeyboardResponderGate {
     }
 }
 
-struct TerminalModeTracker {
-    private static let privateModePrefix: [UInt8] = [0x1B, 0x5B, 0x3F]
+/// What the remote application asked of its terminal, read from the output
+/// stream in order. Only set and reset requests and a full reset (`ESC c`)
+/// change a mode: a restore (`CSI ? Pm r`) leaves the tracker where it was,
+/// although an emulator would go back to the saved value.
+struct TerminalModeTracker: Equatable {
+    private enum ParseState: Equatable {
+        case ground
+        case escape
+        case controlSequence
+    }
 
-    private var pending: [UInt8] = []
+    /// One CSI sequence as it arrives. A chunk can end anywhere, so this is
+    /// all that is kept between chunks, and it never grows with the input.
+    private struct ControlSequence: Equatable {
+        /// More parameters than any request the tracker reads carries.
+        private static let parameterLimit = 32
+        /// Larger than any mode or flags value, and small enough to add to.
+        private static let parameterCeiling = 99_999
+
+        /// The private marker that opens the sequence: `?`, `>`, `<` or `=`.
+        private(set) var marker: UInt8?
+        /// An intermediate byte (`$` in DECRQM) or a shape no request here
+        /// has. Either way the sequence changes nothing the tracker follows.
+        private(set) var isIgnored = false
+        private(set) var parameters: [Int] = []
+        private var hasParameterBytes = false
+        private var current = 0
+
+        mutating func appendDigit(_ digit: Int) {
+            hasParameterBytes = true
+            current = min(current * 10 + digit, Self.parameterCeiling)
+        }
+
+        mutating func endParameter() {
+            hasParameterBytes = true
+            appendCurrent()
+        }
+
+        /// A marker counts only as the sequence's first byte.
+        mutating func setMarker(_ byte: UInt8) {
+            if marker != nil || hasParameterBytes {
+                isIgnored = true
+            } else {
+                marker = byte
+            }
+        }
+
+        mutating func ignore() {
+            isIgnored = true
+        }
+
+        mutating func finish() {
+            if hasParameterBytes { appendCurrent() }
+        }
+
+        mutating func reset() {
+            marker = nil
+            isIgnored = false
+            parameters.removeAll(keepingCapacity: true)
+            hasParameterBytes = false
+            current = 0
+        }
+
+        private mutating func appendCurrent() {
+            if parameters.count < Self.parameterLimit {
+                parameters.append(current)
+            }
+            current = 0
+        }
+    }
+
+    /// The kitty keyboard protocol's progressive enhancement flags, as a
+    /// stack. Each screen has its own.
+    private struct KittyKeyboardStack: Equatable {
+        /// The emulator's depth: a full stack loses its oldest entry.
+        private static let capacity = 8
+
+        private var entries: [UInt8] = []
+
+        var current: UInt8 { entries.last ?? 0 }
+
+        mutating func push(_ flags: UInt8) {
+            if entries.count == Self.capacity {
+                entries.removeFirst()
+            }
+            entries.append(flags)
+        }
+
+        mutating func pop(_ count: Int) {
+            entries.removeLast(min(count, entries.count))
+        }
+
+        /// An empty stack still has a current value to change: the base that
+        /// later pushes sit on.
+        mutating func replaceCurrent(with flags: UInt8) {
+            if entries.isEmpty {
+                entries.append(flags)
+            } else {
+                entries[entries.count - 1] = flags
+            }
+        }
+    }
+
+    /// Five flags are defined; a larger value is not a request.
+    private static let kittyFlagsCeiling = 31
+
+    private var parseState = ParseState.ground
+    private var sequence = ControlSequence()
+    private var mainKittyStack = KittyKeyboardStack()
+    private var alternateKittyStack = KittyKeyboardStack()
     private var mouseTrackingModes: Set<Int> = []
     private(set) var usesApplicationCursorKeys = false
     private(set) var isAlternateScreen = false
     private(set) var usesSGRMouseEncoding = false
+    /// DECSET 2004, once the stream has set or reset it; nil before it has said either.
+    private(set) var bracketedPasteSetting: Bool?
     /// DECSET 2004. When the remote application has asked for it, pasted text
     /// can be framed as a paste instead of arriving as a run of keystrokes.
-    private(set) var usesBracketedPaste = false
+    var usesBracketedPaste: Bool { bracketedPasteSetting == true }
+    /// Whether the stream has said anything of DECSET 9001. A herdr-core viewer's
+    /// first paint ends by saying whether the program wants win32 key events, and
+    /// always does, so on such a stream this means that paint is in.
+    private(set) var hasNamedWin32InputMode = false
 
     var tracksMouse: Bool {
         !mouseTrackingModes.isEmpty
+    }
+
+    /// The kitty keyboard flags in force on the current screen.
+    var kittyKeyboardFlags: UInt8 {
+        isAlternateScreen ? alternateKittyStack.current : mainKittyStack.current
     }
 
     private var mouseEncoding: TerminalMouseEncoding {
@@ -126,42 +243,36 @@ struct TerminalModeTracker {
     }
 
     mutating func receive(_ data: Data) {
-        pending.append(contentsOf: data)
-
-        while let prefixIndex = nextPrivateModePrefixIndex() {
-            if prefixIndex > 0 {
-                pending.removeFirst(prefixIndex)
-            }
-
-            guard let terminatorIndex = privateModeTerminatorIndex() else {
-                retainIncompletePrefix()
-                return
-            }
-
-            let terminator = pending[terminatorIndex]
-            let modeBytes = pending[Self.privateModePrefix.count..<terminatorIndex]
-            if let modeList = String(bytes: modeBytes, encoding: .ascii) {
-                let enabled = terminator == 0x68
-                for mode in modeList.split(separator: ";").compactMap({ Int($0) }) {
-                    update(mode: mode, enabled: enabled)
+        data.withUnsafeBytes { rawBuffer in
+            let bytes = rawBuffer.bindMemory(to: UInt8.self)
+            var index = 0
+            let count = bytes.count
+            while index < count {
+                if parseState == .ground {
+                    while index < count, bytes[index] != 0x1B {
+                        index += 1
+                    }
+                    if index >= count { break }
                 }
+                advance(bytes[index])
+                index += 1
             }
-            pending.removeFirst(terminatorIndex + 1)
         }
-
-        retainIncompletePrefix()
     }
 
+    /// A wheel report lands on `cell` when the scroll has a pointer to aim
+    /// it, otherwise on the grid's centre.
     func remoteScrollSequence(
         towardOlderContent: Bool,
         columns: Int,
-        rows: Int
+        rows: Int,
+        at cell: (column: Int, row: Int)? = nil
     ) -> Data? {
         if tracksMouse {
             return mouseEncoding.report(
                 button: towardOlderContent ? .wheelUp : .wheelDown,
-                column: max(1, columns / 2),
-                row: max(1, rows / 2))
+                column: cell?.column ?? max(1, columns / 2),
+                row: cell?.row ?? max(1, rows / 2))
         }
 
         guard isAlternateScreen else { return nil }
@@ -175,16 +286,6 @@ struct TerminalModeTracker {
             usesApplicationCursorKeys
                 ? [0x1B, 0x4F, 0x42]
                 : [0x1B, 0x5B, 0x42])
-    }
-
-    /// A full left-button click on a 1-based cell, or nil when the remote
-    /// application never asked for mouse tracking — a plain shell has no use
-    /// for the report and would echo it as garbage.
-    func remoteClickSequence(column: Int, row: Int) -> Data? {
-        guard tracksMouse else { return nil }
-        let encoding = mouseEncoding
-        return encoding.report(button: .left, column: column, row: row)
-            + encoding.report(button: .left, column: column, row: row, isRelease: true)
     }
 
     private mutating func update(mode: Int, enabled: Bool) {
@@ -202,43 +303,137 @@ struct TerminalModeTracker {
         case 1006:
             usesSGRMouseEncoding = enabled
         case 2004:
-            usesBracketedPaste = enabled
+            bracketedPasteSetting = enabled
+        case 9001:
+            hasNamedWin32InputMode = true
         default:
             break
         }
     }
 
-    private func nextPrivateModePrefixIndex() -> Int? {
-        guard pending.count >= Self.privateModePrefix.count else { return nil }
-        return pending.indices.dropLast(Self.privateModePrefix.count - 1).first { index in
-            pending[index] == Self.privateModePrefix[0]
-                && pending[index + 1] == Self.privateModePrefix[1]
-                && pending[index + 2] == Self.privateModePrefix[2]
+    private mutating func advance(_ byte: UInt8) {
+        switch byte {
+        case 0x1B:
+            enter(.escape)
+            return
+        case 0x18, 0x1A:
+            // CAN and SUB cancel whatever is in progress.
+            enter(.ground)
+            return
+        default:
+            break
+        }
+        switch parseState {
+        case .ground:
+            break
+        case .escape:
+            if byte == 0x63 { resetModes() }
+            enter(byte == 0x5B ? .controlSequence : .ground)
+        case .controlSequence:
+            switch byte {
+            case 0x00...0x1F, 0x7F:
+                // Other control bytes take effect without ending the sequence.
+                break
+            case 0x30...0x39:
+                sequence.appendDigit(Int(byte - 0x30))
+            case 0x3B:
+                sequence.endParameter()
+            case 0x3C...0x3F:
+                sequence.setMarker(byte)
+            case 0x20...0x2F, 0x3A:
+                // An intermediate, or a colon sub-parameter.
+                sequence.ignore()
+            case 0x40...0x7E:
+                sequence.finish()
+                if !sequence.isIgnored {
+                    dispatchSequence(final: byte)
+                }
+                enter(.ground)
+            default:
+                enter(.ground)
+            }
         }
     }
 
-    private func privateModeTerminatorIndex() -> Int? {
-        guard pending.count > Self.privateModePrefix.count else { return nil }
-        for index in Self.privateModePrefix.count..<pending.count {
-            let byte = pending[index]
-            if byte == 0x68 || byte == 0x6C {
-                return index
-            }
-            if byte != 0x3B && !(0x30...0x39).contains(byte) {
-                return index
-            }
-        }
-        return nil
+    /// A full reset (RIS, `ESC c`) puts every mode back to its default, as the
+    /// emulator does, so a paint that starts with one and sets only the modes
+    /// that are on leaves the tracker where the emulator is. Whether the
+    /// stream ever named DECSET 9001 is a fact about the stream, which a
+    /// herdr-core paint relies on, so it stays.
+    private mutating func resetModes() {
+        mainKittyStack = KittyKeyboardStack()
+        alternateKittyStack = KittyKeyboardStack()
+        mouseTrackingModes = []
+        usesApplicationCursorKeys = false
+        isAlternateScreen = false
+        usesSGRMouseEncoding = false
+        bracketedPasteSetting = false
     }
 
-    private mutating func retainIncompletePrefix() {
-        if pending.suffix(2) == Self.privateModePrefix.prefix(2) {
-            pending = Array(pending.suffix(2))
-        } else if pending.last == Self.privateModePrefix.first {
-            pending = [Self.privateModePrefix[0]]
-        } else if nextPrivateModePrefixIndex() == nil {
-            pending.removeAll(keepingCapacity: true)
+    private mutating func enter(_ state: ParseState) {
+        parseState = state
+        sequence.reset()
+    }
+
+    private mutating func dispatchSequence(final: UInt8) {
+        switch (sequence.marker, final) {
+        case (0x3F, 0x68), (0x3F, 0x6C):
+            // `CSI ? Pm h` and `CSI ? Pm l`. Every other final byte is a
+            // different request about those modes: a query (`$p`), a save
+            // (`s`) or a restore (`r`).
+            for mode in sequence.parameters {
+                update(mode: mode, enabled: final == 0x68)
+            }
+        case (0x3E, 0x75):
+            pushKittyFlags(sequence.parameters)
+        case (0x3C, 0x75):
+            popKittyFlags(sequence.parameters)
+        case (0x3D, 0x75):
+            setKittyFlags(sequence.parameters)
+        default:
+            break
         }
+    }
+
+    /// `CSI > flags u`. Flags default to none.
+    private mutating func pushKittyFlags(_ parameters: [Int]) {
+        guard let flags = Self.kittyFlags(parameters.count == 1 ? parameters[0] : 0) else {
+            return
+        }
+        changeKittyStack { $0.push(flags) }
+    }
+
+    /// `CSI < n u`. One entry by default; zero pops nothing.
+    private mutating func popKittyFlags(_ parameters: [Int]) {
+        let count = parameters.count == 1 ? parameters[0] : 1
+        changeKittyStack { $0.pop(count) }
+    }
+
+    /// `CSI = flags ; mode u`. Mode 1, the default, replaces every flag; 2 adds
+    /// the set bits; 3 removes them.
+    private mutating func setKittyFlags(_ parameters: [Int]) {
+        guard let flags = Self.kittyFlags(parameters.first ?? 0) else { return }
+        let mode = parameters.count >= 2 ? parameters[1] : 1
+        changeKittyStack { stack in
+            switch mode {
+            case 1: stack.replaceCurrent(with: flags)
+            case 2: stack.replaceCurrent(with: stack.current | flags)
+            case 3: stack.replaceCurrent(with: stack.current & ~flags)
+            default: break
+            }
+        }
+    }
+
+    private mutating func changeKittyStack(_ change: (inout KittyKeyboardStack) -> Void) {
+        if isAlternateScreen {
+            change(&alternateKittyStack)
+        } else {
+            change(&mainKittyStack)
+        }
+    }
+
+    private static func kittyFlags(_ value: Int) -> UInt8? {
+        value <= kittyFlagsCeiling ? UInt8(value) : nil
     }
 }
 

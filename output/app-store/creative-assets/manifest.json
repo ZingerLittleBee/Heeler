@@ -1,0 +1,118 @@
+[
+  {
+    "slug": "product-page-header",
+    "export": "exports/product-page-header-3840x1646.png",
+    "pixels": [
+      3840,
+      1646
+    ],
+    "color_mode": "RGB",
+    "has_alpha": false,
+    "safe_area": [
+      1097,
+      493,
+      1646,
+      661
+    ],
+    "layout_area": [
+      1097,
+      493,
+      1646,
+      661
+    ],
+    "boxes": {
+      "headline-1": [
+        1271,
+        520,
+        1298,
+        196
+      ],
+      "headline-2": [
+        1381,
+        764,
+        1078,
+        194
+      ],
+      "device-left": [
+        674,
+        1202,
+        862,
+        1520
+      ],
+      "device-right": [
+        2334,
+        1202,
+        862,
+        1520
+      ],
+      "device-center": [
+        1560,
+        1090,
+        752,
+        1596
+      ]
+    },
+    "export_sha256": "043d4a60bde183a04c102b22e6b125b80682750e167c37d3cc9994ca7745c027"
+  },
+  {
+    "slug": "search-results",
+    "export": "exports/search-results-3840x2560.png",
+    "pixels": [
+      3840,
+      2560
+    ],
+    "color_mode": "RGB",
+    "has_alpha": false,
+    "safe_area": [
+      836,
+      765,
+      2168,
+      1030
+    ],
+    "layout_area": [
+      260,
+      220,
+      3320,
+      2120
+    ],
+    "boxes": {
+      "headline-1": [
+        300,
+        822,
+        1616,
+        249
+      ],
+      "headline-2": [
+        300,
+        1128,
+        1700,
+        205
+      ],
+      "subhead-1": [
+        300,
+        1511,
+        1186,
+        97
+      ],
+      "subhead-2": [
+        300,
+        1667,
+        1437,
+        102
+      ],
+      "device-back": [
+        2063,
+        522,
+        1174,
+        2071
+      ],
+      "device-front": [
+        2627,
+        298,
+        1168,
+        2148
+      ]
+    },
+    "export_sha256": "ef588d332257bb98fcb535d0de2f082f9e46ee4db7a9f8a4b747da371fe53ce1"
+  }
+]

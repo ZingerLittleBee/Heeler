@@ -1,17 +1,21 @@
 import Foundation
 
 /// Field names. herdr sidebar.json builtins and `$custom` plugin keys, plus
-/// Heeler-only names (`host`, `status`, `directory`) that exist in the app
-/// layout, not as authored plugin fields.
+/// Heeler-only names (`host`, `backend`, `status`, `directory`, `path`, and the
+/// right side's `status_badge` and `changes`) that exist in the app layout, not
+/// as authored plugin fields. A herdr-core Terminal's labels are fields too, as
+/// `label:<key>`.
 ///
 /// `state_icon` still parses so herdr snapshots and older saved layouts keep
 /// decoding, but Console layouts drop it (`normalizedForConsole`) and the
-/// Field Editor never offers it: the status badge at the end of Row 1 owns it.
+/// Field Editor never offers it: the Status Badge field or the Status Ring
+/// shows the status.
 enum AgentRowToken: RawRepresentable, Codable, Hashable, Sendable {
     case stateIcon, stateText, workspace, tab, pane, agent
     case terminalTitle, terminalTitleStripped
-    case host, status, directory
+    case host, backend, status, directory, path, statusBadge, changes
     case custom(String)
+    case label(String)
 
     /// herdr fields the Field Editor offers. Excludes `state_icon`.
     static let herdrBuiltins: [Self] = [
@@ -20,10 +24,25 @@ enum AgentRowToken: RawRepresentable, Codable, Hashable, Sendable {
     ]
 
     static let heelerBuiltins: [Self] = [
-        .host, .status, .directory,
+        .host, .backend, .status, .directory, .path,
     ]
 
     static let builtins: [Self] = herdrBuiltins + heelerBuiltins
+
+    /// A Terminal's label as a field; nil for a key core would refuse (empty,
+    /// or holding `=`) or one a row cannot show.
+    static func terminalLabel(_ key: String) -> Self? {
+        guard !key.isEmpty, key.utf8.count <= 64, !key.contains("="),
+            key.contains(where: { !$0.isWhitespace }),
+            !key.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+        else { return nil }
+        return .label(key)
+    }
+
+    /// Heeler fields only a row's right side offers: the status capsule and
+    /// the Checkout's Changes totals draw as themselves, never as text
+    /// inside a row.
+    static let trailingOnlyBuiltins: [Self] = [.statusBadge, .changes]
 
     init?(rawValue: String) {
         switch rawValue {
@@ -36,9 +55,20 @@ enum AgentRowToken: RawRepresentable, Codable, Hashable, Sendable {
         case "terminal_title": self = .terminalTitle
         case "terminal_title_stripped": self = .terminalTitleStripped
         case "host": self = .host
+        case "backend": self = .backend
         case "status": self = .status
         case "directory": self = .directory
+        case "path": self = .path
+        case "status_badge": self = .statusBadge
+        case "changes": self = .changes
         default:
+            if rawValue.hasPrefix("label:") {
+                guard let label = Self.terminalLabel(String(rawValue.dropFirst("label:".count))) else {
+                    return nil
+                }
+                self = label
+                return
+            }
             guard rawValue.first == "$" else { return nil }
             let name = rawValue.dropFirst()
             guard (1...32).contains(name.utf8.count), name.utf8.allSatisfy({
@@ -60,9 +90,14 @@ enum AgentRowToken: RawRepresentable, Codable, Hashable, Sendable {
         case .terminalTitle: "terminal_title"
         case .terminalTitleStripped: "terminal_title_stripped"
         case .host: "host"
+        case .backend: "backend"
         case .status: "status"
         case .directory: "directory"
+        case .path: "path"
+        case .statusBadge: "status_badge"
+        case .changes: "changes"
         case .custom(let name): "$\(name)"
+        case .label(let key): "label:\(key)"
         }
     }
 
@@ -149,60 +184,111 @@ struct AgentRowLayout: Codable, Equatable, Sendable {
     static let maximumTokensPerRow = 16
     /// Console row slots: Row 1 and Row 2 follow herdr, Row 3 is Heeler's.
     static let maximumConsoleRows = 3
-    /// Wire-faithful copy of herdr's default sidebar rows, used when a Host
-    /// has no snapshot. Still carries `state_icon`; the Console never does.
+    /// herdr's default sidebar rows without `machine`, used when a `sidebar.json`
+    /// snapshot omits `sidebar.agents`. herdr 0.9.0 and later add `machine`
+    /// after `state_icon`, which Heeler does not render. Still carries
+    /// `state_icon`; the Console never does.
     static let heelerDefault = AgentRowLayout(rows: [
         [.init(.stateIcon), .init(.workspace), .init(.tab)], [.init(.agent)],
     ])
-    /// Fallback sidebar fields with Heeler's default directory row.
-    static let consoleDefault = heelerDefault.withHeelerRow()
+    /// Where Heeler starts when a Host follows no plugin or has no plugin
+    /// snapshot: two rows, `terminal_title_stripped` (with `host` on the right)
+    /// then `workspace` (with `changes` on the right).
+    static let hostWithoutPluginDefault = AgentRowLayout(rows: [
+        [.init(.terminalTitleStripped)], [.init(.workspace)],
+    ])
+    /// Fallback Console layout when a Host has no saved choice and no plugin
+    /// snapshot.
+    static let consoleDefault = hostWithoutPluginDefault
+
+    /// Where the rows of a Host of `kind` that follows no plugin start.
+    static func withoutPlugin(on kind: ServerKind?) -> AgentRowLayout {
+        hostWithoutPluginDefault
+    }
 
     var rowGap: Int
     var rows: [AgentRow]
     var rowsByAgent: [String: [AgentRow]]
+    /// The fields that end each Console row slot on the right, index-aligned
+    /// with the slots. Heeler's own: herdr never sends them, and Sync from
+    /// plugin keeps them. Nil uses `defaultTrailing` (Host on Row 1, Changes
+    /// totals on Row 2).
+    var trailing: [AgentRow]?
 
-    init(rows: [AgentRow], rowGap: Int = 0, rowsByAgent: [String: [AgentRow]] = [:]) {
+    /// What the Console and the editor start from for a layout whose right
+    /// side was not saved: Host on Row 1, Changes totals on Row 2.
+    static let defaultTrailing: [AgentRow] = [[.init(.host)], [.init(.changes)], []]
+
+    /// Each Console row slot's right side: `trailing` where chosen, else
+    /// `defaultTrailing` less any field the slot already holds on the left.
+    var effectiveTrailing: [AgentRow] {
+        trailing ?? Self.defaultTrailing.enumerated().map { slot, defaults in
+            let left = rows.indices.contains(slot) ? rows[slot] : []
+            return defaults.filter { field in !left.contains { $0.token == field.token } }
+        }
+    }
+
+    init(
+        rows: [AgentRow], rowGap: Int = 0, rowsByAgent: [String: [AgentRow]] = [:],
+        trailing: [AgentRow]? = nil
+    ) {
         self.rows = rows
         self.rowGap = rowGap
         self.rowsByAgent = rowsByAgent
+        self.trailing = trailing
     }
 
     func rows(forAgentKind kind: String) -> [AgentRow] {
         rowsByAgent[kind] ?? rows
     }
 
-    /// The Console shape: at most `maximumConsoleRows` rows, no `state_icon`
-    /// (the status badge at the end of Row 1 owns it), and no per-kind
-    /// overrides: every Agent on a Host shares the same rows, so herdr's
-    /// `rows_by_agent` is decoded but never applied. Row gap and every other
-    /// field style stay as they are.
+    /// The Console shape: at most `maximumConsoleRows` rows on each side, no
+    /// `state_icon` (the Status Badge field or the ring shows it), no right-side
+    /// field on the left (installed plugins drop a Live Activity layout
+    /// with a field they do not know), and no per-kind overrides: every
+    /// Agent on a Host shares the same rows, so herdr's `rows_by_agent` is
+    /// decoded but never applied. Row gap and every other field style stay
+    /// as they are.
     func normalizedForConsole() -> AgentRowLayout {
-        AgentRowLayout(
-            rows: rows.prefix(Self.maximumConsoleRows).map { row in
-                row.filter { $0.token != .stateIcon }
-            },
-            rowGap: rowGap)
+        func console(_ rows: [AgentRow], dropping dropped: [AgentRowToken]) -> [AgentRow] {
+            rows.prefix(Self.maximumConsoleRows).map { row in row.filter { !dropped.contains($0.token) } }
+        }
+        return AgentRowLayout(
+            rows: console(rows, dropping: [.stateIcon] + AgentRowToken.trailingOnlyBuiltins),
+            rowGap: rowGap,
+            trailing: trailing.map { console($0, dropping: [.stateIcon]) })
+    }
+
+    /// These fields with no Terminal label on any row's left side.
+    func droppingTerminalLabels() -> AgentRowLayout {
+        var kept = self
+        kept.rows = rows.map { row in
+            row.filter {
+                if case .label = $0.token { false } else { true }
+            }
+        }
+        return kept
     }
 
     /// Import only herdr's first two rows. The third belongs to Heeler;
-    /// new layouts show the directory, while sync supplies the user's row.
-    func withHeelerRow(_ thirdRow: AgentRow = [.init(.directory)]) -> AgentRowLayout {
+    /// new layouts keep it empty, while sync supplies the user's row.
+    func withHeelerRow(_ thirdRow: AgentRow = []) -> AgentRowLayout {
         var imported = normalizedForConsole()
         imported.rows = Array(AgentRowSlot.slotRows(imported.rows).prefix(AgentRowSlot.herdrRowCount))
             + [thirdRow]
         return imported
     }
 
-    /// Console layouts hold at most `maximumConsoleRows` rows.
+    /// Console layouts hold at most `maximumConsoleRows` rows, on each side.
     func validateForConsole() throws {
-        guard rows.count <= Self.maximumConsoleRows else {
+        guard rows.count <= Self.maximumConsoleRows, (trailing?.count ?? 0) <= Self.maximumConsoleRows else {
             throw AgentRowLayoutError.tooManyRows
         }
     }
 
     func validate() throws {
         guard (0...65535).contains(rowGap) else { throw AgentRowLayoutError.invalidRowGap }
-        for layoutRows in [rows] + Array(rowsByAgent.values) {
+        for layoutRows in [rows] + Array(rowsByAgent.values) + (trailing.map { [$0] } ?? []) {
             guard layoutRows.count <= Self.maximumRows else { throw AgentRowLayoutError.tooManyRows }
             for row in layoutRows {
                 guard row.count <= Self.maximumTokensPerRow else { throw AgentRowLayoutError.tooManyTokens }
@@ -217,6 +303,7 @@ struct AgentRowLayout: Codable, Equatable, Sendable {
         case rowGap = "row_gap"
         case rows
         case rowsByAgent = "rows_by_agent"
+        case trailing
     }
 
     init(from decoder: any Decoder) throws {
@@ -224,6 +311,7 @@ struct AgentRowLayout: Codable, Equatable, Sendable {
         rowGap = try container.decodeIfPresent(Int.self, forKey: .rowGap) ?? 0
         rows = try container.decodeIfPresent([AgentRow].self, forKey: .rows) ?? Self.heelerDefault.rows
         rowsByAgent = try container.decodeIfPresent([String: [AgentRow]].self, forKey: .rowsByAgent) ?? [:]
+        trailing = try container.decodeIfPresent([AgentRow].self, forKey: .trailing)
         try validate()
     }
 }
@@ -245,7 +333,7 @@ enum AgentRowSlot: Equatable, Sendable {
     /// Provenance label shown beside the row title.
     var label: String {
         switch self {
-        case .herdr: "herdr"
+        case .herdr: "Herdr"
         case .heeler: "Heeler"
         }
     }
@@ -273,7 +361,7 @@ enum AgentPanelSort: String, Codable, Sendable {
 /// Read-only normalized plugin snapshot. Unknown token names are removed
 /// individually (`AgentRowLayout.Lenient`); malformed structure or an
 /// unsupported version is absent.
-struct AgentRowLayoutSnapshot: Equatable, Sendable {
+struct AgentRowLayoutSnapshot: Codable, Equatable, Sendable {
     let layout: AgentRowLayout
     let agentPanelSort: AgentPanelSort
     let diagnostics: [String]
@@ -284,13 +372,28 @@ struct AgentRowLayoutSnapshot: Equatable, Sendable {
         self.diagnostics = diagnostics
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case layout
+        case agentPanelSort
+        case diagnostics
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        layout = try container.decode(AgentRowLayout.Lenient.self, forKey: .layout).layout
+        agentPanelSort = try container.decodeIfPresent(AgentPanelSort.self, forKey: .agentPanelSort) ?? .spaces
+        diagnostics = try container.decodeIfPresent([String].self, forKey: .diagnostics) ?? []
+    }
+
     static func decode(_ data: Data?) -> Self? {
         guard let data,
             let snapshot = try? JSONDecoder().decode(WireSnapshot.self, from: data),
             snapshot.v == 1
         else { return nil }
+        var layout = snapshot.sidebar?.agents?.layout ?? AgentRowLayout.heelerDefault
+        layout.trailing = nil // herdr has no right side.
         return Self(
-            layout: snapshot.sidebar?.agents?.layout ?? AgentRowLayout.heelerDefault,
+            layout: layout,
             agentPanelSort: snapshot.agentPanelSort ?? .spaces,
             diagnostics: snapshot.diagnostics ?? [])
     }
@@ -333,6 +436,7 @@ extension AgentRowLayout {
             case rowGap = "row_gap"
             case rows
             case rowsByAgent = "rows_by_agent"
+            case trailing
         }
 
         init(from decoder: any Decoder) throws {
@@ -356,7 +460,8 @@ extension AgentRowLayout {
                     ?? AgentRowLayout.heelerDefault.rows,
                 rowGap: try container.decodeIfPresent(Int.self, forKey: .rowGap) ?? 0,
                 rowsByAgent: try (container.decodeIfPresent([String: [[Token]]].self, forKey: .rowsByAgent) ?? [:])
-                    .mapValues(convert))
+                    .mapValues(convert),
+                trailing: try container.decodeIfPresent([[Token]].self, forKey: .trailing).map(convert))
             try layout.validate()
             self.layout = layout
         }

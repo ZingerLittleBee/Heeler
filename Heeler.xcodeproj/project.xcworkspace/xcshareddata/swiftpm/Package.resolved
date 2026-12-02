@@ -1,21 +1,30 @@
 {
-  "originHash" : "1eb7bc133c05ff978e1adbf4d80a6e56345a4cb391db3b40045bd0ae61a2abeb",
+  "originHash" : "bc9602b4a16aa09393f9e7dd1de001bfcfc3006af1757ee6ede95ea728fdc8d3",
   "pins" : [
+    {
+      "identity" : "displaylink",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Lakr233/DisplayLink.git",
+      "state" : {
+        "revision" : "41bea2661e04bebcb1c4f15fc0b6197850100fdd",
+        "version" : "3.0.1"
+      }
+    },
+    {
+      "identity" : "heeler-overlay-natives",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ZingerLittleBee/heeler-overlay-natives.git",
+      "state" : {
+        "revision" : "975582ad6611e286c3f49b8bc5191983fa7a29e3",
+        "version" : "1.1.0"
+      }
+    },
     {
       "identity" : "libghostty-spm",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Lakr233/libghostty-spm.git",
       "state" : {
-        "revision" : "7e45d27160f9b34aca9ca5c9820e9207482f9f04"
-      }
-    },
-    {
-      "identity" : "msdisplaylink",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/Lakr233/MSDisplayLink.git",
-      "state" : {
-        "revision" : "87eb0af130744c8cbe2e31b6e1a5bcd659f1c220",
-        "version" : "2.2.0"
+        "revision" : "3404c8a2e6403d0a5e730eb08abdaa1c865a83e9"
       }
     }
   ],

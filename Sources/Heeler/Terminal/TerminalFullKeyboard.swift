@@ -38,76 +38,83 @@ struct TerminalFullKeyboard: View {
     let send: (AgentQuickKey) -> Void
     @State private var showsSymbols = false
     @State private var showsFunctionKeys = false
+    @Environment(\.isEnabled) private var environmentEnabled
 
     private var modifiers: TerminalKeyModifiers { keyboardControl.pendingModifiers }
 
     var body: some View {
         GeometryReader { geometry in
-            // Six rows share exactly the available page height, including in
-            // landscape. No intrinsic key size may grow the surrounding dock.
-            let layout = TerminalFullKeyboardLayout(size: geometry.size)
-            VStack(spacing: TerminalFullKeyboardLayout.rowSpacing) {
-                utilityRow(spacing: layout.keySpacing)
-                    .frame(height: layout.rowHeight)
-                numberRow(layout: layout)
-                    .frame(height: layout.rowHeight)
-                characterRow(showsSymbols ? "-/\\:;()$&@" : "qwertyuiop", layout: layout)
-                    .frame(height: layout.rowHeight)
-                characterRow(showsSymbols ? "[]=+#%^*{}" : "asdfghjkl", layout: layout)
-                    .padding(.horizontal, showsSymbols ? 0 : layout.homeRowInset)
-                    .frame(height: layout.rowHeight)
-                HStack(spacing: layout.keySpacing) {
-                    modifierKey(.shift, title: "Shift", image: "shift", label: "Shift modifier")
+            if geometry.size.width >= 1, geometry.size.height >= 1 {
+                let layout = TerminalFullKeyboardLayout(size: geometry.size)
+                VStack(spacing: TerminalFullKeyboardLayout.rowSpacing) {
+                    utilityRow(spacing: layout.keySpacing)
+                        .frame(height: layout.rowHeight)
+                    numberRow(layout: layout)
+                        .frame(height: layout.rowHeight)
+                    characterRow(showsSymbols ? "-/\\:;()$&@" : "qwertyuiop", layout: layout)
+                        .frame(height: layout.rowHeight)
+                    characterRow(showsSymbols ? "[]=+#%^*{}" : "asdfghjkl", layout: layout)
+                        .padding(.horizontal, showsSymbols ? 0 : layout.homeRowInset)
+                        .frame(height: layout.rowHeight)
+                    HStack(spacing: layout.keySpacing) {
+                        modifierKey(.shift, title: "Shift", image: "shift", label: String(localized: "Shift modifier"))
+                            .frame(width: layout.sideKeyWidth(characterCount: showsSymbols ? 6 : 7))
+                        ForEach(
+                            Array(showsSymbols ? ".,?!'`" : "zxcvbnm"), id: \.self
+                        ) { @Sendable character in
+                            MainActorContent { characterKey(character) }
+                                .frame(width: layout.characterWidth)
+                        }
+                        TerminalBackspaceButton(usesSymbol: true, isAccessibilityHidden: !environmentEnabled) {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            send(.backspace)
+                        }
                         .frame(width: layout.sideKeyWidth(characterCount: showsSymbols ? 6 : 7))
-                    ForEach(Array(showsSymbols ? ".,?!'`" : "zxcvbnm"), id: \.self) { character in
-                        characterKey(character)
-                            .frame(width: layout.characterWidth)
+                        .frame(maxHeight: .infinity)
+                        .disabled(!isEnabled)
+                        .opacity(isEnabled ? 1 : 0.45)
                     }
-                    TerminalBackspaceButton(usesSymbol: true) {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        send(.backspace)
+                    .frame(height: layout.rowHeight)
+                    HStack(spacing: layout.keySpacing) {
+                        modifierKey(.control, title: "Ctrl", label: String(localized: "Control modifier"))
+                            .frame(width: layout.bottomKeyWidth)
+                        modifierKey(.option, title: "Alt", label: String(localized: "Option modifier"))
+                            .frame(width: layout.bottomKeyWidth)
+                        TerminalKeyboardKeyCap(
+                            title: "Fn", label: String(localized: "Function key layer"), isEnabled: isEnabled,
+                            isSelected: showsFunctionKeys
+                        ) { showsFunctionKeys.toggle() }
+                        .frame(width: layout.bottomKeyWidth)
+                        TerminalKeyboardKeyCap(
+                            title: showsSymbols ? "ABC" : "#+=", label: String(localized: "Symbol key layer"),
+                            isEnabled: isEnabled, isSelected: showsSymbols
+                        ) { showsSymbols.toggle() }
+                        .frame(width: layout.bottomKeyWidth)
+                        characterKey(" ", title: String(localized: "Space"))
+                            .frame(width: layout.spaceWidth)
+                        key(.left)
+                            .frame(width: layout.bottomKeyWidth)
+                        key(.down)
+                            .frame(width: layout.bottomKeyWidth)
+                        key(.up)
+                            .frame(width: layout.bottomKeyWidth)
+                        key(.right)
+                            .frame(width: layout.bottomKeyWidth)
+                        key(.enter, image: "return")
+                            .frame(width: layout.bottomKeyWidth)
                     }
-                    .frame(width: layout.sideKeyWidth(characterCount: showsSymbols ? 6 : 7))
-                    .frame(maxHeight: .infinity)
-                    .disabled(!isEnabled)
-                    .opacity(isEnabled ? 1 : 0.45)
+                    .frame(height: layout.rowHeight)
                 }
-                .frame(height: layout.rowHeight)
-                HStack(spacing: layout.keySpacing) {
-                    modifierKey(.control, title: "Ctrl", label: "Control modifier")
-                        .frame(width: layout.bottomKeyWidth)
-                    modifierKey(.option, title: "Alt", label: "Option modifier")
-                        .frame(width: layout.bottomKeyWidth)
-                    TerminalKeyboardKeyCap(
-                        title: "Fn", label: "Function key layer", isEnabled: isEnabled,
-                        isSelected: showsFunctionKeys
-                    ) { showsFunctionKeys.toggle() }
-                    .frame(width: layout.bottomKeyWidth)
-                    TerminalKeyboardKeyCap(
-                        title: showsSymbols ? "ABC" : "#+=", label: "Symbol key layer",
-                        isEnabled: isEnabled, isSelected: showsSymbols
-                    ) { showsSymbols.toggle() }
-                    .frame(width: layout.bottomKeyWidth)
-                    characterKey(" ", title: "Space")
-                        .frame(width: layout.spaceWidth)
-                    key(.left)
-                        .frame(width: layout.bottomKeyWidth)
-                    key(.down)
-                        .frame(width: layout.bottomKeyWidth)
-                    key(.up)
-                        .frame(width: layout.bottomKeyWidth)
-                    key(.right)
-                        .frame(width: layout.bottomKeyWidth)
-                    key(.enter, image: "return")
-                        .frame(width: layout.bottomKeyWidth)
-                }
-                .frame(height: layout.rowHeight)
+                .padding(.horizontal, layout.horizontalInset)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipped()
+                .accessibilityHidden(!environmentEnabled)
+            } else {
+                Color.clear
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, layout.horizontalInset)
-            .padding(.top, 4)
-            .padding(.bottom, 8)
-            .frame(width: geometry.size.width, height: geometry.size.height)
-            .clipped()
         }
     }
 
@@ -115,8 +122,10 @@ struct TerminalFullKeyboard: View {
         HStack(spacing: spacing) {
             key(.escape)
             if showsFunctionKeys {
-                ForEach(Array(TerminalFunctionKey.allCases.prefix(6)), id: \.self) { function in
-                    key(.function(function))
+                ForEach(
+                    Array(TerminalFunctionKey.allCases.prefix(6)), id: \.self
+                ) { @Sendable function in
+                    MainActorContent { key(.function(function)) }
                 }
             } else {
                 key(.tab)
@@ -138,8 +147,10 @@ struct TerminalFullKeyboard: View {
         if showsFunctionKeys {
             HStack(spacing: layout.keySpacing) {
                 key(.tab)
-                ForEach(Array(TerminalFunctionKey.allCases.suffix(6)), id: \.self) { function in
-                    key(.function(function))
+                ForEach(
+                    Array(TerminalFunctionKey.allCases.suffix(6)), id: \.self
+                ) { @Sendable function in
+                    MainActorContent { key(.function(function)) }
                 }
             }
         } else {
@@ -149,8 +160,8 @@ struct TerminalFullKeyboard: View {
 
     private func characterRow(_ characters: String, layout: TerminalFullKeyboardLayout) -> some View {
         HStack(spacing: layout.keySpacing) {
-            ForEach(Array(characters), id: \.self) { character in
-                characterKey(character)
+            ForEach(Array(characters), id: \.self) { @Sendable character in
+                MainActorContent { characterKey(character) }
                     .frame(width: layout.characterWidth)
             }
         }
@@ -159,7 +170,7 @@ struct TerminalFullKeyboard: View {
     private func characterKey(_ character: Character, title: String? = nil) -> some View {
         TerminalKeyboardKeyCap(
             title: title ?? modifiers.characterText(character).uppercased(),
-            label: character == " " ? "Space" : modifiers.characterText(character),
+            label: character == " " ? String(localized: "Space") : modifiers.characterText(character),
             isEnabled: isEnabled,
             fontSize: title == nil ? 15 : 13
         ) { send(.character(character)) }

@@ -9,14 +9,14 @@ extension ConsoleAgent {
     /// directory disables Open Terminal instead of letting herdr inherit some
     /// other focused Pane's cwd.
     var shellTerminalCreationRequest: ShellTerminalCreationRequest? {
-        if Self.isAbsoluteNonEmptyPath(agent.cwd) {
+        if isAbsoluteNonEmptyPath(agent.cwd) {
             return ShellTerminalCreationRequest(
                 workspaceID: agent.workspaceID,
                 cwd: agent.cwd)
         }
         if isLinkedWorktree,
             let checkoutPath,
-            Self.isAbsoluteNonEmptyPath(checkoutPath)
+            isAbsoluteNonEmptyPath(checkoutPath)
         {
             return ShellTerminalCreationRequest(
                 workspaceID: agent.workspaceID,
@@ -25,9 +25,9 @@ extension ConsoleAgent {
         return nil
     }
 
-    private static func isAbsoluteNonEmptyPath(_ value: String) -> Bool {
-        value.hasPrefix("/")
-            && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private func isAbsoluteNonEmptyPath(_ value: String) -> Bool {
+        guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return RemoteHostPath.isStartDirectory(value, allowingWindows: startsTerminalsInWindowsDirectories)
     }
 }
 
@@ -188,15 +188,24 @@ final class AgentOpenTerminalStore {
             }
             do {
                 try await self.closeRemoteTerminal(shell.identity)
+            } catch let refusal as HerdrCoreCloseRefusal {
+                self.closeFailureMessage = ConsoleStore.tabCloseFailureMessage(for: refusal)
+                return
             } catch is HerdrAPIError {
                 // The server no longer knows the pane: closed on the desktop,
                 // or lost to a restart. Either way it is gone, which is the
                 // outcome the user asked for.
             } catch TransportError.apiRejected {
                 // Same definitive answer, surfaced through the other layer.
+            } catch TransportError.coreMutationOutcomeUnknown {
+                self.closeFailureMessage = ConsoleStore.closeUnconfirmedMessage
+                return
+            } catch TransportError.herdrCoreTerminalGone {
+                self.closeFailureMessage = TransportError.herdrCoreTerminalGone.presentation.message
+                return
             } catch {
                 self.closeFailureMessage =
-                    "The Host couldn't be reached. The tab is still open there."
+                    String(localized: "The Host couldn't be reached. The tab is still open there.")
                 return
             }
             self.forgetTerminal()
@@ -244,16 +253,18 @@ final class AgentOpenTerminalStore {
         case let api as HerdrAPIError:
             OpenTerminalFailure(
                 kind: .rejected,
-                message: "herdr couldn't create the terminal: \(api.message)")
+                message: String(localized: "Herdr couldn't create the terminal: \(api.message)"))
         case TransportError.apiRejected(_, let message):
             OpenTerminalFailure(
                 kind: .rejected,
-                message: "herdr couldn't create the terminal: \(message)")
+                message: String(localized: "Herdr couldn't create the terminal: \(message)"))
+        case TransportError.hostFeatureUnavailable(let feature):
+            OpenTerminalFailure(kind: .rejected, message: feature)
         default:
             OpenTerminalFailure(
                 kind: .ambiguous,
                 message:
-                    "The request did not finish clearly. A new tab may already exist on the Host. Check the Host before trying again."
+                    String(localized: "The request did not finish clearly. A new tab may already exist on the Host. Check the Host before trying again.")
             )
         }
     }
@@ -342,7 +353,47 @@ final class ShellTerminalStore {
         _ = input.confirmPaste()
     }
 
+    /// Whether what the view sends can reach the pane now: the session is live
+    /// and took the view's input. A Rex terminal's does from its first paint
+    /// (ADR 0052).
+    var takesInput: Bool { terminal.status == .live && input.isEnabled && input.liveGeneration != nil }
+
+    /// How the terminal's size stands with a server that keeps its own, such
+    /// as a Rex Host's: what it shows, what this view asked for, and who owns it.
+    var sizeReport: TerminalSizeReport? { terminal.sizeReport }
+
+    /// What the view says while the terminal shows at a size another device
+    /// set (ADR 0053); nil when there is nothing to say.
+    var sizeNotice: TerminalSizeNotice? { terminal.sizeNotice }
+
+    /// Takes the terminal's size for this view, at the user's tap.
+    func takeTerminalSize() { terminal.takeSize() }
+
+    /// Keeps the size the other device set, and hides the notice.
+    func dismissSizeNotice() { terminal.dismissSizeNotice() }
+
+    /// The scene went to the background: a size the view took is given back.
+    func sceneDidEnterBackground() { terminal.sceneDidEnterBackground() }
+
+    /// The scene came back from the background: the terminal still on its
+    /// screen is shown again, and takes the size again (ADR 0053).
+    func sceneDidBecomeActive() { terminal.sceneDidBecomeActive() }
+
+    /// Whether a password typed into the sheet can reach the pane now.
+    var canInsertPassword: Bool { takesInput }
+
+    /// See `TerminalInputController.insertSecret`.
+    func insertPassword(_ password: String) -> Bool {
+        guard canInsertPassword else { return false }
+        return input.insertSecret(password)
+    }
+
     func retryTerminal() { terminal.retry() }
+
+    /// The retained terminal came on or off screen.
+    func setTerminalViewed(_ viewed: Bool) {
+        terminal.setViewed(viewed)
+    }
 
     /// Explicitly displaces another writable attach owner after a normal
     /// attachment was refused. Merely viewing an existing shell never does.
@@ -390,6 +441,12 @@ final class ShellTerminalStore {
             transportGeneration = generation
             return
         }
+        if terminal.isAwaitingReattachTransport {
+            // The Attach loop takes the replacement Transport itself. Keep its
+            // feed instead of racing it with a second pipeline.
+            transportGeneration = generation
+            return
+        }
         guard generation != transportGeneration else { return }
         transportGeneration = generation
         replaceTerminal()
@@ -430,6 +487,9 @@ final class ShellTerminalStore {
         replacementID &+= 1
         let replacementID = replacementID
         isReplacing = true
+        // Before the stop below gets its turn: a showing that began just
+        // now, as the screen came back, takes nothing for the old attach.
+        terminal.willBeReplaced()
         enqueueLifecycleTransition { [weak self] in
             guard let self else { return }
             guard self.replacementID == replacementID else { return }
@@ -445,6 +505,9 @@ final class ShellTerminalStore {
             let replacement = Self.makeTerminal(
                 terminalID: self.identity.terminalID,
                 takeover: self.takeover,
+                viewer: .resumed,
+                isViewed: previous.isViewed,
+                sizeShowing: previous.sizeShowing,
                 input: self.input,
                 transportGeneration: self.transportGeneration,
                 runTerminal: self.runTerminal,
@@ -490,6 +553,8 @@ final class ShellTerminalStore {
             let replacement = Self.makeTerminal(
                 terminalID: self.identity.terminalID,
                 takeover: self.takeover,
+                isViewed: self.terminal.isViewed,
+                sizeShowing: self.terminal.sizeShowing,
                 input: self.input,
                 transportGeneration: self.transportGeneration,
                 runTerminal: self.runTerminal,
@@ -559,6 +624,9 @@ final class ShellTerminalStore {
     private static func makeTerminal(
         terminalID: String,
         takeover: Bool,
+        viewer: TerminalViewerRole = .interactive,
+        isViewed: Bool = true,
+        sizeShowing: AttachTerminalStore.SizeShowing = AttachTerminalStore.SizeShowing(),
         input: TerminalInputController,
         transportGeneration: UInt64?,
         runTerminal: @escaping TerminalSessionRunner,
@@ -570,6 +638,9 @@ final class ShellTerminalStore {
         AttachTerminalStore(
             target: .terminal(terminalID),
             takeover: takeover,
+            viewer: viewer,
+            isViewed: isViewed,
+            sizeShowing: sizeShowing,
             input: input,
             transportGeneration: transportGeneration,
             transportReady: transportReady,

@@ -22,7 +22,7 @@ struct SkillsPickerView: View {
             content
                 .navigationTitle("Skills")
                 .navigationBarTitleDisplayMode(.inline)
-                .searchable(text: $query, prompt: "Search Skills")
+                .searchable(text: $query, prompt: String(localized: "Search Skills"))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Done") { dismiss() }
@@ -45,7 +45,8 @@ struct SkillsPickerView: View {
     }
 
     /// Before the first list arrives: a spinner, the failure with a retry,
-    /// or the honest "nothing installed" answer.
+    /// or the honest "nothing installed" answer, which can be read again: the
+    /// list is cached per connection, so a Skill added since stays unseen.
     @ViewBuilder
     private var emptyContent: some View {
         switch store.phase {
@@ -66,6 +67,8 @@ struct SkillsPickerView: View {
                 Label("No Skills", systemImage: "sparkles")
             } description: {
                 Text("No skills found for this agent.")
+            } actions: {
+                Button("Refresh") { Task { await store.refresh() } }
             }
         }
     }
@@ -77,8 +80,8 @@ struct SkillsPickerView: View {
             ContentUnavailableView.search(text: query)
         } else {
             List {
-                section(titled: "Project", skills: results.filter { $0.scope == .project })
-                section(titled: "Global", skills: results.filter { $0.scope == .global })
+                section(titled: String(localized: "Project"), skills: results.filter { $0.scope == .project })
+                section(titled: String(localized: "Global"), skills: results.filter { $0.scope == .global })
             }
             .refreshable { await store.refresh() }
         }
@@ -88,8 +91,8 @@ struct SkillsPickerView: View {
     private func section(titled title: String, skills: [AgentSkill]) -> some View {
         if !skills.isEmpty {
             Section(title) {
-                ForEach(skills) { skill in
-                    row(for: skill)
+                ForEach(skills) { @Sendable skill in
+                    MainActorContent { row(for: skill) }
                 }
             }
         }

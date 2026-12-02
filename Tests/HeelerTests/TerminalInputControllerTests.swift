@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import Heeler
@@ -6,6 +7,57 @@ import Testing
 @MainActor
 @Suite("Terminal input controller")
 struct TerminalInputControllerTests {
+    @Test func checkingTheConnectionBlocksInputWithoutReplayingItOnRecovery() {
+        var writes: [Data] = []
+        var scrolls = 0
+        let controller = TerminalInputController()
+        let generation = controller.beginSession(
+            writer: { writes.append($0) }, scroller: { _, _ in scrolls += 1 })
+        #expect(controller.requestPaste("one\ntwo").requiresReview)
+        controller.isEnabled = false
+
+        #expect(!controller.send(Data("ignored".utf8)))
+        #expect(!controller.sendEscapeKey())
+        #expect(!controller.insertComposerDraft("draft"))
+        #expect(!controller.insertSnippet("snippet", bracketedPaste: false))
+        #expect(!controller.insertReferenceWhenLive("path/to/file"))
+        #expect(controller.requestPaste("paste") == .blocked)
+        #expect(!controller.canConfirmPaste)
+        #expect(!controller.confirmPaste())
+        controller.scroll(Data([0x1B]), rows: 3)
+        #expect(scrolls == 0)
+
+        controller.isEnabled = true
+        controller.sessionDidBecomeLive(generation)
+        #expect(writes.isEmpty)
+        #expect(controller.confirmPaste())
+        #expect(writes == [Data("one\ntwo".utf8)])
+        #expect(controller.send(Data("new".utf8)))
+        #expect(writes.last == Data("new".utf8))
+    }
+
+    @Test func recoveryDiscardsQueuedScrollWithoutDroppingKeys() async {
+        let instant = ContinuousClock.now
+        let queue = TerminalAttachInputQueue(now: { instant })
+        defer { queue.finish() }
+        let controller = TerminalInputController()
+        let generation = controller.beginSession(
+            writer: { queue.send($0) },
+            scroller: { queue.scroll($0, rows: $1) },
+            discardPendingScroll: { queue.discardPendingScroll() })
+        defer { controller.endSession(generation) }
+        let key = Data("accepted key".utf8)
+        let wheel = Data("wheel".utf8)
+        #expect(controller.send(key))
+        controller.scroll(wheel, rows: 12)
+        controller.isEnabled = false
+        controller.scroll(wheel, rows: 12)
+        controller.isEnabled = true
+        controller.scroll(wheel, rows: 1)
+        #expect(await queue.next() == .keystrokes(key))
+        #expect(await queue.next() == .scroll(wheel))
+    }
+
     @Test func singleLinePasteInsertsImmediately() {
         var writes: [Data] = []
         let controller = TerminalInputController()
@@ -177,6 +229,48 @@ struct TerminalInputControllerTests {
             ])
     }
 
+    @Test func aPasswordGoesOutWholeWithoutReturn() {
+        var writes: [Data] = []
+        let controller = TerminalInputController()
+        _ = controller.beginSession { writes.append($0) }
+
+        #expect(controller.insertSecret("correct horse 电池 staple"))
+
+        #expect(writes == [Data("correct horse 电池 staple".utf8)])
+    }
+
+    @Test func thePasswordIsNotRecordedAsAMessageWhenTheUserPressesReturn() {
+        let controller = TerminalInputController()
+        _ = controller.beginSession { _ in }
+
+        #expect(controller.insertSecret("correct horse battery staple"))
+        #expect(controller.send(Data([0x0D])))
+
+        #expect(controller.userMessageIndex.entries.isEmpty)
+    }
+
+    @Test(arguments: ["line\nbreak", "carriage\rreturn", "tab\there", "escape\u{1B}[31m", "nul\u{0}"])
+    func aPasswordWithAControlCharacterIsRefused(_ password: String) {
+        var writes: [Data] = []
+        let controller = TerminalInputController()
+        _ = controller.beginSession { writes.append($0) }
+
+        #expect(!controller.insertSecret(password))
+        #expect(writes.isEmpty)
+    }
+
+    @Test func aPasswordNeedsALiveEnabledSession() {
+        var writes: [Data] = []
+        let controller = TerminalInputController()
+        #expect(!controller.insertSecret("hunter2"))
+
+        _ = controller.beginSession { writes.append($0) }
+        controller.isEnabled = false
+        #expect(!controller.insertSecret("hunter2"))
+        #expect(!controller.insertSecret(""))
+        #expect(writes.isEmpty)
+    }
+
     @Test func snippetWithUnsafeControlCharactersIsRefused() {
         var writes: [Data] = []
         let controller = TerminalInputController()
@@ -244,6 +338,38 @@ struct TerminalInputControllerTests {
         #expect(
             controller.userMessageIndex.entries.map(\.rawText)
                 == ["rewrite the matching tests"])
+    }
+
+    @Test func anAcknowledgedWriteGoesOnlyToTheSessionItNamed() async throws {
+        let written = Mutex<[Data]>([])
+        let controller = TerminalInputController()
+        let first = controller.beginSession(
+            writer: { _ in }, acknowledgedWriter: { data in written.withLock { $0.append(data) } })
+        try await controller.writeAcknowledged(Data("a".utf8), generation: first)
+        #expect(written.withLock { $0 } == [Data("a".utf8)])
+
+        controller.endSession(first)
+        await #expect(throws: TerminalAttachInputError.sessionEnded) {
+            try await controller.writeAcknowledged(Data("b".utf8), generation: first)
+        }
+        let second = controller.beginSession(writer: { _ in })
+        await #expect(throws: TerminalAttachInputError.sessionEnded) {
+            try await controller.writeAcknowledged(Data("c".utf8), generation: second)
+        }
+        #expect(written.withLock { $0 } == [Data("a".utf8)])
+    }
+
+    @Test func aWaitForAReadySessionEndsWhenItBecomesLive() async {
+        let controller = TerminalInputController()
+        let generation = controller.beginSession(writer: { _ in })
+        #expect(controller.readySession == nil)
+        let waiting = Task { await controller.untilSessionIsReady() }
+        await Task.yield()
+        controller.sessionDidBecomeLive(generation)
+        await waiting.value
+        #expect(controller.readySession == generation)
+        controller.endSession(generation)
+        #expect(controller.readySession == nil)
     }
 
     @Test func recordSubmittedDropsWhenTheGenerationIsNoLongerLive() {
@@ -338,6 +464,11 @@ struct TerminalInputControllerTests {
         let generation = controller.beginSession { writes.append($0) }
         #expect(writes.isEmpty)
 
+        controller.isEnabled = false
+        controller.sessionDidBecomeLive(generation)
+        #expect(writes.isEmpty)
+        #expect(!controller.insertReferenceWhenLive("ignored.swift "))
+        controller.isEnabled = true
         controller.sessionDidBecomeLive(generation)
         controller.sessionDidBecomeLive(generation)
         #expect(writes == [Data("file.swift:2 ".utf8)])

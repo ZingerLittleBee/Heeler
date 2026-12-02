@@ -15,6 +15,20 @@ struct NotificationRegistrationFileTests {
     }
     private var owner: NotificationRegistrationOwner { entry.owner }
 
+    /// Installed plugins drop a Live Activity layout with a field they do
+    /// not know, and the right side never reaches a Live Activity.
+    @Test func theRightSideAndItsTotalsStayOutOfThePluginsRowLayout() throws {
+        let original = try NotificationRegistrationFile().registering(entry).settingLiveActivity(
+            token: "abcd", startedAt: Date(timeIntervalSince1970: 0), for: owner, pinnedPaneIDs: [])
+        let layout = AgentRowLayout(
+            rows: [[.init(.workspace), .init(.changes)]], trailing: [[.init(.host)], [], [.init(.changes)]])
+        let updated = try original.settingLiveActivityRowLayout(layout, hostName: "Studio Mac", for: owner)
+        let reloaded = try NotificationRegistrationFile.decode(updated.encoded())
+        let rowLayout = try #require(reloaded.devices.first?["live_activity"]?["row_layout"])
+        #expect(rowLayout["rows"] == .array([.array([.object(["token": .string("workspace")])])]))
+        #expect(rowLayout["trailing"] == nil)
+    }
+
     @Test func liveActivityLayoutUpdatesPreserveTokensPinsAndOtherDevices() throws {
         let original = try NotificationRegistrationFile().registering(entry).settingLiveActivity(
             token: "abcd", startedAt: Date(timeIntervalSince1970: 0), for: owner,
@@ -510,5 +524,51 @@ struct NotificationRegistrationFileTests {
         let cleared = original.clearingLiveActivity(token: "stale", for: unregistered)
         #expect(cleared.devices[0] == original.devices[0])
         #expect(cleared.devices[1]["live_activity"] == nil)
+    }
+
+    @Test func tidyingDropsThisDevicesEntriesNoHeldKeyOpensLegacyOnesIncluded() throws {
+        let anotherHostsKey = Data(repeating: 5, count: 32)
+        let legacyKey = Data(repeating: 3, count: 32)
+        let original = try rawFile(
+            device(key, session: "work"),
+            device(anotherHostsKey, session: "x"),
+            device(otherKey, session: "old", extra: #","live_activity":{"token":"la","started_at":"t"}"#),
+            device(legacyKey, session: nil),
+            #"{"token":"a1b2c3","session":"y"}"#)
+
+        let tidied = original.tidied(
+            for: host(key, session: "work"), deviceToken: "a1b2c3", heldKeys: [key, anotherHostsKey])
+
+        #expect(tidied.file.devices == [original.devices[0], original.devices[1]])
+        #expect(
+            tidied.orphanKeyIDs
+                == [NotificationEnvelope.keyID(for: otherKey), NotificationEnvelope.keyID(for: legacyKey)])
+    }
+
+    @Test func tidyingLeavesOtherDevicesEntriesAndUnknownFieldsAsTheyWere() throws {
+        let original = try rawFile(
+            device(key, session: "work", extra: #","future_field":"kept""#),
+            device(otherKey, session: "old"),
+            #"{"token":"ffff","key":"\#(otherKey.base64URLEncodedString())","session":"work","future_field":1}"#,
+            #"{"token":"eeee","key":"zz"}"#)
+
+        let tidied = try NotificationRegistrationFile.decode(
+            original.tidied(for: host(key, session: "work"), deviceToken: "a1b2c3", heldKeys: [key])
+                .file.encoded())
+
+        #expect(tidied.devices == [original.devices[0], original.devices[2], original.devices[3]])
+        #expect(tidied.devices[0]["future_field"]?.stringValue == "kept")
+    }
+
+    @Test func tidyingWithoutHeldKeysRemovesNothing() throws {
+        let original = try rawFile(
+            device(key, session: "work"), device(otherKey, session: "old"), device(otherKey, session: nil))
+
+        for owner in [host(key, session: "work"), nil] {
+            let tidied = original.tidied(for: owner, deviceToken: "a1b2c3", heldKeys: nil)
+
+            #expect(tidied.file == original)
+            #expect(tidied.orphanKeyIDs.isEmpty)
+        }
     }
 }

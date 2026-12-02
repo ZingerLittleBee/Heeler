@@ -22,7 +22,7 @@ struct NewTerminalView: View {
                 workspaces: { console.workspaces(for: $0) },
                 directory: { hostID, workspaceID in
                     TerminalListProjection(hosts: hosts, console: console)
-                        .workspaces(filteredHostID: hostID)
+                        .workspaces(filteredHostIDs: [hostID])
                         .first { $0.workspaceID == workspaceID }?
                         .directory
                 },
@@ -36,7 +36,9 @@ struct NewTerminalView: View {
                             workspace, tabLabel: tabLabel, on: hostID)
                     }
                 },
-                awaitTerminal: { await console.waitForTerminal($0, on: $1) }))
+                awaitTerminal: { await console.waitForTerminal($0, on: $1) },
+                offersTabNames: { console.capabilities(for: $0).tabNames },
+                offersDesktopAppNames: { console.capabilities(for: $0).namesNewWorkspaces }))
     }
 
     private var selectedWorkspaceTitle: String? {
@@ -47,14 +49,12 @@ struct NewTerminalView: View {
         NavigationStack {
             Form {
                 Section("Host") {
-                    Picker("Host", selection: $store.selectedHostID) {
-                        if store.selectedHostID == nil {
-                            Text("Select a Host").tag(Host.ID?.none)
-                        }
-                        ForEach(store.hosts) { host in
-                            Text(host.displayName).tag(Host.ID?.some(host.id))
-                        }
-                    }
+                    StartHostPickers(
+                        hosts: store.hostChoices,
+                        selectedHost: $store.selectedHostConnection,
+                        servers: store.serversForSelectedHost,
+                        offersServerChoice: store.offersServerChoice,
+                        selectedServerID: $store.selectedHostID)
                 }
 
                 Section {
@@ -68,43 +68,49 @@ struct NewTerminalView: View {
                         canBrowse: store.selectedHostID != nil,
                         onSelect: store.selectExistingWorkspace,
                         onSelectNewWorkspace: store.selectNewWorkspace,
-                        onNewWorkspace: openDirectoryBrowser)
+                        onNewWorkspace: openDirectoryBrowser,
+                        home: store.selectedHostID.flatMap { console.knownHomeDirectory(on: $0) })
                     if store.target == .newWorkspace {
-                        TextField("Workspace name (optional)", text: $store.newWorkspaceLabel)
-                            .autocorrectionDisabled()
+                        if store.offersWorkspaceName {
+                            TextField("Workspace name (optional)", text: $store.newWorkspaceLabel)
+                                .autocorrectionDisabled()
+                        }
                         if store.newWorkspaceDirectory.isEmpty {
                             Label("Directory: the Host's home directory", systemImage: "house")
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
-                        }
-                        Button("Browse Directory…", systemImage: "folder.badge.plus") {
-                            openDirectoryBrowser()
                         }
                     }
                 } header: {
                     Text("Workspace")
                 } footer: {
                     if store.target == .newWorkspace {
-                        Text("Creates a fresh Workspace on the Host. An empty name uses the directory's name.")
+                        if store.offersWorkspaceName {
+                            Text("Creates a fresh Workspace on the Host. An empty name uses the directory's name.")
+                        } else {
+                            Text("Creates a Workspace in this directory, named after its folder.")
+                        }
                     } else if let selectedWorkspaceTitle {
                         Text("Opens a new shell tab in \(selectedWorkspaceTitle). Choose New Workspace in the menu to start somewhere else.")
                     }
                 }
 
-                Section {
-                    TextField("Tab name (optional)", text: $store.tabLabel)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                } header: {
-                    Text("Tab")
-                } footer: {
-                    Text("Empty keeps herdr's numbered tab name.")
+                if store.offersWorkspaceAndTabNames {
+                    Section {
+                        TextField("Tab name (optional)", text: $store.tabLabel)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                    } header: {
+                        Text("Tab")
+                    } footer: {
+                        Text("Leave empty to use the Server’s default tab name.")
+                    }
                 }
 
                 if case .failed(let message) = store.state {
                     Section {
                         Label(message, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(.errorInk)
                     }
                 }
             }
@@ -115,6 +121,9 @@ struct NewTerminalView: View {
             // empty. The directory browser is a sheet of its own, so a
             // fitted form costs it no room.
             .consoleSheetPage()
+            .task(id: store.selectedHostID) {
+                if let hostID = store.selectedHostID { await console.checkDesktopApp(on: hostID) }
+            }
             .navigationTitle("New Terminal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -153,6 +162,7 @@ struct NewTerminalView: View {
     private func openDirectoryBrowser() {
         guard let hostID = store.selectedHostID else { return }
         directoryBrowser = RemoteDirectoryBrowser(
+            initialPath: store.initialBrowseDirectory,
             resolveHome: { try await console.remoteHomeDirectory(on: hostID) },
             list: { try await console.listRemoteDirectories(at: $0, on: hostID) })
     }

@@ -54,6 +54,20 @@ is protected from eviction; if all five are displayed, opening another fails
 with an actionable message. Idle expiry only detaches the client. It never
 closes the remote Pane or terminates its processes.
 
+Update (2026-11-30, #918): Herdr TUI direct attach (`herdr agent attach`,
+`herdr terminal attach`, and native Windows `herdr terminal session control`)
+holds the server's `direct_attach_resize_locks` and `terminal_attach_owners`
+until the client disconnects, with no protocol message to yield sizing while
+attached (verified against herdr `v0.9.5`). Retaining an off-screen Herdr TUI
+attach therefore kept the phone's viewport size on the remote pane and cut off
+desktop clients for up to five minutes. Herdr TUI Hosts now set
+`HostCapabilities.retainsHiddenTerminals = false`: leaving an Agent or Shell
+Terminal (including switching to Chat, opening Changes, or stepping back to the
+list) detaches the direct attach immediately instead of waiting for idle expiry,
+while serializing any immediate reopen behind its teardown. herdr-core, tmux,
+and Rex release focus or size ownership when hidden and keep off-screen
+retention unchanged.
+
 Each retained connection keeps its Ghostty surface, so output arriving while
 offscreen updates the same emulator and scrollback. Deselecting clears input,
 paste and view callbacks; showing it again rebinds them. A replacement feed
@@ -75,6 +89,15 @@ Open Terminal prefers existing shell panes in the Agent's Workspace: one
 opens directly, multiple offer a choice, and creation is the fallback. A
 successful creation is remembered before inventory refresh, so a failed
 refresh retries discovery without creating another tab.
+Where the detail is pushed over the list (iPhone, or a compact iPad
+window), the terminal Open Terminal opens is pushed over the Agent, so Back
+returns to its Chat or terminal; beside a list, the list selects it. The Agent's surface
+leaves and rejoins its Attach around that push as it does around Changes.
+The pushed terminal does not count as presenting the Agent: its in-app
+banners show, and a notification landing on it pops back to the Agent.
+The Console holds the pushed route, so a detail remounted by a size-class
+change keeps it, and a detail that comes to stand beside its list hands the
+terminal to the list.
 
 Existing ordinary terminals attach without `--takeover`. If an attach ends,
 the user can reattach or explicitly Take Over another client's attachment.

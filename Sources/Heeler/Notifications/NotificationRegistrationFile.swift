@@ -177,6 +177,16 @@ struct NotificationRegistrationFile: Sendable, Equatable {
         NotificationRegistrationFile(devices: devices.filter { !owner.owns($0) })
     }
 
+    /// Drops every entry carrying this Notification Key, whatever its device
+    /// token. The key is random per Host and never leaves this device's
+    /// Keychain, so each such entry is this device's own for that Host, an
+    /// older APNs token's included.
+    func removing(key: Data) -> NotificationRegistrationFile {
+        let encoded = key.base64URLEncodedString()
+        return NotificationRegistrationFile(
+            devices: devices.filter { $0["key"]?.stringValue != encoded })
+    }
+
     /// Moves the Host's own entry to the session the Host targets now. An
     /// entry from an older app (no `session`) or from before a session edit
     /// is rewritten in place, keeping `live_activity` and unknown fields —
@@ -203,6 +213,28 @@ struct NotificationRegistrationFile: Sendable, Equatable {
             updated[index].setKey("session", to: .string(session))
         }
         return NotificationRegistrationFile(devices: updated)
+    }
+
+    func tidied(
+        for owner: NotificationRegistrationOwner?, deviceToken: String, heldKeys: [Data]?
+    ) -> (file: NotificationRegistrationFile, orphanKeyIDs: Set<String>) {
+        let base = owner.map { self.normalized(for: $0) } ?? self
+        guard let heldKeys else { return (base, []) }
+        let held = Set(heldKeys.map { $0.base64URLEncodedString() })
+        var kept: [JSONValue] = []
+        var orphanKeyIDs: Set<String> = []
+        for entry in base.devices {
+            let key = entry["key"]?.stringValue
+            let isHeld = key.map { held.contains($0) } ?? false
+            guard entry["token"]?.stringValue == deviceToken, !isHeld else {
+                kept.append(entry)
+                continue
+            }
+            if let key = key.flatMap({ Data(base64URLEncoded: $0) }), key.count == 32 {
+                orphanKeyIDs.insert(NotificationEnvelope.keyID(for: key))
+            }
+        }
+        return (NotificationRegistrationFile(devices: kept), orphanKeyIDs)
     }
 
     /// Removes `live_activity` carrying the Live Activity push token

@@ -1,5 +1,6 @@
 import Foundation
 import GhosttyTerminal
+import GhosttyTheme
 import SwiftUI
 import Testing
 
@@ -14,14 +15,22 @@ struct TerminalThemeSettingsTests {
         return (defaults, { defaults.removePersistentDomain(forName: suiteName) })
     }
 
-    @Test func defaultsBothAppearancesToVesper() throws {
+    @Test func defaultsLightModeToDefaultAndDarkModeToVesper() throws {
         let (defaults, cleanup) = try makeDefaults()
         defer { cleanup() }
         let settings = TerminalThemeSettings(defaults: defaults)
 
-        #expect(settings.lightSelection == .vesper)
+        #expect(settings.lightSelection == .followSystem)
         #expect(settings.darkSelection == .vesper)
-        #expect(settings.theme == TerminalThemeOption.vesper.terminalTheme)
+        #expect(settings.terminalTheme(for: .light) == Self.showing(.followSystem, isDark: false))
+        #expect(settings.terminalTheme(for: .dark) == Self.showing(.vesper, isDark: true))
+    }
+
+    /// An untouched app is lit as the system is: each default slot's theme
+    /// is as light or dark as its appearance.
+    @Test func defaultSlotsMatchTheirAppearance() {
+        #expect(TerminalThemeSettings.defaultLightSelection.chromeColorScheme(for: .light) == .light)
+        #expect(TerminalThemeSettings.defaultDarkSelection.chromeColorScheme(for: .dark) == .dark)
     }
 
     /// Pre-slot releases persisted one selection; it must seed both slots so
@@ -34,12 +43,13 @@ struct TerminalThemeSettingsTests {
 
         #expect(settings.lightSelection == .tokyoNight)
         #expect(settings.darkSelection == .tokyoNight)
-        #expect(settings.theme == TerminalThemeOption.tokyoNight.terminalTheme)
+        #expect(settings.terminalTheme(for: .light) == Self.showing(.tokyoNight, isDark: false))
     }
 
-    /// The point of the two slots: the composed theme takes its light half
-    /// from the light slot and its dark half from the dark slot.
-    @Test func slotsComposeTheThemeHalfByHalf() throws {
+    /// A terminal shows its appearance's slot whichever appearance it is
+    /// drawn in: a dark theme for Light Mode darkens the app, and the
+    /// terminal must still show the Light Mode slot.
+    @Test func eachAppearanceShowsItsSlotInBothHalves() throws {
         let (defaults, cleanup) = try makeDefaults()
         defer { cleanup() }
         let settings = TerminalThemeSettings(defaults: defaults)
@@ -47,11 +57,53 @@ struct TerminalThemeSettingsTests {
         settings.select(.solarized, for: .light)
         settings.select(.tokyoNight, for: .dark)
 
-        #expect(
-            settings.theme
-                == TerminalTheme(
-                    light: TerminalThemeOption.solarized.configuration(isDark: false),
-                    dark: TerminalThemeOption.tokyoNight.configuration(isDark: true)))
+        #expect(settings.terminalTheme(for: .light) == Self.showing(.solarized, isDark: false))
+        #expect(settings.terminalTheme(for: .dark) == Self.showing(.tokyoNight, isDark: true))
+    }
+
+    private static func showing(_ option: TerminalThemeOption, isDark: Bool) -> TerminalTheme {
+        let configuration = option.configuration(isDark: isDark)
+        return TerminalTheme(light: configuration, dark: configuration)
+    }
+
+    /// A herdr-core attach reports `#rrggbb`, and the catalog writes colors
+    /// however its source did.
+    @Test func reportedColorsAreInTheFormACoreTakes() {
+        let written = TerminalThemeColors(
+            GhosttyThemeDefinition(
+                name: "Written", background: "282A36", foreground: " #F8F8F2 ", cursorColor: "ff0000"))
+        #expect(written.background == "#282a36")
+        #expect(written.foreground == "#f8f8f2")
+        #expect(written.cursor == "#ff0000")
+
+        let unusable = TerminalThemeColors(
+            GhosttyThemeDefinition(name: "Unusable", background: "fff", foreground: "zzzzzz"))
+        #expect(unusable.background == nil)
+        #expect(unusable.foreground == nil)
+        #expect(unusable.cursor == nil)
+    }
+
+    @Test func everyThemeReportsBothColorsInEitherAppearance() throws {
+        let isColor = /#[0-9a-f]{6}/
+        for option in TerminalThemeOption.allCases {
+            for isDark in [false, true] {
+                let colors = try #require(option.colors(isDark: isDark), "\(option)")
+                #expect(try isColor.wholeMatch(in: try #require(colors.foreground)) != nil, "\(option)")
+                #expect(try isColor.wholeMatch(in: try #require(colors.background)) != nil, "\(option)")
+            }
+        }
+    }
+
+    @Test func reportedColorsComeFromTheSlotOfTheAppearance() throws {
+        let (defaults, cleanup) = try makeDefaults()
+        defer { cleanup() }
+        let settings = TerminalThemeSettings(defaults: defaults)
+
+        settings.select(.tokyoNight, for: .light)
+        settings.select(.zenburn, for: .dark)
+
+        #expect(settings.colors(for: .light)?.background == "#e1e2e7")
+        #expect(settings.colors(for: .dark)?.background == "#3f3f3f")
     }
 
     /// The chrome around the terminal (safe areas, transparent bar region) is
@@ -105,10 +157,10 @@ struct TerminalThemeSettingsTests {
 
         let reloaded = TerminalThemeSettings(defaults: defaults)
         #expect(reloaded.darkSelection == .dracula)
-        #expect(reloaded.lightSelection == .vesper)
+        #expect(reloaded.lightSelection == .followSystem)
     }
 
-    @Test func unknownPersistedSelectionFallsBackToVesper() throws {
+    @Test func unknownPersistedSelectionFallsBackToTheDefaults() throws {
         let (defaults, cleanup) = try makeDefaults()
         defer { cleanup() }
         defaults.set("removed-theme", forKey: "terminal-theme")
@@ -116,21 +168,11 @@ struct TerminalThemeSettingsTests {
         defaults.set("removed-theme", forKey: "terminal-theme-dark")
         let settings = TerminalThemeSettings(defaults: defaults)
 
-        #expect(settings.lightSelection == .vesper)
+        #expect(settings.lightSelection == .followSystem)
         #expect(settings.darkSelection == .vesper)
     }
 
     @Test func curatedCatalogEntriesExistInThePinnedPackage() {
         #expect(TerminalThemeOption.missingCatalogThemeNames.isEmpty)
-    }
-
-    @Test func changingThemeKeepsTheExistingTerminalSession() {
-        let terminal = TerminalScreenView.makeConfiguredTerminal()
-        let session = terminal.terminalSession
-        let theme = TerminalThemeOption.vesper.terminalTheme
-
-        #expect(terminal.applyTheme(theme))
-        #expect(terminal.appliedTheme == theme)
-        #expect(terminal.terminalSession === session)
     }
 }

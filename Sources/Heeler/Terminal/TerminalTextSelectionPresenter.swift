@@ -1,16 +1,24 @@
-import GhosttyTerminal
 import UIKit
 
 @MainActor
 enum TerminalTextSelectionPresenter {
-    static func present(_ request: TerminalTextSelectionRequest, from sourceView: UIView) {
+    /// Chat's Select Text: the whole message in the reading font, selected.
+    static func present(
+        text: String, font: UIFont, adjustsFontForContentSizeCategory: Bool,
+        accessibilityIdentifier: String, from sourceView: UIView
+    ) {
+        present(
+            TerminalTextSelectionViewController(
+                text: text, font: font,
+                adjustsFontForContentSizeCategory: adjustsFontForContentSizeCategory,
+                accessibilityIdentifier: accessibilityIdentifier),
+            from: sourceView)
+    }
+
+    private static func present(_ selection: TerminalTextSelectionViewController, from sourceView: UIView) {
         guard let presentingViewController = sourceView.nearestPresentingViewController else {
             return
         }
-
-        let selection = TerminalTextSelectionViewController(
-            text: request.text,
-            anchorRange: request.anchorRange)
         let navigation = UINavigationController(rootViewController: selection)
         navigation.modalPresentationStyle = .pageSheet
         navigation.sheetPresentationController?.detents = [.large()]
@@ -21,12 +29,20 @@ enum TerminalTextSelectionPresenter {
 @MainActor
 final class TerminalTextSelectionViewController: UIViewController {
     private let text: String
-    private let anchorRange: NSRange?
+    private let font: UIFont
+    private let adjustsFontForContentSizeCategory: Bool
+    private let textAccessibilityIdentifier: String
     private let textView = UITextView()
 
-    init(text: String, anchorRange: NSRange?) {
+    init(
+        text: String, font: UIFont,
+        adjustsFontForContentSizeCategory: Bool,
+        accessibilityIdentifier: String
+    ) {
         self.text = text
-        self.anchorRange = anchorRange
+        self.font = font
+        self.adjustsFontForContentSizeCategory = adjustsFontForContentSizeCategory
+        textAccessibilityIdentifier = accessibilityIdentifier
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -37,7 +53,7 @@ final class TerminalTextSelectionViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Select Text"
+        title = String(localized: "Select Text")
         view.backgroundColor = .systemBackground
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             barButtonSystemItem: .done,
@@ -47,13 +63,14 @@ final class TerminalTextSelectionViewController: UIViewController {
         textView.translatesAutoresizingMaskIntoConstraints = false
         textView.backgroundColor = .systemBackground
         textView.textColor = .label
-        textView.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
+        textView.font = font
+        textView.adjustsFontForContentSizeCategory = adjustsFontForContentSizeCategory
         textView.isEditable = false
         textView.isSelectable = true
         textView.alwaysBounceVertical = true
         textView.textContainerInset = UIEdgeInsets(top: 16, left: 12, bottom: 16, right: 12)
         textView.text = text
-        textView.accessibilityIdentifier = "terminal.text-selection"
+        textView.accessibilityIdentifier = textAccessibilityIdentifier
         view.addSubview(textView)
 
         NSLayoutConstraint.activate([
@@ -63,24 +80,12 @@ final class TerminalTextSelectionViewController: UIViewController {
             textView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
 
-        textView.selectedRange = Self.normalizedSelectionRange(
-            anchorRange,
-            textLength: (text as NSString).length)
+        textView.selectedRange = NSRange(location: 0, length: (text as NSString).length)
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         textView.scrollRangeToVisible(textView.selectedRange)
-    }
-
-    static func normalizedSelectionRange(_ range: NSRange?, textLength: Int) -> NSRange {
-        guard let range,
-            range.location <= textLength,
-            range.length <= textLength - range.location
-        else {
-            return NSRange(location: 0, length: textLength)
-        }
-        return range
     }
 
     @objc private func dismissSelection() {
@@ -89,7 +94,9 @@ final class TerminalTextSelectionViewController: UIViewController {
 }
 
 extension UIView {
-    fileprivate var nearestPresentingViewController: UIViewController? {
+    /// The view controller a sheet presents from: the one showing this view,
+    /// or whatever it already presents.
+    var nearestPresentingViewController: UIViewController? {
         var responder: UIResponder? = self
         while let current = responder {
             if let viewController = current as? UIViewController {

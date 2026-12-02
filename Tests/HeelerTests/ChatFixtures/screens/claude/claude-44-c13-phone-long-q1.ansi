@@ -1,0 +1,40 @@
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mdescriptions beyond a short one each. Q1 header "Storage": [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m"Which storage approach should the sync service use for [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55moffline drafts, given that the app must keep working on [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mflaky networks and older devices?" options "SQLite with a [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mwrite-ahead log, synced in batches (Recommended)", "Plain [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mJSON files per draft, uploaded one by one", "Core Data with[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mCloudKit mirroring, if the account allows it". Q2 header [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m"Conflicts": "How should conflicts be resolved when the [0m[48;2;55;55;55m    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55msame draft was edited on two devices before either of them [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mreconnected to the server?" options "Last writer wins, [0m[48;2;55;55;55m     [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mkeeping the older copy in history (Recommended)", "Ask the [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55muser to pick a version, showing both side by side", "Merge [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mline by line, falling back to asking on overlap". Q3 header[0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m"Retries": "When should the app retry uploads that failed,[0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mand how long should it keep trying before it gives up and [0m[48;2;55;55;55m  [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mtells the user about the failure?" optio[0m[48;2;55;55;55m                    [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mns "Exponential backoff up to an hour, then notify [0m[48;2;55;55;55m         [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55m(Recommended)", "Retry on every launch and network change, [0m[48;2;55;55;55m [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mnever give up", "Retry three times within a minute, then [0m[48;2;55;55;55m   [0m
+[0m[48;2;55;55;55m  [0m[38;2;255;255;255m[48;2;55;55;55mshow an error". Then reply with my answers only.[0m[48;2;55;55;55m            [0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────[0m
+[0m[38;2;153;153;153m← [0m[38;2;0;0;0m[48;2;177;185;249m ☐ Storage [0m ☐ Conflicts  ☐ Retries  ✔ Submit  →
+
+[0m[2m│[0m [0m[1m[38;2;255;255;255mWhich storage approach should the sync service use for [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255moffline drafts, given that the app must keep working on [0m
+[0m[2m│[0m [0m[1m[38;2;255;255;255mflaky networks and older devices?[0m
+
+[0m[38;2;177;185;249m❯ [0m[38;2;153;153;153m1. [0m[38;2;177;185;249mSQLite with a write-ahead log, synced in batches[0m
+     [0m[38;2;177;185;249m(Recommended)[0m
+     [0m[38;2;153;153;153mDurable local store, efficient batch sync.[0m
+  [0m[38;2;153;153;153m2. [0mPlain JSON files per draft, uploaded one by one
+     [0m[38;2;153;153;153mSimple files, per-draft uploads.[0m
+  [0m[38;2;153;153;153m3. [0mCore Data with CloudKit mirroring, if the account allows
+     it
+     [0m[38;2;153;153;153mApple-managed sync when available.[0m
+  [0m[38;2;153;153;153m4. Type something.[0m
+[0m[38;2;153;153;153m──────────────────────────────────────────────────────────────[0m
+  5. Chat about this
+
+[0m[38;2;153;153;153mEnter to select · Tab/Arrow keys to navigate · Esc to cancel[0m

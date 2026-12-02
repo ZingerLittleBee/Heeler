@@ -4,6 +4,9 @@ import SwiftUI
 struct WorkspaceTerminalDetailView: View {
     let terminal: ConsoleTerminal
     let console: ConsoleStore
+    /// The core whose Terminal this screen opened on. It outlives the screen: a
+    /// remount at this address is still that Terminal.
+    let corePin: TerminalCorePin
     let settings: TerminalSettings
     let activity: AppActivityCoordinator
     let onSelectAgent: (ConsoleAgent.ID) -> Void
@@ -12,6 +15,13 @@ struct WorkspaceTerminalDetailView: View {
     /// Keyboard state in from the screen that selected this terminal and
     /// out to an Agent the drawer routes to; see `ShellTerminalView`.
     var keyboardHandoff: TerminalKeyboardHandoff? = nil
+    /// The surface Agent details open on; nil counts as the terminal.
+    var agentSurface: AgentDetailSurfaceSettings? = nil
+    /// Where the terminal's screen hears and measures the keyboard. Nil gives
+    /// it one of its own on UIKit's center; a test passes one it drives.
+    var keyboardInset: TerminalKeyboardInset? = nil
+    /// Where Back goes: the Console, or the Agent this was pushed over.
+    var backTitle = String(localized: "Back to Console")
     let onBack: () -> Void
 
     @State private var ownerID = UUID()
@@ -22,7 +32,13 @@ struct WorkspaceTerminalDetailView: View {
     @State private var isCreatingTerminal = false
     @State private var createFailure: String?
     @State private var retryID = 0
-    @Environment(\.colorScheme) private var colorScheme
+    /// A departure the terminal's screen made for an Agent that opens on
+    /// Chat, while the keyboard goes down there. Held here, since that screen
+    /// can go first: the pane a shell starts its Agent in stops being a
+    /// terminal, and the pool lets it go at the next inventory change, on a
+    /// Herdr TUI Host often before UIKit reports the keyboard gone (#644).
+    @State private var departureAwaitingKeyboardHide: ShellTerminalView.AgentDeparture?
+    @Environment(\.themeAppearance) private var themeAppearance
     @Environment(\.detailSurfaceEdges) private var surfaceEdges
     /// This window, so a remount of this screen takes its terminal over.
     @Environment(\.agentSceneRouting) private var sceneRouting
@@ -36,7 +52,7 @@ struct WorkspaceTerminalDetailView: View {
     }
 
     private var themePalette: TerminalThemePalette {
-        settings.themes.selection(for: colorScheme).palette(for: colorScheme)
+        settings.themes.selection(for: themeAppearance).palette(for: themeAppearance)
     }
 
     /// The states before and after the terminal draw on its surface too,
@@ -45,10 +61,15 @@ struct WorkspaceTerminalDetailView: View {
     /// would flash under them before every shell.
     private func terminalSurface(@ViewBuilder _ content: () -> some View) -> some View {
         ZStack {
-            settings.themes.selection(for: colorScheme).surfaceBackground(for: colorScheme)
+            settings.themes.selection(for: themeAppearance).surfaceBackground(for: themeAppearance)
                 .ignoresSafeArea(edges: surfaceEdges)
             content()
         }
+    }
+
+    /// Closing a window changes nothing `isSelected` reads.
+    private var windowHasEnded: Bool {
+        console.hasSceneEnded(sceneRouting?.sceneID, on: terminal.hostID)
     }
 
     private var isMissing: Bool {
@@ -57,22 +78,46 @@ struct WorkspaceTerminalDetailView: View {
             && !console.terminals.contains(where: { $0.id == terminal.id && $0.terminalID == terminal.terminalID })
     }
 
+    /// The pool's entry while this screen shows its terminal.
+    private var shownEntry: TerminalConnectionPool.Entry? {
+        guard let entry, console.terminalConnections.entries[poolKey] === entry else { return nil }
+        return entry
+    }
+
+    /// The Agent this shell has started. Another core's Agent at this
+    /// address is no Agent of this Terminal's.
+    private var startedAgentID: ConsoleAgent.ID? {
+        guard let agentID = terminal.agentID, !console.hasLeftCore(corePin, on: terminal.hostID)
+        else { return nil }
+        return agentID
+    }
+
+    /// Whether `id`'s detail opens on Chat rather than its terminal. The
+    /// drawer's Agents are this Terminal's Workspace on the same Host, so the
+    /// same core pin applies to them as to a started one.
+    private func opensOnChat(_ id: ConsoleAgent.ID) -> Bool {
+        guard let agentSurface, let agent = console.detailAgent(for: id) else { return false }
+        return AgentDetailView.openingSurface(
+            for: agent, console: console, preferred: agentSurface.preferred, keepingTo: corePin) == .chat
+    }
+
     var body: some View {
         Group {
             if isMissing {
                 terminalSurface {
                     TerminalStatusDialog(
-                        glyph: .symbol("terminal"),
-                        title: "Terminal Closed",
-                        message: "This pane is no longer available on the Host.",
+                        systemImage: "terminal",
+                        title: String(localized: "Terminal Closed"),
+                        message: console.terminalEndedMessage(keepingTo: corePin, on: terminal.hostID)
+                            ?? String(localized: "This pane is no longer available on the Host."),
                         palette: themePalette,
                         dimsBackground: false
                     ) {
-                        Button("Back to Console") { onBack() }
+                        Button(backTitle) { onBack() }
                             .buttonStyle(.terminalStatusSecondary)
                     }
                 }
-            } else if let entry, console.terminalConnections.entries[poolKey] === entry {
+            } else if let entry = shownEntry {
                 ShellTerminalView(
                     store: entry.store,
                     agentID: .init(hostID: terminal.hostID, paneID: terminal.paneID),
@@ -80,35 +125,50 @@ struct WorkspaceTerminalDetailView: View {
                     activity: activity,
                     isReturning: false,
                     isClosingTerminal: isClosing,
-                    onCloseTerminal: { closeTerminal() },
+                    onCloseTerminal: console.capabilities(for: terminal.hostID).closeTab
+                        ? { @MainActor @Sendable in closeTerminal() } : nil,
+                    finishedMessage: console.terminalEndedMessage(keepingTo: corePin, on: terminal.hostID),
                     managesLifecycle: false,
+                    offersTakeOver: console.capabilities(for: terminal.hostID).takeOver,
                     surfaceRetention: entry.surfaceRetention,
                     title: terminal.displayTitle,
-                    backTitle: "Back to Console",
+                    hostName: console.hostName(for: terminal.hostID),
+                    backTitle: backTitle,
+                    copyablePaneID: console.capabilities(for: terminal.hostID).copyablePaneID(terminal.paneID),
                     workspaceDrawer: workspaceDrawer,
                     keyboardHandoff: keyboardHandoff,
                     backReturnsToAgent: false,
+                    startedAgentID: startedAgentID,
+                    onAgentStarted: { onSelectAgent($0) },
+                    chatDepartures: AgentChatDepartures(
+                        opensOnChat: { opensOnChat($0) },
+                        awaitingKeyboardHide: $departureAwaitingKeyboardHide),
+                    keyboardInsetOverride: keyboardInset,
                     onBack: { onBack() })
             } else if let failure {
                 terminalSurface {
                     TerminalStatusDialog(
-                        glyph: .symbol("exclamationmark.triangle"),
-                        title: "Couldn't Open Terminal",
+                        systemImage: "exclamationmark.triangle",
+                        title: String(localized: "Couldn't Open Terminal"),
                         message: failure,
                         palette: themePalette,
                         dimsBackground: false
                     ) {
                         Button("Try Again") { retryID += 1 }
                             .buttonStyle(.terminalStatusPrimary)
-                        Button("Back to Console") { onBack() }
+                        Button(backTitle) { onBack() }
                             .buttonStyle(.terminalStatusSecondary)
                     }
                 }
             } else {
                 terminalSurface {
-                    TerminalStatusDialog(
-                        glyph: .progress, title: "Opening Terminal…",
-                        palette: themePalette, dimsBackground: false)
+                    HostLinkStatus(
+                        link: .opening,
+                        hostName: console.hostName(for: terminal.hostID),
+                        title: String(localized: "Opening Terminal…"),
+                        detail: nil,
+                        theme: settings.themes.selection(for: themeAppearance),
+                        appearance: themeAppearance)
                 }
                 // The keyboard this screen inherits must not drop while
                 // the connection is prepared; see `TerminalKeyboardHolder`.
@@ -125,7 +185,9 @@ struct WorkspaceTerminalDetailView: View {
         .navigationBarBackButtonHidden(true)
         // A terminal left for another tab or screen comes back pooled:
         // claimed before the first frame, it never shows Opening Terminal.
-        .onAppear { reclaimPooledEntry() }
+        .onAppear {
+            reclaimPooledEntry()
+        }
         .task(id: LoadIdentity(
             identity: identity,
             generation: console.hostConnectionGenerations[terminal.hostID],
@@ -150,9 +212,20 @@ struct WorkspaceTerminalDetailView: View {
                 }
             }
         }
-        .onChange(of: terminal.agentID, initial: true) { _, agentID in
-            if let agentID { onSelectAgent(agentID) }
+        // A shown terminal leaves for its Agent itself, once it has settled
+        // the keyboard; see `ShellTerminalView.leave(_:)`.
+        .onChange(of: startedAgentID, initial: true) { _, agentID in
+            if let agentID {
+                if shownEntry == nil { onSelectAgent(agentID) }
+            } else if case .started = departureAwaitingKeyboardHide {
+                departureAwaitingKeyboardHide = nil
+            }
         }
+        .modifier(AgentKeyboardDeparture(
+            awaitingHide: $departureAwaitingKeyboardHide,
+            // Where the terminal's screen hears the keyboard.
+            notificationCenter: keyboardInset?.notificationCenter ?? .default,
+            complete: completeDeparture))
         .alert("Couldn't Close Terminal", isPresented: Binding(
             get: { closeFailure != nil }, set: { if !$0 { closeFailure = nil } })
         ) {
@@ -166,6 +239,20 @@ struct WorkspaceTerminalDetailView: View {
             Button("OK", role: .cancel) { createFailure = nil }
         } message: {
             Text(createFailure ?? "")
+        }
+        .portPreview(console: console, hostID: terminal.hostID, directory: terminal.pane.cwd)
+    }
+
+    /// Routes as this screen now stands, which may have changed while the
+    /// keyboard went down.
+    private func completeDeparture(_ departure: ShellTerminalView.AgentDeparture) {
+        switch departure {
+        case .started(let id):
+            // The Agent may have ended while the keyboard went down.
+            guard startedAgentID == id else { return }
+            onSelectAgent(id)
+        case .drawer(let target, _):
+            workspaceDrawer?.onSelect(target)
         }
     }
 
@@ -184,13 +271,10 @@ struct WorkspaceTerminalDetailView: View {
             isCreatingTerminal: isCreatingTerminal)
     }
 
-    /// A new tab opens beside this one, in its directory. Like Agent
-    /// detail's Open Terminal, a pane without a usable directory offers no
-    /// New Terminal rather than letting herdr pick some other Pane's cwd.
+    /// A new tab opens beside this one, in its directory.
     private var creationRequest: ShellTerminalCreationRequest? {
-        let cwd = terminal.cwd
-        guard cwd.hasPrefix("/") else { return nil }
-        return ShellTerminalCreationRequest(workspaceID: terminal.workspaceID, cwd: cwd)
+        console.capabilities(for: terminal.hostID)
+            .newTerminalRequest(workspaceID: terminal.workspaceID, cwd: terminal.cwd)
     }
 
     private func createTerminal() {
@@ -200,11 +284,15 @@ struct WorkspaceTerminalDetailView: View {
             defer { isCreatingTerminal = false }
             do {
                 let created = try await console.createShellTerminal(creationRequest, on: terminal.hostID)
-                guard let target = console.terminals.first(where: {
-                    $0.hostID == terminal.hostID && $0.terminalID == created.terminalID
-                }) else {
+                guard let target = await console.waitForTerminal(created, on: terminal.hostID) else {
                     keyboardHandoff?.cancelShellTerminal()
-                    createFailure = "The terminal was created, but its Workspace hasn't refreshed yet."
+                    createFailure = String(localized: "The terminal was created, but its Workspace hasn't refreshed yet.")
+                    return
+                }
+                // The user may have gone Back or picked another terminal
+                // while the new one waited to list.
+                guard isSelected() else {
+                    keyboardHandoff?.cancelShellTerminal()
                     return
                 }
                 onSelectTerminal(target)
@@ -228,11 +316,12 @@ struct WorkspaceTerminalDetailView: View {
             hostID: terminal.hostID, identity: identity, ownerID: ownerID,
             sceneID: sceneRouting?.sceneID,
             generation: console.hostConnectionGenerations[terminal.hostID],
+            corePin: corePin,
             isPresented: { isSelected() })
     }
 
     private func load() async {
-        guard !isMissing else { return }
+        guard !isMissing, !windowHasEnded else { return }
         failure = nil
         if let entry, entry.store.identity != identity {
             console.terminalConnections.release(
@@ -244,10 +333,18 @@ struct WorkspaceTerminalDetailView: View {
                 hostID: terminal.hostID, identity: identity, ownerID: ownerID,
                 sceneID: sceneRouting?.sceneID,
                 generation: console.hostConnectionGenerations[terminal.hostID],
+                corePin: corePin,
+                retainsWhenHidden: console.capabilities(for: terminal.hostID).retainsHiddenTerminals,
                 isPresented: { isSelected() },
-                runTerminal: console.terminalRunner(for: terminal.hostID))
+                runTerminal: console.terminalRunner(for: terminal.hostID, keepingTo: corePin))
             guard !Task.isCancelled else {
                 retryAfterSpuriousDisappear()
+                return
+            }
+            // The window closed while this waited, past its `sceneDidEnd`.
+            guard !windowHasEnded else {
+                console.terminalConnections.release(
+                    hostID: terminal.hostID, identity: identity, ownerID: ownerID)
                 return
             }
             entry = selected
@@ -286,11 +383,11 @@ struct WorkspaceTerminalDetailView: View {
         Task { @MainActor in
             defer { isClosing = false }
             do {
-                try await console.closePane(terminal.paneID, on: terminal.hostID)
+                try await console.closePane(terminal.paneID, on: terminal.hostID, keepingTo: corePin)
                 await console.terminalConnections.remove(hostID: terminal.hostID, identity: identity)
                 onBack()
             } catch {
-                closeFailure = error.localizedDescription
+                closeFailure = ConsoleStore.tabCloseFailureMessage(for: error)
             }
         }
     }

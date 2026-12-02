@@ -18,7 +18,7 @@ enum HerdrWire {
             data = try JSONEncoder().encode(request)
         } catch {
             throw TransportError.malformedResponse(
-                "failed to encode request for \(method): \(error)")
+                String(localized: "failed to encode request for \(method): \(String(describing: error))"))
         }
         return String(decoding: data, as: UTF8.self) + "\n"
     }
@@ -48,10 +48,12 @@ enum HerdrWire {
     /// Each herdr API connection serves one request, so the response on a
     /// connection is always for that connection's sole in-flight request.
     /// Success results still require an exact id match. Errors do not: herdr
-    /// 0.8.0 answers unparseable requests with `id: ""`, and
-    /// `events.subscribe` probe failures use a derived id that does not
-    /// echo the request id. Without this fallback those requests would pend
-    /// until the deadline instead of failing with the server's error (#177).
+    /// 0.8.0 answers unparseable requests with `id: ""` (0.9.2 and later
+    /// still do for invalid JSON and non-string ids), and herdr 0.8.0 to
+    /// 0.9.1 answer `events.subscribe` probe failures with a derived id that
+    /// does not echo the request id. Without this fallback those requests
+    /// would pend until the deadline instead of failing with the server's
+    /// error (#177).
     static func decodeResult<R: Decodable>(
         _ type: R.Type, fromResponseLine data: Data, requestID: String
     ) throws -> R {
@@ -61,7 +63,7 @@ enum HerdrWire {
             envelope = try JSONDecoder().decode(ResponseEnvelope<R>.self, from: lineData)
         } catch {
             let preview = String(decoding: lineData.prefix(200), as: UTF8.self)
-            throw TransportError.malformedResponse("undecodable response line: \(preview)")
+            throw TransportError.malformedResponse(String(localized: "undecodable response line: \(preview)"))
         }
         // Errors are attributable to the connection's sole in-flight request
         // even when id correlation is off (empty id, subscribe probe ids).
@@ -70,10 +72,10 @@ enum HerdrWire {
         }
         guard envelope.id == requestID else {
             throw TransportError.malformedResponse(
-                "response id \(envelope.id ?? "<none>") does not match request id \(requestID)")
+                String(localized: "response id \(envelope.id ?? "<none>") does not match request id \(requestID)"))
         }
         guard let result = envelope.result else {
-            throw TransportError.malformedResponse("response has neither result nor error")
+            throw TransportError.malformedResponse(String(localized: "response has neither result nor error"))
         }
         return result
     }

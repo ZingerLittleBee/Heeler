@@ -2,11 +2,19 @@ import Foundation
 
 /// The app-side abstraction that executes herdr API requests over SSH.
 /// UI code talks to Transport, never to SSH primitives (ADR 0011).
-protocol Transport: Sendable {
+protocol Transport: HostServices, HostNotificationFiles, AmpChatHost {
+    /// The catalog route this connection reached (ADR 0022); nil where the
+    /// transport does not know one.
+    var routeID: UUID? { get }
+
     /// Verifies the server speaks a protocol version we support and returns
     /// its identity. Must be the first herdr API call on every new connection
     /// path; Host-local session discovery may run before it.
     func ping() async throws -> ServerInfo
+
+    /// A liveness probe has its own budget, independent of ordinary requests.
+    /// Its soft deadline must not cancel a still-recoverable SSH channel open.
+    func ping(timeout: Duration) async throws -> ServerInfo
 
     /// Lists the local herdr sessions visible to this SSH account. This is a
     /// Host-level capability and does not depend on the currently selected
@@ -45,6 +53,11 @@ protocol Transport: Sendable {
     /// herdr's own spellings, shared with `pane.send_keys` / `pane.send_input`.
     func sendAgentKeys(_ params: AgentSendKeysParams) async throws
 
+    /// Types text into a Pane (`pane.send_input`), bracketed as a paste when
+    /// the program enabled bracketed paste. herdr passes it on unchecked, so
+    /// callers send one line of safe text and never keys this way.
+    func sendPaneInput(_ params: PaneSendInputParams) async throws
+
     /// Starts a new Agent: the new-agent flow (#12, User Story 8 — dispatch
     /// work from the road). Creates a fresh herdr tab in the chosen workspace,
     /// starts the requested agent in its root pane, and returns the Agent once
@@ -74,8 +87,9 @@ protocol Transport: Sendable {
     /// resolves the repository from the source workspace's cwd (a non-git cwd
     /// fails with `not_git_worktree`) and returns a new workspace whose root
     /// pane already runs a shell, so this variant skips `tab.create` and
-    /// starts the agent in that pane directly (the `agent_pane_busy`
-    /// readiness retry still applies). `request.workspaceID` is the *source*
+    /// starts the agent in that pane directly (the shell-readiness retry on
+    /// `agent_pane_busy` and on herdr 0.9.4's canonical-mode refusal still
+    /// applies). `request.workspaceID` is the *source*
     /// workspace; the started agent lives in the returned worktree workspace
     /// and surfaces through the normal snapshot/delta machinery.
     func startAgentInNewWorktree(
@@ -86,8 +100,9 @@ protocol Transport: Sendable {
     /// `workspace.create` opens the remote directory as its own Workspace
     /// (no existing Workspace required) and returns a root pane already
     /// running a shell, so this variant skips `tab.create` and starts the
-    /// agent in that pane directly (the `agent_pane_busy` readiness retry
-    /// still applies). `request.workspaceID` is unused; the started agent
+    /// agent in that pane directly (the shell-readiness retry on
+    /// `agent_pane_busy` and on herdr 0.9.4's canonical-mode refusal still
+    /// applies). `request.workspaceID` is unused; the started agent
     /// lives in the returned Workspace and surfaces through the normal
     /// snapshot/delta machinery.
     func startAgentInNewWorkspace(
@@ -112,6 +127,13 @@ protocol Transport: Sendable {
     /// id; returns once the server acknowledges.
     func closeTab(_ params: TabTarget) async throws
 
+    /// Moves a Pane into a new Tab of another Workspace, or into a Workspace
+    /// of its own (`pane.move`). What runs in the Pane keeps running; a Pane
+    /// that changes Workspace gets a new id, which the result names. The move
+    /// surfaces in the Console through the normal snapshot/delta machinery (a
+    /// `pane.moved` membership event triggers a re-snapshot).
+    func movePane(_ params: PaneMoveParams) async throws -> PaneMoveResponse
+
     /// Lists git worktrees for the repository containing `workspaceID`.
     /// Console detail uses this only to obtain branch presentation because
     /// `session.snapshot` already carries repository and checkout identity.
@@ -127,9 +149,18 @@ protocol Transport: Sendable {
         onDispatched: @escaping @Sendable (WorktreeRemovalRequest) async -> Void
     ) async throws -> WorktreeRemovedResponse
 
-    /// Marks the viewed Agent seen through `agent.focus`. herdr 0.9.0 also
-    /// focuses its Tab and marks every Pane in that Tab seen. Callers must
-    /// refresh the entire Host rather than synthesize a selected-row status.
+    /// Marks the viewed Agent seen through `agent.focus`. herdr makes the
+    /// Agent's Tab the server's active Tab and marks every Pane in it seen.
+    /// It emits no status event for that change, although a Pane-scoped
+    /// `pane.agent_status_changed` subscription still reports the new
+    /// statuses from its own polling. Callers must refresh the entire Host
+    /// rather than synthesize a selected-row status. Later completions in
+    /// that Tab read Idle, not Done, while no herdr client is attached or the
+    /// attached one has focus. On every supported herdr except 0.9.0 the call
+    /// also moves attached herdr clients, and their next keystrokes, to that
+    /// Tab: through the shared view on 0.8.x and earlier, and through the
+    /// client focus projection since 0.9.1. A direct `agent attach` or
+    /// `terminal attach` stays on its terminal.
     func focusAgent(_ target: AgentTarget) async throws
 
     /// Renames an Agent (`agent.rename`): the Console management action
@@ -171,45 +202,6 @@ protocol Transport: Sendable {
     /// targets share the bounded Host channel admission budget.
     func attachTerminal(_ request: TerminalAttachRequest) async throws -> TerminalAttachSession
 
-    /// Stages one normalized app-owned image in private Host temporary
-    /// storage. Concrete transports own destination selection, restrictive
-    /// permissions, partial-file handling, and atomic completion (ADR 0006).
-    func stageImage(
-        _ image: PreparedImage,
-        progress: @escaping @Sendable (AttachmentStageProgress) async -> Void
-    ) async throws -> StagedImage
-
-    /// Stages one app-owned file in private Host temporary storage. The file
-    /// follows the same SFTP, permission, and atomic-completion policy as images.
-    func stageFile(
-        _ file: PreparedFile,
-        progress: @escaping @Sendable (AttachmentStageProgress) async -> Void
-    ) async throws -> StagedFile
-
-    /// Reads the Notification Registration file (v1, `plugin/README.md`)
-    /// from the Heeler plugin's config dir on this Host; nil when no
-    /// device has registered yet. Throws
-    /// `NotificationRegistrationError.pluginNotInstalled` when the plugin is
-    /// absent, so the ceremony can tell "install the plugin" apart from a
-    /// broken read (#72).
-    func readNotificationRegistration() async throws -> Data?
-
-    /// Atomically replaces the Notification Registration file with
-    /// `contents` (temp file + rename per the v1 contract), creating it when
-    /// absent. Same plugin gate as the read.
-    func replaceNotificationRegistration(_ contents: Data) async throws
-
-    /// Reads the plugin's `notify.json` config from this Host's Heeler
-    /// plugin config dir (the registration file's sibling; `plugin/README.md`);
-    /// nil when the plugin has no config file yet. Same plugin gate as the
-    /// registration read. Carries the custom Push Relay base URL (#76).
-    func readNotificationConfig() async throws -> Data?
-
-    /// Atomically replaces the plugin's `notify.json` config with `contents`
-    /// (temp file + rename), creating it when absent. Same plugin gate as the
-    /// registration write.
-    func replaceNotificationConfig(_ contents: Data) async throws
-
     /// Reads the plugin's `sidebar.json` snapshot (v1, `plugin/README.md`)
     /// from this Host's Heeler plugin config dir; nil when the file is
     /// absent, including Hosts whose plugin predates the snapshot. Throws
@@ -223,52 +215,31 @@ protocol Transport: Sendable {
     /// on Hosts the plugin does not support (native Windows).
     func readHeelerPlugin() async throws -> HeelerPluginInstallation?
 
-    /// Lists the skills / custom slash commands installed for a kind on this
-    /// Host: global sources under the remote home plus project sources under
-    /// the query's project root, per `SkillSourceCatalog`. Kinds without a
-    /// catalog entry return empty. Reads the filesystem over exec, so
-    /// alternative transports without a Host process environment report
-    /// nothing by default.
-    func listSkills(_ query: SkillListQuery) async throws -> [AgentSkill]
+    /// Runs one change to the Host's Heeler plugin: the herdr CLI for install
+    /// and uninstall, the session's `plugin.enable` request for enable.
+    /// Throws `HeelerPluginStepError` when herdr refuses or fails the step,
+    /// and `TransportError.hostFeatureUnavailable` on native Windows Hosts.
+    func runHeelerPluginStep(_ step: HeelerPluginStep) async throws
 
-    /// Reads one skill document in full (capped) for the on-demand content
-    /// view; `path` is what the skills probe reported. Same transport caveat
-    /// as `listSkills`.
-    func readSkillFile(atPath path: String) async throws -> String
+    /// The version the plugin branch holds now, read with the Host's own
+    /// git, which herdr's install also uses. Throws `PluginBranchVersionError`
+    /// when the Host cannot fetch or parse it, and
+    /// `TransportError.hostFeatureUnavailable` on native Windows Hosts.
+    func readPluginBranchVersion() async throws -> PluginVersion
 
-    /// Reads one byte range of a Host file. A file that only ever grows — an
-    /// Agent's session transcript — is followed by asking for what has not
-    /// been read yet, so a screen can show a running figure without pulling
-    /// the whole file on every look.
-    func readFileSlice(_ range: RemoteFileRange) async throws -> RemoteFileSlice
+    /// Reads one Agent's current record (`agent.get`). Chat re-reads it to
+    /// notice the Agent's session changing, which no event reports.
+    func agentInfo(_ target: AgentTarget) async throws -> Agent
+
+    /// The processes in a Pane's foreground job (`pane.process_info`). Chat
+    /// reads how the Agent's program was launched from their arguments.
+    func paneProcessInfo(paneID: String) async throws -> PaneProcessInfo
 
     /// The context window, in tokens, of the model an Agent's session names
     /// as `provider/model`, as the Agent's own CLI on the Host reports it.
     /// `nil` when the CLI is absent or does not know the model; a session
     /// figure is then shown without its window (#325).
     func modelContextWindow(selector: String) async throws -> Int?
-
-    /// Lists the files inside one untracked directory: one git script over
-    /// one exec, using the top level from the latest Changes read. Entries
-    /// carry no line counts. Git-level outcomes throw `ChangesReadError`; a
-    /// git read past its deadline throws `TransportError.gitTimedOut`.
-    /// Transports that cannot run git on a Host throw
-    /// `ChangesReadError.unavailable` by default.
-    func listUntrackedDirectory(
-        _ request: UntrackedDirectoryRequest
-    ) async throws -> UntrackedDirectoryListing
-
-    /// Reads the Changes of the Checkout containing `request.directory`:
-    /// one git script over one exec, resolved and parsed by `GitProbe`.
-    /// Git-level outcomes throw `ChangesReadError`; a git read past its
-    /// deadline throws `TransportError.gitTimedOut`. Transports that cannot
-    /// run git on a Host throw `ChangesReadError.unavailable` by default.
-    func readChanges(_ request: ChangesReadRequest) async throws -> CheckoutChangesRead
-
-    /// Reads one file's patch in its resolved Checkout, including both paths
-    /// for a rename and an empty-file comparison for an untracked file.
-    /// Transports without Host git throw `ChangesReadError.unavailable`.
-    func readFilePatch(_ request: FilePatchRequest) async throws -> FilePatch
 
     /// Whether the underlying connection to the Host is still alive. The
     /// reconnect machinery (#18) decides "re-subscribe on this connection or
@@ -278,12 +249,30 @@ protocol Transport: Sendable {
     /// Tears the connection down explicitly, ending every channel it
     /// carries. Terminal: a closed Transport is not reusable.
     func close() async throws
+
+    /// Tears down an unresponsive or superseded connection without waiting
+    /// for graceful protocol shutdown over a dead link.
+    func abandon() async
 }
 
 extension Transport {
+    var routeID: UUID? { nil }
+
+    func abandon() async {
+        try? await close()
+    }
+
+    func ping(timeout: Duration) async throws -> ServerInfo {
+        try await ping()
+    }
+
     /// Test doubles and alternative transports that do not expose Host-level
     /// session discovery can opt out without inventing sessions.
     func listSessions() async throws -> [HerdrSession] { [] }
+
+    func movePane(_ params: PaneMoveParams) async throws -> PaneMoveResponse {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Move to Workspace"))
+    }
 
     func availableAgentKinds() async throws -> [SupportedAgentKind] {
         []
@@ -303,76 +292,19 @@ extension Transport {
             detail: "This transport cannot create shell terminals.")
     }
 
-    func listSkills(_ query: SkillListQuery) async throws -> [AgentSkill] {
-        []
-    }
-
-    func readSkillFile(atPath path: String) async throws -> String {
-        throw TransportError.channelFailed(
-            detail: "This transport cannot read skill files.")
-    }
-
-    /// Test doubles and alternative transports without Host files can decline
-    /// without emulating an SSH library; a follower then shows only what the
-    /// Host reports elsewhere.
-    func readFileSlice(_ range: RemoteFileRange) async throws -> RemoteFileSlice {
-        throw TransportError.channelFailed(
-            detail: "This transport cannot read Host files.")
-    }
-
     /// A transport without Host commands knows no model windows.
     func modelContextWindow(selector: String) async throws -> Int? { nil }
 
-    /// A transport without Host commands cannot list an untracked directory.
-    func listUntrackedDirectory(
-        _ request: UntrackedDirectoryRequest
-    ) async throws -> UntrackedDirectoryListing {
-        throw ChangesReadError.unavailable
+    func agentInfo(_ target: AgentTarget) async throws -> Agent {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 
-    /// A transport without Host commands cannot run git, and says so
-    /// rather than reporting an empty Checkout.
-    func readChanges(_ request: ChangesReadRequest) async throws -> CheckoutChangesRead {
-        throw ChangesReadError.unavailable
+    func paneProcessInfo(paneID: String) async throws -> PaneProcessInfo {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 
-    /// A transport without Host commands cannot read a file's patch.
-    func readFilePatch(_ request: FilePatchRequest) async throws -> FilePatch {
-        throw ChangesReadError.unavailable
-    }
-
-    /// Non-SSH test doubles and alternative transports can state that SFTP is
-    /// unavailable without importing or emulating an SSH library.
-    func stageImage(
-        _ image: PreparedImage,
-        progress: @escaping @Sendable (AttachmentStageProgress) async -> Void
-    ) async throws -> StagedImage {
-        throw AttachmentStagingError.sftpUnavailable
-    }
-
-    func stageFile(
-        _ file: PreparedFile,
-        progress: @escaping @Sendable (AttachmentStageProgress) async -> Void
-    ) async throws -> StagedFile {
-        throw AttachmentStagingError.sftpUnavailable
-    }
-
-    /// Test doubles and alternative transports without a Host-side plugin
-    /// can report its absence without emulating the plugin CLI.
-    func readNotificationRegistration() async throws -> Data? {
-        throw NotificationRegistrationError.pluginNotInstalled
-    }
-
-    func replaceNotificationRegistration(_ contents: Data) async throws {
-        throw NotificationRegistrationError.pluginNotInstalled
-    }
-
-    func readNotificationConfig() async throws -> Data? {
-        throw NotificationRegistrationError.pluginNotInstalled
-    }
-
-    func replaceNotificationConfig(_ contents: Data) async throws {
-        throw NotificationRegistrationError.pluginNotInstalled
+    func sendPaneInput(_ params: PaneSendInputParams) async throws {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
     }
 
     /// Test doubles and alternative transports without a Host-side plugin
@@ -384,6 +316,16 @@ extension Transport {
     func readHeelerPlugin() async throws -> HeelerPluginInstallation? {
         throw TransportError.channelFailed(
             detail: "This transport cannot list herdr plugins.")
+    }
+
+    func runHeelerPluginStep(_ step: HeelerPluginStep) async throws {
+        throw TransportError.channelFailed(
+            detail: "This transport cannot change herdr plugins.")
+    }
+
+    func readPluginBranchVersion() async throws -> PluginVersion {
+        throw TransportError.channelFailed(
+            detail: "This transport cannot read the plugin branch.")
     }
 
     func listWorktrees(forWorkspaceID workspaceID: String) async throws -> WorktreeListResponse {
@@ -434,6 +376,7 @@ enum SupportedAgentKind: String, CaseIterable, Identifiable, Sendable, Equatable
 
     var id: String { rawValue }
 
+    /// Product names, the same in every language.
     var displayName: String {
         switch self {
         case .pi: "Pi"
@@ -480,21 +423,25 @@ enum SupportedAgentKind: String, CaseIterable, Identifiable, Sendable, Equatable
 struct AgentLaunchRequest: Sendable, Equatable {
     let kind: String
     let name: String
-    let arguments: [String]
+    var arguments: [String]
     let workspaceID: String?
     /// Working directory for the fresh tab, carried when the launch starts
     /// from another agent's screen and should land in the same place. Nil
     /// lets herdr fall back to the workspace's own directory.
     let cwd: String?
-    /// Label for the tab the launch creates. Nil labels the tab with the
-    /// agent's name; see `resolvedTabLabel`. Kept separate from `name`
-    /// because herdr constrains agent names to a lowercase slug while a tab
-    /// label accepts any text.
+    /// Explicit label for the tab the launch creates. Nil leaves the tab
+    /// unnamed so herdr or a plugin can title it. Kept separate from the
+    /// slug-constrained agent name because a tab label accepts any text.
     let tabLabel: String?
+    /// Environment for the shell herdr types the Agent into, as a Launch
+    /// Preset sets it (#622): an Account's folder variable and any others.
+    /// It rides on the call that creates the pane; values are passed as
+    /// given, the home folder already expanded.
+    let environment: [String: String]
 
     init(
         kind: String, name: String, arguments: [String] = [], workspaceID: String? = nil,
-        cwd: String? = nil, tabLabel: String? = nil
+        cwd: String? = nil, tabLabel: String? = nil, environment: [String: String] = [:]
     ) {
         self.kind = kind
         self.name = name
@@ -502,11 +449,58 @@ struct AgentLaunchRequest: Sendable, Equatable {
         self.workspaceID = workspaceID
         self.cwd = cwd
         self.tabLabel = tabLabel
+        self.environment = environment
     }
 
-    /// The label the launch's tab should carry: the explicit tab label when
-    /// one was given, otherwise the agent's name.
-    var resolvedTabLabel: String { tabLabel ?? name }
+    /// The creating call's `env`; nil keeps it off the wire.
+    var environmentParameter: [String: String]? { environment.isEmpty ? nil : environment }
+}
+
+/// An agent role saved on a herdr-core Host, by the name New Agent starts it with.
+struct AgentTemplate: Sendable, Hashable, Identifiable {
+    let name: String
+    let description: String
+
+    var id: String { name }
+}
+
+/// How a Terminal's program ended for good. A nil `code`: no exit, as after a kill.
+struct ProgramExit: Sendable, Equatable {
+    let code: Int?
+}
+
+/// A launch whose program ended before the launch finished: before Heeler
+/// finished setting up what it started (on tmux, the window closed with its
+/// program, and the session with it, before the session was marked), or
+/// before the program showed running. tmux keeps no exit code, so `exit` has
+/// none there.
+struct ProgramEndedAtLaunch: Error, Equatable {
+    let exit: ProgramExit
+}
+
+/// A Template launch on a herdr-core Host. Its name goes out as the core's
+/// `terminal.run` wants it, so it has no kind or arguments, and a nil `name` leaves
+/// the Terminal unnamed. `newWorkspace` is a browsed directory, in place of
+/// `workspaceID`, and `worktree` a new checkout of `workspaceID`'s repository.
+struct TemplateLaunchRequest: Sendable, Equatable {
+    let template: String
+    let name: String?
+    let workspaceID: String?
+    let cwd: String?
+    let newWorkspace: NewWorkspaceSpec?
+    let worktree: WorktreeSpec?
+
+    init(
+        template: String, name: String?, workspaceID: String?, cwd: String?,
+        newWorkspace: NewWorkspaceSpec? = nil, worktree: WorktreeSpec? = nil
+    ) {
+        self.template = template
+        self.name = name
+        self.workspaceID = workspaceID
+        self.cwd = cwd
+        self.newWorkspace = newWorkspace
+        self.worktree = worktree
+    }
 }
 
 /// The one-shot API request behind Open Terminal and New Terminal. `cwd` is
@@ -599,10 +593,12 @@ typealias ModelContextWindowResolver = @Sendable (String) async throws -> Int?
 struct WorktreeSpec: Sendable, Equatable {
     let branch: String?
     let base: String?
+    let sourceDirectory: String?
 
-    init(branch: String? = nil, base: String? = nil) {
+    init(branch: String? = nil, base: String? = nil, sourceDirectory: String? = nil) {
         self.branch = branch
         self.base = base
+        self.sourceDirectory = sourceDirectory
     }
 }
 
@@ -706,6 +702,12 @@ enum RemoteHostPath {
         windowsRoot(of: path) != nil && isSafeWindowsPath(path)
     }
 
+    /// Whether a Terminal or a session can start in this directory: an absolute POSIX
+    /// path always, and a Windows one where the caller says its Host may have them.
+    static func isStartDirectory(_ path: String, allowingWindows: Bool) -> Bool {
+        path.hasPrefix("/") || (allowingWindows && isWindowsAbsolute(path))
+    }
+
     static func childPath(_ parent: String, name: String) -> String {
         let separator = windowsRoot(of: parent)?.separator ?? "/"
         if let last = parent.last, isSeparator(last, windows: windowsRoot(of: parent) != nil) {
@@ -734,6 +736,50 @@ enum RemoteHostPath {
 
     /// A folder label that recognizes the Host's separators rather than the
     /// local device's POSIX path conventions. Roots keep their useful name.
+    static func middleTruncated(_ path: String, limit: Int = 26) -> String {
+        guard path.count > limit else { return path }
+        let separator: Character = windowsRoot(of: path)?.separator ?? "/"
+        var components = path.split(separator: separator, omittingEmptySubsequences: false).map(String.init)
+        guard components.count > 2, let last = components.popLast() else {
+            return "…" + path.suffix(max(limit - 1, 1))
+        }
+        let ellipsis = "\(separator)…\(separator)"
+        var head = [components.removeFirst()]
+        if head == [""], !components.isEmpty { head.append(components.removeFirst()) }
+        var tail = [last]
+        func joined(_ head: [String], _ tail: [String]) -> String {
+            head.joined(separator: String(separator)) + ellipsis + tail.joined(separator: String(separator))
+        }
+        guard joined(head, tail).count <= limit else {
+            let lastOnly = "…\(separator)" + last
+            return lastOnly.count <= limit ? lastOnly : "…" + path.suffix(max(limit - 1, 1))
+        }
+        while !components.isEmpty {
+            let withTail = joined(head, [components.last ?? ""] + tail)
+            let withHead = joined(head + [components.first ?? ""], tail)
+            if tail.count <= head.count || withHead.count > limit, withTail.count <= limit {
+                tail.insert(components.removeLast(), at: 0)
+            } else if withHead.count <= limit {
+                head.append(components.removeFirst())
+            } else {
+                break
+            }
+        }
+        if components.isEmpty { return path }
+        return joined(head, tail)
+    }
+
+    static func abbreviatingHome(_ path: String, home: String?) -> String {
+        guard var home, !home.isEmpty else { return path }
+        while home.count > 1, let last = home.last, last == "/" || last == "\\" { home.removeLast() }
+        guard home.count > 1 else { return path }
+        if path == home { return "~" }
+        guard path.hasPrefix(home), let next = path.dropFirst(home.count).first, next == "/" || next == "\\" else {
+            return path
+        }
+        return "~" + path.dropFirst(home.count)
+    }
+
     static func lastComponent(of path: String) -> String {
         let root = windowsRoot(of: path)
         let rootEnd = root?.end ?? (path.hasPrefix("/") ? path.index(after: path.startIndex) : path.startIndex)
@@ -801,6 +847,9 @@ enum RemoteHostPath {
 struct RemoteDirectoryListing: Sendable, Equatable {
     let directories: [String]
     let truncated: Bool
+    /// The names in `directories` that are symbolic links to a directory.
+    /// Only a listing that follows links has any.
+    var symbolicLinks: Set<String> = []
 }
 
 /// A coding agent process running inside a herdr Pane.
@@ -841,7 +890,9 @@ struct Agent: Sendable, Equatable {
     let paneID: String
     let cwd: String
     /// The Agent process's directory in the last snapshot, separate from
-    /// the launch directory used by Open Terminal, Skills and Agent rows.
+    /// `cwd`, which Open Terminal, Skills and Agent rows use: herdr's launch
+    /// directory on a Herdr TUI Host, and on herdr-core this same sample
+    /// once there is one.
     let foregroundCwd: String?
     let revision: Int
 
@@ -928,6 +979,56 @@ struct Agent: Sendable, Equatable {
     private static func nonEmpty(_ value: String?) -> String? {
         value.flatMap { $0.isEmpty ? nil : $0 }
     }
+
+    /// Returns a copy carrying an external conversation title (such as Antigravity CLI's
+    /// annotation title) in place of the terminal's OSC title.
+    func applyingConversationTitle(_ conversationTitle: String) -> Agent {
+        Agent(
+            terminalID: terminalID,
+            kind: kind,
+            title: conversationTitle,
+            status: status,
+            workspaceID: workspaceID,
+            tabID: tabID,
+            paneID: paneID,
+            cwd: cwd,
+            revision: revision,
+            name: name,
+            terminalTitle: conversationTitle,
+            terminalTitleStripped: conversationTitle,
+            paneTitle: paneTitle,
+            agentSession: agentSession,
+            tokens: tokens,
+            stateLabels: stateLabels,
+            stateChangeSeq: stateChangeSeq,
+            foregroundCwd: foregroundCwd
+        )
+    }
+
+    /// Returns a copy with untracked terminal-title fields cleared so a confirmed untitled
+    /// conversation does not fall back to the shell directory during Rename.
+    func clearingUntrackedConversationTitle() -> Agent {
+        Agent(
+            terminalID: terminalID,
+            kind: kind,
+            title: "",
+            status: status,
+            workspaceID: workspaceID,
+            tabID: tabID,
+            paneID: paneID,
+            cwd: cwd,
+            revision: revision,
+            name: name,
+            terminalTitle: nil,
+            terminalTitleStripped: nil,
+            paneTitle: paneTitle,
+            agentSession: agentSession,
+            tokens: tokens,
+            stateLabels: stateLabels,
+            stateChangeSeq: stateChangeSeq,
+            foregroundCwd: foregroundCwd
+        )
+    }
 }
 
 /// Where the herdr API socket lives on a Host. Home-relative locations are
@@ -967,6 +1068,15 @@ indirect enum TransportError: Error, Sendable, Equatable {
     /// an unexpected host key. Carries the underlying failure so screens can
     /// reuse the existing guidance while naming the Jump Host as the culprit.
     case jumpHostFailed(TransportError)
+    /// The Host's Overlay Network could not carry the first hop: it is gone,
+    /// not signed in, failed to start, or could not reach the peer. Never
+    /// wrapped in `.jumpHostFailed` — the overlay sits in front of the Jump
+    /// Host, which was never contacted (ADR 0021).
+    case overlayFailed(network: String, reason: OverlayFailure)
+    /// Every one of the Host's routes failed (ADR 0022). Each failure is
+    /// that route's own, named by the route; a Host with a single route
+    /// reports its failure directly instead.
+    case noRouteReached([RouteFailure])
     /// The Jump Host accepted SSH authentication but its server or key policy
     /// prohibits the direct-tcpip channel required to reach the Host.
     case tcpForwardingUnavailable
@@ -997,6 +1107,10 @@ indirect enum TransportError: Error, Sendable, Equatable {
     /// the well-known install prefixes. The API socket can still work — that
     /// is why the Console may list Agents while Attach fails (#206).
     case herdrBinaryNotFound
+    /// The launcher of the Host's herdr endpoint (Pairing Code v2, ADR 0023)
+    /// could not run: exit 126 or 127, so it is missing, not executable, or
+    /// could not start herdr. Carries the launcher's path.
+    case herdrLauncherNotFound(path: String)
     /// libssh2 cannot distinguish a listening Unix socket rejected by SSH
     /// policy from a stale socket file. The Host needs either herdr started or
     /// stream-local forwarding enabled; presenting a narrower cause would be
@@ -1026,6 +1140,107 @@ indirect enum TransportError: Error, Sendable, Equatable {
     /// link health and must not trigger a redial or an automatic retry: the
     /// exec can remain alive until its remote watchdog ends the process group.
     case gitTimedOut
+    /// A core mutation, or input written to a Rex block, may already have
+    /// run. Never automatically replay it.
+    case coreMutationOutcomeUnknown
+    /// No program on the exec's PATH or at the installer's path identifies
+    /// itself as herdr-core.
+    case herdrCoreNotInstalled
+    /// Nothing answered at the core's socket. Connecting never starts a core.
+    /// A socket file left behind has two causes that SSH cannot tell apart: a
+    /// stopped or crashed core, or an SSH server refusing socket forwarding.
+    case herdrCoreNotRunning(socketPath: String, socketFilePresent: Bool)
+    /// The core just reported itself running and SSH still refuses its socket,
+    /// which leaves one cause of the two `herdrCoreNotRunning` cannot tell apart.
+    case herdrCoreForwardingRefused(socketPath: String)
+    /// The core cannot serve this app. `command` is `herdr-core update` by the
+    /// probed path. Never retried: the same core gives the same answer.
+    case herdrCoreUpdateRequired(command: String)
+    /// The core's socket path does not fit this Host's limit, so nothing can
+    /// connect to it however often the app tries.
+    case herdrCoreSocketPathTooLong(path: String, limit: Int)
+    /// The core, or on native Windows the exec's `cmd` line, cannot take the Host's
+    /// session name, so nothing ran. `reason` is whole sentences saying why.
+    case herdrCoreSessionNameRefused(reason: String)
+    /// Nothing was sent: the action came from one core's Terminals and the link
+    /// now reaches another, or none yet. Addresses are only unique within a core,
+    /// so it waits for that link's snapshot instead (ADR 0031).
+    case herdrCoreInventoryStale
+    /// Nothing was sent: the action came from a detail opened on one core's
+    /// Terminal and the Host now serves another, whose Terminal has that address.
+    /// Unlike `.herdrCoreInventoryStale` no snapshot mends it (ADR 0031).
+    case herdrCoreTerminalGone
+    /// The Host's login shell finds no program that says it is tmux (ADR 0044).
+    case tmuxNotInstalled
+    /// The Host's tmux is older than `TmuxVersion.minimum`. `version` is the one
+    /// found. Never retried: the same tmux gives the same answer.
+    case tmuxUpdateRequired(version: String)
+    /// No tmux server answers on the Host's socket. Connecting never starts one,
+    /// and the user starting one is all it takes, so it is retried.
+    case tmuxServerNotRunning(socketName: String)
+    /// New Workspace on a Mac whose server is not running. A server started
+    /// over SSH would sit outside the Mac's login session (ADR 0044).
+    case tmuxStartOnMac
+    /// The Pane an Attach showed is gone, or Heeler's session no longer holds
+    /// it: its window closed, or it moved to another (ADR 0045).
+    case tmuxPaneGone
+    /// Nothing was sent: the action came from a detail opened on one tmux
+    /// server's Pane, and the Host now runs another server, whose pane ids
+    /// start over. The tmux Host's `.herdrCoreTerminalGone`.
+    case tmuxServerGone
+    /// A Rex terminal's output stopped, and starting its stream again did not
+    /// bring it back (ADR 0051). Reattach opens it afresh.
+    case rexTerminalOutputUnavailable
+    /// A Rex terminal's redraw, its whole history, is too long to paint
+    /// (ADR 0051). Reattaching meets the same history until it is cleared.
+    case rexTerminalHistoryTooLong
+    /// Nothing was sent: the action came from a detail opened on one Rex
+    /// server's terminal, and the Host now runs another server. The Rex
+    /// Host's `.tmuxServerGone`.
+    case rexServerGone
+    /// A Rex Host stores no socket, and looking for one found no Rex on the
+    /// Host (ADR 0049).
+    case rexNotInstalled
+    /// Looking for a Rex Host's socket failed. `reason` is one sentence.
+    case rexLookupFailed(reason: String)
+    /// No Rex server listens at the socket, or none was found. Connecting never
+    /// starts one, and the user starting one is all it takes, so it is retried.
+    case rexServerNotRunning(socketPath: String?)
+    /// A server listens at the socket and SSH still refuses to open it: the SSH
+    /// server does not allow stream-local forwarding.
+    case rexForwardingRefused(socketPath: String)
+    /// SSH refused the socket, and the Host could not say whether a server
+    /// listens there, which leaves both causes open.
+    case rexSocketUnreachable(socketPath: String)
+    /// Rex refused this SSH account, or the account may not use the socket
+    /// found, named when it is a socket's permissions that refuse it.
+    case rexAccountRefused(socketPath: String?)
+    /// Rex does not speak the API revision this build does. `offered` is the
+    /// newest revision it named, nil when it named none. Never retried.
+    case rexUnsupportedRevision(offered: Int?)
+    /// Rex answered a request with an error, in its own words and code. The
+    /// Rex Host's `.apiRejected`, retried for the same reason.
+    case rexRejected(code: String, message: String)
+    /// Rex answered in a shape this build cannot read. The Rex Host's
+    /// `.malformedResponse`. `detail` is one sentence.
+    case rexAnswerUnreadable(String)
+    /// Chat could not read a Rex terminal's screen with certainty: Rex's
+    /// answer showed something this build does not decode, or the grid
+    /// changed under the read (ADR 0055). Nothing was typed. It names no
+    /// version, since a screen showing what this build was never shown says
+    /// nothing about Rex's.
+    case rexScreenUnreadable
+    /// A Chat transcript operation exceeded its own deadline. Like
+    /// `.gitTimedOut` this says nothing about link health: a slow file read
+    /// over a weak link must not redial the Host and rebuild its terminals.
+    case hostFileTimedOut
+    /// The Host refused a Chat transcript operation with an SFTP status other
+    /// than "no such file", such as permission denied.
+    case hostFileUnreadable(status: UInt64)
+    /// OpenCode's database answered a Chat query with a failure that is not
+    /// a store problem Chat names on its own: it is busy, it cannot be
+    /// opened, or the reader failed. `detail` is one sentence for the user.
+    case hostStoreUnreadable(detail: String)
     /// The request's task was cancelled before completing. Resource cleanup
     /// may outlive the caller; a dispatched git exec waits for its bounded
     /// remote exit instead of abandoning the channel.
@@ -1038,6 +1253,12 @@ indirect enum TransportError: Error, Sendable, Equatable {
     /// The channel failed outside the known failure shapes; carries the
     /// underlying description for diagnostics.
     case channelFailed(detail: String)
+    /// The remote attach command exited nonzero. Carries the line herdr last
+    /// printed outside its alternate screen, when there was one, because the
+    /// status alone cannot say which herdr failed or why (#431). A native
+    /// Windows terminal controller's exit carries no line: its stderr is not
+    /// kept, and its stdout is JSON records, not terminal output.
+    case attachExited(status: Int32, output: String?)
     case hostFeatureUnavailable(feature: String)
 
     /// Whether reconnecting without user intervention can plausibly recover.
@@ -1051,22 +1272,71 @@ indirect enum TransportError: Error, Sendable, Equatable {
         // A rejection is retryable because herdr's error codes are open-ended
         // and most of them describe a target that moved, not a broken setup.
         case .sshUnreachable, .timedOut, .cancelled, .channelFailed,
-            .apiRejected:
+            .attachExited, .apiRejected, .herdrCoreNotRunning, .herdrCoreInventoryStale,
+            .tmuxServerNotRunning, .rexServerNotRunning, .rexSocketUnreachable, .rexRejected:
             true
         case .authenticationFailed, .tcpForwardingUnavailable,
             .deviceKeyCorrupt, .rsaKeyCorrupt, .rsaSignatureUnsupported,
             .hostKeyRejected, .hostKeyMismatch,
-            .socketNotFound, .herdrBinaryNotFound, .protocolVersionMismatch,
-            .streamLocalOpenFailed, .gitTimedOut, .hostFeatureUnavailable,
-            .homeDirectoryUnresolvable, .invalidDirectoryPath,
+            .socketNotFound, .herdrBinaryNotFound, .herdrLauncherNotFound,
+            .protocolVersionMismatch,
+            .streamLocalOpenFailed, .gitTimedOut, .hostFileTimedOut, .hostFileUnreadable,
+            .hostStoreUnreadable, .hostFeatureUnavailable, .coreMutationOutcomeUnknown,
+            .herdrCoreNotInstalled, .herdrCoreUpdateRequired, .herdrCoreSocketPathTooLong,
+            .herdrCoreSessionNameRefused,
+            .herdrCoreForwardingRefused, .herdrCoreTerminalGone,
+            .tmuxNotInstalled, .tmuxUpdateRequired, .tmuxPaneGone, .tmuxServerGone, .tmuxStartOnMac,
+            .rexTerminalOutputUnavailable, .rexTerminalHistoryTooLong, .rexServerGone, .rexNotInstalled,
+            .rexLookupFailed, .rexForwardingRefused,
+            .rexAccountRefused, .rexUnsupportedRevision, .homeDirectoryUnresolvable, .invalidDirectoryPath,
             .eventsChannelAlreadyOpen,
-            .terminalChannelAlreadyOpen, .malformedResponse:
+            .terminalChannelAlreadyOpen, .malformedResponse, .rexAnswerUnreadable, .rexScreenUnreadable:
             false
         // A Jump Host is retryable exactly when the failure behind it is: a
         // rebooting VPS should reconnect on its own, a rejected key should not.
         case .jumpHostFailed(let underlying):
             underlying.isRetryable
+        // Any route that may come back on its own is worth another race: the
+        // LAN address refused away from home must not stop the overlay route.
+        // A changed key on a route that cannot reach another machine stops
+        // the race, as it stops a single route, until the user decides.
+        case .noRouteReached(let failures):
+            !failures.contains(where: \.isHostKeySecurityFailure)
+                && failures.contains { $0.error.isRetryable }
+        // A peer that is asleep, a slow node, or a device awaiting approval
+        // can recover on its own; a missing network, a sign-in, a malformed
+        // setting, an address the network never reaches, or a start failure
+        // that outlasted its retries needs the user.
+        case .overlayFailed(_, let reason):
+            switch reason {
+            case .unreachable, .timedOut, .notReady:
+                true
+            case .notConfigured, .catalogUnreadable, .misconfigured, .invalidDestination,
+                .loginRequired, .signedOut, .startFailed:
+                false
+            }
         }
+    }
+}
+
+/// One route's failure in `TransportError.noRouteReached`.
+struct RouteFailure: Sendable, Equatable {
+    /// The route as `SSHRoute.label` names it.
+    let route: String
+    /// Whether the route's address may name another machine on the
+    /// device's current network (`SSHRoute.mayNameAnotherMachine`).
+    let mayNameAnotherMachine: Bool
+    let error: TransportError
+    /// The catalog route that failed (`SSHRoute.id`), when known.
+    var routeID: UUID? = nil
+
+    /// A changed host key on a route whose address names the same machine
+    /// wherever the device is: an Overlay Network address, one resolved by a
+    /// Jump Host, or a public address or DNS name. A LAN address can be
+    /// answered by another machine away from home, so its changed key is
+    /// excused.
+    var isHostKeySecurityFailure: Bool {
+        !mayNameAnotherMachine && error.isHostKeySecurityFailure
     }
 }
 
@@ -1076,4 +1346,13 @@ struct HerdrAPIError: Error, Sendable, Equatable {
     /// without pinning the code's JSON type.
     let code: String
     let message: String
+
+    /// herdr 0.9.4's macOS refusal of an `agent.start` whose launch line is
+    /// longer than the terminal's canonical input limit while the fresh
+    /// shell is still in canonical mode. Only "canonical mode" marks it: the
+    /// sibling "could not determine canonical input capacity" is a different
+    /// failure.
+    var isCanonicalModeRefusal: Bool {
+        code == "agent_start_input_failed" && message.contains("canonical mode")
+    }
 }

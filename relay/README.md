@@ -32,7 +32,7 @@ plain Node.
 ### `POST /push`
 
 Request body (JSON, ≤ 8 KB). Bodies **without** `kind` are the original
-alert path and must remain byte-identical to the pre-Live-Activity relay.
+alert path, and the Live Activity path never changes what they produce.
 `kind: "liveactivity"` selects the Live Activity path. Any other `kind`
 value, or a `kind` field on an alert body, is `bad_kind`.
 
@@ -40,14 +40,16 @@ value, or a `kind` field on an alert body, is `bad_kind`.
 
 | Field      | Type   | Required | Meaning |
 | ---------- | ------ | -------- | ------- |
-| `token`    | string | yes      | APNs device token, lowercase hex (16–200 chars). |
+| `token`    | string | yes      | APNs device token, lowercase hex (16–1024 chars). Apple fixes no length; `plugin/test-vectors/push-token-v1.json` holds this rule and the plugin's to the same cases. |
 | `env`      | string | yes      | `production` or `sandbox` — which APNs environment the token belongs to, per device entry in the registration file. |
 | `envelope` | string | yes      | The notification envelope (see `plugin/README.md`), forwarded verbatim. Opaque to the relay. |
 | `collapse` | string | no       | Opaque collapse key, ≤ 64 bytes; passed through as `apns-collapse-id` so a newer status replaces an older one. |
 
 The relay wraps the envelope in a `mutable-content: 1` alert push with a
 generic fallback title/body (the app's service extension rewrites them after
-decrypting) and enforces Apple's 4 KB payload cap before forwarding.
+decrypting) and the `default` sound, and enforces Apple's 4 KB payload cap
+before forwarding. iOS plays nothing for an alert without a sound; with one,
+the user can still turn it off under Settings > Notifications > Heeler.
 
 #### Live Activity path (`kind: "liveactivity"`)
 
@@ -69,8 +71,10 @@ The APNs request uses `apns-push-type: liveactivity` and
 `apns-topic: ${APNS_TOPIC}.push-type.liveactivity` (suffix-derived from the
 existing topic; no extra config var). The body is `aps` only —
 `timestamp`, `event`, `content-state: {counts, envelope}`, and the optional
-dates — never `alert` or `mutable-content`. The same 4 KB payload cap
-applies.
+dates. Updates also include a numeric `relevance-score` derived from counts
+according to [the Live Activity contract](../docs/agents/live-activity-contract.md).
+End events omit it. The body never includes `alert` or `mutable-content`.
+The same 4 KB payload cap applies.
 
 ### Responses
 

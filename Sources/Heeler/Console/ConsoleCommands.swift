@@ -5,7 +5,7 @@ struct ConsoleCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            buttons(for: [.newAgent])
+            buttons(for: [.newAgent, .resumeConversation])
         }
         CommandGroup(replacing: .appSettings) {
             buttons(for: [.settings])
@@ -13,7 +13,7 @@ struct ConsoleCommands: Commands {
         CommandMenu("Agents") {
             ForEach(
                 ConsoleCommandShortcut.all.filter { shortcut in
-                    shortcut.action != .newAgent && shortcut.action != .settings
+                    ![.newAgent, .resumeConversation, .settings].contains(shortcut.action)
                 }
             ) { shortcut in
                 commandButton(shortcut)
@@ -41,7 +41,10 @@ struct ConsoleCommands: Commands {
 
 extension ConsoleCommandShortcut {
     var modifiers: EventModifiers {
-        requiresShift ? [.command, .shift] : [.command]
+        var modifiers: EventModifiers = .command
+        if requiresShift { modifiers.insert(.shift) }
+        if requiresOption { modifiers.insert(.option) }
+        return modifiers
     }
 }
 

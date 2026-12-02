@@ -18,20 +18,21 @@ struct AgentActivityContentBuilderTests {
             agent: Agent(terminalID: "terminal", kind: "claude", title: "task", status: .working,
                          workspaceID: "workspace", tabID: "tab", paneID: "w1:p1", cwd: "/work/heeler",
                          revision: 1, tokens: ["branch": "**literal**"]),
-            workspaceLabel: "Heeler", repositoryCheckout: nil)
+            workspaceLabel: "Heeler", repositoryCheckout: nil, backend: .core)
         let layout = AgentRowLayout(rows: [
             [.init(.workspace, bold: true), .init(.custom("branch"), fg: HexColor("#abc"))],
-            [.init(.host, dim: true)], [.init(.directory)],
+            [.init(.host, dim: true), .init(.backend)], [.init(.directory), .init(.path)],
         ])
         let content = try #require(AgentActivityContentBuilder.make(
             agents: [row], hostName: "Studio Mac", key: key, layout: layout))
         let details = try opened(content)
         #expect(details.agents.first?.rows == [
             [.init(text: "Heeler", bold: true), .init(text: " · "), .init(text: "**literal**", fg: "#abc")],
-            [.init(text: "Studio Mac", dim: true)], [.init(text: "/work/heeler")],
+            [.init(text: "Studio Mac", dim: true), .init(text: " · "), .init(text: "core")],
+            [.init(text: "heeler"), .init(text: " · "), .init(text: "/work/heeler")],
         ])
         let wire = String(decoding: try JSONEncoder().encode(content), as: UTF8.self)
-        #expect(!wire.contains("/work/heeler") && !wire.contains("**literal**"))
+        #expect(!wire.contains("/work/heeler") && !wire.contains("heeler") && !wire.contains("**literal**"))
     }
 
     @Test func oversizedConfiguredRowsFallBackToIdentityBeforeDroppingAgents() throws {
@@ -132,6 +133,35 @@ struct AgentActivityContentBuilderTests {
 
         #expect(desire.counts == .init(working: 1, blocked: 0, done: 0))
         #expect(desire.agents.map(\.paneID) == ["w:p4"])
+    }
+
+    /// The relay and the widget know three statuses, so Error is Blocked to them.
+    @Test func anErrorAgentCountsAndReadsAsBlocked() throws {
+        let desire = try #require(
+            AgentActivityContentBuilder.desire(
+                from: [
+                    agent("w:p1", .working),
+                    agent("w:p2", .blocked),
+                    agent("w:p3", .error),
+                ],
+                hostName: "mbp"))
+
+        #expect(desire.counts == .init(working: 1, blocked: 2, done: 0))
+        #expect(desire.agents.map(\.paneID) == ["w:p2", "w:p3", "w:p1"])
+        #expect(desire.agents.map(\.status) == ["blocked", "blocked", "working"])
+    }
+
+    @Test func anErrorAgentAloneKeepsAnActivityAlive() {
+        #expect(AgentActivityContentBuilder.desire(from: [agent("w:p1", .error)], hostName: "mbp") != nil)
+    }
+
+    @Test func anErrorAgentKeepsItsOwnWordInAConfiguredStatusField() throws {
+        let layout = AgentRowLayout(rows: [[.init(.status)]])
+        let desire = try #require(
+            AgentActivityContentBuilder.desire(
+                from: [agent("w:p1", .error)], hostName: "mbp", layout: layout))
+
+        #expect(desire.agents.first?.rows?.first?.first?.text == "Error")
     }
 
     @Test func returnsNilWhenNothingIsEligible() {

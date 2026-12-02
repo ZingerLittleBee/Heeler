@@ -464,6 +464,7 @@ struct MessageJumpControlView: View {
     private static let nudge: CGFloat = 44
 
     @State private var isLifted = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if availability.isVisible {
@@ -472,8 +473,8 @@ struct MessageJumpControlView: View {
                     jumpButton(
                         .older,
                         systemImage: "chevron.up",
-                        label: "Earlier message",
-                        hint: "Scrolls the Agent to the previous message you sent",
+                        label: String(localized: "Earlier message"),
+                        hint: String(localized: "Scrolls the Agent to the previous message you sent"),
                         action: onOlder)
                 }
                 if availability.showsOlder, availability.showsNewer {
@@ -489,8 +490,8 @@ struct MessageJumpControlView: View {
                     jumpButton(
                         .newer,
                         systemImage: "chevron.down",
-                        label: "Newer message",
-                        hint: "Scrolls the Agent to the next message you sent, then back to live output",
+                        label: String(localized: "Newer message"),
+                        hint: String(localized: "Scrolls the Agent to the next message you sent, then back to live output"),
                         action: onNewer)
                 }
             }
@@ -501,9 +502,9 @@ struct MessageJumpControlView: View {
                     .frame(width: TerminalEdgeTabBackground.width)
             }
             .edgeDockLift(isLifted: $isLifted, onMove: onMove, onDrop: onDrop)
-            .transition(.scale(scale: 0.85).combined(with: .opacity))
+            .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
             .foregroundStyle(palette.foreground)
-            .animation(.snappy(duration: 0.22), value: availability)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: availability)
             .disabled(!availability.isEnabled)
             .accessibilityElement(children: .contain)
             .accessibilityAction(named: "Move up") {
@@ -560,19 +561,29 @@ struct TerminalEdgeTabButtonStyle: ButtonStyle {
     let highlight: Color
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .frame(
-                width: TerminalEdgeTabBackground.width,
-                height: MessageJumpControlView.buttonSize)
-            .background {
-                TerminalEdgeTabBackground.shape
-                    .fill(highlight.opacity(configuration.isPressed ? 0.16 : 0))
-                    .padding(.vertical, 4)
-            }
-            .scaleEffect(configuration.isPressed ? 0.9 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .frame(width: MessageJumpControlView.buttonSize, alignment: .trailing)
-            .contentShape(.rect)
+        Content(configuration: configuration, highlight: highlight)
+    }
+
+    private struct Content: View {
+        let configuration: Configuration
+        let highlight: Color
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            configuration.label
+                .frame(
+                    width: TerminalEdgeTabBackground.width,
+                    height: MessageJumpControlView.buttonSize)
+                .background {
+                    TerminalEdgeTabBackground.shape
+                        .fill(highlight.opacity(configuration.isPressed ? 0.16 : 0))
+                        .padding(.vertical, 4)
+                }
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+                .frame(width: MessageJumpControlView.buttonSize, alignment: .trailing)
+                .contentShape(.rect)
+        }
     }
 }
 
@@ -626,18 +637,28 @@ struct TerminalFloatingButtonStyle: ButtonStyle {
     let highlight: Color
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .frame(
-                width: MessageJumpControlView.buttonSize,
-                height: MessageJumpControlView.buttonSize)
-            .background {
-                Circle()
-                    .fill(highlight.opacity(configuration.isPressed ? 0.16 : 0))
-                    .padding(4)
-            }
-            .scaleEffect(configuration.isPressed ? 0.9 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .contentShape(.rect)
+        Content(configuration: configuration, highlight: highlight)
+    }
+
+    private struct Content: View {
+        let configuration: Configuration
+        let highlight: Color
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            configuration.label
+                .frame(
+                    width: MessageJumpControlView.buttonSize,
+                    height: MessageJumpControlView.buttonSize)
+                .background {
+                    Circle()
+                        .fill(highlight.opacity(configuration.isPressed ? 0.16 : 0))
+                        .padding(4)
+                }
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+                .contentShape(.rect)
+        }
     }
 }
 
@@ -669,6 +690,8 @@ struct MessageJumpChromeOverlay: UIViewRepresentable {
     var onNewer: () -> Void
     /// The user docked the chrome at a new fraction; remember it.
     var onDock: (CGFloat) -> Void = { _ in }
+    /// The chrome moved, or hid on nil, so other edge controls can clear it.
+    var onFrameChange: (CGRect?) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -678,6 +701,7 @@ struct MessageJumpChromeOverlay: UIViewRepresentable {
         let container = MessageJumpChromeContainer()
         container.minimumBottomInset = minimumBottomInset
         container.edgeFraction = edgeFraction
+        container.onFrameChange = onFrameChange
         let host = UIHostingController(rootView: makeRoot(coordinator: context.coordinator))
         host.view.backgroundColor = .clear
         host.view.isOpaque = false
@@ -695,6 +719,7 @@ struct MessageJumpChromeOverlay: UIViewRepresentable {
     func updateUIView(_ container: MessageJumpChromeContainer, context: Context) {
         context.coordinator.host?.rootView = makeRoot(coordinator: context.coordinator)
         context.coordinator.onDock = onDock
+        container.onFrameChange = onFrameChange
         container.minimumBottomInset = minimumBottomInset
         // A lift in progress owns the position until it drops.
         if context.coordinator.liftBase == nil {
@@ -762,8 +787,13 @@ final class MessageJumpChromeContainer: UIView {
     /// How far the chrome could slide at the last layout, for turning a
     /// drag's points into a fraction.
     private(set) var edgeTravel: CGFloat = 0
-    /// Test seam: last frame applied to the hosted chrome, or `nil` when hidden.
-    private(set) var hostedFrame: CGRect?
+    /// Last frame applied to the hosted chrome, or `nil` when hidden.
+    private(set) var hostedFrame: CGRect? {
+        didSet {
+            if hostedFrame != oldValue { onFrameChange?(hostedFrame) }
+        }
+    }
+    var onFrameChange: ((CGRect?) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)

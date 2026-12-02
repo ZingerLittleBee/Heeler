@@ -1,12 +1,18 @@
 # Windows setup
 
-Set up a native Windows Host for Heeler, including SSH login and automatic
-startup of SSH and herdr. Use Windows 11, native herdr 0.9.3 or newer, and a
-Heeler build that includes [native Windows Host support (#399)](https://github.com/ZingerLittleBee/Heeler/issues/399).
+Set up OpenSSH and native Herdr TUI on Windows 11 for live Agents,
+terminals, and Chat in Heeler (without Pairing), including automatic startup of
+SSH and Herdr.
 
-Use the same Windows account for SSH login, herdr, coding agents, and the
-startup task. The examples use the named session `heeler-win-test`; replace
-it consistently if you choose another name.
+> [!NOTE]
+> For Herdr Core on Windows, with Chat for Claude Code, Grok Build, Pi, and Oh My Pi, finish [step 1](#1-enable-ssh) for OpenSSH and then follow [Native Windows in Connect Herdr Core](herdr-core.md#native-windows). For Rex on Windows, with Chat for the same four programs, see [Connect Rex](rex.md).
+
+## Before you start
+
+- [Heeler](https://apps.apple.com/app/id6797263135) 0.1.13 or newer on your iPhone or iPad, and native Herdr 0.9.3 or newer.
+- Windows 11 with administrator access.
+- Use the same Windows account for SSH login, Herdr, coding agents, and the startup task.
+- The examples use the named session `heeler-win-test`; replace it consistently if you choose another name.
 
 ## 1. Enable SSH
 
@@ -64,10 +70,10 @@ scope. For a VPN or Jump Host outside the local subnet, allow its trusted
 source addresses instead. See
 [Microsoft's firewall rule reference](https://learn.microsoft.com/en-us/powershell/module/netsecurity/new-netfirewallrule).
 
-## 2. Install and start native herdr
+## 2. Install and start native Herdr
 
 Open a normal PowerShell window as the account you will use for SSH. Install
-herdr with its official Windows installer:
+Herdr with its official Windows installer:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm https://herdr.dev/install.ps1 | iex"
@@ -80,10 +86,11 @@ herdr --version
 herdr remote-api-bridge --check
 ```
 
-Expect herdr 0.9.3 or newer and the bridge marker `herdr-api-bridge-v1`.
-See [herdr's native Windows guide](https://herdr.dev/docs/windows-beta/).
+Expect Herdr 0.9.3 or newer and the bridge marker `herdr-api-bridge-v1`.
+See [Herdr's native Windows guide](https://herdr.dev/docs/windows-beta/).
 
-Start the named session once in a native Windows terminal:
+Start the named session once in a normal native Windows terminal, not one
+opened as Administrator:
 
 ```powershell
 herdr --session heeler-win-test
@@ -91,7 +98,7 @@ herdr --session heeler-win-test
 
 This initializes a Workspace and shell pane. Start your configured coding
 agent inside that session from its project directory. You can detach the
-herdr client and reconnect later; the session remains running.
+Herdr client and reconnect later; the session remains running.
 
 In another PowerShell window, confirm the session is running:
 
@@ -111,23 +118,25 @@ ipconfig
 For a local account, use the username shown after the computer name in
 `whoami`. Use the IPv4 address of the active network adapter.
 
-In Heeler, add a Host manually with these values:
+In Heeler, open **Hosts**, tap **+**, and fill in the first step:
 
 | Field | Value |
 | --- | --- |
 | Address | The Windows address reachable from your phone |
-| Port | `22`, unless you configured a different SSH port |
-| Username | The Windows account running herdr |
+| User | The Windows account running Herdr |
+| Port (in More Options) | `22`, unless you configured a different SSH port |
 | Authentication | `Password` |
 | Password | The Windows account password, rather than its Windows Hello PIN |
-| Session name | `heeler-win-test` |
 
-Before trusting the first connection, compare Heeler's SSH host key
-fingerprint with the matching public host key on Windows. For Ed25519:
+Tap **Connect**. Before tapping **Trust and Continue**, compare Heeler's SSH
+host key fingerprint with the matching public host key on Windows. For Ed25519:
 
 ```powershell
 ssh-keygen -lf "$env:ProgramData\ssh\ssh_host_ed25519_key.pub"
 ```
+
+On the last step, leave **Herdr TUI · heeler-win-test** checked and add the
+Host.
 
 The connection checks should pass, and Console should show the selected
 session's Terminals and Agents. You can also check SSH from another device:
@@ -141,7 +150,7 @@ Device Key and RSA Key authentication require manual public-key
 registration. See the [key setup steps in the Windows test checklist](native-windows-testing.md#4-test-device-key-authentication)
 and [Microsoft's key-management guide](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement).
 
-## 4. Start herdr automatically at boot
+## 4. Start Herdr automatically at boot
 
 Use Task Scheduler to run the headless server under the same Windows
 account as SSH. Its command is:
@@ -151,7 +160,7 @@ herdr --session heeler-win-test server
 ```
 
 The `server` command is intended for supervised or service-style setups.
-See [herdr's CLI reference](https://herdr.dev/docs/cli-reference/#server).
+See [Herdr's CLI reference](https://herdr.dev/docs/cli-reference/#server).
 
 Find a full executable path and the account's home directory in a normal
 PowerShell window:
@@ -166,7 +175,7 @@ $env:USERPROFILE
 ```
 
 Use the stable path if it exists. Otherwise, use the path returned by
-`Get-Command` and update the task after upgrading herdr. Copy the paths
+`Get-Command` and update the task after upgrading Herdr. Copy the paths
 printed above into Task Scheduler, rather than the PowerShell expressions.
 
 Open **Task Scheduler as Administrator**, select **Create Task**, and use:
@@ -174,7 +183,7 @@ Open **Task Scheduler as Administrator**, select **Create Task**, and use:
 | Tab | Setting |
 | --- | --- |
 | General | Name: `Herdr Server`. Run as the Windows account used by Heeler. |
-| General | Select **Run whether user is logged on or not**. Clear **Do not store password**. Highest privileges are not required. |
+| General | Select **Run whether user is logged on or not**. Clear **Do not store password**. Leave **Run with highest privileges** cleared. |
 | Triggers | **At startup**, optionally delayed by 30 seconds. |
 | Actions | **Start a program**. Program: the full `herdr.exe` path printed above. |
 | Actions | Arguments: `--session heeler-win-test server`. Start in: the home directory printed above. |
@@ -189,11 +198,17 @@ configuration directory. Microsoft documents the
 [task login types](https://learn.microsoft.com/en-us/windows/win32/taskschd/principal-logontype)
 and the [default 72-hour execution limit](https://learn.microsoft.com/en-us/windows/win32/taskschd/tasksettings-executiontimelimit).
 
+From Herdr 0.9.4, an elevated server, one started with highest privileges or
+from a terminal opened as Administrator, accepts only administrator
+terminals. To let normal terminals in, start it with
+`--allow-unelevated-clients` or set `[server] allow_unelevated_clients = true`
+in Herdr's config.
+
 ### Verify the saved task
 
 First check `herdr session list --json`. If `heeler-win-test` is already
 running, wait until its agents can be stopped, then stop that session before
-testing the task. herdr rejects a second server for the same session.
+testing the task. Herdr rejects a second server for the same session.
 
 In Task Scheduler, right-click **Herdr Server** and select **Run**. Confirm
 that its status is **Running**, then run these checks in PowerShell under
@@ -204,7 +219,7 @@ Get-Service sshd | Select-Object Name, Status, StartType
 herdr --session heeler-win-test status server --json
 ```
 
-Expect `sshd` to show `Running` and `Automatic`. The herdr response should
+Expect `sshd` to show `Running` and `Automatic`. The Herdr response should
 contain `running: true` and `session: "heeler-win-test"`.
 
 The task stays **Running** while serving the session. A **Last Run Result**
@@ -223,11 +238,17 @@ after a reboot.
 
 ## Supported features and further checks
 
-Native Windows supports manual SSH connections, session selection, live
-Agents and Terminals, and directory browsing. Pairing, Changes, Skills,
-uploads, and notification registration are currently unavailable. Keep
-herdr running before connecting; Heeler does not start the Windows server
+A native Windows Herdr TUI Host supports manual SSH connections, session
+selection, live Agents and Terminals, and directory browsing. With Heeler 0.1.25 or
+newer, it also opens [Chat](chat.md) for Claude Code, Codex, Grok Build, Pi, Oh My Pi,
+Antigravity CLI, and Droid, reading each conversation's files over SFTP. Pairing,
+Usage, Changes, Skills, and notification registration are currently
+unavailable.
+Keep Herdr running before connecting; Heeler does not start the Windows server
 automatically.
+
+For a Herdr Core Host on Windows, see
+[Native Windows in Connect Herdr Core](herdr-core.md#native-windows).
 
 For resize, scrolling, reconnect, session isolation, and authentication
 acceptance checks, use the [Windows test checklist](native-windows-testing.md).

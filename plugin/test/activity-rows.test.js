@@ -24,12 +24,39 @@ test("renders the three configured rows with styles, unstyled separators and no 
   assert.deepEqual(render([
     ["state_icon", "workspace", "tab", { token: "agent", fg: "#AbC", bold: true, dim: false }],
     ["pane", "terminal_title", "terminal_title_stripped", "$task", "$blank", "$missing"],
-    ["directory", "host", "status", "state_text"],
+    ["directory", "path", "host", "backend", "status", "state_text"],
   ]).rows, [
     [{ text: "Heeler" }, { text: " · " }, { text: "reviewer", fg: "#AbC", bold: true, dim: false }],
     [{ text: "shell" }, { text: " · " }, { text: "⠂ raw" }, { text: " · " }, { text: "stripped" }, { text: " · " }, { text: "**plain text**" }],
-    [{ text: "/work/Heeler" }, { text: " · " }, { text: "My Mac" }, { text: " · " }, { text: "Working" }],
+    [{ text: "Heeler" }, { text: " · " }, { text: "/work/Heeler" }, { text: " · " }, { text: "My Mac" }, { text: " · " }, { text: "tui" }, { text: " · " }, { text: "Working" }],
   ]);
+});
+
+test("backend defaults to tui for herdr agents and renders core, rex, tmux, or omits blank overrides", () => {
+  for (const backend of ["core", "tui", "rex", "tmux"]) {
+    assert.deepEqual(render([["backend"]], { agents: [{ ...agent, backend }] }).rows, [[{ text: backend }]]);
+  }
+  assert.deepEqual(render([["backend"]], { agents: [{ ...agent, backend: null }] }).rows, []);
+});
+
+test("directory extracts the last component across POSIX and Windows paths while path keeps trimmed cwd", () => {
+  for (const [cwd, expectedDirectory, expectedPath] of [
+    ["/work/Heeler", "Heeler", "/work/Heeler"],
+    ["/home/dev/project/", "project", "/home/dev/project/"],
+    ["/", "/", "/"],
+    ["C:\\Users\\dev\\project\\", "project", "C:\\Users\\dev\\project\\"],
+    ["C:/Users/dev/project", "project", "C:/Users/dev/project"],
+    ["C:\\", "C:\\", "C:\\"],
+    ["\\\\server\\share\\project", "project", "\\\\server\\share\\project"],
+    ["\\\\server\\share\\", "\\\\server\\share", "\\\\server\\share\\"],
+  ]) {
+    assert.deepEqual(render([["directory", "path"]], { agents: [{ ...agent, cwd }] }).rows, [
+      [{ text: expectedDirectory }, { text: " · " }, { text: expectedPath }],
+    ], cwd);
+  }
+  for (const blank of ["", "  \n", null, undefined]) {
+    assert.deepEqual(render([["directory", "path"]], { agents: [{ ...agent, cwd: blank }] }).rows, []);
+  }
 });
 
 test("tab visibility matches Console and unrelated pane context is ignored", () => {
@@ -65,6 +92,26 @@ test("missing or malformed layout preserves legacy fallback; explicit empty layo
   assert.deepEqual(render([]).rows, []);
 });
 
+
+test("a Terminal label field shows that label's value beside the other fields", () => {
+  const labelled = { ...agent, tokens: { "team.owner": "ana", task: "ship" } };
+  assert.deepEqual(render([["agent", "label:team.owner", "label:absent", "$task"]], { agents: [labelled] }).rows, [
+    [{ text: "reviewer" }, { text: " · " }, { text: "ana" }, { text: " · " }, { text: "ship" }],
+  ]);
+});
+
+test("a label key the app would not offer makes the layout malformed", () => {
+  for (const key of ["", "   ", "a=b", "tab\there", "soft\u00adhyphen", "x".repeat(65), "é".repeat(33)]) {
+    assert.equal(parseActivityRowLayout({ rows: [[{ token: `label:${key}` }]] }), null, JSON.stringify(key));
+  }
+  for (const key of ["team.owner", "with space", "x".repeat(64), "é".repeat(32), "名前"]) {
+    assert.deepEqual(parseActivityRowLayout({ rows: [[{ token: `label:${key}` }]] }), { rows: [[{ token: `label:${key}` }]] }, key);
+  }
+});
+
+test("a label named like an object's own members shows nothing", () => {
+  assert.deepEqual(render([["label:constructor", "label:__proto__", "directory"]]).rows, [[{ text: "Heeler" }]]);
+});
 
 test("field truncation preserves the first 80 graphemes without ellipsis or trailing-space trimming", () => {
   const text = "x".repeat(79) + " y";

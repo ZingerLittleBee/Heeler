@@ -14,20 +14,25 @@ struct DiffLineRow: View {
     /// A side-by-side cell stretches to its taller neighbour.
     var fillsHeight = false
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    @Environment(\.diffSurface) private var surface
     @ScaledMetric(relativeTo: .caption2) private var digitWidth: CGFloat =
         DiffLayoutPolicy.defaultDigitWidth
     @ScaledMetric(relativeTo: .footnote) private var glyphWidth: CGFloat =
         DiffLayoutPolicy.defaultGlyphWidth
 
     var body: some View {
-        let palette = DiffPalette.current(differentiatingWithoutColor: differentiateWithoutColor)
+        let palette = DiffPalette.current(
+            differentiatingWithoutColor: differentiateWithoutColor, on: surface)
         let ink = Color(uiColor: palette.ink(for: line.kind))
         let numberWidth = digitWidth * CGFloat(max(numberDigits, 1))
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: DiffLayoutPolicy.numberSpacing) {
-                ForEach(Array(numbers.enumerated()), id: \.offset) { _, number in
+                ForEach(Array(numbers.enumerated()), id: \.offset) { @Sendable _, number in
+                    // The digit width is an estimate the font can exceed by
+                    // a hair, which must not wrap a number onto two lines.
                     Text(verbatim: number.map(String.init) ?? "")
                         .font(.caption2.monospaced())
+                        .fixedSize()
                         .frame(width: numberWidth, alignment: .trailing)
                 }
             }
@@ -57,6 +62,44 @@ struct DiffLineRow: View {
     }
 }
 
+/// A line's leading whitespace, then its code, which wraps under its own
+/// first character. The whitespace takes at most half the width, so deep
+/// indentation in a narrow column or at a large text size still leaves the
+/// code room; the whitespace draws nothing, so it may overlap the code.
+struct DiffHangingIndentLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let code = subviews.last else { return .zero }
+        let indent = indentWidth(of: subviews, within: proposal.width)
+        let size = code.sizeThatFits(ProposedViewSize(width: proposal.width.map { max($0 - indent, 0) }, height: nil))
+        return CGSize(width: indent + size.width, height: size.height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        guard let code = subviews.last else { return }
+        let indent = indentWidth(of: subviews, within: bounds.width)
+        if subviews.count > 1 {
+            subviews[0].place(at: bounds.origin, proposal: .unspecified)
+        }
+        code.place(
+            at: CGPoint(x: bounds.minX + indent, y: bounds.minY),
+            proposal: ProposedViewSize(width: max(bounds.width - indent, 0), height: nil))
+    }
+
+    /// The whitespace's width: as written, but no more than half of
+    /// `width`.
+    static func indentWidth(_ written: CGFloat, within width: CGFloat?) -> CGFloat {
+        guard let width, width.isFinite else { return written }
+        return min(written, (width / 2).rounded(.down))
+    }
+
+    private func indentWidth(of subviews: Subviews, within width: CGFloat?) -> CGFloat {
+        guard subviews.count > 1 else { return 0 }
+        return Self.indentWidth(subviews[0].sizeThatFits(.unspecified).width, within: width)
+    }
+}
+
 /// A line's code in the label colour. Leading indentation is a fixed prefix,
 /// so a long line wraps under its own first character rather than the
 /// margin. Changed words carry a fill and a 1 pt outline.
@@ -70,7 +113,7 @@ struct DiffCodeText: View {
     var body: some View {
         let parts = Self.split(line.text)
         VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
+            DiffHangingIndentLayout {
                 if !parts.indent.isEmpty {
                     Text(verbatim: parts.indent)
                         .fixedSize()
@@ -81,14 +124,14 @@ struct DiffCodeText: View {
             if line.missingNewline {
                 Text("No newline at end of file")
                     .font(.caption2)
-                    .foregroundStyle(Color(uiColor: DiffPalette.contextNumber))
+                    .foregroundStyle(Color(uiColor: palette.contextNumber))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
                     .background(Capsule().fill(.quaternary))
             }
         }
         .font(.footnote.monospaced())
-        .foregroundStyle(Color(uiColor: DiffPalette.code))
+        .foregroundStyle(Color(uiColor: palette.code))
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -174,6 +217,7 @@ struct DiffHatch: View {
     /// The diff's scrolling content, which every blank cell measures against.
     static let coordinateSpace = "file-diff-content"
     private static let period: CGFloat = 7
+    @Environment(\.diffSurface) private var surface
 
     var body: some View {
         GeometryReader { proxy in
@@ -193,7 +237,7 @@ struct DiffHatch: View {
                 context.stroke(path, with: .color(Color(uiColor: DiffPalette.hatch)), lineWidth: 1)
             }
         }
-        .background(Color(uiColor: DiffPalette.background))
+        .background(Color(uiColor: surface.background))
         .accessibilityHidden(true)
     }
 }
@@ -206,6 +250,7 @@ struct FileDiffHunkBand: View {
     let unchangedLinesBefore: Int?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.diffSurface) private var surface
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -221,11 +266,11 @@ struct FileDiffHunkBand: View {
                 count
             }
         }
-        .foregroundStyle(Color(uiColor: DiffPalette.hunkText))
+        .foregroundStyle(Color(uiColor: surface.secondaryText))
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: DiffPalette.hunkBand))
+        .background(Color(uiColor: surface.hunkBand))
         .overlay(alignment: .top) { hairline }
         .overlay(alignment: .bottom) { hairline }
         .accessibilityElement(children: .ignore)
@@ -234,7 +279,10 @@ struct FileDiffHunkBand: View {
     }
 
     static func unchangedSummary(_ count: Int) -> String {
-        "\(count.formatted()) unchanged \(count == 1 ? "line" : "lines")"
+        let text = count.formatted()
+        return count == 1
+            ? String(localized: "\(text) unchanged line")
+            : String(localized: "\(text) unchanged lines")
     }
 
     private var heading: some View {

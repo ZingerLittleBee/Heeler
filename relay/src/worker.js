@@ -33,8 +33,11 @@ const MAX_REQUEST_BYTES = 8192;
 // APNs caps apns-collapse-id at 64 bytes.
 const MAX_COLLAPSE_ID_BYTES = 64;
 // Lowercase hex per the registration file contract; bounded but not pinned
-// to 64 chars, since Apple says token length may change.
-const TOKEN_PATTERN = /^[0-9a-f]{16,200}$/;
+// to a length, since Apple says token length may change: device tokens are
+// 64 or 160 characters and an iOS 27 Simulator issues 256 for a Live Activity
+// (#415). The plugin's ACTIVITY_TOKEN_PATTERN is the same pattern, and
+// plugin/test-vectors/push-token-v1.json holds the two together.
+const TOKEN_PATTERN = /^[0-9a-f]{16,1024}$/;
 
 const DEFAULT_IP_LIMIT_PER_MIN = 120;
 const DEFAULT_TOKEN_LIMIT_PER_MIN = 60;
@@ -47,6 +50,10 @@ const COUNT_MAX = 999;
 // The extension rewrites title and body after decrypting; this generic text
 // is what iOS shows if that fails, so it must never look alarming.
 const FALLBACK_ALERT = { title: "Heeler", body: "Agent update" };
+// iOS plays nothing for an alert without a sound, and offers no switch to
+// turn one on. With the default sound, Settings > Notifications > Heeler can
+// still turn it off. The extension sets the same sound after decrypting.
+const ALERT_SOUND = "default";
 
 const encoder = new TextEncoder();
 
@@ -220,6 +227,10 @@ function validCounts(counts) {
   return true;
 }
 
+// Far above any Unix time in seconds, so a Host that needs the user always
+// outranks one that does not; equals rank by recency.
+const BLOCKED_RELEVANCE_TIER = 10_000_000_000;
+
 /**
  * Build the Live Activity APNs JSON body. The envelope string is embedded
  * as a JSON value without parsing so the relay never inspects ciphertext.
@@ -227,6 +238,14 @@ function validCounts(counts) {
 function buildLiveActivityApnsBody(activity) {
   const countsJson = JSON.stringify(activity.counts);
   let aps = `"timestamp":${activity.timestamp},"event":${JSON.stringify(activity.event)},"content-state":{"counts":${countsJson},"envelope":${activity.envelope}}`;
+  if (activity.event === "update") {
+    const { blocked, working, done } = activity.counts;
+    const relevanceScore =
+      blocked + working + done === 0
+        ? 0
+        : (blocked >= 1 ? BLOCKED_RELEVANCE_TIER : 0) + activity.timestamp;
+    aps += `,"relevance-score":${relevanceScore}`;
+  }
   if (activity.staleDate !== undefined) {
     aps += `,"stale-date":${activity.staleDate}`;
   }
@@ -323,7 +342,7 @@ export function createRelay() {
         token = push.token;
         environment = push.environment;
         apnsBody = JSON.stringify({
-          aps: { alert: FALLBACK_ALERT, "mutable-content": 1 },
+          aps: { alert: FALLBACK_ALERT, sound: ALERT_SOUND, "mutable-content": 1 },
           envelope: push.envelope,
         });
         apnsHeaders = {

@@ -50,6 +50,31 @@ struct ComposerStagingStoreTests {
         #expect(events == [.completed(id: id, path: path)])
     }
 
+    @Test func aCopiedPathsLineGoesByItself() async throws {
+        let fixture = try await makeFixture(.image)
+        defer { fixture.cleanup() }
+
+        fixture.store.begin(.photo(DataImageSelection(data: Data([0x01]))))
+        try await waitUntil("staging should complete") { fixture.store.state.isCompleted }
+        try await waitUntil("the line should go", timeout: ComposerStagingStore.completedLinger + .seconds(3)) {
+            fixture.store.presentation == nil
+        }
+        #expect(fixture.composer.draft == "\(remotePath(for: .image)) ")
+    }
+
+    @Test func severalPicksStageOneAfterAnother() async throws {
+        let path = remotePath(for: .image)
+        let fixture = try await makeFixture(.image, stagePlans: [.success(path), .success(path)])
+        defer { fixture.cleanup() }
+
+        await fixture.store.beginAll([
+            .photo(DataImageSelection(data: Data([0x01]))), .photo(DataImageSelection(data: Data([0x02]))),
+        ])
+
+        #expect(await fixture.stageRequestCount(for: .image) == 2)
+        #expect(fixture.store.state.isCompleted)
+    }
+
     @Test func beginCanOmitComposerInsertAndStillPublishCompletion() async throws {
         let fixture = try await makeFixture(.image)
         defer { fixture.cleanup() }
@@ -206,6 +231,29 @@ struct ComposerStagingStoreTests {
         #expect(await fixture.stageRequestCount(for: medium) == 2)
         #expect(fixture.composer.draft == "\(retriedPath) ")
         #expect(!fixture.preparedFileExists(for: medium))
+    }
+
+    /// A Herdr TUI upload says what it always has about a transport failure. Only a
+    /// core Host's Composer speaks in the transport's words.
+    @Test(arguments: StagingTestMedium.allCases)
+    func aTransportFailureOfAHerdrTUIUploadStaysAPreparationFailure(
+        _ medium: StagingTestMedium
+    ) async throws {
+        let stageGate = ScriptedTransportCallGate()
+        await stageGate.open()
+        let fixture = try await makeFixture(
+            medium,
+            gates: stageGates(stageGate, for: medium),
+            hostFailure: TransportError.timedOut)
+        defer { fixture.cleanup() }
+
+        fixture.begin(medium)
+        try await waitUntil("the failure should surface") {
+            fixture.store.state.isFailed
+        }
+
+        #expect(fixture.store.state.failure?.message == "\(medium.displayName) preparation failed.")
+        #expect(fixture.store.state.failure?.isRetryable == false)
     }
 
     @Test(arguments: StagingTestMedium.allCases)
@@ -692,6 +740,30 @@ struct ComposerStagingStoreTests {
         }
     }
 
+    @Test func statusBarHidesInlineImageStatesWhileKeepingNonRetryableImageErrorsAndFiles() {
+        #expect(!ComposerStagingStatusBar.showsBar(for: .idle))
+        #expect(!ComposerStagingStatusBar.showsBar(for: .preparing(.image)))
+        #expect(ComposerStagingStatusBar.showsBar(for: .preparing(.file)))
+        let progress = AttachmentStageProgress(transferredBytes: 10, totalBytes: 100)
+        #expect(!ComposerStagingStatusBar.showsBar(for: .uploading(.image, progress)))
+        #expect(ComposerStagingStatusBar.showsBar(for: .uploading(.file, progress)))
+        #expect(
+            !ComposerStagingStatusBar.showsBar(
+                for: .completed(.init(medium: .image, path: "/tmp/a.jpg", copied: true))))
+        #expect(
+            ComposerStagingStatusBar.showsBar(
+                for: .completed(.init(medium: .file, path: "/tmp/a.txt", copied: true))))
+        #expect(
+            !ComposerStagingStatusBar.showsBar(
+                for: .failed(.init(medium: .image, message: "retry", isRetryable: true))))
+        #expect(
+            ComposerStagingStatusBar.showsBar(
+                for: .failed(.init(medium: .image, message: "unsupported", isRetryable: false))))
+        #expect(
+            ComposerStagingStatusBar.showsBar(
+                for: .failed(.init(medium: .file, message: "retry", isRetryable: true))))
+    }
+
     private func waitUntil(
         _ comment: Comment,
         timeout: Duration = .seconds(5),
@@ -928,6 +1000,11 @@ private final class RecordingStagingComposer: ComposerDraftOperations {
     func insertIntoDraft(_ text: String) {
         draft.append(text)
         sideEffects.record(.inserted(text))
+    }
+
+    /// The draft starts empty here, so a path needs no space before it.
+    func insertPathIntoDraft(_ path: String) {
+        insertIntoDraft("\(path) ")
     }
 }
 

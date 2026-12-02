@@ -55,6 +55,10 @@ protocol ImagePreparing: Sendable {
 
 enum ImagePreparationError: Error, Sendable, Equatable {
     case selectionUnavailable
+    /// Paste Image found no image on the clipboard.
+    case clipboardHasNoImage
+    /// Paste Image found an image on the clipboard but could not read it.
+    case clipboardUnreadable
     case invalidImage
     case sourceTooLarge
     case unableToProduceBoundedOutput
@@ -81,8 +85,11 @@ actor ImagePreparer: ImagePreparing {
     }
 
     static let maximumEncodedByteCount = 16 * 1_024 * 1_024
-    static let defaultDirectory = FileManager.default.temporaryDirectory
+    static let rootDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("HeelerPreparedImages", isDirectory: true)
+    static let launchDirectoryName = UUID().uuidString.lowercased()
+    static let defaultDirectory = rootDirectory
+        .appendingPathComponent(launchDirectoryName, isDirectory: true)
 
     private static let defaultConfiguration = Configuration(
         maximumLongEdge: 4_096,
@@ -176,7 +183,8 @@ actor ImagePreparer: ImagePreparing {
     }
 
     static func cleanupRemnants(
-        in directory: URL = defaultDirectory,
+        in directory: URL,
+        preserving preservedName: String? = nil,
         fileManager: FileManager = .default
     ) throws {
         guard fileManager.fileExists(atPath: directory.path) else { return }
@@ -185,8 +193,16 @@ actor ImagePreparer: ImagePreparing {
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles])
         {
+            if let preservedName, url.lastPathComponent == preservedName { continue }
             try fileManager.removeItem(at: url)
         }
+    }
+
+    static func cleanupRemnants(fileManager: FileManager = .default) throws {
+        try cleanupRemnants(
+            in: rootDirectory,
+            preserving: launchDirectoryName,
+            fileManager: fileManager)
     }
 
     private static func ensureDirectory(_ directory: URL, fileManager: FileManager) throws {

@@ -25,10 +25,17 @@ struct ShellTerminalView: View {
     /// Nil hides the Close Terminal action entirely (previews, tests).
     var isClosingTerminal: Bool = false
     var onCloseTerminal: (@MainActor () -> Void)? = nil
+    /// What Terminal Ended says instead of its own words.
+    var finishedMessage: String? = nil
     var managesLifecycle = true
+    /// False on a Host whose terminals have no Take Over: any viewer may type.
+    var offersTakeOver = true
     var surfaceRetention: TerminalSurfaceRetention?
-    var title = "Terminal"
-    var backTitle = "Back to Agent"
+    var title = String(localized: "Terminal")
+    var hostName: String?
+    var backTitle = String(localized: "Back to Agent")
+    /// The Pane's id for the More menu's Copy Pane ID. Nil hides the entry.
+    var copyablePaneID: String? = nil
     /// Edge-docked Workspace navigation; nil on surfaces with nowhere to route.
     var workspaceDrawer: WorkspaceTerminalDrawer?
     /// Carries the keyboard state in from the screen that opened this
@@ -38,13 +45,47 @@ struct ShellTerminalView: View {
     /// Whether Back and Close Terminal land on `agentID`'s detail. False on
     /// the Console's terminal detail, whose Back returns to the Agent list.
     var backReturnsToAgent = true
+    /// An Agent this shell has started, whose screen takes this one over by
+    /// itself through `onAgentStarted`; see `leave(_:)`.
+    var startedAgentID: ConsoleAgent.ID? = nil
+    var onAgentStarted: (@MainActor (ConsoleAgent.ID) -> Void)? = nil
+    /// Which Agents' screens open on Chat rather than their terminal, for a
+    /// started Agent or a drawer row, and where a departure for one waits for
+    /// the keyboard to go down; nil counts every Agent as opening on its
+    /// terminal. See `leave(_:)`.
+    var chatDepartures: AgentChatDepartures<AgentDeparture>? = nil
+    /// Where this screen hears and measures the keyboard. Nil gives it one of
+    /// its own on UIKit's center; a test passes one it drives.
+    var keyboardInsetOverride: TerminalKeyboardInset? = nil
     let onBack: @MainActor () async -> Void
+
+    /// An Agent's screen this one leaves for: one its shell started, or an
+    /// Agent row picked in the Workspace drawer.
+    enum AgentDeparture: Equatable {
+        case started(ConsoleAgent.ID)
+        case drawer(ConsoleTerminal, agentID: ConsoleAgent.ID)
+
+        var agentID: ConsoleAgent.ID {
+            switch self {
+            case .started(let id), .drawer(_, agentID: let id): id
+            }
+        }
+    }
 
     @State private var keyboardControl = TerminalKeyboardControl()
     @State private var keyboardMode: TerminalKeyboardMode = .text
-    @State private var keyboardInset = TerminalKeyboardInset()
+    @State private var ownKeyboardInset = TerminalKeyboardInset()
+    private var keyboardInset: TerminalKeyboardInset { keyboardInsetOverride ?? ownKeyboardInset }
     @State private var isConfirmingClose = false
-    @Environment(\.colorScheme) private var colorScheme
+    @State private var passwordPrompts = ShellTerminalPasswordPrompts()
+    /// Where the size notice sits, away from where the output ends.
+    @State private var sizeNoticeEdge: VerticalEdge = .top
+    @State private var passwordRequest: ShellTerminalPasswordRequest?
+    /// Whether the terminal takes the keyboard back once the password sheet
+    /// has gone: it had it before, or a password went in and Return is next.
+    @State private var passwordReturnsKeyboard = false
+    @Environment(\.portPreviewOpener) private var portPreview
+    @Environment(\.themeAppearance) private var themeAppearance
     /// The scene root's window, known before this screen first renders.
     @Environment(\.sceneWindow) private var sceneWindow
     @Environment(\.detailCrossfade) private var detailCrossfade
@@ -55,10 +96,15 @@ struct ShellTerminalView: View {
     @Environment(\.detailSurfaceEdges) private var surfaceEdges
     @Environment(\.revealDetailSidebar) private var revealDetailSidebar
     @Environment(\.showsDetailBackButton) private var showsBackButton
+    @Environment(\.usesVerticalToolbar) private var usesVerticalToolbar
     /// Shared with Agent detail's header: folding it is one reading
     /// preference across both kinds of terminal.
     @AppStorage("agent.back-header-expanded") private var isBackHeaderExpanded = false
-    /// The Workspace drawer's panel, while the back header's button owns it.
+    /// The optional shortcut row above the input row. Its own preference,
+    /// not Agent detail's input mode: hiding it here must not move every
+    /// Agent back to the Composer. Off by default.
+    @AppStorage(Self.shortcutRowDefaultsKey) private var isShortcutRowEnabled = false
+    /// The Workspace drawer's panel, while the back header's menu owns it.
     @State private var isHeaderDrawerOpen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The window's own controls over this screen's top-leading corner, on
@@ -84,8 +130,17 @@ struct ShellTerminalView: View {
         screen.onPaste = { text, bracketed in
             store.requestPaste(text, bracketedPaste: bracketed)
         }
+        screen.onViewportTextChanged = { [passwordPrompts, noticeEdge = $sizeNoticeEdge] text in
+            passwordPrompts.viewportDidChange(text)
+            let edge = TerminalSizeNotice.edge(forViewport: text)
+            if edge != noticeEdge.wrappedValue { noticeEdge.wrappedValue = edge }
+        }
         screen.keyboardControl = keyboardControl
         screen.isLocalInputEnabled = true
+        // A session that takes no input, such as a Rex terminal's before its
+        // first paint, scrolls its own history: a wheel report would have
+        // nowhere to go.
+        screen.isRemoteScrollEnabled = store.takesInput && store.terminalStatus == .live
         // The first surface of this screen takes the keyboard only if the
         // screen it came from left it up. A later surface on the same screen
         // (a recovered pipeline) is a replacement, not an arrival: it keeps
@@ -110,7 +165,8 @@ struct ShellTerminalView: View {
             Self.prepareKeyboardMode(.text, inset: keyboardInset)
             return true
         }
-        screen.theme = terminal.themes.theme
+        screen.theme = terminal.themes.terminalTheme(for: themeAppearance)
+        screen.displayColors = terminal.themes.colors(for: themeAppearance)
         screen.fontSize = terminal.zoom.fontSize
         screen.fontFamily = terminal.fonts.familyName
         screen.onFontSizeChanged = { terminal.zoom.setFontSize($0) }
@@ -187,13 +243,89 @@ struct ShellTerminalView: View {
         keyboardMode == .controls
     }
 
+    static let shortcutRowDefaultsKey = "shell-terminal.shortcut-row"
+
+    /// The shortcut row shows while it is turned on and the system keyboard's
+    /// Text mode is in use; the Keys keyboard already carries every key on it.
+    static func showsShortcutRow(
+        isEnabled: Bool, keyboardMode: TerminalKeyboardMode
+    ) -> Bool {
+        isEnabled && keyboardMode == .text
+    }
+
+    private var showsShortcutRow: Bool {
+        Self.showsShortcutRow(isEnabled: isShortcutRowEnabled, keyboardMode: keyboardMode)
+    }
+
+    /// The shortcut row's place directly above the input row. It is fixed to
+    /// the input row, which never moves, so only the row itself animates: it
+    /// slides out from behind the input row's top edge, clipped there, and
+    /// slides back behind it. Reduce Motion fades it instead.
+    private var shortcutRowSlot: some View {
+        ZStack {
+            if showsShortcutRow {
+                InputShortcutStripRow(
+                    strip: InputShortcutStripPresentation(surface: .shellTerminal),
+                    keyAccessibilityHint: String(localized: "Sends this key to the terminal"),
+                    sendKey: keyboardControl.sendTerminalKey
+                ) { _ in EmptyView() }
+                .transition(
+                    reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        // Full width even while empty, or the clip would cut the outgoing
+        // row off before it slides away.
+        .frame(maxWidth: .infinity)
+        .frame(height: InputChromeLayout.shortcutRowHeight)
+        .clipped()
+        .alignmentGuide(.top) { $0[.bottom] }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: showsShortcutRow)
+    }
+
+    private var inputRow: ShellTerminalInputRow {
+        ShellTerminalInputRow(
+            mode: Binding(
+                get: { keyboardMode },
+                set: { setKeyboardMode($0) }),
+            paste: { keyboardControl.paste($0) },
+            isKeyboardUp: isKeyboardShown,
+            toggleKeyboard: toggleKeyboard,
+            isShortcutRowEnabled: $isShortcutRowEnabled,
+            more: ShellTerminalMoreMenu(
+                title: title,
+                backTitle: backTitle,
+                isReturning: isReturning,
+                isClosingTerminal: isClosingTerminal,
+                onBack: { Task { await goBack() } },
+                canEnterPassword: store.canInsertPassword,
+                onEnterPassword: openPasswordSheet,
+                copyablePaneID: copyablePaneID,
+                isConfirmingClose: $isConfirmingClose,
+                onCloseTerminal: onCloseTerminal == nil
+                    ? nil : { closeTerminal() }))
+    }
+
     var body: some View {
         terminalScreen
+            .portPreviewLinks(portPreview) { hideKeyboard() }
             .id(store.terminalID)
+            // Over the output, above the input row; the status dialog, the
+            // drawers and the back header stay on top of it.
+            .modifier(TerminalSizeNoticeOverlay(
+                store: store, palette: themePalette,
+                colorScheme: terminal.themes.selection(for: themeAppearance)
+                    .chromeColorScheme(for: themeAppearance),
+                edge: sizeNoticeEdge, top: sizeNoticeTop - terminalTopInset,
+                bottom: sizeNoticeBottom, isHidden: isHeaderDrawerOpen))
+            .overlay(alignment: .bottomTrailing) { passwordButton }
+            .overlay { statusOverlay }
+            // Above the status dialog, whose dim would take every touch
+            // meant for the handle, when an ended terminal's next step is
+            // often another of the Workspace's terminals.
             .overlay {
                 if let workspaceDrawer {
                     let drawer = keyboardCarryingDrawer(workspaceDrawer).palette(themePalette)
-                    // The back header's button stands in for the edge handle
+                    // The back header's menu stands in for the edge handle
                     // while the header is out; folded, the handle comes back.
                     if isBackHeaderExpanded {
                         drawer.openedFromHeader(
@@ -204,34 +336,30 @@ struct ShellTerminalView: View {
                     }
                 }
             }
-            .overlay { statusOverlay }
             // The input row and controls dock must stay above the edge
             // gesture's hit region, including their leftmost buttons.
+            // Beside a sidebar the split view's own swipe brings it out,
+            // following the finger; a strip here would take the touch first.
             .overlay(alignment: .leading) {
-                if !usesSystemBackSwipe {
-                    ShellTerminalEdgeBackGesture(isEnabled: !isReturning) {
-                        if let revealDetailSidebar { revealDetailSidebar() } else { await goBack() }
-                    }
+                if !usesSystemBackSwipe, revealDetailSidebar == nil {
+                    ShellTerminalEdgeBackGesture(isEnabled: !isReturning) { await goBack() }
                 }
             }
             // Always present, keyboard up or down: with no title bar, its
             // More menu is the only visible way back or to Close Terminal.
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                ShellTerminalInputRow(
-                    mode: Binding(
-                        get: { keyboardMode },
-                        set: { setKeyboardMode($0) }),
-                    paste: { keyboardControl.paste($0) },
-                    isKeyboardUp: isKeyboardShown,
-                    toggleKeyboard: toggleKeyboard,
-                    more: ShellTerminalMoreMenu(
-                        title: title,
-                        backTitle: backTitle,
-                        isReturning: isReturning,
-                        isClosingTerminal: isClosingTerminal,
-                        onBack: { Task { await goBack() } },
-                        onCloseTerminal: onCloseTerminal == nil
-                            ? nil : { isConfirmingClose = true }))
+                inputRow
+                    .overlay(alignment: .top) { shortcutRowSlot }
+                    // Reserved outside the slot's animation, so the terminal
+                    // resizes in one step, as it does for the keyboard.
+                    .padding(
+                        .top, showsShortcutRow ? InputChromeLayout.shortcutRowHeight : 0)
+                    // On the keyboard while it opens and closes, as Agent
+                    // detail's Composer; the Keys dock is not a keyboard that
+                    // moves.
+                    .ridesKeyboard(
+                        keyboardInset, layoutInset: keyboardLayout.contentInset,
+                        isEnabled: !isKeysDockPresented)
             }
             .padding(.bottom, keyboardLayout.contentInset)
             // This dock is always present at the system keyboard's last
@@ -240,13 +368,17 @@ struct ShellTerminalView: View {
             // removes its native candidate row, so no intermediate gap is
             // ever exposed. See the Composer's tools dock, which this mirrors.
             .overlay(alignment: .bottom) {
-                ShellTerminalKeysDock(
-                    settings: terminal,
-                    height: keyboardLayout.availableToolsHeight,
-                    control: keyboardControl)
-                .opacity(isKeysDockPresented ? 1 : 0)
-                .allowsHitTesting(isKeysDockPresented)
-                .accessibilityHidden(!isKeysDockPresented)
+                if keyboardPresentation != .hidden {
+                    ShellTerminalKeysDock(
+                        settings: terminal,
+                        height: keyboardLayout.availableToolsHeight,
+                        control: keyboardControl)
+                    .opacity(isKeysDockPresented ? 1 : 0)
+                    .disabled(!isKeysDockPresented)
+                    .allowsHitTesting(isKeysDockPresented)
+                    .accessibilityElement(children: isKeysDockPresented ? .contain : .ignore)
+                    .accessibilityHidden(!isKeysDockPresented)
+                }
             }
             // Keyboard avoidance is owned by `TerminalKeyboardInset`; UIKit's
             // keyboard safe area would resize Ghostty a second time.
@@ -259,16 +391,17 @@ struct ShellTerminalView: View {
                 AgentDetailHeader(
                     palette: themePalette,
                     isExpanded: $isBackHeaderExpanded,
-                    onBack: showsBackButton
+                    onBack: showsBackButton && !usesVerticalToolbar
                         ? {
                             guard !isReturning else { return }
                             Task { await goBack() }
                         } : nil,
-                    actions: backHeaderActions)
+                    actions: backHeaderActions,
+                    controlPlacement: headerControlPlacement)
                 .environment(
                     \.colorScheme,
-                    terminal.themes.selection(for: colorScheme)
-                        .chromeColorScheme(for: colorScheme))
+                    terminal.themes.selection(for: themeAppearance)
+                        .chromeColorScheme(for: themeAppearance))
                 .padding(.horizontal, 12)
                 .padding(.top, backHeaderTop)
                 .onChange(of: isBackHeaderExpanded) { _, expanded in
@@ -279,23 +412,30 @@ struct ShellTerminalView: View {
             .background {
                 // Keyboard geometry and the status bar inset follow this
                 // view's own window, not whichever window of the app is key.
-                WindowReader { window in
-                    keyboardInset.attach(to: window)
-                    mountedWindow.attach(window)
-                }
+                // The reader also anchors the keyboard measurement to this
+                // screen's own bottom edge, which a tab bar can hold above
+                // the window's (see `TerminalKeyboardInset.contentBottomInset`).
+                WindowReader(
+                    onWindow: { window in
+                        keyboardInset.attach(to: window)
+                        mountedWindow.attach(window)
+                    },
+                    onView: { window, view in
+                        keyboardInset.attach(to: window, contentAnchor: view)
+                    })
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
             // Through every safe-area region, as Agent detail's surface.
             .background {
-                terminal.themes.selection(for: colorScheme)
-                    .surfaceBackground(for: colorScheme)
+                terminal.themes.selection(for: themeAppearance)
+                    .surfaceBackground(for: themeAppearance)
                     .ignoresSafeArea(.all, edges: surfaceEdges)
             }
             .ignoresSafeArea(.container, edges: .top)
             .toolbarColorScheme(
-                terminal.themes.selection(for: colorScheme)
-                    .chromeColorScheme(for: colorScheme),
+                terminal.themes.selection(for: themeAppearance)
+                    .chromeColorScheme(for: themeAppearance),
                 for: .navigationBar
             )
             .navigationBarBackButtonHidden(true)
@@ -308,27 +448,29 @@ struct ShellTerminalView: View {
             .toolbarBackground(Color.clear, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar(.visible, for: .navigationBar)
-            .confirmationDialog(
-                "Close Terminal?", isPresented: $isConfirmingClose, titleVisibility: .visible
-            ) {
-                Button("Close Terminal", role: .destructive) {
-                    if backReturnsToAgent {
-                        armAgentKeyboardHandoffIfKeyboardIsUp(for: agentID)
-                    }
-                    onCloseTerminal?()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(
-                    "This closes the pane on the Host, ending anything running in it. "
-                        + "Going Back instead leaves it for desktop handoff.")
-            }
+            .detailHeaderBarControls(
+                headerControlPlacement, palette: themePalette,
+                isExpanded: $isBackHeaderExpanded,
+                actions: backHeaderActions,
+                onBack: showsBackButton && usesVerticalToolbar
+                    ? {
+                        guard !isReturning else { return }
+                        Task { await goBack() }
+                    } : nil)
+            .prioritizesVerticalDetailToolbar()
             .sheet(
                 isPresented: Binding(
                     get: { store.pendingPaste != nil },
                     set: { if !$0 { store.cancelPaste() } })
             ) {
                 pasteReviewSheet
+            }
+            .sheet(item: $passwordRequest, onDismiss: passwordSheetDidDismiss) { request in
+                ShellTerminalPasswordSheet(
+                    prompt: request.prompt,
+                    canInsert: store.canInsertPassword,
+                    onInsert: insertPassword,
+                    onCancel: { passwordRequest = nil })
             }
             .alert(
                 "Paste Blocked",
@@ -343,7 +485,7 @@ struct ShellTerminalView: View {
             .modifier(ConsoleDetailPresentationRegistration(
                 agentID: agentID,
                 isPresenting: isConfirmingClose || store.pendingPaste != nil
-                    || store.pasteErrorMessage != nil))
+                    || store.pasteErrorMessage != nil || passwordRequest != nil))
             .onChange(of: activity.activationCount, initial: true) { _, _ in
                 store.didBecomeActive(
                     afterPossibleSuspension: activity.lastAbsenceMayHaveSuspended)
@@ -354,6 +496,7 @@ struct ShellTerminalView: View {
             // Text without raising anything on its own.
             .onChange(of: store.terminalID) { _, _ in
                 setKeyboardMode(.text, restoresSystemKeyboard: false)
+                passwordPrompts.reset()
             }
             // On iPad the Keys dock stands without a responder, so a tap on
             // the terminal's input row asks for the system keyboard.
@@ -382,6 +525,9 @@ struct ShellTerminalView: View {
                 }
                 if managesLifecycle { store.leave() }
             }
+            .onChange(of: startedAgentID, initial: true) { _, id in
+                if let id, onAgentStarted != nil { leave(.started(id)) }
+            }
     }
 
     private var terminalTopInset: CGFloat {
@@ -392,21 +538,55 @@ struct ShellTerminalView: View {
         AgentDetailHeader.top(outputTop: terminalTopInset, barRow: barRow)
     }
 
+    /// Below the back header's row, or the bar it shares, and the output's
+    /// top edge.
+    private var sizeNoticeTop: CGFloat {
+        max(backHeaderTop + AgentDetailHeader.controlSize, terminalTopInset) + 8
+    }
+
+    /// Above the output's bottom edge, and above the password button while
+    /// it shows there: 44 points of touch area and the 4 under it.
+    private var sizeNoticeBottom: CGFloat {
+        showsPasswordButton ? 44 + 4 + 8 : 8
+    }
+
+    private var showsPasswordButton: Bool {
+        passwordPrompts.offered != nil && store.canInsertPassword && passwordRequest == nil
+    }
+
+    private var headerSharesBar: Bool { AgentDetailHeader.levelsWithBar(barRow) }
+
+    private var headerControlPlacement: AgentDetailHeaderControlPlacement {
+        AgentDetailHeaderControlPlacement(
+            headerSharesBar: headerSharesBar, usesVerticalToolbar: usesVerticalToolbar)
+    }
+
     /// A terminal pushed over the Console list goes back the system's way,
     /// following the finger. One opened from an Agent stands in for that
     /// Agent on the same screen, so a system swipe there would leave the
-    /// Agent too; it keeps the edge gesture that returns to it.
+    /// Agent too; it keeps the edge gesture that returns to it. Beside a
+    /// sidebar neither applies: the split view's swipe brings the list out.
     private var usesSystemBackSwipe: Bool {
         showsBackButton && !backReturnsToAgent
     }
 
     private var backHeaderActions: [AgentDetailHeaderAction] {
-        guard workspaceDrawer != nil else { return [] }
-        return [AgentDetailHeaderAction(title: "Workspace Terminals", systemImage: "terminal") {
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
-                isHeaderDrawerOpen.toggle()
-            }
-        }]
+        var actions: [AgentDetailHeaderAction] = []
+        if workspaceDrawer != nil {
+            actions.append(AgentDetailHeaderAction(id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle") {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
+                    isBackHeaderExpanded = true
+                    isHeaderDrawerOpen.toggle()
+                }
+            })
+        }
+        if let portPreview, portPreview.isOffered {
+            actions.append(AgentDetailHeaderAction(id: "ports", title: "Ports", systemImage: PortPreviewCopy.symbol) {
+                hideKeyboard()
+                portPreview.showPorts()
+            })
+        }
+        return actions
     }
 
     /// `restoresSystemKeyboard` is false when Text follows a fresh surface
@@ -415,6 +595,11 @@ struct ShellTerminalView: View {
         _ mode: TerminalKeyboardMode, restoresSystemKeyboard: Bool = true
     ) {
         guard mode != keyboardMode else { return }
+        // The input row already rests on the Keys dock's footprint, which the
+        // returning system keyboard takes over; it must not ride that up.
+        if keyboardMode == .controls {
+            keyboardInset.skipKeyboardRideLeavingToolsDock()
+        }
         Self.prepareKeyboardMode(mode, inset: keyboardInset)
         var transaction = Transaction()
         transaction.disablesAnimations = true
@@ -440,9 +625,18 @@ struct ShellTerminalView: View {
         isKeyboardUpForHandoff || keyboardInset.height > 0
     }
 
-    /// Hides whichever keyboard is up, Keys included, or raises the system
-    /// one, as the Agent switcher's toggle does.
+    /// Hides whichever keyboard is up or raises the system one, as the Agent
+    /// switcher's toggle does.
     private func toggleKeyboard() {
+        if isKeyboardUpForHandoff {
+            hideKeyboard()
+        } else {
+            keyboardControl.requestKeyboard()
+        }
+    }
+
+    /// Hides whichever keyboard is up, Keys included.
+    private func hideKeyboard() {
         if keyboardMode == .controls {
             var transaction = Transaction()
             transaction.disablesAnimations = true
@@ -452,12 +646,49 @@ struct ShellTerminalView: View {
             // Not `prepareKeyboardMode(.text)`: nothing is coming back up.
             keyboardInset.resumeHeightCapture()
             keyboardControl.setKeyboardMode(.text)
-            keyboardControl.dismissKeyboard()
-        } else if keyboardControl.isKeyboardUp {
-            keyboardControl.dismissKeyboard()
-        } else {
-            keyboardControl.requestKeyboard()
         }
+        keyboardControl.dismissKeyboard()
+    }
+
+    /// An Agent's screen takes this one over: one this shell started,
+    /// seconds after the Enter that started it, or an Agent row picked in
+    /// the Workspace drawer. Its terminal takes the keyboard over; Chat
+    /// comes in once the keyboard has gone down, and the screen around this
+    /// one brings it in (`AgentKeyboardDeparture`).
+    private func leave(_ departure: AgentDeparture) {
+        chatDepartures?.awaitingKeyboardHide.wrappedValue = nil
+        guard let chatDepartures, chatDepartures.opensOnChat(departure.agentID),
+              isKeyboardUpForHandoff
+        else {
+            armAgentKeyboardHandoffIfKeyboardIsUp(for: departure.agentID)
+            complete(departure)
+            return
+        }
+        // A hardware keyboard or the Keys dock leaves nothing for UIKit to
+        // animate. Waiting is set before the hide, which may report at once.
+        let animatesHide = keyboardInset.height > 0
+        if animatesHide { chatDepartures.awaitingKeyboardHide.wrappedValue = departure }
+        hideKeyboard()
+        if !animatesHide { complete(departure) }
+    }
+
+    /// Routes a departure that has nothing to wait for.
+    private func complete(_ departure: AgentDeparture) {
+        switch departure {
+        case .started(let id):
+            onAgentStarted?(id)
+        case .drawer(let target, _):
+            workspaceDrawer?.onSelect(target)
+        }
+    }
+
+    /// Confirmed Close Terminal: the keyboard state goes back to the Agent
+    /// as it does on Back.
+    private func closeTerminal() {
+        if backReturnsToAgent {
+            armAgentKeyboardHandoffIfKeyboardIsUp(for: agentID)
+        }
+        onCloseTerminal?()
     }
 
     /// Back leaves for the Agent (or the Console): the keyboard state goes
@@ -489,14 +720,17 @@ struct ShellTerminalView: View {
     }
 
     /// The drawer's routes replace this screen with an Agent or another
-    /// terminal; each captures the keyboard state before it leaves.
+    /// terminal; each captures the keyboard state before it leaves, and an
+    /// Agent leaves as a started one does (`leave(_:)`).
     private func keyboardCarryingDrawer(_ drawer: WorkspaceTerminalDrawer) -> WorkspaceTerminalDrawer {
         var carrying = drawer
         let onSelect = drawer.onSelect
         carrying.onSelect = { target in
             if let agentID = target.agentID {
-                armAgentKeyboardHandoffIfKeyboardIsUp(for: agentID)
-            } else if target.paneID != store.identity.paneID {
+                leave(.drawer(target, agentID: agentID))
+                return
+            }
+            if target.paneID != store.identity.paneID {
                 armShellTerminalKeyboardHandoffIfKeyboardIsUp()
             }
             onSelect(target)
@@ -511,7 +745,44 @@ struct ShellTerminalView: View {
     }
 
     private var themePalette: TerminalThemePalette {
-        terminal.themes.selection(for: colorScheme).palette(for: colorScheme)
+        terminal.themes.selection(for: themeAppearance).palette(for: themeAppearance)
+    }
+
+    @ViewBuilder
+    private var passwordButton: some View {
+        Group {
+            if showsPasswordButton {
+                ShellTerminalPasswordButton(palette: themePalette, action: openPasswordSheet)
+                    .padding(.trailing, MessageJumpPlacement.trailingPadding)
+                    .padding(.bottom, 4)
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: passwordPrompts.offered)
+    }
+
+    private func openPasswordSheet() {
+        guard passwordRequest == nil else { return }
+        passwordReturnsKeyboard = isKeyboardUpForHandoff
+        passwordRequest = ShellTerminalPasswordRequest(prompt: passwordPrompts.onScreen)
+    }
+
+    private func insertPassword(_ password: String) -> Bool {
+        guard store.insertPassword(password) else { return false }
+        passwordPrompts.didFill()
+        passwordReturnsKeyboard = true
+        passwordRequest = nil
+        return true
+    }
+
+    /// The sheet's field took first responder from the terminal. Return is
+    /// the next key after an insert, so the terminal takes the keyboard back;
+    /// iPad's Keys dock stands without a responder and keeps its own Return.
+    private func passwordSheetDidDismiss() {
+        defer { passwordReturnsKeyboard = false }
+        guard passwordReturnsKeyboard, !keyboardControl.isFirstResponder else { return }
+        if keyboardMode == .controls, TerminalKeyboardMode.controlsReleaseFirstResponder { return }
+        keyboardControl.requestKeyboard()
     }
 
     @ViewBuilder
@@ -519,15 +790,17 @@ struct ShellTerminalView: View {
         if let presentation = TerminalStatusPresentation(status: store.terminalStatus) {
             switch presentation.kind {
             case .connecting:
-                TerminalStatusDialog(
-                    glyph: .progress,
+                HostLinkStatus(
+                    link: presentation.hostLink,
+                    hostName: hostName,
                     title: presentation.title,
-                    message: presentation.message,
-                    palette: themePalette,
-                    dimsBackground: presentation.dimsBackground)
+                    detail: presentation.message,
+                    theme: terminal.themes.selection(for: themeAppearance),
+                    appearance: themeAppearance,
+                    backdrop: true)
             case .ended:
                 TerminalStatusDialog(
-                    glyph: .symbol("cable.connector.slash"),
+                    systemImage: "cable.connector.slash",
                     title: presentation.title,
                     message: presentation.message,
                     palette: themePalette,
@@ -535,12 +808,19 @@ struct ShellTerminalView: View {
                 ) {
                     Button("Reattach") { store.retryTerminal() }
                         .buttonStyle(.terminalStatusPrimary)
-                    if !managesLifecycle {
+                    if !managesLifecycle, offersTakeOver {
                         Button("Take Over") { store.takeOverTerminal() }
                             .buttonStyle(.terminalStatusSecondary)
                             .accessibilityHint("Disconnects another client's attachment to this terminal")
                     }
                 }
+            case .finished:
+                TerminalStatusDialog(
+                    systemImage: "stop.circle",
+                    title: presentation.title,
+                    message: finishedMessage ?? presentation.message,
+                    palette: themePalette,
+                    dimsBackground: presentation.dimsBackground)
             }
         }
     }
@@ -592,18 +872,40 @@ struct ShellTerminalMoreMenu: View {
     let isReturning: Bool
     let isClosingTerminal: Bool
     let onBack: () -> Void
-    /// Nil hides Close Terminal entirely (previews, tests).
+    var canEnterPassword = false
+    /// Opens the password sheet. Nil hides the entry (previews, tests).
+    var onEnterPassword: (() -> Void)? = nil
+    /// The Pane's id for Copy Pane ID. Nil hides the entry.
+    var copyablePaneID: String? = nil
+    /// The confirmation hangs off this button, so on iOS 26, where it is a
+    /// popover, its arrow points at the menu it came from rather than at
+    /// the middle of the screen.
+    @Binding var isConfirmingClose: Bool
+    /// Runs once Close Terminal is confirmed. Nil hides the entry entirely
+    /// (previews, tests).
     let onCloseTerminal: (() -> Void)?
 
     var body: some View {
         Menu {
+            // First, so it lands nearest the button the menu opens from.
+            if let onEnterPassword {
+                Section {
+                    Button(action: onEnterPassword) {
+                        Label("Enter Password…", systemImage: "key.fill")
+                    }
+                    .disabled(!canEnterPassword)
+                }
+            }
             Section(title) {
                 Button(action: onBack) {
                     Label(backTitle, systemImage: "chevron.left")
                 }
                 .disabled(isReturning)
-                if let onCloseTerminal {
-                    Button(role: .destructive, action: onCloseTerminal) {
+                if let copyablePaneID {
+                    CopyPaneIDButton(paneID: copyablePaneID)
+                }
+                if onCloseTerminal != nil {
+                    Button(role: .destructive) { isConfirmingClose = true } label: {
                         Label("Close Terminal", systemImage: "trash")
                     }
                     .disabled(isClosingTerminal || isReturning)
@@ -620,6 +922,15 @@ struct ShellTerminalMoreMenu: View {
         }
         .accessibilityLabel("More")
         .accessibilityHint("Opens terminal actions")
+        .confirmationDialog(
+            "Close Terminal?", isPresented: $isConfirmingClose, titleVisibility: .visible
+        ) {
+            Button("Close Terminal", role: .destructive) { onCloseTerminal?() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                String(localized: "This closes the pane on the Host, ending anything running in it. Going Back instead leaves it for desktop handoff."))
+        }
     }
 }
 
@@ -628,12 +939,15 @@ struct ShellTerminalInputRow: View {
     let paste: (String) -> Void
     let isKeyboardUp: Bool
     let toggleKeyboard: () -> Void
+    /// The shortcut row's preference; the row itself is the parent's.
+    @Binding var isShortcutRowEnabled: Bool
     let more: ShellTerminalMoreMenu
     /// Matches the Composer chrome's small glyphs, or the row's icons read as
     /// borrowed from a different set.
     static let glyphPointSize: CGFloat = 12
     @Environment(\.displayScale) private var displayScale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
 
     private var sizeClass: InputShortcutStripPresentation.SizeClass {
         horizontalSizeClass == .regular ? .regular : .compact
@@ -645,19 +959,10 @@ struct ShellTerminalInputRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            PasteButton(payloadType: String.self) { strings in
-                guard let text = strings.first else { return }
-                paste(text)
+            HStack(spacing: 0) {
+                more
+                pasteButton
             }
-            .labelStyle(.iconOnly)
-            .buttonBorderShape(.capsule)
-            // The system default is an accent-tinted tile, which shouts next
-            // to the mode control. Painting the fill with the row's own
-            // background leaves the glyph reading as a bare icon.
-            .tint(Color(uiColor: .secondarySystemBackground))
-            .frame(
-                width: InputChromeLayout.shellAccessoryButtonWidth,
-                height: InputChromeLayout.shortcutRowHeight)
             .frame(width: Self.sideWidth, alignment: .leading)
 
             Spacer(minLength: 4)
@@ -672,9 +977,14 @@ struct ShellTerminalInputRow: View {
             Spacer(minLength: 4)
 
             // A line break without submitting (Shift+Enter) lives on the Keys
-            // keyboard; the row keeps only what Text mode cannot do itself.
+            // keyboard and the optional shortcut row; this row keeps only
+            // what Text mode cannot do itself. The shortcut row toggle sits
+            // beside the keyboard toggle: both change what the keyboard area
+            // shows.
             HStack(spacing: 0) {
-                more
+                if mode == .text {
+                    shortcutRowToggle
+                }
                 keyboardToggle
             }
             .frame(width: Self.sideWidth, alignment: .trailing)
@@ -689,19 +999,65 @@ struct ShellTerminalInputRow: View {
         .background(Color(uiColor: .secondarySystemBackground))
     }
 
-    private var keyboardToggle: some View {
-        Button(action: toggleKeyboard) {
-            Image(systemName: isKeyboardUp ? "keyboard.chevron.compact.down" : "keyboard")
+    /// A system paste control, so a tap needs no Allow Paste prompt. It
+    /// disables itself below 34 points, and its glyph grows with its size,
+    /// so it is laid out at 34 points and scaled down to the row's glyphs.
+    /// Painted in the row's own background, it reads as a bare glyph like
+    /// the row's other buttons.
+    private var pasteButton: some View {
+        PinnedPasteControl(backgroundColor: .secondarySystemBackground, paste: paste)
+            .id(colorScheme)
+            .frame(
+                width: InputChromeLayout.pasteControlSide,
+                height: InputChromeLayout.pasteControlSide)
+            .scaleEffect(
+                InputChromeLayout.shellPasteVisualSide / InputChromeLayout.pasteControlSide)
+            .frame(
+                width: InputChromeLayout.shellAccessoryButtonWidth,
+                height: InputChromeLayout.shortcutRowHeight)
+            .accessibilityHint("Pastes the clipboard into the terminal")
+    }
+
+    /// Shows or hides the shortcut row with Agent detail's Direct Input
+    /// glyph, in the row's label color in both states: the row itself shows
+    /// whether it is on. Text mode only: the Keys keyboard already carries
+    /// every key on the row, so the row and its toggle both hide there.
+    private var shortcutRowToggle: some View {
+        Button {
+            isShortcutRowEnabled.toggle()
+        } label: {
+            Image(systemName: "rectangle.bottomhalf.inset.filled")
                 .font(.system(size: Self.glyphPointSize))
                 .foregroundStyle(Color(uiColor: .label))
-                .contentTransition(.symbolEffect(.replace))
                 .frame(
                     width: InputChromeLayout.shellAccessoryButtonWidth,
                     height: InputChromeLayout.shortcutRowHeight)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isKeyboardUp ? "Dismiss keyboard" : "Show keyboard")
+        .accessibilityLabel(isShortcutRowEnabled ? String(localized: "Hide shortcut row") : String(localized: "Show shortcut row"))
+        .accessibilityHint("Puts Esc, Tab and arrow keys above the input row")
+    }
+
+    private var keyboardToggle: some View {
+        Button {
+            // The glyph swaps inside this action, as the keyboard starts to
+            // move. Animated with the button's release, the old glyph fades
+            // out where the row was while the row rides the keyboard away.
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { toggleKeyboard() }
+        } label: {
+            Image(systemName: isKeyboardUp ? "keyboard.chevron.compact.down" : "keyboard")
+                .font(.system(size: Self.glyphPointSize))
+                .foregroundStyle(Color(uiColor: .label))
+                .frame(
+                    width: InputChromeLayout.shellAccessoryButtonWidth,
+                    height: InputChromeLayout.shortcutRowHeight)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isKeyboardUp ? String(localized: "Dismiss keyboard") : String(localized: "Show keyboard"))
     }
 }
 
@@ -736,22 +1092,25 @@ struct ShellTerminalKeysDock: View {
 
             Divider()
             HStack(spacing: 4) {
-                ForEach(Self.tabs) { tab in
-                    Button {
-                        selectedTab = tab
-                    } label: {
-                        Image(systemName: tab.systemImageName)
-                            .font(.body)
-                            .foregroundStyle(selectedTab == tab ? Color.accentColor : .secondary)
-                            .frame(maxWidth: .infinity, minHeight: 40)
-                            .background(
-                                selectedTab == tab ? Color(uiColor: .secondarySystemFill) : .clear,
-                                in: .rect(cornerRadius: 8))
-                            .contentShape(.rect)
+                ForEach(Self.tabs) { @Sendable tab in
+                    MainActorContent {
+                        let isSelected = selectedTab == tab
+                        Button {
+                            selectedTab = tab
+                        } label: {
+                            Image(systemName: tab.systemImageName)
+                                .font(.body)
+                                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                                .frame(maxWidth: .infinity, minHeight: 40)
+                                .background(
+                                    isSelected ? Color(uiColor: .secondarySystemFill) : .clear,
+                                    in: .rect(cornerRadius: 8))
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(tab.accessibilityLabel)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(tab.accessibilityLabel)
-                    .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
                 }
             }
             .padding(.horizontal, 10)
@@ -763,8 +1122,7 @@ struct ShellTerminalKeysDock: View {
     }
 }
 
-/// Goes back on an edge swipe, or beside an iPad's sidebar brings the
-/// sidebar out instead.
+/// Goes back on an edge swipe.
 private struct ShellTerminalEdgeBackGesture: View {
     let isEnabled: Bool
     let onBack: @MainActor () async -> Void

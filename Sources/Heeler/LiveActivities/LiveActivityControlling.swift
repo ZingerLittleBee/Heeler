@@ -16,6 +16,17 @@ enum LiveActivityRunState: Sendable, Equatable {
     case stale
     case ended
     case dismissed
+
+    /// Whether the activity still takes updates. iOS lists an ended one
+    /// until it leaves the Lock Screen, up to four hours later.
+    var isRunning: Bool { self == .active || self == .stale }
+}
+
+/// An activity ActivityKit still holds, with its state.
+struct LiveActivitySnapshot: Sendable, Equatable {
+    var id: String
+    var hostID: UUID
+    var state: LiveActivityRunState
 }
 
 enum LiveActivityRequestError: Error, Sendable, Equatable {
@@ -38,7 +49,7 @@ protocol LiveActivityControlling: AnyObject {
         content: AgentActivityAttributes.ContentState
     ) throws -> LiveActivityHandle
 
-    func update(id: String, content: AgentActivityAttributes.ContentState)
+    func update(id: String, content: AgentActivityAttributes.ContentState, refreshesRelevance: Bool)
 
     func end(
         id: String,
@@ -46,7 +57,7 @@ protocol LiveActivityControlling: AnyObject {
         immediate: Bool
     )
 
-    func currentActivities() -> [(id: String, hostID: UUID)]
+    func currentActivities() -> [LiveActivitySnapshot]
 
     func pushTokenUpdates(for handle: LiveActivityHandle) -> AsyncStream<Data>
 
@@ -63,8 +74,38 @@ protocol LiveActivityControlling: AnyObject {
 /// when handing them to ActivityKit's nonisolated update/end/async APIs.
 @MainActor
 final class ActivityKitLiveActivityController: LiveActivityControlling {
+    private var cachedAreEnabled: Bool?
+    private var enablementTask: Task<Void, Never>?
+
+    deinit {
+        enablementTask?.cancel()
+    }
+
     var areEnabled: Bool {
+        if let cachedAreEnabled { return cachedAreEnabled }
+        let initial = Self.readAreEnabled()
+        cachedAreEnabled = initial
+        enablementTask = Task { [weak self] in
+            await Self.observeEnablement { enabled in
+                self?.cachedAreEnabled = enabled
+            }
+        }
+        return initial
+    }
+
+    nonisolated private static func readAreEnabled() -> Bool {
         ActivityAuthorizationInfo().areActivitiesEnabled
+    }
+
+    nonisolated private static func observeEnablement(
+        onChange: @escaping @MainActor @Sendable (Bool) -> Void
+    ) async {
+        let info = ActivityAuthorizationInfo()
+        await onChange(info.areActivitiesEnabled)
+        for await enabled in info.activityEnablementUpdates {
+            guard !Task.isCancelled else { break }
+            await onChange(enabled)
+        }
     }
 
     func request(
@@ -77,7 +118,8 @@ final class ActivityKitLiveActivityController: LiveActivityControlling {
         do {
             let activity = try Activity.request(
                 attributes: attributes,
-                content: ActivityContent(state: content, staleDate: nil),
+                content: ActivityContent(
+                    state: content, staleDate: nil, relevanceScore: content.counts.relevanceScore(at: Date())),
                 pushType: .token)
             return LiveActivityHandle(id: activity.id, hostID: hostID)
         } catch {
@@ -85,8 +127,8 @@ final class ActivityKitLiveActivityController: LiveActivityControlling {
         }
     }
 
-    func update(id: String, content: AgentActivityAttributes.ContentState) {
-        Task { await Self.pushUpdate(id: id, content: content) }
+    func update(id: String, content: AgentActivityAttributes.ContentState, refreshesRelevance: Bool) {
+        Task { await Self.pushUpdate(id: id, content: content, refreshesRelevance: refreshesRelevance) }
     }
 
     func end(
@@ -94,15 +136,17 @@ final class ActivityKitLiveActivityController: LiveActivityControlling {
         finalContent: AgentActivityAttributes.ContentState?,
         immediate: Bool
     ) {
-        let content = finalContent.map { ActivityContent(state: $0, staleDate: nil) }
+        let content = finalContent.map {
+            ActivityContent(state: $0, staleDate: nil, relevanceScore: $0.counts.relevanceScore(at: Date()))
+        }
         let policy: ActivityUIDismissalPolicy = immediate ? .immediate : .default
         Task { await Self.pushEnd(id: id, content: content, policy: policy) }
     }
 
-    func currentActivities() -> [(id: String, hostID: UUID)] {
+    func currentActivities() -> [LiveActivitySnapshot] {
         Self.systemActivities().compactMap { activity in
             guard let hostID = UUID(uuidString: activity.attributes.hostID) else { return nil }
-            return (activity.id, hostID)
+            return LiveActivitySnapshot(id: activity.id, hostID: hostID, state: Self.runState(activity.activityState))
         }
     }
 
@@ -139,10 +183,17 @@ final class ActivityKitLiveActivityController: LiveActivityControlling {
     }
 
     nonisolated private static func pushUpdate(
-        id: String, content: AgentActivityAttributes.ContentState
+        id: String, content: AgentActivityAttributes.ContentState, refreshesRelevance: Bool
     ) async {
         guard let activity = activity(id: id) else { return }
-        await activity.update(ActivityContent(state: content, staleDate: nil))
+        let shown = activity.content
+        let now = Date()
+        let score = if refreshesRelevance {
+            content.counts.relevanceScore(at: now)
+        } else {
+            content.counts.relevanceScore(at: now, replacing: (shown.state.counts, shown.relevanceScore))
+        }
+        await activity.update(ActivityContent(state: content, staleDate: nil, relevanceScore: score))
     }
 
     nonisolated private static func pushEnd(
@@ -192,7 +243,7 @@ final class ActivityKitLiveActivityController: LiveActivityControlling {
         throw LiveActivityRequestError.requestFailed("ActivityKit unavailable")
     }
 
-    func update(id: String, content: AgentActivityAttributes.ContentState) {}
+    func update(id: String, content: AgentActivityAttributes.ContentState, refreshesRelevance: Bool) {}
 
     func end(
         id: String,
@@ -200,7 +251,7 @@ final class ActivityKitLiveActivityController: LiveActivityControlling {
         immediate: Bool
     ) {}
 
-    func currentActivities() -> [(id: String, hostID: UUID)] { [] }
+    func currentActivities() -> [LiveActivitySnapshot] { [] }
 
     func pushTokenUpdates(for handle: LiveActivityHandle) -> AsyncStream<Data> {
         AsyncStream { $0.finish() }

@@ -28,6 +28,7 @@ final class NewTerminalStore {
     }
 
     let hosts: [Host]
+    let hostChoices: [LaunchHostChoice]
 
     var selectedHostID: Host.ID? {
         didSet {
@@ -37,6 +38,39 @@ final class NewTerminalStore {
             newWorkspaceDirectory = ""
             newWorkspaceLabel = ""
         }
+    }
+
+    var selectedHostChoice: LaunchHostChoice? {
+        guard let selectedHostID else { return nil }
+        return hostChoices.first { choice in
+            choice.servers.contains { $0.id == selectedHostID }
+        }
+    }
+
+    var serversForSelectedHost: [Host] {
+        selectedHostChoice?.servers ?? []
+    }
+
+    var offersServerChoice: Bool {
+        serversForSelectedHost.count > 1
+    }
+
+    var selectedHostConnection: HostMachine.Connection? {
+        get { selectedHostChoice?.id }
+        set {
+            guard let newValue else {
+                selectedHostID = nil
+                return
+            }
+            selectHost(newValue)
+        }
+    }
+
+    func selectHost(_ connection: HostMachine.Connection) {
+        guard let choice = hostChoices.first(where: { $0.id == connection }),
+            selectedHostChoice?.id != connection
+        else { return }
+        selectedHostID = choice.servers.first?.id
     }
 
     /// The picked Workspace while it still exists, else the Host's first in
@@ -62,6 +96,10 @@ final class NewTerminalStore {
     private let remoteHome: (Host.ID) async throws -> String
     private let create: (Destination, Host.ID) async throws -> ShellTerminalIdentity
     private let awaitTerminal: (ShellTerminalIdentity, Host.ID) async -> ConsoleTerminal?
+    /// Whether a Host's desktop app could apply a typed Workspace name now.
+    private let offersTabNames: (Host.ID) -> Bool
+    private let offersDesktopAppNames: (Host.ID) -> Bool
+    @ObservationIgnored private let recents: RecentLaunchStore
 
     init(
         hosts: [Host],
@@ -71,9 +109,17 @@ final class NewTerminalStore {
         directory: @escaping (Host.ID, String) -> String?,
         remoteHome: @escaping (Host.ID) async throws -> String,
         create: @escaping (Destination, Host.ID) async throws -> ShellTerminalIdentity,
-        awaitTerminal: @escaping (ShellTerminalIdentity, Host.ID) async -> ConsoleTerminal?
+        awaitTerminal: @escaping (ShellTerminalIdentity, Host.ID) async -> ConsoleTerminal?,
+        recents: RecentLaunchStore = RecentLaunchStore(),
+        offersTabNames: ((Host.ID) -> Bool)? = nil,
+        offersDesktopAppNames: @escaping (Host.ID) -> Bool = { _ in false }
     ) {
+        let hostChoices = LaunchHostChoice.grouped(hosts)
+        self.offersTabNames = offersTabNames ?? { id in hosts.first { $0.id == id }?.capabilities.tabNames == true }
+        self.offersDesktopAppNames = offersDesktopAppNames
+        self.recents = recents
         self.hosts = hosts
+        self.hostChoices = hostChoices
         self.workspacesProvider = workspaces
         self.directory = directory
         self.remoteHome = remoteHome
@@ -81,7 +127,7 @@ final class NewTerminalStore {
         self.awaitTerminal = awaitTerminal
         selectedHostID =
             initialHostID.flatMap { id in hosts.contains { $0.id == id } ? id : nil }
-            ?? (hosts.count == 1 ? hosts.first?.id : nil)
+            ?? (hostChoices.count == 1 ? hostChoices.first?.servers.first?.id : nil)
         pickedWorkspaceID = initialWorkspaceID
     }
 
@@ -89,6 +135,17 @@ final class NewTerminalStore {
     var workspaces: [ConsoleWorkspace] {
         guard let selectedHostID else { return [] }
         return workspacesProvider(selectedHostID).sorted { $0.order < $1.order }
+    }
+
+    /// Whether the form asks for Workspace and tab names.
+    var offersWorkspaceAndTabNames: Bool {
+        selectedHostID.map(offersTabNames) ?? true
+    }
+
+    /// Whether New Workspace asks for a name. A herdr-core Host has none of its
+    /// own, so only while its desktop app can apply one.
+    var offersWorkspaceName: Bool {
+        offersWorkspaceAndTabNames || selectedHostID.map(offersDesktopAppNames) == true
     }
 
     var canSubmit: Bool {
@@ -109,9 +166,20 @@ final class NewTerminalStore {
         target = .newWorkspace
     }
 
+    var initialBrowseDirectory: String? {
+        if let current = Self.nonEmptyTrimmed(newWorkspaceDirectory), RemoteHostPath.isAbsolute(current) {
+            return current
+        }
+        guard let connection = selectedHostConnection else { return nil }
+        return recents.directory(for: connection)
+    }
+
     func applyBrowsedDirectory(_ path: String) {
         guard RemoteHostPath.isAbsolute(path) else { return }
         newWorkspaceDirectory = path
+        if let connection = selectedHostConnection {
+            recents.rememberDirectory(path, for: connection)
+        }
         target = .newWorkspace
     }
 
@@ -124,7 +192,7 @@ final class NewTerminalStore {
             let destination = try await destination(on: hostID)
             let identity = try await create(destination, hostID)
             guard let terminal = await awaitTerminal(identity, hostID) else {
-                state = .failed("The terminal was created, but its Workspace hasn't refreshed yet.")
+                state = .failed(String(localized: "The terminal was created, but its Workspace hasn't refreshed yet."))
                 return
             }
             state = .created(terminal.id)
@@ -143,11 +211,11 @@ final class NewTerminalStore {
     /// the one it vouches for; only when it reports none, or for a
     /// name-only New Workspace, does the Host's home directory stand in.
     private func destination(on hostID: Host.ID) async throws -> Destination {
-        let label = Self.nonEmptyTrimmed(tabLabel)
+        let label = offersTabNames(hostID) ? Self.nonEmptyTrimmed(tabLabel) : nil
         switch target {
         case .existingWorkspace:
             guard let workspaceID = selectedWorkspaceID else {
-                throw SubmitFailure(message: "Choose a Workspace.")
+                throw SubmitFailure(message: String(localized: "Choose a Workspace."))
             }
             let known = directory(hostID, workspaceID)
             let cwd = if let known { known } else { try await home(on: hostID) }
@@ -157,7 +225,9 @@ final class NewTerminalStore {
             let browsed = Self.nonEmptyTrimmed(newWorkspaceDirectory)
             let cwd = if let browsed { browsed } else { try await home(on: hostID) }
             return .newWorkspace(
-                NewWorkspaceSpec(directory: cwd, label: Self.nonEmptyTrimmed(newWorkspaceLabel)),
+                NewWorkspaceSpec(
+                    directory: cwd,
+                    label: offersWorkspaceName ? Self.nonEmptyTrimmed(newWorkspaceLabel) : nil),
                 tabLabel: label)
         }
     }
@@ -170,7 +240,7 @@ final class NewTerminalStore {
             throw SubmitFailure(message: StartAgentStore.homeProbeMessage(for: error))
         }
         guard RemoteHostPath.isAbsolute(home) else {
-            throw SubmitFailure(message: "The Host's home directory is not a usable path: \(home)")
+            throw SubmitFailure(message: String(localized: "The Host's home directory is not a usable path: \(home)"))
         }
         return home
     }

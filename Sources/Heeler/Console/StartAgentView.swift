@@ -7,30 +7,47 @@ import SwiftUI
 /// started Agent's identity to `onStarted`; the owner opens it, so a fresh
 /// launch lands in its terminal instead of back on the list.
 struct StartAgentView: View {
-    @State private var store: StartAgentStore
+    /// The form's store, made once per presentation. A sheet's parent builds
+    /// this view again on every pass of its `body`; a store made in `init`
+    /// would be made each time, only for `@State` to keep the first.
+    @State private var storage: LazyStore
     @State private var directoryBrowser: RemoteDirectoryBrowser?
     private let onStarted: (ConsoleAgent.ID) -> Void
     private let console: ConsoleStore
+    private let hosts: [Host]
     @Environment(\.dismiss) private var dismiss
+
+    init(
+        store: StartAgentStore, console: ConsoleStore,
+        onStarted: @escaping (ConsoleAgent.ID) -> Void = { _ in }
+    ) {
+        self.init(hosts: store.hosts, console: console, onStarted: onStarted) { store }
+    }
+
+    private init(
+        hosts: [Host], console: ConsoleStore, onStarted: @escaping (ConsoleAgent.ID) -> Void,
+        makeStore: @escaping () -> StartAgentStore
+    ) {
+        self.hosts = hosts
+        self.onStarted = onStarted
+        self.console = console
+        _storage = State(initialValue: LazyStore(make: makeStore))
+    }
 
     init(
         hosts: [Host], console: ConsoleStore,
         origin: StartAgentStore.LaunchOrigin? = nil,
+        gitHubLaunch: StartAgentStore.GitHubLaunch? = nil,
         onStarted: @escaping (ConsoleAgent.ID) -> Void
     ) {
-        self.onStarted = onStarted
-        self.console = console
-        _store = State(
-            initialValue: StartAgentStore(
+        self.init(hosts: hosts, console: console, onStarted: onStarted) {
+            StartAgentStore(
                 hosts: hosts,
                 workspaces: { console.workspaces(for: $0) },
-                existingAgentNames: { hostID in
-                    Set(
-                        console.agents
-                            .filter { $0.hostID == hostID }
-                            .compactMap { $0.agent.name })
-                },
+                existingAgentNames: { console.takenAgentNames(on: $0) },
                 discoverAgentKinds: { try await console.availableAgentKinds(on: $0) },
+                discoverTemplates: { try await console.availableTemplates(on: $0) },
+                startTemplate: { try await console.startTemplate($0, on: $1) },
                 remoteHome: { try await console.remoteHomeDirectory(on: $0) },
                 start: { params, destination, hostID in
                     switch destination {
@@ -45,32 +62,48 @@ struct StartAgentView: View {
                     }
                 },
                 awaitAgentVisible: { await console.waitForAgent($0) },
-                origin: origin))
+                isAgentListed: { id in console.agents.contains { $0.id == id } },
+                programExit: { console.programExit(of: $0) },
+                origin: origin,
+                gitHubLaunch: gitHubLaunch,
+                offersDesktopAppNames: { console.capabilities(for: $0).namesNewWorkspaces },
+                offersConnectedWorktrees: { console.capabilities(for: $0).createsWorktrees },
+                capabilities: { console.capabilities(for: $0) },
+                presets: { console.launchPresets.presets },
+                accountVariable: { hostID, kind in try await console.accountVariable(for: kind, on: hostID) })
+        }
     }
 
+    private var store: StartAgentStore { storage.store }
+
     var body: some View {
+        @Bindable var store = self.store
         NavigationStack {
             Form {
                 if let origin = store.origin {
                     Section {
                         Text(origin.cwd)
-                            .font(.callout.monospaced())
-                            .lineLimit(2)
+                            .font(.footnote.monospaced())
+                            .lineLimit(1)
                             .truncationMode(.middle)
                     } header: {
                         Text("Directory")
                     } footer: {
-                        Text("The Agent starts in a new tab here, next to the one you opened this from.")
+                        Text(store.offersWorkspaceAndTabNames
+                            ? String(localized: "The Agent starts in a new tab here, next to the one you opened this from.")
+                            : String(localized: "The Agent starts in this directory."))
                     }
                 } else {
                     Section("Host") {
-                        Picker("Host", selection: $store.selectedHostID) {
-                            if store.selectedHostID == nil {
-                                Text("Select a Host").tag(Host.ID?.none)
-                            }
-                            ForEach(store.hosts) { host in
-                                Text(host.displayName).tag(Host.ID?.some(host.id))
-                            }
+                        StartHostPickers(
+                            hosts: store.hostChoices,
+                            selectedHost: $store.selectedHostConnection,
+                            servers: store.serversForSelectedHost,
+                            offersServerChoice: store.offersServerChoice,
+                            selectedServerID: $store.selectedHostID)
+                        if store.serversForSelectedHost.count == 1, let server = store.serversForSelectedHost.first,
+                           server.serverKind == .rex {
+                            LabeledContent("Server", value: LaunchHostChoice.serverLabel(for: server))
                         }
                     }
 
@@ -85,35 +118,34 @@ struct StartAgentView: View {
                             canBrowse: store.selectedHostID != nil,
                             onSelect: store.selectExistingWorkspace,
                             onSelectNewWorkspace: store.selectNewWorkspace,
-                            onNewWorkspace: openDirectoryBrowser)
+                            onNewWorkspace: openDirectoryBrowser,
+                            home: store.selectedHostID.flatMap { console.knownHomeDirectory(on: $0) })
                         if store.launchTarget == .newWorkspace {
-                            TextField(
-                                "Workspace name (optional)",
-                                text: $store.newWorkspaceLabel)
-                                .autocorrectionDisabled()
+                            if store.offersWorkspaceName && !store.startsInNewWorktree {
+                                TextField(
+                                    String(localized: "Workspace name (optional)"),
+                                    text: $store.newWorkspaceLabel)
+                                    .autocorrectionDisabled()
+                            }
                             if store.newWorkspaceDirectory.isEmpty {
                                 Label(
                                     "Directory: the Host's home directory",
                                     systemImage: "house")
                                     .font(.callout)
                                     .foregroundStyle(.secondary)
-                            } else {
-                                Label(store.newWorkspaceDirectory, systemImage: "folder")
-                                    .font(.callout.monospaced())
-                                    .lineLimit(2)
-                                    .truncationMode(.middle)
-                            }
-                            Button("Browse Directory…", systemImage: "folder.badge.plus") {
-                                openDirectoryBrowser()
                             }
                         }
                     } header: {
                         Text("Workspace")
                     } footer: {
-                        if store.launchTarget == .newWorkspace {
-                            Text(
-                                "Creates a fresh Workspace on the Host. An empty name uses the directory's name."
-                            )
+                        if store.launchTarget == .newWorkspace && store.startsInNewWorktree {
+                            Text("Creates a fresh Workspace in the new worktree, named after its branch.")
+                        } else if store.launchTarget == .newWorkspace {
+                            Text(store.offersWorkspaceName
+                                ? String(localized: "Creates a fresh Workspace on the Host. An empty name uses the directory's name.")
+                                : String(localized: "Creates a Workspace in this directory, named after its folder."))
+                        } else if let note = store.gitHubWorkspaceNote {
+                            Text(note)
                         }
                     }
                 }
@@ -121,23 +153,71 @@ struct StartAgentView: View {
                 if store.offersWorktree {
                     Section {
                         Toggle("Start in a new worktree", isOn: $store.startsInNewWorktree)
-                            .disabled(store.selectedWorkspaceID == nil)
+                            .disabled(!store.canStartInNewWorktree)
                         if store.startsInNewWorktree {
-                            TextField("Branch (optional)", text: $store.worktreeBranch)
-                                .font(.callout.monospaced())
-                                .autocorrectionDisabled()
-                                .textInputAutocapitalization(.never)
-                            TextField("Base (optional)", text: $store.worktreeBase)
-                                .font(.callout.monospaced())
-                                .autocorrectionDisabled()
-                                .textInputAutocapitalization(.never)
+                            let branchTitle: LocalizedStringKey =
+                                store.followsGitHubItem ? "Branch" : "Branch (optional)"
+                            HStack(spacing: 0) {
+                                WorktreeRefField(title: branchTitle, text: $store.worktreeBranch)
+                                    .accessibilityIdentifier("startAgent.worktreeBranch")
+                                if !store.worktreeBranch.isEmpty {
+                                    Button {
+                                        store.worktreeBranch = ""
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .symbolRenderingMode(.monochrome)
+                                            .foregroundStyle(Color(uiColor: .systemGray))
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .tint(Color(uiColor: .systemGray))
+                                    .accessibilityLabel(
+                                        Text(
+                                            "Clear text",
+                                            comment: "Accessibility label for the button that clears the rename text field."
+                                        ))
+                                }
+                                Button {
+                                    store.regenerateWorktreeBranch()
+                                } label: {
+                                    Image(systemName: "arrow.clockwise")
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless)
+                                .tint(.secondary)
+                                .accessibilityLabel(
+                                    Text(
+                                        "Generate random branch",
+                                        comment: "Accessibility label for the button that generates a random worktree branch name."
+                                    ))
+                                .accessibilityIdentifier("startAgent.regenerateBranch")
+                            }
+                            // Following an item, the item decides the base.
+                            if !store.followsGitHubItem {
+                                WorktreeRefField(title: "Base (optional)", text: $store.worktreeBase)
+                            }
+                            if let message = store.worktreeBranchErrorMessage {
+                                errorRow(message, .branch)
+                            }
                         }
                     } header: {
                         Text("Worktree")
                     } footer: {
-                        if let message = store.worktreeBranchErrorMessage {
-                            Text(message)
-                                .foregroundStyle(.red)
+                        if let note = store.gitHubWorktreeNote {
+                            Text(note)
+                        } else if store.launchTarget == .newWorkspace {
+                            if !store.canStartInNewWorktree {
+                                Text("Browse to a directory in a git repository to start in a new worktree of it.")
+                            } else if store.startsInNewWorktree {
+                                Text(
+                                    "A fresh checkout of the directory's repository. Empty fields use a generated worktree/ branch off HEAD."
+                                )
+                            } else {
+                                Text("Run the agent in a clean checkout of the directory's repository instead of the directory itself.")
+                            }
                         } else if store.startsInNewWorktree {
                             Text(
                                 "A fresh checkout of the workspace's repository. Empty fields use a generated worktree/ branch off HEAD."
@@ -151,103 +231,153 @@ struct StartAgentView: View {
                 }
 
                 Section {
-                    switch store.agentDiscoveryState {
-                    case .idle:
-                        Text("Select a Host to detect installed Agents.")
-                            .foregroundStyle(.secondary)
-                    case .loading:
-                        HStack {
-                            ProgressView()
-                            Text("Detecting installed Agents…")
-                        }
-                    case .loaded where store.availableAgentKinds.isEmpty:
-                        ContentUnavailableView(
-                            "No Agents Found",
-                            systemImage: "magnifyingglass",
-                            description: Text(
-                                "Install a supported Agent CLI on this Host, then try again."))
-                        Button("Detect Again", systemImage: "arrow.clockwise") {
-                            Task { await store.discoverAgents() }
-                        }
-                    case .loaded:
-                        Picker("Agent", selection: $store.selectedAgentKind) {
-                            ForEach(store.availableAgentKinds) { kind in
-                                Text("\(kind.displayName) (\(kind.executable))")
-                                    .tag(SupportedAgentKind?.some(kind))
+                    if let message = store.launchUnavailableMessage {
+                        Text(message).foregroundStyle(.secondary)
+                    } else {
+                        switch store.agentDiscoveryState {
+                        case _ where store.isStartingTemplate:
+                            HStack {
+                                ProgressView()
+                                if let name = store.selectedTemplate?.name {
+                                    Text("Starting \(name)…")
+                                } else {
+                                    Text("Starting the Template…")
+                                }
                             }
-                        }
-                        Button("Detect Again", systemImage: "arrow.clockwise") {
-                            Task { await store.discoverAgents() }
-                        }
-                    case .failed(let message):
-                        Label(message, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
-                        Button("Retry", systemImage: "arrow.clockwise") {
-                            Task { await store.discoverAgents() }
+                        case .idle:
+                            Text("Select a Host to detect installed Agents.")
+                                .foregroundStyle(.secondary)
+                        case .loading:
+                            HStack {
+                                ProgressView()
+                                Text("Detecting installed Agents…")
+                            }
+                        case .loaded where store.availableAgentKinds.isEmpty && store.availableTemplates.isEmpty:
+                            ContentUnavailableView(
+                                "No Agents Found",
+                                systemImage: "magnifyingglass",
+                                description: Text(
+                                    "Install a supported Agent CLI on this Host, then try again."))
+                            Button("Detect Again", systemImage: "arrow.clockwise") {
+                                Task { await store.discoverAgents() }
+                            }
+                        case .loaded:
+                            agentPicker
+                            if !store.selectedAgentPresets.isEmpty {
+                                Picker("Preset", selection: $store.selectedPresetID) {
+                                    Text("None").tag(LaunchPreset.ID?.none)
+                                    ForEach(store.selectedAgentPresets) { @Sendable preset in
+                                        AgentKindMenuLabel(preset.name, kind: preset.kind)
+                                            .tag(LaunchPreset.ID?.some(preset.id))
+                                    }
+                                }
+                                .accessibilityIdentifier("startAgent.preset")
+                                if let preset = store.selectedPreset {
+                                    LaunchPresetSummary(preset: preset)
+                                }
+                            }
+                            Button("Detect Again", systemImage: "arrow.clockwise") {
+                                Task { await store.discoverAgents() }
+                            }
+                        case .failed(let message):
+                            Label(message, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.errorInk)
+                            if !store.availableTemplates.isEmpty {
+                                agentPicker
+                            }
+                            Button("Retry", systemImage: "arrow.clockwise") {
+                                Task { await store.discoverAgents() }
+                            }
                         }
                     }
                 } header: {
                     Text("Agent")
                 } footer: {
-                    Text("Agents installed and launchable from this Host's PATH.")
+                    if let template = store.selectedTemplate {
+                        VStack(alignment: .leading) {
+                            if !template.description.isEmpty {
+                                Text(template.description)
+                            }
+                            Text("Its first start can take up to 35 seconds.")
+                            if let note = store.gitHubAgentNote {
+                                Text(note)
+                            }
+                        }
+                    } else if let note = store.gitHubAgentNote {
+                        Text(note)
+                    } else {
+                        Text(store.discoversThroughUserShell
+                            ? String(localized: "Agents your own shell on this Host can run. Launch Presets live in Settings › Agents & Accounts.")
+                            : String(localized: "Agents installed and launchable from this Host's PATH. Launch Presets live in Settings › Agents & Accounts."))
+                    }
                 }
 
                 Section {
                     TextField("Agent name (optional)", text: $store.name)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
+                    if let message = store.nameErrorMessage {
+                        errorRow(message, .name)
+                    }
                 } header: {
                     Text("Agent Name")
                 } footer: {
-                    if let message = store.nameErrorMessage {
-                        Text(message)
-                            .foregroundStyle(.red)
-                    } else if let defaultName = store.defaultAgentName {
+                    if let defaultName = store.defaultAgentName {
                         Text("Empty names the agent \(Text(defaultName).monospaced()).")
                     } else {
                         Text("Empty names the agent after its kind.")
                     }
                 }
 
-                Section {
-                    TextField("Tab name (optional)", text: $store.tabLabel)
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Tab Name")
-                } footer: {
-                    Text("Empty labels the tab with the agent's name.")
+                if store.offersWorkspaceAndTabNames {
+                    Section {
+                        TextField("Tab name (optional)", text: $store.tabLabel)
+                            .autocorrectionDisabled()
+                    } header: {
+                        Text("Tab Name")
+                    } footer: {
+                        Text("Empty lets Herdr or a title plugin name the tab.")
+                    }
                 }
 
-                Section {
-                    AgentArgumentsField(
-                        text: $store.arguments,
-                        placeholder: "Arguments (optional)")
-                } header: {
-                    Text("Arguments")
-                } footer: {
-                    if let message = store.argumentErrorMessage {
-                        Text(message)
-                            .foregroundStyle(.red)
-                    } else {
+                if store.offersArguments {
+                    Section {
+                        AgentArgumentsField(
+                            text: $store.arguments,
+                            placeholder: String(localized: "Arguments (optional)"))
+                        if let message = store.argumentErrorMessage {
+                            errorRow(message, .arguments)
+                        }
+                    } header: {
+                        Text("Arguments")
+                    } footer: {
                         Text(
                             "Quotes and backslash escapes are supported.\ne.g. \(Text(#"--model "gpt 5" --continue"#).monospaced())"
                         )
                     }
                 }
 
-                if case .failed(let message) = store.state {
+                if let message = startFailure {
                     Section {
-                        Label(message, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
+                        errorRow(message, .start)
                     }
                 }
             }
             // The last footer ends clear of the sheet's rounded corners
             // when the form fits it.
             .contentMargins(.bottom, 20, for: .scrollContent)
+            .modifier(RevealsFormErrors(errors: [
+                .branch: store.worktreeBranchErrorMessage,
+                .name: store.nameErrorMessage,
+                .arguments: store.offersArguments ? store.argumentErrorMessage : nil,
+                .start: startFailure,
+            ]))
             // The form grows as a Host adds its Agent and argument rows; a
             // fixed form cut them off under a scroll.
             .consoleSheetPage()
+            .task(id: store.selectedHostID) {
+                if let hostID = store.selectedHostID { await console.checkNewAgentOffers(on: hostID) }
+            }
             .navigationTitle("New Agent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -270,9 +400,12 @@ struct StartAgentView: View {
                 if case .started(let id) = store.state {
                     dismiss()
                     onStarted(id)
+                } else if store.state == .startedAsTerminal {
+                    dismiss()
                 }
             }
-            .task(id: store.selectedHostID) {
+            .onChange(of: hosts) { store.updateHosts(hosts) }
+            .task(id: store.discoveryHostID) {
                 await store.discoverAgents()
             }
             // The presented item also supplies the content, so the first
@@ -287,11 +420,156 @@ struct StartAgentView: View {
         }
     }
 
+    /// An error line, as a row of the field's own section: a section's
+    /// footer is no place a scroll can be sent to, and under a field the
+    /// keyboard covers it.
+    private func errorRow(_ message: String, _ error: FormError) -> some View {
+        Label(message, systemImage: "exclamationmark.triangle")
+            .foregroundStyle(.errorInk)
+            .id(error)
+    }
+
+    /// Why Start failed, shown at the form's end.
+    private var startFailure: String? {
+        if case .failed(let message) = store.state { message } else { nil }
+    }
+
+    private var agentPicker: some View {
+        @Bindable var store = self.store
+        return Picker("Agent", selection: $store.selectedAgent) {
+            ForEach(store.availableAgentKinds) { @Sendable kind in
+                AgentKindMenuLabel(kind.displayName, kind: kind)
+                    .tag(StartAgentStore.AgentChoice?.some(.kind(kind)))
+            }
+            if !store.availablePresets.isEmpty {
+                Section("Launch Presets") {
+                    ForEach(store.availablePresets) { @Sendable preset in
+                        AgentKindMenuLabel(
+                            "\(preset.name) · \(preset.kind.displayName)", kind: preset.kind)
+                            .tag(StartAgentStore.AgentChoice?.some(.preset(preset.id)))
+                    }
+                }
+            }
+            if !store.availableTemplates.isEmpty {
+                Section("Templates") {
+                    ForEach(store.availableTemplates) { @Sendable template in
+                        Text(template.name)
+                            .tag(StartAgentStore.AgentChoice?.some(.template(template)))
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("startAgent.agent")
+    }
+
     private func openDirectoryBrowser() {
         guard let hostID = store.selectedHostID else { return }
         directoryBrowser = RemoteDirectoryBrowser(
+            initialPath: store.initialBrowseDirectory,
             resolveHome: { try await console.remoteHomeDirectory(on: hostID) },
             list: { try await console.listRemoteDirectories(at: $0, on: hostID) })
+    }
+}
+
+/// The form's error lines, in the order the form shows them.
+private enum FormError: CaseIterable {
+    /// Under the Worktree's Branch and Base fields.
+    case branch
+    /// Under the Agent name field.
+    case name
+    /// Under the Arguments field.
+    case arguments
+    /// Why Start failed, at the form's end.
+    case start
+}
+
+/// Scrolls an error line into view as it appears or changes. A field's sits
+/// under it, where the keyboard covers it while the field is typed in, and a
+/// failed Start's at the form's end, below the fold, where Start would
+/// otherwise seem to have done nothing. It scrolls only as far as the line
+/// needs, so one already in view stays where it is.
+private struct RevealsFormErrors: ViewModifier {
+    let errors: [FormError: String?]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content.onChange(of: errors) { old, new in
+                let shown = FormError.allCases.first { error in
+                    guard let message = new[error] ?? nil else { return false }
+                    return message != old[error] ?? nil
+                }
+                guard let shown else { return }
+                if reduceMotion {
+                    proxy.scrollTo(shown)
+                } else {
+                    withAnimation { proxy.scrollTo(shown) }
+                }
+            }
+        }
+    }
+}
+
+/// A Worktree's branch or base: a git ref, typed as it is. At accessibility
+/// sizes it wraps, as the form's other rows put their values on lines of
+/// their own there; one line showed a few characters of a long branch name.
+/// Return still ends the field there instead of starting a line.
+private struct WorktreeRefField: View {
+    let title: LocalizedStringKey
+    @Binding var text: String
+    @FocusState private var isFocused: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        TextField(
+            title,
+            text: Binding(
+                get: { text },
+                set: { value in
+                    guard value.contains(where: \.isNewline) else {
+                        text = value
+                        return
+                    }
+                    text = value.filter { !$0.isNewline }
+                    isFocused = false
+                }),
+            axis: dynamicTypeSize.isAccessibilitySize ? .vertical : .horizontal)
+            .focused($isFocused)
+            .font(.callout.monospaced())
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            // A placeholder is no label: once filled, VoiceOver read only
+            // the value.
+            .accessibilityLabel(Text(title))
+    }
+}
+
+/// Picks a Host by its name alone, and adds a Server picker only when that
+/// Host offers more than one Server here.
+struct StartHostPickers: View {
+    let hosts: [LaunchHostChoice]
+    @Binding var selectedHost: HostMachine.Connection?
+    let servers: [Host]
+    let offersServerChoice: Bool
+    @Binding var selectedServerID: Host.ID?
+
+    var body: some View {
+        Picker("Host", selection: $selectedHost) {
+            if selectedHost == nil {
+                Text("Select a Host").tag(HostMachine.Connection?.none)
+            }
+            ForEach(hosts) { @Sendable host in
+                Text(host.name).tag(HostMachine.Connection?.some(host.id))
+            }
+        }
+        if offersServerChoice {
+            Picker("Server", selection: $selectedServerID) {
+                ForEach(servers) { @Sendable server in
+                    Text(LaunchHostChoice.serverLabel(for: server))
+                        .tag(Host.ID?.some(server.id))
+                }
+            }
+        }
     }
 }
 
@@ -313,6 +591,7 @@ struct StartWorkspacePicker: View {
     let onSelect: (String) -> Void
     let onSelectNewWorkspace: () -> Void
     let onNewWorkspace: () -> Void
+    var home: String? = nil
 
     private var directoryName: String {
         newDirectory.map { RemoteHostPath.lastComponent(of: $0) } ?? "/"
@@ -333,38 +612,92 @@ struct StartWorkspacePicker: View {
             })
     }
 
-    /// A menu picker, as the Host row above it is: the whole row opens it,
-    /// from the value at its trailing edge. New Workspace is its last
-    /// option, which browses instead of becoming the selection. It must be
-    /// the row itself: wrapped, the form draws it as a bare button.
-    var body: some View {
-        Picker(selection: selection) {
-            if selectedWorkspaceID == nil && !isNewWorkspaceSelected {
-                Text("None reported").tag(Selection?.none)
-            }
-            ForEach(workspaces) { workspace in
+    @ViewBuilder
+    private var pickerOptions: some View {
+        if selectedWorkspaceID == nil && !isNewWorkspaceSelected {
+            Text("None reported").tag(Selection?.none)
+        }
+        ForEach(workspaces) { @Sendable workspace in
+            if let directory = workspace.launchDirectory {
+                Button {} label: {
+                    Text(workspace.label)
+                    Text(verbatim: RemoteHostPath.middleTruncated(directory))
+                }
+                .tag(Selection?.some(.existing(workspace.id)))
+            } else {
                 Text(workspace.label).tag(Selection?.some(.existing(workspace.id)))
             }
-            if newDirectory != nil {
-                Text(directoryName).tag(Selection?.some(.newWorkspace))
-            } else if isNewWorkspaceSelected {
-                Text("Home").tag(Selection?.some(.newWorkspace))
-            }
-            Divider()
-            Label("New Workspace", systemImage: "folder.badge.plus")
-                .tag(Selection?.some(.browse))
-                .accessibilityIdentifier("new-workspace")
-        } label: {
-            Text("Workspace")
-            // The browsed directory in full, under the row's title.
-            if isNewWorkspaceSelected, let newDirectory {
-                Text(newDirectory)
-            }
         }
-        // The form's own picker style, not `.menu`, which draws a bare
-        // accent-colored value that only it opens.
-        .menuOrder(.fixed)
-        .disabled(!canBrowse)
-        .accessibilityIdentifier("start-workspace-picker")
+        if let newDirectory {
+            Button {} label: {
+                Text(directoryName)
+                Text(verbatim: RemoteHostPath.middleTruncated(RemoteHostPath.abbreviatingHome(newDirectory, home: home)))
+            }
+            .tag(Selection?.some(.newWorkspace))
+        } else if isNewWorkspaceSelected {
+            Text("Home").tag(Selection?.some(.newWorkspace))
+        }
+        Divider()
+        Label("New Workspace", systemImage: "folder.badge.plus")
+            .tag(Selection?.some(.browse))
+            .accessibilityIdentifier("new-workspace")
+    }
+
+    /// A menu picker, as the Host row above it is: the whole row opens it,
+    /// from the value at its trailing edge. New Workspace is its last
+    /// option, which browses instead of becoming the selection. When a browsed
+    /// directory is shown, laying it out below the title row keeps the picker
+    /// anchored on the first line's trailing edge and gives the path the full
+    /// row width on the second line.
+    private var selectedDirectory: String? {
+        if isNewWorkspaceSelected { return newDirectory.map { RemoteHostPath.abbreviatingHome($0, home: home) } }
+        return workspaces.first { $0.id == selectedWorkspaceID }?.launchDirectory
+    }
+
+    var body: some View {
+        if let selectedDirectory {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text("Workspace")
+                        .foregroundStyle(.primary)
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    Picker("Workspace", selection: selection) {
+                        pickerOptions
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .tint(.secondary)
+                    .menuOrder(.fixed)
+                    .disabled(!canBrowse)
+                    .accessibilityIdentifier("start-workspace-picker")
+                }
+                Text(selectedDirectory)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        } else {
+            Picker("Workspace", selection: selection) {
+                pickerOptions
+            }
+            // The form's own picker style, not `.menu`, which draws a bare
+            // accent-colored value that only it opens.
+            .menuOrder(.fixed)
+            .disabled(!canBrowse)
+            .accessibilityIdentifier("start-workspace-picker")
+        }
+    }
+}
+
+/// Makes the form's store the first time the form asks for it.
+@MainActor
+private final class LazyStore {
+    private let make: () -> StartAgentStore
+    private(set) lazy var store = make()
+
+    init(make: @escaping () -> StartAgentStore) {
+        self.make = make
     }
 }

@@ -2,7 +2,7 @@
 #
 # Assets-only Worker: there is no `main` handler, Cloudflare just serves the
 # static build output. Deploy with `npm run build && npm run deploy` (or let
-# .github/workflows/landing.yml do it on a push to main).
+# .github/workflows/cloudflare.yml do it on a push to main).
 
 name = "heeler-landing"
 compatibility_date = "2026-07-01"
@@ -14,5 +14,5 @@ directory = "./dist"
 not_found_handling = "404-page"
 
 [[routes]]
-pattern = "heeler.bybee.dev"
+pattern = "heelerapp.com"
 custom_domain = true

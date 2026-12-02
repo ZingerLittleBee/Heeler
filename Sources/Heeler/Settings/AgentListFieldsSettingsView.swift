@@ -8,9 +8,7 @@ struct AgentListFieldsSettingsView: View {
     init(console: ConsoleStore, hosts: [Host]) {
         self.console = console
         self.hosts = hosts
-        _editor = State(initialValue: AgentListFieldsEditor(
-            layouts: console.rowLayouts, snapshots: console.sidebarSnapshots,
-            fetch: { [console] hostID in await console.refreshSidebarLayout(for: hostID) }))
+        _editor = State(initialValue: AgentListFieldsEditor(console: console))
     }
 
     var body: some View {
@@ -32,8 +30,8 @@ struct AgentListFieldsSettingsView: View {
     private var hostList: some View {
         List {
             sessionSection
-            ForEach(hosts) { host in
-                hostRow(host)
+            ForEach(hosts) { @Sendable host in
+                MainActorContent { hostRow(host) }
             }
             AgentLayoutErrorView(editor: editor)
         }
@@ -81,7 +79,9 @@ struct AgentListFieldsSettingsView: View {
 }
 
 /// One Host's rows as three fixed slots, edited in place. Row 1 and Row 2
-/// start from herdr's sidebar fields; Row 3 is Heeler's own row. Slots are never
+/// start from herdr's sidebar fields; Row 3 is Heeler's own row. A Host with no
+/// plugin starts from Heeler's own fields instead. Each slot has a left side
+/// and a right side, which ends its line in the Console. Slots are never
 /// added, moved, or deleted, so a row's index is its identity everywhere on
 /// this screen. Every change saves immediately through the editor. Every
 /// Agent on the Host shares these rows; there are no per-kind overrides.
@@ -92,13 +92,16 @@ struct AgentListFieldsHostDetailView: View {
     var editor: AgentListFieldsEditor
     @State private var addingField: AgentListFieldsEditorDestination?
     @State private var confirmingSync = false
+    @State private var confirmingApply = false
+    /// Apply to All Hosts' result, until this Host's fields change.
+    @State private var appliedMessage: String?
 
     var body: some View {
         hostList
             .navigationTitle(host.displayName)
             .navigationBarTitleDisplayMode(.large)
             .confirmationDialog(
-                "Replace rows with herdr's fields?", isPresented: $confirmingSync, titleVisibility: .visible
+                "Replace rows with Herdr's fields?", isPresented: $confirmingSync, titleVisibility: .visible
             ) {
                 Button("Replace Rows") { Task { await sync() } }
                 Button("Cancel", role: .cancel) {}
@@ -107,13 +110,22 @@ struct AgentListFieldsHostDetailView: View {
             }
             .sheet(item: $addingField) { destination in
                 AgentListFieldsAddFieldSheet(
-                    editor: editor, destination: destination, hostName: host.displayName)
+                    editor: editor, destination: destination, hostName: host.displayName,
+                    followsPlugin: followsPlugin,
+                    labelKeys: console.terminalLabelKeys(on: host.id))
             }
-            .task { await console.refreshPluginStatuses(for: [host.id]) }
+            .task {
+                if followsPlugin { await console.refreshPluginStatuses(for: [host.id]) }
+            }
+            .onChange(of: layout) { appliedMessage = nil }
     }
 
     private var layout: AgentRowLayout { editor.layout(for: host.id) }
     private var isSyncing: Bool { editor.syncStates[host.id] == .syncing }
+    private var followsPlugin: Bool { host.capabilities.syncLayoutFromPlugin }
+    /// Sync from plugin where a plugin runs, Apply to All Hosts where another
+    /// Host can take these fields.
+    private var hasActions: Bool { followsPlugin || hosts.count > 1 }
 
     private var hostList: some View {
         List {
@@ -122,7 +134,7 @@ struct AgentListFieldsHostDetailView: View {
                 previewRow
                 hostRows
                 slotsNote
-                syncRow
+                if hasActions { actionsRow }
             }
             .listSectionSeparator(.hidden)
             AgentLayoutErrorView(editor: editor)
@@ -148,8 +160,9 @@ struct AgentListFieldsHostDetailView: View {
                 Text(AgentListFieldsCopy.detailIntro)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                if let requirement = console.pluginStatuses.status(for: host.id)?
-                    .requirements(for: [.sidebarFields]).first
+                if followsPlugin,
+                    let requirement = console.pluginStatuses.status(for: host.id)?
+                        .requirements(for: [.sidebarFields]).first
                 {
                     // Without a snapshot, Sync from plugin silently fills
                     // fallback fields; say why before the user tries it.
@@ -175,7 +188,10 @@ struct AgentListFieldsHostDetailView: View {
                 .tracking(0.5)
                 .foregroundStyle(.tertiary)
                 .textCase(.uppercase)
-            AgentListFieldsPreview(layout: layout, hostName: host.displayName)
+            AgentListFieldsPreview(
+                layout: layout, hostName: host.hostName, backend: host.serverKind.agentBackend,
+                followsPlugin: followsPlugin,
+                kind: AgentListFieldsPreview.kind(onHost: host.id, among: console.agents))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .listRowInsets(AgentListFieldsChrome.previewInsets)
@@ -186,78 +202,105 @@ struct AgentListFieldsHostDetailView: View {
     @ViewBuilder
     private var hostRows: some View {
         let slotRows = AgentRowSlot.slotRows(layout.rows)
-        ForEach(Array(slotRows.enumerated()), id: \.offset) { index, row in
-            AgentListFieldsRowEditor(
-                index: index, row: row, isEnabled: !isSyncing && !editor.isCatalogUnreadable,
-                onAdd: {
-                    addingField = AgentListFieldsEditorDestination(hostID: host.id, rowIndex: index)
-                },
-                onToggleStyle: { fieldIndex in toggleStyle(fieldIndex, rowIndex: index) },
-                onShift: { fieldIndex, delta in shift(fieldIndex, by: delta, rowIndex: index) },
-                onRemove: { fieldIndex in remove(fieldIndex, rowIndex: index) })
-                .listRowInsets(AgentListFieldsChrome.rowInsets)
-                .agentListHostSurface(isFirst: false, isLast: false)
+        let trailingRows = AgentLayoutTokensEditing.rows(.trailing, of: layout)
+        ForEach(Array(slotRows.enumerated()), id: \.offset) { @Sendable index, row in
+            let trailing = AgentLayoutTokensEditing.row(index, in: trailingRows)
+            MainActorContent {
+                AgentListFieldsRowEditor(
+                    index: index, row: row, trailing: trailing, followsPlugin: followsPlugin,
+                    isEnabled: !isSyncing && !editor.isCatalogUnreadable,
+                    onAdd: { side in
+                        addingField = AgentListFieldsEditorDestination(
+                            hostID: host.id, rowIndex: index, side: side)
+                    },
+                    onToggleStyle: { fieldIndex, side in toggleStyle(fieldIndex, rowIndex: index, side: side) },
+                    onShift: { fieldIndex, delta, side in
+                        AgentLayoutTokensEditing.shift(
+                            fieldIndex, by: delta, editor: editor, hostID: host.id, rowIndex: index, side: side)
+                    },
+                    onMoveAcross: { fieldIndex, side in
+                        AgentLayoutTokensEditing.moveAcross(
+                            fieldIndex, editor: editor, hostID: host.id, rowIndex: index, from: side)
+                    },
+                    onRemove: { fieldIndex, side in
+                        AgentLayoutTokensEditing.delete(
+                            IndexSet(integer: fieldIndex), editor: editor, hostID: host.id, rowIndex: index,
+                            side: side)
+                    })
+                    .listRowInsets(AgentListFieldsChrome.rowInsets)
+                    .agentListHostSurface(isFirst: false, isLast: false)
+            }
         }
     }
 
     private var slotsNote: some View {
-        Text(AgentListFieldsCopy.rowSlots)
+        Text(AgentListFieldsCopy.rowSlots(followsPlugin: followsPlugin, serverKind: host.serverKind))
             .font(.footnote)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .listRowInsets(AgentListFieldsChrome.slotsNoteInsets)
             .listRowSeparator(.hidden)
-            .agentListHostSurface(isFirst: false, isLast: false)
+            .agentListHostSurface(isFirst: false, isLast: !hasActions)
     }
 
-    @ViewBuilder
-    private var syncRow: some View {
-        let identifier = "settings.agentList.sync.\(host.id.uuidString)"
-        let tipIdentifier = "settings.agentList.syncTip.\(host.id.uuidString)"
+    private var actionsRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Rectangle()
-                .fill(Color(uiColor: .separator))
-                .frame(height: 0.5)
-            Group {
-                switch editor.syncStates[host.id] {
-                case .syncing:
-                    HStack(spacing: 9) {
-                        ProgressView()
-                        Text("Syncing…")
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                    }
-                    .accessibilityIdentifier(identifier)
-                case .filled(let message):
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(verbatim: message)
-                            .font(.footnote)
-                            .foregroundStyle(AgentListFieldsChrome.success)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier(tipIdentifier)
-                        syncButton(identifier: identifier)
-                    }
-                case .failed(let message):
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(verbatim: message)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier(tipIdentifier)
-                        Button("Retry") { Task { await sync() } }
-                            .buttonStyle(.borderless)
-                    }
-                case nil:
-                    syncButton(identifier: identifier)
-                }
+            if followsPlugin { syncAction }
+            if hosts.count > 1 {
+                Rectangle()
+                    .fill(Color(uiColor: .separator))
+                    .frame(height: 0.5)
+                applyRow
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .disabled(editor.isCatalogUnreadable)
         .listRowInsets(AgentListFieldsChrome.syncInsets)
         .listRowSeparator(.hidden)
         .agentListHostSurface(isFirst: false, isLast: true)
+    }
+
+    @ViewBuilder
+    private var syncAction: some View {
+        let identifier = "settings.agentList.sync.\(host.id.uuidString)"
+        let tipIdentifier = "settings.agentList.syncTip.\(host.id.uuidString)"
+        Rectangle()
+            .fill(Color(uiColor: .separator))
+            .frame(height: 0.5)
+        Group {
+            switch editor.syncStates[host.id] {
+            case .syncing:
+                HStack(spacing: 9) {
+                    ProgressView()
+                    Text("Syncing…")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier(identifier)
+            case .filled(let message):
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(verbatim: message)
+                        .font(.footnote)
+                        .foregroundStyle(AgentListFieldsChrome.success)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier(tipIdentifier)
+                    syncButton(identifier: identifier)
+                }
+            case .failed(let message):
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(verbatim: message)
+                        .font(.footnote)
+                        .foregroundStyle(.errorInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier(tipIdentifier)
+                    Button("Retry") { Task { await sync() } }
+                        .buttonStyle(.borderless)
+                }
+            case nil:
+                syncButton(identifier: identifier)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func syncButton(identifier: String) -> some View {
@@ -285,88 +328,166 @@ struct AgentListFieldsHostDetailView: View {
         await editor.replaceWithPluginFields(host.id, hostName: host.displayName)
     }
 
-    private func toggleStyle(_ fieldIndex: Int, rowIndex: Int) {
-        let row = AgentLayoutTokensEditing.row(rowIndex, in: layout.rows)
+    /// Copies this Host's fields to every other Host, after a confirmation
+    /// anchored to the button, and says how many changed.
+    private var applyRow: some View {
+        let others = hosts.count - 1
+        let isDisabled = isSyncing || editor.isCatalogUnreadable
+        return VStack(alignment: .leading, spacing: 5) {
+            if let appliedMessage {
+                Text(verbatim: appliedMessage)
+                    .font(.footnote)
+                    .foregroundStyle(AgentListFieldsChrome.success)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings.agentList.appliedTip.\(host.id.uuidString)")
+            }
+            Button {
+                confirmingApply = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.on.square")
+                        .font(.subheadline.weight(.medium))
+                    Text("Apply to All Hosts")
+                }
+                // Dimmed by hand, as Sync from plugin's: an explicit tint
+                // overrides a disabled button's own dimming.
+                .foregroundStyle(isDisabled ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
+            }
+            .buttonStyle(.borderless)
+            .disabled(isDisabled)
+            .accessibilityIdentifier("settings.agentList.applyToAll.\(host.id.uuidString)")
+            .confirmationDialog(
+                "Apply these fields to all Hosts?", isPresented: $confirmingApply, titleVisibility: .visible
+            ) {
+                Button(others == 1 ? "Apply to 1 Host" : "Apply to \(others) Hosts") { applyToAllHosts() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(verbatim: AgentListFieldsCopy.applyConfirmation(
+                    hostName: host.displayName, otherHosts: others))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func applyToAllHosts() {
+        appliedMessage = editor.applyToOtherHosts(from: host.id, among: hosts.map(\.id))
+            .map(AgentListFieldsCopy.applied)
+    }
+
+    private func toggleStyle(_ fieldIndex: Int, rowIndex: Int, side: AgentRowSide) {
+        let row = AgentLayoutTokensEditing.row(rowIndex, in: AgentLayoutTokensEditing.rows(side, of: layout))
         guard row.indices.contains(fieldIndex) else { return }
         let next = AgentLayoutTokensEditing.style(of: row[fieldIndex]).toggled
         AgentLayoutTokensEditing.setStyle(
-            next, at: fieldIndex, editor: editor, hostID: host.id, rowIndex: rowIndex)
-    }
-
-    private func shift(_ fieldIndex: Int, by delta: Int, rowIndex: Int) {
-        AgentLayoutTokensEditing.shift(
-            fieldIndex, by: delta, editor: editor, hostID: host.id, rowIndex: rowIndex)
-    }
-
-    private func remove(_ fieldIndex: Int, rowIndex: Int) {
-        AgentLayoutTokensEditing.delete(
-            IndexSet(integer: fieldIndex), editor: editor, hostID: host.id, rowIndex: rowIndex)
+            next, at: fieldIndex, editor: editor, hostID: host.id, rowIndex: rowIndex, side: side)
     }
 }
 
-/// One fixed row slot edited in place: the title, one menu chip per field,
-/// and a trailing add chip. Provenance is explained once by the note under
-/// the rows, not tagged per row.
+/// One fixed row slot edited in place: the title, then the left side's
+/// chips with an add chip after them and, flush right as in the Console, the
+/// right side's. The right side drops under the left where both do not fit
+/// on one line. Provenance is explained once by the note under the rows, not
+/// tagged per row.
 private struct AgentListFieldsRowEditor: View {
     let index: Int
     let row: AgentRow
+    let trailing: AgentRow
+    let followsPlugin: Bool
     let isEnabled: Bool
-    let onAdd: () -> Void
-    let onToggleStyle: (Int) -> Void
-    let onShift: (Int, Int) -> Void
-    let onRemove: (Int) -> Void
-
-    private var canAdd: Bool { isEnabled && row.count < AgentRowLayout.maximumTokensPerRow }
+    let onAdd: (AgentRowSide) -> Void
+    let onToggleStyle: (Int, AgentRowSide) -> Void
+    let onShift: (Int, Int, AgentRowSide) -> Void
+    let onMoveAcross: (Int, AgentRowSide) -> Void
+    let onRemove: (Int, AgentRowSide) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Row \(index + 1)")
                 .font(.callout)
                 .foregroundStyle(.primary)
-            ChipWrap(spacing: 5) {
-                ForEach(Array(row.enumerated()), id: \.offset) { offset, token in
-                    fieldChip(token, at: offset)
+            // A wrap fills the width it is offered, so each side keeps its
+            // one-line width wherever that fits, and the right side wraps
+            // from the left only when even one line of its own is too wide.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    chips(.leading).fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    chips(.trailing).fixedSize(horizontal: true, vertical: false)
                 }
-                addChip
+                VStack(alignment: .leading, spacing: 5) {
+                    chips(.leading)
+                    ViewThatFits(in: .horizontal) {
+                        chips(.trailing).fixedSize(horizontal: true, vertical: false)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                        chips(.trailing)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(AgentListFieldsRowLabel.accessibilityLabel(index: index, row: row))
+        .accessibilityLabel(
+            AgentListFieldsRowLabel.accessibilityLabel(
+                index: index, row: row, trailing: trailing, followsPlugin: followsPlugin))
     }
 
-    private func fieldChip(_ token: AgentRowStyledToken, at offset: Int) -> some View {
+    private func fields(_ side: AgentRowSide) -> AgentRow { side == .leading ? row : trailing }
+
+    private func chips(_ side: AgentRowSide) -> some View {
+        let fields = fields(side)
+        return ChipWrap(spacing: 5) {
+            ForEach(Array(fields.enumerated()), id: \.offset) { @Sendable offset, token in
+                MainActorContent { fieldChip(token, at: offset, side: side) }
+            }
+            addChip(side)
+        }
+    }
+
+    private func fieldChip(_ token: AgentRowStyledToken, at offset: Int, side: AgentRowSide) -> some View {
         let style = AgentLayoutTokensEditing.style(of: token)
+        let hasStyle = AgentLayoutTokensEditing.hasStyle(token.token, on: side)
+        let count = fields(side).count
         return Menu {
-            Button(style.toggleActionTitle) { onToggleStyle(offset) }
+            if hasStyle {
+                Button(style.toggleActionTitle) { onToggleStyle(offset, side) }
+            }
             if offset > 0 {
-                Button("Move Left", systemImage: "arrow.left") { onShift(offset, -1) }
+                Button("Move Left", systemImage: "arrow.left") { onShift(offset, -1, side) }
             }
-            if offset < row.count - 1 {
-                Button("Move Right", systemImage: "arrow.right") { onShift(offset, 1) }
+            if offset < count - 1 {
+                Button("Move Right", systemImage: "arrow.right") { onShift(offset, 1, side) }
             }
-            Button("Remove", systemImage: "trash", role: .destructive) { onRemove(offset) }
+            if AgentLayoutTokensEditing.canMoveAcross(token.token, from: side, landing: fields(side.other)) {
+                switch side {
+                case .leading:
+                    Button("Move to Right Side", systemImage: "arrow.right.to.line") { onMoveAcross(offset, side) }
+                case .trailing:
+                    Button("Move to Left Side", systemImage: "arrow.left.to.line") { onMoveAcross(offset, side) }
+                }
+            }
+            Button("Remove", systemImage: "trash", role: .destructive) { onRemove(offset, side) }
         } label: {
-            AgentListFieldsChip(text: token.token.rawValue, isSecondary: style == .secondary)
+            AgentListFieldsChip(text: token.token.rawValue, isSecondary: hasStyle && style == .secondary)
         }
         .disabled(!isEnabled)
         .accessibilityLabel(
-            AgentListFieldsChipLabel.text(index: offset, count: row.count, token: token))
+            AgentListFieldsChipLabel.text(index: offset, count: count, token: token, side: side))
         .accessibilityHint("Opens field actions")
     }
 
-    private var addChip: some View {
-        Button(action: onAdd) {
+    private func addChip(_ side: AgentRowSide) -> some View {
+        let isEmpty = fields(side).isEmpty
+        return Button { onAdd(side) } label: {
             HStack(spacing: 3) {
                 Image(systemName: "plus")
                     .font(.system(.caption2, design: .rounded).weight(.semibold))
-                if row.isEmpty {
-                    Text("Add field")
+                if isEmpty {
+                    Text(side == .leading ? String(localized: "Add field") : String(localized: "Right side"))
                         .font(.caption2)
                 }
             }
             .foregroundStyle(.tint)
-            .padding(.horizontal, row.isEmpty ? 7 : 6)
+            .padding(.horizontal, isEmpty ? 7 : 6)
             .padding(.vertical, 2)
             .frame(minHeight: AgentListFieldsChrome.chipMinHeight)
             .background(
@@ -375,8 +496,9 @@ private struct AgentListFieldsRowEditor: View {
                         AgentListFieldsChrome.chipStroke, style: StrokeStyle(lineWidth: 0.5, dash: [3, 2])))
         }
         .buttonStyle(.plain)
-        .disabled(!canAdd)
-        .accessibilityLabel("Add field to Row \(index + 1)")
+        .disabled(!isEnabled || fields(side).count >= AgentRowLayout.maximumTokensPerRow)
+        .accessibilityLabel(
+            side == .leading ? "Add field to Row \(index + 1)" : "Add field to the right of Row \(index + 1)")
     }
 }
 
@@ -457,66 +579,120 @@ enum AgentListFieldsChrome {
 }
 
 /// Identity for an Add Field sheet. Row slots are fixed, so the slot index
-/// is stable across every edit and sync.
+/// and side are stable across every edit and sync.
 struct AgentListFieldsEditorDestination: Hashable, Identifiable {
     let hostID: Host.ID
     let rowIndex: Int
+    var side: AgentRowSide = .leading
 
-    var id: String { "\(hostID.uuidString):\(rowIndex)" }
+    var id: String { "\(hostID.uuidString):\(rowIndex):\(side == .leading ? "left" : "right")" }
 }
 
 enum AgentListFieldsSourceCaption {
     /// Provenance only. Callers must pass `underlyingSource`, never `.draft`.
     static func text(_ source: AgentListFieldsEditor.LayoutSource) -> String {
         switch source {
-        case .draft, .saved: "Your fields"
-        case .plugin: "Following herdr plugin"
-        case .pluginDefaults: "herdr default fields (plugin reported a problem)"
-        case .loading: "Reading herdr fields…"
-        case .missing: "No herdr fields snapshot"
-        case .unavailable: "herdr fields unavailable"
+        case .draft, .saved: String(localized: "Your fields")
+        case .plugin: String(localized: "Following Herdr plugin")
+        case .pluginDefaults: String(localized: "Herdr default fields (plugin reported a problem)")
+        case .loading: String(localized: "Reading Herdr fields…")
+        case .missing: String(localized: "No Herdr fields snapshot")
+        case .unavailable: String(localized: "Herdr fields unavailable")
+        case .heeler: String(localized: "Heeler's fields")
         }
     }
 }
 
 enum AgentListFieldsCopy {
-    static let noHosts = "Add a Host to configure its Agent rows."
+    static let noHosts = String(localized: "Add a Host to configure its Agent rows.")
     static let listIntro =
-        "Each Host decides which fields appear on its Agent rows in Console. Open a Host to change them."
+        String(localized: "Each Host decides which fields appear on its Agent rows in Console. Open a Host to change them.")
     static let detailIntro =
-        "Tap a field to change its style, move it, or remove it. Tap + to add one. Changes save right away."
+        String(localized: "Tap a field to change its style, move it, or remove it. Tap + to add one. Changes save right away.")
     static let syncConfirmation =
-        "This Host's rows are replaced with its herdr fields and saved right away."
-    static let unreadableCatalogTitle = "Saved fields can’t be read"
+        String(localized: "Row 1 and Row 2 are replaced with this Host's Herdr fields and saved right away. Row 3 and every row's right side stay as they are.")
+    static func applyConfirmation(hostName: String, otherHosts: Int) -> String {
+        otherHosts == 1
+            ? String(localized: "The other Host's rows, right sides included, are replaced with \(hostName)'s and saved right away. Changes you make here later stay on \(hostName).")
+            : String(localized: "The other \(otherHosts) Hosts' rows, right sides included, are replaced with \(hostName)'s and saved right away. Changes you make here later stay on \(hostName).")
+    }
+
+    /// Apply to All Hosts' result: how many Hosts it changed.
+    static func applied(_ changed: Int) -> String {
+        switch changed {
+        case 0: String(localized: "Every other Host already uses these fields.")
+        case 1: String(localized: "Applied to 1 other Host.")
+        default: String(localized: "Applied to \(changed) other Hosts.")
+        }
+    }
+
+    /// Sync's result when the plugin snapshot carries diagnostics.
+    static let syncDiagnostics =
+        String(localized: "The Heeler plugin couldn't read this Host's Herdr sidebar settings, so Herdr's default fields were used. Update the plugin, or run herdr config check.")
+    static let unreadableCatalogTitle = String(localized: "Saved fields can’t be read")
     static let unreadableCatalog =
-        "Heeler kept the saved data untouched. Every Host follows its herdr fields, and editing "
-        + "is paused until you reset."
+        String(localized: "Heeler kept the saved data untouched. Every Host follows its Herdr fields, and editing is paused until you reset.")
     static let unreadableCatalogEdit =
-        "The saved Agent List Fields could not be read. Nothing was changed. Reset Saved Fields to start over."
+        String(localized: "The saved Agent List Fields could not be read. Nothing was changed. Reset Saved Fields to start over.")
     static let resetConfirmation =
-        "The unreadable saved fields are deleted. Every Host returns to its herdr fields and can be edited again."
+        String(localized: "The unreadable saved fields are deleted. Every Host returns to its Herdr fields and can be edited again.")
     static let rowSlots =
-        "Row 1 and Row 2 start from herdr's sidebar fields; Sync from plugin refills them. "
-        + "Row 3 is Heeler's own row. Any row can use herdr and Heeler fields. "
-        + "The status badge always ends Row 1."
+        String(localized: "Row 1 and Row 2 start from Herdr's sidebar fields; Sync from plugin refills them. Row 3 is Heeler's own row. Any row can use Herdr and Heeler fields. Fields on a row's right side end its line, and Sync from plugin keeps them. The ring around each Agent's mark shows its status; status_badge adds it in a capsule. Where the mark names the program, the Agent field leaves rows with other fields.")
+
+    /// Hosts without a plugin start from Heeler's two-row default; only
+    /// herdr-core Terminals carry labels.
+    static func rowSlots(followsPlugin: Bool, serverKind: ServerKind? = nil) -> String {
+        guard !followsPlugin else { return rowSlots }
+        guard serverKind == nil || serverKind == .herdrCore else {
+            return String(
+                localized: "Row 1 starts from the terminal's title and Host, and Row 2 from the Workspace and Changes. Any row can use these fields. Fields on a row's right side end its line. The ring around each Agent's mark shows its status; status_badge adds it in a capsule. Where the mark names the program, the Agent field leaves rows with other fields.",
+                comment: "Agent List Fields footer when the Host has no herdr plugin and no Terminal labels")
+        }
+        return String(
+            localized: "Row 1 starts from the terminal's title and Host, and Row 2 from the Workspace and Changes. Any row can use these fields and your Terminals' labels. Fields on a row's right side end its line. The ring around each Agent's mark shows its status; status_badge adds it in a capsule. Where the mark names the program, the Agent field leaves rows with other fields.",
+            comment: "Agent List Fields footer when the Host has no herdr plugin")
+    }
 }
 
+/// A field chip's VoiceOver label: one whole phrase per side and style, so a
+/// translation never joins pieces localized apart. The field name is its
+/// token, spoken as written.
 enum AgentListFieldsChipLabel {
-    static func text(index: Int, count: Int, token: AgentRowStyledToken) -> String {
-        let style = token.dim == true ? "secondary style" : "default style"
-        return "Field \(index + 1) of \(count): \(token.token.rawValue), \(style)"
+    static func text(
+        index: Int, count: Int, token: AgentRowStyledToken, side: AgentRowSide = .leading
+    ) -> String {
+        let position = index + 1
+        let name = token.token.rawValue
+        let style: AgentLayoutTokenStyle? =
+            AgentLayoutTokensEditing.hasStyle(token.token, on: side) ? AgentLayoutTokensEditing.style(of: token) : nil
+        switch (side, style) {
+        case (.leading, nil):
+            return String(localized: "Field \(position) of \(count): \(name)")
+        case (.leading, .default?):
+            return String(localized: "Field \(position) of \(count): \(name), default style")
+        case (.leading, .secondary?):
+            return String(localized: "Field \(position) of \(count): \(name), secondary style")
+        case (.trailing, nil):
+            return String(localized: "Right side field \(position) of \(count): \(name)")
+        case (.trailing, .default?):
+            return String(localized: "Right side field \(position) of \(count): \(name), default style")
+        case (.trailing, .secondary?):
+            return String(localized: "Right side field \(position) of \(count): \(name), secondary style")
+        }
     }
 }
 
 enum AgentListFieldsRowLabel {
     static func emptyText(slot: AgentRowSlot?) -> String {
-        slot == .heeler ? "Not configured" : "No fields"
+        slot == .heeler ? String(localized: "Not configured") : String(localized: "No fields")
     }
 
-    static func accessibilityLabel(index: Int, row: AgentRow) -> String {
-        let slot = AgentRowSlot.forRow(index)
-        var parts = ["Row \(index + 1)"]
-        if let slot { parts.append("\(slot.label) row") }
+    static func accessibilityLabel(
+        index: Int, row: AgentRow, trailing: AgentRow = [], followsPlugin: Bool = true
+    ) -> String {
+        let slot = followsPlugin ? AgentRowSlot.forRow(index) : nil
+        var parts = [String(localized: "Row \(index + 1)")]
+        if let slot { parts.append(AgentLayoutTokensEditing.slotRowName(slot)) }
         if row.isEmpty {
             parts.append(emptyText(slot: slot))
         } else {
@@ -524,6 +700,9 @@ enum AgentListFieldsRowLabel {
                 AgentListFieldsChipLabel.text(index: offset, count: row.count, token: token)
             }
         }
-        return parts.joined(separator: ", ")
+        parts += trailing.enumerated().map { offset, token in
+            AgentListFieldsChipLabel.text(index: offset, count: trailing.count, token: token, side: .trailing)
+        }
+        return parts.joinedAsPhrases()
     }
 }
