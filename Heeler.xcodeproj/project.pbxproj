@@ -56,6 +56,7 @@
 		09C7B75B4780E79E3221E9C4 /* TerminalAgentSwitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD8509C4FD5C50A0D7AFEC1A /* TerminalAgentSwitcher.swift */; };
 		0A1EB3A2485729E3B5C41F94 /* HarnessConfigEditStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9161AE15FDE3388F1E8BC668 /* HarnessConfigEditStore.swift */; };
 		0A3E56DC648301D2CCABF1F0 /* GitHubSendStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90ECE0A09212A96E5315252D /* GitHubSendStore.swift */; };
+		0A6A268F51774B9C8CC20CDC /* ChatSwitchList.swift in Sources */ = {isa = PBXBuildFile; fileRef = C24E434389433864AB9247CD /* ChatSwitchList.swift */; };
 		0AB7FF8F1C28AD1987E50669 /* ChangesFreshness.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A0995C19A8B83E8145D95D /* ChangesFreshness.swift */; };
 		0AD9065F96EA142FF2CD8ED9 /* JSONValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60A3266F97C243598703DB0A /* JSONValue.swift */; };
 		0AED9547787A27F9B1C86A89 /* HerdrCoreChatTyping.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D62DB610763EE2CF166E347 /* HerdrCoreChatTyping.swift */; };
@@ -2512,6 +2513,7 @@
 		C1AA33CB009DE705AC691967 /* AgentDetailStatusChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDetailStatusChrome.swift; sourceTree = "<group>"; };
 		C23C88AFF1D51D19671636D2 /* FileDiffView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileDiffView.swift; sourceTree = "<group>"; };
 		C24E3F2728F8EED318E0F73F /* NumberedChatReducer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NumberedChatReducer.swift; sourceTree = "<group>"; };
+		C24E434389433864AB9247CD /* ChatSwitchList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSwitchList.swift; sourceTree = "<group>"; };
 		C25E1DC34365B2E2FA6C5AA8 /* AsyncDeadline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsyncDeadline.swift; sourceTree = "<group>"; };
 		C283B58175B5CB435729E6D5 /* HostMachineRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostMachineRow.swift; sourceTree = "<group>"; };
 		C2EF92E96C6A4905CD809C5C /* SkillsKeyboardPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillsKeyboardPane.swift; sourceTree = "<group>"; };
@@ -3549,6 +3551,7 @@
 				D7EDE96F18A5D527EAC17A56 /* Screen */,
 				C5F179F7F5B6949203D7A806 /* Source */,
 				3C4BB7D55819141DC530AC44 /* Swarm */,
+				403D296230F2BFA7D54865B5 /* Switch */,
 				086B437C82A76D96AD082C67 /* Timeline */,
 			);
 			path = Chat;
@@ -3640,6 +3643,14 @@
 				7A4CB1E4F45E4974900F84B1 /* ChatSheetSection.swift */,
 			);
 			path = BackgroundWork;
+			sourceTree = "<group>";
+		};
+		403D296230F2BFA7D54865B5 /* Switch */ = {
+			isa = PBXGroup;
+			children = (
+				C24E434389433864AB9247CD /* ChatSwitchList.swift */,
+			);
+			path = Switch;
 			sourceTree = "<group>";
 		};
 		4892D7AF177E633F713692C3 /* Hosts */ = {
@@ -5260,6 +5271,7 @@
 				529A33DD861882A86316682C /* ChatSwarmLiveBar.swift in Sources */,
 				9393659C506CE9BCD3F2A960 /* ChatSwarmSheet.swift in Sources */,
 				7436EBBA057E54BFCE70DA0F /* ChatSwarmTimeline.swift in Sources */,
+				0A6A268F51774B9C8CC20CDC /* ChatSwitchList.swift in Sources */,
 				13B09780CC5D344652A89D6B /* ChatTerminalBlock.swift in Sources */,
 				78BF7E48D0A205E24E1CBB29 /* ChatTextSettings.swift in Sources */,
 				0D5004AF03F46533BF3B27FA /* ChatTimelineController.swift in Sources */,

@@ -97,7 +97,7 @@ private struct CandidateRow: View {
 }
 
 extension ChatSessionCandidate {
-    fileprivate var displayTitle: String {
+    var displayTitle: String {
         if let title, !title.isEmpty { return title }
         return String(localized: "Conversation \(String(sessionID.prefix(8)))")
     }
@@ -141,7 +141,7 @@ private struct ChatCandidatePreviewView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         ForEach(entries) { entry in
-                            PreviewRow(entry: entry)
+                            ChatCandidatePreviewRow(entry: entry)
                         }
                     }
                     .padding()
@@ -198,7 +198,7 @@ private struct ChatCandidatePreviewView: View {
     }
 }
 
-private struct PreviewRow: View {
+struct ChatCandidatePreviewRow: View {
     let entry: ChatEntry
 
     var body: some View {

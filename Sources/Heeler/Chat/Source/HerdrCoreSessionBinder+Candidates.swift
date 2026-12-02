@@ -262,6 +262,55 @@ extension HerdrCoreSessionBinder {
         Array(found.sorted { ($0.modified ?? 0) > ($1.modified ?? 0) }.prefix(recentCandidateLimit))
     }
 
+    private static let antigravityFolderBudget = 32
+    private static let antigravityHeadBytes = 8 << 10
+
+    func recentSwitchCandidates(root: String?, directories: [String]) async throws -> [ChatSessionCandidate] {
+        var found: [Found] = []
+        switch program {
+        case .claude: found = try await recentClaudeCode(root: root, directories: directories)
+        case .codex: found = try await recentCodex(root: root, directories: directories)
+        case .agy: found = try await recentAntigravity(root: root)
+        case .grok, .opencode, .pi, .omp, .droid, .devin, .amp: break
+        }
+        return found.map { found in
+            ChatSessionCandidate(
+                sessionID: found.session, file: found.file, title: found.title,
+                modified: found.modified.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+                origins: [.recentTranscript])
+        }
+    }
+
+    private func recentAntigravity(root: String?) async throws -> [Found] {
+        guard let root else { return [] }
+        let brain = RemoteFilePath.join(root, "brain")
+        guard RemoteFilePath.isAcceptable(brain),
+            let listing = try await files.list(
+                RemoteFileListingRequest(directory: brain, kinds: [.directory], maximumEntries: 5_000))
+        else { return [] }
+        let folders = listing.entries
+            .compactMap { entry -> (session: String, modified: UInt32)? in
+                guard let session = ConversationReference.canonicalUUID(entry.name) else { return nil }
+                return (session, entry.status.modificationTime ?? 0)
+            }
+            .sorted { $0.modified > $1.modified }
+            .prefix(Self.antigravityFolderBudget)
+        var found: [Found] = []
+        for folder in folders {
+            let path = AgyTranscriptLocator.transcriptPath(
+                inFolder: AgyTranscriptLocator.folder(in: root, id: folder.session))
+            guard RemoteFilePath.isAcceptable(path), let status = try? await files.status(path),
+                status.kind == nil || status.kind == .regular, (status.size ?? 0) > 0,
+                let modified = status.modificationTime,
+                let head = try? await files.read(
+                    RemoteFileRange(path: path, offset: 0, maxBytes: Self.antigravityHeadBytes)),
+                AgyTranscriptLocator.parentSessionID(inHead: head.data) == nil
+            else { continue }
+            found.append(Found(session: folder.session, modified: modified))
+        }
+        return Self.newest(found)
+    }
+
     private func recentClaudeCode(root: String?, directories: [String]) async throws -> [Found] {
         guard let root else { return [] }
         let projects = RemoteFilePath.join(root, "projects")
