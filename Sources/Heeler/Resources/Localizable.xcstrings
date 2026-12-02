@@ -1740,6 +1740,16 @@
         }
       }
     },
+    "%@ no longer exists on the Host. Heeler can create it again as an empty directory and resume %@ there. Files that were in it don't come back." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ no longer exists on the Host. Heeler can create it again as an empty directory and resume %2$@ there. Files that were in it don't come back."
+          }
+        }
+      }
+    },
     "%@ not found" : {},
     "%@ now shows another conversation. Chat is switching to it; check it, then send again." : {
       "localizations" : {
@@ -21726,6 +21736,7 @@
         }
       }
     },
+    "Creating directories" : {},
     "Creating the folders" : {
       "localizations" : {
         "ja" : {
@@ -54532,6 +54543,8 @@
         }
       }
     },
+    "Recreate This Directory?" : {},
+    "Recreate and Resume" : {},
     "Refresh" : {
       "localizations" : {
         "ja" : {

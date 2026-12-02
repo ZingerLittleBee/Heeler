@@ -22,6 +22,7 @@ final class ResumeConversationStore {
     enum ResumeState: Equatable {
         case idle
         case resuming(ListedConversation.ID)
+        case confirmingDirectory(ListedConversation.ID, String)
         case failed(ListedConversation.ID, String)
         case started(ConsoleAgent.ID)
     }
@@ -361,7 +362,22 @@ final class ResumeConversationStore {
         return ids.first
     }
 
-    func resume(_ listed: ListedConversation, inWorkspace workspaceID: String? = nil) async {
+    func cancelDirectoryRecreation() {
+        guard case .confirmingDirectory = resumeState else { return }
+        resumeState = .idle
+    }
+
+    private func directoryIsMissing(_ directory: String, on hostID: Host.ID) async -> Bool {
+        do {
+            return try await console.chatHostFiles(for: hostID).status(directory) == nil
+        } catch {
+            return false
+        }
+    }
+
+    func resume(
+        _ listed: ListedConversation, inWorkspace workspaceID: String? = nil, recreatingDirectory: Bool = false
+    ) async {
         guard let hostID = selectedHostID, !isResuming else { return }
         let kind = listed.conversation.program.agentKind
         resumeState = .resuming(listed.id)
@@ -371,6 +387,15 @@ final class ResumeConversationStore {
                 guard let resolved = console.resumePlacement(for: listed.conversation, on: hostID, home: home) else {
                     resumeState = .idle
                     return
+                }
+                if let directory = resolved.directory {
+                    if recreatingDirectory {
+                        try await console.makeRemoteDirectory(at: directory, on: hostID)
+                    } else if await directoryIsMissing(directory, on: hostID) {
+                        guard resumeState == .resuming(listed.id), selectedHostID == hostID else { return }
+                        resumeState = .confirmingDirectory(listed.id, directory)
+                        return
+                    }
                 }
                 placement = resolved
             } else if let workspaceID, let workspace = console.workspaces(for: hostID).first(where: { $0.id == workspaceID }) {

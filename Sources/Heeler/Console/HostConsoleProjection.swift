@@ -545,6 +545,10 @@ final class HostConsoleProjection: ConsoleHostProjection {
         }
     }
 
+    func makeRemoteDirectory(at path: String) async throws {
+        try await session.withTransport { try await $0.makeDirectories(at: path) }
+    }
+
     /// Composer's one-shot delivery: prompts borrow this connection rather
     /// than dialing a parallel one or holding an RPC open for completion.
     func promptAgent(_ params: AgentPromptParams) async throws -> Agent {

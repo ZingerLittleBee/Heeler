@@ -23,6 +23,20 @@ struct ResumeConversationPreview: View {
             }
         }
         .safeAreaInset(edge: .bottom) { resumeBar }
+        .alert(
+            "Recreate This Directory?", isPresented: confirmsDirectory, presenting: missingDirectory
+        ) { _ in
+            Button("Recreate and Resume") {
+                Task { await store.resume(listed, inWorkspace: workspaceID, recreatingDirectory: true) }
+            }
+            Button("Cancel", role: .cancel) {
+                store.cancelDirectoryRecreation()
+            }
+        } message: { directory in
+            Text(
+                "\(store.displayPath(directory)) no longer exists on the Host. Heeler can create it again as an empty directory and resume \(program.displayName) there. Files that were in it don't come back."
+            )
+        }
         .modifier(ResumePreviewTitle(title: title, subtitle: subtitle))
         .navigationBarBackButtonHidden(store.isResuming)
         .task { preview = await store.preview(listed) }
@@ -46,6 +60,19 @@ struct ResumeConversationPreview: View {
     private var program: ResumableProgram { listed.conversation.program }
 
     private var isResumingThis: Bool { store.resumeState == .resuming(listed.id) }
+
+    private var missingDirectory: String? {
+        guard case .confirmingDirectory(let id, let directory) = store.resumeState, id == listed.id else { return nil }
+        return directory
+    }
+
+    private var confirmsDirectory: Binding<Bool> {
+        Binding(
+            get: { missingDirectory != nil },
+            set: { shown in
+                if !shown { store.cancelDirectoryRecreation() }
+            })
+    }
 
     private var failure: String? {
         guard case .failed(let id, let message) = store.resumeState, id == listed.id else { return nil }
