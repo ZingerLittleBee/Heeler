@@ -364,6 +364,7 @@
         }
       }
     },
+    "%@ already has this conversation open. Go to that Agent instead." : {},
     "%@ can't run here." : {
       "comment" : "EasyTier status subtitle. %@ is a list of network names.",
       "localizations" : {
@@ -696,6 +697,17 @@
         }
       }
     },
+    "%@ didn't start in the terminal. Open Terminal to see what happened, then try again." : {},
+    "%@ didn't switch: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ didn't switch: %2$@"
+          }
+        }
+      }
+    },
     "%@ ended right after it started, so no Agent is running." : {
       "localizations" : {
         "ja" : {
@@ -808,6 +820,7 @@
         }
       }
     },
+    "%@ exited" : {},
     "%@ failed." : {
       "localizations" : {
         "ja" : {
@@ -2106,6 +2119,7 @@
         }
       }
     },
+    "%@ switches in this terminal. The conversation you leave stays saved, so you can switch back to it." : {},
     "%@ today" : {
       "comment" : "Inline Lock Screen Usage widget: figure for today",
       "localizations" : {
@@ -11021,7 +11035,9 @@
       }
     },
     "Antigravity" : {},
+    "Antigravity CLI" : {},
     "Antigravity CLI has exited. Start it again in the terminal first." : {},
+    "Antigravity CLI has no recent conversations on this Host." : {},
     "Antigravity CLI hit an error" : {},
     "Antigravity CLI is waiting for a second key press (“%@”). Finish it in the terminal first." : {
       "comment" : "Why Chat holds a message: the hint Antigravity CLI shows, such as press ctrl+b again to send command to background"
@@ -13953,6 +13969,7 @@
       }
     },
     "Can't Connect to %@" : {},
+    "Can't List Conversations" : {},
     "Can't Open" : {
       "localizations" : {
         "ja" : {
@@ -14063,6 +14080,7 @@
         }
       }
     },
+    "Can't Resume on This Host" : {},
     "Can't Show This Conversation" : {
       "localizations" : {
         "ja" : {
@@ -15724,6 +15742,7 @@
         }
       }
     },
+    "Choose a Host" : {},
     "Choose a Workspace." : {
       "localizations" : {
         "ja" : {
@@ -16032,6 +16051,7 @@
         }
       }
     },
+    "Choose the Host whose saved conversations you want to resume from the menu at the top." : {},
     "Choose the Jump Host" : {
       "localizations" : {
         "ja" : {
@@ -21190,6 +21210,16 @@
         }
       }
     },
+    "Couldn't read %@ conversations. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Couldn't read %1$@ conversations. %2$@"
+          }
+        }
+      }
+    },
     "Couldn't read the conversation. %@" : {
       "localizations" : {
         "ja" : {
@@ -21682,6 +21712,7 @@
         }
       }
     },
+    "Current" : {},
     "Current terminal window title" : {
       "localizations" : {
         "ja" : {
@@ -28880,6 +28911,7 @@
         }
       }
     },
+    "Go to Agent" : {},
     "Go to Folder" : {
       "localizations" : {
         "ja" : {
@@ -30418,6 +30450,7 @@
         }
       }
     },
+    "Heeler can't read Claude Code, Codex or Antigravity CLI conversations on this Host." : {},
     "Heeler can't read this Agent's process, and a choice needs it. Check that the program still runs in its terminal. On a Mac, a program started through a script that Apple's /bin/sh or /bin/zsh keeps running can't be read, so start it directly instead." : {
       "localizations" : {
         "ja" : {
@@ -30440,6 +30473,8 @@
         }
       }
     },
+    "Heeler can't read this Agent's process, so it can't list the conversations it could switch to. Check that the program still runs in its terminal." : {},
+    "Heeler can't read this conversation on this Host." : {},
     "Heeler can't read this file as plain JSON, so it won't change it." : {},
     "Heeler can't read this file with certainty, so it won't change it." : {
       "localizations" : {
@@ -30551,6 +30586,7 @@
         }
       }
     },
+    "Heeler can't tell whether the Agent is idle, so it won't type into its terminal." : {},
     "Heeler can't tell which conversation %@ shows, so it sent nothing." : {
       "localizations" : {
         "ja" : {
@@ -31462,6 +31498,7 @@
         }
       }
     },
+    "Heeler couldn't read the Agent's terminal, so nothing was typed." : {},
     "Heeler couldn't read the clipboard. Tap Allow Paste when asked, or check Paste from Other Apps in Settings." : {
       "localizations" : {
         "ja" : {
@@ -31577,6 +31614,7 @@
     "Heeler couldn't tell after Stop which background commands the turn started, so one may still run. Check in the terminal: /tasks, then k." : {
       "comment" : "Under the Composer after Stop in Antigravity CLI: /tasks and k are typed in Antigravity CLI"
     },
+    "Heeler couldn't tell which directory this conversation ran in, so it can't resume it." : {},
     "Heeler creates this device's node ID when it connects. The network's screen then shows it, ready to authorize." : {
       "localizations" : {
         "ja" : {
@@ -31824,6 +31862,7 @@
         }
       }
     },
+    "Heeler doesn't know which folder the conversation ran in. Open Terminal to resume it there." : {},
     "Heeler doesn't type feedback into Grok Build's permissions. Add it in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -32067,6 +32106,7 @@
         }
       }
     },
+    "Heeler lists a Host's saved conversations once it's connected." : {},
     "Heeler looked for %@." : {
       "localizations" : {
         "ja" : {
@@ -39021,6 +39061,8 @@
         }
       }
     },
+    "Left the previous conversation" : {},
+    "Left “%@”" : {},
     "Less" : {
       "localizations" : {
         "ja" : {
@@ -42650,6 +42692,7 @@
         }
       }
     },
+    "No Conversations to Resume" : {},
     "No Diagnostics" : {
       "localizations" : {
         "ja" : {
@@ -43157,6 +43200,7 @@
         }
       }
     },
+    "No Recent Conversations" : {},
     "No Results for “%@”" : {
       "comment" : "Empty state when a search finds nothing. %@ is the search text.",
       "localizations" : {
@@ -47134,6 +47178,8 @@
         }
       }
     },
+    "Open in %@" : {},
+    "Open in Agent %@" : {},
     "Open in Browser" : {
       "localizations" : {
         "ja" : {
@@ -48368,6 +48414,57 @@
         }
       }
     },
+    "Opens %@ in a new Workspace at %@, with the %@ Account." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Opens %1$@ in a new Workspace at %2$@, with the %3$@ Account."
+          }
+        }
+      }
+    },
+    "Opens %@ in a new Workspace at %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Opens %1$@ in a new Workspace at %2$@."
+          }
+        }
+      }
+    },
+    "Opens %@ in a new Workspace in the Host's home directory, with the %@ Account." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Opens %1$@ in a new Workspace in the Host's home directory, with the %2$@ Account."
+          }
+        }
+      }
+    },
+    "Opens %@ in a new Workspace in the Host's home directory." : {},
+    "Opens %@ in a new tab of Workspace %@, with the %@ Account." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Opens %1$@ in a new tab of Workspace %2$@, with the %3$@ Account."
+          }
+        }
+      }
+    },
+    "Opens %@ in a new tab of Workspace %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Opens %1$@ in a new tab of Workspace %2$@."
+          }
+        }
+      }
+    },
     "Opens Agent actions" : {
       "localizations" : {
         "ja" : {
@@ -48633,6 +48730,7 @@
         }
       }
     },
+    "Opens the Agent that already has this conversation open" : {},
     "Opens the folder" : {
       "localizations" : {
         "ja" : {
@@ -56182,6 +56280,14 @@
         }
       }
     },
+    "Resume" : {},
+    "Resume Conversation" : {},
+    "Resume Conversation…" : {},
+    "Resume in %@" : {},
+    "Resume in New Workspace" : {},
+    "Resumed" : {},
+    "Resumed · %@" : {},
+    "Resuming…" : {},
     "Retry" : {
       "localizations" : {
         "ja" : {
@@ -58129,6 +58235,7 @@
         }
       }
     },
+    "Search Conversations" : {},
     "Search Skills" : {
       "localizations" : {
         "ja" : {
@@ -59761,6 +59868,7 @@
         }
       }
     },
+    "Show Agent" : {},
     "Show Agent Terminal" : {
       "localizations" : {
         "ja" : {
@@ -61120,6 +61228,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示此主機的連線詳細資料。"
+          }
+        }
+      }
+    },
+    "Shows up to %lld conversations per program from the last %lld days, newest first." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Shows up to %1$lld conversations per program from the last %2$lld days, newest first."
           }
         }
       }
@@ -64024,6 +64142,7 @@
         }
       }
     },
+    "Switch Conversation" : {},
     "Switch model for @%@" : {
       "localizations" : {
         "ja" : {
@@ -64068,6 +64187,9 @@
         }
       }
     },
+    "Switch to This Conversation" : {},
+    "Switch to another conversation in this directory" : {},
+    "Switch to another recent conversation" : {},
     "Switched from %@ to %@" : {
       "localizations" : {
         "ja" : {
@@ -64200,6 +64322,7 @@
         }
       }
     },
+    "Switching conversations…" : {},
     "Switching from %@" : {
       "comment" : "VoiceOver value of the permission mode chip while it changes. %@ is the previous mode's name.",
       "localizations" : {
@@ -64223,6 +64346,8 @@
         }
       }
     },
+    "Switching to “%@”…" : {},
+    "Switching…" : {},
     "Symbol key layer" : {
       "localizations" : {
         "ja" : {
@@ -66069,6 +66194,7 @@
         }
       }
     },
+    "The Agent is switching conversations. Try again in a moment." : {},
     "The Agent is waiting for an answer. Answer it first." : {
       "localizations" : {
         "ja" : {
@@ -66135,6 +66261,7 @@
         }
       }
     },
+    "The Agent is working. Switch conversations once it is idle." : {},
     "The Agent isn't taking messages: %@" : {
       "localizations" : {
         "ja" : {
@@ -66602,6 +66729,7 @@
         }
       }
     },
+    "The Agent's terminal didn't answer, so the command may still be in its input box. Check the terminal before you switch again." : {},
     "The Amp terminal changed threads or reloaded its plugin. Check the current conversation before sending." : {
       "localizations" : {
         "zh-Hans" : {
@@ -71023,6 +71151,7 @@
         }
       }
     },
+    "The conversation continues in another Agent." : {},
     "The conversation file cannot be read" : {
       "localizations" : {
         "ja" : {
@@ -71045,6 +71174,8 @@
         }
       }
     },
+    "The conversation is saved on %@. Resume it to keep going where it stopped." : {},
+    "The conversation is saved on the Host. Resume it to keep going where it stopped." : {},
     "The coordination server must be an https URL. Fix it in Advanced." : {
       "localizations" : {
         "ja" : {
@@ -74294,6 +74425,8 @@
         }
       }
     },
+    "The switch command may still be in the Agent's input box. Check the terminal." : {},
+    "The switch was cancelled." : {},
     "The tailcat address is missing" : {
       "localizations" : {
         "ja" : {
@@ -74361,6 +74494,7 @@
         }
       }
     },
+    "The terminal isn't at its shell prompt anymore, so Heeler typed nothing. Open Terminal to see what's running." : {},
     "The terminal isn't connected, so Esc wasn't sent." : {
       "comment" : "Failure when the Esc key could not be sent because the terminal is disconnected.",
       "localizations" : {
@@ -75144,6 +75278,7 @@
         }
       }
     },
+    "This Agent can't switch conversations from Chat." : {},
     "This Agent has no working directory." : {
       "localizations" : {
         "ja" : {
@@ -75279,6 +75414,7 @@
         }
       }
     },
+    "This Agent's directory has no recent conversations." : {},
     "This Agent's pane is no longer reported." : {
       "localizations" : {
         "ja" : {
@@ -75402,6 +75538,8 @@
         }
       }
     },
+    "This Host can't start Agents right now." : {},
+    "This Host can't start an Agent for the conversation. Open Terminal to resume it there." : {},
     "This Host cannot list remote directories." : {
       "localizations" : {
         "ja" : {
@@ -75599,6 +75737,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此主機沒有 sha256sum 也沒有 shasum，因此 Heeler 無法檢查 Host Helper 的檔案。"
+          }
+        }
+      }
+    },
+    "This Host has no %@ conversations from the last %lld days." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This Host has no %1$@ conversations from the last %2$lld days."
           }
         }
       }
@@ -77273,6 +77421,7 @@
         }
       }
     },
+    "This is the conversation the Agent is in" : {},
     "This is what gh printed." : {
       "localizations" : {
         "ja" : {
@@ -79814,6 +79963,7 @@
         }
       }
     },
+    "Unknown directory" : {},
     "Unknown version" : {
       "comment" : "Plugin row value when herdr reports no version",
       "localizations" : {
@@ -82711,6 +82861,7 @@
         }
       }
     },
+    "Wait until what Chat is typing into the Agent's terminal is done." : {},
     "Wait up to %@" : {
       "comment" : "Title of an Antigravity CLI tool row that waits: the longest wait, such as 30s"
     },
@@ -84804,6 +84955,7 @@
         }
       }
     },
+    "any directory" : {},
     "attach channel failed" : {
       "comment" : "Detail of a connection error.",
       "localizations" : {
