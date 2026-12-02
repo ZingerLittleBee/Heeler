@@ -118,13 +118,13 @@ struct ChatConversationSwitchSheet: View {
             ChatSwitchRow(title: title, detail: modified(candidate), badge: String(localized: "Current"))
                 .accessibilityAddTraits(.isSelected)
                 .accessibilityHint("This is the conversation the Agent is in")
-        } else if let holder = holder(candidate) {
+        } else if let owner = holder(candidate) {
             Button {
                 dismiss()
-                openAgent(holder.id)
+                openAgent(owner.id)
             } label: {
                 ChatSwitchRow(
-                    title: title, detail: String(localized: "Open in \(holder.name)"),
+                    title: title, detail: String(localized: "Open in \(owner.name)"),
                     badge: String(localized: "Go to Agent"))
             }
             .accessibilityHint("Opens the Agent that already has this conversation open")
