@@ -341,6 +341,7 @@ struct AgentChatSurfaceView: View {
                 revision: feed.revision,
                 history: feed.history,
                 outputs: feed.outputs,
+                resumeMarks: feed.resumeMarks,
                 rawEntries: transcript?.entries ?? [])
             activeTimeline.updateIfNeeded(
                 conversation: feed.generation,
@@ -385,6 +386,12 @@ struct AgentChatSurfaceView: View {
             composer.settleUnknownOutcomes(recorded: Set(statuses.filter { $0.value == .recorded }.keys))
         }
         .onChange(of: showsBlockedCard) { _, isReplaced in
+            if isReplaced { composer.voice.cancel() }
+            guard isReplaced, composerKeyboardPresentation == .tools else { return }
+            prepareComposerKeyboardPresentation(.hidden)
+            composerKeyboardPresentation = .hidden
+        }
+        .onChange(of: resumeOffer != nil) { _, isReplaced in
             if isReplaced { composer.voice.cancel() }
             guard isReplaced, composerKeyboardPresentation == .tools else { return }
             prepareComposerKeyboardPresentation(.hidden)
@@ -858,7 +865,7 @@ struct AgentChatSurfaceView: View {
         let lines = ChatBannerLine.lines(
             hostStatus: console.hostStatuses[agent.hostID], conversation: chat?.conversation,
             hasPendingEchoes: !pendingEchoes.isEmpty, launchNotice: chat?.visibleLaunchNotice,
-            departure: console.chatDeparture(of: agent.id)
+            departure: resumeOffer == nil ? console.chatDeparture(of: agent.id) : nil
         ).filter { line in
             guard checking, case .unavailable(.noSession, _) = line else { return true }
             return false
@@ -999,6 +1006,7 @@ struct AgentChatSurfaceView: View {
         /// What decides whether a turn runs or folds.
         var signals: ChatTurnSignals
         var isReady: Bool
+        var resumeMarks: [ChatResumeMark] = []
     }
 
     private var timelineFeed: TimelineFeed {
@@ -1026,7 +1034,7 @@ struct AgentChatSurfaceView: View {
         return TimelineFeed(
             generation: chat.conversationGeneration, revision: conversation.revision,
             older: conversation.older, pending: pending, history: chat.blocked.history, outputs: chat.outputs,
-            signals: signals, isReady: isReady)
+            signals: signals, isReady: isReady, resumeMarks: console.resumeMarks(for: agent.id))
     }
 
     private var timelineActions: ChatTimelineActions {
@@ -1289,6 +1297,7 @@ struct AgentChatSurfaceView: View {
             codexChoicesCount: codexModelCatalog.choices.count,
             showsBlockedCard: showsBlocked,
             blockedAllowance: blockedAllowance,
+            resumeOffer: showsBlocked ? nil : resumeOffer,
             keyboardPresentation: composerKeyboardPresentation,
             focusRequest: chat?.blocked.composerFocusRequest ?? 0,
             keyboardDismissRequest: composerKeyboardDismissRequest,
@@ -1337,7 +1346,7 @@ struct AgentChatSurfaceView: View {
             sendPolicy: sendPolicy,
             commandMenu: commands,
             openAgentTerminal: { showAgentTerminal() },
-            inputReplacement: blockedCard,
+            inputReplacement: blockedCard ?? resumeCard,
             focusRequest: chat?.blocked.composerFocusRequest ?? 0,
             keyboardDismissRequest: composerKeyboardDismissRequest,
             collapsesWithoutKeyboard: true,
@@ -2015,6 +2024,31 @@ struct AgentChatSurfaceView: View {
         showsChatInput && chat?.blocked.replacesComposer == true && console.chatDeparture(of: agent.id) == nil
     }
 
+    private var resumeOffer: EndedResumeOffer? {
+        guard showsChatInput else { return nil }
+        return console.endedResumeOffer(for: agent, program: program)
+    }
+
+    private var resumeCard: AnyView? {
+        guard let offer = resumeOffer else { return nil }
+        return AnyView(
+            ChatResumeCard(
+                offer: offer,
+                resume: { startResume() },
+                openTerminal: { showAgentTerminal() },
+                showAgent: { switchToAgent($0) }))
+    }
+
+    private func startResume() {
+        let ended = agent
+        Task {
+            guard let next = await console.resumeEndedAgent(ended, program: program), next != ended.id,
+                isOnStage()
+            else { return }
+            switchToAgent(next)
+        }
+    }
+
     /// A Blocked Agent's dialog, answered in the Composer's place, or a sign
     /// that Chat is reading it (`showsBlockedCard`).
     private var blockedCard: AnyView? {
@@ -2367,10 +2401,12 @@ private final class ChatTimelineEntriesMemo {
         var revision: Int
         var history: BlockedHistory
         var outputs: ChatToolOutputs
+        var resumeMarks: [ChatResumeMark]
     }
 
     private var lastKey: Key?
     private var lastEntries: [ChatEntry] = []
+    private var lastRawCount = 0
     private var entriesRevision = 0
 
     func resolve(
@@ -2378,14 +2414,17 @@ private final class ChatTimelineEntriesMemo {
         revision: Int,
         history: BlockedHistory,
         outputs: ChatToolOutputs,
+        resumeMarks: [ChatResumeMark],
         rawEntries: [ChatEntry]
     ) -> (entries: [ChatEntry], entriesRevision: Int) {
-        let key = Key(generation: generation, revision: revision, history: history, outputs: outputs)
-        if lastKey == key, lastEntries.count == rawEntries.count {
+        let key = Key(
+            generation: generation, revision: revision, history: history, outputs: outputs, resumeMarks: resumeMarks)
+        if lastKey == key, lastRawCount == rawEntries.count {
             return (lastEntries, entriesRevision)
         }
         entriesRevision &+= 1
-        let marked = outputs.marking(history.marking(rawEntries))
+        lastRawCount = rawEntries.count
+        let marked = ChatResumeMark.marking(outputs.marking(history.marking(rawEntries)), with: resumeMarks)
         lastKey = key
         lastEntries = marked
         return (marked, entriesRevision)
@@ -2445,6 +2484,7 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var codexChoicesCount: Int
     var showsBlockedCard: Bool
     var blockedAllowance: CGFloat
+    var resumeOffer: EndedResumeOffer?
     var keyboardPresentation: AgentComposerKeyboardPresentation
     var focusRequest: Int
     var keyboardDismissRequest: Int
