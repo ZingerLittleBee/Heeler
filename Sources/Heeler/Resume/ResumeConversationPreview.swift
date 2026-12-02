@@ -23,8 +23,7 @@ struct ResumeConversationPreview: View {
             }
         }
         .safeAreaInset(edge: .bottom) { resumeBar }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(ResumePreviewTitle(title: title, subtitle: subtitle))
         .navigationBarBackButtonHidden(store.isResuming)
         .task { preview = await store.preview(listed) }
         .onAppear {
@@ -37,6 +36,11 @@ struct ResumeConversationPreview: View {
     private var title: String {
         if case .conversation(let title?, _) = preview, !title.isEmpty { return title }
         return store.title(of: listed)
+    }
+
+    private var subtitle: String {
+        guard let directory = listed.conversation.directory else { return program.displayName }
+        return String(localized: "\(program.displayName) · \(store.displayPath(directory))")
     }
 
     private var program: ResumableProgram { listed.conversation.program }
@@ -64,7 +68,8 @@ struct ResumeConversationPreview: View {
                 Task { await store.resume(listed, inWorkspace: workspaceID) }
             } label: {
                 ZStack {
-                    Text(buttonTitle)
+                    Label(buttonTitle, systemImage: "play.fill")
+                        .fontWeight(.semibold)
                         .opacity(isResumingThis ? 0 : 1)
                     if isResumingThis {
                         ProgressView()
@@ -79,7 +84,8 @@ struct ResumeConversationPreview: View {
             Text(footnote)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
         }
         .padding()
         .background(.bar)
@@ -104,49 +110,82 @@ struct ResumeConversationPreview: View {
     }
 
     private var buttonTitle: String {
-        if program.keepsDirectory {
-            switch store.placement(for: listed) {
-            case .workspace(let id, _):
-                if let label = store.workspaceLabel(id) { return String(localized: "Resume in \(label)") }
-                return String(localized: "Resume")
-            case .newWorkspace:
-                return String(localized: "Resume in New Workspace")
-            case nil:
-                return String(localized: "Resume")
-            }
+        switch target {
+        case .workspace(let label)?: String(localized: "Resume in \(label)")
+        case .newWorkspace?, .homeWorkspace?: String(localized: "Resume in New Workspace")
+        case nil: String(localized: "Resume")
         }
-        if let workspaceID, let label = store.workspaceLabel(workspaceID) {
-            return String(localized: "Resume in \(label)")
-        }
-        return String(localized: "Resume in New Workspace")
     }
 
     private var footnote: String {
         let name = program.displayName
-        var sentences: [String] = []
+        let account = store.accountName(of: listed)
+        switch target {
+        case .workspace(let label)?:
+            if let account {
+                return String(localized: "Opens \(name) in a new tab of Workspace \(label), with the \(account) Account.")
+            }
+            return String(localized: "Opens \(name) in a new tab of Workspace \(label).")
+        case .newWorkspace(let path)?:
+            if let account {
+                return String(localized: "Opens \(name) in a new Workspace at \(path), with the \(account) Account.")
+            }
+            return String(localized: "Opens \(name) in a new Workspace at \(path).")
+        case .homeWorkspace?:
+            if let account {
+                return String(localized: "Opens \(name) in a new Workspace in the Host's home directory, with the \(account) Account.")
+            }
+            return String(localized: "Opens \(name) in a new Workspace in the Host's home directory.")
+        case nil:
+            return String(localized: "Heeler couldn't tell which directory this conversation ran in, so it can't resume it.")
+        }
+    }
+
+    private enum Target {
+        case workspace(String)
+        case newWorkspace(String)
+        case homeWorkspace
+    }
+
+    private var target: Target? {
         if program.keepsDirectory {
             switch store.placement(for: listed) {
-            case .workspace(let id, let directory):
-                let label = store.workspaceLabel(id) ?? ""
-                let path = directory.map(store.displayPath) ?? ""
-                sentences.append(String(localized: "Starts \(name) in a new tab of \(label), in \(path), where this conversation ran."))
+            case .workspace(let id, _):
+                return .workspace(store.workspaceLabel(id) ?? id)
             case .newWorkspace(let directory):
-                sentences.append(
-                    String(localized: "Creates a Workspace in \(store.displayPath(directory)), where this conversation ran, and starts \(name) there."))
+                return .newWorkspace(store.displayPath(directory))
             case nil:
-                sentences.append(
-                    String(localized: "Heeler couldn't tell which directory this conversation ran in, so it can't resume it."))
+                return nil
             }
-        } else if let workspaceID, let label = store.workspaceLabel(workspaceID) {
-            sentences.append(
-                String(localized: "\(name) keeps conversations by ID, so it can resume this one in any Workspace. It starts in a new tab of \(label)."))
+        }
+        if let workspaceID, let label = store.workspaceLabel(workspaceID) { return .workspace(label) }
+        return .homeWorkspace
+    }
+}
+
+private struct ResumePreviewTitle: ViewModifier {
+    let title: String
+    let subtitle: String
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .navigationTitle(title)
+                .navigationSubtitle(subtitle)
+                .navigationBarTitleDisplayMode(.inline)
         } else {
-            sentences.append(
-                String(localized: "\(name) keeps conversations by ID, so it can resume this one in any Workspace. Heeler creates one in the Host's home directory."))
+            content
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .principal) {
+                        VStack(spacing: 0) {
+                            Text(title).font(.headline).lineLimit(1)
+                            Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
         }
-        if let account = store.accountName(of: listed) {
-            sentences.append(String(localized: "It uses the \(account) Account."))
-        }
-        return sentences.joined(separator: " ")
     }
 }

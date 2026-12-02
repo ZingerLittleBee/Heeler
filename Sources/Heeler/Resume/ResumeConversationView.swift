@@ -18,14 +18,6 @@ struct ResumeConversationView: View {
         @Bindable var store = self.store
         NavigationStack {
             List {
-                Section {
-                    StartHostPickers(
-                        hosts: store.hostChoices,
-                        selectedHost: $store.selectedHostConnection,
-                        servers: store.serversForSelectedHost,
-                        offersServerChoice: store.offersServerChoice,
-                        selectedServerID: $store.selectedHostID)
-                }
                 if store.programsWithConversations.count > 1 {
                     Section {
                         ResumeProgramFilter(
@@ -36,7 +28,9 @@ struct ResumeConversationView: View {
                 }
                 conversations
             }
-            .searchable(text: $store.searchText, placement: .navigationBarDrawer(displayMode: .always))
+            .searchable(
+                text: $store.searchText, placement: .navigationBarDrawer(displayMode: .always),
+                prompt: Text("Search Conversations"))
             .navigationTitle(Self.title)
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ListedConversation.self) { listed in
@@ -46,6 +40,9 @@ struct ResumeConversationView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                         .disabled(store.isResuming)
+                }
+                ToolbarItem(placement: .principal) {
+                    ResumeHostTitle(store: store)
                 }
             }
         }
@@ -67,7 +64,7 @@ struct ResumeConversationView: View {
         case .noHost:
             unavailable(
                 "Choose a Host", systemImage: "server.rack",
-                description: String(localized: "Pick the Host whose saved conversations you want to resume."))
+                description: String(localized: "Choose the Host whose saved conversations you want to resume from the menu at the top."))
         case .cannotStart(let message):
             unavailable("Can't Resume on This Host", systemImage: "exclamationmark.triangle", description: message)
         case .notConnected:
@@ -175,19 +172,76 @@ private struct ResumeGroupHeader: View {
     let store: ResumeConversationStore
 
     var body: some View {
-        Group {
+        HStack(spacing: 6) {
             switch group.kind {
             case .directory(let directory):
+                Image(systemName: "folder")
+                Text(RemoteHostPath.lastComponent(of: directory))
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.primary)
                 Text(store.displayPath(directory))
                     .truncationMode(.head)
             case .antigravity:
+                AgentKindBadge(kind: .antigravity, size: 16)
                 Text("Antigravity CLI")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.primary)
+                Text("any directory")
             case .noDirectory:
-                Text("Directory Unknown")
+                Image(systemName: "questionmark.folder")
+                Text("Unknown directory")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.primary)
             }
         }
         .lineLimit(1)
         .textCase(nil)
+    }
+}
+
+private struct ResumeHostTitle: View {
+    @Bindable var store: ResumeConversationStore
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(ResumeConversationView.title)
+                .font(.headline)
+            Menu {
+                Section("Host") {
+                    Picker("Host", selection: $store.selectedHostConnection) {
+                        ForEach(store.hostChoices) { host in
+                            Text(host.name).tag(HostMachine.Connection?.some(host.id))
+                        }
+                    }
+                }
+                if store.offersServerChoice {
+                    Section("Server") {
+                        Picker("Server", selection: $store.selectedHostID) {
+                            ForEach(store.serversForSelectedHost) { server in
+                                Text(LaunchHostChoice.serverLabel(for: server)).tag(Host.ID?.some(server.id))
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    if let name = store.selectedHostChoice?.name {
+                        Text("on \(Text(name).fontWeight(.semibold).foregroundStyle(.tint))")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Choose a Host")
+                            .foregroundStyle(.tint)
+                    }
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tint)
+                }
+                .font(.subheadline)
+                .lineLimit(1)
+            }
+            .disabled(store.isResuming)
+            .accessibilityIdentifier("resume.host")
+        }
     }
 }
 
@@ -200,35 +254,39 @@ private struct ResumeConversationRow: View {
     var body: some View {
         HStack(spacing: 12) {
             AgentKindBadge(kind: listed.conversation.program.agentKind, size: 28)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .lineLimit(2)
-                if !detail.isEmpty {
-                    Text(detail)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
                 if let holderName {
-                    Text("Open in Agent \(holderName)")
-                        .font(.footnote)
-                        .foregroundStyle(.tint)
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(.green)
+                            .frame(width: 7, height: 7)
+                        Text("Open in Agent \(holderName)")
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.green)
+                } else {
+                    HStack(spacing: 6) {
+                        if let modified = listed.conversation.modified {
+                            Text(modified.formatted(.relative(presentation: .named)))
+                                .foregroundStyle(.secondary)
+                        }
+                        if let accountName {
+                            Text(accountName)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        }
+                    }
+                    .font(.footnote)
+                    .lineLimit(1)
                 }
             }
         }
         .accessibilityElement(children: .combine)
-    }
-
-    private var detail: String {
-        var parts: [String] = []
-        if let modified = listed.conversation.modified {
-            parts.append(modified.formatted(.relative(presentation: .named)))
-        }
-        if let accountName { parts.append(accountName) }
-        return parts.joined(
-            separator: String(
-                localized: ", ",
-                comment: "Separates the phrases of a list, as in “Ran 2 commands, Edited 2 files”."))
     }
 }
 
@@ -253,15 +311,20 @@ private struct ResumeProgramFilter: View {
         return Button {
             selection = program
         } label: {
-            Text(title)
-                .font(.subheadline)
-                .foregroundStyle(Color.primary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .frame(minHeight: 34)
-                .background(
-                    isSelected ? AnyShapeStyle(.tint.opacity(0.16)) : AnyShapeStyle(.fill.tertiary), in: Capsule())
-                .contentShape(Capsule())
+            HStack(spacing: 6) {
+                if let program {
+                    AgentKindBadge(kind: program.agentKind, size: 18)
+                }
+                Text(title)
+            }
+            .font(.subheadline.weight(isSelected ? .semibold : .regular))
+            .foregroundStyle(isSelected ? Color(uiColor: .systemBackground) : Color.primary)
+            .padding(.leading, program == nil ? 14 : 8)
+            .padding(.trailing, 14)
+            .padding(.vertical, 6)
+            .frame(minHeight: 34)
+            .background(isSelected ? AnyShapeStyle(Color.primary) : AnyShapeStyle(.fill.tertiary), in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
