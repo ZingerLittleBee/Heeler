@@ -115,6 +115,14 @@ final class EndedAgentResumes {
         seeds[id] = session
     }
 
+    func clearSettledPhases(listed: Set<ConsoleAgent.ID>) {
+        let settled = phases.filter { id, phase in
+            if case .resuming = phase { return false }
+            return listed.contains(id)
+        }
+        for id in settled.keys { phases[id] = nil }
+    }
+
     func retainSeeds(_ keep: (ConsoleAgent.ID) -> Bool) {
         guard !seeds.isEmpty else { return }
         let kept = seeds.filter { keep($0.key) }
