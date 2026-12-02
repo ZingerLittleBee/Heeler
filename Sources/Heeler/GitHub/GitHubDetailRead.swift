@@ -5,6 +5,8 @@ import Foundation
 /// detail and its actions add (ADR 0065). A node costs one point of the
 /// GraphQL limit.
 enum GitHubDetailRead {
+    static let commentCount = 50
+
     static func request(for item: GitHubItem) -> GitHubCLIRequest {
         .graphQL(
             """
@@ -24,13 +26,18 @@ enum GitHubDetailRead {
                   reviewRequests(first: 20) { nodes { requestedReviewer { ...reviewer } } }
                   viewerLatestReviewRequest { requestedReviewer { ...reviewer } }
                   latestOpinionatedReviews(first: 20) { nodes { state author { login } } }
+                  latestComments: comments(last: \(commentCount)) { pageInfo { hasPreviousPage } nodes { ...comment } }
                 }
                 ... on Issue {
                   ...issue
                   repository { defaultBranchRef { name } }
                   body bodyHTML assignees(first: 10) { nodes { login } }
+                  latestComments: comments(last: \(commentCount)) { pageInfo { hasPreviousPage } nodes { ...comment } }
                 }
               }
+            }
+            fragment comment on IssueComment {
+              id author { __typename login } createdAt body bodyHTML isMinimized minimizedReason
             }
             fragment reviewer on RequestedReviewer {
               __typename ... on User { login } ... on Team { name } ... on Bot { login } ... on Mannequin { login }
@@ -77,6 +84,34 @@ enum GitHubDetailRead {
     private struct Review: Decodable {
         let state: String
         let author: GitHubGraphQL.Login?
+    }
+
+    private struct Comment: Decodable {
+        let id: String
+        let author: GitHubGraphQL.Author?
+        let createdAt: Date
+        let body: String
+        let bodyHTML: String?
+        let isMinimized: Bool?
+        let minimizedReason: String?
+
+        var comment: GitHubComment {
+            GitHubComment(
+                id: id, author: author?.login, authorIsApp: author?.typename == "Bot", createdAt: createdAt,
+                body: body, media: GitHubMedia.media(inHTML: bodyHTML ?? ""),
+                hiddenReason: isMinimized == true ? GitHubComment.HiddenReason(gitHub: minimizedReason) : nil)
+        }
+    }
+
+    private struct Comments: Decodable {
+        struct PageInfo: Decodable {
+            let hasPreviousPage: Bool
+        }
+
+        let pageInfo: PageInfo?
+        let nodes: [GitHubGraphQL.Lossy<Comment>?]?
+
+        var values: [GitHubComment] { (nodes ?? []).compactMap { $0?.value?.comment } }
     }
 
     private struct MergeCommit: Decodable {
@@ -133,6 +168,7 @@ enum GitHubDetailRead {
         let viewerLatestReviewRequest: ReviewRequest?
         let latestOpinionatedReviews: GitHubGraphQL.Nodes<Review>?
         let assignees: GitHubGraphQL.Nodes<GitHubGraphQL.Login>?
+        let latestComments: Comments?
 
         struct HeadRef: Decodable {
             let id: String
@@ -141,7 +177,7 @@ enum GitHubDetailRead {
         enum CodingKeys: String, CodingKey {
             case repository, body, bodyHTML, headRefName, baseRefName, changedFiles, viewerDidAuthor, isCrossRepository
             case headRepositoryOwner, mergeable, mergeStateStatus, headRefOid, headRef, mergedBy, mergeCommit
-            case reviewRequests, viewerLatestReviewRequest, latestOpinionatedReviews, assignees
+            case reviewRequests, viewerLatestReviewRequest, latestOpinionatedReviews, assignees, latestComments
         }
 
         init(from decoder: any Decoder) throws {
@@ -169,6 +205,7 @@ enum GitHubDetailRead {
             latestOpinionatedReviews = try container.decodeIfPresent(
                 GitHubGraphQL.Nodes<Review>.self, forKey: .latestOpinionatedReviews)
             assignees = try container.decodeIfPresent(GitHubGraphQL.Nodes<GitHubGraphQL.Login>.self, forKey: .assignees)
+            latestComments = try? container.decodeIfPresent(Comments.self, forKey: .latestComments)
         }
 
         func detail(viewer: String, kind: GitHubItem.Kind, readAt: Date) -> GitHubItemDetail {
@@ -199,7 +236,9 @@ enum GitHubDetailRead {
                 item: item, viewer: viewer, body: body ?? "", media: GitHubMedia.media(inHTML: bodyHTML ?? ""),
                 pullRequest: pullRequest,
                 assignees: (assignees?.values ?? []).map(\.login),
-                defaultBranch: repository?.defaultBranchRef?.name, readAt: readAt)
+                defaultBranch: repository?.defaultBranchRef?.name, readAt: readAt,
+                comments: latestComments?.values ?? [],
+                hasEarlierComments: latestComments?.pageInfo?.hasPreviousPage == true)
         }
 
         /// The account's own request first: it is what the account can act

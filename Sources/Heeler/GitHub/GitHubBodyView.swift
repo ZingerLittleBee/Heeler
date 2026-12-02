@@ -23,14 +23,13 @@ struct GitHubBodyView: View {
     @ScaledMetric(relativeTo: .body) private var aboveHeadingGap: CGFloat = 24
     @ScaledMetric(relativeTo: .body) private var belowHeadingGap: CGFloat = 12
 
-    /// The last description laid out. The detail redraws the body when a
-    /// sheet opens or a read lands, and laying out parses the Markdown.
-    private static var memo: (text: String, media: [GitHubMedia], layout: GitHubBody.Layout)?
+    private static var layouts: [String: (media: [GitHubMedia], layout: GitHubBody.Layout)] = [:]
 
     private var layout: GitHubBody.Layout {
-        if let memo = Self.memo, memo.text == text, memo.media == media { return memo.layout }
+        if let cached = Self.layouts[text], cached.media == media { return cached.layout }
         let layout = GitHubBody.layout(markdown: text, media: media)
-        Self.memo = (text, media, layout)
+        if Self.layouts.count >= 64 { Self.layouts.removeAll() }
+        Self.layouts[text] = (media, layout)
         return layout
     }
 
