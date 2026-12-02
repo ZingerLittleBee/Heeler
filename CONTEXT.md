@@ -607,14 +607,6 @@ follows the resumed conversation from the start, before the program reports it
 (ADR 0070).
 _Avoid_: restore, reopen
 
-**Resume Card**:
-What Chat shows in the Composer's place when the program of an Agent whose
-Chat is on screen exits while Chat knows its conversation. The conversation
-stays, with **Resume** and **Open Terminal**. Resume starts the program again
-on that conversation: in the same Terminal when its shell is back and Heeler
-can type there, otherwise as a new Agent in the same Workspace. Chat marks
-where the new run begins (ADR 0071).
-
 **Conversation Switch**:
 Moving a running Agent to another of its program's conversations from Chat,
 by typing the program's `/resume <id>` into a terminal whose screen shows an
