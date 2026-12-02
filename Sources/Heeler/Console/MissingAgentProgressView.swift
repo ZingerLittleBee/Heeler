@@ -116,8 +116,8 @@ struct HostLinkStatus: View {
     let hostName: String?
     let title: String
     let detail: String?
-    let theme: TerminalThemeOption
-    let appearance: ColorScheme
+    var palette = TerminalThemePalette.system
+    var colorScheme: ColorScheme?
     var backdrop = false
 
     @State private var mountedWindow = WindowReference()
@@ -150,8 +150,7 @@ struct HostLinkStatus: View {
     private static let spacing: CGFloat = 28
 
     private var status: some View {
-        let palette = theme.palette(for: appearance)
-        return VStack(spacing: Self.spacing) {
+        VStack(spacing: Self.spacing) {
             HostLinkDiagram(
                 link: link, hostName: hostName ?? String(localized: "Host"), palette: palette)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: link)
@@ -179,7 +178,22 @@ struct HostLinkStatus: View {
                     .blur(radius: 20)
             }
         }
-        .environment(\.colorScheme, theme.chromeColorScheme(for: appearance))
+        .transformEnvironment(\.colorScheme) { scheme in
+            if let colorScheme { scheme = colorScheme }
+        }
+    }
+}
+
+extension HostLinkStatus {
+    init(
+        link: HostLink, hostName: String?, title: String, detail: String?,
+        theme: TerminalThemeOption, appearance: ColorScheme, backdrop: Bool = false
+    ) {
+        self.init(
+            link: link, hostName: hostName, title: title, detail: detail,
+            palette: theme.palette(for: appearance),
+            colorScheme: theme.chromeColorScheme(for: appearance),
+            backdrop: backdrop)
     }
 }
 
