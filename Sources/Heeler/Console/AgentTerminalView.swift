@@ -2194,10 +2194,10 @@ private struct AttachLinksView: View {
                         open(link)
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(link.host)
+                            Text(wrappingAnywhere: link.host)
                                 .font(.headline)
                                 .foregroundStyle(.primary)
-                            Text(link.target)
+                            Text(wrappingAnywhere: link.target)
                                 .font(.footnote.monospaced())
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.leading)
@@ -2225,6 +2225,12 @@ private struct AttachLinksView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .frame(idealWidth: 460, idealHeight: 520)
+    }
+}
+
+private extension Text {
+    init(wrappingAnywhere string: String) {
+        self = Text(string.map(String.init).joined(separator: "\u{200B}")).accessibilityLabel(string)
     }
 }
 
