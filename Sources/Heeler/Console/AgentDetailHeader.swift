@@ -491,16 +491,16 @@ private struct AgentDetailHeaderMenuItems: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ForEach(Array(actions.enumerated()), id: \.offset) { @Sendable item in
-            MainActorContent {
-                let action = item.element
-                Button(action: action.perform) {
-                    Label(action.title, systemImage: action.systemImage)
-                    if let subtitle = action.subtitle {
-                        Text(verbatim: subtitle)
-                    }
+        let rowActions = actions.filter(\.showsInRow)
+        if !rowActions.isEmpty {
+            ControlGroup {
+                ForEach(Array(rowActions.enumerated()), id: \.offset) { @Sendable item in
+                    MainActorContent { AgentDetailHeaderMenuButton(action: item.element) }
                 }
             }
+        }
+        ForEach(Array(actions.filter { !$0.showsInRow }.enumerated()), id: \.offset) { @Sendable item in
+            MainActorContent { AgentDetailHeaderMenuButton(action: item.element) }
         }
         if let agentActions {
             Menu {
@@ -521,6 +521,19 @@ private struct AgentDetailHeaderMenuItems: View {
         ) {
             withAnimation(reduceMotion ? nil : .snappy) {
                 isExpanded.toggle()
+            }
+        }
+    }
+}
+
+private struct AgentDetailHeaderMenuButton: View {
+    let action: AgentDetailHeaderAction
+
+    var body: some View {
+        Button(action: action.perform) {
+            Label(action.title, systemImage: action.systemImage)
+            if let subtitle = action.subtitle {
+                Text(verbatim: subtitle)
             }
         }
     }
@@ -612,6 +625,7 @@ struct AgentDetailHeaderAction: Identifiable {
     let title: LocalizedStringKey
     let systemImage: String
     var subtitle: String?
+    let showsInRow: Bool
     let perform: () -> Void
 
     init(
@@ -619,12 +633,14 @@ struct AgentDetailHeaderAction: Identifiable {
         title: LocalizedStringKey,
         systemImage: String,
         subtitle: String? = nil,
+        showsInRow: Bool = false,
         perform: @escaping () -> Void
     ) {
         actionID = id ?? systemImage
         self.title = title
         self.systemImage = systemImage
         self.subtitle = subtitle
+        self.showsInRow = showsInRow
         self.perform = perform
     }
 
