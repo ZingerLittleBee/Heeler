@@ -2,6 +2,7 @@ import AVKit
 import QuickLook
 import SwiftUI
 import UIKit
+import WebKit
 
 /// A megabyte of text, laid out only where it is scrolled to. A SwiftUI
 /// `Text` would lay all of it out before showing any.
@@ -48,6 +49,86 @@ struct HostFileTextView: UIViewRepresentable {
     @MainActor
     final class Coordinator {
         var shown: String?
+    }
+}
+
+struct HostFileHTMLView: UIViewRepresentable {
+    let url: URL
+    let openExternally: (URL) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(file: url, openExternally: openExternally)
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.allowsInlineMediaPlayback = true
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
+        view.isFindInteractionEnabled = true
+        view.accessibilityIdentifier = "host-files-html"
+        context.coordinator.load(in: view)
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        view.stopLoading()
+        view.navigationDelegate = nil
+        view.uiDelegate = nil
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        private let file: URL
+        private let openExternally: (URL) -> Void
+
+        init(file: URL, openExternally: @escaping (URL) -> Void) {
+            self.file = file
+            self.openExternally = openExternally
+        }
+
+        func load(in view: WKWebView) {
+            view.loadFileURL(file, allowingReadAccessTo: file)
+        }
+
+        func webView(
+            _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction
+        ) async -> WKNavigationActionPolicy {
+            guard let url = navigationAction.request.url else { return .cancel }
+            guard let frame = navigationAction.targetFrame, frame.isMainFrame else { return .allow }
+            if isFile(url) { return .allow }
+            if navigationAction.navigationType == .linkActivated { open(url) }
+            return .cancel
+        }
+
+        func webView(
+            _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+            for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures
+        ) -> WKWebView? {
+            if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
+                open(url)
+            }
+            return nil
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            load(in: webView)
+        }
+
+        private func isFile(_ url: URL) -> Bool {
+            url.isFileURL && url.resolvingSymlinksInPath().path == file.resolvingSymlinksInPath().path
+        }
+
+        private func open(_ url: URL) {
+            guard let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) else {
+                return
+            }
+            openExternally(url)
+        }
     }
 }
 

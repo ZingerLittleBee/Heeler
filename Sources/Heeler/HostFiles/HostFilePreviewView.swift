@@ -8,6 +8,7 @@ struct HostFilePreviewView: View {
     /// Puts this file's path in the Agent's message and closes Files.
     var insertPath: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         NavigationStack {
@@ -73,6 +74,9 @@ struct HostFilePreviewView: View {
             }
         case .text(let document):
             HostFileTextPage(preview: preview, document: document)
+        case .html(let url):
+            HostFileHTMLView(url: url) { openURL($0) }
+                .ignoresSafeArea(edges: .bottom)
         case .image(let url):
             HostFileImageView(url: url, name: preview.name)
                 .ignoresSafeArea(edges: .bottom)
@@ -122,6 +126,20 @@ struct HostFilePreviewView: View {
                     systemImage: preview.showsMarkdownSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right"
                 ) {
                     preview.showsMarkdownSource.toggle()
+                }
+            }
+            if preview.rendersHTML {
+                switch preview.phase {
+                case .html:
+                    Button("View Source", systemImage: "chevron.left.forwardslash.chevron.right") {
+                        preview.showHTMLSource()
+                    }
+                case .text:
+                    Button("View Rendered", systemImage: "doc.richtext") {
+                        preview.showRenderedHTML()
+                    }
+                default:
+                    EmptyView()
                 }
             }
             Button("Copy Path", systemImage: "doc.on.doc") { copyPath() }
