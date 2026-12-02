@@ -67,6 +67,8 @@ protocol Transport: HostServices, HostNotificationFiles, AmpChatHost {
     /// value into the list themselves.
     func startAgent(_ request: AgentLaunchRequest) async throws -> Agent
 
+    func startAgent(_ request: AgentLaunchRequest, inPane paneID: String) async throws -> Agent
+
     /// Creates one ordinary shell tab in an existing Workspace. The concrete
     /// directory is mandatory so herdr cannot inherit an unrelated focused
     /// Pane's cwd. The returned identity is sufficient to attach the shell;
@@ -305,6 +307,10 @@ extension Transport {
 
     func sendPaneInput(_ params: PaneSendInputParams) async throws {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Chat"))
+    }
+
+    func startAgent(_ request: AgentLaunchRequest, inPane paneID: String) async throws -> Agent {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Resume"))
     }
 
     /// Test doubles and alternative transports without a Host-side plugin

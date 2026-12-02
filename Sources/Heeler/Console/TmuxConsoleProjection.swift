@@ -698,6 +698,22 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
             cwd: workspace.directory, revision: 0, name: request.name)
     }
 
+    func restartAgent(_ restart: AgentRestart, named name: String, inPane paneID: String) async throws {
+        guard !isAwaitingSnapshot, let activeServer = server else { throw TransportError.tmuxServerGone }
+        guard case .live(let sample) = try await readPaneForeground(paneID), sample.instance == activeServer.instance,
+            !sample.pane.isDead,
+            HerdrCoreAgentRule.program(
+                arguments: sample.pane.foregroundArguments ?? [], name: sample.pane.command) == .shell
+        else { throw ResumeFailure(message: AgentRestart.shellNotReady) }
+        let result = try await perform(TmuxLaunch.checked(
+            target: paneID, instance: activeServer.instance, condition: "#{==:#{pane_id},\(paneID)}",
+            commands: [["send-keys", "-t", paneID, "-l", "--", restart.typedLine],
+                       ["send-keys", "-t", paneID, "Enter"],
+                       ["display-message", "-p", "heeler-resumed"]], paths: activeServer.paths))
+        guard String(decoding: result.stdout, as: UTF8.self).split(whereSeparator: \.isNewline).last == "heeler-resumed"
+        else { throw TransportError.tmuxPaneGone }
+    }
+
     /// tmux closes a Pane with its program and keeps no exit code (Heeler never
     /// sets `remain-on-exit`, ADR 0044), so the only end known here is a
     /// program New Agent just started whose Pane closed before it showed running.

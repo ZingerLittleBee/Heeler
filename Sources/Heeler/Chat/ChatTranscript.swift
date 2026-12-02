@@ -986,14 +986,17 @@ struct ChatDivider: Equatable, Codable, Sendable {
         case compaction
         /// History before this point could not be read.
         case historyUnavailable
+        case resumed
     }
 
     var kind: Kind
     var detail: String?
+    var date: Date?
 
-    init(kind: Kind, detail: String? = nil) {
+    init(kind: Kind, detail: String? = nil, date: Date? = nil) {
         self.kind = kind
         self.detail = detail
+        self.date = date
     }
 
     /// How many of the preview's lines the divider shows and reads aloud.
