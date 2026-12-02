@@ -112,13 +112,15 @@ struct RexHostHelperConnection: HostHelperConnection {
 
 /// What Chat may read of a Rex Host over its SSH connection, as it reads a
 /// tmux Host's (ADR 0034): a file's status, a directory's listing, a range of
-/// a file, the home directory, and the facts of a terminal's processes. None
-/// of it writes, and no write, other exec or channel is reachable from it.
+/// a file, the home directory, the facts of a terminal's processes, and the
+/// Host's recent conversations for Resume Conversation (ADR 0070). None of it
+/// writes, and no write, other exec or channel is reachable from it.
 ///
 /// Every read takes one of the connection's ordinary session slots, as on any
 /// Host: a held SFTP channel for files, one exec for the home directory per
-/// connection, and one bounded exec for each process read (12 s, with an
-/// 8 s watchdog on the Host). The control link holds the events slot and
+/// connection, one bounded exec for each process read (12 s, with an 8 s
+/// watchdog on the Host), and one for each conversation scan (30 s, with a
+/// 20 s watchdog). The control link holds the events slot and
 /// each data link an attach slot, which reads never take, so a slow read
 /// waits on other reads and on stagings (`RexHostStaging`) only. Rex's links
 /// are direct-streamlocal channels, which sshd's `MaxSessions` does not
@@ -132,6 +134,13 @@ protocol RexHostReads: OpenCodeReading, DroidForegroundReading, DevinChatReading
     func hostHomeDirectory() async throws -> String
     /// One bounded exec of `HostProcessReader`'s script.
     func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts]
+    func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing
+}
+
+extension RexHostReads {
+    func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Resume Conversation"))
+    }
 }
 
 /// One of the two writes Heeler makes on a Rex Host (ADR 0056): a file or
@@ -542,6 +551,10 @@ private struct RexReadsOnly: RexHostReads {
 
     func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
         try await connection.readProcesses(request)
+    }
+
+    func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing {
+        try await connection.scanConversations(request)
     }
 }
 

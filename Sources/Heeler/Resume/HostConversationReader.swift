@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 struct ListedConversation: Identifiable, Hashable, Sendable {
     var conversation: ResumableConversation
@@ -8,6 +9,8 @@ struct ListedConversation: Identifiable, Hashable, Sendable {
 }
 
 struct HostConversationReader: Sendable {
+    private static let log = Logger(subsystem: "dev.bybee.heeler", category: "ResumeConversation")
+
     static let limit = 20
     static let windowDays = 30
     static let headReadBudget = 40
@@ -21,12 +24,55 @@ struct HostConversationReader: Sendable {
     let files: ChatHostFiles
     var now: @Sendable () -> Date = { Date() }
 
+    func scannedConversations(of programs: [ResumableProgram]) async -> [ResumableProgram: [ListedConversation]] {
+        guard let scan = files.scanConversations, !programs.isEmpty else { return [:] }
+        let cutoff = Self.cutoff(now())
+        var roots: [ResumableProgram: [String]] = [:]
+        let listing: HostConversationScan.Listing
+        do {
+            let home = try await files.home()
+            for program in programs {
+                roots[program] = try await files.configRoots(
+                    for: program.agentKind, defaultRoot: RemoteFilePath.join(home, Self.defaultRoot(of: program)))
+            }
+            listing = try await scan(
+                HostConversationScan.Request(
+                    roots: Dictionary(uniqueKeysWithValues: roots.map { ($0.key.scanProgram, $0.value) }),
+                    windowDays: Self.windowDays, transcriptLimit: Self.limit, headBudget: Self.headReadBudget,
+                    claudeHeadBytes: Self.claudeHeadBytes, claudeTailBytes: Self.claudeTailBytes,
+                    codexHeadBytes: CodexRolloutHead.byteLimit, codexIndexTailBytes: Self.codexIndexTailBytes,
+                    agyHeadBytes: Self.agyHeadBytes, annotationBytes: AgyAnnotationTitle.maximumAnnotationBytes,
+                    nonce: HostConversationScan.makeNonce()))
+        } catch {
+            if !Task.isCancelled {
+                Self.log.notice("Conversation scan failed, reading over SFTP: \(String(describing: error), privacy: .private)")
+            }
+            return [:]
+        }
+        var results: [ResumableProgram: [ListedConversation]] = [:]
+        for program in programs {
+            guard let sections = listing[program.scanProgram] else { continue }
+            var found: [ListedConversation] = []
+            for (index, section) in sections.enumerated() {
+                let account = index == 0 ? nil : section.root
+                switch program {
+                case .claude: found += claude(scanned: section, account: account, since: cutoff)
+                case .codex: found += codex(scanned: section, account: account, since: cutoff)
+                case .agy: found += agy(scanned: section, account: account, since: cutoff)
+                }
+            }
+            if found.isEmpty, sections.contains(where: \.isUnreadable) { continue }
+            results[program] = Self.newest(found)
+        }
+        return results
+    }
+
     func conversations(of program: ResumableProgram) async throws -> [ListedConversation] {
         let home = try await files.home()
         let roots = try await files.configRoots(
             for: program.agentKind, defaultRoot: RemoteFilePath.join(home, Self.defaultRoot(of: program)))
         let today = now()
-        let cutoff = UInt32(clamping: Int(today.timeIntervalSince1970) - Self.windowDays * 86_400)
+        let cutoff = Self.cutoff(today)
         var found: [ListedConversation] = []
         var refusal: (any Error)?
         for (index, root) in roots.enumerated() {
@@ -42,11 +88,86 @@ struct HostConversationReader: Sendable {
             }
         }
         if found.isEmpty, let refusal { throw refusal }
+        return Self.newest(found)
+    }
+
+    private static func newest(_ found: [ListedConversation]) -> [ListedConversation] {
         var seen: Set<ListedConversation.ID> = []
         return Array(
             found.sorted { ($0.conversation.modified ?? .distantPast) > ($1.conversation.modified ?? .distantPast) }
                 .filter { seen.insert($0.id).inserted }
-                .prefix(Self.limit))
+                .prefix(limit))
+    }
+
+    private static func cutoff(_ today: Date) -> UInt32 {
+        UInt32(clamping: Int(today.timeIntervalSince1970) - windowDays * 86_400)
+    }
+
+    private func claude(
+        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32
+    ) -> [ListedConversation] {
+        section.entries.compactMap { entry in
+            guard entry.modified >= cutoff, entry.name.hasSuffix(".jsonl"),
+                let session = ConversationReference.canonicalUUID(String(entry.name.dropLast(".jsonl".count)))
+            else { return nil }
+            var facts = ClaudeFacts()
+            for line in entry.lines { facts.fold(ChatLine(offset: 0, data: line)) }
+            guard facts.sawRecord else { return nil }
+            return ListedConversation(
+                conversation: ResumableConversation(
+                    program: .claude, sessionID: session, title: facts.title,
+                    directory: Self.startDirectory(facts.relocated ?? facts.directory),
+                    modified: Self.date(entry.modified), accountDirectory: account),
+                root: section.root)
+        }
+    }
+
+    private func codex(
+        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32
+    ) -> [ListedConversation] {
+        var found: [ListedConversation] = []
+        var threads: Set<String> = []
+        for entry in section.entries where entry.modified >= cutoff && found.count < Self.limit {
+            guard let name = CodexRolloutFileName(fileName: entry.name), !name.isCompressed,
+                threads.insert(ConversationReference.canonicalUUID(name.threadID) ?? name.threadID).inserted,
+                let line = entry.lines.first, let head = CodexRolloutHead.decode(firstLine: line, of: name),
+                head.isRoot
+            else { continue }
+            found.append(
+                ListedConversation(
+                    conversation: ResumableConversation(
+                        program: .codex, sessionID: head.threadID, title: nil,
+                        directory: Self.startDirectory(head.cwd), modified: Self.date(entry.modified),
+                        accountDirectory: account),
+                    root: section.root))
+        }
+        let names = Self.codexThreadNames(in: section.indexLines.map { ChatLine(offset: 0, data: $0) })
+        return found.map { row in
+            var row = row
+            row.conversation.title = names[row.conversation.sessionID]
+            return row
+        }
+    }
+
+    private func agy(
+        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32
+    ) -> [ListedConversation] {
+        var found: [ListedConversation] = []
+        for entry in section.entries where entry.modified >= cutoff && found.count < Self.limit {
+            guard entry.hasTranscript, let id = ConversationReference.canonicalUUID(entry.name),
+                AgyTranscriptLocator.parentSessionID(
+                    inHead: Data(entry.lines.joined(separator: [UInt8(ascii: "\n")]))) == nil
+            else { continue }
+            let title: String? =
+                if case .contents(let data) = entry.annotation { AgyAnnotationTitle.parse(data) } else { nil }
+            found.append(
+                ListedConversation(
+                    conversation: ResumableConversation(
+                        program: .agy, sessionID: id, title: title, directory: nil,
+                        modified: Self.date(entry.modified), accountDirectory: account),
+                    root: section.root))
+        }
+        return found
     }
 
     private static func defaultRoot(of program: ResumableProgram) -> String {
@@ -128,16 +249,20 @@ struct HostConversationReader: Sendable {
 
         mutating func fold(_ data: Data, from offset: UInt64) {
             for line in JSONLLineFramer.lines(in: data, startOffset: offset, dropsLeadingFragment: offset > 0) {
-                switch ClaudeLine.decode(line) {
-                case .record(let record):
-                    sawRecord = true
-                    if directory == nil, let cwd = record.cwd, !cwd.isEmpty { directory = cwd }
-                case .metadata(.customTitle(let title)): customTitle = Self.text(title) ?? customTitle
-                case .metadata(.aiTitle(let title)): aiTitle = Self.text(title) ?? aiTitle
-                case .metadata(.summary(let title)): summary = Self.text(title) ?? summary
-                case .metadata(.relocated(let cwd)): relocated = Self.text(cwd) ?? relocated
-                case .metadata, .invalid: break
-                }
+                fold(line)
+            }
+        }
+
+        mutating func fold(_ line: ChatLine) {
+            switch ClaudeLine.decode(line) {
+            case .record(let record):
+                sawRecord = true
+                if directory == nil, let cwd = record.cwd, !cwd.isEmpty { directory = cwd }
+            case .metadata(.customTitle(let title)): customTitle = Self.text(title) ?? customTitle
+            case .metadata(.aiTitle(let title)): aiTitle = Self.text(title) ?? aiTitle
+            case .metadata(.summary(let title)): summary = Self.text(title) ?? summary
+            case .metadata(.relocated(let cwd)): relocated = Self.text(cwd) ?? relocated
+            case .metadata, .invalid: break
             }
         }
 
@@ -201,9 +326,13 @@ struct HostConversationReader: Sendable {
         let start = size > UInt64(Self.codexIndexTailBytes) ? size - UInt64(Self.codexIndexTailBytes) : 0
         guard let data = try await files.read(path: path, from: start, to: size, chunk: Self.codexIndexTailBytes)
         else { return [:] }
+        return Self.codexThreadNames(
+            in: JSONLLineFramer.lines(in: data, startOffset: start, dropsLeadingFragment: start > 0))
+    }
+
+    private static func codexThreadNames(in lines: [ChatLine]) -> [String: String] {
         var names: [String: String] = [:]
-        for line in JSONLLineFramer.lines(in: data, startOffset: start, dropsLeadingFragment: start > 0)
-        where !line.isTruncated {
+        for line in lines where !line.isTruncated {
             guard let entry = try? JSONDecoder().decode(CodexIndexEntry.self, from: line.data),
                 let id = ConversationReference.canonicalUUID(entry.id),
                 let name = entry.threadName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty
@@ -259,5 +388,15 @@ struct HostConversationReader: Sendable {
         guard case .titled(_, _, let title)? = try? await AgyAnnotationTitle.readAnnotation(in: root, rootID: id, files: files)
         else { return nil }
         return title
+    }
+}
+
+private extension ResumableProgram {
+    var scanProgram: HostConversationScan.Program {
+        switch self {
+        case .claude: .claude
+        case .codex: .codex
+        case .agy: .agy
+        }
     }
 }

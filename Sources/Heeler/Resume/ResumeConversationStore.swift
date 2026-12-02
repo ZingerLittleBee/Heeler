@@ -158,8 +158,13 @@ final class ResumeConversationStore {
         }
         listings = Dictionary(uniqueKeysWithValues: programs.map { ($0, Listing.loading) })
         let reader = HostConversationReader(files: console.chatHostFiles(for: hostID))
+        let scanned = await reader.scannedConversations(of: programs)
+        for (program, conversations) in scanned {
+            finish(program, with: .success(conversations), on: hostID)
+        }
+        guard !Task.isCancelled, selectedHostID == hostID else { return }
         await withTaskGroup(of: Void.self) { group in
-            for program in programs {
+            for program in programs where scanned[program] == nil {
                 group.addTask { [weak self] in
                     let result: Result<[ListedConversation], any Error>
                     do {

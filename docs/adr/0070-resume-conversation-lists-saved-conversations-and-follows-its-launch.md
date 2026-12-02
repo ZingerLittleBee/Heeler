@@ -19,17 +19,37 @@ first prompt, so a just-resumed Agent's Chat would wait for a conversation
 that is already on screen in its terminal (Codex 0.172.0 and herdr 0.9.5,
 [herdr compatibility](../agents/herdr-compatibility.md)).
 
+The first build read the list over SFTP alone, and on a phone it never
+finished. Measured on 2026-12-02 against one macOS Host: about 200 SFTP
+operations (Claude Code 84, Codex 61, Antigravity CLI 56) share the Host's one
+SFTP channel and run one at a time, each an open, reads, a stat and a close.
+Over a 120 ms link the list took 105 to 148 seconds, against under 3 seconds
+on loopback, on every Server Kind.
+
 ## Decision
 
-- **Read through Chat's file reach.** The list reads the Host's files through
-  `ChatHostFiles`, SFTP on the Host's live connection, with no exec and no
-  Host Helper. It lists only programs Chat already reads on that Host and
-  platform, and otherwise says why it can't.
+- **One scan on the Host.** On a macOS or Linux Host the list is one bounded
+  exec of a POSIX script on the Host's live connection: 30 seconds, with a
+  20-second watchdog on the Host, like Chat's process read
+  ([ADR 0034](0034-herdr-core-chat-binds-sessions-from-host-evidence.md)). It
+  finds each Account's conversations from the window, keeps the newest, and
+  sends back only the lines the list parses: a Claude Code transcript's first
+  record and its latest title lines, a Codex rollout's first line and the
+  matching `session_index.jsonl` names, and an Antigravity CLI transcript's
+  opening system messages and annotation. Long JSON strings are emptied on the
+  Host, and the output stops at 1 MiB. Heeler parses these lines with Chat's
+  own decoders. The list shows only programs Chat already reads on that Host
+  and platform, and otherwise says why it can't.
+- **SFTP otherwise.** On native Windows, or when the scan fails, runs out of
+  time or finds a program's folder unreadable, that program's list reads the
+  Host's files through `ChatHostFiles` over SFTP, with no Host Helper.
 - **Bounded.** At most 20 conversations per program per Host, from the last
-  30 days, newest first, with a fixed budget of listings and head reads per
-  Account: the 40 newest Claude Code project folders, the window's Codex day
-  folders with up to 40 rollout heads, and up to 40 Antigravity CLI
-  transcript heads.
+  30 days, newest first. The scan ranks every Claude Code transcript and Codex
+  rollout in the window by its last write, and reads up to 40 Codex and 40
+  Antigravity CLI heads per Account. SFTP keeps a fixed budget of listings and
+  head reads per Account: the 40 newest Claude Code project folders, the
+  window's Codex day folders with up to 40 rollout heads, and up to 40
+  Antigravity CLI transcript heads.
 - **Titles.** A harness's own title or thread name first. Otherwise each
   visible row reads its transcript's last 64 KB and shows the latest prompt,
   the same rule a Conversation Switch uses
@@ -63,10 +83,12 @@ that is already on screen in its terminal (Codex 0.172.0 and herdr 0.9.5,
 
 ## Considered options
 
-- List from a process on the Host, such as the Host Helper. It would see
-  more, but needs a Helper on every Host kind for a read SFTP already does.
-- Rank every transcript on the Host by its last write. It finds old
-  conversations that are active again, at a cost that grows with the Host.
+- SFTP alone, as first built. It runs no command on the Host, but its
+  operations queue on one channel, so a mobile link waits minutes.
+- More SFTP channels. They share the Host's link and channel admission, and
+  each file still costs a chain of round trips.
+- List through the Host Helper. It would need a Helper on every Host kind for
+  a script the read can send itself.
 - Write the seed into the device's Chat cache, so it outlives the app. The
   cache keeps what herdr reported for a Terminal, and a seed there would read
   as a report after the Terminal's program changed while the app was closed.
@@ -76,9 +98,13 @@ that is already on screen in its terminal (Codex 0.172.0 and herdr 0.9.5,
 
 ## Consequences
 
-- The list opens in a bounded number of round trips. A conversation started
-  before the window, or in a quiet Claude Code project folder behind 40
-  busier ones, can be missing.
+- On a macOS or Linux Host the list opens in one round trip plus the Host's
+  own scan, a few seconds on a mobile link. A conversation started before the
+  window can be missing.
+- The scan needs `find`, `stat`, `head`, `tail`, `awk` and `od` on the Host.
+  Without them, on native Windows, or when it fails, the list takes SFTP's
+  many round trips, and can also miss a quiet Claude Code project folder
+  behind 40 busier ones.
 - A resumed Agent's Chat shows its conversation at once on Herdr TUI, and
   still does after an app restart within 30 minutes, with the list marking it
   as held. Later, or when the pane's process can't be read, Chat waits for the

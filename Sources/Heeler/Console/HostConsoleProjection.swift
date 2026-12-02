@@ -363,7 +363,7 @@ final class HostConsoleProjection: ConsoleHostProjection {
     /// Chat's own errors, which never redial.
     func chatHostFiles() -> ChatHostFiles {
         let session = session
-        return ChatHostFiles(
+        var files = ChatHostFiles(
             status: { path in
                 try await session.withTransport { try await $0.fileStatus(atPath: path) }
             },
@@ -384,6 +384,10 @@ final class HostConsoleProjection: ConsoleHostProjection {
                 let data = try await session.withTransport { try await $0.readUsageAccountFile() }
                 return try UsageAccountFile.decode(data).directories(for: kind)
             })
+        files.scanConversations = { request in
+            try await session.withTransport { try await $0.scanConversations(request) }
+        }
+        return files
     }
 
     /// One Agent's current record, which Chat re-reads to notice a changed
