@@ -86,6 +86,7 @@ struct ConsoleOfflineHostsEmptyView: View {
                 link: hostLink, hostName: linkHostName, title: titleText,
                 detail: descriptionText.isEmpty ? nil : descriptionText)
             .accessibilityIdentifier("console.offlineHostsEmpty")
+            .preference(key: ConsoleListHidesSearch.self, value: true)
         } else {
             ContentUnavailableView {
                 Label(titleText, systemImage: systemImage)
