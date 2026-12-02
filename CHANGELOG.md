@@ -9,7 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
-- Detailed Alerts, a per-Host notification setting that is off by default. When it is on, an Agent Notification shows `workspace · tab` as its title, the status, Agent kind, and launch directory as its body, and an Open action that names the Agent. Requires the updated Heeler plugin. (PR #429)
+- Turn on **Detailed Alerts** for a Herdr TUI Host in **Settings › Notifications** to see which Agent a notification is about: its title names the workspace and tab, and its body the status, Agent kind and launch folder, such as `Done · Claude in ~/project`. It is off by default and needs the updated Heeler plugin on the Host. (PR #429)
 - Read an issue's or pull request's comments in its **GitHub** detail, under the description, with their pictures and videos. The newest 50 show; tap **See Earlier Comments on GitHub** for the rest. A pull request's reviews and their line comments still open on GitHub. (PR #972)
 - Open an HTML file in **Files** as a web page, such as a report an Agent wrote, instead of reading its source. Choose **View Source** from the **More** menu to read the HTML, and **View Rendered** to go back. Pictures and styles the page loads from other files next to it don't show; ones written into the page do. Links to websites open in your browser. (PR #967)
 - Resume a Claude Code, Codex or Antigravity CLI conversation saved on a Host. Choose **Resume** from the Agents tab's **+** menu or under **No Agents**, or press ⌥⌘N, to see the Host's conversations from the last 30 days grouped by directory, read one, and resume it in the Workspace already open at its directory, or in a new one there. A conversation that an Agent already has open opens that Agent instead. (PR #966)
