@@ -828,6 +828,7 @@
 		998C0897399E9D7EEFE98295 /* AgentSessionConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3A0D34CD58BD9C168178A23 /* AgentSessionConfig.swift */; };
 		9A1EF3031B0903D87E4682FC /* AgentModelProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A383F050585E92B29A100E2 /* AgentModelProbe.swift */; };
 		9A481A0F9152E91DDC294FF8 /* TmuxHostHelperNotificationsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F8B73334DB5BEAB22D96FAA /* TmuxHostHelperNotificationsTests.swift */; };
+		9A8F32E96C92F237158BD63A /* ConversationResume.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D4DB07E92EC6EC28DA6A2C /* ConversationResume.swift */; };
 		9A9A4E4803CE2B7C65D8F7C6 /* RexTerminalAttachTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6402BC056EA0FB9949F2CD0 /* RexTerminalAttachTests.swift */; };
 		9AA26D72B34CCF2E34C8C675 /* WorktreeDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 669A53C020B39F9DFAFE005E /* WorktreeDetailView.swift */; };
 		9ACE8EC66E5BED8C9BF13644 /* RexControlWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 542093DE9363FAF4AB36B24A /* RexControlWire.swift */; };
@@ -2538,6 +2539,7 @@
 		C73FDBDD1511161541878E55 /* RexTerminalAttachLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexTerminalAttachLiveTests.swift; sourceTree = "<group>"; };
 		C74A32020C9520EB5629B071 /* ConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleView.swift; sourceTree = "<group>"; };
 		C74CE585C09A319294FB635B /* TransportErrorPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransportErrorPresentationTests.swift; sourceTree = "<group>"; };
+		C7D4DB07E92EC6EC28DA6A2C /* ConversationResume.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationResume.swift; sourceTree = "<group>"; };
 		C80A20EF3C132BD85029F687 /* TmuxComposerSendTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxComposerSendTests.swift; sourceTree = "<group>"; };
 		C82C6169E59B0000AA3FF5CC /* RenameSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenameSheetView.swift; sourceTree = "<group>"; };
 		C8412C2676721B4D077F8073 /* HerdrCoreWindowsSessionBinderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrCoreWindowsSessionBinderTests.swift; sourceTree = "<group>"; };
@@ -3723,6 +3725,7 @@
 				BB42FDF9C83E2413627BFF62 /* Pairing */,
 				D28FE42B2BCCB1A065D5435A /* PortPreview */,
 				9DC050CE93D146F1A1D9676B /* Resources */,
+				D0383BE97B06126583464D1C /* Resume */,
 				E8F5B9516C3E10514EEF94EC /* Settings */,
 				3B23B646C2F4E9ED10474C54 /* Skills */,
 				CC4DBC6A620B6E3683170207 /* Snippets */,
@@ -4585,6 +4588,14 @@
 			path = Snippets;
 			sourceTree = "<group>";
 		};
+		D0383BE97B06126583464D1C /* Resume */ = {
+			isa = PBXGroup;
+			children = (
+				C7D4DB07E92EC6EC28DA6A2C /* ConversationResume.swift */,
+			);
+			path = Resume;
+			sourceTree = "<group>";
+		};
 		D0614D2FA211CC05C8E69C17 /* HeelerNotificationCore */ = {
 			isa = PBXGroup;
 			children = (
@@ -5340,6 +5351,7 @@
 				A7DC2698D649E2E1571BFB7F /* ConsoleWorkspaceCards.swift in Sources */,
 				F71F183E690597E106438E55 /* ContentView.swift in Sources */,
 				E19270A695B322233CEEBB35 /* ConversationReference.swift in Sources */,
+				9A8F32E96C92F237158BD63A /* ConversationResume.swift in Sources */,
 				F22A29488027C247A55B8482 /* CopyPaneIDButton.swift in Sources */,
 				81A789B0D295035EC13B6D68 /* CoreMutationDispatch.swift in Sources */,
 				0272B09CE3B0F295EAD8FC32 /* DemoChatSample.swift in Sources */,

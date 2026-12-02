@@ -1,0 +1,122 @@
+import Foundation
+
+enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
+    case claude
+    case codex
+    case agy
+
+    init?(_ program: ChatProgram) {
+        switch program {
+        case .claude: self = .claude
+        case .codex: self = .codex
+        case .agy: self = .agy
+        case .pi, .omp, .grok, .opencode, .amp, .droid, .devin: return nil
+        }
+    }
+
+    init?(_ kind: SupportedAgentKind) {
+        switch kind {
+        case .claude: self = .claude
+        case .codex: self = .codex
+        case .antigravity: self = .agy
+        default: return nil
+        }
+    }
+
+    var agentKind: SupportedAgentKind {
+        switch self {
+        case .claude: .claude
+        case .codex: .codex
+        case .agy: .antigravity
+        }
+    }
+
+    var chatProgram: ChatProgram {
+        switch self {
+        case .claude: .claude
+        case .codex: .codex
+        case .agy: .agy
+        }
+    }
+
+    var displayName: String { agentKind.displayName }
+
+    var keepsDirectory: Bool { self != .agy }
+
+    func arguments(resuming sessionID: String) -> [String] {
+        switch self {
+        case .claude: ["--resume", sessionID]
+        case .codex: ["resume", sessionID]
+        case .agy: ["--conversation", sessionID]
+        }
+    }
+}
+
+struct ResumableConversation: Identifiable, Hashable, Sendable {
+    let program: ResumableProgram
+    let sessionID: String
+    var title: String?
+    var directory: String?
+    var modified: Date?
+    var accountDirectory: String?
+
+    var id: String { program.rawValue + ":" + sessionID }
+}
+
+enum ResumePlacement: Hashable, Sendable {
+    case workspace(id: String, directory: String?)
+    case newWorkspace(directory: String)
+}
+
+extension ConsoleStore {
+    func resumePlacement(for conversation: ResumableConversation, on hostID: Host.ID) -> ResumePlacement? {
+        guard conversation.program.keepsDirectory, let directory = conversation.directory else { return nil }
+        let wanted = Self.trimmedDirectory(directory)
+        let matching = workspaces(for: hostID).first { workspace in
+            [workspace.launchDirectory, workspace.checkoutPath].contains { $0.map(Self.trimmedDirectory) == wanted }
+        }
+        if let matching { return .workspace(id: matching.id, directory: directory) }
+        return .newWorkspace(directory: directory)
+    }
+
+    @discardableResult
+    func resume(
+        _ conversation: ResumableConversation, at placement: ResumePlacement, on hostID: Host.ID
+    ) async throws -> Agent {
+        let kind = conversation.program.agentKind
+        var environment: [String: String] = [:]
+        if let accountDirectory = conversation.accountDirectory {
+            guard let variable = try await accountVariable(for: kind, on: hostID) else {
+                throw ResumeFailure(message: LaunchPreset.Problem.noFolderVariable(kind).message)
+            }
+            environment[variable] = accountDirectory
+        }
+        let name = StartAgentStore.defaultAgentName(for: kind, taken: takenAgentNames(on: hostID))
+        let arguments = conversation.program.arguments(resuming: conversation.sessionID)
+        switch placement {
+        case .workspace(let workspaceID, let directory):
+            return try await startAgent(
+                AgentLaunchRequest(
+                    kind: kind.rawValue, name: name, arguments: arguments, workspaceID: workspaceID,
+                    cwd: directory, environment: environment),
+                on: hostID)
+        case .newWorkspace(let directory):
+            return try await startAgentInNewWorkspace(
+                AgentLaunchRequest(kind: kind.rawValue, name: name, arguments: arguments, environment: environment),
+                workspace: NewWorkspaceSpec(directory: directory),
+                on: hostID)
+        }
+    }
+
+    private static func trimmedDirectory(_ path: String) -> String {
+        var path = path
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        return path
+    }
+}
+
+struct ResumeFailure: LocalizedError, Equatable {
+    let message: String
+
+    var errorDescription: String? { message }
+}
