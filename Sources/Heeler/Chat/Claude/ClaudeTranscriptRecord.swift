@@ -313,6 +313,15 @@ struct ClaudeAttachmentDetails: Sendable, Equatable {
     var queuedCommand: ClaudeQueuedCommand?
     /// `plan_mode` and `plan_mode_exit`.
     var planFilePath: String?
+    var taskStatus: ClaudeTaskStatus?
+}
+
+struct ClaudeTaskStatus: Sendable, Equatable {
+    var taskID: String
+    var status: String?
+    var description: String?
+    var command: String?
+    var toolUseID: String?
 }
 
 /// A `queued_command` attachment: a prompt or notification delivered while
@@ -453,6 +462,11 @@ extension ClaudeRecord {
                     sourceUUID: rawAttachment.sourceUUID.flatMap { $0.isEmpty ? nil : $0 },
                     commandMode: rawAttachment.commandMode,
                     originKind: rawAttachment.origin?.kind, isMeta: rawAttachment.isMeta ?? false)
+            }
+            if attachmentType == "task_status", let taskID = rawAttachment.taskId, !taskID.isEmpty {
+                details.taskStatus = ClaudeTaskStatus(
+                    taskID: taskID, status: rawAttachment.status, description: rawAttachment.description,
+                    command: rawAttachment.shell?.command, toolUseID: rawAttachment.shell?.toolUseId)
             }
             attachment = details
         case .progress, .unknown:
@@ -1115,9 +1129,14 @@ private struct RawAttachment: Decodable {
     var origin: RawOrigin?
     var isMeta: Bool?
     var planFilePath: String?
+    var taskId: String?
+    var status: String?
+    var description: String?
+    var shell: RawTaskShell?
 
     private enum CodingKeys: String, CodingKey {
         case type, prompt, inlinedImagePaths, commandMode, origin, isMeta, planFilePath
+        case taskId, status, description, shell
         case sourceUUID = "source_uuid"
     }
 
@@ -1131,5 +1150,22 @@ private struct RawAttachment: Decodable {
         origin = c.lenient(RawOrigin.self, .origin)
         isMeta = c.lenient(Bool.self, .isMeta)
         planFilePath = c.lenient(String.self, .planFilePath)
+        taskId = c.lenient(String.self, .taskId)
+        status = c.lenient(String.self, .status)
+        description = c.lenient(String.self, .description)
+        shell = c.lenient(RawTaskShell.self, .shell)
+    }
+}
+
+private struct RawTaskShell: Decodable {
+    var command: String?
+    var toolUseId: String?
+
+    private enum CodingKeys: String, CodingKey { case command, toolUseId }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        command = c.lenient(String.self, .command)
+        toolUseId = c.lenient(String.self, .toolUseId)
     }
 }

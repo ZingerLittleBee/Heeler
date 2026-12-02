@@ -1721,6 +1721,9 @@ final class AgentChatStore {
         if olderRequest == nil, program == .claude, polled || opened,
             case .following = snapshot.phase, snapshot.readFailure == nil
         {
+            if !snapshot.readsFromStart {
+                await engine.followClaudeBackgroundCommands()
+            }
             if snapshot.transcript.backgroundWork.contains(where: { $0.kind == .command })
                 || !claudeCommandEvidence.isEmpty
             {
