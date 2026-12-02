@@ -51,6 +51,18 @@ struct GitHubItemScreen: View {
                 Section {
                     GitHubBodyView(text: detail.body, media: detail.media, actions: mediaActions)
                 }
+                if detail.hasEarlierComments, let url = URL(string: current.url) {
+                    Section {
+                        Link(destination: url) {
+                            Label("See Earlier Comments on GitHub", systemImage: "safari")
+                        }
+                    }
+                }
+                ForEach(detail.comments) { comment in
+                    Section {
+                        GitHubCommentView(comment: comment, itemAuthor: current.author, actions: mediaActions)
+                    }
+                }
             } else if state.isReading {
                 Section {
                     GitHubBodyView.placeholder
@@ -189,6 +201,81 @@ private struct GitHubItemHeader: View {
         .textSelection(.enabled)
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct GitHubCommentView: View {
+    let comment: GitHubComment
+    let itemAuthor: String?
+    let actions: GitHubMediaActions
+    @State private var showsHidden = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            header
+            if let reason = comment.hiddenReason, !showsHidden {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(Self.words(for: reason))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Button("Show") { showsHidden = true }
+                        .buttonStyle(.borderless)
+                }
+                .padding(.vertical, 6)
+            } else {
+                GitHubBodyView(text: comment.body, media: comment.media, actions: actions)
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(comment.author ?? String(localized: "A deleted account"))
+                .fontWeight(.semibold)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if comment.authorIsApp {
+                GitHubCommentBadge(text: Text("Bot", comment: "Marks a GitHub comment that an app's bot wrote."))
+            }
+            if comment.author != nil, comment.author == itemAuthor {
+                GitHubCommentBadge(
+                    text: Text("Author", comment: "Marks a GitHub comment by the person who opened the issue or pull request."))
+            }
+            Spacer(minLength: 8)
+            Text(String(
+                localized: "\(GitHubItemRow.age(of: comment.createdAt)) ago",
+                comment: "How long ago a GitHub comment was written, such as 3h ago."))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .layoutPriority(1)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
+    }
+
+    private static func words(for reason: GitHubComment.HiddenReason) -> String {
+        switch reason {
+        case .outdated: String(localized: "This comment was marked as outdated.")
+        case .resolved: String(localized: "This comment was marked as resolved.")
+        case .offTopic: String(localized: "This comment was marked as off-topic.")
+        case .duplicate: String(localized: "This comment was marked as a duplicate.")
+        case .other: String(localized: "This comment was hidden.")
+        }
+    }
+}
+
+private struct GitHubCommentBadge: View {
+    let text: Text
+
+    var body: some View {
+        text
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .overlay(Capsule().strokeBorder(.tertiary))
     }
 }
 

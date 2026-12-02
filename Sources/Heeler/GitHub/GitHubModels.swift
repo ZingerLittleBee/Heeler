@@ -274,11 +274,45 @@ struct GitHubItemDetail: Sendable, Equatable {
     /// starts from; nil for an empty repository.
     let defaultBranch: String?
     let readAt: Date
+    var comments: [GitHubComment] = []
+    var hasEarlierComments = false
 
     /// The account opened it.
     var isViewers: Bool {
         pullRequest?.isViewers ?? (item.author == viewer)
     }
+
+    var allMedia: [GitHubMedia] {
+        media + comments.flatMap(\.media)
+    }
+}
+
+struct GitHubComment: Sendable, Equatable, Identifiable {
+    enum HiddenReason: Sendable, Equatable {
+        case outdated
+        case resolved
+        case offTopic
+        case duplicate
+        case other
+
+        init(gitHub reason: String?) {
+            switch reason?.lowercased().replacingOccurrences(of: "_", with: "-") {
+            case "outdated": self = .outdated
+            case "resolved": self = .resolved
+            case "off-topic": self = .offTopic
+            case "duplicate": self = .duplicate
+            default: self = .other
+            }
+        }
+    }
+
+    let id: String
+    let author: String?
+    let authorIsApp: Bool
+    let createdAt: Date
+    let body: String
+    let media: [GitHubMedia]
+    let hiddenReason: HiddenReason?
 }
 
 struct GitHubPullRequestDetail: Sendable, Equatable {
