@@ -67,53 +67,66 @@ struct ConsoleOfflineHostsEmptyView: View {
         issues.count > 1 || issues.first?.navigates == true
     }
 
-    var body: some View {
-        ContentUnavailableView {
-            if showsProgress {
-                VStack(spacing: 12) {
-                    ProgressView()
-                        .controlSize(.large)
-                    Text(titleText)
-                }
-            } else {
-                Label(titleText, systemImage: systemImage)
-            }
-        } description: {
-            if !descriptionText.isEmpty {
-                Text(descriptionText)
-            }
-        } actions: {
-            if showsPrimaryIssuesAction {
-                Button("Show Host Issues") {
-                    if issues.count == 1, let issue = issues.first {
-                        onOpenHost(issue.serverID)
-                    } else {
-                        onShowIssues()
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .frame(minHeight: 44)
-                .hoverEffect(.highlight)
-            }
-            if canRetry, let onRetry {
-                Button {
-                    onRetry()
-                } label: {
-                    if isRetrying {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Text("Retry")
-                    }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .frame(minWidth: 44, minHeight: 44)
-                .disabled(isRetrying)
-                .hoverEffect(.highlight)
-            }
+    private var hostLink: HostLink {
+        let pending = issues.filter { $0.condition != .paused }
+        if pending.contains(where: { $0.condition == .reconnecting }) { return .broken }
+        if pending.allSatisfy({ $0.condition == .loadingAgents || $0.condition == .loadingTerminals }) {
+            return .open
         }
-        .accessibilityIdentifier("console.offlineHostsEmpty")
+        return .opening
+    }
+
+    private var linkHostName: String {
+        issues.count == 1 ? issues[0].hostName : issues.map(\.hostName).formatted(.list(type: .and))
+    }
+
+    var body: some View {
+        if showsProgress {
+            HostLinkStatus(
+                link: hostLink, hostName: linkHostName, title: titleText,
+                detail: descriptionText.isEmpty ? nil : descriptionText)
+            .accessibilityIdentifier("console.offlineHostsEmpty")
+            .preference(key: ConsoleListHidesSearch.self, value: true)
+        } else {
+            ContentUnavailableView {
+                Label(titleText, systemImage: systemImage)
+            } description: {
+                if !descriptionText.isEmpty {
+                    Text(descriptionText)
+                }
+            } actions: {
+                if showsPrimaryIssuesAction {
+                    Button("Show Host Issues") {
+                        if issues.count == 1, let issue = issues.first {
+                            onOpenHost(issue.serverID)
+                        } else {
+                            onShowIssues()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .frame(minHeight: 44)
+                    .hoverEffect(.highlight)
+                }
+                if canRetry, let onRetry {
+                    Button {
+                        onRetry()
+                    } label: {
+                        if isRetrying {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Text("Retry")
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .disabled(isRetrying)
+                    .hoverEffect(.highlight)
+                }
+            }
+            .accessibilityIdentifier("console.offlineHostsEmpty")
+        }
     }
 }

@@ -675,8 +675,9 @@ _Avoid_: inbox, notifications, feed, dashboard
 
 **GitHub Detail**:
 One pull request or issue from the GitHub List, read again on its own when it
-opens and on a pull: its description, and a pull request's branches, checks,
-review, changes and comments, or an issue's labels, assignees and comments.
+opens and on a pull: its description and newest comments, and a pull request's
+branches, checks, review, changes and comment count, or an issue's labels,
+assignees and comment count.
 Kept in memory only; its row replaces the list's copy. Its "⋯" offers
 Comment, Approve, Merge and Close, each one run of gh's own command on the
 Host, sent once, between a read of the item before, which can stop it, and

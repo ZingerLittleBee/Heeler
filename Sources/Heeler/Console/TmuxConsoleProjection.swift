@@ -1819,7 +1819,7 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         let session = session
         let socketName = host.tmuxSocketName
         let tmuxPaths = server?.paths ?? host.tmuxPaths
-        return ChatHostFiles(
+        var files = ChatHostFiles(
             status: { path in
                 try await session.withTransport { $0.hostServices }.fileStatus(atPath: path)
             },
@@ -1843,6 +1843,10 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
                 ).readUsageAccountFile()
                 return try UsageAccountFile.decode(data).directories(for: kind)
             })
+        files.scanConversations = { request in
+            try await session.withTransport { $0.hostServices }.scanConversations(request)
+        }
+        return files
     }
 
     func remoteHomeDirectory() async throws -> String {

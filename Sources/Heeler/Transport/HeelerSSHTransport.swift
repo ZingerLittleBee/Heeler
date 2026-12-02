@@ -4747,6 +4747,21 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
         return try HostProcessReader.parse(stdout: result.stdout, nonce: nonce, request: request)
     }
 
+    func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing {
+        guard try await hostPlatform() == .posix else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Resume Conversation"))
+        }
+        let result = try await runBoundedScript(
+            try HostConversationScan.script(request), feature: String(localized: "Resume Conversation"),
+            deadline: HostConversationScan.deadline, remoteSeconds: HostConversationScan.remoteSeconds,
+            timeoutMarkerPrefix: "__HEELER_RESUME_SCAN_TIMEOUT_", timedOut: .hostFileTimedOut,
+            priority: .interactive)
+        guard result.exitStatus == 0 else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Resume Conversation"))
+        }
+        return try HostConversationScan.parse(stdout: result.stdout, request: request)
+    }
+
     /// One bounded exec of a native Windows process read's command.
     private func runWindowsProcessRead(_ command: String) async throws -> GitExecResult {
         let bound = WindowsHostExec.processRead.bound

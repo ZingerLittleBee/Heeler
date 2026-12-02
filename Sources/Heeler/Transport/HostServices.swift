@@ -120,6 +120,8 @@ protocol HostServices: HarnessConfigFileAccess, OpenCodeReading, HostProjectRead
     /// Reads selected process facts, filtering arguments and variables on the Host.
     func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts]
 
+    func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing
+
     /// Replaces one Host text file only while it still holds `expected`, or while
     /// there is none when `expected` is nil, and otherwise throws
     /// `HostTextFileError.changedSinceRead` with nothing written. A nil `contents`
@@ -206,6 +208,10 @@ extension HostServices {
 
     func readProcesses(_ request: HostProcessReader.Request) async throws -> [String: HostProcessReader.Facts] {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Process facts"))
+    }
+
+    func scanConversations(_ request: HostConversationScan.Request) async throws -> HostConversationScan.Listing {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Resume Conversation"))
     }
 
     /// A transport without Host commands cannot list an untracked directory.

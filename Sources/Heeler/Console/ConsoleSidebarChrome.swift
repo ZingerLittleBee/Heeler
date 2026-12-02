@@ -20,16 +20,29 @@ struct ConsoleListSearch: ViewModifier {
     let prompt: LocalizedStringKey
     let showsField: Bool
 
+    @State private var listHidesField = false
+
     func body(content: Content) -> some View {
-        if showsField {
-            content
-                .searchable(
-                    text: $text, isPresented: $isPresented,
-                    placement: .navigationBarDrawer(displayMode: .automatic), prompt: prompt)
-                .searchFocused(focus, equals: tab)
-        } else {
-            content
+        Group {
+            if showsField && !(listHidesField && text.isEmpty && !isPresented) {
+                content
+                    .searchable(
+                        text: $text, isPresented: $isPresented,
+                        placement: .navigationBarDrawer(displayMode: .automatic), prompt: prompt)
+                    .searchFocused(focus, equals: tab)
+            } else {
+                content
+            }
         }
+        .onPreferenceChange(ConsoleListHidesSearch.self) { listHidesField = $0 }
+    }
+}
+
+struct ConsoleListHidesSearch: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
     }
 }
 

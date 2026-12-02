@@ -54,6 +54,15 @@ one page per folder, previews full screen.
   saves. A text file read whole is kept the same way. Amended 2026-11-26:
   each copy used to go when its preview closed, so a video closed and opened
   again downloaded again.
+- **An HTML file shows as a page.** A file named `.html` or `.htm`, up to
+  64 MiB, is copied whole and laid out in a web view, with View Source for
+  its text, read as any text file is. The page may read only its own file,
+  so a picture or style it names by a relative path does not load, while one
+  written into the page does. It runs its scripts and loads what it asks of
+  the web, as in a browser, keeps no website data, and gets nothing from the
+  app. A tapped web or mail link opens outside Heeler; any other navigation
+  away from the file is refused. An empty file and one past 64 MiB are read
+  as text. Amended 2026-12-02: HTML used to show as its source.
 - **A copy is found by what the Host says the file is.** `HostFileCache`
   keeps copies in `Caches/HostFiles`, by Host, path, and the size and
   modification time the Host reports. Opening a file still asks the Host for
@@ -114,6 +123,10 @@ one page per folder, previews full screen.
   writes. It would poll a Host for as long as a sheet is open. Pull to
   refresh is asked for.
 - **Retrying when SFTP is refused.** That is the loop #596 describes.
+- **HTML through Quick Look.** The system's document viewer takes HTML too,
+  and would have been one more name in a list. It offers no View Source,
+  and what it allows a page's scripts and web requests is the system's to
+  change. A web view of Files' own keeps both in hand.
 - **Removing each copy when its preview closes.** Nothing a user looked at
   stayed on the device, but every open downloaded the file again, however
   recently it had been shown. The cache bounds what stays by age and size,
@@ -156,6 +169,9 @@ one page per folder, previews full screen.
   at the same length opens as the copy of the one before.
 - Reopening a file still costs one status request, so it does not open
   while the Host is offline.
+- An HTML page's scripts run on this device and its web requests leave from
+  it, not from the Host: a page that loads from the Host's `localhost` finds
+  nothing there, and one that loads from a CDN needs this device online.
 - A file of an image's name over 20 MiB has no preview and can still be
   shared or saved. A file over 64 MiB can only have its path copied.
 - A path with a control character, or longer than 4,096 bytes, is listed and

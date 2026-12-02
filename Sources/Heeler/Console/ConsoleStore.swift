@@ -1855,7 +1855,7 @@ final class ConsoleStore {
     /// Chat's transcript reads and store queries on the Host's live
     /// connection, resolved on every call like `sessionFileReader(for:)`.
     func chatHostFiles(for hostID: Host.ID, agentID: ConsoleAgent.ID? = nil) -> ChatHostFiles {
-        ChatHostFiles(
+        var files = ChatHostFiles(
             status: { [weak self] path in
                 try Task.checkCancellation()
                 guard let self else { throw TransportError.cancelled }
@@ -1904,6 +1904,14 @@ final class ConsoleStore {
                 guard let host = self?.projections[hostID]?.host else { return }
                 HostSFTPRefusals.shared.refusal(for: HostMachine.Connection(host)).forget()
             })
+        files.scanConversations = { [weak self] request in
+            try Task.checkCancellation()
+            guard let self, let scan = try await liveChatHostFiles(for: hostID).scanConversations else {
+                throw TransportError.hostFeatureUnavailable(feature: String(localized: "Resume Conversation"))
+            }
+            return try await scan(request)
+        }
+        return files
     }
 
     private func liveChatHostFiles(for hostID: Host.ID) throws -> ChatHostFiles {

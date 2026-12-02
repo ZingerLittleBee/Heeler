@@ -1932,7 +1932,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
     /// so the Default Account's directories are the only ones.
     func chatHostFiles() -> ChatHostFiles {
         let session = session
-        return ChatHostFiles(
+        var files = ChatHostFiles(
             status: { path in
                 try await Self.reads(session).fileStatus(atPath: RemoteFilePath.windowsForSFTP(path))
             },
@@ -1953,6 +1953,10 @@ final class RexConsoleProjection: ConsoleHostProjection {
                 let data = try await HostHelperFiles(host: helperHost, rexSocket: socket).readUsageAccountFile()
                 return try UsageAccountFile.decode(data).directories(for: kind)
             })
+        files.scanConversations = { request in
+            try await Self.reads(session).scanConversations(request)
+        }
+        return files
     }
 
     private nonisolated static func sftpListingRequest(

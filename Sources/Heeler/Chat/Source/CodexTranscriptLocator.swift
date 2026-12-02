@@ -197,11 +197,14 @@ struct CodexRolloutHead: Equatable, Sendable {
         {
             slice = try await files.read(RemoteFileRange(path: rollout.path, offset: 0, maxBytes: byteLimit))
         }
-        guard slice.length != nil, let newline = slice.data.firstIndex(of: UInt8(ascii: "\n")),
-            let line = try? JSONDecoder().decode(
-                SessionMeta.self, from: slice.data[slice.data.startIndex..<newline]),
+        guard slice.length != nil, let newline = slice.data.firstIndex(of: UInt8(ascii: "\n")) else { return nil }
+        return decode(firstLine: slice.data[slice.data.startIndex..<newline], of: rollout.name)
+    }
+
+    static func decode(firstLine: Data, of name: CodexRolloutFileName) -> Self? {
+        guard let line = try? JSONDecoder().decode(SessionMeta.self, from: firstLine),
             line.type == "session_meta", let threadID = ConversationReference.canonicalUUID(line.payload.id),
-            threadID == ConversationReference.canonicalUUID(rollout.name.threadID)
+            threadID == ConversationReference.canonicalUUID(name.threadID)
         else { return nil }
         let payload = line.payload
         let isRoot = payload.parentThreadID == nil && payload.threadSource != "subagent" && payload.sourceIsPlain

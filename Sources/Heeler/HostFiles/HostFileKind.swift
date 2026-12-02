@@ -5,6 +5,7 @@ import Foundation
 /// (`HostFileText`).
 enum HostFileKind: Equatable, Sendable {
     case markdown
+    case html
     case image
     case video
     case audio
@@ -16,6 +17,8 @@ enum HostFileKind: Equatable, Sendable {
         let ending = Self.pathExtension(of: name)
         if Self.markdownExtensions.contains(ending) {
             self = .markdown
+        } else if Self.htmlExtensions.contains(ending) {
+            self = .html
         } else if ChatImagePath.hasImageExtension(name) {
             self = .image
         } else if Self.videoExtensions.contains(ending) {
@@ -32,6 +35,7 @@ enum HostFileKind: Equatable, Sendable {
     var symbol: String {
         switch self {
         case .markdown: "doc.text"
+        case .html: "globe"
         case .image: "photo"
         case .video: "film"
         case .audio: "waveform"
@@ -48,6 +52,7 @@ enum HostFileKind: Equatable, Sendable {
     }
 
     private static let markdownExtensions: Set<String> = ["md", "markdown", "mdown", "mdx"]
+    private static let htmlExtensions: Set<String> = ["html", "htm"]
     /// The containers the system player opens; anything else is shared or
     /// saved instead.
     private static let videoExtensions: Set<String> = ["mp4", "m4v", "mov"]
