@@ -5,6 +5,7 @@
   seed     point a booted simulator's Heeler at that backend
   working  give the Search Agent more work, so its ring turns for a capture
   diff     have the Payments Agent edit files, so its terminal shows a colored diff
+  private  show only the rig's own conversations in the app; run again after new ones
   restore  put back a simulator's preferences from before `seed`
   down     stop everything and remove what the Agents left in the home directory
   asc      read or replace App Store Connect assets through ego-browser
@@ -15,6 +16,7 @@ See docs/agents/store-screenshots.md for the whole flow.
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import plistlib
@@ -35,7 +37,14 @@ ASC_SCRIPT = SCRIPTS / "store-shots-asc.mjs"
 BUNDLE_ID = "dev.bybee.heeler"
 DEFAULT_ROOT = "/tmp/heeler-shots"
 MARKER = ".store-shots"
+WORKSPACE_RECORD = "store-shots-workspace"
 CLAUDE_SIDECARS = ("session-env", "file-history", "todos", "tasks", "debug")
+CLAUDE_TEMP = Path(f"/private/tmp/claude-{os.getuid()}")
+PRIVATE_HISTORY = {
+    ".claude": ("projects", "history.jsonl"),
+    ".codex": ("sessions", "archived_sessions", "session_index.jsonl", "history.jsonl"),
+    ".gemini": ("antigravity-cli/conversations", "antigravity-cli/brain"),
+}
 PREF_KEYS_TO_CLEAR = ("com.apple.UIKit.UISplitViewController.Root", "agent-input-mode", "agent-row-layouts",
                       "console.last-list-tab", "pinned-agents", "terminal-list.collapsed-workspaces")
 
@@ -132,6 +141,42 @@ def rollout_cwd(first_line: str) -> str | None:
         return json.loads(first_line).get("payload", {}).get("cwd")
     except (json.JSONDecodeError, AttributeError):
         return None
+
+
+def rollout_thread(name: str) -> str:
+    return name.removesuffix(".jsonl")[-36:].lower()
+
+
+def index_thread(line: str) -> str | None:
+    try:
+        return str(json.loads(line).get("id", "")).lower() or None
+    except (json.JSONDecodeError, AttributeError):
+        return None
+
+
+def drop_index_threads(index: Path, threads: set[str]) -> None:
+    if not threads or not index.exists():
+        return
+    lines = index.read_text().splitlines(keepends=True)
+    kept = [line for line in lines if index_thread(line) not in threads]
+    if len(kept) != len(lines):
+        temporary = index.with_name(index.name + ".store-shots")
+        temporary.write_text("".join(kept))
+        temporary.replace(index)
+
+
+def mirror(source: Path, target: Path, hidden: tuple[str, ...]) -> None:
+    target.mkdir(parents=True, exist_ok=True)
+    if not source.is_dir():
+        return
+    for entry in source.iterdir():
+        inner = tuple(path.split("/", 1)[1] for path in hidden if path.startswith(entry.name + "/"))
+        if entry.name in hidden:
+            continue
+        if inner and entry.is_dir():
+            mirror(entry, target / entry.name, inner)
+        else:
+            (target / entry.name).symlink_to(entry)
 
 
 def workspace_is_ours(workspace: Path) -> bool:
@@ -302,11 +347,16 @@ class Rig:
         raise SystemExit(f"{agent.name} never became ready: {self.status(agent)}")
 
     def up(self) -> None:
-        self.make_repos()
+        inside = self.root in self.workspace.parents
+        if not inside:
+            self.make_repos()
         plugin = SCRIPTS.parent / "plugin"
         if not (plugin / "node_modules").is_dir():
             subprocess.run(["npm", "ci", "--no-audit", "--no-fund"], cwd=plugin, check=True)
         print(self.backend("start", "--sessions", "default,build", "--plugin").splitlines()[0], flush=True)
+        if inside:
+            self.make_repos()
+        (self.root / WORKSPACE_RECORD).write_text(f"{self.workspace}\n")
         self.prepare_shell()
         for agent in AGENTS:
             self.start_agent(agent)
@@ -373,6 +423,8 @@ class Rig:
             prefs["agent.detail-surface"] = "chat"
             prefs["agent.back-header-expanded"] = True
             prefs["app-appearance"] = "dark"
+            prefs["whats-new.last-prompt"] = datetime.datetime(2100, 1, 1)
+            prefs["whats-new.chat-resume-tip-done"] = True
             for key in PREF_KEYS_TO_CLEAR:
                 prefs.pop(key, None)
             plist.parent.mkdir(parents=True, exist_ok=True)
@@ -388,7 +440,57 @@ class Rig:
         subprocess.run(["xcrun", "simctl", "launch", udid, BUNDLE_ID], check=True, capture_output=True)
         print(f"Seeded {udid}.")
 
+    def since(self) -> float | None:
+        return (self.workspace / MARKER).stat().st_mtime if workspace_is_ours(self.workspace) else None
+
+    def rig_rollouts(self, since: float) -> list[Path]:
+        names = {str(repo) for repo in self.repos}
+        found = []
+        for rollout in (self.home / ".codex/sessions").rglob("rollout-*.jsonl"):
+            if rollout.stat().st_mtime < since:
+                continue
+            with rollout.open(errors="replace") as handle:
+                if rollout_cwd(handle.readline()) in names:
+                    found.append(rollout)
+        return found
+
+    def private(self) -> None:
+        home = self.root / "home"
+        since = self.since()
+        if not home.is_dir() or since is None:
+            raise SystemExit(f"No rig runs at {self.root} with {self.workspace}; run up first")
+        for name, hidden in PRIVATE_HISTORY.items():
+            target = home / name
+            if target.is_symlink() or target.is_file():
+                target.unlink()
+            elif target.is_dir():
+                shutil.rmtree(target)
+            mirror(self.home / name, target, hidden)
+        projects = home / ".claude/projects"
+        projects.mkdir(exist_ok=True)
+        shown = 0
+        for repo in self.repos:
+            project = self.home / ".claude/projects" / encode_claude_project(repo)
+            if project.is_dir():
+                (projects / project.name).symlink_to(project)
+                shown += 1
+        threads = set()
+        for rollout in self.rig_rollouts(since):
+            copy = home / ".codex" / rollout.relative_to(self.home / ".codex")
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.link(rollout, copy)
+            except OSError:
+                shutil.copy2(rollout, copy)
+            threads.add(rollout_thread(rollout.name))
+        index = self.home / ".codex/session_index.jsonl"
+        lines = index.read_text().splitlines(keepends=True) if index.exists() else []
+        (home / ".codex/session_index.jsonl").write_text("".join(line for line in lines if index_thread(line) in threads))
+        print(f"The app now lists {shown} Claude Code projects and {len(threads)} Codex threads of the rig, "
+              "and no Antigravity CLI conversations. Run private again after starting new conversations.")
+
     def down(self) -> None:
+        since = self.since()
         if self.root.exists():
             self.stop_advertising()
             self.backend("stop", check=False)
@@ -396,6 +498,7 @@ class Rig:
         repos = self.repos
         claude = self.home / ".claude"
         for repo in repos:
+            shutil.rmtree(CLAUDE_TEMP / encode_claude_project(repo), ignore_errors=True)
             project = claude / "projects" / encode_claude_project(repo)
             if not project.is_dir():
                 continue
@@ -413,16 +516,12 @@ class Rig:
         codex = self.home / ".codex/config.toml"
         if codex.exists():
             codex.write_text(strip_codex_trust(codex.read_text(), repos))
-        names = {str(repo) for repo in repos}
-        if workspace_is_ours(self.workspace):
-            since = (self.workspace / MARKER).stat().st_mtime
-            for rollout in (self.home / ".codex/sessions").rglob("rollout-*.jsonl"):
-                if rollout.stat().st_mtime < since:
-                    continue
-                with rollout.open(errors="replace") as handle:
-                    if rollout_cwd(handle.readline()) in names:
-                        rollout.unlink()
-            shutil.rmtree(self.workspace)
+        if since is not None:
+            rollouts = self.rig_rollouts(since)
+            for rollout in rollouts:
+                rollout.unlink()
+            drop_index_threads(self.home / ".codex/session_index.jsonl", {rollout_thread(r.name) for r in rollouts})
+            shutil.rmtree(self.workspace, ignore_errors=True)
         elif self.workspace.exists():
             print(f"Left {self.workspace}: it has no {MARKER} marker.")
         print("Stopped and cleaned. ~/.claude/history.jsonl keeps its prompt lines.")
@@ -483,8 +582,9 @@ def asc(args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", default=DEFAULT_ROOT, help=f"backend root (default {DEFAULT_ROOT})")
-    parser.add_argument("--workspace", default="~/workspace",
-                        help="demo repositories; must be under the home directory for ~ paths")
+    parser.add_argument("--workspace",
+                        help="demo repositories (default: the one `up` used, else ~/workspace); under the home "
+                             "directory for ~ paths, or under ROOT/home so Resume shows ~ paths too")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("up", help="start the backend, repositories and Agents")
     seed = commands.add_parser("seed", help="connect a booted simulator's Heeler to the backend")
@@ -494,6 +594,7 @@ def main() -> None:
     seed.add_argument("--app", help="Heeler.app to install first")
     commands.add_parser("working", help="start another Search task")
     commands.add_parser("diff", help="start a Payments edit for a colored diff")
+    commands.add_parser("private", help="list only the rig's conversations in the app")
     undo = commands.add_parser("restore", help="restore a simulator's preferences")
     undo.add_argument("udid")
     commands.add_parser("down", help="stop everything and clean the home directory")
@@ -509,7 +610,9 @@ def main() -> None:
                        help="screenshots: also delete the image with this file name; repeatable")
     store.add_argument("--apply", action="store_true", help="make the change; the default only prints the plan")
     args = parser.parse_args()
-    rig = Rig(args.root, args.workspace)
+    recorded = Path(args.root).expanduser() / WORKSPACE_RECORD
+    workspace = args.workspace or (recorded.read_text().strip() if recorded.exists() else "~/workspace")
+    rig = Rig(args.root, workspace)
     if args.command == "up":
         rig.up()
     elif args.command == "seed":
@@ -521,6 +624,8 @@ def main() -> None:
         agent = next(a for a in AGENTS if a.name == "webhook-retries")
         rig.herdr(agent.session, "agent", "prompt", agent.name, DIFF_PROMPT)
         print("Payments is editing. Capture frames while it works; its diff scrolls away when it replies.")
+    elif args.command == "private":
+        rig.private()
     elif args.command == "restore":
         restore(args.udid)
     elif args.command == "down":

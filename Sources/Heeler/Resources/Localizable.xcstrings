@@ -16984,6 +16984,29 @@
         }
       }
     },
+    "Close Tip" : {
+      "comment" : "Closes the Chat tip for the /resume command",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ヒントを閉じる"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭提示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉提示"
+          }
+        }
+      }
+    },
     "Close Workspace" : {
       "comment" : "Action that closes a Workspace with its last tab.",
       "localizations" : {
@@ -27538,6 +27561,29 @@
         }
       }
     },
+    "For You" : {
+      "comment" : "What's New filter: highlights that apply to this user's Hosts",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "あなた向け"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适用于我"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "適用於我"
+          }
+        }
+      }
+    },
     "For a controller on self-hosted roots: the planet file its operator made with mkworld. Only this network uses it." : {
       "localizations" : {
         "ja" : {
@@ -30109,6 +30155,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Agent 工具變更"
+          }
+        }
+      }
+    },
+    "Heeler %@" : {
+      "comment" : "What's New section heading; the argument is a version number",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler %@"
           }
         }
       }
@@ -42365,6 +42434,29 @@
         }
       }
     },
+    "New in Heeler %@" : {
+      "comment" : "What's New sheet heading; the argument is a version number",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler %@ の新機能"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler %@ 新功能"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heeler %@ 新功能"
+          }
+        }
+      }
+    },
     "New key" : {
       "localizations" : {
         "ja" : {
@@ -46642,6 +46734,29 @@
         }
       }
     },
+    "On the Agents tab, tap + and choose Resume." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントタブで + をタップし、「Resume」を選びます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent 页轻点 +，选择“Resume”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent 分頁點一下 +，選擇「Resume」。"
+          }
+        }
+      }
+    },
     "On the Host, run" : {
       "localizations" : {
         "ja" : {
@@ -47223,6 +47338,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟 ZeroTier Central"
+          }
+        }
+      }
+    },
+    "Open a Claude Code, Codex or Antigravity CLI Agent's Chat." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code、Codex、Antigravity CLI のエージェントのチャットを開きます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开某个 Claude Code、Codex 或 Antigravity CLI Agent 的“对话”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 Claude Code、Codex 或 Antigravity CLI Agent 的對話檢視。"
           }
         }
       }
@@ -49999,6 +50137,35 @@
         }
       }
     },
+    "Page %lld of %lld" : {
+      "comment" : "What's New: which highlight is shown",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Page %1$lld of %2$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld ページ中 %1$lld ページ目"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld 页，共 %2$lld 页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld 頁，共 %2$lld 頁"
+          }
+        }
+      }
+    },
     "Page Down" : {
       "localizations" : {
         "ja" : {
@@ -50595,6 +50762,29 @@
         }
       }
     },
+    "Pause Video" : {
+      "comment" : "What's New: pauses a looping feature video",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ビデオを一時停止"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停视频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫停影片"
+          }
+        }
+      }
+    },
     "Paused" : {
       "localizations" : {
         "ja" : {
@@ -50817,6 +51007,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法辨識 Pi 的頁尾。請在 Agent 終端機中繼續。"
+          }
+        }
+      }
+    },
+    "Pick a conversation and read it." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会話を選んで読みます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择一段对话并阅读。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇一段對話並閱讀。"
           }
         }
       }
@@ -51061,6 +51274,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "平台"
+          }
+        }
+      }
+    },
+    "Play Video" : {
+      "comment" : "What's New: resumes a paused feature video",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ビデオを再生"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放视频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放影片"
           }
         }
       }
@@ -53347,6 +53583,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "讀取於 %@"
+          }
+        }
+      }
+    },
+    "Read it, then switch." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読んでから切り替えます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读完后再切换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讀完後再切換。"
           }
         }
       }
@@ -56363,8 +56622,54 @@
     },
     "Resume" : {},
     "Resume Conversation" : {},
+    "Resume a Conversation" : {
+      "comment" : "What's New highlight title",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前の会話を再開"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续之前的对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續先前的對話"
+          }
+        }
+      }
+    },
     "Resume in %@" : {},
     "Resume in New Workspace" : {},
+    "Resume it in its Workspace or in a new one." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "元のワークスペースか新しいワークスペースで再開します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在它原来的工作区或新工作区中继续。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在原本的工作區或新的工作區中繼續。"
+          }
+        }
+      }
+    },
     "Retry" : {
       "localizations" : {
         "ja" : {
@@ -58554,6 +58859,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 GitHub 上查看較早的留言"
+          }
+        }
+      }
+    },
+    "See the Claude Code, Codex and Antigravity CLI conversations a Host saved in the last 30 days, read one, and pick it up where it left off." : {
+      "comment" : "What's New highlight for Resume",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホストが過去 30 日間に保存した Claude Code、Codex、Antigravity CLI の会話を表示し、読んでから中断したところから再開できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看主机近 30 天保存的 Claude Code、Codex 和 Antigravity CLI 对话，读完一段后从中断处接着聊。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看主機近 30 天儲存的 Claude Code、Codex 與 Antigravity CLI 對話，讀完一段後從中斷處接著聊。"
           }
         }
       }
@@ -64241,6 +64569,52 @@
       }
     },
     "Switch Conversation" : {},
+    "Switch Conversations in Chat" : {
+      "comment" : "What's New highlight title",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットで会話を切り替え"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“对话”中切换对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在對話檢視中切換對話"
+          }
+        }
+      }
+    },
+    "Switch Conversations with /resume" : {
+      "comment" : "Chat tip title for the /resume command",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/resume で会話を切り替え"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 /resume 切换对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 /resume 切換對話"
+          }
+        }
+      }
+    },
     "Switch model for @%@" : {
       "localizations" : {
         "ja" : {
@@ -66951,6 +67325,29 @@
     },
     "The Devin message changed while Chat was reading it." : {},
     "The Droid session or its input changed. Check the text in the terminal before sending again." : {},
+    "The Dynamic Island counts your Agents by status, and a Host's Lock Screen Live Activity lists up to two of their tasks. Tap a task to open its Agent." : {
+      "comment" : "What's New highlight for the Dynamic Island and Live Activity",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dynamic Island にはステータスごとのエージェント数が表示され、ホストのロック画面のライブアクティビティには最大 2 件のタスクが表示されます。タスクをタップするとそのエージェントが開きます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "灵动岛按状态显示 Agent 数量，主机的锁定屏幕实时活动最多列出两个任务。轻点任务即可打开对应的 Agent。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動態島依狀態顯示 Agent 數量，主機的鎖定畫面即時動態最多列出兩項任務。點一下任務即可開啟對應的 Agent。"
+          }
+        }
+      }
+    },
     "The EasyTier console then lists this device as a new one, which needs a network assigned again. Hosts on this network reconnect afterwards." : {
       "localizations" : {
         "ja" : {
@@ -79417,6 +79814,29 @@
         }
       }
     },
+    "Try It" : {
+      "comment" : "What's New: opens the feature a highlight describes",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "試してみる"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "试一试"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "試試看"
+          }
+        }
+      }
+    },
     "Try again in %@" : {
       "comment" : "After \"Rate limited · \" under the GitHub tab's title. The wait counts down: 4m 12s.",
       "localizations" : {
@@ -79758,6 +80178,75 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "類型"
+          }
+        }
+      }
+    },
+    "Type /resume and pick a conversation." : {
+      "comment" : "What's New step",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/resume と入力して会話を選びます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入 /resume 并选择一段对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入 /resume 並選擇一段對話。"
+          }
+        }
+      }
+    },
+    "Type /resume in an Agent's Chat to switch it to another of its conversations. Read it first, then switch, and Chat follows." : {
+      "comment" : "What's New highlight for the /resume command",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントのチャットで /resume と入力すると、そのエージェントの別の会話に切り替えられます。先に読んでから切り替えると、チャットも追従します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent 的“对话”中输入 /resume，即可切换到它的另一段对话。先读一遍再切换，“对话”会随之跟进。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Agent 的對話檢視中輸入 /resume，即可切換到它的另一段對話。先讀過再切換，對話檢視會隨之跟上。"
+          }
+        }
+      }
+    },
+    "Type /resume to list this Agent's other conversations. Read one, then switch." : {
+      "comment" : "Chat tip for the /resume command",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/resume と入力すると、このエージェントの他の会話が一覧表示されます。読んでから切り替えましょう。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入 /resume 列出这个 Agent 的其他对话，读完再切换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入 /resume 列出這個 Agent 的其他對話，讀完再切換。"
           }
         }
       }
@@ -83810,6 +84299,59 @@
         }
       }
     },
+    "What's New" : {
+      "comment" : "Settings row and page listing new features",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新機能"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新功能"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新功能"
+          }
+        }
+      }
+    },
+    "What's New unseen mark" : {
+      "comment" : "VoiceOver label of the dot on a What's New highlight not yet seen",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "New"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新着"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新"
+          }
+        }
+      }
+    },
     "When and how often your Host sends notification requests." : {
       "localizations" : {
         "ja" : {
@@ -84770,6 +85312,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你：%@"
+          }
+        }
+      }
+    },
+    "Your Agents at a Glance" : {
+      "comment" : "What's New highlight title",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントをひと目で確認"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 状态一目了然"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 狀態一目瞭然"
           }
         }
       }
