@@ -2705,21 +2705,6 @@ final class AgentChatStore {
             directories: directories, context: projectionContext, now: now)
     }
 
-    private func openCandidate(
-        _ candidate: ChatSessionCandidate, transcriptRoot: String?, directories: [String],
-        adapter: ChatTranscriptAdapter
-    ) async -> ChatConversationSnapshot {
-        let reference = ConversationReference(program: program, sessionID: candidate.conversationID)
-        let engine = ChatConversationEngine(
-            reference: reference,
-            cacheKey: ChatCacheKey(
-                hostID: source.hostID, socketLocation: source.socketLocation, reference: reference,
-                coreScope: transcriptCacheScope),
-            files: source.files, cache: VolatileChatTranscriptCache(), adapter: adapter,
-            transcriptRoot: transcriptRoot, now: now)
-        return await engine.open(directories: directories, context: projectionContext)
-    }
-
     var offersConversationSwitch: Bool {
         ResumableProgram(program) != nil && source.files.amp == nil
     }
@@ -2795,12 +2780,14 @@ final class AgentChatStore {
         {
             return title
         }
-        var adapter = source.adapter
-        adapter.limits.tailWindow = ChatSwitchList.titleWindow
-        adapter.limits.readChunk = ChatSwitchList.titleWindow
-        let snapshot = await openCandidate(
-            candidate, transcriptRoot: list.transcriptRoot, directories: list.directories, adapter: adapter)
-        return ChatSwitchList.title(of: snapshot.transcript)
+        let reference = ConversationReference(program: program, sessionID: candidate.conversationID)
+        return await ChatSwitchList.readTitle(
+            reference,
+            cacheKey: ChatCacheKey(
+                hostID: source.hostID, socketLocation: source.socketLocation, reference: reference,
+                coreScope: transcriptCacheScope),
+            files: source.files, adapter: source.adapter, transcriptRoot: list.transcriptRoot,
+            directories: list.directories, context: projectionContext, now: now)
     }
 
     func previewSwitchCandidate(_ candidate: ChatSessionCandidate, in list: ChatSwitchList) async -> ChatCandidatePreview {

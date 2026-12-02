@@ -60,6 +60,7 @@ final class ResumeConversationStore {
             listings = [:]
             holders = [:]
             accountNames = [:]
+            readTitles = [:]
             home = nil
             programFilter = nil
             resumeState = .idle
@@ -71,6 +72,7 @@ final class ResumeConversationStore {
     private(set) var listings: [ResumableProgram: Listing] = [:]
     private(set) var holders: [ResumableConversation.ID: ConsoleAgent] = [:]
     private(set) var accountNames: [String: String] = [:]
+    private(set) var readTitles: [ResumableConversation.ID: String] = [:]
     private(set) var home: String?
     private(set) var resumeState: ResumeState = .idle
     private var loadGeneration = 0
@@ -269,7 +271,25 @@ final class ResumeConversationStore {
 
     func title(of listed: ListedConversation) -> String {
         if let title = listed.conversation.title, !title.isEmpty { return title }
+        if let title = readTitles[listed.id], !title.isEmpty { return title }
         return ChatCandidatePickerView.untitledConversation(listed.conversation.sessionID)
+    }
+
+    func readTitle(of listed: ListedConversation) async {
+        guard listed.conversation.title?.isEmpty != false, readTitles[listed.id] == nil,
+            let hostID = selectedHostID, let host = hosts.first(where: { $0.id == hostID }),
+            let adapter = console.chatTranscriptAdapter(for: listed.conversation.program.chatProgram)
+        else { return }
+        let reference = ConversationReference(
+            program: listed.conversation.program.chatProgram, sessionID: listed.conversation.sessionID)
+        let title = await ChatSwitchList.readTitle(
+            reference,
+            cacheKey: ChatCacheKey(hostID: hostID, socketLocation: host.socketLocation, reference: reference),
+            files: console.chatHostFiles(for: hostID), adapter: adapter, transcriptRoot: listed.root,
+            directories: listed.conversation.directory.map { [$0] } ?? [], context: ChatProjectionContext(),
+            now: { Date() })
+        guard !Task.isCancelled, selectedHostID == hostID else { return }
+        readTitles[listed.id] = title ?? ""
     }
 
     func displayPath(_ path: String) -> String {

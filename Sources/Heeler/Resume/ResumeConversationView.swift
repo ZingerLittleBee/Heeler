@@ -98,6 +98,7 @@ struct ResumeConversationView: View {
             Section {
                 ForEach(group.conversations) { listed in
                     row(listed)
+                        .task(id: listed.id) { await store.readTitle(of: listed) }
                 }
             } header: {
                 ResumeGroupHeader(group: group, store: store)

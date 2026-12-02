@@ -43,6 +43,20 @@ struct ChatSwitchList: Equatable, Sendable {
         return RemoteFilePath.isAcceptable(root) ? root : nil
     }
 
+    static func readTitle(
+        _ reference: ConversationReference, cacheKey: ChatCacheKey, files: ChatHostFiles,
+        adapter: ChatTranscriptAdapter, transcriptRoot: String?, directories: [String],
+        context: ChatProjectionContext, now: @escaping @Sendable () -> Date
+    ) async -> String? {
+        var adapter = adapter
+        adapter.limits.tailWindow = titleWindow
+        adapter.limits.readChunk = titleWindow
+        let engine = ChatConversationEngine(
+            reference: reference, cacheKey: cacheKey, files: files, cache: VolatileChatTranscriptCache(),
+            adapter: adapter, transcriptRoot: transcriptRoot, now: now)
+        return title(of: await engine.open(directories: directories, context: context).transcript)
+    }
+
     static func title(of transcript: ChatTranscript) -> String? {
         if let title = transcript.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
             return title
