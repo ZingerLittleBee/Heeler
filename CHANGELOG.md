@@ -9,12 +9,16 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Resume a Claude Code, Codex or Antigravity CLI conversation saved on a Host. Choose **Resume Conversation…** from the Agents tab's **+** menu, or under **No Agents**, to see the Host's conversations from the last 30 days grouped by directory, read one, and resume it in the Workspace already open at its directory, or in a new one there. A conversation that an Agent already has open opens that Agent instead. (PR #TBD)
+- Resume a Claude Code, Codex or Antigravity CLI Agent that exits while its **Chat** is on screen. Chat keeps the conversation and shows **Resume** in the Composer's place. The program starts again on the same conversation in that terminal when its shell is back, or as a new Agent in the same Workspace, and Chat marks where it resumed. (PR #TBD)
+- Switch a running Claude Code, Codex or Antigravity CLI Agent to another of its conversations from **Chat**: type `/resume`, pick a conversation and read it, then switch. The Agent switches in its own terminal and Chat follows, noting the conversation you left. Not offered on native Windows Hosts. (PR #TBD)
 - Read the new [Herdr page](https://heelerapp.com/herdr) on the website, on using Heeler with Herdr TUI and the Herdr desktop app, and the new [Agent Notifications guide](https://docs.heelerapp.com/notifications) in the docs, in English and Chinese. (PR #958)
 - Open an Antigravity CLI Agent's **Chat** on macOS and Linux Rex Hosts before its first conversation. Answer its folder trust prompt from a card, send the first message from Chat, and answer its approvals there afterwards instead of switching to its terminal. This works for an `agy` started with no arguments; commands still go through the terminal. (PR #956)
 - See Claude Code's notices, such as a plugin's messages, in **Chat** as small gray lines, and tap a command's output that ends in "…", such as `/context`, to see all of it. (PR #946)
 
 ### Changed
 
+- Show the buttons under **No Agents**, **No Hosts** and **No Terminals** as full-width buttons in the system's style, with **New Agent**, **Add Host** and **New Terminal** first. The Agents tab's **+** menu also offers **New Terminal**. (PR #TBD)
 - Find the website at [heelerapp.com](https://heelerapp.com) and the docs at [docs.heelerapp.com](https://docs.heelerapp.com). Links to the old addresses open the same page there, and the app's docs links use the new address. (PR #958)
 - Show a Devin CLI or Droid conversation's session ID in the **Chat** header title beside the model, with **Copy Session ID** in the **More** menu, instead of in a separate strip below the header. (PR #957)
 - Show every status in the Dynamic Island with its count, and the computer's letter when you have two or more computers. Touch and hold shows up to three Agent cards and the rest counted by status. With several computers, the one with an Agent that needs you shows first; otherwise the one that changed most recently. (PR #848)
