@@ -46,8 +46,7 @@ struct ConsoleAgent: Identifiable, Sendable, Equatable {
     /// Set for a core or Rex Host's rows: its Terminals can start in a Windows directory.
     /// A Herdr TUI Host's on Windows have no such offer.
     var startsTerminalsInWindowsDirectories = false
-    /// Only the resolved directory from the latest PaneInfo, so frequent
-    /// terminal-title updates do not change the Agent's value.
+    /// Only the resolved directory from the latest PaneInfo.
     private var paneDirectory: String?
 
     var id: ID { ID(hostID: hostID, paneID: agent.paneID) }
@@ -123,12 +122,27 @@ struct ConsoleAgent: Identifiable, Sendable, Equatable {
     }
 
     mutating func updateDirectory(from pane: PaneInfo) {
-        guard pane.paneID == agent.paneID,
-            pane.terminalID == agent.terminalID,
-            pane.workspaceID == agent.workspaceID,
-            pane.tabID == agent.tabID
-        else { return }
+        guard describes(pane) else { return }
         paneDirectory = nonempty(pane.foregroundCwd) ?? nonempty(pane.cwd)
+    }
+
+    mutating func updateTitles(from pane: PaneInfo) {
+        guard describes(pane), pane.agent == agent.kind else { return }
+        agent.adoptTitles(of: pane)
+    }
+
+    func showsSamePaneValues(as other: ConsoleAgent) -> Bool {
+        directory == other.directory
+            && agent.title == other.agent.title
+            && agent.terminalTitleStripped == other.agent.terminalTitleStripped
+            && agent.paneTitle == other.agent.paneTitle
+    }
+
+    private func describes(_ pane: PaneInfo) -> Bool {
+        pane.paneID == agent.paneID
+            && pane.terminalID == agent.terminalID
+            && pane.workspaceID == agent.workspaceID
+            && pane.tabID == agent.tabID
     }
 
     private func nonempty(_ value: String?) -> String? {

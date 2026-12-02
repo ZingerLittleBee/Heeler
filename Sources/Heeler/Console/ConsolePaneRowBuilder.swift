@@ -72,6 +72,7 @@ struct ConsolePaneRowBuilder {
             }
             if let change = liveChange(agent.paneID) {
                 row.updateDirectory(from: change)
+                row.updateTitles(from: change)
             }
             rows[agent.paneID] = row
         }

@@ -263,24 +263,35 @@ struct ConsoleTerminalInventoryTests {
         #expect(await transport.snapshotFetchCount == count)
     }
 
-    @Test func titleOnlyPaneUpdatesKeepAgentValuesEqual() async throws {
+    @Test func paneUpdatesGiveTheAgentANewTitleButNotSpinnerFrames() async throws {
         let host = Host.fixture()
         let transport = ScriptedTransport(snapshot: snapshot(
-            panes: [pane("agent", foregroundCwd: "/current")], agents: [agent()]))
+            panes: [pane("agent", agent: "claude", foregroundCwd: "/current")], agents: [agent()]))
         let store = makeStore([host.id: transport])
         defer { store.setHosts([]) }
         store.setHosts([host])
         await store.resume()
         try await waitUntil { store.agents.count == 1 }
         await store.refreshSidebarLayouts()
-        let before = store.agents
         let count = await transport.snapshotFetchCount
-        for index in 0..<20 {
+
+        #expect(
+            await transport.emit(try update(pane(
+                "agent", agent: "claude", title: "Stock reconcile", foregroundCwd: "/current",
+                rawTitle: "✳ Stock reconcile"))) == true)
+        try await waitUntil { store.agents.first?.agent.title == "Stock reconcile" }
+        #expect(store.agents.first?.agent.terminalTitleStripped == "Stock reconcile")
+
+        let before = store.agents
+        for frame in ["⠂", "⠐", "⠄"] {
             #expect(
-                await transport.emit(try update(
-                    pane("agent", title: "Title \(index)", foregroundCwd: "/current"))) == true)
+                await transport.emit(try update(pane(
+                    "agent", agent: "claude", title: "Stock reconcile", foregroundCwd: "/current",
+                    rawTitle: "\(frame) Stock reconcile"))) == true)
         }
-        try await waitUntil { store.terminals.first?.displayTitle == "Title 19" }
+        try await waitUntil {
+            store.terminals.first { $0.paneID == "agent" }?.pane.terminalTitle == "⠄ Stock reconcile"
+        }
         #expect(store.agents == before)
         #expect(await transport.snapshotFetchCount == count)
     }
@@ -354,13 +365,13 @@ struct ConsoleTerminalInventoryTests {
     private func pane(
         _ id: String, workspace: String = "w1", tab: String = "w1:t1",
         agent: String? = nil, title: String = "Shell", foregroundCwd: String? = nil,
-        cwd: String? = "/home/user/project", terminalID: String? = nil
+        cwd: String? = "/home/user/project", terminalID: String? = nil, rawTitle: String? = nil
     ) -> PaneInfo {
         PaneInfo(
             agentStatus: .idle, focused: false, paneID: id, revision: 1,
             tabID: tab, terminalID: terminalID ?? "terminal_\(id)", workspaceID: workspace,
             agent: agent, cwd: cwd, foregroundCwd: foregroundCwd,
-            terminalTitleStripped: title)
+            terminalTitle: rawTitle, terminalTitleStripped: title)
     }
 
     private func agent(cwd: String? = "/launch", foregroundCwd: String? = nil) -> AgentInfo {

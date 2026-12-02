@@ -1194,9 +1194,11 @@ final class HostConsoleProjection: ConsoleHostProjection {
             latestPaneChanges[pane.paneID] = (paneChangeRevision, pane)
         }
         var changed = false
-        if var row = agentsByPane[pane.paneID] {
+        if let current = agentsByPane[pane.paneID] {
+            var row = current
             row.updateDirectory(from: pane)
-            if row != agentsByPane[pane.paneID] {
+            row.updateTitles(from: pane)
+            if !row.showsSamePaneValues(as: current) {
                 agentsByPane[pane.paneID] = row
                 changed = true
             }
