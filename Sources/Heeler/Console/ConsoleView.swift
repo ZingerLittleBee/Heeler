@@ -100,6 +100,8 @@ struct ConsoleView: View {
     @Environment(\.supportsMultipleWindows) var supportsMultipleWindows
     @Environment(\.agentSceneRouting) var sceneRouting
     @Environment(HostUpdatesStore.self) var hostUpdates: HostUpdatesStore?
+    @Environment(WhatsNewStore.self) var whatsNew: WhatsNewStore?
+    @Environment(\.openURL) var openURL
 
     init(
         hosts: HostStore,
@@ -181,6 +183,14 @@ struct ConsoleView: View {
                     updates: hostUpdates,
                     isAtRoot: usesSidebarNavigation || detailOnStage == nil,
                     isCovered: { isPresentingOverConsole }))
+            .modifier(
+                WhatsNewPrompt(
+                    store: whatsNew,
+                    isEligible: isWhatsNewPromptEligible,
+                    lastRoutedAt: { notificationRouter.lastOpenedAt },
+                    isCovered: { isPresentingOverConsole || isConsoleSheetUp },
+                    perform: performWhatsNewAction))
+            .environment(\.whatsNewResume, WhatsNewResumeAction { resumeFromWhatsNew() })
     }
 
     var hostUpdatesBadge: Text? {
@@ -260,6 +270,10 @@ struct ConsoleView: View {
                     hosts.rexCatalogLoadError == nil
                 else { return }
                 listPresentation.pruneHostFilter(keeping: consoleHosts)
+                whatsNew?.seed(isNewInstall: hosts.hosts.isEmpty)
+            }
+            .onChange(of: whatsNewContext, initial: true) { _, context in
+                whatsNew?.context = context
             }
             .environment(\.consoleCommandRegistry, commandRegistry)
             .focusedSceneValue(\.consoleCommandTarget, commandTarget)
