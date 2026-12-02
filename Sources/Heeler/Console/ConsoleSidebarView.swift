@@ -812,7 +812,8 @@ extension ConsoleView {
             } actions: {
                 if presentation.cause == .paneGone {
                     Button("Back to Agents") { clearSelection() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
+                        .fixedSize(horizontal: true, vertical: false)
                         .hoverEffect(.highlight)
                         .accessibilityIdentifier("console.agentGone.backToAgents")
                 }
