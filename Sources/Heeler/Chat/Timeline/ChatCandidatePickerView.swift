@@ -228,8 +228,7 @@ private struct PreviewRow: View {
                 .background(.fill.secondary, in: .rect(cornerRadius: 12, style: .continuous))
                 .frame(maxWidth: .infinity, alignment: .trailing)
         case .assistant(let message):
-            Text(message.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            ChatMarkdownView(blocks: ChatMarkdown.blocks(from: message.text))
         default:
             EmptyView()
         }
