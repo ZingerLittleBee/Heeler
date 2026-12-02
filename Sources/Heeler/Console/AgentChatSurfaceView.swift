@@ -942,6 +942,13 @@ struct AgentChatSurfaceView: View {
         let arrived = current?.caseInsensitiveCompare(left.targetID) == .orderedSame
         let leaving = current == nil || current?.caseInsensitiveCompare(left.left.sessionID ?? "") == .orderedSame
         guard arrived || leaving else { return nil }
+        if !arrived, left.isUnconfirmed {
+            return Banner(
+                id: "conversation-switch", systemImage: "exclamationmark.bubble",
+                text: String(localized: "Chat couldn't confirm the switch. Check the terminal."),
+                actionTitle: AgentDetailSurface.terminal.showTitle, action: { showAgentTerminal() },
+                dismiss: { chat.dismissLeftConversation() })
+        }
         let text: String
         if arrived {
             text = left.left.title.map { String(localized: "Left “\($0)”") }

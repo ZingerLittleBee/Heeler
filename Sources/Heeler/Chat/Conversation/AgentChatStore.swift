@@ -364,6 +364,7 @@ final class AgentChatStore {
     @ObservationIgnored private var switchHold: ChatSwitchHold?
     @ObservationIgnored private var hasReportedSession = false
     @ObservationIgnored private var switchFollowTask: Task<Void, Never>?
+    @ObservationIgnored private var switchConfirmTask: Task<Void, Never>?
     /// From `retry()` until a turn of the loop that began after it ends,
     /// so Check Again shows the look it asked for.
     private(set) var isRetrying = false
@@ -1022,6 +1023,8 @@ final class AgentChatStore {
         hasEnded = true
         switchFollowTask?.cancel()
         switchFollowTask = nil
+        switchConfirmTask?.cancel()
+        switchConfirmTask = nil
         viewers.removeAll()
         isVisible = false
         warmedPrefetchKey = nil
@@ -2372,6 +2375,15 @@ final class AgentChatStore {
         let target = ConversationReference(program: program, sessionID: candidate.conversationID)
         leftConversation = ChatLeftConversation(left: left, targetID: candidate.sessionID, targetTitle: targetTitle)
         switchListing = .notAsked
+        switchConfirmTask?.cancel()
+        switchConfirmTask = Task { [weak self] in
+            try? await Task.sleep(for: ChatLeftConversation.confirmWithin)
+            guard !Task.isCancelled, let self, var shown = self.leftConversation, shown.targetID == candidate.sessionID,
+                self.currentConversationID?.caseInsensitiveCompare(candidate.sessionID) != .orderedSame
+            else { return }
+            shown.isUnconfirmed = true
+            self.leftConversation = shown
+        }
         guard source.sessionEvidence != nil else {
             let reported = reportedResolution(agent.agentSession)
             switchHold = reported == .bound(target) ? nil : ChatSwitchHold(left: reported, target: target)
@@ -2397,6 +2409,8 @@ final class AgentChatStore {
 
     func dismissLeftConversation() {
         leftConversation = nil
+        switchConfirmTask?.cancel()
+        switchConfirmTask = nil
     }
 
     private func forgetSwitch() {
@@ -2404,6 +2418,8 @@ final class AgentChatStore {
         leftConversation = nil
         switchFollowTask?.cancel()
         switchFollowTask = nil
+        switchConfirmTask?.cancel()
+        switchConfirmTask = nil
     }
 
     /// Why Chat shows no conversation while it awaits a session from herdr:

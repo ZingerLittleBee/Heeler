@@ -14915,6 +14915,7 @@
     },
     "Chat could not read this terminal. Open it to check whether Devin has started." : {},
     "Chat could not read this terminal. Reopen it to check whether Droid has started." : {},
+    "Chat couldn't confirm the switch. Check the terminal." : {},
     "Chat follows the conversation you choose until the program restarts, or until a message you send from Chat doesn't appear in it." : {
       "localizations" : {
         "ja" : {
