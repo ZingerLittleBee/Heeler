@@ -20,7 +20,8 @@ struct AgentRestart: Equatable, Sendable {
     var typedLine: String {
         let assignments = environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
         let prefix = assignments.isEmpty ? [] : ["env"] + assignments
-        return (prefix + [program.agentKind.executable] + arguments).map(HerdrCommandLine.word)
+        let flags = program == .codex ? ["--no-daemon"] : []
+        return (prefix + [program.agentKind.executable] + flags + arguments).map(HerdrCommandLine.word)
             .joined(separator: " ")
     }
 
