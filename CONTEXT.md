@@ -843,7 +843,7 @@ standard keyboard, and its text is not a Transcript.
 _Avoid_: dictation, transcription (for the feature), speech mode
 
 **Agent Notification**:
-A notification telling the user an Agent crossed a notify-worthy status boundary (Blocked, Done, and Error on herdr-core, tmux and Rex): an APNs push while backgrounded or killed, an in-app banner off the live event stream while foregrounded. Deep-links to the Agent's detail surface. By default it names the workspace, Agent kind, and status. A Host's opt-in Detailed Alerts setting names the tab and launch directory instead and adds an Open action that names the Agent; neither form uses terminal titles.
+A notification telling the user an Agent crossed a notify-worthy status boundary (Blocked, Done, and Error on herdr-core, tmux and Rex): an APNs push while backgrounded or killed, an in-app banner off the live event stream while foregrounded. Deep-links to the Agent's detail surface. By default it names the workspace, Agent kind, and status. A Host's opt-in Detailed Alerts setting also names the tab and launch directory. Neither form uses terminal titles.
 _Avoid_: alert, push message, task notification
 
 **Push Relay**:

@@ -3,8 +3,8 @@ import UserNotifications
 /// The Notification Service Extension shell (ADR 0008). iOS hands every
 /// `mutable-content` push through here before display; all real work — kid
 /// key selection, envelope decryption, alert phrasing, sound — is the pure
-/// `AgentNotificationRenderer.renderedContent` over the Notification Keys in
-/// the shared-access-group Keychain, compiled from HeelerNotificationCore and
+/// `AgentNotificationRenderer.content` over the Notification Keys in the
+/// shared-access-group Keychain, compiled from HeelerNotificationCore and
 /// covered by the app test suite against the shared vectors. Undecryptable
 /// pushes get the generic fallback copy applied unconditionally, so garbage
 /// input never renders as-is and never crashes the extension.
@@ -13,57 +13,20 @@ final class NotificationService: UNNotificationServiceExtension {
         _ request: UNNotificationRequest,
         withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
     ) {
-        let rendered = Self.rewritten(request.content)
-        // Detailed alerts (#428): register a category whose one action names
-        // the destination, then deliver. Default alerts skip this entirely.
-        guard let actionTitle = rendered.actionTitle,
-            let rewritten = rendered.content.mutableCopy() as? UNMutableNotificationContent
-        else {
-            contentHandler(rendered.content)
-            return
-        }
-        let identifier = AgentNotificationDetail.categoryIdentifier(actionTitle: actionTitle)
-        rewritten.categoryIdentifier = identifier
-        let deliver = UncheckedSendable(contentHandler)
-        let delivered = UncheckedSendable(rewritten)
-        UNUserNotificationCenter.current().getNotificationCategories { existing in
-            let existing = Array(existing)
-            let action = UNNotificationAction(
-                identifier: AgentNotificationDetail.openAgentActionIdentifier,
-                title: actionTitle, options: [.foreground])
-            let added = UNNotificationCategory(
-                identifier: identifier, actions: [action], intentIdentifiers: [])
-            let byID = Dictionary(
-                (existing + [added]).map { ($0.identifier, $0) }, uniquingKeysWith: { $1 })
-            let kept = AgentNotificationDetail.mergedCategoryIdentifiers(
-                existing: existing.map(\.identifier), adding: identifier
-            ).compactMap { byID[$0] }
-            UNUserNotificationCenter.current().setNotificationCategories(Set(kept))
-            deliver.value(delivered.value)
-        }
+        contentHandler(Self.rewritten(request.content))
     }
 
     // Everything in didReceive is synchronous, so the expiration callback
     // can never catch it mid-flight; if iOS ever cut us off anyway, the
     // system falls back to the relay's generic wrap copy, which is the same
-    // banner our own fallback shows. The Detailed alerts category lookup is
-    // the one asynchronous step; it is a local call.
+    // banner our own fallback shows.
     override func serviceExtensionTimeWillExpire() {}
 
-    private static func rewritten(_ content: UNNotificationContent) -> (
-        content: UNNotificationContent, actionTitle: String?
-    ) {
+    private static func rewritten(_ content: UNNotificationContent) -> UNNotificationContent {
         let records = (try? NotificationKeyStore().allRecords()) ?? []
         let preferences = AgentNotificationDetailPreferences()
-        return AgentNotificationRenderer.renderedContent(
+        return AgentNotificationRenderer.content(
             rewriting: content, keys: records,
             detailed: { preferences.isEnabled(forHost: $0) })
     }
-}
-
-/// Carries UIKit's non-Sendable values into the categories callback; each is
-/// used exactly once there.
-private struct UncheckedSendable<Value>: @unchecked Sendable {
-    let value: Value
-    init(_ value: Value) { self.value = value }
 }

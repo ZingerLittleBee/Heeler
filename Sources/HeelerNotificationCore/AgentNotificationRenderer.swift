@@ -6,15 +6,6 @@ import UserNotifications
 struct AgentNotificationAlert: Sendable, Equatable {
     let title: String
     let body: String
-    /// Set only when Detailed alerts (#428) are on for the notification's Host.
-    /// Names the destination the tap opens, e.g. `Open Github · FIRSTMATE`.
-    let actionTitle: String?
-
-    init(title: String, body: String, actionTitle: String? = nil) {
-        self.title = title
-        self.body = body
-        self.actionTitle = actionTitle
-    }
 }
 
 /// The service extension's logic as a pure function (#71): take the push's
@@ -49,19 +40,9 @@ enum AgentNotificationRenderer {
         rewriting content: UNNotificationContent, keys: [NotificationKeyRecord],
         detailed: (UUID) -> Bool = { _ in false }
     ) -> UNNotificationContent {
-        renderedContent(rewriting: content, keys: keys, detailed: detailed).content
-    }
-
-    /// Rewrites the push's content like `content(rewriting:keys:detailed:)`
-    /// and returns the Detailed Alerts action title when enabled for the
-    /// decrypted Host, so `NotificationService` can register its category.
-    static func renderedContent(
-        rewriting content: UNNotificationContent, keys: [NotificationKeyRecord],
-        detailed: (UUID) -> Bool = { _ in false }
-    ) -> (content: UNNotificationContent, actionTitle: String?) {
         let alert = alert(userInfo: content.userInfo, keys: keys, detailed: detailed)
         guard let rewritten = content.mutableCopy() as? UNMutableNotificationContent else {
-            return (content, nil)
+            return content
         }
         rewritten.title = alert.title
         // Cleared, not left alone: the relay's generic wrap may have set a
@@ -69,7 +50,7 @@ enum AgentNotificationRenderer {
         rewritten.subtitle = ""
         rewritten.body = alert.body
         rewritten.sound = .default
-        return (rewritten, alert.actionTitle)
+        return rewritten
     }
 
     /// The one phrasing of an Agent Notification, shared by the push path
@@ -90,16 +71,14 @@ enum AgentNotificationRenderer {
     }
 
     /// Opt-in Detailed alert wording (#428): workspace and tab in the title,
-    /// status, Agent kind, and launch directory in the body, plus a
-    /// destination-named Open action. Terminal titles are still never used.
+    /// status, Agent kind, and launch directory in the body. Terminal titles
+    /// are still never used.
     static func detailedAlert(payload: NotificationPayload) -> AgentNotificationAlert {
         AgentNotificationAlert(
             title: AgentNotificationDetail.title(
                 workspace: payload.project, tab: payload.tab, kind: payload.agentKind),
             body: AgentNotificationDetail.body(
-                status: payload.status, kind: payload.agentKind, directory: payload.directory),
-            actionTitle: AgentNotificationDetail.actionTitle(
-                workspace: payload.project, tab: payload.tab, kind: payload.agentKind))
+                status: payload.status, kind: payload.agentKind, directory: payload.directory))
     }
 
     private static func body(for status: AgentStatus) -> String {

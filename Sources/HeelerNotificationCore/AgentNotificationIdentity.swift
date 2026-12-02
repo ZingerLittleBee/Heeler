@@ -51,18 +51,9 @@ enum AgentNotificationIdentity {
 }
 
 /// Opt-in Detailed alerts (#428): the alert names the Agent the way its Live
-/// Activity does, and a notification action says where a tap goes. Off by
-/// default, so the default alert stays the #260 wording. Terminal titles are
-/// never used here: they are unstable TUI output (#260).
+/// Activity does. Off by default, so the default alert stays the #260 wording.
+/// Terminal titles are never used here: they are unstable TUI output (#260).
 enum AgentNotificationDetail {
-    /// The notification action that opens the Agent, same as a tap.
-    static let openAgentActionIdentifier = "dev.bybee.heeler.agent.open"
-    /// Category prefix for per-notification categories that carry the
-    /// destination-named action.
-    static let openAgentCategoryPrefix = "dev.bybee.heeler.agent.open."
-    /// Categories the extension keeps registered; older ones are dropped.
-    static let categoryLimit = 32
-
     /// `workspace · tab` when both are known; otherwise today's
     /// `workspace · kind` identity.
     static func title(workspace: String?, tab: String?, kind: String) -> String {
@@ -85,37 +76,6 @@ enum AgentNotificationDetail {
         return String(
             localized: "\(statusText) · \(agent)",
             comment: "Detailed Agent Notification body: status and Agent kind")
-    }
-
-    /// The action label naming the destination, e.g. `Open Github · FIRSTMATE`.
-    static func actionTitle(workspace: String?, tab: String?, kind: String) -> String {
-        let destination = title(workspace: workspace, tab: tab, kind: kind)
-        return String(
-            localized: "Open \(destination)",
-            comment: "Notification action that opens the named Agent")
-    }
-
-    /// One category per destination, so each notification can carry its own
-    /// action label. The suffix is the label itself; categories only live
-    /// on this device.
-    static func categoryIdentifier(actionTitle: String) -> String {
-        openAgentCategoryPrefix + actionTitle
-    }
-
-    /// Merge one destination category into the registered set: other
-    /// categories are kept, the new one moves to the end, and detail
-    /// categories beyond `categoryLimit` are dropped from the front. iOS
-    /// returns categories as an unordered set, so "front" is only the order
-    /// given; a dropped category only removes the button from an older
-    /// alert; tapping that alert still opens the Agent.
-    static func mergedCategoryIdentifiers(existing: [String], adding identifier: String)
-        -> [String]
-    {
-        let others = existing.filter { !$0.hasPrefix(openAgentCategoryPrefix) }
-        var details = existing.filter { $0.hasPrefix(openAgentCategoryPrefix) && $0 != identifier }
-        details.append(identifier)
-        if details.count > categoryLimit { details.removeFirst(details.count - categoryLimit) }
-        return others + details
     }
 
     private static func statusLabel(_ status: AgentStatus) -> String {

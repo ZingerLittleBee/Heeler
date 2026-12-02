@@ -245,12 +245,9 @@ struct AgentNotificationRendererTests {
         #expect(content.sound == .default)
     }
 
-    /// The content iOS builds from the relay's alert push, before the
-    /// extension runs.
     // MARK: Detailed alerts (#428)
 
-    /// Off is the default: the same push renders exactly the #260 wording
-    /// and carries no custom action.
+    /// Off is the default: the same push renders exactly the #260 wording.
     @Test func detailedAlertsOffKeepTheDefaultWording() throws {
         let vector = try Self.vector(named: "done agent with a tab label and launch directory (#428)")
         let record = try Self.record(forVector: vector, named: "mac-studio")
@@ -259,12 +256,11 @@ struct AgentNotificationRendererTests {
             userInfo: ["envelope": vector.envelope], keys: [record])
 
         #expect(alert == AgentNotificationAlert(title: "Github · OMP", body: "Done"))
-        #expect(alert.actionTitle == nil)
     }
 
     /// On for the Host whose key opened the envelope: tab in the title, kind
-    /// and launch directory in the body, and an action naming the Agent.
-    @Test func detailedAlertsOnNameTabDirectoryAndDestination() throws {
+    /// and launch directory in the body.
+    @Test func detailedAlertsOnNameTabAndDirectory() throws {
         let vector = try Self.vector(named: "done agent with a tab label and launch directory (#428)")
         let record = try Self.record(forVector: vector, named: "mac-studio")
 
@@ -274,7 +270,6 @@ struct AgentNotificationRendererTests {
 
         #expect(alert.title == "Github · FIRSTMATE")
         #expect(alert.body == "Done · OMP in ~/Github")
-        #expect(alert.actionTitle == "Open Github · FIRSTMATE")
     }
 
     /// A plugin that predates the new fields degrades one step at a time.
@@ -287,28 +282,28 @@ struct AgentNotificationRendererTests {
 
         #expect(alert.title == "Caterm · Claude")
         #expect(alert.body == "Blocked · Claude")
-        #expect(alert.actionTitle == "Open Caterm · Claude")
         // The terminal title stays out (#260).
         #expect(!alert.body.contains("排查"))
     }
 
-    /// Detailed rewritten content still clears the subtitle, plays the default
-    /// sound (#468), and carries the action title for category registration.
-    @Test func detailedRewrittenContentCarriesActionTitleAndDefaultSound() throws {
+    /// Detailed rewritten content still clears the subtitle and plays the
+    /// default sound (#468).
+    @Test func detailedRewrittenContentKeepsDefaultSound() throws {
         let vector = try Self.vector(named: "done agent with a tab label and launch directory (#428)")
         let record = try Self.record(forVector: vector, named: "mac-studio")
 
-        let rendered = AgentNotificationRenderer.renderedContent(
+        let content = AgentNotificationRenderer.content(
             rewriting: Self.relayWrap(envelope: vector.envelope), keys: [record],
             detailed: { $0 == record.hostID })
 
-        #expect(rendered.content.title == "Github · FIRSTMATE")
-        #expect(rendered.content.subtitle == "")
-        #expect(rendered.content.body == "Done · OMP in ~/Github")
-        #expect(rendered.content.sound == .default)
-        #expect(rendered.actionTitle == "Open Github · FIRSTMATE")
+        #expect(content.title == "Github · FIRSTMATE")
+        #expect(content.subtitle == "")
+        #expect(content.body == "Done · OMP in ~/Github")
+        #expect(content.sound == .default)
     }
 
+    /// The content iOS builds from the relay's alert push, before the
+    /// extension runs.
     private static func relayWrap(envelope: String) -> UNNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = "Heeler"
@@ -346,29 +341,6 @@ struct AgentNotificationDetailTests {
         #expect(AgentNotificationDetail.body(
             status: AgentStatus(rawValue: "exited"), kind: "claude", directory: "")
             == "Status: exited · Claude")
-    }
-
-    @Test func actionNamesTheDestination() {
-        #expect(AgentNotificationDetail.actionTitle(workspace: "Github", tab: "FIRSTMATE", kind: "omp")
-            == "Open Github · FIRSTMATE")
-        #expect(AgentNotificationDetail.categoryIdentifier(actionTitle: "Open Github · OMP")
-            == "dev.bybee.heeler.agent.open.Open Github · OMP")
-    }
-
-    @Test func categoryMergeKeepsOthersAndCapsDetailCategories() {
-        let prefix = AgentNotificationDetail.openAgentCategoryPrefix
-        let limit = AgentNotificationDetail.categoryLimit
-        let old = (0..<limit).map { "\(prefix)\($0)" }
-        let merged = AgentNotificationDetail.mergedCategoryIdentifiers(
-            existing: ["other"] + old, adding: "\(prefix)new")
-        #expect(merged.first == "other")
-        #expect(merged.count == limit + 1)
-        #expect(!merged.contains("\(prefix)0"))
-        #expect(merged.last == "\(prefix)new")
-
-        let moved = AgentNotificationDetail.mergedCategoryIdentifiers(
-            existing: ["\(prefix)a", "\(prefix)b"], adding: "\(prefix)a")
-        #expect(moved == ["\(prefix)b", "\(prefix)a"])
     }
 
     @Test func preferenceIsOffByDefaultAndPerHost() throws {
