@@ -6,7 +6,7 @@ import SwiftUI
 struct ChatCandidatePickerView: View {
     static let title = String(localized: "Choose a Conversation")
 
-    static func untitledConversation(_ sessionID: String) -> String {
+    nonisolated static func untitledConversation(_ sessionID: String) -> String {
         String(localized: "Conversation \(String(sessionID.prefix(8)))")
     }
 
