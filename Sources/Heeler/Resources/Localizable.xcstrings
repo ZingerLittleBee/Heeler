@@ -9139,24 +9139,24 @@
         }
       }
     },
-    "Adds an image or file to the draft" : {
+    "Adds an image, a file, a skill or a snippet to the draft" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "画像またはファイルを下書きに追加します"
+            "value" : "画像、ファイル、スキル、スニペットを下書きに追加します"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "向草稿添加图片或文件"
+            "value" : "向草稿添加图片、文件、技能或快捷短语"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將圖片或檔案加入草稿"
+            "value" : "將圖片、檔案、技能或片語加入草稿"
           }
         }
       }

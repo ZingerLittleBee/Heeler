@@ -23,8 +23,6 @@ struct AgentChatSurfaceView: View {
     private let isOnStage: () -> Bool
     private let onSwitch: (ConsoleAgent.ID) -> Void
     private let onClosed: () -> Void
-    private let canOpenTerminal: Bool
-    private let isOpeningTerminal: Bool
     private let openTerminal: () -> Void
     private let showChanges: (() -> Void)?
     /// Opens Files over this screen; nil hides the menu entry.
@@ -142,8 +140,6 @@ struct AgentChatSurfaceView: View {
         isOnStage: @escaping () -> Bool,
         onSwitch: @escaping (ConsoleAgent.ID) -> Void,
         onClosed: @escaping () -> Void,
-        canOpenTerminal: Bool,
-        isOpeningTerminal: Bool,
         openTerminal: @escaping () -> Void,
         showChanges: (() -> Void)?,
         showFiles: (() -> Void)? = nil,
@@ -161,8 +157,6 @@ struct AgentChatSurfaceView: View {
         self.isOnStage = isOnStage
         self.onSwitch = onSwitch
         self.onClosed = onClosed
-        self.canOpenTerminal = canOpenTerminal
-        self.isOpeningTerminal = isOpeningTerminal
         self.openTerminal = openTerminal
         self.showChanges = showChanges
         self.showFiles = showFiles
@@ -555,6 +549,7 @@ struct AgentChatSurfaceView: View {
                     isExpanded: $isBackHeaderExpanded,
                     onBack: showsBackButton && !usesVerticalToolbar ? { dismiss() } : nil,
                     actions: backHeaderActions,
+                    agentActions: composerActions,
                     surfaceSwitch: terminalSurfaceSwitch,
                     title: AgentDetailHeaderTitle(agent, sessionID: chatSessionID),
                     statusTitle: headerStatusTitle,
@@ -608,6 +603,7 @@ struct AgentChatSurfaceView: View {
             palette: themePalette,
             isExpanded: $isBackHeaderExpanded,
             actions: backHeaderActions,
+            agentActions: composerActions,
             surfaceSwitch: terminalSurfaceSwitch,
             onBack: showsBackButton && usesVerticalToolbar ? { dismiss() } : nil)
         .prioritizesVerticalDetailToolbar()
@@ -1338,7 +1334,9 @@ struct AgentChatSurfaceView: View {
             offersTitleRename: console.offersTitleRename(for: agent),
             offersHandOff: console.offersHandOff(for: agent),
             capabilities: console.capabilities(for: agent.hostID),
-            isSavedChat: console.isSavedChat(agent.id))
+            isSavedChat: console.isSavedChat(agent.id),
+            isConfirmingClose: isConfirmingClose,
+            closeRequest: closeRequest)
     }
 
     private var composerChromeKey: ComposerChromeKey {
@@ -1353,15 +1351,10 @@ struct AgentChatSurfaceView: View {
             chromeColorScheme: chromeColorScheme,
             availableToolsHeight: composerKeyboardLayout.availableToolsHeight,
             canBeginStaging: session.staging.canBegin,
-            canOpenTerminal: canOpenTerminal,
-            isOpeningTerminal: isOpeningTerminal,
             hasChanges: showChanges != nil,
             hasSkills: skills != nil,
             commands: commands,
             capabilities: console.capabilities(for: agent.hostID),
-            removesSavedChat: console.isSavedChat(agent.id),
-            isConfirmingClose: isConfirmingClose,
-            closeRequest: closeRequest,
             sessionSettings: sessionSettings,
             isSessionControlsEnabled: isSessionControlsEnabled,
             switchingSettingRaw: switchingSetting?.rawValue,
@@ -2247,12 +2240,8 @@ struct AgentChatSurfaceView: View {
                 ? { session.pasteClipboard() } : nil,
             addFile: offers.attachments && program != .amp ? { sharedModals.isSelectingFile = true } : nil,
             showAttachLinks: {},
-            openTerminal: canOpenTerminal
-                ? {
-                    armShellTerminalKeyboardHandoffIfKeyboardIsUp()
-                    openTerminal()
-                } : nil,
-            isOpeningTerminal: isOpeningTerminal,
+            openTerminal: nil,
+            isOpeningTerminal: false,
             showChanges: showChanges,
             startAgent: offers.newAgent ? { sharedModals.isStartingAgent = true } : nil,
             manageSnippets: { sharedModals.isManagingSnippets = true },
@@ -2569,6 +2558,8 @@ private struct HeaderChromeKey: Equatable, Sendable {
     var offersHandOff: Bool
     var capabilities: HostCapabilities
     var isSavedChat: Bool
+    var isConfirmingClose: Bool
+    var closeRequest: AgentCloseRequest
 }
 
 private struct ComposerChromeKey: Equatable, Sendable {
@@ -2577,15 +2568,10 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var chromeColorScheme: ColorScheme
     var availableToolsHeight: CGFloat
     var canBeginStaging: Bool
-    var canOpenTerminal: Bool
-    var isOpeningTerminal: Bool
     var hasChanges: Bool
     var hasSkills: Bool
     var commands: [ChatCommand]
     var capabilities: HostCapabilities
-    var removesSavedChat: Bool
-    var isConfirmingClose: Bool
-    var closeRequest: AgentCloseRequest
     var sessionSettings: AgentSessionSettings?
     var isSessionControlsEnabled: Bool
     var switchingSettingRaw: Int?

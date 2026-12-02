@@ -926,9 +926,7 @@ struct AgentTerminalView: View {
             softwareKeyboardDismissed: keyboardInset.isSoftwareKeyboardDismissed)
     }
 
-    /// `anchorsClose` is true for the one input chrome on screen; during the
-    /// Direct-to-Composer handoff both are mounted and Direct Input shows.
-    private func composerActions(anchorsClose: Bool) -> AgentComposerActions {
+    private var composerActions: AgentComposerActions {
         let capabilities = console.capabilities(for: agent.hostID)
         let removesSavedChat = console.isSavedChat(agent.id)
         let offers = AgentDetailMenuOffers(
@@ -974,7 +972,7 @@ struct AgentTerminalView: View {
                     showChat()
                 }
             },
-            closeConfirmation: anchorsClose && offers.close
+            closeConfirmation: offers.close
                 ? AgentCloseConfirmation(
                     title: title,
                     isPresented: $isConfirmingClose,
@@ -1152,6 +1150,7 @@ struct AgentTerminalView: View {
                     isExpanded: $isBackHeaderExpanded,
                     onBack: showsBackButton && !usesVerticalToolbar ? { dismiss() } : nil,
                     actions: backHeaderActions,
+                    agentActions: headerAgentActions,
                     surfaceSwitch: chatSurfaceSwitch,
                     title: AgentDetailHeaderTitle(agent),
                     statusTitle: connectionRecoveryTitle,
@@ -1212,6 +1211,7 @@ struct AgentTerminalView: View {
             palette: themePalette,
             isExpanded: $isBackHeaderExpanded,
             actions: backHeaderActions,
+            agentActions: headerAgentActions,
             surfaceSwitch: chatSurfaceSwitch,
             onBack: showsBackButton && usesVerticalToolbar ? { dismiss() } : nil)
         .prioritizesVerticalDetailToolbar()
@@ -1230,6 +1230,10 @@ struct AgentTerminalView: View {
 
     private var backHeaderTop: CGFloat {
         AgentDetailHeader.top(outputTop: terminalTopInset, barRow: barRow)
+    }
+
+    private var headerAgentActions: AgentComposerActions? {
+        isDirectInput || directToComposerHandoffID != nil ? nil : composerActions
     }
 
     private var backHeaderActions: [AgentDetailHeaderAction] {
@@ -1357,7 +1361,7 @@ struct AgentTerminalView: View {
                     isToolsKeyboardPresented: usesDirectToolsKeyboard),
                 interactions: .init(
                     switcher: agentSwitcher,
-                    actions: composerActions(anchorsClose: true),
+                    actions: composerActions,
                     toggleKeyboard: toggleDirectKeyboard,
                     switchKeyboard: directKeyboardSwitchAction,
                     sendQuickKey: sendAgentQuickKey,
@@ -1399,7 +1403,7 @@ struct AgentTerminalView: View {
             keyboardHandoff: keyboardHandoff,
             inheritsKeyboardHandoff: inheritsKeyboardHandoff,
             keyboardHeight: composerKeyboardLayout.availableToolsHeight,
-            actions: composerActions(anchorsClose: directToComposerHandoffID == nil),
+            actions: composerActions,
             attachLinksPopover: attachLinksPopover(from: .composerChip),
             skills: skills,
             keyboardPresentation: $composerKeyboardPresentation,
@@ -1448,7 +1452,7 @@ struct AgentTerminalView: View {
     /// Chat and this terminal, for an Agent that has Chat. Chat always uses
     /// the Composer, so leaving Direct Input this way keeps the saved mode.
     private var chatSurfaceSwitch: AgentDetailSurfaceSwitch? {
-        composerActions(anchorsClose: false).showChat.map { showChat in
+        composerActions.showChat.map { showChat in
             AgentDetailSurfaceSwitch(current: .terminal) { _ in showChat() }
         }
     }
