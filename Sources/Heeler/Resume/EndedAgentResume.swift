@@ -110,6 +110,11 @@ final class EndedAgentResumes {
         unlistedSeeds.insert(id)
     }
 
+    func dropSeed(_ id: ConsoleAgent.ID) {
+        seeds[id] = nil
+        unlistedSeeds.remove(id)
+    }
+
     func clearSettledPhases(listed: Set<ConsoleAgent.ID>) {
         let settled = phases.filter { id, phase in
             if case .resuming = phase { return false }
@@ -171,6 +176,7 @@ extension ConsoleStore {
         let mark = ChatResumeMark(id: UUID(), date: .now, afterEntryID: store.conversation.transcript.entries.last?.id)
         await store.saveConversation()
         var markedInPlace = false
+        var seededInPlace = false
         do {
             if let directory = await accountDirectory(for: target, files: store.hostFiles, onWindows: isNativeWindows(hostID)) {
                 let kind = target.program.agentKind
@@ -188,6 +194,8 @@ extension ConsoleStore {
                 markedInPlace = true
                 let kind = target.program.agentKind
                 let name = agent.agent.name ?? StartAgentStore.defaultAgentName(for: kind, taken: takenAgentNames(on: hostID))
+                seedResume(id, program: target.program, sessionID: target.cachedReference.sessionID)
+                seededInPlace = true
                 try await restartAgent(restart, named: name, inPane: agent.agent.paneID, on: hostID)
                 markedInPlace = false
                 guard await waitUntilListed(id) else {
@@ -217,6 +225,7 @@ extension ConsoleStore {
             return next
         } catch {
             if markedInPlace { endedResumes.removeMark(mark.id, for: id) }
+            if seededInPlace { endedResumes.dropSeed(id) }
             endedResumes.setPhase(.failed(error.localizedDescription), for: id)
             return nil
         }

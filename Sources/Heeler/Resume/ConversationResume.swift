@@ -112,13 +112,16 @@ extension ConsoleStore {
                 workspace: NewWorkspaceSpec(directory: directory),
                 on: hostID)
         }
-        let naming = conversation.program.chatProgram.sessionNaming
-        endedResumes.seed(
-            ConsoleAgent.ID(hostID: hostID, paneID: started.paneID),
-            with: AgentSessionInfo(
-                agent: naming.agent, kind: .id, source: naming.source,
-                value: followedSessionID ?? conversation.sessionID))
+        seedResume(
+            ConsoleAgent.ID(hostID: hostID, paneID: started.paneID), program: conversation.program,
+            sessionID: followedSessionID ?? conversation.sessionID)
         return started
+    }
+
+    func seedResume(_ id: ConsoleAgent.ID, program: ResumableProgram, sessionID: String) {
+        let naming = program.chatProgram.sessionNaming
+        endedResumes.seed(
+            id, with: AgentSessionInfo(agent: naming.agent, kind: .id, source: naming.source, value: sessionID))
     }
 
     private static func trimmedDirectory(_ path: String) -> String {

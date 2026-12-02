@@ -1528,6 +1528,7 @@ final class AgentChatStore {
             forgetStaleSession()
             forgetSwitch()
             codexReportCheck = nil
+            hasReportedSession = false
             evidenceReason = nil
             dismissedLaunchNotice = dismissedLaunchNotices.dismissedNotice(
                 hostID: source.hostID, terminalID: next.terminalID)
@@ -2035,6 +2036,7 @@ final class AgentChatStore {
             forgetStaleSession()
             forgetSwitch()
             codexReportCheck = nil
+            hasReportedSession = false
             needsLaunchCheck = true
             needsCodexHoldCheck = true
         }
