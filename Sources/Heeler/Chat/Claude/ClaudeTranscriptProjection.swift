@@ -32,7 +32,7 @@ enum ClaudeTranscriptProjection {
         builder.build()
         let waiting = role == .main ? builder.addWaitingPrompts(waitingEnqueues(index)) : [:]
         var transcript = ChatTranscript(
-            entries: builder.entries, title: index.title, lastPrompt: index.lastPrompt,
+            entries: builder.entries, title: index.title,
             needsOlderHistory: context.windowStart > 0,
             pendingRequests: builder.pendingRequests,
             recordedPrompts: role == .main
@@ -51,6 +51,7 @@ enum ClaudeTranscriptProjection {
             transcript.model = index.model
             transcript.effort = index.effort
             transcript.permissionMode = index.permissionMode
+            transcript.lastPrompt = index.lastPrompt
             transcript.teammateEvents = builder.teammateEvents
         }
         return transcript
