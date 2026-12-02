@@ -1,0 +1,33 @@
+name: SimDriver
+options:
+  bundleIdPrefix: dev.bybee.simdriver
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGNING_ALLOWED: "NO"
+    GENERATE_INFOPLIST_FILE: "YES"
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+targets:
+  Stub:
+    type: application
+    platform: iOS
+    sources: [Stub]
+    settings:
+      base:
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+  Driver:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Driver]
+    dependencies:
+      - target: Stub
+schemes:
+  Driver:
+    build:
+      targets:
+        Stub: all
+        Driver: [test]
+    test:
+      targets: [Driver]

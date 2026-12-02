@@ -36,6 +36,8 @@ final class AgentNotificationRouter {
     /// `MissingAgentPresentation.awaitsHost`.
     @ObservationIgnored var awaitsHostReport: @MainActor (ConsoleAgent.ID) -> Bool = { _ in false }
 
+    @ObservationIgnored private(set) var lastOpenedAt: Date?
+
     @ObservationIgnored private var knownAgentIDs: Set<ConsoleAgent.ID> = []
     @ObservationIgnored private var pendingExpiry: Task<Void, Never>?
     @ObservationIgnored private let pendingGrace: Duration
@@ -59,6 +61,7 @@ final class AgentNotificationRouter {
         if requiresKnownAgent {
             guard let target, isKnownAgent(target.agentID) else { return false }
         }
+        lastOpenedAt = Date()
         cancelPending()
         guard let target else {
             path = []

@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- See what's new after an update. At most once a week, the Agents and Terminals lists show a sheet with up to three new features that work with your Hosts, each with a short video or picture; **Try It** opens Resume. It waits until you're back on the list, and skips an opening from a notification or Live Activity. **Settings › What's New** keeps every feature, and **Chat** shows a one-time tip for `/resume`. (PR #973)
 - Read an issue's or pull request's comments in its **GitHub** detail, under the description, with their pictures and videos. The newest 50 show; tap **See Earlier Comments on GitHub** for the rest. A pull request's reviews and their line comments still open on GitHub. (PR #972)
 - Open an HTML file in **Files** as a web page, such as a report an Agent wrote, instead of reading its source. Choose **View Source** from the **More** menu to read the HTML, and **View Rendered** to go back. Pictures and styles the page loads from other files next to it don't show; ones written into the page do. Links to websites open in your browser. (PR #967)
 - Resume a Claude Code, Codex or Antigravity CLI conversation saved on a Host. Choose **Resume** from the Agents tab's **+** menu or under **No Agents**, or press ⌥⌘N, to see the Host's conversations from the last 30 days grouped by directory, read one, and resume it in the Workspace already open at its directory, or in a new one there. A conversation that an Agent already has open opens that Agent instead. (PR #966)
