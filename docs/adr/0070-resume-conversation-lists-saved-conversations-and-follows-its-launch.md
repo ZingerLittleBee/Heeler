@@ -51,8 +51,12 @@ that is already on screen in its terminal (Codex 0.172.0 and herdr 0.9.5,
   On Herdr TUI, while herdr has reported no conversation for that Agent,
   Chat treats the seed as herdr's report. ADR 0068's hold check still runs on
   it. The first conversation herdr reports for the Agent replaces the seed for
-  good, and the seed goes when the Agent leaves the list. On herdr-core, tmux
-  and Rex, process evidence binds as before
+  good, and the seed goes when the Agent leaves the list. On Herdr TUI Heeler
+  also writes the seed on the device, with the process group whose arguments
+  name the conversation, for up to 30 minutes. After an app restart it uses
+  the seed only while herdr still reports no conversation for the Agent, the
+  Agent keeps its terminal, and the same process group leads the pane. On
+  herdr-core, tmux and Rex, process evidence binds as before
   ([ADR 0034](0034-herdr-core-chat-binds-sessions-from-host-evidence.md)); the seed
   only marks the conversation as held.
 
@@ -65,13 +69,20 @@ that is already on screen in its terminal (Codex 0.172.0 and herdr 0.9.5,
 - Write the seed into the device's Chat cache, so it outlives the app. The
   cache keeps what herdr reported for a Terminal, and a seed there would read
   as a report after the Terminal's program changed while the app was closed.
+  Heeler keeps its own record instead and checks it against the pane's
+  foreground process group before using it, so a program started since then
+  never takes the seed.
 
 ## Consequences
 
 - The list opens in a bounded number of round trips. A conversation started
   before the window, or in a quiet Claude Code project folder behind 40
   busier ones, can be missing.
-- A resumed Agent's Chat shows its conversation at once on Herdr TUI. The seed
-  lives in memory: after the app restarts, Chat waits for the first prompt as
-  before, and the list no longer marks that conversation as held.
+- A resumed Agent's Chat shows its conversation at once on Herdr TUI, and
+  still does after an app restart within 30 minutes, with the list marking it
+  as held. Later, or when the pane's process can't be read, Chat waits for the
+  first prompt as before.
+- A conversation the user changes from the terminal while the app is closed,
+  in the same process and before any prompt, still reads as the resumed one.
+  For Codex, ADR 0068's check hides it only if Codex holds another thread.
 - A Workspace whose first Pane has moved to another directory is not reused.

@@ -23,7 +23,16 @@ next prompt.
   and when another Agent holds the target it offers to open that Agent.
 - **Switch Hold on Herdr TUI.** Heeler keeps its own record of the switch and
   reads herdr's report of the left conversation as the target, until herdr
-  reports anything else.
+  reports anything else. It also writes the record on the device with the
+  process group leading the pane at the switch, for up to 30 minutes. After an
+  app restart it uses the record only while herdr still reports what it did at
+  the switch, the Agent keeps its terminal, and the same process group leads
+  the pane; otherwise it drops it. ADR 0068's hold check still runs on the
+  target.
+- **Say when it can't confirm.** If Chat hasn't followed the target 22 seconds
+  after the switch, when its last follow check is done, the banner stops
+  spinning. It says Chat couldn't confirm the switch and offers the Agent's
+  terminal.
 - **Picks on process-bound Hosts.** On herdr-core, tmux and Rex, Heeler
   writes a pick for Codex and Antigravity CLI, then checks the evidence
   again. Claude Code needs none: its session registry follows the switch.
@@ -42,6 +51,11 @@ next prompt.
 - Switching never kills a process. An in-place command that fails leaves the
   old conversation running.
 - A failure the program prints after Heeler's 4-second watch reads as a
-  switch Chat can't confirm.
-- The Switch Hold lives in memory, so an app restart before herdr catches up
-  shows the old conversation.
+  switch Chat can't confirm, and the banner says so after 22 seconds.
+- An app restart before herdr catches up keeps the target for 30 minutes.
+  After that, or when the pane's process can't be read, Chat shows the old
+  conversation until the next prompt.
+- A conversation changed from the terminal while the app was closed, in the
+  same process, still reads as the target until the next prompt. For Codex,
+  ADR 0068's check hides it only if Codex holds another thread; Antigravity
+  CLI has no such check on Herdr TUI.
