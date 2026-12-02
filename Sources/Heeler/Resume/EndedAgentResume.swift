@@ -45,7 +45,7 @@ enum EndedResumePhase: Equatable, Sendable {
     case continuesIn(ConsoleAgent.ID)
 }
 
-struct EndedResumeOffer: Equatable {
+struct EndedResumeOffer: Equatable, Sendable {
     let program: ResumableProgram
     let hostName: String
     let phase: EndedResumePhase?
