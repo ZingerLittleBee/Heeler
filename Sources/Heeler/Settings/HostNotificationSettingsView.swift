@@ -29,6 +29,8 @@ struct HostNotificationSettings {
 
     var offersLiveActivity: Bool { preferences.offersLiveActivity(for: host) }
 
+    var offersDetailedAlerts: Bool { host.serverKind == .herdrTUI }
+
     /// A core or tmux Host's Helper as its Host page shows it, once a read has seen it.
     var helper: HostHelperPresentation? {
         guard host.serverKind == .herdrCore || host.serverKind == .tmux else { return nil }
@@ -244,17 +246,19 @@ struct HostNotificationSettingsView: View {
                         set: { liveActivities.setEnabled($0, for: host.id) }))
                     .disabled(!model.canChange)
             }
-            Toggle(
-                "Detailed Alerts",
-                isOn: Binding(
-                    get: { detailedAlerts },
-                    set: { enabled in
-                        AgentNotificationDetailPreferences().setEnabled(enabled, forHost: host.id)
-                        detailedAlerts = enabled
-                    }))
-                .disabled(!model.canChange)
-                .accessibilityIdentifier(
-                    "settings.notifications.detailedAlerts.\(host.id.uuidString)")
+            if model.offersDetailedAlerts {
+                Toggle(
+                    "Detailed Alerts",
+                    isOn: Binding(
+                        get: { detailedAlerts },
+                        set: { enabled in
+                            AgentNotificationDetailPreferences().setEnabled(enabled, forHost: host.id)
+                            detailedAlerts = enabled
+                        }))
+                    .disabled(!model.canChange)
+                    .accessibilityIdentifier(
+                        "settings.notifications.detailedAlerts.\(host.id.uuidString)")
+            }
         }
     }
 
@@ -285,7 +289,7 @@ struct HostNotificationSettingsView: View {
                                 + ".\(requirement.feature)")
                 }
             }
-            if registered {
+            if registered, model.offersDetailedAlerts {
                 Text(NotificationPrivacyCopy.detailedAlertsFooter)
             }
             // Fail loudly (#75): a switch that could not reach the Host
