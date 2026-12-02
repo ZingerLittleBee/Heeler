@@ -163,7 +163,9 @@ extension ConsoleStore {
             let store = openChatStore(for: id), let target = store.resumeTarget,
             ResumableProgram(program) == target.program
         else { return nil }
-        if let open = agentFollowing(target, on: hostID, excluding: id) {
+        if let open = self.agent(
+            holdingConversation: target.sessionID, program: target.program.chatProgram, on: hostID, except: id)?.id
+        {
             endedResumes.setPhase(.continuesIn(open), for: id)
             return open
         }
@@ -226,20 +228,6 @@ extension ConsoleStore {
             endedResumes.setPhase(.failed(error.localizedDescription), for: id)
             return nil
         }
-    }
-
-    private func agentFollowing(
-        _ target: ChatResumeTarget, on hostID: Host.ID, excluding id: ConsoleAgent.ID
-    ) -> ConsoleAgent.ID? {
-        agents.first { listed in
-            guard listed.hostID == hostID, listed.id != id else { return false }
-            if openChatStore(for: listed.id)?.resumeTarget?.sessionID == target.sessionID { return true }
-            guard case .bound(let reference) = ConversationReference.resolve(listed.agent.agentSession) else {
-                return false
-            }
-            return reference.program == target.program.chatProgram
-                && ConversationReference.canonicalUUID(reference.sessionID) == target.sessionID
-        }?.id
     }
 
     private func waitUntilListed(_ id: ConsoleAgent.ID) async -> Bool {

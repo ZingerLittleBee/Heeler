@@ -1656,8 +1656,6 @@ final class ConsoleStore {
             context: context, agentKeys: agentKeys, followThrough: followThrough, confirmTarget: verification)
     }
 
-    /// A confirmation is an action a detail takes on an address, so it keeps to the
-    /// detail's core (ADR 0031).
     func agent(
         holdingConversation sessionID: String, program: ChatProgram, on hostID: Host.ID,
         except agentID: ConsoleAgent.ID
@@ -1678,6 +1676,8 @@ final class ConsoleStore {
         }
     }
 
+    /// A confirmation is an action a detail takes on an address, so it keeps to the
+    /// detail's core (ADR 0031).
     private func chatPicks(paneID: String, program: ChatProgram, on hostID: Host.ID, scope: String?) -> ChatPickIO {
         ChatPickIO(
             list: { [weak self] pin in
