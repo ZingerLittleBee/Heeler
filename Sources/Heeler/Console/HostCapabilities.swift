@@ -87,6 +87,12 @@ struct HostCapabilities: Equatable, Sendable {
         chat && (program != .amp || offersAmpPlugin) && (readOnlyChatPrograms.contains(program) || chatPrograms?.contains(program) != false)
     }
 
+    func offersConversationSwitch(for program: ChatProgram) -> Bool {
+        ResumableProgram(program) != nil && composerSend && offersChat(for: program)
+            && !readOnlyChatPrograms.contains(program)
+            && !isNativeWindowsCore && !isNativeWindowsTUI && !offersWindowsFiles
+    }
+
     func renameWorkspace(id: String) -> Bool {
         renamesWorkspaces || desktopAppNaming?.workspaceIDs.contains(id) == true
     }

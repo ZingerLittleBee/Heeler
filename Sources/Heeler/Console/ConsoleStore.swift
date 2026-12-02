@@ -1654,6 +1654,26 @@ final class ConsoleStore {
 
     /// A confirmation is an action a detail takes on an address, so it keeps to the
     /// detail's core (ADR 0031).
+    func agent(
+        holdingConversation sessionID: String, program: ChatProgram, on hostID: Host.ID,
+        except agentID: ConsoleAgent.ID
+    ) -> ConsoleAgent? {
+        func names(_ other: String?) -> Bool {
+            other?.caseInsensitiveCompare(sessionID) == .orderedSame
+        }
+        return agents.first { other in
+            guard other.id != agentID, other.hostID == hostID, other.agent.kind == program.rawValue,
+                !isSavedChat(other.id)
+            else { return false }
+            if case .bound(let reference) = ConversationReference.resolve(other.agent.agentSession),
+                names(reference.sessionID)
+            {
+                return true
+            }
+            return names(chatStores[other.id]?.currentConversationID)
+        }
+    }
+
     private func chatPicks(paneID: String, program: ChatProgram, on hostID: Host.ID, scope: String?) -> ChatPickIO {
         ChatPickIO(
             list: { [weak self] pin in

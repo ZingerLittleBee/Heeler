@@ -80,7 +80,9 @@ struct AgentChatSurfaceView: View {
         get { session.settingOverrides.switchingSetting }
         nonmutating set { session.settingOverrides.switchingSetting = newValue }
     }
-    private var isSwitchingSetting: Bool { switchingSetting != nil }
+    private var isSwitchingSetting: Bool {
+        switchingSetting != nil || session.settingOverrides.isSwitchingConversation
+    }
     @State private var welcomeModel: String?
     @State private var welcomeEffort: String?
     @State private var agyModels: [AgyModelCatalog.Choice] = []
@@ -94,6 +96,7 @@ struct AgentChatSurfaceView: View {
     @State private var isShowingBackgroundWork = false
     @State private var isShowingSwarm = false
     @State private var isChoosingConversation = false
+    @State private var conversationSwitch: ChatSwitchRequest?
     /// The row the Background Work sheet opened from.
     @State private var backgroundWorkFocus: String?
     /// This view's own window, for hosts without a scene root.
@@ -219,6 +222,7 @@ struct AgentChatSurfaceView: View {
                 || showsDroidHook
                 || ampInstall != nil
                 || isChoosingConversation
+                || conversationSwitch != nil
                 || previewedFile != nil
                 || permissionErrorMessage != nil,
             isOnStage: { @MainActor in isOnStage() },
@@ -263,6 +267,16 @@ struct AgentChatSurfaceView: View {
         .sheet(isPresented: $isChoosingConversation) {
             if let chat {
                 ChatCandidatePickerView(chat: chat, corePin: session.corePin)
+            }
+        }
+        .sheet(item: $conversationSwitch) { request in
+            if let chat, let resumable = ResumableProgram(program) {
+                ChatConversationSwitchSheet(
+                    chat: chat, program: resumable, corePin: session.corePin, query: request.query,
+                    blockReason: { switchRefusal },
+                    holder: { switchHolder(of: $0) },
+                    openAgent: { switchToAgent($0) },
+                    perform: { await switchConversation($0) })
             }
         }
         .fullScreenCover(item: $previewedFile) { preview in
@@ -910,7 +924,28 @@ struct AgentChatSurfaceView: View {
             banners.append(Banner(id: "rex-amp-read-only", systemImage: "eye", text: AmpChatProblem.readOnly.explanation,
                 actionTitle: AgentDetailSurface.terminal.showTitle, action: { showAgentTerminal() }))
         }
+        if let chat, let left = chat.leftConversation, let banner = switchBanner(left, chat: chat) {
+            banners.append(banner)
+        }
         return banners
+    }
+
+    private func switchBanner(_ left: ChatLeftConversation, chat: AgentChatStore) -> Banner? {
+        let current = chat.currentConversationID
+        let arrived = current?.caseInsensitiveCompare(left.targetID) == .orderedSame
+        let leaving = current == nil || current?.caseInsensitiveCompare(left.left.sessionID ?? "") == .orderedSame
+        guard arrived || leaving else { return nil }
+        let text: String
+        if arrived {
+            text = left.left.title.map { String(localized: "Left “\($0)”") }
+                ?? String(localized: "Left the previous conversation")
+        } else {
+            text = left.targetTitle.map { String(localized: "Switching to “\($0)”…") }
+                ?? String(localized: "Switching conversations…")
+        }
+        return Banner(
+            id: "conversation-switch", systemImage: "arrow.left.arrow.right", text: text, showsProgress: !arrived,
+            dismiss: { chat.dismissLeftConversation() })
     }
 
     // MARK: Conversation
@@ -1093,11 +1128,23 @@ struct AgentChatSurfaceView: View {
 
     /// The `/` menu: the Host's skills once loaded, plus `/compact`.
     private var commands: [ChatCommand] {
-        guard !isCheckedAntigravity else { return [] }
+        let agentIsIdle = ChatAgentActivity(agent.agent.status) == .idle
+        guard !isCheckedAntigravity else {
+            return offersConversationSwitch
+                ? [ChatCommandMenu.conversationSwitch(agentIsIdle: agentIsIdle, program: program)] : []
+        }
         return ChatCommandMenu.commands(
             skills: skills?.skills ?? [],
-            agentIsIdle: ChatAgentActivity(agent.agent.status) == .idle,
-            program: program)
+            agentIsIdle: agentIsIdle,
+            program: program,
+            switchesConversations: offersConversationSwitch)
+    }
+
+    private var offersConversationSwitch: Bool {
+        guard let chat, chat.offersConversationSwitch, !console.isSavedChat(agent.id),
+            !console.hasLeftCore(session.corePin, on: agent.hostID)
+        else { return false }
+        return console.capabilities(for: agent.hostID).offersConversationSwitch(for: program)
     }
 
     private var skillNames: Set<String> {
@@ -1121,6 +1168,16 @@ struct AgentChatSurfaceView: View {
         if isCheckedAntigravity {
             policy.restrictAntigravityToMessages()
         }
+        if offersConversationSwitch {
+            let switchRules = sendRules
+            policy.opensPicker = { draft in
+                guard case .command(let command, let arguments) = switchRules.read(draft),
+                    command.kind == .conversationSwitch
+                else { return false }
+                conversationSwitch = ChatSwitchRequest(query: arguments)
+                return true
+            }
+        }
         if program == .amp {
             let connection = chat?.ampConnection
             let displayed = chat?.displayedAmpBinding
@@ -1139,7 +1196,12 @@ struct AgentChatSurfaceView: View {
         let settle = settleUnansweredSwitch
         let session = session
         let isClaude = program == .claude
+        let isSwitchingConversation = { session.settingOverrides.isSwitchingConversation }
         policy.prependingPreflight { _ in
+            if isSwitchingConversation() {
+                return .inputNotReady(
+                    String(localized: "The Agent is switching conversations. Try again in a moment."))
+            }
             if isSwitching() {
                 return .inputNotReady(
                     isClaude
@@ -1544,6 +1606,74 @@ struct AgentChatSurfaceView: View {
                 await work()
             }
         }
+    }
+
+    private var switchRefusal: String? {
+        if let refusal = ChatConversationSwitch.refusal(for: ChatAgentActivity(agent.agent.status)) { return refusal }
+        if isSwitchingSetting || isComposerSending || session.agentKeys.isRunningQueuedWork {
+            return String(localized: "Wait until what Chat is typing into the Agent's terminal is done.")
+        }
+        guard console.isHostReadyForInput(agent.hostID) else {
+            return String(localized: "The Host is not connected.")
+        }
+        return nil
+    }
+
+    private func switchHolder(of candidate: ChatSessionCandidate) -> ChatSwitchHolder? {
+        guard
+            let holder = console.agent(
+                holdingConversation: candidate.sessionID, program: program, on: agent.hostID, except: agent.id)
+        else { return nil }
+        return ChatSwitchHolder(id: holder.id, name: AgentTerminalView.displayTitle(for: holder))
+    }
+
+    private func switchConversation(_ choice: ChatSwitchChoice) async -> ChatSwitchOutcome {
+        guard let chat, let resumable = ResumableProgram(program), offersConversationSwitch else {
+            return .refused(String(localized: "This Agent can't switch conversations from Chat."))
+        }
+        if let reason = switchRefusal { return .refused(reason) }
+        if let holder = switchHolder(of: choice.candidate) {
+            return .refused(
+                String(localized: "\(holder.name) already has this conversation open. Go to that Agent instead."))
+        }
+        let overrides = session.settingOverrides
+        overrides.isSwitchingConversation = true
+        defer { overrides.isSwitchingConversation = false }
+        if let reason = await settleUnansweredSwitch() { return .refused(reason) }
+        let generation = chat.conversationGeneration
+        var runner = ChatConversationSwitch(
+            program: resumable, io: chat.screenIO, activity: agentActivity,
+            mayContinue: {
+                isOnStage() && chat.conversationGeneration == generation
+                    && !session.agentKeys.isRunningQueuedWork && !isComposerSending
+            })
+        if isCheckedAntigravity {
+            guard let writeCheck = chat.composerWriteCheck(for: composer) else {
+                return .refused(AgentChatStore.rexUnconfirmedConversation)
+            }
+            let agent = agent
+            let corePin = session.corePin
+            let console = console
+            runner.sendChecked = { command in
+                await console.sendAntigravitySettingCommand(
+                    command, for: agent, keepingTo: corePin,
+                    verifying: ComposerWriteVerification(session: writeCheck, droid: nil))
+            }
+        }
+        let leaving = ChatLeftConversation.Side(sessionID: chat.currentConversationID, title: choice.leftTitle)
+        let outcome = await runner.run(to: choice.candidate.sessionID)
+        switch outcome {
+        case .switched:
+            await chat.followSwitch(
+                to: choice.candidate, in: choice.list, leaving: leaving, targetTitle: choice.title,
+                keepingTo: session.corePin)
+        case .unanswered:
+            overrides.lastSwitchHasNoAnswer = true
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        case .refused:
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
+        return outcome
     }
 
     /// After a switch whose paste or key got no answer: nothing goes until
