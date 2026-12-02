@@ -49,3 +49,85 @@ enum AgentNotificationIdentity {
         return trimmed
     }
 }
+
+/// Opt-in Detailed alerts (#428): the alert names the Agent the way its Live
+/// Activity does. Off by default, so the default alert stays the #260 wording.
+/// Terminal titles are never used here: they are unstable TUI output (#260).
+enum AgentNotificationDetail {
+    /// `workspace · tab` when both are known; otherwise today's
+    /// `workspace · kind` identity.
+    static func title(workspace: String?, tab: String?, kind: String) -> String {
+        if let workspace = nonEmpty(workspace), let tab = nonEmpty(tab) {
+            return "\(workspace) · \(tab)"
+        }
+        return AgentNotificationIdentity.title(workspace: workspace, kind: kind)
+    }
+
+    /// `<status> · <Kind> in <directory>`; the directory part drops out when
+    /// the Host did not send one.
+    static func body(status: AgentStatus, kind: String, directory: String?) -> String {
+        let agent = AgentNotificationIdentity.kindLabel(kind)
+        let statusText = statusLabel(status)
+        if let directory = nonEmpty(directory) {
+            return String(
+                localized: "\(statusText) · \(agent) in \(directory)",
+                comment: "Detailed Agent Notification body: status, Agent kind, and launch directory")
+        }
+        return String(
+            localized: "\(statusText) · \(agent)",
+            comment: "Detailed Agent Notification body: status and Agent kind")
+    }
+
+    private static func statusLabel(_ status: AgentStatus) -> String {
+        switch status {
+        case .blocked:
+            String(localized: "Blocked", comment: "Agent status")
+        case .done:
+            String(
+                localized: "Agent status Done", defaultValue: "Done",
+                comment: "Agent status, not the button that closes a sheet")
+        case AgentStatus(rawValue: "error"):
+            String(localized: "Error")
+        default:
+            String(localized: "Status: \(status.rawValue)")
+        }
+    }
+
+    private static func nonEmpty(_ text: String?) -> String? {
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !trimmed.isEmpty
+        else { return nil }
+        return trimmed
+    }
+}
+
+/// The per-Host Detailed alerts preference (#428), stored in the app group
+/// shared with the Notification Service Extension so the extension can read
+/// it while the app is not running. Absent means off.
+struct AgentNotificationDetailPreferences: @unchecked Sendable {
+    /// The shared app group (the same id as
+    /// `NotificationKeyStore.sharedAccessGroup`).
+    static let appGroup = "group.dev.bybee.heeler.shared"
+
+    private let defaults: UserDefaults?
+
+    init(defaults: UserDefaults? = UserDefaults(suiteName: appGroup)) {
+        self.defaults = defaults
+    }
+
+    func isEnabled(forHost hostID: UUID) -> Bool {
+        defaults?.bool(forKey: Self.key(hostID)) ?? false
+    }
+
+    func setEnabled(_ enabled: Bool, forHost hostID: UUID) {
+        if enabled {
+            defaults?.set(true, forKey: Self.key(hostID))
+        } else {
+            defaults?.removeObject(forKey: Self.key(hostID))
+        }
+    }
+
+    private static func key(_ hostID: UUID) -> String {
+        "notifications.detailedAlerts.\(hostID.uuidString)"
+    }
+}

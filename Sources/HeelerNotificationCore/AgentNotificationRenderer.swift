@@ -20,10 +20,14 @@ enum AgentNotificationRenderer {
     static let fallback = AgentNotificationAlert(title: "Heeler", body: String(localized: "Agent update"))
 
     static func alert(
-        userInfo: [AnyHashable: Any], keys: [NotificationKeyRecord]
+        userInfo: [AnyHashable: Any], keys: [NotificationKeyRecord],
+        detailed: (UUID) -> Bool = { _ in false }
     ) -> AgentNotificationAlert {
-        guard let (_, payload) = NotificationEnvelope.open(userInfo: userInfo, keys: keys)
+        guard let (record, payload) = NotificationEnvelope.open(userInfo: userInfo, keys: keys)
         else { return fallback }
+        if detailed(record.hostID) {
+            return detailedAlert(payload: payload)
+        }
         return alert(
             workspace: payload.project, agentKind: payload.agentKind, status: payload.status)
     }
@@ -33,9 +37,10 @@ enum AgentNotificationRenderer {
     /// alert without a sound (#468); with it, the user can still turn sounds
     /// off under Settings > Notifications > Heeler.
     static func content(
-        rewriting content: UNNotificationContent, keys: [NotificationKeyRecord]
+        rewriting content: UNNotificationContent, keys: [NotificationKeyRecord],
+        detailed: (UUID) -> Bool = { _ in false }
     ) -> UNNotificationContent {
-        let alert = alert(userInfo: content.userInfo, keys: keys)
+        let alert = alert(userInfo: content.userInfo, keys: keys, detailed: detailed)
         guard let rewritten = content.mutableCopy() as? UNMutableNotificationContent else {
             return content
         }
@@ -63,6 +68,17 @@ enum AgentNotificationRenderer {
         return AgentNotificationAlert(
             title: AgentNotificationIdentity.title(workspace: workspace, kind: agentKind),
             body: body(for: status))
+    }
+
+    /// Opt-in Detailed alert wording (#428): workspace and tab in the title,
+    /// status, Agent kind, and launch directory in the body. Terminal titles
+    /// are still never used.
+    static func detailedAlert(payload: NotificationPayload) -> AgentNotificationAlert {
+        AgentNotificationAlert(
+            title: AgentNotificationDetail.title(
+                workspace: payload.project, tab: payload.tab, kind: payload.agentKind),
+            body: AgentNotificationDetail.body(
+                status: payload.status, kind: payload.agentKind, directory: payload.directory))
     }
 
     private static func body(for status: AgentStatus) -> String {

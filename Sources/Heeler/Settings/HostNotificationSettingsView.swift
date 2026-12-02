@@ -29,6 +29,8 @@ struct HostNotificationSettings {
 
     var offersLiveActivity: Bool { preferences.offersLiveActivity(for: host) }
 
+    var offersDetailedAlerts: Bool { host.serverKind == .herdrTUI }
+
     /// A core or tmux Host's Helper as its Host page shows it, once a read has seen it.
     var helper: HostHelperPresentation? {
         guard host.serverKind == .herdrCore || host.serverKind == .tmux else { return nil }
@@ -147,6 +149,7 @@ struct HostNotificationRow: View {
 /// A Host's notification page: the switches, and what they wait on.
 struct HostNotificationSettingsView: View {
     let model: HostNotificationSettings
+    @State private var detailedAlerts = false
 
     var body: some View {
         Form {
@@ -185,6 +188,12 @@ struct HostNotificationSettingsView: View {
         .readableColumnPage()
         .navigationTitle(model.host.displayName)
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            detailedAlerts = AgentNotificationDetailPreferences().isEnabled(forHost: model.host.id)
+        }
+        .onChange(of: model.host.id) { _, hostID in
+            detailedAlerts = AgentNotificationDetailPreferences().isEnabled(forHost: hostID)
+        }
     }
 
     /// The Helper's status, read as on the Host page; it opens that page's sheet.
@@ -237,6 +246,19 @@ struct HostNotificationSettingsView: View {
                         set: { liveActivities.setEnabled($0, for: host.id) }))
                     .disabled(!model.canChange)
             }
+            if model.offersDetailedAlerts {
+                Toggle(
+                    "Detailed Alerts",
+                    isOn: Binding(
+                        get: { detailedAlerts },
+                        set: { enabled in
+                            AgentNotificationDetailPreferences().setEnabled(enabled, forHost: host.id)
+                            detailedAlerts = enabled
+                        }))
+                    .disabled(!model.canChange)
+                    .accessibilityIdentifier(
+                        "settings.notifications.detailedAlerts.\(host.id.uuidString)")
+            }
         }
     }
 
@@ -266,6 +288,9 @@ struct HostNotificationSettingsView: View {
                             "settings.notifications.pluginRequirement.\(host.id.uuidString)"
                                 + ".\(requirement.feature)")
                 }
+            }
+            if registered, model.offersDetailedAlerts {
+                Text(NotificationPrivacyCopy.detailedAlertsFooter)
             }
             // Fail loudly (#75): a switch that could not reach the Host
             // says so and stays on the Host's confirmed value.
