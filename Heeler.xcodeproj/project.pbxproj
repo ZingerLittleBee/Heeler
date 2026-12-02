@@ -679,6 +679,7 @@
 		7CF1965195B7578472B615B9 /* Snippet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA5434768FDE9237B7BD721E /* Snippet.swift */; };
 		7D010AC2E1E179A2590E861F /* HangulInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE4509B0B4DC2E6075F734B8 /* HangulInput.swift */; };
 		7D0176BBD60B05C66E355154 /* PaneMove.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D9F7E02825263EF41EB7DD3 /* PaneMove.swift */; };
+		7D3395A41CB5AE04F8A17A1E /* AgentRestart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92BAC3FFF2C3431BCB634610 /* AgentRestart.swift */; };
 		7DE1449E409F7F06C64E5089 /* RealSSHFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31B3368D352EFC805C2534F9 /* RealSSHFixture.swift */; };
 		7E3EF48C4CC3265A1F22A046 /* CodexMessageDisplayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDB786729255B1DA09A0E320 /* CodexMessageDisplayTests.swift */; };
 		7E40B2787367925C11F2E1D5 /* HostHelperLaunchAgentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C97BC65904F5A9519409FBED /* HostHelperLaunchAgentTests.swift */; };
@@ -2261,6 +2262,7 @@
 		91C481858425A71201D9DE60 /* DroidTaskPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DroidTaskPanel.swift; sourceTree = "<group>"; };
 		921CA559141776BD0F02FDA7 /* TerminalThemeSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalThemeSettingsTests.swift; sourceTree = "<group>"; };
 		9233DBF4B65A35281C79EDDE /* HerdrCoreLinuxSessionBinderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrCoreLinuxSessionBinderTests.swift; sourceTree = "<group>"; };
+		92BAC3FFF2C3431BCB634610 /* AgentRestart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentRestart.swift; sourceTree = "<group>"; };
 		93417EFE29FA2DC3DD3FAF9F /* AsyncDeadlineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsyncDeadlineTests.swift; sourceTree = "<group>"; };
 		935245D1EA74FD36925F3112 /* HerdrCoreServerInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrCoreServerInfo.swift; sourceTree = "<group>"; };
 		9375C8BA3B724F2FA55CDD1A /* ChatCommandSuggestions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatCommandSuggestions.swift; sourceTree = "<group>"; };
@@ -4591,6 +4593,7 @@
 		D0383BE97B06126583464D1C /* Resume */ = {
 			isa = PBXGroup;
 			children = (
+				92BAC3FFF2C3431BCB634610 /* AgentRestart.swift */,
 				C7D4DB07E92EC6EC28DA6A2C /* ConversationResume.swift */,
 			);
 			path = Resume;
@@ -5136,6 +5139,7 @@
 				5B137E763FFACD1AFE5C7E30 /* AgentNotificationRouter.swift in Sources */,
 				541F71DBCA922E84DCA98D5E /* AgentNotificationRouting.swift in Sources */,
 				DEFF7919D20EE346F40AB35E /* AgentQuickKey+HerdrKeyName.swift in Sources */,
+				7D3395A41CB5AE04F8A17A1E /* AgentRestart.swift in Sources */,
 				EA6340CA36917C35588E0755 /* AgentRoute.swift in Sources */,
 				B5FAB69CD004D2A4EF9BF494 /* AgentRowChanges.swift in Sources */,
 				2D6D9AA3C46BE9D5C61C2386 /* AgentRowLayout.swift in Sources */,

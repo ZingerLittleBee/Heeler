@@ -1496,6 +1496,10 @@ actor HeelerSSHTransport: Transport {
         }
     }
 
+    func startAgent(_ launch: AgentLaunchRequest, inPane paneID: String) async throws -> Agent {
+        Agent(try await startAgentAwaitingShell(launch, paneID: paneID).agent)
+    }
+
     func startAgentInNewWorktree(
         _ launch: AgentLaunchRequest,
         worktree: WorktreeSpec

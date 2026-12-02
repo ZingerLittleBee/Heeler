@@ -103,6 +103,7 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     @discardableResult func startAgentInNewWorkspace(
         _ request: AgentLaunchRequest, workspace: NewWorkspaceSpec
     ) async throws -> Agent
+    func restartAgent(_ restart: AgentRestart, named name: String, inPane paneID: String) async throws
     func createShellTerminal(
         _ request: ShellTerminalCreationRequest
     ) async throws -> ShellTerminalIdentity
@@ -314,6 +315,10 @@ extension ConsoleHostProjection {
     }
 
     var movableWorkspaceIDs: Set<String>? { nil }
+
+    func restartAgent(_ restart: AgentRestart, named name: String, inPane paneID: String) async throws {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Resume"))
+    }
 
     func titleRenameAgentInfo(paneID: String) async throws -> Agent {
         try await agentInfo(paneID: paneID)

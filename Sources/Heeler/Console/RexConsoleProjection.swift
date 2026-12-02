@@ -1109,6 +1109,34 @@ final class RexConsoleProjection: ConsoleHostProjection {
             cwd: cwd, revision: 0, name: request.name)
     }
 
+    func restartAgent(_ restart: AgentRestart, named name: String, inPane paneID: String) async throws {
+        guard status == .connected, !isAwaitingSnapshot, let address = RexPaneAddress(paneID: paneID) else {
+            throw TransportError.rexServerGone
+        }
+        let requests = try await blockRequests(at: address, keepingTo: TerminalCorePin(joined: inventoryCore))
+        guard Self.holdsShellPrompt(try await RexAgentHolder.read(on: requests)) else {
+            throw ResumeFailure(message: AgentRestart.shellNotReady)
+        }
+        let sending = try await requests.send([.text(restart.typedLine + "\r")]) {
+            guard Self.holdsShellPrompt(try await RexAgentHolder.read(on: requests)) else {
+                throw ResumeFailure(message: AgentRestart.shellNotReady)
+            }
+        }
+        switch sending {
+        case .sent:
+            return
+        case .notSent:
+            throw ResumeFailure(message: AgentRestart.shellNotReady)
+        case .unknown:
+            throw TransportError.coreMutationOutcomeUnknown
+        }
+    }
+
+    private nonisolated static func holdsShellPrompt(_ read: RexAgentHolder.Read) -> Bool {
+        guard case .agentLeft(let process) = read, let name = process.program, !name.isEmpty else { return false }
+        return HerdrCoreAgentRule.program(arguments: [], name: name) == .shell
+    }
+
     /// New Terminal: a shell in a new window of the Workspace's session, in
     /// the background, which lists once the server's events say so.
     func createShellTerminal(_ request: ShellTerminalCreationRequest) async throws -> ShellTerminalIdentity {

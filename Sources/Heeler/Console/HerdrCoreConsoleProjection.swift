@@ -941,6 +941,21 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         return ProgramExit(code: record.exitCode)
     }
 
+    func restartAgent(_ restart: AgentRestart, named name: String, inPane paneID: String) async throws {
+        guard hasInventory, holdsShellPrompt(at: paneID) else {
+            throw ResumeFailure(message: AgentRestart.shellNotReady)
+        }
+        let viewer = try await chatTyping(at: paneID).openViewer()
+        defer { viewer.leave() }
+        guard holdsShellPrompt(at: paneID) else { throw ResumeFailure(message: AgentRestart.shellNotReady) }
+        try await viewer.write(Data((restart.typedLine + "\r").utf8))
+    }
+
+    private func holdsShellPrompt(at address: String) -> Bool {
+        guard let record = terminalRecord(at: address), !record.hasFinished, !record.isRestarting else { return false }
+        return HerdrCoreAgentRule.program(of: record) == .shell
+    }
+
     /// A name stays with its Terminal for as long as the core calls it live,
     /// which covers a kept one between programs.
     var heldTerminalNames: Set<String> {

@@ -110,6 +110,8 @@ struct HostCapabilities: Equatable, Sendable {
     /// Move to Workspace: a Pane moves into a new Tab of another Workspace,
     /// or into a Workspace of its own, with what runs in it.
     var movesPanes = false
+    var restartsAgentsInShell = false
+    var typesShellCommands = false
 
     /// What New Terminal asks for beside a Terminal in this directory. Nil on a
     /// Host that starts none, and for a directory that is not usable, rather
@@ -190,6 +192,8 @@ extension HostCapabilities {
             }
             self.rexAPIRevision = rexAPIRevision
             rexProjects = posix
+            restartsAgentsInShell = posix
+            typesShellCommands = posix
             if !startsAgents {
                 if hasKnownKernel && rexAPIRevision != nil {
                     rexAgentLaunchUnavailable = String(localized: "This Rex server has not confirmed support for launching commands. You can start the Agent in Terminal.")
@@ -217,6 +221,8 @@ extension HostCapabilities {
             renamesExistingTabs = true
             renamesConversationTitles = true
             offersDroidChatHook = tmuxChatPrograms?.contains(.droid) == true
+            restartsAgentsInShell = true
+            typesShellCommands = true
             return
         }
         let offered = serverKind == .herdrTUI
@@ -262,6 +268,8 @@ extension HostCapabilities {
         retainsHiddenTerminals = !offered
         offersDroidChatHook = coreChatPrograms?.contains(.droid) == true
         renamesConversationTitles = offered || serverKind == .herdrCore
+        restartsAgentsInShell = offered || coreOnPosix
+        typesShellCommands = (offered && platform == .posix) || coreOnPosix
     }
 
     /// What Chat on a native Windows core Host can ever open (ADR 0034). Codex and
