@@ -27,6 +27,7 @@ struct AgentChatSource: Sendable {
     var codexThreadHold: (@Sendable () async throws -> CodexThreadHold?)?
     var isSavedChat: (@MainActor @Sendable () -> Bool)? = nil
     var resumedSession: @MainActor @Sendable () -> AgentSessionInfo? = { nil }
+    var rememberSwitch: (@MainActor @Sendable (_ reported: String?, _ target: String) -> Void)? = nil
     /// The Agent's pane, which a Blocked card reads and answers.
     var screen: BlockedScreenIO = .unavailable
     /// A herdr-core Host reports no session, so Chat checks the Agent's process
@@ -2387,6 +2388,7 @@ final class AgentChatStore {
         guard source.sessionEvidence != nil else {
             let reported = reportedResolution(agent.agentSession)
             switchHold = reported == .bound(target) ? nil : ChatSwitchHold(left: reported, target: target)
+            if switchHold != nil { rememberSwitch(to: target) }
             needsCodexHoldCheck = true
             adopt(resolveReported(agent.agentSession))
             needsAgentRefresh = true
@@ -2404,6 +2406,24 @@ final class AgentChatStore {
                 guard !Task.isCancelled, let self, self.currentConversationID != candidate.sessionID else { return }
                 self.sessionEvidenceMayHaveChanged()
             }
+        }
+    }
+
+    func restoreSwitchHold(_ hold: ChatSwitchHold) {
+        guard source.sessionEvidence == nil, switchHold == nil, leftConversation == nil, !hasEnded else { return }
+        switchHold = hold
+        needsCodexHoldCheck = true
+        adopt(resolveReported(agent.agentSession))
+        needsAgentRefresh = true
+        wake()
+    }
+
+    private func rememberSwitch(to target: ConversationReference) {
+        guard let remember = source.rememberSwitch else { return }
+        switch ConversationReference.resolve(agent.agentSession) {
+        case .noSession: remember(nil, target.sessionID)
+        case .bound(let reference) where reference.program == program: remember(reference.sessionID, target.sessionID)
+        default: break
         }
     }
 

@@ -228,6 +228,9 @@ final class ConsoleStore {
     let pins: PinnedAgentsStore
     let rowLayouts: AgentRowLayoutStore
     @ObservationIgnored let dismissedLaunchNotices: ChatLaunchNoticeDismissalStore
+    @ObservationIgnored let followRecords: ChatFollowRecordStore
+    @ObservationIgnored private var checkedFollowRecords: Set<ConsoleAgent.ID> = []
+    @ObservationIgnored private var restoredSwitchHolds: [ConsoleAgent.ID: ChatSwitchHold] = [:]
     let sidebarSnapshots = HerdrSidebarSnapshotStore()
     let pluginStatuses = HeelerPluginStatusStore()
     /// Made on demand while a view reads them, so not observed: each store
@@ -337,6 +340,7 @@ final class ConsoleStore {
         pins: PinnedAgentsStore = PinnedAgentsStore(),
         rowLayouts: AgentRowLayoutStore = AgentRowLayoutStore(),
         dismissedLaunchNotices: ChatLaunchNoticeDismissalStore = ChatLaunchNoticeDismissalStore(),
+        followRecords: ChatFollowRecordStore = ChatFollowRecordStore(),
         chatCache: any ChatTranscriptCache = VolatileChatTranscriptCache(),
         hostFileCache: HostFileCache = HostFileCache(
             root: FileManager.default.temporaryDirectory.appending(
@@ -414,6 +418,7 @@ final class ConsoleStore {
         self.pins = pins
         self.rowLayouts = rowLayouts
         self.dismissedLaunchNotices = dismissedLaunchNotices
+        self.followRecords = followRecords
         self.makeSession = makeSession
         self.connectCore = connectCore
         self.connectTmux = connectTmux
@@ -482,6 +487,7 @@ final class ConsoleStore {
             // Chats or downloaded files.
             if !retainedHosts.isEmpty || hasSeenCatalogHosts {
                 dismissedLaunchNotices.retainHosts(retainedHosts)
+                followRecords.retainHosts(retainedHosts)
                 chatCacheRetention = Task { [previous = chatCacheRetention, chatCache, hostFileCache] in
                     await previous?.value
                     await chatCache.retainHosts(retainedHosts)
@@ -516,6 +522,7 @@ final class ConsoleStore {
             resumeAllForegroundChatLoadWaiters(on: id)
             networkPausedHostIDs.remove(id)
             dismissedLaunchNotices.removeHost(id)
+            followRecords.removeHost(id)
             sidebarSnapshots.invalidate(id)
             pluginStatuses.invalidate(id)
             agyTitles.invalidateHost(id)
@@ -546,6 +553,7 @@ final class ConsoleStore {
     /// Removes on-device caches owned by a Host explicitly removed by the user.
     func forgetRemovedHost(_ hostID: Host.ID) async {
         dismissedLaunchNotices.removeHost(hostID)
+        followRecords.removeHost(hostID)
         let previous = chatCacheRetention
         let task = Task { [chatCache, hostFileCache] in
             await previous?.value
@@ -1467,6 +1475,10 @@ final class ConsoleStore {
         source.resumedSession = { [weak self] in
             self?.resumeSeed(for: ConsoleAgent.ID(hostID: hostID, paneID: paneID))
         }
+        source.rememberSwitch = { [weak self] reported, target in
+            self?.rememberSwitch(
+                of: ConsoleAgent.ID(hostID: hostID, paneID: paneID), program: program, reported: reported, target: target)
+        }
         if program == .codex, hostProjection is HostConsoleProjection {
             let agentID = agent.id
             source.isSavedChat = { [weak self] in
@@ -1579,6 +1591,7 @@ final class ConsoleStore {
             agentID: agent.id, agent: rawAgent, program: program, source: source,
             dismissedLaunchNotices: dismissedLaunchNotices, timing: chatTiming, now: chatNow)
         store.hostConnectionChanged(hostStatuses[hostID] == .connected)
+        if let hold = restoredSwitchHolds[agent.id] { store.restoreSwitchHold(hold) }
         if !isActive { store.suspend() }
         chatStores[agent.id] = store
         touchChatStore(agent.id)
@@ -1589,6 +1602,81 @@ final class ConsoleStore {
     private func touchChatStore(_ id: ConsoleAgent.ID) {
         chatStoreAccessSequence &+= 1
         chatStoreRecency[id] = chatStoreAccessSequence
+    }
+
+    private func rememberSwitch(of id: ConsoleAgent.ID, program: ChatProgram, reported: String?, target: String) {
+        guard let projection = projections[id.hostID] as? HostConsoleProjection,
+            let terminalID = projection.agentsByPane[id.paneID]?.agent.terminalID
+        else { return }
+        checkedFollowRecords.insert(id)
+        let recordedAt = followRecords.now()
+        Task { [weak self] in
+            guard let info = try? await projection.processInfo(paneID: id.paneID),
+                let group = info.foregroundProcessGroupID, let self, self.projections[id.hostID] === projection
+            else { return }
+            self.followRecords.save(
+                ChatFollowRecord(
+                    kind: .conversationSwitch, hostID: id.hostID, paneID: id.paneID, terminalID: terminalID,
+                    program: program, reported: reported, follows: target, processGroupID: group,
+                    recordedAt: recordedAt),
+                listed: true)
+        }
+    }
+
+    private func reconcileFollowRecords(_ current: [any ConsoleHostProjection]) {
+        guard !followRecords.isEmpty else {
+            if !restoredSwitchHolds.isEmpty { restoredSwitchHolds = [:] }
+            return
+        }
+        for projection in current {
+            let hostID = projection.host.id
+            guard projection is HostConsoleProjection, hostStatuses[hostID] == .connected,
+                !hostsAwaitingSnapshot.contains(hostID), followRecords.hasRecords(on: hostID)
+            else { continue }
+            followRecords.retain(on: hostID, agents: projection.agentsByPane.mapValues(\.agent))
+            for record in followRecords.records(on: hostID) where !checkedFollowRecords.contains(record.agentID) {
+                checkedFollowRecords.insert(record.agentID)
+                Task { [weak self] in await self?.restoreFollow(record) }
+            }
+        }
+        let held = restoredSwitchHolds.filter { followRecords.record(for: $0.key) != nil }
+        if held.count != restoredSwitchHolds.count { restoredSwitchHolds = held }
+    }
+
+    private func restoreFollow(_ record: ChatFollowRecord) async {
+        let id = record.agentID
+        guard let projection = projections[id.hostID] as? HostConsoleProjection else {
+            checkedFollowRecords.remove(id)
+            return
+        }
+        let info: PaneProcessInfo
+        do {
+            info = try await projection.processInfo(paneID: id.paneID)
+        } catch {
+            if case .hostFeatureUnavailable? = error as? TransportError {
+                followRecords.remove(id)
+            } else {
+                checkedFollowRecords.remove(id)
+            }
+            return
+        }
+        guard followRecords.record(for: id) == record, projections[id.hostID] === projection else { return }
+        guard info.foregroundProcessGroupID == record.processGroupID else {
+            followRecords.remove(id)
+            return
+        }
+        switch record.kind {
+        case .conversationSwitch:
+            let hold = ChatSwitchHold(
+                left: record.reported.map {
+                    ConversationReference.Resolution.bound(ConversationReference(program: record.program, sessionID: $0))
+                } ?? .noSession,
+                target: ConversationReference(program: record.program, sessionID: record.follows))
+            restoredSwitchHolds[id] = hold
+            chatStores[id]?.restoreSwitchHold(hold)
+        case .resume:
+            break
+        }
     }
 
     private func shedHiddenChatStore(_ id: ConsoleAgent.ID, store: AgentChatStore) {
@@ -3171,6 +3259,7 @@ final class ConsoleStore {
                 dismissedLaunchNotices.retainTerminals(hostID: hostID, terminalIDs: liveTerminalIDs)
             }
         }
+        reconcileFollowRecords(targetProjections)
         let nextAwaitingForeground = Set(
             current.lazy.flatMap { projection in
                 projection.panesAwaitingForeground.map { ConsoleAgent.ID(hostID: projection.host.id, paneID: $0) }
