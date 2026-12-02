@@ -3960,8 +3960,7 @@ final class ConsoleStore {
         }
         let listed = listedAgentIDs
         endedResumes.clearSettledPhases(listed: listed)
-        let resuming = endedResumes.isResuming
-        endedResumes.retainSeeds { listed.contains($0) || resuming }
+        endedResumes.retainSeeds(listed: listed)
     }
 
     /// What became of an Agent a detail stays open on, for its Chat to say. Nil

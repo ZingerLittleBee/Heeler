@@ -86,13 +86,7 @@ final class EndedAgentResumes {
     @ObservationIgnored var held: [ConsoleAgent.ID: ConsoleAgent] = [:]
     @ObservationIgnored var closedByUser: Set<ConsoleAgent.ID> = []
     @ObservationIgnored private(set) var seeds: [ConsoleAgent.ID: AgentSessionInfo] = [:]
-
-    var isResuming: Bool {
-        phases.values.contains { phase in
-            if case .resuming = phase { return true }
-            return false
-        }
-    }
+    @ObservationIgnored private var unlistedSeeds: Set<ConsoleAgent.ID> = []
 
     func setPhase(_ phase: EndedResumePhase?, for id: ConsoleAgent.ID) {
         if phases[id] != phase { phases[id] = phase }
@@ -113,6 +107,7 @@ final class EndedAgentResumes {
 
     func seed(_ id: ConsoleAgent.ID, with session: AgentSessionInfo) {
         seeds[id] = session
+        unlistedSeeds.insert(id)
     }
 
     func clearSettledPhases(listed: Set<ConsoleAgent.ID>) {
@@ -123,9 +118,10 @@ final class EndedAgentResumes {
         for id in settled.keys { phases[id] = nil }
     }
 
-    func retainSeeds(_ keep: (ConsoleAgent.ID) -> Bool) {
+    func retainSeeds(listed: Set<ConsoleAgent.ID>) {
         guard !seeds.isEmpty else { return }
-        let kept = seeds.filter { keep($0.key) }
+        unlistedSeeds.subtract(listed)
+        let kept = seeds.filter { listed.contains($0.key) || unlistedSeeds.contains($0.key) }
         if kept.count != seeds.count { seeds = kept }
     }
 }
@@ -212,13 +208,9 @@ extension ConsoleStore {
             let conversation = ResumableConversation(
                 program: target.program, sessionID: target.sessionID, directory: target.directory,
                 accountDirectory: restart.accountDirectory)
-            let started = try await resume(conversation, at: placement, on: hostID)
+            let started = try await resume(
+                conversation, at: placement, on: hostID, following: target.cachedReference.sessionID)
             let next = ConsoleAgent.ID(hostID: hostID, paneID: started.paneID)
-            let naming = target.program.chatProgram.sessionNaming
-            endedResumes.seed(
-                next,
-                with: AgentSessionInfo(
-                    agent: naming.agent, kind: .id, source: naming.source, value: target.cachedReference.sessionID))
             endedResumes.moveMarks(from: id, to: next, adding: mark)
             endedResumes.setPhase(.continuesIn(next), for: id)
             _ = await waitUntilListed(next)

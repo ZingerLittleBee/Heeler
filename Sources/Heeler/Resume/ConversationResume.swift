@@ -85,7 +85,8 @@ extension ConsoleStore {
 
     @discardableResult
     func resume(
-        _ conversation: ResumableConversation, at placement: ResumePlacement, on hostID: Host.ID
+        _ conversation: ResumableConversation, at placement: ResumePlacement, on hostID: Host.ID,
+        following followedSessionID: String? = nil
     ) async throws -> Agent {
         let kind = conversation.program.agentKind
         var environment: [String: String] = [:]
@@ -97,19 +98,27 @@ extension ConsoleStore {
         }
         let name = StartAgentStore.defaultAgentName(for: kind, taken: takenAgentNames(on: hostID))
         let arguments = conversation.program.arguments(resuming: conversation.sessionID)
+        let started: Agent
         switch placement {
         case .workspace(let workspaceID, let directory):
-            return try await startAgent(
+            started = try await startAgent(
                 AgentLaunchRequest(
                     kind: kind.rawValue, name: name, arguments: arguments, workspaceID: workspaceID,
                     cwd: directory, environment: environment),
                 on: hostID)
         case .newWorkspace(let directory):
-            return try await startAgentInNewWorkspace(
+            started = try await startAgentInNewWorkspace(
                 AgentLaunchRequest(kind: kind.rawValue, name: name, arguments: arguments, environment: environment),
                 workspace: NewWorkspaceSpec(directory: directory),
                 on: hostID)
         }
+        let naming = conversation.program.chatProgram.sessionNaming
+        endedResumes.seed(
+            ConsoleAgent.ID(hostID: hostID, paneID: started.paneID),
+            with: AgentSessionInfo(
+                agent: naming.agent, kind: .id, source: naming.source,
+                value: followedSessionID ?? conversation.sessionID))
+        return started
     }
 
     private static func trimmedDirectory(_ path: String) -> String {
