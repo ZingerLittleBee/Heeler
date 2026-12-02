@@ -1670,10 +1670,10 @@ final class ConsoleStore {
             guard other.id != agentID, other.hostID == hostID, other.agent.kind == program.rawValue,
                 !isSavedChat(other.id)
             else { return false }
-            if case .bound(let reference) = ConversationReference.resolve(other.agent.agentSession),
-                names(reference.sessionID)
-            {
-                return true
+            for session in [other.agent.agentSession, resumeSeed(for: other.id)] {
+                if case .bound(let reference) = ConversationReference.resolve(session), names(reference.sessionID) {
+                    return true
+                }
             }
             return names(chatStores[other.id]?.currentConversationID)
         }
@@ -5332,10 +5332,10 @@ extension ConsoleStore {
             if let followed = chatStores[row.id]?.followedConversation, followed.program == chatProgram {
                 sessions.append(followed.sessionID)
             }
-            if case .bound(let reported) = ConversationReference.resolve(row.agent.agentSession),
-                reported.program == chatProgram
-            {
-                sessions.append(reported.sessionID)
+            for session in [row.agent.agentSession, resumeSeed(for: row.id)] {
+                if case .bound(let reported) = ConversationReference.resolve(session), reported.program == chatProgram {
+                    sessions.append(reported.sessionID)
+                }
             }
             if !projection.usesProcessBoundChat || coreScope != nil,
                 case .bound(let cached) = ConversationReference.resolve(
