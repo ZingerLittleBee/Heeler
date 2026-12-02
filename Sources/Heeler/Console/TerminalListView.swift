@@ -344,6 +344,7 @@ struct TerminalListView: View {
                 hostName: terminal.hostName,
                 cwd: terminal.cwd,
                 isRestarting: terminal.isRestarting,
+                runningCommand: terminal.runningCommand,
                 showsTab: showsTab,
                 liftsCard: liftsCard,
                 isFirst: edges.isFirst,
@@ -588,9 +589,18 @@ struct TerminalRowView: View {
             TerminalTile(
                 systemImage: terminal.isRestarting ? "arrow.clockwise" : "terminal", tint: .secondary)
             VStack(alignment: .leading, spacing: 2) {
-                Text(presentation.title)
-                    .font(.subheadline.monospaced().weight(.medium))
-                    .lineLimit(1)
+                if let command = terminal.runningCommand {
+                    HStack(spacing: 8) {
+                        title(presentation.title)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        CappedWidth(maxWidth: 140) {
+                            TerminalRunningBadge(text: command)
+                        }
+                        .layoutPriority(1)
+                    }
+                } else {
+                    title(presentation.title)
+                }
                 Text(presentation.subtitle)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -604,13 +614,81 @@ struct TerminalRowView: View {
         .accessibilityValue(spokenValue)
     }
 
+    private func title(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline.monospaced().weight(.medium))
+            .lineLimit(1)
+    }
+
     /// The path and Tab, after "Restarting" while the shell restarts.
     private var spokenValue: String {
         let path = terminal.displayCwd.isEmpty ? String(localized: "Path unavailable") : terminal.displayCwd
         let tab = terminal.displayTabTitle
-        return terminal.isRestarting
-            ? String(localized: "Restarting, \(path), \(tab)")
-            : "\(path), \(tab)"
+        if terminal.isRestarting {
+            return String(localized: "Restarting, \(path), \(tab)")
+        }
+        if let command = terminal.runningCommand {
+            return String(
+                localized: "Running \(command), \(path), \(tab)",
+                comment: "VoiceOver value of a Terminal row running a command. The first %@ is the command, the second its path, the third its tab.")
+        }
+        return "\(path), \(tab)"
+    }
+}
+
+struct TerminalRunningBadge: View {
+    let text: String
+    var isCommand = true
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var ink: Color { Color(uiColor: AgentStatus.working.inkUIColor) }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Group {
+                if reduceMotion {
+                    Circle().fill(ink).frame(width: 6, height: 6)
+                } else {
+                    AgentWorkingArc(lineWidth: 1.5)
+                }
+            }
+            .frame(width: 10, height: 10)
+            Text(text)
+                .font(isCommand ? .caption2.monospaced().weight(.medium) : .caption2.weight(.semibold))
+                .lineLimit(1)
+        }
+        .padding(.leading, 5)
+        .padding(.trailing, 7)
+        .padding(.vertical, 2)
+        .foregroundStyle(ink)
+        .background(Color(uiColor: AgentStatus.working.tintUIColor).opacity(0.15), in: Capsule())
+        .accessibilityHidden(true)
+    }
+}
+
+enum TerminalRunningCount {
+    static func text(_ count: Int) -> String {
+        String(
+            localized: "Terminals running count", defaultValue: "\(count) running",
+            comment: "Shells running a command in a collapsed Workspace or Host of the Terminals list.")
+    }
+}
+
+private struct CappedWidth: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        return subview.sizeThatFits(capped(proposal))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+
+    private func capped(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: min(proposal.width ?? maxWidth, maxWidth), height: proposal.height)
     }
 }
 
@@ -730,6 +808,10 @@ private struct TerminalWorkspaceHeader: View {
                         .font(.subheadline)
                         .foregroundStyle(Color(uiColor: .tertiaryLabel))
                 }
+                if workspace.isCollapsed, workspace.runningCount > 0 {
+                    TerminalRunningBadge(text: TerminalRunningCount.text(workspace.runningCount), isCommand: false)
+                        .fixedSize()
+                }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
@@ -786,6 +868,10 @@ private struct TerminalHostHeader: View {
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(.fill.tertiary, in: Capsule())
+                    if group.runningCount > 0 {
+                        TerminalRunningBadge(text: TerminalRunningCount.text(group.runningCount), isCommand: false)
+                            .fixedSize()
+                    }
                 }
                 // The Workspace chevrons' weight and ink, as the Agents
                 // tab's Host header draws it.
@@ -802,8 +888,7 @@ private struct TerminalHostHeader: View {
         .textCase(nil)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(group.hostName), \(group.readiness.text)")
-        .accessibilityValue(
-            group.opensConnectionDetail ? "" : group.isCollapsed ? "Collapsed" : "Expanded")
+        .accessibilityValue(hostAccessibilityValue)
         .accessibilityHint(
             group.opensConnectionDetail
                 ? String(localized: "Shows why this Host can't connect.")
@@ -813,6 +898,13 @@ private struct TerminalHostHeader: View {
 
     /// A failing Host never expands; its chevron points at the sheet.
     private var isFolded: Bool { group.isCollapsed || group.opensConnectionDetail }
+
+    private var hostAccessibilityValue: String {
+        if group.opensConnectionDetail { return "" }
+        guard group.isCollapsed else { return String(localized: "Expanded") }
+        guard group.runningCount > 0 else { return String(localized: "Collapsed") }
+        return [String(localized: "Collapsed"), TerminalRunningCount.text(group.runningCount)].joined(separator: ", ")
+    }
 }
 
 @MainActor
@@ -833,6 +925,7 @@ private struct TerminalRowKey: Equatable, Sendable {
     let hostName: String
     let cwd: String?
     let isRestarting: Bool
+    let runningCommand: String?
     let showsTab: Bool
     let liftsCard: Bool
     let isFirst: Bool
@@ -854,6 +947,7 @@ private struct TerminalRowKey: Equatable, Sendable {
             && lhs.hostName == rhs.hostName
             && lhs.cwd == rhs.cwd
             && lhs.isRestarting == rhs.isRestarting
+            && lhs.runningCommand == rhs.runningCommand
             && lhs.showsTab == rhs.showsTab
             && lhs.liftsCard == rhs.liftsCard
             && lhs.isFirst == rhs.isFirst

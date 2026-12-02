@@ -315,6 +315,8 @@ final class ConsoleStore {
     @ObservationIgnored private var terminalTransportGenerations: [Host.ID: UInt64] = [:]
     @ObservationIgnored private var isRebuilding = false
     @ObservationIgnored private var rebuildCoalesceTask: Task<Void, Never>?
+    @ObservationIgnored private var runningCommands = TerminalRunningCommands()
+    @ObservationIgnored private var runningCommandCheck: Task<Void, Never>?
     @ObservationIgnored private var dirtyHostIDs: Set<Host.ID> = []
     @ObservationIgnored private var needsFullRebuild = false
     #if DEBUG
@@ -3354,7 +3356,7 @@ final class ConsoleStore {
             }
             return lhs.paneID < rhs.paneID
         }
-        if terminals != nextTerminals { terminals = nextTerminals }
+        publishTerminals(nextTerminals)
         pruneStalePendingTitleRenames()
         // Ahead of the Agents: a detail must never find its Agent in neither.
         let nextDeparted = current.flatMap { $0.departedAgentsByPane.values }
@@ -3372,6 +3374,20 @@ final class ConsoleStore {
         let liveAgents = Set(agents.map(\.id))
         let awaiting = hostsAwaitingSnapshot
         rowChanges.retain { liveAgents.contains($0) || awaiting.contains($0.hostID) }
+    }
+
+    private func publishTerminals(_ next: [ConsoleTerminal]) {
+        let settled = runningCommands.settle(next, now: .now)
+        if terminals != settled.terminals { terminals = settled.terminals }
+        runningCommandCheck?.cancel()
+        runningCommandCheck = settled.nextCheck.map { deadline in
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(until: deadline, clock: .continuous)
+                guard let self, !Task.isCancelled else { return }
+                runningCommandCheck = nil
+                publishTerminals(terminals)
+            }
+        }
     }
 
     private func pruneComposerSessions(scopedHostIDs: Set<Host.ID>?) {

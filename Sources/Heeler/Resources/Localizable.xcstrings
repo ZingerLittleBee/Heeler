@@ -57824,6 +57824,35 @@
         }
       }
     },
+    "Running %@, %@, %@" : {
+      "comment" : "VoiceOver value of a Terminal row running a command. The first %@ is the command, the second its path, the third its tab.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Running %1$@, %2$@, %3$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ を実行中、%2$@、%3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在运行 %1$@，%2$@，%3$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在執行 %1$@，%2$@，%3$@"
+          }
+        }
+      }
+    },
     "Running on Host…" : {
       "localizations" : {
         "ja" : {
@@ -66032,6 +66061,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此處的終端機會繼承它，因此讀取 Herdr 變數的程式可能會誤以為自己在 Herdr 內執行。"
+          }
+        }
+      }
+    },
+    "Terminals running count" : {
+      "comment" : "Shells running a command in a collapsed Workspace or Host of the Terminals list.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%lld running"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "実行中 %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个运行中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個執行中"
           }
         }
       }

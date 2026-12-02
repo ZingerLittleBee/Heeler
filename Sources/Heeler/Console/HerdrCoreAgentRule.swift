@@ -229,6 +229,10 @@ enum HerdrCoreAgentRule {
         "grok-build": "grok",
     ]
 
+    static func isShell(_ program: String) -> Bool {
+        shells.contains(program)
+    }
+
     private static let shells: Set<String> = [
         "sh", "bash", "zsh", "fish", "dash", "ksh", "nu", "elvish", "xonsh", "tcsh", "csh", "ion",
         "pwsh", "powershell", "cmd",
