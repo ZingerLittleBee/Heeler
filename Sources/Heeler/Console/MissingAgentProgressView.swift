@@ -111,30 +111,14 @@ enum HostLink: Hashable {
     case open
 }
 
-struct HostLinkStatus<Actions: View>: View {
+struct HostLinkStatus: View {
     let link: HostLink
     let hostName: String?
     let title: String
     let detail: String?
-    let palette: TerminalThemePalette
-    let colorScheme: ColorScheme?
-    let backdrop: Bool
-    let actions: Actions
-
-    init(
-        link: HostLink, hostName: String?, title: String, detail: String?,
-        palette: TerminalThemePalette, colorScheme: ColorScheme?, backdrop: Bool = false,
-        @ViewBuilder actions: () -> Actions
-    ) {
-        self.link = link
-        self.hostName = hostName
-        self.title = title
-        self.detail = detail
-        self.palette = palette
-        self.colorScheme = colorScheme
-        self.backdrop = backdrop
-        self.actions = actions()
-    }
+    var palette = TerminalThemePalette.system
+    var colorScheme: ColorScheme?
+    var backdrop = false
 
     @State private var mountedWindow = WindowReference()
     @State private var area: CGRect = .zero
@@ -162,8 +146,8 @@ struct HostLinkStatus<Actions: View>: View {
         return min(max(top - (area.midY - contentHeight / 2), -slack), slack)
     }
 
-    private static var padding: CGFloat { 24 }
-    private static var spacing: CGFloat { 28 }
+    private static let padding: CGFloat = 24
+    private static let spacing: CGFloat = 28
 
     private var status: some View {
         VStack(spacing: Self.spacing) {
@@ -171,21 +155,18 @@ struct HostLinkStatus<Actions: View>: View {
                 link: link, hostName: hostName ?? String(localized: "Host"), palette: palette)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: link)
                 .accessibilityHidden(true)
-            VStack(spacing: 20) {
-                VStack(spacing: 4) {
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(palette.foreground)
-                    if let detail {
-                        Text(detail)
-                            .font(.subheadline)
-                            .foregroundStyle(palette.foreground.opacity(0.7))
-                            .multilineTextAlignment(.center)
-                    }
+            VStack(spacing: 4) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(palette.foreground)
+                if let detail {
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(palette.foreground.opacity(0.7))
+                        .multilineTextAlignment(.center)
                 }
-                .accessibilityElement(children: .combine)
-                actions
             }
+            .accessibilityElement(children: .combine)
         }
         .frame(maxWidth: 320)
         .padding(Self.padding)
@@ -203,7 +184,7 @@ struct HostLinkStatus<Actions: View>: View {
     }
 }
 
-extension HostLinkStatus where Actions == EmptyView {
+extension HostLinkStatus {
     init(
         link: HostLink, hostName: String?, title: String, detail: String?,
         theme: TerminalThemeOption, appearance: ColorScheme, backdrop: Bool = false
@@ -212,8 +193,7 @@ extension HostLinkStatus where Actions == EmptyView {
             link: link, hostName: hostName, title: title, detail: detail,
             palette: theme.palette(for: appearance),
             colorScheme: theme.chromeColorScheme(for: appearance),
-            backdrop: backdrop
-        ) { EmptyView() }
+            backdrop: backdrop)
     }
 }
 
