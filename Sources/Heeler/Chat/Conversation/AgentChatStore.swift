@@ -336,6 +336,9 @@ final class AgentChatStore {
     /// Where the user's confirmation of a candidate stands.
     private(set) var pickConfirmation = ChatPickConfirmation.none
     private(set) var switchListing = ChatSwitchListing.notAsked
+    private(set) var leftConversation: ChatLeftConversation?
+    @ObservationIgnored private var switchHold: ChatSwitchHold?
+    @ObservationIgnored private var switchFollowTask: Task<Void, Never>?
     /// From `retry()` until a turn of the loop that began after it ends,
     /// so Check Again shows the look it asked for.
     private(set) var isRetrying = false
@@ -965,6 +968,8 @@ final class AgentChatStore {
     /// The Agent or its Host is gone.
     func end() {
         hasEnded = true
+        switchFollowTask?.cancel()
+        switchFollowTask = nil
         viewers.removeAll()
         isVisible = false
         warmedPrefetchKey = nil
@@ -1469,6 +1474,7 @@ final class AgentChatStore {
                 dismissedLaunchNotices.clear(hostID: source.hostID, terminalID: previousTerminalID)
             }
             forgetStaleSession()
+            forgetSwitch()
             codexReportCheck = nil
             evidenceReason = nil
             dismissedLaunchNotice = dismissedLaunchNotices.dismissedNotice(
@@ -1975,6 +1981,7 @@ final class AgentChatStore {
             blocked.update(activity: ChatAgentActivity(fresh.status))
             noteActivity(ChatAgentActivity(fresh.status))
             forgetStaleSession()
+            forgetSwitch()
             codexReportCheck = nil
             needsLaunchCheck = true
             needsCodexHoldCheck = true
@@ -2281,8 +2288,53 @@ final class AgentChatStore {
     /// program left for its home screen reads as none.
     private func resolveReported(_ session: AgentSessionInfo?) -> ConversationReference.Resolution {
         let resolved = ConversationReference.resolve(session)
+        if let switchHold {
+            if resolved == switchHold.left { return .bound(switchHold.target) }
+            self.switchHold = nil
+        }
         if let staleSession, resolved == .bound(staleSession) { return .noSession }
         return resolved
+    }
+
+    func followSwitch(
+        to candidate: ChatSessionCandidate, in list: ChatSwitchList, leaving left: ChatLeftConversation.Side,
+        targetTitle: String?, keepingTo pin: TerminalCorePin? = nil
+    ) async {
+        let target = ConversationReference(program: program, sessionID: candidate.conversationID)
+        leftConversation = ChatLeftConversation(left: left, targetID: candidate.sessionID, targetTitle: targetTitle)
+        switchListing = .notAsked
+        guard source.sessionEvidence != nil else {
+            let reported = ConversationReference.resolve(agent.agentSession)
+            switchHold = reported == .bound(target) ? nil : ChatSwitchHold(left: reported, target: target)
+            needsCodexHoldCheck = true
+            adopt(resolveReported(agent.agentSession))
+            needsAgentRefresh = true
+            wake()
+            return
+        }
+        if program != .claude, let picks = source.picks, let process = list.process {
+            try? await picks.confirm(candidate, process, pin)
+        }
+        sessionEvidenceMayHaveChanged()
+        switchFollowTask?.cancel()
+        switchFollowTask = Task { [weak self] in
+            for delay in ChatLeftConversation.followChecks {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self, self.currentConversationID != candidate.sessionID else { return }
+                self.sessionEvidenceMayHaveChanged()
+            }
+        }
+    }
+
+    func dismissLeftConversation() {
+        leftConversation = nil
+    }
+
+    private func forgetSwitch() {
+        switchHold = nil
+        leftConversation = nil
+        switchFollowTask?.cancel()
+        switchFollowTask = nil
     }
 
     /// Why Chat shows no conversation while it awaits a session from herdr:

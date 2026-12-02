@@ -66,3 +66,21 @@ enum ChatSwitchListing: Equatable, Sendable {
     case listed(ChatSwitchList)
     case unavailable(String)
 }
+
+struct ChatSwitchHold: Equatable, Sendable {
+    let left: ConversationReference.Resolution
+    let target: ConversationReference
+}
+
+struct ChatLeftConversation: Equatable, Sendable {
+    static let followChecks: [Duration] = [.seconds(1), .seconds(3), .seconds(6), .seconds(12)]
+
+    struct Side: Equatable, Sendable {
+        let sessionID: String?
+        let title: String?
+    }
+
+    let left: Side
+    let targetID: String
+    let targetTitle: String?
+}
