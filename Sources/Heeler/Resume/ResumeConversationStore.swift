@@ -77,8 +77,6 @@ final class ResumeConversationStore {
             recents.preferredHostID(in: hosts) ?? (choices.count == 1 ? choices.first?.servers.first?.id : nil)
     }
 
-    // MARK: Host
-
     var hostChoices: [LaunchHostChoice] { LaunchHostChoice.grouped(hosts) }
 
     var selectedHostChoice: LaunchHostChoice? {
@@ -131,8 +129,6 @@ final class ResumeConversationStore {
             }
         return LoadKey(hostID: selectedHostID, programs: programs, generation: loadGeneration)
     }
-
-    // MARK: Loading
 
     func load() async {
         guard let hostID = selectedHostID, case .reads(let programs) = availability else {
@@ -200,8 +196,6 @@ final class ResumeConversationStore {
         while directory.count > 1, directory.hasSuffix("/") { directory.removeLast() }
         return directory
     }
-
-    // MARK: The list
 
     var isLoading: Bool { listings.values.contains(.loading) }
 
@@ -281,8 +275,6 @@ final class ResumeConversationStore {
         .contains { $0.localizedStandardContains(query) }
     }
 
-    // MARK: Preview
-
     func preview(_ listed: ListedConversation) async -> ChatCandidatePreview {
         let program = listed.conversation.program.chatProgram
         guard let hostID = selectedHostID, let host = hosts.first(where: { $0.id == hostID }),
@@ -296,8 +288,6 @@ final class ResumeConversationStore {
             directories: listed.conversation.directory.map { [$0] } ?? [], context: ChatProjectionContext(),
             now: { Date() })
     }
-
-    // MARK: Resuming
 
     var isResuming: Bool {
         if case .resuming = resumeState { return true }

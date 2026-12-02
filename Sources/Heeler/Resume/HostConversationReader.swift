@@ -66,8 +66,6 @@ struct HostConversationReader: Sendable {
         return path
     }
 
-    // MARK: Claude Code
-
     private func claude(in root: String, account: String?, since cutoff: UInt32) async throws -> [ListedConversation] {
         let projects = RemoteFilePath.join(root, "projects")
         guard
@@ -149,8 +147,6 @@ struct HostConversationReader: Sendable {
         }
     }
 
-    // MARK: Codex
-
     private func codex(
         in root: String, account: String?, since cutoff: UInt32, today: Date
     ) async throws -> [ListedConversation] {
@@ -226,8 +222,6 @@ struct HostConversationReader: Sendable {
             case threadName = "thread_name"
         }
     }
-
-    // MARK: Antigravity CLI
 
     private func agy(in root: String, account: String?, since cutoff: UInt32) async throws -> [ListedConversation] {
         guard
