@@ -28,6 +28,7 @@ struct AgentChatSource: Sendable {
     var isSavedChat: (@MainActor @Sendable () -> Bool)? = nil
     var resumedSession: @MainActor @Sendable () -> AgentSessionInfo? = { nil }
     var rememberSwitch: (@MainActor @Sendable (_ reported: String?, _ target: String) -> Void)? = nil
+    var forgetSwitch: (@MainActor @Sendable () -> Void)? = nil
     /// The Agent's pane, which a Blocked card reads and answers.
     var screen: BlockedScreenIO = .unavailable
     /// A herdr-core Host reports no session, so Chat checks the Agent's process
@@ -2363,6 +2364,7 @@ final class AgentChatStore {
             else { return }
             shown.isUnconfirmed = true
             self.leftConversation = shown
+            self.releaseUnconfirmedHold(on: target)
         }
         guard source.sessionEvidence != nil else {
             let reported = reportedResolution(agent.agentSession)
@@ -2386,6 +2388,16 @@ final class AgentChatStore {
                 self.sessionEvidenceMayHaveChanged()
             }
         }
+    }
+
+    private func releaseUnconfirmedHold(on target: ConversationReference) {
+        guard switchHold?.target == target else { return }
+        switchHold = nil
+        source.forgetSwitch?()
+        needsCodexHoldCheck = true
+        adopt(resolveReported(agent.agentSession))
+        needsAgentRefresh = true
+        wake()
     }
 
     func resumedSessionMayHaveChanged() {

@@ -1479,6 +1479,9 @@ final class ConsoleStore {
             self?.rememberSwitch(
                 of: ConsoleAgent.ID(hostID: hostID, paneID: paneID), program: program, reported: reported, target: target)
         }
+        source.forgetSwitch = { [weak self] in
+            self?.followRecords.remove(ConsoleAgent.ID(hostID: hostID, paneID: paneID))
+        }
         if program == .codex, hostProjection is HostConsoleProjection {
             let agentID = agent.id
             source.isSavedChat = { [weak self] in
@@ -1692,6 +1695,14 @@ final class ConsoleStore {
             followRecords.remove(id)
             return
         }
+        if record.program == .codex, let hold = try? await projection.codexThreadHold(paneID: id.paneID),
+            !hold.threads.isEmpty,
+            !hold.threads.contains(where: { $0.caseInsensitiveCompare(record.follows) == .orderedSame })
+        {
+            if followRecords.record(for: id) == record { followRecords.remove(id) }
+            return
+        }
+        guard followRecords.record(for: id) == record, projections[id.hostID] === projection else { return }
         switch record.kind {
         case .conversationSwitch:
             let hold = ChatSwitchHold(

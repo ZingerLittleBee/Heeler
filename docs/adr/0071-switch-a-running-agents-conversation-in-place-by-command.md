@@ -27,12 +27,14 @@ next prompt.
   process group leading the pane at the switch, for up to 30 minutes. After an
   app restart it uses the record only while herdr still reports what it did at
   the switch, the Agent keeps its terminal, and the same process group leads
-  the pane; otherwise it drops it. ADR 0068's hold check still runs on the
-  target.
+  the pane, and, for Codex, while the pane's Codex holds the target or no
+  thread at all; otherwise it drops it. ADR 0068's hold check still runs on
+  the target.
 - **Say when it can't confirm.** If Chat hasn't followed the target 22 seconds
   after the switch, when its last follow check is done, the banner stops
   spinning. It says Chat couldn't confirm the switch and offers the Agent's
-  terminal.
+  terminal. On Herdr TUI Heeler also lets go of the Switch Hold and its
+  record, so Chat shows what herdr reports again.
 - **Picks on process-bound Hosts.** On herdr-core, tmux and Rex, Heeler
   writes a pick for Codex and Antigravity CLI, then checks the evidence
   again. Claude Code needs none: its session registry follows the switch.
@@ -50,12 +52,14 @@ next prompt.
 
 - Switching never kills a process. An in-place command that fails leaves the
   old conversation running.
-- A failure the program prints after Heeler's 4-second watch reads as a
-  switch Chat can't confirm, and the banner says so after 22 seconds.
+- A failure the program prints after Heeler's 4-second watch, or in words
+  Heeler doesn't know, reads as a switch Chat can't confirm: the banner says
+  so after 22 seconds, and Chat goes back to herdr's report. A switch that did
+  happen then shows once herdr reports it, at the next prompt.
 - An app restart before herdr catches up keeps the target for 30 minutes.
   After that, or when the pane's process can't be read, Chat shows the old
   conversation until the next prompt.
 - A conversation changed from the terminal while the app was closed, in the
   same process, still reads as the target until the next prompt. For Codex,
-  ADR 0068's check hides it only if Codex holds another thread; Antigravity
-  CLI has no such check on Herdr TUI.
+  the record goes only if Codex holds another thread; Antigravity CLI has no
+  such check on Herdr TUI.

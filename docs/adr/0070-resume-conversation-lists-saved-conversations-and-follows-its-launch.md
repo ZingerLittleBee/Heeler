@@ -55,7 +55,8 @@ that is already on screen in its terminal (Codex 0.172.0 and herdr 0.9.5,
   also writes the seed on the device, with the process group whose arguments
   name the conversation, for up to 30 minutes. After an app restart it uses
   the seed only while herdr still reports no conversation for the Agent, the
-  Agent keeps its terminal, and the same process group leads the pane. On
+  Agent keeps its terminal, the same process group leads the pane, and, for
+  Codex, the pane's Codex holds that conversation or no thread at all. On
   herdr-core, tmux and Rex, process evidence binds as before
   ([ADR 0034](0034-herdr-core-chat-binds-sessions-from-host-evidence.md)); the seed
   only marks the conversation as held.
@@ -84,5 +85,5 @@ that is already on screen in its terminal (Codex 0.172.0 and herdr 0.9.5,
   first prompt as before.
 - A conversation the user changes from the terminal while the app is closed,
   in the same process and before any prompt, still reads as the resumed one.
-  For Codex, ADR 0068's check hides it only if Codex holds another thread.
+  For Codex, the seed goes only if Codex holds another thread.
 - A Workspace whose first Pane has moved to another directory is not reused.
