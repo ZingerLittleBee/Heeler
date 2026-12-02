@@ -15,6 +15,7 @@ See docs/agents/store-screenshots.md for the whole flow.
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import plistlib
@@ -373,6 +374,8 @@ class Rig:
             prefs["agent.detail-surface"] = "chat"
             prefs["agent.back-header-expanded"] = True
             prefs["app-appearance"] = "dark"
+            prefs["whats-new.last-prompt"] = datetime.datetime(2100, 1, 1)
+            prefs["whats-new.chat-resume-tip-done"] = True
             for key in PREF_KEYS_TO_CLEAR:
                 prefs.pop(key, None)
             plist.parent.mkdir(parents=True, exist_ok=True)
