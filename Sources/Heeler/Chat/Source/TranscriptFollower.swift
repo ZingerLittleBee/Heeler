@@ -55,11 +55,11 @@ struct TranscriptFollower: Sendable {
     enum Change: Equatable, Sendable {
         case unchanged
         case appended([ChatLine])
-        /// The file was rewritten in place (`replaced == false`), is a
-        /// different file (`replaced == true`), or grew by more than one poll
-        /// reads. Everything delivered before is stale; the lines are a fresh
-        /// tail window.
+        /// The file was rewritten in place (`replaced == false`) or is a
+        /// different file (`replaced == true`). Everything delivered before is
+        /// stale; the lines are a fresh tail window.
         case reset([ChatLine], replaced: Bool)
+        case skippedAhead([ChatLine])
         /// The file is gone. The follower keeps its state; the owner keeps
         /// what it showed and looks for the file again.
         case missing
@@ -214,7 +214,10 @@ struct TranscriptFollower: Sendable {
             // Reading on would show the backlog page by page, oldest first,
             // before what the Agent is doing now.
             if size - readOffset > UInt64(limits.pollBudget) {
-                return try await reload(files, status: status)
+                let continuesRead = try await anchorStillMatches(files)
+                let change = try await reload(files, status: status)
+                guard continuesRead, case .reset(let lines, replaced: false) = change else { return change }
+                return .skippedAhead(lines)
             }
         }
         let anchorLength = tailAnchor.count
