@@ -10,9 +10,6 @@ extension HerdrCoreSessionBinder {
     /// A bound check reads only the rollouts the process holds, and a process
     /// holding more than this reads as holding too many to say.
     static let heldRolloutLimit = 8
-    /// `session_meta`, line 1, carries the base instructions, which reach tens of
-    /// kilobytes.
-    private static let rolloutHeadLimit = 256 * 1024
     static let codexHomeVariable = "CODEX_HOME"
     /// `app-server --managed-daemon`, and its `app-server daemon pid-update-loop`.
     static let codexDaemonArguments = ["--managed-daemon", "app-server", "pid-update-loop"]
@@ -36,9 +33,9 @@ extension HerdrCoreSessionBinder {
         if rollouts.count > Self.heldRolloutLimit || Self.holdsALockWithoutItsRollout(process, rollouts: rollouts) {
             return multipleSessions
         }
-        var roots: [RolloutHead] = []
+        var roots: [CodexRolloutHead] = []
         for rollout in rollouts {
-            guard let head = try await readRolloutHead(rollout) else { return cannotTell }
+            guard let head = try await CodexRolloutHead.read(rollout, files: files) else { return cannotTell }
             if head.isRoot { roots.append(head) }
         }
         if roots.count > 1 { return multipleSessions }
@@ -128,18 +125,13 @@ extension HerdrCoreSessionBinder {
         return locks.count == 1
     }
 
-    struct HeldRollout {
-        let path: String
-        let name: CodexRolloutFileName
-    }
-
     /// A thread-writer lock with no held rollout of its thread is a thread with
     /// nothing to read yet, and the screen may be on it: the first prompt after
     /// `/new` leaves this while the old rollout stays held (Codex CLI 0.165.0,
     /// `host-evidence/codex/no-daemon-after-new.json`). A name no recording shows
     /// could be any thread's.
     private static func holdsALockWithoutItsRollout(
-        _ process: HostProcessReader.Facts, rollouts: [HeldRollout]
+        _ process: HostProcessReader.Facts, rollouts: [CodexRolloutSegment]
     ) -> Bool {
         guard case .value(let files) = process.openFiles else { return false }
         let threads = Set(rollouts.compactMap { ConversationReference.canonicalUUID($0.name.threadID) })
@@ -156,14 +148,14 @@ extension HerdrCoreSessionBinder {
 
     /// The process's open files that are rollouts. Its thread-writer locks and
     /// anything else it holds are not.
-    static func rollouts(heldBy process: HostProcessReader.Facts) -> [HeldRollout] {
+    static func rollouts(heldBy process: HostProcessReader.Facts) -> [CodexRolloutSegment] {
         guard case .value(let files) = process.openFiles else { return [] }
         return files.compactMap { path in
             guard path.contains("/sessions/") || path.contains("/archived_sessions/"),
                 let leaf = path.split(separator: "/").last,
                 let name = CodexRolloutFileName(fileName: String(leaf)), !name.isCompressed
             else { return nil }
-            return HeldRollout(path: path, name: name)
+            return CodexRolloutSegment(path: path, name: name)
         }
     }
 
@@ -177,61 +169,6 @@ extension HerdrCoreSessionBinder {
             threads.insert(thread)
         }
         return threads
-    }
-
-    struct RolloutHead {
-        let threadID: String
-        let isRoot: Bool
-        let directory: String?
-    }
-
-    /// Line 1, when it is one `session_meta` naming the thread the file is named
-    /// for. A head cut short or unreadable says nothing about whether this is the
-    /// root, so the caller binds nothing.
-    func readRolloutHead(_ rollout: HeldRollout) async throws -> RolloutHead? {
-        let slice = try await files.read(
-            RemoteFileRange(path: rollout.path, offset: 0, maxBytes: Self.rolloutHeadLimit))
-        guard slice.length != nil, let newline = slice.data.firstIndex(of: UInt8(ascii: "\n")),
-            let line = try? JSONDecoder().decode(
-                RolloutSessionMeta.self, from: slice.data[slice.data.startIndex..<newline]),
-            line.type == "session_meta", let threadID = ConversationReference.canonicalUUID(line.payload.id),
-            threadID == ConversationReference.canonicalUUID(rollout.name.threadID)
-        else { return nil }
-        let payload = line.payload
-        let isRoot = payload.parentThreadID == nil && payload.threadSource != "subagent" && payload.sourceIsPlain
-        return RolloutHead(
-            threadID: threadID, isRoot: isRoot, directory: payload.cwd.flatMap { $0.hasPrefix("/") ? $0 : nil })
-    }
-
-    /// `source` is a word for a root (`cli`, `vscode`) and an object naming the
-    /// parent for a subagent (Codex CLI 0.165.0, `host-evidence/codex`).
-    private struct RolloutSessionMeta: Decodable {
-        struct Payload: Decodable {
-            let id: String
-            let parentThreadID: String?
-            let threadSource: String?
-            let sourceIsPlain: Bool
-            let cwd: String?
-
-            private enum CodingKeys: String, CodingKey {
-                case id, cwd, source
-                case parentThreadID = "parent_thread_id"
-                case threadSource = "thread_source"
-            }
-
-            init(from decoder: any Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                id = try container.decode(String.self, forKey: .id)
-                parentThreadID = try? container.decodeIfPresent(String.self, forKey: .parentThreadID)
-                threadSource = try? container.decodeIfPresent(String.self, forKey: .threadSource)
-                cwd = try? container.decodeIfPresent(String.self, forKey: .cwd)
-                sourceIsPlain =
-                    !container.contains(.source) || (try? container.decode(String.self, forKey: .source)) != nil
-            }
-        }
-
-        let type: String
-        let payload: Payload
     }
 
     // MARK: Grok Build

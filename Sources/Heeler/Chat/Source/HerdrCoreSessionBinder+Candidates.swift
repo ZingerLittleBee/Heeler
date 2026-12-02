@@ -218,7 +218,7 @@ extension HerdrCoreSessionBinder {
     private func heldCodexRoots(of process: HostProcessReader.Facts) async throws -> [Found] {
         var found: [Found] = []
         for rollout in Self.rollouts(heldBy: process).prefix(Self.heldRolloutLimit) {
-            guard let head = try await readRolloutHead(rollout), head.isRoot else { continue }
+            guard let head = try await CodexRolloutHead.read(rollout, files: files), head.isRoot else { continue }
             found.append(Found(session: head.threadID))
         }
         return found
@@ -270,16 +270,11 @@ extension HerdrCoreSessionBinder {
         var sawFolder = false
         func listTranscripts(in key: String) async throws {
             guard
-                let listing = try await files.list(
-                    RemoteFileListingRequest(
-                        directory: RemoteFilePath.join(projects, key), kinds: [.regular], nameSuffixes: [".jsonl"]))
+                let transcripts = try await ClaudeTranscriptLocator.transcripts(
+                    inProject: RemoteFilePath.join(projects, key), files: files)
             else { return }
             sawFolder = true
-            for entry in listing.entries where (entry.status.size ?? 0) > 0 {
-                if let session = ConversationReference.canonicalUUID(String(entry.name.dropLast(".jsonl".count))) {
-                    found.append(Found(session: session, modified: entry.status.modificationTime))
-                }
-            }
+            found += transcripts.map { Found(session: $0.sessionID, modified: $0.modified) }
         }
         for key in plan.exactKeys { try await listTranscripts(in: key) }
         // A long directory's hash differs by how Claude Code was built, so its folder
@@ -299,31 +294,19 @@ extension HerdrCoreSessionBinder {
     /// a week back from this device's clock covers any zone.
     private func recentCodex(root: String?, directories: [String]) async throws -> [Found] {
         guard let root else { return [] }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
         let today = now()
         var budget = Self.rolloutHeadBudget
         var found: [Found] = []
         for back in -1...Self.rolloutDaysBack where budget > 0 && found.count < Self.recentCandidateLimit {
-            guard let day = calendar.date(byAdding: .day, value: -back, to: today) else { continue }
-            let parts = calendar.dateComponents([.year, .month, .day], from: day)
-            guard let year = parts.year, let month = parts.month, let date = parts.day else { continue }
-            let folder = RemoteFilePath.join(
-                root, "sessions", String(format: "%04d", year), String(format: "%02d", month),
-                String(format: "%02d", date))
-            let listing = try await files.list(
-                RemoteFileListingRequest(
-                    directory: folder, kinds: [.regular], namePrefix: "rollout-", nameSuffixes: [".jsonl"]))
-            for entry in (listing?.entries ?? []).sorted(by: { $0.name > $1.name })
+            guard let folder = CodexTranscriptLocator.dayFolder(in: root, daysBefore: back, today) else { continue }
+            for rollout in try await CodexTranscriptLocator.rollouts(in: folder, files: files)
             where budget > 0 && found.count < Self.recentCandidateLimit {
-                guard let name = CodexRolloutFileName(fileName: entry.name) else { continue }
                 budget -= 1
                 guard
-                    let head = try await readRolloutHead(
-                        HeldRollout(path: RemoteFilePath.join(folder, entry.name), name: name)),
+                    let head = try await CodexRolloutHead.read(rollout.segment, files: files),
                     head.isRoot, let directory = head.directory, directories.contains(directory)
                 else { continue }
-                found.append(Found(session: head.threadID, modified: entry.status.modificationTime))
+                found.append(Found(session: head.threadID, modified: rollout.modified))
             }
         }
         return found

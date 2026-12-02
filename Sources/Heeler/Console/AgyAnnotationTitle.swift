@@ -506,6 +506,11 @@ final class AgyAnnotationTitleStore {
         }
     }
 
+    func rootConversationID(for row: ConsoleAgent) -> String? {
+        guard hasResolvedState(for: row) else { return nil }
+        return entries[row.id]?.known.rootID
+    }
+
     func isKnownUntitled(for row: ConsoleAgent) -> Bool {
         guard row.agent.kind == ChatProgram.agy.rawValue,
             let entry = entries[row.id],

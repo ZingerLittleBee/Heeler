@@ -26,6 +26,8 @@ extension ConsoleView {
                     Button("New Agent") { startAgentRequest = StartAgentRequest() }
                         .buttonStyle(.borderedProminent)
                         .hoverEffect(.highlight)
+                    Button("Resume Conversation…") { isResumingConversation = true }
+                        .hoverEffect(.highlight)
                 }
             }
         case .noAgentsOnHost(let hostName):

@@ -92,6 +92,29 @@ enum ChatPickConfirmation: Equatable, Sendable {
 enum ChatCandidatePreview: Equatable, Sendable {
     case conversation(title: String?, entries: [ChatEntry])
     case unreadable(String)
+
+    private static let entryLimit = 40
+
+    static func read(
+        _ reference: ConversationReference, cacheKey: ChatCacheKey, files: ChatHostFiles,
+        adapter: ChatTranscriptAdapter, transcriptRoot: String?, directories: [String],
+        context: ChatProjectionContext, now: @escaping @Sendable () -> Date
+    ) async -> Self {
+        let engine = ChatConversationEngine(
+            reference: reference, cacheKey: cacheKey, files: files, cache: VolatileChatTranscriptCache(),
+            adapter: adapter, transcriptRoot: transcriptRoot, now: now)
+        let snapshot = await engine.open(directories: directories, context: context)
+        if case .unavailable(let reason) = snapshot.phase { return .unreadable(reason.explanation) }
+        if let failure = snapshot.readFailure { return .unreadable(failure.presentation.message) }
+        let entries = snapshot.transcript.entries.filter { entry in
+            switch entry.content {
+            case .user, .assistant: true
+            default: false
+            }
+        }
+        guard !entries.isEmpty else { return .unreadable(String(localized: "This conversation has no messages to show yet.")) }
+        return .conversation(title: snapshot.transcript.title, entries: Array(entries.suffix(entryLimit)))
+    }
 }
 
 struct ChatTimeoutRetry: Equatable, Sendable {
@@ -554,6 +577,11 @@ final class AgentChatStore {
     /// herdr reports a session of its own.
     @ObservationIgnored private var continuedSession: ConversationReference?
     private var followed: ConversationReference?
+
+    var followedConversation: ConversationReference? {
+        if program == .agy, let agyRootSessionID { return ConversationReference(program: .agy, sessionID: agyRootSessionID) }
+        return followed
+    }
     /// The root conversation's id for the Antigravity CLI transcript now
     /// followed, and every session id (root or subagent) already found to
     /// resolve to it. herdr's `PreInvocation` hook reports each subagent step
@@ -2566,28 +2594,16 @@ final class AgentChatStore {
     func previewCandidate(_ candidate: ChatSessionCandidate) async -> ChatCandidatePreview {
         guard case .listed(let list) = candidates else { return .unreadable(String(localized: "This list is out of date.")) }
         let reference = ConversationReference(program: program, sessionID: candidate.conversationID)
-        let engine = ChatConversationEngine(
-            reference: reference,
+        let preview = await ChatCandidatePreview.read(
+            reference,
             cacheKey: ChatCacheKey(
                 hostID: source.hostID, socketLocation: source.socketLocation, reference: reference,
                 coreScope: transcriptCacheScope),
-            files: source.files, cache: VolatileChatTranscriptCache(), adapter: source.adapter,
-            transcriptRoot: list.transcriptRoot, now: now)
-        let snapshot = await engine.open(directories: list.directories, context: projectionContext)
-        if case .unavailable(let reason) = snapshot.phase { return .unreadable(reason.explanation) }
-        if let failure = snapshot.readFailure { return .unreadable(failure.presentation.message) }
-        let entries = snapshot.transcript.entries.filter { entry in
-            switch entry.content {
-            case .user, .assistant: true
-            default: false
-            }
-        }
-        guard !entries.isEmpty else { return .unreadable(String(localized: "This conversation has no messages to show yet.")) }
-        previewedCandidates.insert(candidate.id)
-        return .conversation(title: snapshot.transcript.title, entries: Array(entries.suffix(Self.previewEntryLimit)))
+            files: source.files, adapter: source.adapter, transcriptRoot: list.transcriptRoot,
+            directories: list.directories, context: projectionContext, now: now)
+        if case .conversation = preview { previewedCandidates.insert(candidate.id) }
+        return preview
     }
-
-    private static let previewEntryLimit = 40
 
     /// Stores the user's choice as the Terminal's label, which the next check adopts
     /// on this device and any other. Only a candidate the user has read can go, and

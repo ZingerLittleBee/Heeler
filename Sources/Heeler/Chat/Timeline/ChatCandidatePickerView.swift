@@ -6,6 +6,10 @@ import SwiftUI
 struct ChatCandidatePickerView: View {
     static let title = String(localized: "Choose a Conversation")
 
+    static func untitledConversation(_ sessionID: String) -> String {
+        String(localized: "Conversation \(String(sessionID.prefix(8)))")
+    }
+
     /// Why a list is empty. Antigravity CLI's list never holds its directory's
     /// conversations, since agy files them by ID (ADR 0034), so it cannot say the
     /// directory has none.
@@ -99,7 +103,7 @@ private struct CandidateRow: View {
 extension ChatSessionCandidate {
     fileprivate var displayTitle: String {
         if let title, !title.isEmpty { return title }
-        return String(localized: "Conversation \(String(sessionID.prefix(8)))")
+        return ChatCandidatePickerView.untitledConversation(sessionID)
     }
 
     fileprivate var detail: String {
@@ -138,16 +142,8 @@ private struct ChatCandidatePreviewView: View {
                     "Can't Show This Conversation", systemImage: "exclamationmark.bubble",
                     description: Text(message))
             case .conversation(_, let entries):
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        ForEach(entries) { entry in
-                            PreviewRow(entry: entry)
-                        }
-                    }
-                    .padding()
-                }
-                .defaultScrollAnchor(.bottom)
-                .safeAreaInset(edge: .bottom) { confirmation }
+                ChatPreviewTimeline(entries: entries)
+                    .safeAreaInset(edge: .bottom) { confirmation }
             }
         }
         .navigationTitle(previewTitle)
@@ -157,7 +153,7 @@ private struct ChatCandidatePreviewView: View {
 
     private var previewTitle: String {
         if case .conversation(let title?, _) = preview, !title.isEmpty { return title }
-        return String(localized: "Conversation \(String(candidate.sessionID.prefix(8)))")
+        return ChatCandidatePickerView.untitledConversation(candidate.sessionID)
     }
 
     @ViewBuilder
@@ -195,6 +191,22 @@ private struct ChatCandidatePreviewView: View {
         }
         .buttonStyle(.borderedProminent)
         .accessibilityIdentifier("chat.useConversation")
+    }
+}
+
+struct ChatPreviewTimeline: View {
+    let entries: [ChatEntry]
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                ForEach(entries) { entry in
+                    PreviewRow(entry: entry)
+                }
+            }
+            .padding()
+        }
+        .defaultScrollAnchor(.bottom)
     }
 }
 
