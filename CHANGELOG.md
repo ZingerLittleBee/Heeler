@@ -17,7 +17,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
-- Show the buttons under **No Agents**, **No Hosts** and **No Terminals** as full-width buttons in the system's style, with **New Agent**, **Add Host** and **New Terminal** first. The Agents tab's **+** menu also offers **New Terminal**, and **Back to Agents** under **Agent Gone** looks like the buttons on **Chat**'s status screens. (PR #TBD)
+- Show the buttons under **No Agents**, **No Hosts**, **No Terminals** and **Agent Gone** as the capsule buttons on **Chat**'s status screens, with **New Agent**, **Add Host** and **New Terminal** first. The Agents tab's **+** menu also offers **New Terminal**. (PR #TBD)
 - Find the website at [heelerapp.com](https://heelerapp.com) and the docs at [docs.heelerapp.com](https://docs.heelerapp.com). Links to the old addresses open the same page there, and the app's docs links use the new address. (PR #958)
 - Show a Devin CLI or Droid conversation's session ID in the **Chat** header title beside the model, with **Copy Session ID** in the **More** menu, instead of in a separate strip below the header. (PR #957)
 - Show every status in the Dynamic Island with its count, and the computer's letter when you have two or more computers. Touch and hold shows up to three Agent cards and the rest counted by status. With several computers, the one with an Agent that needs you shows first; otherwise the one that changed most recently. (PR #848)
