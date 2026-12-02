@@ -46,7 +46,7 @@ enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
     func arguments(resuming sessionID: String) -> [String] {
         switch self {
         case .claude: ["--resume", sessionID]
-        case .codex: ["resume", sessionID]
+        case .codex: ["--no-daemon", "resume", sessionID]
         case .agy: ["--conversation", sessionID]
         }
     }
