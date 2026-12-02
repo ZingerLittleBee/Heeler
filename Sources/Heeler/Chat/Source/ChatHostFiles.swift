@@ -11,6 +11,7 @@ import Foundation
 struct ChatHostFiles: Sendable {
     var queryDevin: (@Sendable (DevinSessionQuery) async throws -> DevinSessionPage)?
     var amp: AmpChatConnection?
+    var scanConversations: (@Sendable (HostConversationScan.Request) async throws -> HostConversationScan.Listing)?
     /// Stats a path, following symlinks; nil when it does not exist.
     let status: @Sendable (_ path: String) async throws -> RemoteFileStatus?
     /// Lists a directory's matching entries; nil when it does not exist.

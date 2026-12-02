@@ -2174,7 +2174,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
 
     func chatHostFiles() -> ChatHostFiles {
         let session = session
-        return ChatHostFiles(
+        var files = ChatHostFiles(
             status: { path in
                 try await session.withTransport { $0.hostServices }
                     .fileStatus(atPath: RemoteFilePath.windowsForSFTP(path))
@@ -2211,6 +2211,10 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 let data = try await HostHelperFiles(host: host).readUsageAccountFile()
                 return try UsageAccountFile.decode(data).directories(for: kind)
             })
+        files.scanConversations = { request in
+            try await session.withTransport { $0.hostServices }.scanConversations(request)
+        }
+        return files
     }
 
     func remoteHomeDirectory() async throws -> String {
