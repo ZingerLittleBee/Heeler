@@ -315,7 +315,7 @@ final class ResumeConversationStore {
 
     func placement(for listed: ListedConversation) -> ResumePlacement? {
         guard let selectedHostID else { return nil }
-        return console.resumePlacement(for: listed.conversation, on: selectedHostID)
+        return console.resumePlacement(for: listed.conversation, on: selectedHostID, home: home)
     }
 
     var workspaces: [ConsoleWorkspace] {
@@ -343,7 +343,7 @@ final class ResumeConversationStore {
         do {
             let placement: ResumePlacement
             if listed.conversation.program.keepsDirectory {
-                guard let resolved = console.resumePlacement(for: listed.conversation, on: hostID) else {
+                guard let resolved = console.resumePlacement(for: listed.conversation, on: hostID, home: home) else {
                     resumeState = .idle
                     return
                 }

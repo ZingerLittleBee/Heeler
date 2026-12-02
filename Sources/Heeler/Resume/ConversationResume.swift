@@ -73,12 +73,20 @@ enum ResumePlacement: Hashable, Sendable {
 }
 
 extension ConsoleStore {
-    func resumePlacement(for conversation: ResumableConversation, on hostID: Host.ID) -> ResumePlacement? {
+    func resumePlacement(
+        for conversation: ResumableConversation, on hostID: Host.ID, home: String?
+    ) -> ResumePlacement? {
         guard conversation.program.keepsDirectory, let directory = conversation.directory else { return nil }
-        let wanted = Self.trimmedDirectory(directory)
-        let matching = workspaces(for: hostID).first { workspace in
-            [workspace.launchDirectory, workspace.checkoutPath].contains { $0.map(Self.trimmedDirectory) == wanted }
-        }
+        let comparable = { (path: String) in RemoteHostPath.abbreviatingHome(Self.trimmedDirectory(path), home: home) }
+        let wanted = comparable(directory)
+        let candidates = workspaces(for: hostID)
+        let matching =
+            candidates.first { workspace in
+                [workspace.launchDirectory, workspace.checkoutPath].contains { $0.map(comparable) == wanted }
+            }
+            ?? candidates.first { workspace in
+                rootDirectory(ofWorkspace: workspace.id, on: hostID).map(comparable) == wanted
+            }
         if let matching { return .workspace(id: matching.id, directory: directory) }
         return .newWorkspace(directory: directory)
     }
@@ -122,6 +130,12 @@ extension ConsoleStore {
         let naming = program.chatProgram.sessionNaming
         endedResumes.seed(
             id, with: AgentSessionInfo(agent: naming.agent, kind: .id, source: naming.source, value: sessionID))
+    }
+
+    private func rootDirectory(ofWorkspace workspaceID: String, on hostID: Host.ID) -> String? {
+        terminals(on: hostID, workspaceID: workspaceID)
+            .min { ($0.tabPosition ?? .max, $0.snapshotOrder) < ($1.tabPosition ?? .max, $1.snapshotOrder) }?
+            .pane.cwd
     }
 
     private static func trimmedDirectory(_ path: String) -> String {
