@@ -115,12 +115,17 @@ struct ChatConversationSwitch {
     private func watch(after before: ANSIScreen, command: String, program: ChatProgram, sessionID: String) async
         -> ChatSwitchOutcome
     {
-        let earlier = Set(before.rows.map(\.trimmedText))
+        let earlier = Dictionary(before.rows.map { ($0.trimmedText, 1) }, uniquingKeysWith: +)
         var settled = 0
         for _ in 0..<Self.watchPolls {
             guard (try? await pause(.milliseconds(250))) != nil else { break }
             guard let screen = try? await io.readScreen() else { continue }
-            let added = screen.rows.map(\.trimmedText).filter { !$0.isEmpty && !earlier.contains($0) }
+            var seen: [String: Int] = [:]
+            let added = screen.rows.map(\.trimmedText).filter { row in
+                guard !row.isEmpty else { return false }
+                seen[row, default: 0] += 1
+                return seen[row, default: 0] > earlier[row, default: 0]
+            }
             if let failure = Self.failure(in: added, program: self.program, sessionID: sessionID) {
                 return .refused(failure)
             }
@@ -154,7 +159,7 @@ struct ChatConversationSwitch {
             anywhere = ["Failed to resume", "Not resumed"]
             nearID = ["was not found", "sessions matching"]
         case .codex:
-            anywhere = ["No saved chat found", "is disabled while a task is in progress"]
+            anywhere = ["No saved chat found", "Failed to resume", "is disabled while a task is in progress"]
             nearID = []
         case .agy:
             anywhere = ["Failed to resume", "is disabled while"]
