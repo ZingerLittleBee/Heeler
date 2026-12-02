@@ -2194,7 +2194,14 @@ final class ConsoleStore {
     ) async throws {
         guard !hasLeftCore(corePin, on: hostID) else { throw leftCoreError(on: hostID) }
         let closing = terminalIDs(of: agents.filter { $0.hostID == hostID && $0.agent.paneID == paneID })
-        try await projection(for: hostID).closePane(paneID)
+        let closingID = ConsoleAgent.ID(hostID: hostID, paneID: paneID)
+        endedResumes.closedByUser.insert(closingID)
+        do {
+            try await projection(for: hostID).closePane(paneID)
+        } catch {
+            endedResumes.closedByUser.remove(closingID)
+            throw error
+        }
         forgetFiles(openedBy: closing, on: hostID)
         flushScheduledRebuild()
     }
@@ -3916,6 +3923,8 @@ final class ConsoleStore {
                 !projection.isAwaitingSnapshot,
                 projection.agentsByPane[paneID] == nil, projection.departedAgentsByPane[paneID] == nil,
                 !projection.panesAwaitingForeground.contains(paneID),
+                !endedResumes.closedByUser.contains(agent.id),
+                projection.terminalsByPane[paneID] != nil || projection.host.serverKind == .tmux,
                 let store = chatStores[agent.id], store.isVisible, store.resumeTarget != nil,
                 !store.conversation.transcript.entries.isEmpty
             else { continue }
@@ -3924,6 +3933,11 @@ final class ConsoleStore {
             held[agent.id] = departed
         }
         if held != endedResumes.held { endedResumes.held = held }
+        if !endedResumes.closedByUser.isEmpty {
+            endedResumes.closedByUser = endedResumes.closedByUser.filter { id in
+                agents.contains { $0.id == id } || byHost[id.hostID]?.agentsByPane[id.paneID] != nil
+            }
+        }
         let listed = listedAgentIDs
         let resuming = endedResumes.isResuming
         endedResumes.retainSeeds { listed.contains($0) || resuming }

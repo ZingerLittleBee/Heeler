@@ -84,6 +84,7 @@ final class EndedAgentResumes {
     private(set) var phases: [ConsoleAgent.ID: EndedResumePhase] = [:]
     private(set) var marks: [ConsoleAgent.ID: [ChatResumeMark]] = [:]
     @ObservationIgnored var held: [ConsoleAgent.ID: ConsoleAgent] = [:]
+    @ObservationIgnored var closedByUser: Set<ConsoleAgent.ID> = []
     @ObservationIgnored private(set) var seeds: [ConsoleAgent.ID: AgentSessionInfo] = [:]
 
     var isResuming: Bool {
