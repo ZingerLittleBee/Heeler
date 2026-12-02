@@ -185,6 +185,17 @@ Close.
   description holds, so the detail shows an HTML block as a browser would
   show its text, a line for each block element, and drops inline tags but
   `<br>`. Pictures and videos inside it show as above.
+- **A detail shows the newest comments under the description.** The detail
+  read also asks for the conversation's last 50 comments (`latestComments`,
+  an alias beside the row's count), each with its author, time, Markdown and
+  rendered HTML. They show oldest first, a card each, laid out as the
+  description is, pictures and videos included; `GitHubStore.mediaURL` signs
+  their addresses again through the same read. A comment by the item's author
+  is marked Author, one by an app's bot Bot. A comment GitHub minimized says
+  why, and Show opens it. When GitHub holds older comments, a row above the
+  first opens the item in the browser. A pull request's cards, like its
+  count, are its conversation comments: its reviews and their line comments
+  are not read.
 - **Send to Agent puts a message in a running Agent's Composer.** From a
   detail, a sheet asks what the Agent should do, worded as one English
   sentence and the item's address (not localized, ADR 0041, and shown before
@@ -397,6 +408,9 @@ Close.
 
 ## Considered options
 
+- **Every comment, a page at a time.** Most items have fewer than 50, and
+  GitHub's own page folds the middle of a long thread. Older pages would need
+  a cursor kept per detail across reads, which every pull and write repeats.
 - **A token kept by Heeler, through OAuth or a pasted token.** It would read
   GitHub without a Host. It puts a credential on the phone that can act for
   the account everywhere, and the maintainer ruled it out.

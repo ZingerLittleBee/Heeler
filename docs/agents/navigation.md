@@ -379,7 +379,9 @@ is [DemoChatSample](../../Sources/Heeler/Demo/DemoChatSample.swift).
   [GitHubMediaLoader](../../Sources/Heeler/GitHub/GitHubMediaLoader.swift)
   from addresses `GitHubStore.mediaURL` keeps signed; animations play through
   [AnimatedImageView](../../Sources/Heeler/Chat/Timeline/AnimatedImageView.swift),
-  also in the viewer. Send to Agent:
+  also in the viewer. The comments under it are `GitHubCommentView` in
+  GitHubItemScreen, from `GitHubItemDetail.comments`, which the same read
+  fills. Send to Agent:
   `GitHubSendLink` from the detail sets `ConsoleView.gitHubSendRequest`, which
   `GitHubSendSheetPresenter` in
   [GitHubSendSheet](../../Sources/Heeler/GitHub/GitHubSendSheet.swift) shows;
