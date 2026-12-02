@@ -279,9 +279,9 @@ struct TerminalListView: View {
             if !hosts.offeringNewItem(
                 listsTerminals: true, capabilities: { console.capabilities(for: $0.id) }
             ).isEmpty {
-                Button("New Terminal", action: onNewTerminal)
-                    .buttonStyle(.borderedProminent)
-                    .hoverEffect(.highlight)
+                EmptyStateActions {
+                    EmptyStateButton("New Terminal", prominence: .primary, action: onNewTerminal)
+                }
             }
         }
     }
