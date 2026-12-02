@@ -378,7 +378,7 @@ struct AgentComposerView: View {
                 }
                 .overlay(alignment: .top) { keyboardGrabber }
                 .composerDropDestination(
-                    isEnabled: ComposerDropPolicy.acceptsDrops(in: inputMode) && offersAdd,
+                    isEnabled: ComposerDropPolicy.acceptsDrops(in: inputMode) && offersAttachments,
                     isTargeted: $isDropTargeted,
                     accept: { store.acceptDrop($0) }
                 )
@@ -609,7 +609,7 @@ struct AgentComposerView: View {
     /// would drop the focus and any keyboard handoff in flight.
     private var editorRow: some View {
         HStack(spacing: 8) {
-            if isCollapsed, offersAdd {
+            if isCollapsed, offersAddMenu {
                 addMenu
                     .modifier(ComposerVoiceCover(isCovered: coversEditorRow))
             }
@@ -789,25 +789,7 @@ struct AgentComposerView: View {
 
     private var leadingActions: some View {
         HStack(spacing: 8) {
-            if offersAdd { addMenu }
-
-            Menu {
-                AgentActionMenuContent(
-                    actions: actions,
-                    sections: AgentActionMenuPolicy.composerMoreSections)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(secondaryActionTint)
-                    .frame(width: 32, height: 32)
-                    .background(secondaryActionTint.opacity(0.14), in: Circle())
-                    .frame(width: 44, height: 44)
-                    .contentShape(.circle)
-                    .accessibilityLabel("More")
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens Agent actions")
-            .agentCloseConfirmation(actions.closeConfirmation)
+            if offersAddMenu { addMenu }
 
             if let links = linkPresentation {
                 Button {
@@ -862,8 +844,13 @@ struct AgentComposerView: View {
         ComposerVoiceBar(voice: store.voice) { store.voice.cancel() }
     }
 
-    private var offersAdd: Bool {
+    private var offersAttachments: Bool {
         actions.addImage != nil || actions.addFile != nil
+    }
+
+    private var offersAddMenu: Bool {
+        AgentActionMenuPolicy.offersItems(
+            in: AgentActionMenuPolicy.composerAddSections, actions: actions)
     }
 
     private var addMenu: some View {
@@ -882,7 +869,7 @@ struct AgentComposerView: View {
                 .accessibilityLabel("Add")
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Adds an image or file to the draft")
+        .accessibilityHint("Adds an image, a file, a skill or a snippet to the draft")
     }
 
     private func sendDraft() {

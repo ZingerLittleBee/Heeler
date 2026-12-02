@@ -87,9 +87,10 @@ enum AgentActionMenuSection: Equatable, Hashable, Sendable, CaseIterable {
     case navigation
     /// Attachments for the draft.
     case addAttachments
-    /// Session tools: the Chat/terminal switch first, then the rest; Skills
-    /// before Snippets matches the Keys keyboard tab order.
+    /// Session tools: the Chat/terminal switch first, then the rest.
     case sessionTools
+    /// Skills before Snippets matches the Keys keyboard tab order.
+    case draftTools
     /// Rename / close / worktree lifecycle.
     case agentLifecycle
 
@@ -100,23 +101,35 @@ enum AgentActionMenuSection: Equatable, Hashable, Sendable, CaseIterable {
         case .addAttachments:
             [.addImage, .pasteImage, .addFile]
         case .sessionTools:
-            [.showChat, .showAgentTerminal, .openTerminal, .changes, .newAgent, .skills, .snippets]
+            [.showChat, .showAgentTerminal, .openTerminal, .changes, .newAgent]
+        case .draftTools:
+            [.skills, .snippets]
         case .agentLifecycle:
             [.worktreeDetails, .renameAgent, .renameWorkspace, .closeAgent]
         }
     }
 }
 
-/// Availability and visibility rules shared by Composer Add/More and Direct
+/// Availability and visibility rules shared by Composer Add and Direct
 /// Input's combined More menu.
 enum AgentActionMenuPolicy {
-    static let composerAddSections: [AgentActionMenuSection] = [.addAttachments]
-    static let composerMoreSections: [AgentActionMenuSection] = [
-        .navigation, .sessionTools, .agentLifecycle,
+    static let composerAddSections: [AgentActionMenuSection] = [.addAttachments, .draftTools]
+    static let headerAgentSections: [AgentActionMenuSection] = [.sessionTools, .agentLifecycle]
+    static let headerAgentHiddenItems: Set<AgentActionMenuItem> = [
+        .showChat, .showAgentTerminal, .openTerminal, .changes,
     ]
     static let directInputMoreSections: [AgentActionMenuSection] = [
-        .navigation, .addAttachments, .sessionTools, .agentLifecycle,
+        .navigation, .addAttachments, .sessionTools, .draftTools, .agentLifecycle,
     ]
+
+    static func offersItems(
+        in sections: [AgentActionMenuSection],
+        actions: AgentComposerActions
+    ) -> Bool {
+        sections.contains { section in
+            section.items.contains { isVisible($0, actions: actions) }
+        }
+    }
 
     /// Optional entries hide entirely when their action is absent.
     static func isVisible(
@@ -228,10 +241,11 @@ enum AgentActionMenuPolicy {
     }
 }
 
-/// One menu body for Composer Add, Composer More, and Direct Input More.
+/// One menu body for Composer Add and Direct Input More.
 struct AgentActionMenuContent: View {
     let actions: AgentComposerActions
     let sections: [AgentActionMenuSection]
+    var hiddenItems: Set<AgentActionMenuItem> = []
     /// When set, draft-owned items restore Composer before running (Direct Input).
     var restoreComposerThen: ((@escaping () -> Void) -> Void)? = nil
 
@@ -239,7 +253,7 @@ struct AgentActionMenuContent: View {
         ForEach(sections, id: \.self) { @Sendable section in
             MainActorContent {
                 let visible = section.items.filter {
-                    AgentActionMenuPolicy.isVisible($0, actions: actions)
+                    !hiddenItems.contains($0) && AgentActionMenuPolicy.isVisible($0, actions: actions)
                 }
                 if !visible.isEmpty {
                     Section {

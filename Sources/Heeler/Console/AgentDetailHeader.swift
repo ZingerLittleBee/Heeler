@@ -55,6 +55,7 @@ struct AgentDetailHeader: View {
     /// Nil where the detail stands beside the list rather than over it.
     let onBack: (() -> Void)?
     var actions: [AgentDetailHeaderAction] = []
+    var agentActions: AgentComposerActions?
     /// Nil for a screen with one surface, such as a shell terminal.
     var surfaceSwitch: AgentDetailSurfaceSwitch?
     /// Nil for a screen that names nothing, such as a shell terminal.
@@ -116,6 +117,8 @@ struct AgentDetailHeader: View {
         }
         .padding(.leading, trailingSafeInset)
         .foregroundStyle(palette.foreground)
+        .agentCloseConfirmation(
+            controlPlacement == .verticalToolbar ? agentActions?.closeConfirmation : nil)
     }
 
     @ViewBuilder
@@ -143,7 +146,7 @@ struct AgentDetailHeader: View {
         case .floating:
             AgentDetailHeaderTrailingControls(
                 palette: palette, isExpanded: $isExpanded, actions: actions,
-                surfaceSwitch: surfaceSwitch)
+                agentActions: agentActions, surfaceSwitch: surfaceSwitch)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
                 trailingWidth = $0
             }
@@ -368,13 +371,14 @@ struct AgentDetailHeaderBarControls: ToolbarContent {
     let palette: TerminalThemePalette
     @Binding var isExpanded: Bool
     var actions: [AgentDetailHeaderAction] = []
+    var agentActions: AgentComposerActions?
     var surfaceSwitch: AgentDetailSurfaceSwitch?
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             AgentDetailHeaderTrailingControls(
                 palette: palette, isExpanded: $isExpanded, actions: actions,
-                surfaceSwitch: surfaceSwitch)
+                agentActions: agentActions, surfaceSwitch: surfaceSwitch)
         }
         .toolbarItemBackground(.hidden)
     }
@@ -386,6 +390,7 @@ struct AgentDetailHeaderTrailingControls: View {
     let palette: TerminalThemePalette
     @Binding var isExpanded: Bool
     let actions: [AgentDetailHeaderAction]
+    var agentActions: AgentComposerActions?
     let surfaceSwitch: AgentDetailSurfaceSwitch?
 
     /// A bar button's glyph size and weight, as Show Sidebar beside these
@@ -417,7 +422,8 @@ struct AgentDetailHeaderTrailingControls: View {
     /// item that folds or unfolds the header.
     private func moreMenu(width: CGFloat) -> some View {
         Menu {
-            AgentDetailHeaderMenuItems(actions: actions, isExpanded: $isExpanded)
+            AgentDetailHeaderMenuItems(
+                actions: actions, agentActions: agentActions, isExpanded: $isExpanded)
         } label: {
             Image(systemName: "ellipsis")
                 .font(Self.glyphFont)
@@ -430,6 +436,7 @@ struct AgentDetailHeaderTrailingControls: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .accessibilityLabel("More")
+        .agentCloseConfirmation(agentActions?.closeConfirmation)
     }
 }
 
@@ -478,6 +485,7 @@ private struct AgentDetailSurfaceGlyph: View {
 /// or unfolds the header.
 private struct AgentDetailHeaderMenuItems: View {
     let actions: [AgentDetailHeaderAction]
+    let agentActions: AgentComposerActions?
     @Binding var isExpanded: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -492,6 +500,16 @@ private struct AgentDetailHeaderMenuItems: View {
                         Text(verbatim: subtitle)
                     }
                 }
+            }
+        }
+        if let agentActions {
+            Menu {
+                AgentActionMenuContent(
+                    actions: agentActions,
+                    sections: AgentActionMenuPolicy.headerAgentSections,
+                    hiddenItems: AgentActionMenuPolicy.headerAgentHiddenItems)
+            } label: {
+                Label("Agent", systemImage: "ellipsis.circle")
             }
         }
         Button(
@@ -513,6 +531,7 @@ private struct AgentDetailHeaderMenuItems: View {
 private struct AgentDetailHeaderVerticalBarControls: ToolbarContent {
     @Binding var isExpanded: Bool
     let actions: [AgentDetailHeaderAction]
+    let agentActions: AgentComposerActions?
     let surfaceSwitch: AgentDetailSurfaceSwitch?
     let onBack: (() -> Void)?
 
@@ -533,7 +552,8 @@ private struct AgentDetailHeaderVerticalBarControls: ToolbarContent {
             .visibilityPriority(.high)
         }
         ToolbarOverflowMenu {
-            AgentDetailHeaderMenuItems(actions: actions, isExpanded: $isExpanded)
+            AgentDetailHeaderMenuItems(
+                actions: actions, agentActions: agentActions, isExpanded: $isExpanded)
         }
     }
 }
@@ -650,6 +670,7 @@ extension View {
         palette: TerminalThemePalette,
         isExpanded: Binding<Bool>,
         actions: [AgentDetailHeaderAction],
+        agentActions: AgentComposerActions? = nil,
         surfaceSwitch: AgentDetailSurfaceSwitch? = nil,
         onBack: (() -> Void)? = nil
     ) -> some View {
@@ -657,18 +678,18 @@ extension View {
             #if compiler(>=6.4)
             if #available(iOS 27.1, *), placement == .verticalToolbar {
                 AgentDetailHeaderVerticalBarControls(
-                    isExpanded: isExpanded, actions: actions,
+                    isExpanded: isExpanded, actions: actions, agentActions: agentActions,
                     surfaceSwitch: surfaceSwitch, onBack: onBack)
             } else if placement == .horizontalToolbar {
                 AgentDetailHeaderBarControls(
                     palette: palette, isExpanded: isExpanded, actions: actions,
-                    surfaceSwitch: surfaceSwitch)
+                    agentActions: agentActions, surfaceSwitch: surfaceSwitch)
             }
             #else
             if placement == .horizontalToolbar {
                 AgentDetailHeaderBarControls(
                     palette: palette, isExpanded: isExpanded, actions: actions,
-                    surfaceSwitch: surfaceSwitch)
+                    agentActions: agentActions, surfaceSwitch: surfaceSwitch)
             }
             #endif
         }

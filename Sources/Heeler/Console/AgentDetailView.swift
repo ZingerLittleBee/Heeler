@@ -517,10 +517,8 @@ struct AgentDetailView: View {
                 // status. Chat is rebuilt only when its own Workspace's did.
                 MainActorContent {
                     let drawer = workspaceDrawer
-                    let canOpenTerminal = canOpenTerminal
                     KeyedContent(
-                        key: AgentChatSurfaceKey(
-                            pass: contentPass.number, drawer: drawer, canOpenTerminal: canOpenTerminal)
+                        key: AgentChatSurfaceKey(pass: contentPass.number, drawer: drawer)
                     ) {
                         AgentChatSurfaceView(
                             agent: agent,
@@ -536,8 +534,6 @@ struct AgentDetailView: View {
                             isOnStage: { isVisible() && showsChatSurface },
                             onSwitch: onSwitch,
                             onClosed: onClosed,
-                            canOpenTerminal: canOpenTerminal,
-                            isOpeningTerminal: openTerminal.isOpening || isResolvingTerminal,
                             openTerminal: { openWorkspaceTerminal() },
                             showChanges: offersChanges ? { changes.open() } : nil,
                             showFiles: offersFiles ? { showFiles() } : nil,
@@ -972,16 +968,14 @@ private struct AgentChatSurfaceKey: Equatable, Sendable {
     let selectedPaneID: String?
     let offersNewTerminal: Bool
     let isCreatingTerminal: Bool
-    let canOpenTerminal: Bool
 
     @MainActor
-    init(pass: Int, drawer: WorkspaceTerminalDrawer?, canOpenTerminal: Bool) {
+    init(pass: Int, drawer: WorkspaceTerminalDrawer?) {
         self.pass = pass
         terminals = drawer?.terminals
         selectedPaneID = drawer?.selectedPaneID
         offersNewTerminal = drawer?.onNewTerminal != nil
         isCreatingTerminal = drawer?.isCreatingTerminal ?? false
-        self.canOpenTerminal = canOpenTerminal
     }
 }
 
