@@ -581,21 +581,6 @@ final class HostConsoleProjection: ConsoleHostProjection {
         return agent
     }
 
-    func restartAgent(_ restart: AgentRestart, named name: String, inPane paneID: String) async throws {
-        try await session.withTransportOnce { transport in
-            if restart.environment.isEmpty {
-                _ = try await transport.startAgent(restart.launchRequest(name: name), inPane: paneID)
-                return
-            }
-            let process = try await transport.paneProcessInfo(paneID: paneID)
-            guard let shell = process.shellPid, process.foregroundProcessGroupID == shell else {
-                throw ResumeFailure(message: AgentRestart.shellNotReady)
-            }
-            try await transport.sendPaneInput(PaneSendInputParams(paneID: paneID, keys: ["enter"], text: restart.typedLine))
-        }
-        scheduleResync()
-    }
-
     @discardableResult
     func startAgentInNewWorktree(
         _ request: AgentLaunchRequest, worktree: WorktreeSpec

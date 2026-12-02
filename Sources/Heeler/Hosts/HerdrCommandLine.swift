@@ -53,7 +53,7 @@ enum HerdrCommandLine {
     /// shells read neither, so each `'` and `\` goes outside the quotes as
     /// `\'` or `\\`, which all four shells read alike. It walks Unicode
     /// scalars, not Characters, so a combining mark cannot hide a quote.
-    static func word(_ value: String) -> String {
+    private static func word(_ value: String) -> String {
         if value.isEmpty { return "''" }
         if value.utf8.allSatisfy(isShellSafe) { return value }
         var quoted = String.UnicodeScalarView()

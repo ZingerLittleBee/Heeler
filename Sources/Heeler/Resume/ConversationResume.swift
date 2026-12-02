@@ -93,8 +93,7 @@ extension ConsoleStore {
 
     @discardableResult
     func resume(
-        _ conversation: ResumableConversation, at placement: ResumePlacement, on hostID: Host.ID,
-        following followedSessionID: String? = nil
+        _ conversation: ResumableConversation, at placement: ResumePlacement, on hostID: Host.ID
     ) async throws -> Agent {
         let kind = conversation.program.agentKind
         var environment: [String: String] = [:]
@@ -122,7 +121,7 @@ extension ConsoleStore {
         }
         seedResume(
             ConsoleAgent.ID(hostID: hostID, paneID: started.paneID), program: conversation.program,
-            sessionID: followedSessionID ?? conversation.sessionID)
+            sessionID: conversation.sessionID)
         return started
     }
 

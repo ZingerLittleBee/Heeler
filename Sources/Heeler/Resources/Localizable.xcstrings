@@ -697,7 +697,6 @@
         }
       }
     },
-    "%@ didn't start in the terminal. Open Terminal to see what happened, then try again." : {},
     "%@ didn't switch: %@" : {
       "localizations" : {
         "en" : {
@@ -820,7 +819,6 @@
         }
       }
     },
-    "%@ exited" : {},
     "%@ failed." : {
       "localizations" : {
         "ja" : {
@@ -31862,7 +31860,6 @@
         }
       }
     },
-    "Heeler doesn't know which folder the conversation ran in. Open Terminal to resume it there." : {},
     "Heeler doesn't type feedback into Grok Build's permissions. Add it in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -56284,9 +56281,6 @@
     "Resume Conversation" : {},
     "Resume in %@" : {},
     "Resume in New Workspace" : {},
-    "Resumed" : {},
-    "Resumed · %@" : {},
-    "Resuming…" : {},
     "Retry" : {
       "localizations" : {
         "ja" : {
@@ -59867,7 +59861,6 @@
         }
       }
     },
-    "Show Agent" : {},
     "Show Agent Terminal" : {
       "localizations" : {
         "ja" : {
@@ -71150,7 +71143,6 @@
         }
       }
     },
-    "The conversation continues in another Agent." : {},
     "The conversation file cannot be read" : {
       "localizations" : {
         "ja" : {
@@ -71173,8 +71165,6 @@
         }
       }
     },
-    "The conversation is saved on %@. Resume it to keep going where it stopped." : {},
-    "The conversation is saved on the Host. Resume it to keep going where it stopped." : {},
     "The coordination server must be an https URL. Fix it in Advanced." : {
       "localizations" : {
         "ja" : {
@@ -74493,7 +74483,6 @@
         }
       }
     },
-    "The terminal isn't at its shell prompt anymore, so Heeler typed nothing. Open Terminal to see what's running." : {},
     "The terminal isn't connected, so Esc wasn't sent." : {
       "comment" : "Failure when the Esc key could not be sent because the terminal is disconnected.",
       "localizations" : {
@@ -75538,7 +75527,6 @@
       }
     },
     "This Host can't start Agents right now." : {},
-    "This Host can't start an Agent for the conversation. Open Terminal to resume it there." : {},
     "This Host cannot list remote directories." : {
       "localizations" : {
         "ja" : {
