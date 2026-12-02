@@ -143,11 +143,10 @@ final class HostServerScanner {
                 Failure(
                     summary: String(localized: "No password saved"),
                     message: String(localized: "No password is saved for this Host. Edit the Host and enter one.")))
-        } catch DeviceKeyStoreError.storedKeyCorrupt {
-            return .failure(Failure(TransportError.deviceKeyCorrupt, host: host))
-        } catch RSAKeyStoreError.storedKeyCorrupt {
-            return .failure(Failure(TransportError.rsaKeyCorrupt, host: host))
         } catch {
+            if let failure = TransportError(credentialStoreError: error) {
+                return .failure(Failure(failure, host: host))
+            }
             return .failure(
                 Failure(
                     summary: String(localized: "Credentials unavailable"),

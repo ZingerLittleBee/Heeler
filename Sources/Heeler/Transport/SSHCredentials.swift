@@ -6,6 +6,7 @@ import Foundation
 /// not happened yet.
 enum SSHCredentials: Sendable {
     case ed25519(Curve25519.Signing.PrivateKey)
+    case ed25519Certificate(Curve25519.Signing.PrivateKey, Data)
     case rsaSHA512(RSAKey)
     case password(String)
 }

@@ -341,13 +341,13 @@ def free(port: int) -> bool:
 
 start = int(sys.argv[1])
 base = next(
-    (cand for cand in range(start, start + 12 * 16, 12) if all(free(cand + i) for i in range(12))),
+    (cand for cand in range(start, start + 13 * 16, 13) if all(free(cand + i) for i in range(13))),
     None,
 )
 if base is None:
-    raise SystemExit("Could not find 12 contiguous free loopback ports")
+    raise SystemExit("Could not find 13 contiguous free loopback ports")
 core = next(
-    (cand for cand in range(55400, 55464) if not (base <= cand < base + 12) and free(cand)),
+    (cand for cand in range(55400, 55464) if not (base <= cand < base + 13) and free(cand)),
     None,
 )
 if core is None:
@@ -368,6 +368,7 @@ pairing_port=$((base_port + 8))
 weak_network_port=$((base_port + 9))
 weak_network_control_port=$((base_port + 10))
 post_quantum_port=$((base_port + 11))
+cert_port=$((base_port + 12))
 
 sftp_server=""
 for candidate in /usr/libexec/sftp-server /usr/lib/openssh/sftp-server; do
@@ -446,6 +447,10 @@ ssh-keygen -q -t ed25519 -N '' -f "$fixture_dir/host_jump_target_ed25519"
 ssh-keygen -q -t ed25519 -N '' -C heeler-ci-device-key -f "$fixture_dir/device_key"
 device_key_seed="$("$fixture_python" "$repo_root/scripts/fixtures/openssh-ed25519-seed.py" "$fixture_dir/device_key")"
 cp "$fixture_dir/device_key.pub" "$fixture_dir/authorized_keys"
+ssh-keygen -q -t ed25519 -N '' -C heeler-ci-user-ca -f "$fixture_dir/user_ca"
+ssh-keygen -q -s "$fixture_dir/user_ca" -I heeler-ci-cert -n "$fixture_username" -V -1m:+1h "$fixture_dir/device_key.pub"
+user_certificate="$(tr -d '
+' < "$fixture_dir/device_key-cert.pub")"
 
 /usr/bin/openssl genrsa -out "$fixture_dir/rsa_key.pem" 3072 >/dev/null 2>&1
 chmod 600 "$fixture_dir/rsa_key.pem"
@@ -539,6 +544,7 @@ start_sshd() {
 
 { write_common_config "$modern_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-modern.pid"; echo "KexAlgorithms curve25519-sha256"; } > "$fixture_dir/sshd-modern.conf"
 { write_common_config "$post_quantum_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-pq.pid"; echo "KexAlgorithms mlkem768x25519-sha256"; } > "$fixture_dir/sshd-pq.conf"
+{ write_common_config "$cert_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-cert.pid" none | sed '/^PubkeyAcceptedAlgorithms /d'; printf '%s\n' "KexAlgorithms curve25519-sha256" "PubkeyAcceptedAlgorithms ssh-ed25519-cert-v01@openssh.com" "TrustedUserCAKeys $fixture_dir/user_ca.pub"; } > "$fixture_dir/sshd-cert.conf"
 { write_common_config "$legacy_port" "$fixture_dir/host_rsa" "$fixture_dir/sshd-legacy.pid"; echo "HostKeyAlgorithms ssh-rsa"; } > "$fixture_dir/sshd-legacy.conf"
 { write_common_config "$restricted_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-restricted.pid"; printf '%s\n' "KexAlgorithms curve25519-sha256" "MaxSessions 0"; } > "$fixture_dir/sshd-restricted.conf"
 { write_common_config "$streamlocal_global_policy_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-sl-global.pid"; printf '%s\n' "AllowTcpForwarding yes" "AllowStreamLocalForwarding no"; } > "$fixture_dir/sshd-sl-global.conf"
@@ -584,13 +590,13 @@ while True:
 ' "$stall_port" > "$fixture_dir/stall-server.log" 2>&1 &
 stall_pid=$!
 
-for name in modern pq legacy restricted sl-global sl-key jump jump-denied pairing pairing-v6; do
+for name in modern pq cert legacy restricted sl-global sl-key jump jump-denied pairing pairing-v6; do
     start_sshd "$fixture_dir/sshd-$name.conf" "$fixture_dir/sshd-$name.log"
 done
 
 "$fixture_python" - "$pairing_port" \
     "$streamlocal_socket" "$streamlocal_stale_socket" "$streamlocal_wake_failure_socket" \
-    "$modern_port" "$post_quantum_port" "$legacy_port" "$restricted_port" "$stall_port" \
+    "$modern_port" "$post_quantum_port" "$cert_port" "$legacy_port" "$restricted_port" "$stall_port" \
     "$streamlocal_global_policy_port" "$streamlocal_key_policy_port" "$jump_target_port" \
     "$jump_forwarding_denied_port" "$weak_network_port" "$weak_network_control_port" <<'PYWAIT'
 import json, os, socket, sys, time
@@ -671,8 +677,9 @@ export HEELER_SSH_E2E_WEAK_PORT="$weak_network_port"
 export HEELER_SSH_E2E_WEAK_CONTROL_PORT="$weak_network_control_port"
 
 fixture_configuration_base64=$(printf \
-    '{"host":"127.0.0.1","port":%s,"legacyPort":%s,"restrictedPort":%s,"stallPort":%s,"globalPolicyPort":%s,"keyPolicyPort":%s,"weakNetworkPort":%s,"weakNetworkControlPort":%s,"username":"%s","deviceKeySeed":"%s","rsaKeyDER":"%s","passwordFixture":null,"streamLocalSocketPath":"%s","socketPath":"%s","staleSocketPath":"%s","wakeFailureStaleSocketPath":"%s","missingSocketPath":"%s","countFilePath":"%s","homePath":"%s"}' \
+    '{"host":"127.0.0.1","port":%s,"legacyPort":%s,"restrictedPort":%s,"stallPort":%s,"certPort":%s,"userCertificate":"%s","globalPolicyPort":%s,"keyPolicyPort":%s,"weakNetworkPort":%s,"weakNetworkControlPort":%s,"username":"%s","deviceKeySeed":"%s","rsaKeyDER":"%s","passwordFixture":null,"streamLocalSocketPath":"%s","socketPath":"%s","staleSocketPath":"%s","wakeFailureStaleSocketPath":"%s","missingSocketPath":"%s","countFilePath":"%s","homePath":"%s"}' \
     "$modern_port" "$legacy_port" "$restricted_port" "$stall_port" \
+    "$cert_port" "$user_certificate" \
     "$streamlocal_global_policy_port" "$streamlocal_key_policy_port" \
     "$weak_network_port" "$weak_network_control_port" \
     "$fixture_username" "$device_key_seed" "$rsa_key_der" \

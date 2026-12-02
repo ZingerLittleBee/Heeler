@@ -850,8 +850,7 @@ actor HerdrCoreHostSession {
         if let rejection = error as? HerdrAPIError {
             return .apiRejected(code: rejection.code, message: rejection.message)
         }
-        if case DeviceKeyStoreError.storedKeyCorrupt = error { return .deviceKeyCorrupt }
-        if case RSAKeyStoreError.storedKeyCorrupt = error { return .rsaKeyCorrupt }
+        if let failure = TransportError(credentialStoreError: error) { return failure }
         return .channelFailed(detail: String(describing: error))
     }
 }

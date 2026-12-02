@@ -907,6 +907,12 @@ actor HeelerSSHTransport: Transport {
                 publicKey: deviceKey.publicKeyBlob,
                 signer: { data in try deviceKey.privateKey.signature(for: data) },
                 timeout: timeout)
+        case .ed25519Certificate(let privateKey, let certificateBlob):
+            try await connection.authenticate(
+                username: username,
+                publicKey: certificateBlob,
+                signer: { data in try privateKey.signature(for: data) },
+                timeout: timeout)
         case .rsaSHA512(let rsaKey):
             do {
                 try await connection.authenticate(

@@ -1104,6 +1104,11 @@ indirect enum TransportError: Error, Sendable, Equatable {
     /// The device's stored Ed25519 private key cannot be decoded. Reconnecting
     /// cannot repair it; the user must explicitly replace the Device Key.
     case deviceKeyCorrupt
+    /// The Device Key's stored OpenSSH user certificate has expired. Reconnecting
+    /// cannot succeed until the user pastes a renewed certificate or removes it.
+    case deviceCertificateExpired(expiredAt: Date)
+    /// The Device Key's stored OpenSSH user certificate is not valid yet.
+    case deviceCertificateNotYetValid(validAfter: Date)
     /// The stored RSA identity cannot be decoded. It must be replaced
     /// explicitly and the replacement public key registered with every Host.
     case rsaKeyCorrupt
@@ -1294,7 +1299,8 @@ indirect enum TransportError: Error, Sendable, Equatable {
             .tmuxServerNotRunning, .rexServerNotRunning, .rexSocketUnreachable, .rexRejected:
             true
         case .authenticationFailed, .tcpForwardingUnavailable,
-            .deviceKeyCorrupt, .rsaKeyCorrupt, .rsaSignatureUnsupported,
+            .deviceKeyCorrupt, .deviceCertificateExpired, .deviceCertificateNotYetValid,
+            .rsaKeyCorrupt, .rsaSignatureUnsupported,
             .hostKeyRejected, .hostKeyMismatch,
             .socketNotFound, .herdrBinaryNotFound, .herdrLauncherNotFound,
             .protocolVersionMismatch,
@@ -1372,5 +1378,24 @@ struct HerdrAPIError: Error, Sendable, Equatable {
     /// failure.
     var isCanonicalModeRefusal: Bool {
         code == "agent_start_input_failed" && message.contains("canonical mode")
+    }
+}
+
+extension TransportError {
+    /// Maps local key/certificate store failures that have dedicated
+    /// `TransportError` cases so every connection path surfaces them uniformly.
+    init?(credentialStoreError error: any Error) {
+        switch error {
+        case DeviceKeyStoreError.storedKeyCorrupt:
+            self = .deviceKeyCorrupt
+        case RSAKeyStoreError.storedKeyCorrupt:
+            self = .rsaKeyCorrupt
+        case HostCredentialsError.deviceCertificateExpired(let expiredAt):
+            self = .deviceCertificateExpired(expiredAt: expiredAt)
+        case HostCredentialsError.deviceCertificateNotYetValid(let validAfter):
+            self = .deviceCertificateNotYetValid(validAfter: validAfter)
+        default:
+            return nil
+        }
     }
 }

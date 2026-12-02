@@ -5899,6 +5899,11 @@ extension ConsoleStore {
             resolved = try credentials.credentials(for: host)
         } catch HostCredentialsError.passwordNotSet {
             throw TransportError.authenticationFailed
+        } catch {
+            if let failure = TransportError(credentialStoreError: error) {
+                throw failure
+            }
+            throw error
         }
         return SSHTransportSettings(
             host: host,

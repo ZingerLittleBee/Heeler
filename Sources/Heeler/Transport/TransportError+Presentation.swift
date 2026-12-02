@@ -81,6 +81,18 @@ extension TransportError {
                 detail: nil,
                 recoverySuggestion:
                     String(localized: "Replace it and install the new public key on the Host."))
+        case .deviceCertificateExpired(let expiredAt):
+            TransportErrorPresentation(
+                summary: String(localized: "The Device Key certificate expired"),
+                detail: String(localized: "Expired \(DeviceKeyCertificate.formatTimestamp(expiredAt))."),
+                recoverySuggestion:
+                    String(localized: "Paste a renewed OpenSSH certificate in Authentication settings, or remove the expired certificate to use the raw Device Key."))
+        case .deviceCertificateNotYetValid(let validAfter):
+            TransportErrorPresentation(
+                summary: String(localized: "The Device Key certificate is not valid yet"),
+                detail: String(localized: "Valid from \(DeviceKeyCertificate.formatTimestamp(validAfter))."),
+                recoverySuggestion:
+                    String(localized: "Wait until the certificate becomes valid, check this device's clock, or remove the certificate to use the raw Device Key."))
         case .rsaKeyCorrupt:
             TransportErrorPresentation(
                 summary: String(localized: "The RSA Key is corrupted"),
@@ -590,7 +602,7 @@ extension TransportError {
                 summary: String(localized: "The Jump Host connection dropped"),
                 detail: Self.displayedChannelDetail(detail),
                 recoverySuggestion: nil)
-        case .deviceKeyCorrupt, .rsaKeyCorrupt:
+        case .deviceKeyCorrupt, .deviceCertificateExpired, .deviceCertificateNotYetValid, .rsaKeyCorrupt:
             underlying.presentation
         case .rsaSignatureUnsupported:
             TransportErrorPresentation(

@@ -32,6 +32,7 @@ struct HostMachineDetailView: View {
     @State private var turningOn: Set<HostServerKey> = []
     @State private var switchFailure: String?
     @State private var isEditing = false
+    @State private var deviceCertificate: DeviceKeyCertificate?
     @State private var isAddingByName = false
     @State private var isShowingSetupGuide = false
     @State private var isConfirmingHostKeyReplacement = false
@@ -76,7 +77,15 @@ struct HostMachineDetailView: View {
         }
         .onChange(of: catalog.hosts) { follow() }
         // A Host reached another way is another Host to look at.
-        .task(id: connection) { await look() }
+        .task(id: connection) {
+            deviceCertificate = try? dependencies.credentials.deviceCertificate()
+            await look()
+        }
+        .onChange(of: isEditing) { _, editing in
+            if !editing {
+                deviceCertificate = try? dependencies.credentials.deviceCertificate()
+            }
+        }
         // The Console never asks about a key, so a dial it stopped at one is
         // answered by a look, which asks (ADR 0058). A key the user just
         // declined is not asked about again until they look themselves.
@@ -443,6 +452,9 @@ struct HostMachineDetailView: View {
         Section("Account") {
             LabeledContent("User", value: machine.representative.username)
             LabeledContent("Authentication", value: machine.representative.authMethod.displayName)
+            if machine.representative.authMethod == .deviceKey, let cert = deviceCertificate {
+                DeviceKeyCertificateAccountRow(certificate: cert)
+            }
         }
     }
 

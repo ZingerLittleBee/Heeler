@@ -105,6 +105,14 @@ struct PreflightReport: Equatable, Sendable {
             check = .connection
             hint =
                 String(localized: "The Device Key is corrupted. Edit this Host and choose Replace Device Key, then add the new public key to ~/.ssh/authorized_keys on every Device Key Host, or C:\\ProgramData\\ssh\\administrators_authorized_keys for an administrator account on Windows.")
+        case .deviceCertificateExpired(let expiredAt):
+            check = .connection
+            hint =
+                String(localized: "The Device Key certificate expired on \(DeviceKeyCertificate.formatTimestamp(expiredAt)). Edit this Host to paste a renewed OpenSSH certificate, or remove it to connect with the raw Device Key.")
+        case .deviceCertificateNotYetValid(let validAfter):
+            check = .connection
+            hint =
+                String(localized: "The Device Key certificate is not valid until \(DeviceKeyCertificate.formatTimestamp(validAfter)). Wait until then, check this device's clock, or remove the certificate in Edit Host.")
         case .rsaKeyCorrupt:
             check = .connection
             hint =
@@ -285,6 +293,10 @@ struct PreflightReport: Equatable, Sendable {
             String(localized: "Jump Host key changed: trusted \(known.displayString), it presented \(presented.displayString). This can be a reinstalled server or an attack — verify with its owner before trusting it.")
         case .deviceKeyCorrupt:
             String(localized: "The Device Key is corrupted, so the Jump Host could not be reached. Edit this Host and choose Replace Device Key.")
+        case .deviceCertificateExpired(let expiredAt):
+            String(localized: "The Device Key certificate expired on \(DeviceKeyCertificate.formatTimestamp(expiredAt)), so the Jump Host could not be reached. Edit this Host to paste a renewed OpenSSH certificate or remove the expired one.")
+        case .deviceCertificateNotYetValid(let validAfter):
+            String(localized: "The Device Key certificate is not valid until \(DeviceKeyCertificate.formatTimestamp(validAfter)), so the Jump Host could not be reached. Wait until then or remove the certificate in Edit Host.")
         case .rsaKeyCorrupt:
             String(localized: "The RSA Key is corrupted, so the Jump Host could not be reached. Edit this Host and choose Replace RSA Key.")
         case .rsaSignatureUnsupported:

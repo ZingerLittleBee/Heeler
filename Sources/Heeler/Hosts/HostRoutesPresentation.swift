@@ -22,7 +22,8 @@ extension TransportError {
             .hostFileUnreadable, .hostStoreUnreadable, .attachExited:
             true
         case .sshUnreachable, .jumpHostFailed, .overlayFailed, .noRouteReached,
-            .tcpForwardingUnavailable, .authenticationFailed, .deviceKeyCorrupt, .rsaKeyCorrupt,
+            .tcpForwardingUnavailable, .authenticationFailed, .deviceKeyCorrupt,
+            .deviceCertificateExpired, .deviceCertificateNotYetValid, .rsaKeyCorrupt,
             .rsaSignatureUnsupported, .hostKeyRejected, .hostKeyMismatch, .timedOut, .cancelled,
             .channelFailed:
             false

@@ -953,8 +953,7 @@ actor TmuxHostSession {
     private static func transportFailure(_ error: any Error) -> TransportError {
         if let failure = error as? TransportError { return failure }
         if error is CancellationError { return .cancelled }
-        if case DeviceKeyStoreError.storedKeyCorrupt = error { return .deviceKeyCorrupt }
-        if case RSAKeyStoreError.storedKeyCorrupt = error { return .rsaKeyCorrupt }
+        if let failure = TransportError(credentialStoreError: error) { return failure }
         return .channelFailed(detail: String(describing: error))
     }
 }

@@ -305,13 +305,11 @@ final class HostOnboardingStore {
                 check: .connection,
                 hint: String(localized: "No password is saved for this Host. Edit the Host and enter one."))
             return
-        } catch DeviceKeyStoreError.storedKeyCorrupt {
-            report = .failure(.deviceKeyCorrupt, authMethod: host.authMethod)
-            return
-        } catch RSAKeyStoreError.storedKeyCorrupt {
-            report = .failure(.rsaKeyCorrupt, authMethod: host.authMethod)
-            return
         } catch {
+            if let failure = TransportError(credentialStoreError: error) {
+                report = .failure(failure, authMethod: host.authMethod)
+                return
+            }
             report = .failure(
                 check: .connection,
                 hint: String(localized: "Could not load this Host's credentials. (\(String(describing: error)))"))
@@ -575,8 +573,17 @@ final class HostOnboardingStore {
             connect: { [weak self] in
                 let host = await MainActor.run { self?.host ?? initialHost }
                 let policy = HostKeyPolicy(knownHosts: knownHosts) { _ in false }
+                let resolved: SSHCredentials
+                do {
+                    resolved = try credentials.credentials(for: host)
+                } catch {
+                    if let failure = TransportError(credentialStoreError: error) {
+                        throw failure
+                    }
+                    throw error
+                }
                 let settings = SSHTransportSettings(
-                    host: host, credentials: try credentials.credentials(for: host),
+                    host: host, credentials: resolved,
                     hostKeyPolicy: policy, overlays: overlays)
                 if host.serverKind == .tmux {
                     let transport = try await connector.connectTmux(settings: settings)
@@ -660,6 +667,10 @@ final class HostOnboardingStore {
         do {
             resolved = try credentials.credentials(for: host)
         } catch {
+            if let failure = TransportError(credentialStoreError: error) {
+                return .failed(
+                    message: String(localized: "Tmux did not start: \(failure.presentation.message)"))
+            }
             return .failed(
                 message: String(
                     localized: "Tmux did not start: Could not load this Host's credentials. (\(String(describing: error)))"))
@@ -784,6 +795,10 @@ final class HostOnboardingStore {
         do {
             resolved = try credentials.credentials(for: host)
         } catch {
+            if let failure = TransportError(credentialStoreError: error) {
+                return .failed(
+                    message: String(localized: "Herdr Core did not start: \(failure.presentation.message)"))
+            }
             return .failed(
                 message: String(
                     localized: "Herdr Core did not start: Could not load this Host's credentials. (\(String(describing: error)))"))
