@@ -577,6 +577,11 @@ final class AgentChatStore {
     /// herdr reports a session of its own.
     @ObservationIgnored private var continuedSession: ConversationReference?
     private var followed: ConversationReference?
+
+    var followedConversation: ConversationReference? {
+        if program == .agy, let agyRootSessionID { return ConversationReference(program: .agy, sessionID: agyRootSessionID) }
+        return followed
+    }
     /// The root conversation's id for the Antigravity CLI transcript now
     /// followed, and every session id (root or subagent) already found to
     /// resolve to it. herdr's `PreInvocation` hook reports each subagent step

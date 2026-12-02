@@ -4395,22 +4395,28 @@ final class ConsoleStore {
         if let program = ChatProgram(rawValue: agent.agent.kind), !capabilities.offersChat(for: program) {
             return nil
         }
-        let host = catalog.first(where: { $0.id == agent.hostID })
-        let kind = host?.serverKind
-        let platform =
-            kind == .rex && host?.rexSocket?.isWindowsPipe == true
-            ? .nativeWindows
-            : hostPlatforms[agent.hostID] ?? (kind == .tmux || kind == .rex ? .posix : nil)
-        if let platform {
+        if let platform = chatPlatform(on: agent.hostID) {
             return AgentChatAvailability.program(
                 for: agent.agent, platform: platform,
-                readsChatOnNativeWindows: capabilities.isNativeWindowsCore || capabilities.isNativeWindowsTUI || kind == .rex,
+                readsChatOnNativeWindows: readsChatOnNativeWindows(on: agent.hostID, capabilities),
                 hasAdapter: { chatAdapter($0) != nil })
         }
         guard let host = projections[agent.hostID]?.host,
             cachedChats.agents(on: host).contains(where: { $0.id == agent.id }) else { return nil }
         return AgentChatAvailability.program(
             for: agent.agent, platform: .posix, hasAdapter: { chatAdapter($0) != nil })
+    }
+
+    private func chatPlatform(on hostID: Host.ID) -> HostPlatform? {
+        let host = catalog.first(where: { $0.id == hostID })
+        let kind = host?.serverKind
+        if kind == .rex, host?.rexSocket?.isWindowsPipe == true { return .nativeWindows }
+        return hostPlatforms[hostID] ?? (kind == .tmux || kind == .rex ? .posix : nil)
+    }
+
+    private func readsChatOnNativeWindows(on hostID: Host.ID, _ capabilities: HostCapabilities) -> Bool {
+        capabilities.isNativeWindowsCore || capabilities.isNativeWindowsTUI
+            || catalog.first(where: { $0.id == hostID })?.serverKind == .rex
     }
 
     private func syncCachedChats(_ targetProjections: [any ConsoleHostProjection]) {
@@ -5198,5 +5204,56 @@ extension ConsoleStore: GitHubHostAccess {
         agents.filter { agent in
             records.contains(agent.hostID) && !isSavedChat(agent.id) && capabilities(for: agent.hostID).composerSend
         }
+    }
+}
+
+extension ConsoleStore {
+    func chatTranscriptAdapter(for program: ChatProgram) -> ChatTranscriptAdapter? {
+        chatAdapter(program)
+    }
+
+    func readsConversations(of program: ChatProgram, on hostID: Host.ID) -> Bool {
+        let capabilities = capabilities(for: hostID)
+        guard capabilities.offersChat(for: program) else { return false }
+        return AgentChatAvailability.reads(
+            program, platform: chatPlatform(on: hostID),
+            readsChatOnNativeWindows: readsChatOnNativeWindows(on: hostID, capabilities),
+            hasAdapter: { chatAdapter($0) != nil })
+    }
+
+    func conversationHolders(on hostID: Host.ID) async -> [ResumableConversation.ID: ConsoleAgent] {
+        guard let projection = projections[hostID] else { return [:] }
+        let host = projection.host
+        let coreScope = projection.usesProcessBoundChat ? projection.chatCacheScope : nil
+        var holders: [ResumableConversation.ID: ConsoleAgent] = [:]
+        for row in projection.agentsByPane.values {
+            guard let chatProgram = ChatProgram(rawValue: row.agent.kind),
+                let program = ResumableProgram(chatProgram)
+            else { continue }
+            var sessions: [String] = []
+            if program == .agy, let root = agyTitles.rootConversationID(for: row) { sessions.append(root) }
+            if let followed = chatStores[row.id]?.followedConversation, followed.program == chatProgram {
+                sessions.append(followed.sessionID)
+            }
+            if case .bound(let reported) = ConversationReference.resolve(row.agent.agentSession),
+                reported.program == chatProgram
+            {
+                sessions.append(reported.sessionID)
+            }
+            if !projection.usesProcessBoundChat || coreScope != nil,
+                case .bound(let cached) = ConversationReference.resolve(
+                    await cachedChats.cachedSession(for: row.agent, on: host, coreScope: coreScope)),
+                cached.program == chatProgram
+            {
+                sessions.append(cached.sessionID)
+            }
+            for session in sessions {
+                let id = ResumableConversation(
+                    program: program, sessionID: ConversationReference.canonicalUUID(session) ?? session
+                ).id
+                if holders[id] == nil { holders[id] = row }
+            }
+        }
+        return holders
     }
 }
