@@ -33,7 +33,7 @@ that is already on screen in its terminal (Codex 0.172.0 and herdr 0.9.5,
 - **Titles.** A harness's own title or thread name first. Otherwise each
   visible row reads its transcript's last 64 KB and shows the latest prompt,
   the same rule a Conversation Switch uses
-  ([ADR 0072](0072-switch-a-running-agents-conversation-in-place-by-command.md)).
+  ([ADR 0071](0071-switch-a-running-agents-conversation-in-place-by-command.md)).
 - **Where it starts.** Claude Code and Codex start in the Workspace already
   open at the conversation's directory: its launch directory, its checkout,
   or the directory of its first Pane, compared relative to the Host's home.

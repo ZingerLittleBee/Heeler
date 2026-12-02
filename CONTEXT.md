@@ -612,7 +612,7 @@ Moving a running Agent to another of its program's conversations from Chat,
 by typing the program's `/resume <id>` into a terminal whose screen shows an
 empty input box. The Agent stays the same and the conversation it leaves stays
 saved. Refused while the Agent works or waits on the user, or when another
-Agent holds the target; not offered on native Windows Hosts (ADR 0072).
+Agent holds the target; not offered on native Windows Hosts (ADR 0071).
 _Avoid_: resume (Resume Conversation starts a new Agent)
 
 **Account**:
