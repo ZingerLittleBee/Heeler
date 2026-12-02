@@ -30,6 +30,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- List Agents installed with npm, such as Codex from `npm i -g @openai/codex`, under **New Agent** on a Herdr TUI Host when Node.js comes from nvm, fnm, Volta or another version manager, or npm installs into a prefix of its own. They were missing even though they ran in the Host's terminal. (PR #975)
 - Show an Agent's new title in its **Chat** header and the Agents list as soon as its terminal title changes on a Herdr TUI Host, such as after switching a Claude Code Agent to another conversation with `/resume`. The title of the conversation it left stayed until the Agent's status changed or the Host reconnected. (PR #974)
 - Read a long web address under **Links** without hyphens that are not part of it. The address now wraps at the edge of its row, and **Copy Link** still copies it exactly. (PR #970)
 - Load **Chat** again on the next read when the SFTP channel it reads the conversation through fails, showing **Connection dropped** meanwhile. Chat said "The conversation file cannot be read" with "SFTP status 0" and advice to check the file's permissions on the Host, which were never the cause, and kept reading over the channel that had just failed, so the error could repeat until the channel closed on its own. (PR #960)
