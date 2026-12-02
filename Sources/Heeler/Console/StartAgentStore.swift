@@ -1388,6 +1388,11 @@ final class StartAgentStore {
         }
     }
 
+    static func launchFailureMessage(for error: any Error, starting kind: SupportedAgentKind) -> String {
+        if let failure = error as? ResumeFailure { return failure.message }
+        return message(for: error, launched: .kind(kind, arguments: [], name: kind.rawValue))
+    }
+
     private static func message(for error: any Error, launched launch: Launch) -> String {
         switch error {
         case TransportError.sshUnreachable:

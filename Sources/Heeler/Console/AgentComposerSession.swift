@@ -164,6 +164,7 @@ final class AgentSettingOverrides {
     var lastSwitchHasNoAnswer = false
     /// Shared by all Chat windows while a menu reads or changes the terminal.
     var switchingSetting: Setting?
+    var isSwitchingConversation = false
 
     private(set) var permissionLaunch: ClaudePermissionMode.Launch?
     private var livePermissionMode: String?

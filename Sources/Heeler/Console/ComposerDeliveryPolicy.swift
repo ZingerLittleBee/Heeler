@@ -155,6 +155,7 @@ struct ComposerDeliveryPolicy: Sendable {
     /// once Chat follows another.
     var conversation: (@MainActor () -> Int)?
     var shownDraftOwner: (@MainActor () -> String?)?
+    var opensPicker: (@MainActor (String) -> Bool)?
 
     static let terminal = ComposerDeliveryPolicy(
         route: .terminal, insertsIntoAttachWhenBlocked: true, outgoingText: { $0 },

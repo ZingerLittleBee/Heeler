@@ -3,7 +3,7 @@ import Foundation
 enum ConsoleCommandAction: Hashable, Sendable {
     /// One-based position in the visible sidebar rows.
     case selectAgent(Int)
-    case previousAgent, nextAgent, focusSearch, newAgent, settings, hosts
+    case previousAgent, nextAgent, focusSearch, newAgent, resumeConversation, settings, hosts
     case toggleInputMode, sendDraft, closeAgent
 }
 
@@ -12,6 +12,7 @@ struct ConsoleCommandShortcut: Identifiable, Equatable, Sendable {
     let title: String
     let key: Character
     var requiresShift = false
+    var requiresOption = false
 
     var id: ConsoleCommandAction { action }
 
@@ -24,6 +25,9 @@ struct ConsoleCommandShortcut: Identifiable, Equatable, Sendable {
             Self(action: .nextAgent, title: String(localized: "Next Agent"), key: "]"),
             Self(action: .focusSearch, title: String(localized: "Search Agents"), key: "f"),
             Self(action: .newAgent, title: String(localized: "New Agent"), key: "n"),
+            Self(
+                action: .resumeConversation, title: String(localized: "Resume Conversation"), key: "n",
+                requiresOption: true),
             Self(action: .settings, title: String(localized: "Settings…"), key: ","),
             Self(action: .hosts, title: String(localized: "Hosts"), key: "h", requiresShift: true),
             Self(action: .toggleInputMode, title: String(localized: "Toggle Direct Input / Composer"), key: "e"),
@@ -60,6 +64,7 @@ struct ConsoleCommandAvailability {
     let inputMode: AgentInputMode
     let hasDraft: Bool
     var offersNewItem = true
+    var offersResume = true
 
     func allows(_ action: ConsoleCommandAction) -> Bool {
         switch action {
@@ -73,6 +78,8 @@ struct ConsoleCommandAvailability {
             hasSelection && focus == .composer && inputMode == .composer && hasDraft
         case .newAgent:
             offersNewItem
+        case .resumeConversation:
+            offersResume
         case .focusSearch, .settings, .hosts:
             true
         }

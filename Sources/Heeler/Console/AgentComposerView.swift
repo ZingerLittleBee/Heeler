@@ -581,7 +581,13 @@ struct AgentComposerView: View {
             ChatCommandSuggestions(
                 commands: commands,
                 onSelect: { command in
-                    store.replaceDraft(with: "/\(command.name) ")
+                    if command.kind == .conversationSwitch, let opensPicker = sendPolicy.opensPicker,
+                        opensPicker("/" + command.name)
+                    {
+                        store.replaceDraft(with: "")
+                    } else {
+                        store.replaceDraft(with: "/\(command.name) ")
+                    }
                 },
                 onDismiss: { isSuggestionsDismissed = true })
         } else if let skills, let trigger = suggestionTrigger,

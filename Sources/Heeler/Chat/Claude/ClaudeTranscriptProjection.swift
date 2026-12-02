@@ -51,6 +51,7 @@ enum ClaudeTranscriptProjection {
             transcript.model = index.model
             transcript.effort = index.effort
             transcript.permissionMode = index.permissionMode
+            transcript.lastPrompt = index.lastPrompt
             transcript.teammateEvents = builder.teammateEvents
         }
         return transcript
