@@ -1464,6 +1464,9 @@ final class ConsoleStore {
         if program.pinsComposerToSession, let tui = hostProjection as? HostConsoleProjection {
             source.sessionEvidence = { try await tui.droidSessionEvidence(paneID: paneID, program: program) }
         }
+        source.resumedSession = { [weak self] in
+            self?.resumeSeed(for: ConsoleAgent.ID(hostID: hostID, paneID: paneID))
+        }
         if program == .codex, hostProjection is HostConsoleProjection {
             let agentID = agent.id
             source.isSavedChat = { [weak self] in

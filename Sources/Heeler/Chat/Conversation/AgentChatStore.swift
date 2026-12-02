@@ -26,6 +26,7 @@ struct AgentChatSource: Sendable {
     var processInfo: (@Sendable () async throws -> PaneProcessInfo)?
     var codexThreadHold: (@Sendable () async throws -> CodexThreadHold?)?
     var isSavedChat: (@MainActor @Sendable () -> Bool)? = nil
+    var resumedSession: @MainActor @Sendable () -> AgentSessionInfo? = { nil }
     /// The Agent's pane, which a Blocked card reads and answers.
     var screen: BlockedScreenIO = .unavailable
     /// A herdr-core Host reports no session, so Chat checks the Agent's process
@@ -361,6 +362,7 @@ final class AgentChatStore {
     private(set) var switchListing = ChatSwitchListing.notAsked
     private(set) var leftConversation: ChatLeftConversation?
     @ObservationIgnored private var switchHold: ChatSwitchHold?
+    @ObservationIgnored private var hasReportedSession = false
     @ObservationIgnored private var switchFollowTask: Task<Void, Never>?
     /// From `retry()` until a turn of the loop that began after it ends,
     /// so Check Again shows the look it asked for.
@@ -860,7 +862,8 @@ final class AgentChatStore {
         self.timing = timing
         self.now = now
         let resolution: ConversationReference.Resolution = source.sessionEvidence != nil
-            ? .noSession : ConversationReference.resolve(agent.agentSession)
+            ? .noSession
+            : Self.resolve(agent.agentSession, resumed: source.resumedSession(), program: program)
         self.resolution = resolution
         conversation = ChatConversationSnapshot()
         blocked = BlockedCardStore(program: program, io: source.screen)
@@ -2336,13 +2339,28 @@ final class AgentChatStore {
     /// What herdr's report means here: a report of the conversation the
     /// program left for its home screen reads as none.
     private func resolveReported(_ session: AgentSessionInfo?) -> ConversationReference.Resolution {
-        let resolved = ConversationReference.resolve(session)
+        if session != nil { hasReportedSession = true }
+        let resolved = reportedResolution(session)
         if let switchHold {
             if resolved == switchHold.left { return .bound(switchHold.target) }
             self.switchHold = nil
         }
         if let staleSession, resolved == .bound(staleSession) { return .noSession }
         return resolved
+    }
+
+    private func reportedResolution(_ session: AgentSessionInfo?) -> ConversationReference.Resolution {
+        guard !hasReportedSession, source.sessionEvidence == nil else { return ConversationReference.resolve(session) }
+        return Self.resolve(session, resumed: source.resumedSession(), program: program)
+    }
+
+    private static func resolve(
+        _ session: AgentSessionInfo?, resumed: AgentSessionInfo?, program: ChatProgram
+    ) -> ConversationReference.Resolution {
+        guard session == nil, case .bound(let launched) = ConversationReference.resolve(resumed),
+            launched.program == program
+        else { return ConversationReference.resolve(session) }
+        return .bound(launched)
     }
 
     func followSwitch(
@@ -2353,7 +2371,7 @@ final class AgentChatStore {
         leftConversation = ChatLeftConversation(left: left, targetID: candidate.sessionID, targetTitle: targetTitle)
         switchListing = .notAsked
         guard source.sessionEvidence != nil else {
-            let reported = ConversationReference.resolve(agent.agentSession)
+            let reported = reportedResolution(agent.agentSession)
             switchHold = reported == .bound(target) ? nil : ChatSwitchHold(left: reported, target: target)
             needsCodexHoldCheck = true
             adopt(resolveReported(agent.agentSession))
