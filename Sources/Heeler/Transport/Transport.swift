@@ -867,13 +867,13 @@ struct Agent: Sendable, Equatable {
     /// falling back to `name`); nil when the server reports neither.
     let name: String?
     /// Terminal title with spinner/status glyphs stripped.
-    let title: String
+    private(set) var title: String
     /// Raw OSC title, kept separately from the legacy `title` presentation.
-    let terminalTitle: String?
+    private(set) var terminalTitle: String?
     /// herdr's stripped title; an explicitly empty wire value stays empty.
-    let terminalTitleStripped: String?
+    private(set) var terminalTitleStripped: String?
     /// Pane presentation/manual title (`AgentInfo.title`), not a pane id.
-    let paneTitle: String?
+    private(set) var paneTitle: String?
     /// Where herdr says this Agent's own session lives, when it detects one.
     /// For `omp` that is the session transcript (#325).
     let agentSession: AgentSessionInfo?
@@ -938,8 +938,7 @@ struct Agent: Sendable, Equatable {
         self.init(
             terminalID: info.terminalID,
             kind: info.agent ?? "unknown",
-            title: TerminalTitleGlyphs.strip(
-                info.terminalTitleStripped ?? info.terminalTitle ?? ""),
+            title: Self.shownTitle(stripped: info.terminalTitleStripped, raw: info.terminalTitle),
             status: info.agentStatus,
             workspaceID: info.workspaceID,
             tabID: info.tabID,
@@ -956,6 +955,18 @@ struct Agent: Sendable, Equatable {
             stateChangeSeq: info.stateChangeSeq,
             foregroundCwd: info.foregroundCwd
         )
+    }
+
+    mutating func adoptTitles(of pane: PaneInfo) {
+        title = Self.shownTitle(stripped: pane.terminalTitleStripped, raw: pane.terminalTitle)
+        terminalTitle = pane.terminalTitle
+        terminalTitleStripped = pane.terminalTitleStripped
+            ?? pane.terminalTitle.map(Self.strippedSidebarTitle)
+        paneTitle = pane.title
+    }
+
+    private static func shownTitle(stripped: String?, raw: String?) -> String {
+        TerminalTitleGlyphs.strip(stripped ?? raw ?? "")
     }
 
     /// herdr 0.8.2 removes one activity glyph only when followed by whitespace
