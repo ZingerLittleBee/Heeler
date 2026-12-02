@@ -6,6 +6,8 @@ struct ChatFollowRecord: Codable, Equatable, Sendable {
         case conversationSwitch
     }
 
+    static let lifetime: TimeInterval = 30 * 60
+
     let kind: Kind
     let hostID: Host.ID
     let paneID: String
@@ -27,14 +29,13 @@ struct ChatFollowRecord: Codable, Equatable, Sendable {
     }
 
     func isExpired(at now: Date) -> Bool {
-        now.timeIntervalSince(recordedAt) >= ChatFollowRecordStore.lifetime || now < recordedAt
+        now.timeIntervalSince(recordedAt) >= Self.lifetime || now < recordedAt
     }
 }
 
 @MainActor
 final class ChatFollowRecordStore {
     static let defaultsKey = "chat.follow-records"
-    static let lifetime: TimeInterval = 30 * 60
     static let maxEntries = 64
 
     private nonisolated(unsafe) let defaults: UserDefaults?
