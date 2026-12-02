@@ -118,6 +118,18 @@ enum NodeToolchainProbe {
             + "else printf \"node-missing\\n\"; fi",
     ]).map { $0 + "; " }.joined()
 
+    static let globalBinScript = ([
+        "__h_npm=",
+        "__h_g=",
+        "__h_try() { [ -z \"$__h_npm\" ] || return 0; [ -n \"$1\" ] && [ -x \"$1/npm\" ] || return 1; "
+            + "__h_p=\"$1${2:+:$2}\"; "
+            + "__h_g=$(PATH=\"$__h_p:$PATH\" \"$1/npm\" prefix -g </dev/null 2>/dev/null) || return 1; "
+            + "case \"$__h_g\" in /*) ;; *) return 1 ;; esac; "
+            + "__h_npm=\"$__h_p\"; }",
+    ] + searches + [
+        "[ -z \"$__h_npm\" ] || PATH=\"$PATH:$__h_g/bin:$__h_npm\"",
+    ]).map { $0 + "; " }.joined()
+
     /// Homebrew's, with its versioned formulae, Nix's profiles, snap's and
     /// MacPorts' directories, `/usr/local/bin` and `/usr/bin`: each keeps its
     /// `node` in place across its manager's upgrades, as Fedora's and
