@@ -90,6 +90,7 @@ struct SettingsView: View {
     @Environment(OverlayNetworkStore.self) private var overlayNetworks: OverlayNetworkStore?
     /// Injected app-wide by `ContentView`; absent in previews.
     @Environment(VoiceInputSession.self) private var voiceInput: VoiceInputSession?
+    @Environment(WhatsNewStore.self) private var whatsNew: WhatsNewStore?
     /// Counts Clear Chat Cache taps, which empty Downloaded Files too.
     @State private var chatCacheClears = 0
 
@@ -175,6 +176,12 @@ struct SettingsView: View {
 
     private var form: some View {
         Form {
+            if let whatsNew, whatsNew.hasUnseen {
+                Section {
+                    WhatsNewSettingsLink(store: whatsNew)
+                }
+            }
+
             Section {
                 NavigationLink {
                     Self.agentListDestination.destinationView(console: console, hosts: rowLayoutHosts)
@@ -273,6 +280,9 @@ struct SettingsView: View {
             HostFileCacheSettingsSection(cache: console.hostFileCache, remeasuring: chatCacheClears)
 
             Section {
+                if let whatsNew, !whatsNew.hasUnseen {
+                    WhatsNewSettingsLink(store: whatsNew)
+                }
                 ForEach(Self.aboutRows) { @Sendable row in
                     MainActorContent { aboutRow(row) }
                 }

@@ -128,6 +128,7 @@ struct AgentChatSurfaceView: View {
     @Environment(\.detailTopChromeInset) private var topChromeInset
     @Environment(\.detailBarRow) private var barRow
     @Environment(\.detailSurfaceEdges) private var surfaceEdges
+    @Environment(WhatsNewStore.self) private var whatsNew: WhatsNewStore?
 
     init(
         agent: ConsoleAgent,
@@ -398,6 +399,9 @@ struct AgentChatSurfaceView: View {
             guard let statuses else { return }
             composer.settleUnknownOutcomes(recorded: Set(statuses.filter { $0.value == .recorded }.keys))
         }
+        .onChange(of: conversationSwitch != nil) { _, isSwitching in
+            if isSwitching { whatsNew?.chatResumeTipDidFinish() }
+        }
         .onChange(of: showsBlockedCard) { _, isReplaced in
             if isReplaced { composer.voice.cancel() }
             guard isReplaced, composerKeyboardPresentation == .tools else { return }
@@ -455,6 +459,14 @@ struct AgentChatSurfaceView: View {
     private var chatSurface: some View {
         conversation
         .overlay(alignment: .bottom) { floatingTimelineControls }
+        .overlay(alignment: .bottom) {
+            if let whatsNew, offersConversationSwitch, showsChatInput, presentation == .timeline,
+                !showsBlockedCard
+            {
+                WhatsNewChatResumeTip(store: whatsNew, keyboardInset: keyboardInset)
+                    .padding(.trailing, edgeHandleReserve)
+            }
+        }
         .overlay {
             if let workspaceDrawer {
                 let drawer = keyboardCarryingDrawer(workspaceDrawer).palette(themePalette)
