@@ -712,6 +712,7 @@
 		83A5CACF8A302E149975E284 /* ConsoleAgentSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 443200EE85ADB91172DCFA90 /* ConsoleAgentSearchTests.swift */; };
 		83AAFC996DF32402681F38AB /* HostDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3A63EFEB7D00E59949CF331 /* HostDraft.swift */; };
 		83CAAC9D1D76996B24732D0C /* AgentUsageWidgetPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EFDF7F464206DAC41CC9E6A /* AgentUsageWidgetPublisher.swift */; };
+		83D1D13EFE0A8119488E02F0 /* ClaudeBackgroundCommandSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABD706F4A087585E1B86579C /* ClaudeBackgroundCommandSearch.swift */; };
 		84107CE13DF5FB29C1D05AA0 /* TerminalScrollControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A5AC4A835B6FCE7731E251E /* TerminalScrollControl.swift */; };
 		841E64BFA5802CAEF715039C /* HerdrCorePiChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D79A0CCBD828E937D32FACCE /* HerdrCorePiChatTests.swift */; };
 		845B6E45C06C55CCC011D6F0 /* TerminalGridReportPhaseRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 747773ABBBA6ECEDAD7786DE /* TerminalGridReportPhaseRecorder.swift */; };
@@ -2383,6 +2384,7 @@
 		AAF04F39D24A14981DA0D24B /* GitProbe+Status.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GitProbe+Status.swift"; sourceTree = "<group>"; };
 		AB48C946E14722E93FAAA410 /* TerminalAttach.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalAttach.swift; sourceTree = "<group>"; };
 		ABBA9EB245DAAC0DC46698D3 /* OverlayPeerPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayPeerPickerView.swift; sourceTree = "<group>"; };
+		ABD706F4A087585E1B86579C /* ClaudeBackgroundCommandSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeBackgroundCommandSearch.swift; sourceTree = "<group>"; };
 		AC0A58B48CCA186A2BA36498 /* HerdrCoreConsoleProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrCoreConsoleProjection.swift; sourceTree = "<group>"; };
 		ACD077CCDE12B9CE49BF7D08 /* GitProbeRecordings+Patch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GitProbeRecordings+Patch.swift"; sourceTree = "<group>"; };
 		ACD367936A5F42F20E8CBB3B /* sidebar-layout-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "sidebar-layout-v1.json"; sourceTree = "<group>"; };
@@ -4131,6 +4133,7 @@
 		7F7F103D4DA53B773CB4728C /* Claude */ = {
 			isa = PBXGroup;
 			children = (
+				ABD706F4A087585E1B86579C /* ClaudeBackgroundCommandSearch.swift */,
 				BBCA847045534254FC9757E9 /* ClaudeChainResolver.swift */,
 				692A0F0205C465D80AE9D24B /* ClaudeFileIdentity.swift */,
 				2BB2D46A5EE83B7D06B75176 /* ClaudeImagePaste.swift */,
@@ -5265,6 +5268,7 @@
 				BA2858E66D4769B8A5289569 /* CheckoutChanges+Limits.swift in Sources */,
 				BE6E5B65B5F471C78273989B /* CheckoutChanges.swift in Sources */,
 				6EB8A0959CB9BFF014870C31 /* ChipWrap.swift in Sources */,
+				83D1D13EFE0A8119488E02F0 /* ClaudeBackgroundCommandSearch.swift in Sources */,
 				E06C5A70BFBFE23806B2857E /* ClaudeChainResolver.swift in Sources */,
 				028382018C6BEC8780CD3597 /* ClaudeCodeHooks.swift in Sources */,
 				EA72C2CE5DB6A9A6E6A35FA7 /* ClaudeCodeHooksFlow.swift in Sources */,

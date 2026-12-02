@@ -23,6 +23,17 @@ struct ClaudeTranscriptLocation: Hashable, Sendable {
         return RemoteFilePath.isAcceptable(path) ? path : nil
     }
 
+    static func taskOutputDirectory(temporaryDirectory: String, transcriptPath: String) -> String? {
+        guard transcriptPath.hasSuffix(".jsonl") else { return nil }
+        let components = transcriptPath.split(separator: "/")
+        guard components.count >= 2 else { return nil }
+        let session = String(components[components.count - 1].dropLast(".jsonl".count))
+        let project = String(components[components.count - 2])
+        guard !session.isEmpty else { return nil }
+        let path = RemoteFilePath.join(temporaryDirectory, project, session, "tasks")
+        return RemoteFilePath.isAcceptable(path) ? path : nil
+    }
+
     /// Where a Workflow run records its agents:
     /// `<session>/subagents/workflows/<runId>/journal.jsonl` beside the
     /// transcript at `transcriptPath`. Only the run id comes from the

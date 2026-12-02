@@ -348,6 +348,12 @@ actor ChatConversationEngine {
         /// its transcript changed this recently: one whose Claude Code
         /// stopped mid-turn leaves a transcript that never ends.
         var foundTeammateQuiet: TimeInterval = 30 * 60
+        var commandCandidateSettle: TimeInterval = 20
+        var commandCandidates = 16
+        var commandSearchBudget = 8 << 20
+        var commandSearchChunk = 256 << 10
+        var commandSearchBytesPerCall = 1 << 20
+        var commandSearchLineCap = 8 << 20
         /// Waits after a failed look at a journal, one per failure; the
         /// last repeats.
         var backoff: [TimeInterval] = [2, 4, 8, 16, 30]
@@ -411,6 +417,13 @@ actor ChatConversationEngine {
         var failures = 0
         var nextLook: Date?
         var isUnreadable = false
+    }
+
+    private enum CommandSearch {
+        case listing
+        case settling(folder: String, open: [String: String], since: Date)
+        case scanning(ClaudeBackgroundCommandScan)
+        case done
     }
 
     /// One request for older history, across the calls that read its pages.
@@ -483,6 +496,11 @@ actor ChatConversationEngine {
     /// Teammates the Host showed running that no loaded record launched,
     /// by agent id, carried into every projection like saved work.
     private var foundTeammates: [String: ChatBackgroundWorkItem] = [:]
+    private var commandSearchPath: String?
+    private var commandSearch = CommandSearch.listing
+    private var commandSearchFailures = 0
+    private var commandSearchNextLook: Date?
+    private var foundCommands: [String: ChatBackgroundWorkItem] = [:]
     private let agyBackgroundWorkLimits: AgyBackgroundWorkFollower.Limits
     private var agyBackgroundWork = AgyBackgroundWorkFollower()
     private struct FollowedSwarmWorker {
@@ -1086,8 +1104,8 @@ actor ChatConversationEngine {
 
     /// Stats the output files of running Claude Code background commands, a
     /// few a call and each at most once an interval, so one that still
-    /// writes shows when it last did. The file says nothing of a command's
-    /// end, which only the transcript records; nothing is read from it.
+    /// writes shows when it last did. The command's end comes from the
+    /// transcript; nothing is read from the file.
     func followClaudeCommandOutputs() async -> [String: ChatBackgroundWorkEvidence] {
         guard reference.program == .claude else { return [:] }
         guard case .following = snapshot.phase, !snapshot.isFromCache, snapshot.readFailure == nil else {
@@ -1265,6 +1283,138 @@ actor ChatConversationEngine {
             found.append(item)
         }
         guard !found.isEmpty else { return }
+        let windowStart = source.windowStart ?? source.readOffset
+        update { $0.transcript.carryBackgroundWork(found, launchedBefore: windowStart, latestPromptOffset: nil) }
+    }
+
+    func followClaudeBackgroundCommands() async {
+        guard reference.program == .claude, case .following(let path) = snapshot.phase, !snapshot.isFromCache,
+            snapshot.readFailure == nil, let windowStart = source?.windowStart, windowStart > 0
+        else { return }
+        if path != commandSearchPath {
+            commandSearchPath = path
+            commandSearch = .listing
+            commandSearchFailures = 0
+            commandSearchNextLook = nil
+            foundCommands = [:]
+        }
+        let date = now()
+        if let next = commandSearchNextLook, date < next { return }
+        do {
+            switch commandSearch {
+            case .listing:
+                guard let folder = try await claudeTaskFolder(transcriptPath: path) else {
+                    commandSearch = .done
+                    return
+                }
+                let open = try await openCommandOutputs(in: folder)
+                commandSearch = open.isEmpty ? .done : .settling(folder: folder, open: open, since: date)
+            case .settling(let folder, let open, let since):
+                guard date.timeIntervalSince(since) >= workflowLimits.commandCandidateSettle else { return }
+                let stillOpen = try await openCommandOutputs(in: folder).filter { open[$0.key] != nil }
+                commandSearch =
+                    stillOpen.isEmpty
+                    ? .done : .scanning(ClaudeBackgroundCommandScan(open: stillOpen, windowStart: windowStart))
+            case .scanning(var scan):
+                guard try await continueCommandScan(&scan, path: path) else {
+                    commandSearch = .done
+                    return
+                }
+                if scan.isFinished(budget: workflowLimits.commandSearchBudget) {
+                    commandSearch = .done
+                    addFoundCommands(scan.search.results)
+                } else {
+                    commandSearch = .scanning(scan)
+                }
+            case .done:
+                return
+            }
+            commandSearchFailures = 0
+            commandSearchNextLook = nil
+        } catch {
+            if Self.isCancellation(error) { return }
+            if case .hostFileUnreadable? = error as? TransportError {
+                commandSearch = .done
+            } else {
+                backOff(&commandSearchFailures, &commandSearchNextLook, at: date)
+            }
+        }
+    }
+
+    private func claudeTaskFolder(transcriptPath: String) async throws -> String? {
+        for item in snapshot.transcript.backgroundWork where item.kind == .command {
+            guard let outputPath = item.outputPath, let slash = outputPath.lastIndex(of: "/") else { continue }
+            return String(outputPath[..<slash])
+        }
+        guard
+            let listing = try await files.list(
+                RemoteFileListingRequest(directory: "/tmp", kinds: [.directory], namePrefix: "claude-", maximumEntries: 32)
+            )
+        else { return nil }
+        for entry in listing.entries {
+            guard
+                let folder = ClaudeTranscriptLocation.taskOutputDirectory(
+                    temporaryDirectory: RemoteFilePath.join("/tmp", entry.name), transcriptPath: transcriptPath)
+            else { continue }
+            do {
+                if let status = try await files.status(folder), status.kind == .directory { return folder }
+            } catch TransportError.hostFileUnreadable(_) {
+                continue
+            }
+        }
+        return nil
+    }
+
+    private func openCommandOutputs(in folder: String) async throws -> [String: String] {
+        let suffix = ".output"
+        guard
+            let listing = try await files.list(
+                RemoteFileListingRequest(directory: folder, kinds: [.regular], namePrefix: "b", nameSuffixes: [suffix]))
+        else { return [:] }
+        let known = Set(snapshot.transcript.backgroundWork.compactMap(\.taskID))
+        let candidates = listing.entries
+            .filter { entry in
+                let taskID = String(entry.name.dropLast(suffix.count))
+                return ClaudeTranscriptLocation.isSafeComponent(taskID) && !known.contains(taskID)
+            }
+            .sorted { ($0.status.modificationTime ?? 0, $0.name) > ($1.status.modificationTime ?? 0, $1.name) }
+            .prefix(workflowLimits.commandCandidates)
+        var open: [String: String] = [:]
+        for entry in candidates {
+            let path = RemoteFilePath.join(folder, entry.name)
+            let size = entry.status.size ?? 0
+            if size > 0 {
+                let tail = UInt64(ClaudeTaskOutputEnd.tailLength)
+                let start = size > tail ? size - tail : 0
+                let slice = try await files.read(
+                    RemoteFileRange(path: path, offset: start, maxBytes: Int(size - start)))
+                guard slice.length != nil, ClaudeTaskOutputEnd(tail: slice.data) == .open else { continue }
+            }
+            open[String(entry.name.dropLast(suffix.count))] = path
+        }
+        return open
+    }
+
+    private func continueCommandScan(_ scan: inout ClaudeBackgroundCommandScan, path: String) async throws -> Bool {
+        let limits = workflowLimits
+        var read = 0
+        while !scan.isFinished(budget: limits.commandSearchBudget), read < limits.commandSearchBytesPerCall {
+            let chunk = UInt64(limits.commandSearchChunk)
+            let start = scan.end > chunk ? scan.end - chunk : 0
+            let length = Int(scan.end - start)
+            let slice = try await files.read(RemoteFileRange(path: path, offset: start, maxBytes: length))
+            guard slice.data.count == length else { return false }
+            scan.consume(slice.data, at: start, lineCap: limits.commandSearchLineCap)
+            read += length
+        }
+        return true
+    }
+
+    private func addFoundCommands(_ found: [ChatBackgroundWorkItem]) {
+        guard !found.isEmpty, let source else { return }
+        for item in found {
+            if let taskID = item.taskID { foundCommands[taskID] = item }
+        }
         let windowStart = source.windowStart ?? source.readOffset
         update { $0.transcript.carryBackgroundWork(found, launchedBefore: windowStart, latestPromptOffset: nil) }
     }
@@ -1922,6 +2072,11 @@ actor ChatConversationEngine {
         if !foundTeammates.isEmpty {
             transcript.carryBackgroundWork(
                 foundTeammates.values.sorted { $0.id < $1.id }, launchedBefore: windowStart, latestPromptOffset: nil)
+        }
+        if !foundCommands.isEmpty {
+            transcript.carryBackgroundWork(
+                foundCommands.values.sorted { $0.launchOffset < $1.launchOffset }, launchedBefore: windowStart,
+                latestPromptOffset: nil)
         }
         if let directory = transcript.links.relocatedCwd { relocatedDirectory = directory }
         let older: ChatOlderHistory =
