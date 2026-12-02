@@ -38,6 +38,7 @@ final class HostFilePreview: Identifiable {
         case reading(received: UInt64, total: UInt64)
         case copying(received: UInt64, total: UInt64)
         case text(TextDocument)
+        case html(URL)
         case image(URL)
         case media(URL)
         case document(URL)
@@ -146,6 +147,11 @@ final class HostFilePreview: Identifiable {
         return false
     }
 
+    var rendersHTML: Bool {
+        guard kind == .html, let size else { return false }
+        return size > 0 && size <= Self.copyLimit
+    }
+
     /// The page showed, or Try Again was tapped.
     func open() {
         task?.cancel()
@@ -161,12 +167,27 @@ final class HostFilePreview: Identifiable {
 
     func showText(_ portion: TextPortion) {
         guard let size, portion != .whole else { return }
+        replacePhase { .text(try await $0.readText(portion, size: size)) }
+    }
+
+    func showHTMLSource() {
+        guard case .html = phase, let size else { return }
+        let portion: TextPortion = size <= Self.textWindow ? .whole : .start
+        replacePhase { .text(try await $0.readText(portion, size: size)) }
+    }
+
+    func showRenderedHTML() {
+        guard rendersHTML, let size else { return }
+        replacePhase { .html(try await $0.copyForViewing(size: size)) }
+    }
+
+    private func replacePhase(with next: @escaping @MainActor (HostFilePreview) async throws -> Phase) {
         task?.cancel()
         phase = .loading
         task = Task { [weak self] in
             guard let self else { return }
             do {
-                self.phase = .text(try await self.readText(portion, size: size))
+                self.phase = try await next(self)
             } catch {
                 self.fail(error)
             }
@@ -274,7 +295,7 @@ final class HostFilePreview: Identifiable {
                 copy = .kept(kept)
             }
             guard !Task.isCancelled else { return }
-            if size == 0, kind != .markdown, kind != .other {
+            if size == 0, kind != .markdown, kind != .html, kind != .other {
                 // Nothing for a viewer to open.
                 phase = .noPreview
                 return
@@ -286,10 +307,12 @@ final class HostFilePreview: Identifiable {
                 phase = size <= Self.copyLimit ? .media(try await copyForViewing(size: size)) : .tooLarge
             case .document:
                 phase = size <= Self.copyLimit ? .document(try await copyForViewing(size: size)) : .tooLarge
+            case .html where rendersHTML:
+                phase = .html(try await copyForViewing(size: size))
             case .image:
                 // Past what the image viewer takes, and not text either.
                 phase = size <= Self.copyLimit ? .noPreview : .tooLarge
-            case .markdown, .other:
+            case .markdown, .html, .other:
                 try await loadText(size: size)
             }
         } catch {

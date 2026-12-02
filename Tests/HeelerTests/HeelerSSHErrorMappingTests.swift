@@ -95,6 +95,8 @@ struct HeelerSSHErrorMappingTests {
         #expect(failure(AsyncDeadlineError.timedOut)! == (.hostFileTimedOut, true))
         #expect(failure(SSHError.timedOut)! == (.hostFileTimedOut, true))
         #expect(failure(SSHError.sftpFailure(status: 3))! == (.hostFileUnreadable(status: 3), false))
+        // No status from the server: the handle failed locally and is retired.
+        #expect(failure(SSHError.sftpFailure(status: 0))! == (.hostFileUnreadable(status: 0), true))
         #expect(
             failure(SSHError.sftpUnavailable)!
                 == (.hostFeatureUnavailable(feature: "Chat needs SFTP on the Host"), true))
@@ -102,6 +104,12 @@ struct HeelerSSHErrorMappingTests {
         #expect(failure(SSHError.cancelled)! == (.cancelled, false))
         // A dead connection is the link's failure and keeps its own mapping.
         #expect(failure(SSHError.connectionInvalidated) == nil)
+        // An SFTP call that failed before the server sent a status leaves the
+        // connection up: the operation mapper reports the channel, and the
+        // Chat file path retires it.
+        #expect(failure(SSHError.channelFailed) == nil)
+        #expect(!HeelerSSHTransport.invalidatesConnection(SSHError.channelFailed))
+        #expect(HeelerSSHTransport.mapOperationForTesting(SSHError.channelFailed).isRetryable)
         #expect(
             failure(TransportError.sshUnreachable(detail: "gone"))!
                 == (.sshUnreachable(detail: "gone"), true))
