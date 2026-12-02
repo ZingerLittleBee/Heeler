@@ -18,16 +18,11 @@ struct ResumeConversationView: View {
         @Bindable var store = self.store
         NavigationStack {
             List {
-                if store.programsWithConversations.count > 1 {
-                    Section {
-                        ResumeProgramFilter(
-                            programs: store.programsWithConversations, selection: $store.programFilter)
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                }
                 conversations
             }
+            .modifier(
+                ResumeProgramFilterBar(programs: store.programsWithConversations, selection: $store.programFilter)
+            )
             .searchable(
                 text: $store.searchText, placement: .navigationBarDrawer(displayMode: .always),
                 prompt: Text("Search Conversations"))
@@ -301,9 +296,32 @@ private struct ResumeConversationRow: View {
     }
 }
 
+private struct ResumeProgramFilterBar: ViewModifier {
+    let programs: [ResumableProgram]
+    @Binding var selection: ResumableProgram?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.safeAreaBar(edge: .top, spacing: 0) { filter }
+        } else {
+            content.safeAreaInset(edge: .top, spacing: 0) {
+                filter.background(Color(uiColor: .systemGroupedBackground))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var filter: some View {
+        if programs.count > 1 {
+            ResumeProgramFilter(programs: programs, selection: $selection)
+        }
+    }
+}
+
 private struct ResumeProgramFilter: View {
     let programs: [ResumableProgram]
     @Binding var selection: ResumableProgram?
+    @State private var listMargin: CGFloat = 16
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -313,8 +331,10 @@ private struct ResumeProgramFilter: View {
                     chip(program.displayName, program: program)
                 }
             }
-            .padding(.horizontal, 4)
         }
+        .contentMargins(.horizontal, listMargin, for: .scrollContent)
+        .padding(.vertical, 8)
+        .background(SystemLayoutMarginReader { listMargin = $0 })
     }
 
     private func chip(_ title: String, program: ResumableProgram?) -> some View {
@@ -339,6 +359,35 @@ private struct ResumeProgramFilter: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct SystemLayoutMarginReader: UIViewRepresentable {
+    let onChange: @MainActor (CGFloat) -> Void
+
+    func makeUIView(context: Context) -> Probe { Probe() }
+
+    func updateUIView(_ probe: Probe, context: Context) {
+        probe.onChange = onChange
+    }
+
+    final class Probe: UIView {
+        var onChange: (@MainActor (CGFloat) -> Void)?
+        private var reported: CGFloat?
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            var responder = next
+            while let current = responder, !(current is UIViewController) {
+                responder = current.next
+            }
+            guard let margin = (responder as? UIViewController)?.systemMinimumLayoutMargins.leading,
+                margin != reported
+            else { return }
+            reported = margin
+            let onChange = onChange
+            Task { @MainActor in onChange?(margin) }
+        }
     }
 }
 
