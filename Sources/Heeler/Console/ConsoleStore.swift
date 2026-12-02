@@ -1623,6 +1623,33 @@ final class ConsoleStore {
         }
     }
 
+    func rememberResume(of started: Agent, on hostID: Host.ID, program: ChatProgram, launched: String, follows: String) {
+        guard let projection = projections[hostID] as? HostConsoleProjection else { return }
+        let id = ConsoleAgent.ID(hostID: hostID, paneID: started.paneID)
+        checkedFollowRecords.insert(id)
+        let recordedAt = followRecords.now()
+        let terminalID = started.terminalID
+        Task { [weak self] in
+            for attempt in 0..<10 {
+                if attempt > 0 { try? await Task.sleep(for: .seconds(1)) }
+                guard !Task.isCancelled, self?.projections[hostID] === projection else { return }
+                guard let info = try? await projection.processInfo(paneID: id.paneID),
+                    let group = info.foregroundProcessGroupID,
+                    info.foregroundProcesses?.contains(where: {
+                        $0.argv?.contains(launched) == true || $0.cmdline?.contains(launched) == true
+                    }) == true
+                else { continue }
+                guard let self else { return }
+                self.followRecords.save(
+                    ChatFollowRecord(
+                        kind: .resume, hostID: hostID, paneID: id.paneID, terminalID: terminalID, program: program,
+                        reported: nil, follows: follows, processGroupID: group, recordedAt: recordedAt),
+                    listed: projection.agentsByPane[id.paneID] != nil)
+                return
+            }
+        }
+    }
+
     private func reconcileFollowRecords(_ current: [any ConsoleHostProjection]) {
         guard !followRecords.isEmpty else {
             if !restoredSwitchHolds.isEmpty { restoredSwitchHolds = [:] }
@@ -1675,7 +1702,9 @@ final class ConsoleStore {
             restoredSwitchHolds[id] = hold
             chatStores[id]?.restoreSwitchHold(hold)
         case .resume:
-            break
+            guard resumeSeed(for: id) == nil, let resumable = ResumableProgram(record.program) else { return }
+            seedResume(id, program: resumable, sessionID: record.follows)
+            chatStores[id]?.resumedSessionMayHaveChanged()
         }
     }
 

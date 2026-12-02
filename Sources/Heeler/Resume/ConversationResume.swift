@@ -123,6 +123,9 @@ extension ConsoleStore {
         seedResume(
             ConsoleAgent.ID(hostID: hostID, paneID: started.paneID), program: conversation.program,
             sessionID: followedSessionID ?? conversation.sessionID)
+        rememberResume(
+            of: started, on: hostID, program: conversation.program.chatProgram, launched: conversation.sessionID,
+            follows: followedSessionID ?? conversation.sessionID)
         return started
     }
 

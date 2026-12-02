@@ -2409,6 +2409,14 @@ final class AgentChatStore {
         }
     }
 
+    func resumedSessionMayHaveChanged() {
+        guard source.sessionEvidence == nil, !hasReportedSession, !hasEnded else { return }
+        needsCodexHoldCheck = true
+        adopt(resolveReported(agent.agentSession))
+        needsAgentRefresh = true
+        wake()
+    }
+
     func restoreSwitchHold(_ hold: ChatSwitchHold) {
         guard source.sessionEvidence == nil, switchHold == nil, leftConversation == nil, !hasEnded else { return }
         switchHold = hold
