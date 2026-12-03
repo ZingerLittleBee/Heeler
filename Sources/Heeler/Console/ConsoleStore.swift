@@ -300,13 +300,19 @@ final class ConsoleStore {
     }
     @ObservationIgnored private var networkPausedHostIDs: Set<Host.ID> = []
     private struct RexAntigravityCheck: Equatable {
+        enum Outcome: Equatable {
+            case opensChat
+            case noChat
+            case timedOut
+        }
         let instance: String
         let pid: Int
-        let opensChat: Bool
+        let outcome: Outcome
     }
     private enum RexAntigravityChat {
         case opens
         case checking
+        case timedOut
         case unavailable
     }
     private var rexAntigravityChecks: [ConsoleAgent.ID: RexAntigravityCheck] = [:]
@@ -4568,25 +4574,36 @@ final class ConsoleStore {
             }
             return
         }
-        let evidence: ChatSessionEvidence
+        let outcome: RexAntigravityCheck.Outcome
         do {
-            evidence = try await rex.checkChatSession(paneID: id.paneID, program: .agy)
+            let evidence = try await rex.checkChatSession(paneID: id.paneID, program: .agy)
+            outcome =
+                switch evidence {
+                case .bound, .unavailable(.noConversationYet): .opensChat
+                default: .noChat
+                }
+        } catch TransportError.hostFileTimedOut, TransportError.timedOut, RexControlError.deadlineExceeded {
+            outcome = .timedOut
         } catch {
             return
         }
         guard !Task.isCancelled, projections[id.hostID] === rex, rex.server?.instanceID == instance,
               rex.antigravityForeground(in: id.paneID) == pid else { return }
-        let opensChat =
-            switch evidence {
-            case .bound, .unavailable(.noConversationYet): true
-            default: false
-            }
-        let check = RexAntigravityCheck(instance: instance, pid: pid, opensChat: opensChat)
+        if outcome == .timedOut, antigravityChat(for: id) != .checking { return }
+        let check = RexAntigravityCheck(instance: instance, pid: pid, outcome: outcome)
         if rexAntigravityChecks[id] != check { rexAntigravityChecks[id] = check }
     }
 
     func awaitsAntigravityCheck(_ id: ConsoleAgent.ID) -> Bool {
-        capabilities(for: id.hostID).checksAntigravityChat && antigravityChat(for: id) == .checking
+        guard capabilities(for: id.hostID).checksAntigravityChat else { return false }
+        return switch antigravityChat(for: id) {
+        case .checking, .timedOut: true
+        case .opens, .unavailable: false
+        }
+    }
+
+    func antigravityCheckTimedOut(_ id: ConsoleAgent.ID) -> Bool {
+        capabilities(for: id.hostID).checksAntigravityChat && antigravityChat(for: id) == .timedOut
     }
 
     private func backgroundChatProgram(for agent: ConsoleAgent) -> ChatProgram? {
@@ -4601,7 +4618,11 @@ final class ConsoleStore {
     private func antigravityChat(for id: ConsoleAgent.ID) -> RexAntigravityChat {
         guard let rex = projections[id.hostID] as? RexConsoleProjection else { return .unavailable }
         if let check = rexAntigravityChecks[id], antigravityCheckHolds(check, at: id) {
-            return check.opensChat ? .opens : .unavailable
+            return switch check.outcome {
+            case .opensChat: .opens
+            case .noChat: .unavailable
+            case .timedOut: .timedOut
+            }
         }
         guard rex.departedAgentsByPane[id.paneID] == nil else { return .unavailable }
         guard rex.isInventoryCurrent, !rex.awaitsForeground(in: id.paneID) else { return .checking }

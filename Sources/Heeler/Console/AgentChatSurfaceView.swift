@@ -102,6 +102,7 @@ struct AgentChatSurfaceView: View {
     @State private var windowControlsHeight: CGFloat = 0
     @State private var checkAgain: ChatCheckAgainHold?
     @State private var checkAgainTask: Task<Void, Never>?
+    @State private var antigravityRetry: Task<Void, Never>?
     /// Shared with the terminal: one reading preference across surfaces.
     @AppStorage("agent.back-header-expanded") private var isBackHeaderExpanded = false
     @AppStorage(ChatFoldSettings.defaultsKey) private var foldsFinishedTurns = true
@@ -748,8 +749,8 @@ struct AgentChatSurfaceView: View {
             ChatLocatingView()
         case .readTimedOut:
             ChatReadTimeoutView(
-                timeoutRetry: chat?.timeoutRetry, isChecking: checkAgain != nil,
-                retryNow: { startCheckAgain() },
+                timeoutRetry: chat?.timeoutRetry, isChecking: checkAgain != nil || antigravityRetry != nil,
+                retryNow: { chat == nil ? retryAntigravityCheck() : startCheckAgain() },
                 showAgentTerminal: { showAgentTerminal() })
         case .awaitingHost:
             // The banner above says how the connection is going.
@@ -981,12 +982,21 @@ struct AgentChatSurfaceView: View {
 
     private var livePresentation: ChatSurfacePresentation {
         if chat == nil, isHostConnected, isCheckedAntigravity, console.awaitsAntigravityCheck(agent.id) {
-            return .locating
+            return console.antigravityCheckTimedOut(agent.id) ? .readTimedOut : .locating
         }
         return ChatSurfacePresentation(
             conversation: chat?.conversation, hasPendingEchoes: !pendingEchoes.isEmpty,
             isHostConnected: isHostConnected, checkingLaunch: chat?.isCheckingLaunch ?? false,
             departure: console.chatDeparture(of: agent.id))
+    }
+
+    private func retryAntigravityCheck() {
+        guard antigravityRetry == nil else { return }
+        let agent = agent
+        antigravityRetry = Task { @MainActor in
+            await console.refreshAntigravityBinding(for: agent)
+            antigravityRetry = nil
+        }
     }
 
     private func startCheckAgain() {
