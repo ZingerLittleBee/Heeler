@@ -28,6 +28,7 @@ DEFAULTS = {
     "codexHeadBytes": 256 * 1024,
     "codexIndexTailBytes": 256 * 1024,
     "agyHeadBytes": 16 * 1024,
+    "piHeadBytes": 16 * 1024,
     "annotationBytes": 16 * 1024,
 }
 
@@ -44,6 +45,7 @@ struct Input: Decodable {
     var codexHeadBytes: Int
     var codexIndexTailBytes: Int
     var agyHeadBytes: Int
+    var piHeadBytes: Int
     var annotationBytes: Int
     var nonce: String
 }
@@ -62,7 +64,7 @@ let request = HostConversationScan.Request(
     headBudget: input.headBudget, claudeHeadBytes: input.claudeHeadBytes,
     claudeTailBytes: input.claudeTailBytes, codexHeadBytes: input.codexHeadBytes,
     codexIndexTailBytes: input.codexIndexTailBytes, agyHeadBytes: input.agyHeadBytes,
-    annotationBytes: input.annotationBytes, nonce: input.nonce)
+    piHeadBytes: input.piHeadBytes, annotationBytes: input.annotationBytes, nonce: input.nonce)
 
 func text(_ data: Data) -> String { String(decoding: data, as: UTF8.self) }
 

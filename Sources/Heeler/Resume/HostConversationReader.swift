@@ -14,12 +14,13 @@ struct HostConversationReader: Sendable {
     static let limit = 20
     static let windowDays = 30
     static let headReadBudget = 40
-    static let claudeProjectLimit = 40
+    static let projectFolderLimit = 40
     static let claudeHeadBytes = 64 * 1024
     static let claudeTailBytes = 128 * 1024
     static let codexHeadBytes = 64 * 1024
     static let codexIndexTailBytes = 256 * 1024
     static let agyHeadBytes = 16 * 1024
+    static let piHeadBytes = 16 * 1024
 
     let files: ChatHostFiles
     var now: @Sendable () -> Date = { Date() }
@@ -41,7 +42,8 @@ struct HostConversationReader: Sendable {
                     windowDays: Self.windowDays, transcriptLimit: Self.limit, headBudget: Self.headReadBudget,
                     claudeHeadBytes: Self.claudeHeadBytes, claudeTailBytes: Self.claudeTailBytes,
                     codexHeadBytes: CodexRolloutHead.byteLimit, codexIndexTailBytes: Self.codexIndexTailBytes,
-                    agyHeadBytes: Self.agyHeadBytes, annotationBytes: AgyAnnotationTitle.maximumAnnotationBytes,
+                    agyHeadBytes: Self.agyHeadBytes, piHeadBytes: Self.piHeadBytes,
+                    annotationBytes: AgyAnnotationTitle.maximumAnnotationBytes,
                     nonce: HostConversationScan.makeNonce()))
         } catch {
             if !Task.isCancelled {
@@ -59,6 +61,7 @@ struct HostConversationReader: Sendable {
                 case .claude: found += claude(scanned: section, account: account, since: cutoff)
                 case .codex: found += codex(scanned: section, account: account, since: cutoff)
                 case .agy: found += agy(scanned: section, account: account, since: cutoff)
+                case .pi, .omp: found += piFamily(program, scanned: section, account: account, since: cutoff)
                 }
             }
             if found.isEmpty, sections.contains(where: \.isUnreadable) { continue }
@@ -82,6 +85,7 @@ struct HostConversationReader: Sendable {
                 case .claude: found += try await claude(in: root, account: account, since: cutoff)
                 case .codex: found += try await codex(in: root, account: account, since: cutoff, today: today)
                 case .agy: found += try await agy(in: root, account: account, since: cutoff)
+                case .pi, .omp: found += try await piFamily(program, in: root, account: account, since: cutoff)
                 }
             } catch TransportError.hostFileUnreadable(let status) {
                 refusal = refusal ?? TransportError.hostFileUnreadable(status: status)
@@ -170,11 +174,39 @@ struct HostConversationReader: Sendable {
         return found
     }
 
+    private func piFamily(
+        _ program: ResumableProgram, scanned section: HostConversationScan.Section, account: String?,
+        since cutoff: UInt32
+    ) -> [ListedConversation] {
+        let sessions = RemoteFilePath.join(section.root, "sessions")
+        return section.entries.compactMap { entry in
+            guard entry.modified >= cutoff,
+                let conversation = Self.piFamilyConversation(
+                    program, fileName: entry.name, head: PiSessionHead(lines: entry.lines),
+                    modified: entry.modified, account: account)
+            else { return nil }
+            return ListedConversation(conversation: conversation, root: sessions)
+        }
+    }
+
+    private static func piFamilyConversation(
+        _ program: ResumableProgram, fileName: String, head: PiSessionHead?, modified: UInt32, account: String?
+    ) -> ResumableConversation? {
+        guard let session = ConversationReference.piSession(inFileName: fileName), let head,
+            ConversationReference.canonicalUUID(head.id) == session
+        else { return nil }
+        return ResumableConversation(
+            program: program, sessionID: session, title: head.title, directory: startDirectory(head.directory),
+            modified: date(modified), accountDirectory: account)
+    }
+
     private static func defaultRoot(of program: ResumableProgram) -> String {
         switch program {
         case .claude: ".claude"
         case .codex: ".codex"
         case .agy: AgyTranscriptLocator.defaultRoot
+        case .pi: ".pi/agent"
+        case .omp: ".omp/agent"
         }
     }
 
@@ -197,7 +229,7 @@ struct HostConversationReader: Sendable {
         else { return [] }
         let folders = listing.entries
             .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
-            .prefix(Self.claudeProjectLimit)
+            .prefix(Self.projectFolderLimit)
         var transcripts: [ClaudeListedTranscript] = []
         for folder in folders {
             transcripts +=
@@ -384,6 +416,46 @@ struct HostConversationReader: Sendable {
         return found
     }
 
+    private func piFamily(
+        _ program: ResumableProgram, in root: String, account: String?, since cutoff: UInt32
+    ) async throws -> [ListedConversation] {
+        let sessions = RemoteFilePath.join(root, "sessions")
+        guard
+            let listing = try await files.list(
+                RemoteFileListingRequest(
+                    directory: sessions, kinds: [.directory, .symlink],
+                    maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap))
+        else { return [] }
+        let folders = listing.entries
+            .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
+            .prefix(Self.projectFolderLimit)
+        var transcripts: [(path: String, name: String, modified: UInt32)] = []
+        for folder in folders {
+            let directory = RemoteFilePath.join(sessions, folder.name)
+            let entries = try await files.list(
+                RemoteFileListingRequest(directory: directory, kinds: [.regular], nameSuffixes: [".jsonl"]))
+            for entry in entries?.entries ?? [] where (entry.status.size ?? 0) > 0 {
+                guard let modified = entry.status.modificationTime, modified >= cutoff,
+                    ConversationReference.piSession(inFileName: entry.name) != nil
+                else { continue }
+                transcripts.append((RemoteFilePath.join(directory, entry.name), entry.name, modified))
+            }
+        }
+        var found: [ListedConversation] = []
+        for transcript in transcripts.sorted(by: { $0.modified > $1.modified }).prefix(Self.limit) {
+            guard RemoteFilePath.isAcceptable(transcript.path) else { continue }
+            let head = try await files.read(
+                RemoteFileRange(path: transcript.path, offset: 0, maxBytes: Self.piHeadBytes))
+            guard
+                let conversation = Self.piFamilyConversation(
+                    program, fileName: transcript.name, head: PiSessionHead(inHead: head.data),
+                    modified: transcript.modified, account: account)
+            else { continue }
+            found.append(ListedConversation(conversation: conversation, root: sessions))
+        }
+        return found
+    }
+
     private func agyTitle(_ id: String, in root: String) async -> String? {
         guard case .titled(_, _, let title)? = try? await AgyAnnotationTitle.readAnnotation(in: root, rootID: id, files: files)
         else { return nil }
@@ -397,6 +469,8 @@ private extension ResumableProgram {
         case .claude: .claude
         case .codex: .codex
         case .agy: .agy
+        case .pi: .pi
+        case .omp: .omp
         }
     }
 }

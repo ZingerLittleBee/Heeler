@@ -30612,7 +30612,7 @@
         }
       }
     },
-    "Heeler can't read Claude Code, Codex or Antigravity CLI conversations on this Host." : {},
+    "Heeler can't read Claude Code, Codex, Antigravity CLI, Pi or Oh My Pi conversations on this Host." : {},
     "Heeler can't read this Agent's process, and a choice needs it. Check that the program still runs in its terminal. On a Mac, a program started through a script that Apple's /bin/sh or /bin/zsh keeps running can't be read, so start it directly instead." : {
       "localizations" : {
         "ja" : {

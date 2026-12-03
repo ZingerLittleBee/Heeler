@@ -30,16 +30,17 @@ struct ChatSwitchList: Equatable, Sendable {
     }
 
     static func transcriptRoot(ofTranscript path: String, program: ChatProgram) -> String? {
-        let marker: (name: String, depth: Int)
+        let marker: (name: String, depth: Int, isRoot: Bool)
         switch program {
-        case .claude: marker = ("projects", 3)
-        case .codex: marker = ("sessions", 5)
-        case .agy: marker = ("brain", 5)
-        case .grok, .opencode, .pi, .omp, .droid, .devin, .amp: return nil
+        case .claude: marker = ("projects", 3, false)
+        case .codex: marker = ("sessions", 5, false)
+        case .agy: marker = ("brain", 5, false)
+        case .pi, .omp: marker = ("sessions", 3, true)
+        case .grok, .opencode, .droid, .devin, .amp: return nil
         }
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count > marker.depth, parts[parts.count - marker.depth] == marker.name else { return nil }
-        let root = parts.dropLast(marker.depth).joined(separator: "/")
+        let root = parts.dropLast(marker.isRoot ? marker.depth - 1 : marker.depth).joined(separator: "/")
         return RemoteFilePath.isAcceptable(root) ? root : nil
     }
 

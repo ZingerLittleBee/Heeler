@@ -2744,12 +2744,12 @@ final class AgentChatStore {
     }
 
     var offersConversationSwitch: Bool {
-        ResumableProgram(program) != nil && source.files.amp == nil
+        ResumableProgram(program)?.switchesInPlace == true && source.files.amp == nil
     }
 
     var currentConversationID: String? {
         guard let followed, resolution != .noSession else { return nil }
-        return agyRootSessionID ?? followed.sessionID
+        return agyRootSessionID ?? followed.draftSessionID
     }
 
     func listSwitchCandidates(keepingTo pin: TerminalCorePin? = nil) async {
@@ -2806,7 +2806,9 @@ final class AgentChatStore {
         case .claude: return RemoteFilePath.join(home, ".claude")
         case .codex: return RemoteFilePath.join(home, ".codex")
         case .agy: return RemoteFilePath.join(home, AgyTranscriptLocator.defaultRoot)
-        case .grok, .opencode, .pi, .omp, .droid, .devin, .amp: return nil
+        case .pi: return RemoteFilePath.join(home, ".pi", "agent", "sessions")
+        case .omp: return RemoteFilePath.join(home, ".omp", "agent", "sessions")
+        case .grok, .opencode, .droid, .devin, .amp: return nil
         }
     }
 
@@ -2815,6 +2817,13 @@ final class AgentChatStore {
         if program == .agy, let root = list.transcriptRoot,
             case .titled(_, _, let title)? = try? await AgyAnnotationTitle.readAnnotation(
                 in: root, rootID: candidate.sessionID, files: source.files)
+        {
+            return title
+        }
+        if program == .pi || program == .omp, let file = candidate.file,
+            let head = try? await source.files.read(
+                RemoteFileRange(path: file, offset: 0, maxBytes: HostConversationReader.piHeadBytes)),
+            let title = PiSessionHead(inHead: head.data)?.title
         {
             return title
         }

@@ -4,10 +4,12 @@ status: accepted
 
 # Switch a running Agent's conversation in place by command
 
-Claude Code 2.1.334, Codex 0.172.0 and Antigravity CLI 1.5.21 each switch
-conversations in place with `/resume <id>`. Restarting the program would lose
-its process state, and on herdr-core, tmux and Rex, Chat's binding assumes one
-process per Agent ([ADR 0034](0034-herdr-core-chat-binds-sessions-from-host-evidence.md)).
+Claude Code 2.1.334, Codex 0.172.0, Antigravity CLI 1.5.21 and Oh My Pi 19.4.1
+each switch conversations in place with `/resume <id>`. Pi 1.5.2's `/resume`
+opens its own picker and takes no id: typed with one, the line goes to the
+model as a prompt. Restarting the program would lose its process state, and on
+herdr-core, tmux and Rex, Chat's binding assumes one process per Agent
+([ADR 0034](0034-herdr-core-chat-binds-sessions-from-host-evidence.md)).
 herdr keeps reporting the old Codex or Antigravity CLI conversation until the
 next prompt.
 
@@ -30,14 +32,17 @@ next prompt.
   the pane, and, for Codex, while the pane's Codex holds the target or no
   thread at all; otherwise it drops it. ADR 0068's hold check still runs on
   the target.
+- **Not for Pi.** Chat offers no `/resume` for a Pi Agent, so Pi's own picker
+  stays in its terminal.
 - **Say when it can't confirm.** If Chat hasn't followed the target 22 seconds
   after the switch, when its last follow check is done, the banner stops
   spinning. It says Chat couldn't confirm the switch and offers the Agent's
   terminal. On Herdr TUI Heeler also lets go of the Switch Hold and its
   record, so Chat shows what herdr reports again.
 - **Picks on process-bound Hosts.** On herdr-core, tmux and Rex, Heeler
-  writes a pick for Codex and Antigravity CLI, then checks the evidence
-  again. Claude Code needs none: its session registry follows the switch.
+  writes a pick for Codex, Antigravity CLI and Oh My Pi, then checks the
+  evidence again. Claude Code needs none: its session registry follows the
+  switch.
 - **No restart path.** Native Windows Hosts are not offered the switch until
   it has been run there.
 

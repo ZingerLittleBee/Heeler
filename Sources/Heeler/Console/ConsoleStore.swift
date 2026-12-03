@@ -1805,7 +1805,7 @@ final class ConsoleStore {
                 !isSavedChat(other.id)
             else { return false }
             for session in [other.agent.agentSession, resumeSeed(for: other.id)] {
-                if case .bound(let reference) = ConversationReference.resolve(session), names(reference.sessionID) {
+                if case .bound(let reference) = ConversationReference.resolve(session), names(reference.draftSessionID) {
                     return true
                 }
             }
@@ -5426,11 +5426,11 @@ extension ConsoleStore {
             var sessions: [String] = []
             if program == .agy, let root = agyTitles.rootConversationID(for: row) { sessions.append(root) }
             if let followed = chatStores[row.id]?.followedConversation, followed.program == chatProgram {
-                sessions.append(followed.sessionID)
+                sessions.append(followed.draftSessionID)
             }
             for session in [row.agent.agentSession, resumeSeed(for: row.id)] {
                 if case .bound(let reported) = ConversationReference.resolve(session), reported.program == chatProgram {
-                    sessions.append(reported.sessionID)
+                    sessions.append(reported.draftSessionID)
                 }
             }
             if !projection.usesProcessBoundChat || coreScope != nil,
@@ -5438,7 +5438,7 @@ extension ConsoleStore {
                     await cachedChats.cachedSession(for: row.agent, on: host, coreScope: coreScope)),
                 cached.program == chatProgram
             {
-                sessions.append(cached.sessionID)
+                sessions.append(cached.draftSessionID)
             }
             for session in sessions {
                 let id = ResumableConversation(

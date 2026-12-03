@@ -5,6 +5,8 @@ enum HostConversationScan {
         case claude
         case codex
         case agy
+        case pi
+        case omp
     }
 
     struct Request: Sendable, Equatable {
@@ -17,6 +19,7 @@ enum HostConversationScan {
         var codexHeadBytes: Int
         var codexIndexTailBytes: Int
         var agyHeadBytes: Int
+        var piHeadBytes: Int
         var annotationBytes: Int
         var nonce: String
     }
@@ -86,6 +89,7 @@ enum HostConversationScan {
                     switch program {
                     case .claude: RemoteFilePath.join(root, "projects")
                     case .codex, .agy: root
+                    case .pi, .omp: RemoteFilePath.join(root, "sessions")
                     }
                 calls.append("printf 'P \(program.rawValue) \(index)\\n'")
                 calls.append("\(program.rawValue) \(quoted(target))")
@@ -115,6 +119,7 @@ enum HostConversationScan {
             IX='\#(indexProgram)'
             AM='\#(agyNewestProgram)'
             AG='\#(agyHeadProgram)'
+            PH=$SH'{ print "L " shrink($0) }'
             u() {
                 if [ -e "$1" ] && { [ ! -r "$1" ] || [ ! -x "$1" ]; }; then printf 'U\n'; fi
             }
@@ -198,6 +203,17 @@ enum HostConversationScan {
                         fi
                     fi
                 done
+            }
+            pi() {
+                u "$1"
+                find -L "$1/" -mindepth 2 -maxdepth 2 -type f -name '*\#(uuidGlob).jsonl' -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | sort -rn | head -n \#(request.transcriptLimit) | while read -r m z p; do
+                    case $m in ''|*[!0-9]*) continue ;; esac
+                    printf 'F %s %s\n' "$m" "${p##*/}"
+                    head -c \#(request.piHeadBytes) "$p" | head -n 2 | awk -v lim=\#(longStringBytes) "$PH"
+                done
+            }
+            omp() {
+                pi "$1"
             }
             {
             printf '%s\n' '\#(beginMarker(request.nonce))'

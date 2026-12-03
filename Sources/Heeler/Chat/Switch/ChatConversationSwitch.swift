@@ -164,6 +164,12 @@ struct ChatConversationSwitch {
         case .agy:
             anywhere = ["Failed to resume", "is disabled while"]
             nearID = ["not found"]
+        case .omp:
+            anywhere = []
+            nearID = ["not found"]
+        case .pi:
+            anywhere = []
+            nearID = []
         }
         let matches =
             anywhere.contains { text.localizedCaseInsensitiveContains($0) }

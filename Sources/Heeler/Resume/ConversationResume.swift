@@ -4,13 +4,17 @@ enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
     case claude
     case codex
     case agy
+    case pi
+    case omp
 
     init?(_ program: ChatProgram) {
         switch program {
         case .claude: self = .claude
         case .codex: self = .codex
         case .agy: self = .agy
-        case .pi, .omp, .grok, .opencode, .amp, .droid, .devin: return nil
+        case .pi: self = .pi
+        case .omp: self = .omp
+        case .grok, .opencode, .amp, .droid, .devin: return nil
         }
     }
 
@@ -19,6 +23,8 @@ enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
         case .claude: self = .claude
         case .codex: self = .codex
         case .antigravity: self = .agy
+        case .pi: self = .pi
+        case .omp: self = .omp
         default: return nil
         }
     }
@@ -28,6 +34,8 @@ enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
         case .claude: .claude
         case .codex: .codex
         case .agy: .antigravity
+        case .pi: .pi
+        case .omp: .omp
         }
     }
 
@@ -36,6 +44,8 @@ enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
         case .claude: .claude
         case .codex: .codex
         case .agy: .agy
+        case .pi: .pi
+        case .omp: .omp
         }
     }
 
@@ -43,11 +53,15 @@ enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
 
     var keepsDirectory: Bool { self != .agy }
 
+    var switchesInPlace: Bool { self != .pi }
+
     func arguments(resuming sessionID: String) -> [String] {
         switch self {
         case .claude: ["--resume", sessionID]
         case .codex: ["--no-daemon", "resume", sessionID]
         case .agy: ["--conversation", sessionID]
+        case .pi: ["--session", sessionID]
+        case .omp: ["--resume", sessionID]
         }
     }
 

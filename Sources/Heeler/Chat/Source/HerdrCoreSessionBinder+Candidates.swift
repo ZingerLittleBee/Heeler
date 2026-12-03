@@ -234,7 +234,10 @@ extension HerdrCoreSessionBinder {
         case .codex: return try await recentCodex(root: root, directories: directories)
         case .grok: return try await recentGrokBuild(root: root, directories: directories)
         case .opencode: return try await recentOpenCode(directories: directories)
-        case .pi, .omp: return try await recentPiFamily(root: root, process: process, directories: directories)
+        case .pi, .omp:
+            let home: String? =
+                if case .value(let home)? = process.variables[Self.homeVariable] { home } else { nil }
+            return try await recentPiFamily(root: root, home: home, directories: directories)
         // agy files conversations by id, not by directory. Its `history.jsonl`
         // names a workspace, but it is one log for every agy on the data root,
         // with no end to its size, and a new conversation's first prompt carries
@@ -271,7 +274,9 @@ extension HerdrCoreSessionBinder {
         case .claude: found = try await recentClaudeCode(root: root, directories: directories)
         case .codex: found = try await recentCodex(root: root, directories: directories)
         case .agy: found = try await recentAntigravity(root: root)
-        case .grok, .opencode, .pi, .omp, .droid, .devin, .amp: break
+        case .pi, .omp:
+            found = try await recentPiFamily(root: root, home: try? await files.home(), directories: directories)
+        case .grok, .opencode, .droid, .devin, .amp: break
         }
         return found.map { found in
             ChatSessionCandidate(
@@ -403,15 +408,13 @@ extension HerdrCoreSessionBinder {
         return Self.newest(found)
     }
 
-    private func recentPiFamily(
-        root: String?, process: HostProcessReader.Facts, directories: [String]
-    ) async throws -> [Found] {
+    private func recentPiFamily(root: String?, home: String?, directories: [String]) async throws -> [Found] {
         guard let root else { return [] }
         var folders = directories.map { RemoteFilePath.join(root, PiTranscriptLocator.projectKey($0)) }
         // A folder from `PI_CODING_AGENT_SESSION_DIR` holds its files directly.
         folders.append(root)
         // Oh My Pi also uses home-relative keys in recent releases.
-        if program == .omp, case .value(let home)? = process.variables[Self.homeVariable] {
+        if program == .omp, let home {
             for directory in directories where directory.hasPrefix(home + "/") {
                 folders.append(
                     RemoteFilePath.join(root, PiTranscriptLocator.homeRelativeKey(String(directory.dropFirst(home.count + 1)))))
