@@ -25,7 +25,7 @@ enum HostProcessReader {
         /// macOS's walk reports argv[0]'s last path part as a process's ``Facts/name``.
         var argumentsAmong: [String] = []
         /// Also keeps argument order and empty placeholders for redacted words.
-        /// An asked long option followed by `=` keeps its name, never its value
+        /// An asked option followed by `=` keeps its name, never its value
         /// unless the whole argument is in `argumentsAmong`.
         var preservesArgumentOrder = false
         /// One of ``pids``: also finds its descendants on the Host and reads
@@ -278,7 +278,7 @@ enum HostProcessReader {
             "  { od -An -v -tx1 <\"$R/$1/cmdline\" && echo ok; } | awk -v p=\"$1\" '",
             "BEGIN{\(request.argumentsAmong.map { "W[\"\(hex($0))\"]=1" }.joined(separator: ";"))}",
             "function r(v,j,q){if(v in W)return v;for(j=1;j<=length(v);j+=2)if(substr(v,j,2)==\"3d\"){"
-                + "q=substr(v,1,j-1);if((q in W)&&substr(q,1,4)==\"2d2d\")return q \"3d\";break}"
+                + "q=substr(v,1,j-1);if((q in W)&&substr(q,1,2)==\"2d\")return q \"3d\";break}"
                 + "return substr(v,1,2)==\"2d\"?\"2d\":\"-\"}",
             "function t(){if(v in W)o=o \"A \" p \" \" v \"\\n\";"
                 + (request.preservesArgumentOrder ? "o=o \"R \" p \" \" r(v) \"\\n\";" : "") + "v=\"\"}",
@@ -418,7 +418,7 @@ enum HostProcessReader {
             "exit 1 if $c<1||$c>@a;",
             "for my $x(splice(@a,0,$c)){$o.=\"A $p \".unpack(\"H*\",$x).\"\\n\" if $W{$x}&&!$G{$x}++;"
                 + (request.preservesArgumentOrder
-                    ? "my($k,$v)=split(/=/,$x,2);my $r=$W{$x}?$x:defined($v)&&$W{$k}&&index($k,\"--\")==0?$k.\"=\":\"\";"
+                    ? "my($k,$v)=split(/=/,$x,2);my $r=$W{$x}?$x:defined($v)&&$W{$k}&&index($k,\"-\")==0?$k.\"=\":\"\";"
                         + "$r=\"-\" if !length($r)&&index($x,\"-\")==0;"
                         + "$o.=\"R $p \".(length($r)?unpack(\"H*\",$r):\"-\").\"\\n\";"
                     : "") + "}",
@@ -637,7 +637,7 @@ enum HostProcessReader {
                 guard request.preservesArgumentOrder,
                     let bytes = bytes(fromHex: Substring(fields[2])), let argument = String(data: bytes, encoding: .utf8),
                     argument.isEmpty || argument == "-" || request.argumentsAmong.contains(argument)
-                        || (argument.hasPrefix("--") && argument.hasSuffix("=")
+                        || (argument.hasPrefix("-") && argument.hasSuffix("=")
                             && request.argumentsAmong.contains(String(argument.dropLast())))
                 else { throw MalformedOutput() }
                 vectors[pid, default: []].append(argument)

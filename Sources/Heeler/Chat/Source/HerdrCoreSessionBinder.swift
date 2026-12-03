@@ -265,7 +265,7 @@ struct HerdrCoreSessionBinder: Sendable {
             }
         case .amp: ProcessAsk()
         case .pi, .omp: piFamilyProcessAsk
-        case .agy: ProcessAsk(values: [Self.homeVariable], readsOpenFiles: true)
+        case .agy: antigravityProcessAsk
         }
     }
 
