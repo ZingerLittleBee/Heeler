@@ -748,14 +748,24 @@ the app's update notice installs from that branch. See
   the pane is resized.
 - The bundled price table is dated 2026-11-21 (also in Host Helper 0.5.12).
 
+### Updating to 0.11.0
+
+- Plugin 0.11.0 (and Host Helper 0.5.17) reports models and the top 10
+  working directories for each day, today and the last 7 days, not only for
+  30 days, so Heeler can show what one day cost per directory. Older plugins
+  keep the 30-day lists, which Heeler shows with a note naming the update.
+- The report is built from the cache the plugin already keeps: the update
+  reads no Transcript again.
+
 ## Usage
 
 Plugin 0.7.0 adds Usage for Claude Code and Codex on Linux and macOS Hosts, and
 plugin 0.10.0 (and Host Helper 0.5.8) adds Antigravity CLI (`agy`).
 Open the Host's Usage section in Heeler, then **View Usage Details** for
 today, 7-day and 30-day Token Usage, a daily chart, per-model totals and the
-top 10 working directories. Usage Limits show the account's windows and
-reset times; Codex shows only its default limit group.
+top 10 working directories, for each day and range from plugin 0.11.0. Usage
+Limits show the account's windows and reset times; Codex shows only its default
+limit group.
 
 The plugin reads Transcripts locally. Transcript contents stay on the Host;
 only aggregated usage, model names and directory paths reach Heeler over

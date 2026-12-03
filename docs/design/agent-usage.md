@@ -27,9 +27,9 @@ beyond the plugin.
 - Usage Limits for Claude Code, Codex, and Antigravity CLI: each window's used percentage and
   reset time, with the source and age of the reading.
 - Token Usage for Claude Code, Codex, and Antigravity CLI: today, the last 7 days and the last
-  30 days; a 30-day daily series; a per-model split; the top 10 working
-  directories over 30 days. Each with an estimated API cost where the model is
-  priced.
+  30 days; a 30-day daily series; a per-model split and the top 10 working
+  directories for each day and each range. Each with an estimated API cost
+  where the model is priced.
 - Correct counting: no double counting of repeated, copied, replayed or
   cumulative records.
 - Fast queries over SSH: a query never waits for a log scan or a network call.
@@ -980,13 +980,15 @@ tests and decoded by the Swift tests.
           "today": {
             "tokens": { "input": 1200, "cacheRead": 830000, "cacheWrite": 41000, "output": 9800, "reasoning": 0, "total": 882000 },
             "estimatedCostUSD": 1.92,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [{ "model": "claude-opus-4-5", "totalTokens": 882000, "estimatedCostUSD": 1.92, "unpricedTokens": 0 }],
+            "directories": [{ "path": "/Users/u/src/app", "totalTokens": 882000, "estimatedCostUSD": 1.92, "unpricedTokens": 0 }]
           },
           "last7Days": { "tokens": { "...": 0 }, "estimatedCostUSD": 12.4, "unpricedTokens": 0 },
           "last30Days": { "tokens": { "...": 0 }, "estimatedCostUSD": 51.0, "unpricedTokens": 0 }
         },
         "daily": [
-          { "date": "2026-10-23", "tokens": { "...": 0 }, "estimatedCostUSD": 1.92, "unpricedTokens": 0 }
+          { "date": "2026-10-23", "tokens": { "...": 0 }, "estimatedCostUSD": 1.92, "unpricedTokens": 0, "models": ["..."], "directories": ["..."] }
         ],
         "models": [
           { "model": "claude-opus-4-5", "priced": true, "tokens": { "...": 0 }, "estimatedCostUSD": 40.1, "unpricedTokens": 0 }
@@ -1087,6 +1089,14 @@ tests and decoded by the Swift tests.
   included, by `durationMinutes` ("5-hour", "Weekly"), never by id.
 - `daily` always has one entry per day in the window, zero-filled.
 - `directories` holds at most 10 entries over 30 days, by total tokens.
+- Each `totals` range and each `daily` entry of a program's own `tokenUsage`
+  also carries `models` (every model) and `directories` (at most 10 for that
+  period, by total tokens), each entry only `model` or `path`, `totalTokens`,
+  `estimatedCostUSD` (null when all its tokens are unpriced) and
+  `unpricedTokens`; a day without usage has empty lists (plugin 0.11.0, Host
+  Helper 0.5.17). `last30Days`'s lists hold the same entries as the top-level
+  `models` and `directories`. An Account's `tokenUsage` leaves them out, which
+  keeps the report small.
 - `accounts` and `accountSuggestions` (plugin 0.8.0 and later for Claude
   Code, 0.9.0 and later for Codex): every Account, the Default Account first and the rest in the
   Account file's order ([Accounts](#accounts)). The program's own
@@ -1161,8 +1171,11 @@ tests and decoded by the Swift tests.
     tokens: the total, a chip per Host and program for its tightest Usage
     Limits window, a 30-day daily chart that can be scrubbed, a calendar of
     the last five weeks, the Hosts and programs that make up the total, and
-    a Models / Directories / Days breakdown. A day opens a sheet with its
-    split by Host, program and token type. The limits sheet lists every
+    a Models / Directories / Days breakdown for the chosen range. A day opens
+    a sheet with its split by Host, program and token type, and its
+    directories and models: one row per directory, its programs' parts shown
+    as a bar. An older plugin or Host Helper keeps both at 30 days, with a
+    note naming the update. The limits sheet lists every
     window per Host, each with its percentage and time to reset, and the
     note that Codex shows its default limit group only. It holds no
     switches: a gear opens Settings › Usage, and a program whose limits are
@@ -1175,7 +1188,8 @@ tests and decoded by the Swift tests.
     not included. When wide enough, the detail column uses two columns and
     adds Limits to the Est. Cost / Tokens control: a Limits view with every
     window per Host in full. The chart and calendar share a selected day in
-    place of the day sheet, the breakdown is a table with a Host column,
+    place of the day sheet, the breakdown is a table with a Host column that
+    follows the selected day, else the range,
     and each Host's Usage Limits sit in a strip of cards.
   - Host detail keeps a short Usage section (30-day estimated cost, a
     30-day strip, the tightest limit and its time to reset) that opens the
