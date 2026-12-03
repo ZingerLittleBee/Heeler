@@ -443,6 +443,7 @@ actor HeelerSSHTransport: Transport {
     private let windowsBridgeCheck = SharedAsyncOperation<Void>(cachesSuccess: true)
     private var detectedWindows = false
     private let notificationConfigDirectory = SharedAsyncOperation<String>(cachesSuccess: true)
+    private let cachedHostHelperLayout = SharedAsyncOperation<HostHelperLayout>(cachesSuccess: true)
     private let wake = SharedAsyncOperation<Void>(cachesSuccess: false)
     private var connected = true
 
@@ -470,6 +471,7 @@ actor HeelerSSHTransport: Transport {
 
     private var imageStageClients: [UUID: AdmittedStagingSFTPClient] = [:]
     private var notificationFileClients: [UUID: SSHSFTPClient] = [:]
+    private var pooledNotificationFileOperations: Set<UUID> = []
     /// Shared SFTP channels held for ranged Host-file reads (#325): one
     /// active healthy client plus any condemned clients draining their last
     /// in-flight readers before closing and releasing their admission leases.
@@ -1797,13 +1799,11 @@ actor HeelerSSHTransport: Transport {
             let directory = try await self.notificationPluginConfigDirectory()
             let path = "\(directory)/\(name)"
             let operationID = UUID()
-            return try await self.channelAdmission.withChannel(.ordinarySession) {
-                try await self.performNotificationFileRead(
-                    at: path,
-                    configDirectory: directory,
-                    enforcesPermissions: enforcesPermissions,
-                    operationID: operationID)
-            }
+            return try await self.performNotificationFileRead(
+                at: path,
+                configDirectory: directory,
+                enforcesPermissions: enforcesPermissions,
+                operationID: operationID)
         }
     }
 
@@ -1816,13 +1816,11 @@ actor HeelerSSHTransport: Transport {
             let directory = try await self.notificationPluginConfigDirectory()
             let path = "\(directory)/\(name)"
             let operationID = UUID()
-            try await self.channelAdmission.withChannel(.ordinarySession) {
-                try await self.performNotificationFileReplace(
-                    contents,
-                    at: path,
-                    configDirectory: directory,
-                    operationID: operationID)
-            }
+            try await self.performNotificationFileReplace(
+                contents,
+                at: path,
+                configDirectory: directory,
+                operationID: operationID)
         }
     }
 
@@ -1837,13 +1835,14 @@ actor HeelerSSHTransport: Transport {
         enforcesPermissions: Bool = true,
         operationID: UUID
     ) async throws -> Data? {
+        let poolID: UInt64
         let sftp: SSHSFTPClient
         do {
-            sftp = try await openSFTP()
+            (poolID, sftp) = try await acquireSessionFileClient()
         } catch {
             try Self.notificationReadError(error)
         }
-        notificationFileClients[operationID] = sftp
+        pooledNotificationFileOperations.insert(operationID)
 
         do {
             try Task.checkCancellation()
@@ -1859,12 +1858,14 @@ actor HeelerSSHTransport: Transport {
             if enforcesPermissions, contents != nil {
                 try await enforceNotificationPermissions(0o600, at: path, over: sftp)
             }
-            notificationFileClients[operationID] = nil
-            try await sftp.close(timeout: requestTimeout)
+            pooledNotificationFileOperations.remove(operationID)
+            await finishSessionFileRead(id: poolID, retiresChannel: false)
             return contents
         } catch {
-            notificationFileClients[operationID] = nil
-            try? await sftp.close(timeout: .seconds(2))
+            pooledNotificationFileOperations.remove(operationID)
+            let retiresChannel = Self.retiresNotificationSFTPChannel(for: error)
+            await finishSessionFileRead(id: poolID, retiresChannel: retiresChannel)
+            if !(await connection.isConnected) { connected = false }
             try Self.notificationReadError(error)
         }
     }
@@ -1877,13 +1878,14 @@ actor HeelerSSHTransport: Transport {
         operationID: UUID,
         enforcesPermissions: Bool = true
     ) async throws {
+        let poolID: UInt64
         let sftp: SSHSFTPClient
         do {
-            sftp = try await openSFTP()
+            (poolID, sftp) = try await acquireSessionFileClient()
         } catch {
             try Self.notificationWriteError(error)
         }
-        notificationFileClients[operationID] = sftp
+        pooledNotificationFileOperations.insert(operationID)
         var temporaryPath: String? = "\(path)\(HostHelperScript.temporarySuffix)\(UUID().uuidString.lowercased())"
         notificationTemporaryPaths[operationID] = temporaryPath
 
@@ -1936,8 +1938,8 @@ actor HeelerSSHTransport: Transport {
                 timeout: requestTimeout)
             temporaryPath = nil
             notificationTemporaryPaths[operationID] = nil
-            try await sftp.close(timeout: .seconds(2))
-            notificationFileClients[operationID] = nil
+            pooledNotificationFileOperations.remove(operationID)
+            await finishSessionFileRead(id: poolID, retiresChannel: false)
         } catch {
             let operationError = error
             var compensationFailed = false
@@ -1951,8 +1953,10 @@ actor HeelerSSHTransport: Transport {
                 }
             }
             notificationTemporaryPaths[operationID] = nil
-            try? await sftp.close(timeout: .seconds(2))
-            notificationFileClients[operationID] = nil
+            pooledNotificationFileOperations.remove(operationID)
+            let retiresChannel =
+                compensationFailed || Self.retiresNotificationSFTPChannel(for: operationError)
+            await finishSessionFileRead(id: poolID, retiresChannel: retiresChannel)
             if !(await connection.isConnected) { connected = false }
             if compensationFailed {
                 throw NotificationRegistrationError.writeFailed(
@@ -2172,7 +2176,7 @@ actor HeelerSSHTransport: Transport {
     func notificationFileStateForTesting() async -> HeelerSSHNotificationFileStateForTesting {
         let admission = await channelAdmission.snapshot()
         return HeelerSSHNotificationFileStateForTesting(
-            activeClientCount: notificationFileClients.count,
+            activeClientCount: notificationFileClients.count + pooledNotificationFileOperations.count,
             temporaryPaths: notificationTemporaryPaths.values.sorted(),
             ordinarySessionCount: admission.ordinarySession,
             connectionChannelCount: admission.connection,
@@ -2460,6 +2464,17 @@ actor HeelerSSHTransport: Transport {
     /// `herdr plugin list --json` prints the RPC's response envelope.
     private struct NotificationPluginListEnvelope: Decodable {
         let result: PluginListResult
+    }
+
+    private static func retiresNotificationSFTPChannel(for error: any Error) -> Bool {
+        switch error {
+        case SSHError.sftpFailure(let status):
+            retiresSFTPChannel(forStatus: status)
+        case is HeelerSSHNotificationFileError, is NotificationRegistrationError:
+            false
+        default:
+            true
+        }
     }
 
     private static func notificationReadError(_ error: any Error) throws -> Never {
@@ -3065,6 +3080,7 @@ actor HeelerSSHTransport: Transport {
         imageStageClients.removeAll()
         let notificationClients = Array(notificationFileClients.values)
         notificationFileClients.removeAll()
+        pooledNotificationFileOperations.removeAll()
         sessionFileClientIdleRelease?.cancel()
         sessionFileClientIdleRelease = nil
         let fileReaders = sessionFilePool.drainAll()
@@ -3096,6 +3112,7 @@ actor HeelerSSHTransport: Transport {
         let stagingClients = Array(imageStageClients.values)
         imageStageClients.removeAll()
         notificationFileClients.removeAll()
+        pooledNotificationFileOperations.removeAll()
         sessionFileClientIdleRelease?.cancel()
         sessionFileClientIdleRelease = nil
         let fileReaders = sessionFilePool.drainAll()
@@ -4605,6 +4622,12 @@ private struct TransportErrorExecChannel: WindowsTerminalExecChannel {
 
 // MARK: - What the Host Helper uses of this connection
 extension HeelerSSHTransport: HostHelperHost {
+    func hostHelperLayout(nonce: @escaping @Sendable () -> String) async throws -> HostHelperLayout {
+        try await cachedHostHelperLayout.value {
+            try await self.locateHostHelperLayout(nonce: nonce())
+        }
+    }
+
     /// One bounded exec, long enough for the Node.js search's login shell.
     func runHostHelperScript(_ script: HostHelperScript) async throws -> GitExecResult {
         // A Usage read searches for nothing, and a screen is waiting on it.
@@ -4628,10 +4651,8 @@ extension HeelerSSHTransport: HostHelperHost {
                     detail: String(localized: "The SSH connection is unavailable."))
             }
             let operationID = UUID()
-            return try await self.channelAdmission.withChannel(.ordinarySession) {
-                try await self.performNotificationFileRead(
-                    at: path, configDirectory: privateDirectory, operationID: operationID)
-            }
+            return try await self.performNotificationFileRead(
+                at: path, configDirectory: privateDirectory, operationID: operationID)
         }
     }
 
@@ -4712,11 +4733,9 @@ extension HeelerSSHTransport: HostHelperHost {
                     detail: String(localized: "The SSH connection is unavailable."))
             }
             let operationID = UUID()
-            try await self.channelAdmission.withChannel(.ordinarySession) {
-                try await self.performNotificationFileReplace(
-                    contents, at: path, configDirectory: privateDirectory, operationID: operationID,
-                    enforcesPermissions: enforcesPermissions)
-            }
+            try await self.performNotificationFileReplace(
+                contents, at: path, configDirectory: privateDirectory, operationID: operationID,
+                enforcesPermissions: enforcesPermissions)
         }
     }
 }

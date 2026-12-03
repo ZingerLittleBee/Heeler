@@ -5,6 +5,8 @@ import Foundation
 protocol HostHelperHost: Sendable {
     func hostPlatform() async throws -> HostPlatform
 
+    func hostHelperLayout(nonce: @escaping @Sendable () -> String) async throws -> HostHelperLayout
+
     /// Runs one step's script in one bounded exec.
     func runHostHelperScript(_ script: HostHelperScript) async throws -> GitExecResult
 
