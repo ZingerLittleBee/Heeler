@@ -3,6 +3,8 @@ import Foundation
 /// A Devin terminal starts an ACP child. Only its open lock, owned by that PID,
 /// names what is open. Leftover locks and other sessions in the same cwd do not.
 enum DevinSession {
+    static let defaultRoot = ".local/share/devin/cli"
+
     static func id(_ value: String) -> String? {
         guard (1...128).contains(value.utf8.count),
               value.wholeMatch(of: /[a-zA-Z0-9][a-zA-Z0-9_-]*/) != nil else { return nil }
@@ -59,9 +61,23 @@ struct DevinSessionQuery: Encodable, Sendable {
     var expanded = false
     var earlierWork = false
     var messageText: MessageText?
+    var listing: Listing?
+
+    struct Listing: Encodable, Sendable {
+        var since: Int
+        var limit: Int
+        var directories: [String]
+    }
+
+    static func listing(root: String, since: Int, limit: Int, directories: [String] = []) -> DevinSessionQuery {
+        DevinSessionQuery(
+            session: "", root: root, limit: limit,
+            listing: Listing(since: since, limit: limit, directories: directories))
+    }
 
     func script() throws -> Data {
-        guard DevinSession.id(session) != nil, RemoteFilePath.isAcceptable(root), root.hasSuffix("/devin/cli"),
+        guard listing != nil || DevinSession.id(session) != nil, RemoteFilePath.isAcceptable(root),
+              root.hasSuffix("/devin/cli"),
               let file = Bundle.main.url(forResource: "read-session", withExtension: "py", subdirectory: "devin")
         else { throw TransportError.hostStoreUnreadable(detail: "Invalid Devin session store") }
         let argument = try JSONEncoder().encode(self).base64EncodedString()
@@ -77,6 +93,14 @@ struct DevinSessionPage: Decodable, Sendable {
     var title, model: String?
     var rows: [Row]
     var textChunk: String?
+    var sessions: [ListedSession]?
+
+    struct ListedSession: Decodable, Equatable, Sendable {
+        var id: String
+        var title: String?
+        var directory: String?
+        var updated: Int
+    }
 
     struct EarlierWork: Codable, Equatable, Sendable {
         var offset: UInt64

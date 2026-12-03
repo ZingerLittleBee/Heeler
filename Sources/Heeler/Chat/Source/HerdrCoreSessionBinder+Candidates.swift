@@ -234,7 +234,10 @@ extension HerdrCoreSessionBinder {
         case .codex: return try await recentCodex(root: root, directories: directories)
         case .grok: return try await recentGrokBuild(root: root, directories: directories)
         case .opencode: return try await recentOpenCode(directories: directories)
-        case .pi, .omp: return try await recentPiFamily(root: root, process: process, directories: directories)
+        case .pi, .omp:
+            let home: String? =
+                if case .value(let home)? = process.variables[Self.homeVariable] { home } else { nil }
+            return try await recentPiFamily(root: root, home: home, directories: directories)
         // agy files conversations by id, not by directory. Its `history.jsonl`
         // names a workspace, but it is one log for every agy on the data root,
         // with no end to its size, and a new conversation's first prompt carries
@@ -271,7 +274,12 @@ extension HerdrCoreSessionBinder {
         case .claude: found = try await recentClaudeCode(root: root, directories: directories)
         case .codex: found = try await recentCodex(root: root, directories: directories)
         case .agy: found = try await recentAntigravity(root: root)
-        case .grok, .opencode, .pi, .omp, .droid, .devin, .amp: break
+        case .pi, .omp:
+            found = try await recentPiFamily(root: root, home: try? await files.home(), directories: directories)
+        case .grok: found = try await recentGrokBuild(root: root, directories: directories)
+        case .droid: found = try await recentDroid(folder: root, home: try? await files.home(), directories: directories)
+        case .devin: found = try await recentDevin(root: root, directories: directories)
+        case .opencode, .amp: break
         }
         return found.map { found in
             ChatSessionCandidate(
@@ -365,18 +373,82 @@ extension HerdrCoreSessionBinder {
     /// `.cwd` a listing would have to read. Those offer what the process holds.
     private func recentGrokBuild(root: String?, directories: [String]) async throws -> [Found] {
         guard let root else { return [] }
-        var found: [Found] = []
+        var folders: [(path: String, session: String, modified: UInt32?)] = []
         for directory in directories {
             guard let group = GrokTranscriptLocator.groupName(forDirectory: directory) else { continue }
-            let listing = try await files.list(
-                RemoteFileListingRequest(directory: RemoteFilePath.join(root, "sessions", group), kinds: [.directory]))
+            let folder = RemoteFilePath.join(root, "sessions", group)
+            let listing = try await files.list(RemoteFileListingRequest(directory: folder, kinds: [.directory]))
             for entry in listing?.entries ?? [] {
                 if let session = ConversationReference.lowercaseUUID(entry.name) {
-                    found.append(Found(session: session, modified: entry.status.modificationTime))
+                    folders.append((RemoteFilePath.join(folder, entry.name), session, entry.status.modificationTime))
                 }
             }
         }
-        return Self.newest(found)
+        var found: [Found] = []
+        for folder in folders.sorted(by: { ($0.modified ?? 0) > ($1.modified ?? 0) }).prefix(Self.summaryReadBudget)
+        where found.count < Self.recentCandidateLimit {
+            let path = RemoteFilePath.join(folder.path, GrokSessionSummary.fileName)
+            guard RemoteFilePath.isAcceptable(path),
+                let head = try? await files.read(
+                    RemoteFileRange(path: path, offset: 0, maxBytes: GrokSessionSummary.byteLimit))
+            else { continue }
+            if head.length != nil, let summary = GrokSessionSummary(head.data) {
+                guard summary.id == folder.session, summary.isListed else { continue }
+                found.append(Found(session: folder.session, modified: folder.modified, title: summary.title))
+            } else {
+                found.append(Found(session: folder.session, modified: folder.modified))
+            }
+        }
+        return found
+    }
+
+    private static let summaryReadBudget = 24
+
+    private func recentDroid(folder: String?, home: String?, directories: [String]) async throws -> [Found] {
+        var folders: [String] = []
+        if let folder { folders.append(folder) }
+        if let home {
+            let sessions = RemoteFilePath.join(home, ".factory", "sessions")
+            for directory in directories where RemoteFilePath.isAcceptable(directory) {
+                let path = RemoteFilePath.join(sessions, directory.replacingOccurrences(of: "/", with: "-"))
+                if !folders.contains(path) { folders.append(path) }
+            }
+        }
+        var transcripts: [(path: String, session: String, modified: UInt32?)] = []
+        for folder in folders where RemoteFilePath.isAcceptable(folder) {
+            let listing = try await files.list(
+                RemoteFileListingRequest(directory: folder, kinds: [.regular], nameSuffixes: [".jsonl"]))
+            for entry in listing?.entries ?? [] where (entry.status.size ?? 0) > 0 {
+                guard let session = ConversationReference.canonicalUUID(String(entry.name.dropLast(".jsonl".count)))
+                else { continue }
+                transcripts.append((RemoteFilePath.join(folder, entry.name), session, entry.status.modificationTime))
+            }
+        }
+        var found: [Found] = []
+        for transcript in transcripts.sorted(by: { ($0.modified ?? 0) > ($1.modified ?? 0) })
+            .prefix(Self.summaryReadBudget) where found.count < Self.recentCandidateLimit
+        {
+            guard RemoteFilePath.isAcceptable(transcript.path),
+                let head = try? await files.read(
+                    RemoteFileRange(path: transcript.path, offset: 0, maxBytes: DroidSessionStart.byteLimit)),
+                DroidSessionStart.mayHoldPrompt(head.data),
+                let start = DroidSessionStart(firstLine: head.data), start.id == transcript.session, !start.isChild
+            else { continue }
+            found.append(Found(session: transcript.session, modified: transcript.modified, title: start.title))
+        }
+        return found
+    }
+
+    private func recentDevin(root: String?, directories: [String]) async throws -> [Found] {
+        guard let root, let query = files.queryDevin, !directories.isEmpty else { return [] }
+        let page = try await query(
+            .listing(root: root, since: 0, limit: Self.recentCandidateLimit, directories: Array(directories.prefix(8))))
+        return (page.sessions ?? []).compactMap { row in
+            guard let session = DevinSession.id(row.id) else { return nil }
+            let title = row.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return Found(
+                session: session, modified: UInt32(clamping: row.updated), title: title?.isEmpty == false ? title : nil)
+        }
     }
 
     private func recentOpenCode(directories: [String]) async throws -> [Found] {
@@ -403,15 +475,13 @@ extension HerdrCoreSessionBinder {
         return Self.newest(found)
     }
 
-    private func recentPiFamily(
-        root: String?, process: HostProcessReader.Facts, directories: [String]
-    ) async throws -> [Found] {
+    private func recentPiFamily(root: String?, home: String?, directories: [String]) async throws -> [Found] {
         guard let root else { return [] }
         var folders = directories.map { RemoteFilePath.join(root, PiTranscriptLocator.projectKey($0)) }
         // A folder from `PI_CODING_AGENT_SESSION_DIR` holds its files directly.
         folders.append(root)
         // Oh My Pi also uses home-relative keys in recent releases.
-        if program == .omp, case .value(let home)? = process.variables[Self.homeVariable] {
+        if program == .omp, let home {
             for directory in directories where directory.hasPrefix(home + "/") {
                 folders.append(
                     RemoteFilePath.join(root, PiTranscriptLocator.homeRelativeKey(String(directory.dropFirst(home.count + 1)))))

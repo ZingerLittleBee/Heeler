@@ -160,8 +160,8 @@ final class ResumeConversationStore {
         listings = Dictionary(uniqueKeysWithValues: programs.map { ($0, Listing.loading) })
         let reader = HostConversationReader(files: console.chatHostFiles(for: hostID))
         let scanned = await reader.scannedConversations(of: programs)
-        for (program, conversations) in scanned {
-            finish(program, with: .success(conversations), on: hostID)
+        for (program, result) in scanned {
+            finish(program, with: result, on: hostID)
         }
         guard !Task.isCancelled, selectedHostID == hostID else { return }
         await withTaskGroup(of: Void.self) { group in
@@ -215,6 +215,7 @@ final class ResumeConversationStore {
 
     private static func message(for error: any Error) -> String {
         if let failure = error as? TransportError { return failure.presentation.message }
+        if let failure = error as? ChatSourceUnavailable { return failure.reason.explanation }
         return error.localizedDescription
     }
 
@@ -283,7 +284,7 @@ final class ResumeConversationStore {
 
     func readTitle(of listed: ListedConversation) async {
         guard listed.conversation.title?.isEmpty != false, readTitles[listed.id] == nil,
-            let hostID = selectedHostID, let host = hosts.first(where: { $0.id == hostID }),
+            listed.conversation.program != .amp, let hostID = selectedHostID, let host = hosts.first(where: { $0.id == hostID }),
             let adapter = console.chatTranscriptAdapter(for: listed.conversation.program.chatProgram)
         else { return }
         let reference = ConversationReference(
@@ -322,14 +323,26 @@ final class ResumeConversationStore {
 
     func preview(_ listed: ListedConversation) async -> ChatCandidatePreview {
         let program = listed.conversation.program.chatProgram
+        if program == .amp {
+            return .unreadable(
+                String(localized: "Heeler reads an Amp thread through the Amp that has it open, so this one shows once it resumes."))
+        }
         guard let hostID = selectedHostID, let host = hosts.first(where: { $0.id == hostID }),
             let adapter = console.chatTranscriptAdapter(for: program)
         else { return .unreadable(String(localized: "Heeler can't read this conversation on this Host.")) }
         let reference = ConversationReference(program: program, sessionID: listed.conversation.sessionID)
+        var files = console.chatHostFiles(for: hostID)
+        if program == .opencode, let query = files.queryOpenCode {
+            files.queryOpenCode = { sent in
+                var closed = sent
+                closed.readsClosedStore = true
+                return try await query(closed)
+            }
+        }
         return await ChatCandidatePreview.read(
             reference,
             cacheKey: ChatCacheKey(hostID: hostID, socketLocation: host.socketLocation, reference: reference),
-            files: console.chatHostFiles(for: hostID), adapter: adapter, transcriptRoot: listed.root,
+            files: files, adapter: adapter, transcriptRoot: listed.root,
             directories: listed.conversation.directory.map { [$0] } ?? [], context: ChatProjectionContext(),
             now: { Date() })
     }

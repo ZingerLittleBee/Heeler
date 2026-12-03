@@ -99,3 +99,38 @@ struct DroidForegroundSession: Decodable, Sendable {
         return Data(("exec python3 - " + arguments + " <<'HEELER_DROID'\n" + python + "\nHEELER_DROID\n").utf8)
     }
 }
+
+struct DroidSessionStart: Equatable, Sendable {
+    static let byteLimit = 16 * 1024
+    private static let placeholderTitles: Set<String> = ["New Session", "Generating title…", "Generating title..."]
+    private static let prompt = Data(#""role":"user","content":[{"#.utf8)
+
+    static func mayHoldPrompt(_ head: Data) -> Bool {
+        head.count >= byteLimit || head.range(of: prompt) != nil
+    }
+
+    let id: String
+    let title: String?
+    let directory: String?
+    let isChild: Bool
+
+    init?(firstLine: Data) {
+        struct Header: Decodable {
+            let type: String
+            let id: String
+            let title: String?
+            let cwd: String?
+            let lastCwd: String?
+            let callingSessionId: String?
+        }
+        let line = firstLine.prefix { $0 != 0x0A }
+        guard let header = try? JSONDecoder().decode(Header.self, from: line), header.type == "session_start",
+            let id = ConversationReference.canonicalUUID(header.id)
+        else { return nil }
+        self.id = id
+        let title = header.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.title = title.flatMap { $0.isEmpty || Self.placeholderTitles.contains($0) ? nil : $0 }
+        directory = [header.lastCwd, header.cwd].compactMap { $0 }.first { !$0.isEmpty }
+        isChild = header.callingSessionId?.isEmpty == false
+    }
+}

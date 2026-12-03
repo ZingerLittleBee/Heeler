@@ -80,7 +80,7 @@ struct ResumeConversationView: View {
             unavailable(
                 "No Conversations to Resume", systemImage: "bubble.left.and.bubble.right",
                 description: String(
-                    localized: "Heeler can't read Claude Code, Codex or Antigravity CLI conversations on this Host."))
+                    localized: "Heeler can't read the conversations of any program it resumes on this Host."))
         case .reads(let programs):
             listed(programs: programs)
         }

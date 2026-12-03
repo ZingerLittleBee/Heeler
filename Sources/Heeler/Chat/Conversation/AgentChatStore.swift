@@ -363,7 +363,7 @@ final class AgentChatStore {
     private(set) var pickConfirmation = ChatPickConfirmation.none
     private(set) var switchListing = ChatSwitchListing.notAsked
     private(set) var leftConversation: ChatLeftConversation?
-    @ObservationIgnored private var switchHold: ChatSwitchHold?
+    @ObservationIgnored private(set) var switchHold: ChatSwitchHold?
     @ObservationIgnored private var hasReportedSession = false
     @ObservationIgnored private var switchFollowTask: Task<Void, Never>?
     @ObservationIgnored private var switchConfirmTask: Task<Void, Never>?
@@ -2744,12 +2744,12 @@ final class AgentChatStore {
     }
 
     var offersConversationSwitch: Bool {
-        ResumableProgram(program) != nil && source.files.amp == nil
+        ResumableProgram(program).switchesInPlace
     }
 
     var currentConversationID: String? {
         guard let followed, resolution != .noSession else { return nil }
-        return agyRootSessionID ?? followed.sessionID
+        return agyRootSessionID ?? followed.draftSessionID
     }
 
     func listSwitchCandidates(keepingTo pin: TerminalCorePin? = nil) async {
@@ -2766,13 +2766,13 @@ final class AgentChatStore {
         let binder = HerdrCoreSessionBinder(
             program: program, processes: { _ in [:] }, foregroundDroid: nil, files: source.files,
             clearLabels: { _ in }, now: now)
-        guard let picks = source.picks else {
+        guard let picks = source.picks, !program.pinsComposerToSession else {
             let root = try await switchTranscriptRoot()
             let directories = directories
             let recent = try await binder.recentSwitchCandidates(root: root, directories: directories)
             return .listed(
                 ChatSwitchList(
-                    transcriptRoot: root, directories: directories,
+                    transcriptRoot: program == .droid ? nil : root, directories: directories,
                     conversations: ChatSwitchList.newestFirst(recent), process: nil))
         }
         switch try await picks.list(pin) {
@@ -2806,7 +2806,11 @@ final class AgentChatStore {
         case .claude: return RemoteFilePath.join(home, ".claude")
         case .codex: return RemoteFilePath.join(home, ".codex")
         case .agy: return RemoteFilePath.join(home, AgyTranscriptLocator.defaultRoot)
-        case .grok, .opencode, .pi, .omp, .droid, .devin, .amp: return nil
+        case .pi: return RemoteFilePath.join(home, ".pi", "agent", "sessions")
+        case .omp: return RemoteFilePath.join(home, ".omp", "agent", "sessions")
+        case .grok: return RemoteFilePath.join(home, ".grok")
+        case .devin: return RemoteFilePath.join(home, DevinSession.defaultRoot)
+        case .opencode, .droid, .amp: return nil
         }
     }
 
@@ -2815,6 +2819,13 @@ final class AgentChatStore {
         if program == .agy, let root = list.transcriptRoot,
             case .titled(_, _, let title)? = try? await AgyAnnotationTitle.readAnnotation(
                 in: root, rootID: candidate.sessionID, files: source.files)
+        {
+            return title
+        }
+        if program == .pi || program == .omp, let file = candidate.file,
+            let head = try? await source.files.read(
+                RemoteFileRange(path: file, offset: 0, maxBytes: HostConversationReader.piHeadBytes)),
+            let title = PiSessionHead(inHead: head.data)?.title
         {
             return title
         }

@@ -262,14 +262,45 @@ def read(db, request):
     return dict(offset=start, total=len(ids), title=title, model=model, rows=result)
 
 
+def listing(db, spec):
+    since, limit, directories = spec["since"], spec["limit"], spec["directories"]
+    if (not isinstance(since, int) or not 0 <= since < 2**40 or not isinstance(limit, int) or not 1 <= limit <= 50
+            or not isinstance(directories, list) or len(directories) > 8
+            or not all(isinstance(d, str) for d in directories)):
+        raise ValueError("invalid listing")
+    columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
+    where, values = ["last_activity_at >= ?"], [since]
+    if "hidden" in columns:
+        where.append("hidden = 0")
+    if directories:
+        where.append("working_directory IN (%s)" % ",".join("?" * len(directories)))
+        values += directories
+    sessions = []
+    for session, title, directory, updated in db.execute(
+            "SELECT id, title, working_directory, last_activity_at FROM sessions WHERE " + " AND ".join(where)
+            + " ORDER BY last_activity_at DESC, id LIMIT ?", values + [limit]):
+        if not isinstance(session, str) or not isinstance(updated, int):
+            continue
+        sessions.append(dict(id=session, title=title[:512] if isinstance(title, str) and title else None,
+                             directory=directory if isinstance(directory, str) else None, updated=updated))
+    return dict(offset=0, total=0, rows=[], sessions=sessions)
+
+
 def main():
     request = json.loads(base64.b64decode(sys.argv[1], validate=True))
     path = pathlib.Path(request["root"]) / "sessions.db"
+    spec = request.get("listing")
+    if spec is not None and not path.exists():
+        sys.stdout.buffer.write(b'{"offset":0,"total":0,"rows":[],"sessions":[]}')
+        return
+    uri = path.as_uri() + "?mode=ro"
+    if spec is not None and not path.with_name(path.name + "-wal").exists():
+        uri += "&immutable=1"
     # mode=ro includes committed WAL data and refuses a missing database.
-    with sqlite3.connect(path.as_uri() + "?mode=ro", timeout=0.5, uri=True) as db:
+    with sqlite3.connect(uri, timeout=0.5, uri=True) as db:
         deadline = time.monotonic() + 3
         db.set_progress_handler(lambda: int(time.monotonic() > deadline), 3000)
-        answer = read(db, request)
+        answer = listing(db, spec) if spec is not None else read(db, request)
     data = json.dumps(answer, ensure_ascii=False, separators=(",", ":")).encode()
     if len(data) > 1048576:
         raise ValueError("page too large")

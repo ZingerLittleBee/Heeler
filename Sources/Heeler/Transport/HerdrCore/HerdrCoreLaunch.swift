@@ -146,10 +146,18 @@ enum HerdrCoreLaunch {
         }
     }
 
+    private static func openCodeSession(namedIn arguments: [String]) -> String? {
+        let flags = Array(arguments.prefix { $0 != "--" })
+        guard let index = flags.lastIndex(of: "-s"), index + 1 < flags.count else { return nil }
+        return OpenCodeSessionID(flags[index + 1])?.rawValue
+    }
+
     private static func sessionStart(
         kind: SupportedAgentKind, arguments: [String], openCodeVersion: String?
     ) -> SessionStart {
-        guard !picksASession(arguments, kind: kind) else { return SessionStart() }
+        guard !picksASession(arguments, kind: kind) else {
+            return SessionStart(hint: kind == .opencode ? openCodeSession(namedIn: arguments) : nil)
+        }
         switch kind {
         case .claude, .pi:
             let id = newSessionUUID()

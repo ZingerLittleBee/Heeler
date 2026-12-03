@@ -20,6 +20,7 @@ struct OpenCodeQuery: Equatable, Sendable {
         /// The newest root sessions started in a directory, for Chat's candidate
         /// list (ADR 0034). It reads no session, so the query names none.
         case recentSessions(directory: String, limit: Int)
+        case savedSessions(since: Int64, limit: Int)
     }
 
     /// Which OpenCode's tables hold the session.
@@ -35,6 +36,7 @@ struct OpenCodeQuery: Equatable, Sendable {
     var session: OpenCodeSessionID?
     var kind: Kind
     var tables: Tables = .v2
+    var readsClosedStore = false
 }
 
 /// What a poll already holds, so the query reads only what changed.
@@ -96,6 +98,7 @@ struct OpenCodeRecentSession: Decodable, Equatable, Sendable {
     let title: String?
     /// Milliseconds since the epoch.
     let updated: Int64
+    var directory: String?
 }
 
 struct OpenCodeRowLine: Equatable, Sendable {
