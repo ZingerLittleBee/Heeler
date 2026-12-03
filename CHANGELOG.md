@@ -34,6 +34,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Show the same fields in **Settings › Agent List Fields** as the Agents list while a Herdr TUI Host's fields are still loading, such as on a slow link. Settings showed Heeler's own fields until they arrived, while the list already used the ones from the last connection, so a choice looked lost when Settings then switched. (PR #980)
 - List Agents installed with npm, such as Codex from `npm i -g @openai/codex`, under **New Agent** on a Herdr TUI Host when Node.js comes from nvm, fnm, Volta or another version manager, or npm installs into a prefix of its own. They were missing even though they ran in the Host's terminal. (PR #975)
 - Show what a new Droid Agent is waiting for in **Chat** on herdr-core, tmux and Rex Hosts: its folder trust prompt or sign-in, then its new session, which Droid confirms up to half a minute later. Chat asked you to install Heeler's Droid hook although it was installed, and followed the session only after you tapped **Check Again**. (PR #979)
 - Find a conversation in **Resume** by the prompt shown as its title when it has no title of its own, such as a Grok Build conversation started with `grok -p`. A search matched only the rows shown before it; it now reads the others' prompts first, with a spinner until it finds a match. (PR #979)

@@ -3524,7 +3524,7 @@ final class ConsoleStore {
         terminals.filter { $0.hostID == hostID && $0.workspaceID == workspaceID }
     }
 
-    private func effectiveSidebarSnapshot(for hostID: Host.ID) -> AgentRowLayoutSnapshot? {
+    func effectiveSidebarSnapshot(for hostID: Host.ID) -> AgentRowLayoutSnapshot? {
         if let snapshot = sidebarSnapshots.snapshot(for: hostID) {
             return snapshot
         }
@@ -3541,10 +3541,14 @@ final class ConsoleStore {
     /// A core, tmux or Rex Host follows no plugin, and starts from
     /// `rowLayoutWithoutPlugin`.
     func rowLayout(for hostID: Host.ID) -> AgentRowLayout {
-        let kind = catalog.first { $0.id == hostID }?.serverKind
-        return rowLayouts.resolvedLayout(
+        rowLayouts.resolvedLayout(
             for: hostID, pluginSnapshot: effectiveSidebarSnapshot(for: hostID),
-            followsPlugin: kind == nil || kind == .herdrTUI, withoutPlugin: .withoutPlugin(on: kind))
+            followsPlugin: followsSidebarPlugin(hostID), withoutPlugin: rowLayoutWithoutPlugin(for: hostID))
+    }
+
+    func followsSidebarPlugin(_ hostID: Host.ID) -> Bool {
+        let kind = catalog.first { $0.id == hostID }?.serverKind
+        return kind == nil || kind == .herdrTUI
     }
 
     /// Where the rows of a Host that follows no plugin start until it saves
