@@ -17,7 +17,10 @@ const accountUsage = usage => {
 };
 function fixture(t, claudeLimits = false) {
   const root = mkdtempSync(join(tmpdir(), "heeler-worker-"));
-  const env = { PATH: "/usr/bin:/bin", HOME: join(root, "home"), CLAUDE_CONFIG_DIR: join(root, "claude,one"),
+  const bin = join(root, "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "security"), "#!/bin/sh\n[ \"$1\" = show-keychain-info ] && exit 0\nexit 1\n", { mode: 0o755 });
+  const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: join(root, "home"), CLAUDE_CONFIG_DIR: join(root, "claude,one"),
     HERDR_PLUGIN_CONFIG_DIR: join(root, "config"), HERDR_PLUGIN_STATE_DIR: join(root, "state"), HERDR_BIN_PATH: "/missing" };
   const run = (name, args = []) => spawnSync(process.execPath, [join(plugin, "src", name), ...args], { env, encoding: "utf8", timeout: 10_000 });
   assert.equal(run("sidebar-hook.js").status, 0);
