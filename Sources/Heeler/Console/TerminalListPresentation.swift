@@ -301,6 +301,32 @@ struct TerminalListProjection {
         }
     }
 
+    func emptyStateIssues(filteredHostIDs: Set<Host.ID> = []) -> [ConsoleHostStatusPresentation] {
+        visibleGroups(filteredHostIDs).compactMap { group in
+            if let ranked = ConsoleHostStatusPresentation.ranked(
+                group, statuses: hostStatuses, standingFailures: hostStandingFailures,
+                awaitingSnapshot: hostsAwaitingSnapshot, syncErrors: hostSyncErrors,
+                inventoryNoun: "Terminals"
+            ).first {
+                return ranked
+            }
+            return group.servers.compactMap { server -> ConsoleHostStatusPresentation? in
+                guard let condition = ConsoleHostStatusPresentation(
+                    host: server, speakingFor: group, status: hostStatuses[server.id],
+                    standingFailure: hostStandingFailures[server.id],
+                    isAwaitingSnapshot: hostsAwaitingSnapshot.contains(server.id),
+                    syncError: hostSyncErrors[server.id], inventoryNoun: "Terminals")
+                else { return nil }
+                switch condition.condition {
+                case .connecting, .reconnecting, .loadingTerminals:
+                    return condition
+                case .paused, .cannotConnect, .syncIssue, .loadingAgents:
+                    return nil
+                }
+            }.first
+        }
+    }
+
     private func visibleGroups(_ filteredHostIDs: Set<Host.ID>) -> [ConsoleHostSectionGroup] {
         ConsoleHostSectionGroup.grouping(
             hosts.filter { filteredHostIDs.isEmpty || filteredHostIDs.contains($0.id) })
@@ -380,14 +406,20 @@ extension TerminalListProjection {
         collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID> = [],
         collapsedHosts: Set<Host.ID> = []
     ) {
+        var statuses = console.hostStatuses
+        var awaiting = console.hostsAwaitingSnapshot
+        for host in hosts where statuses[host.id] == nil {
+            statuses[host.id] = .connecting
+            awaiting.insert(host.id)
+        }
         self.init(
             hosts: hosts,
             terminals: console.terminals,
             workspacesByHost: console.workspacesByHost,
             agents: console.agents,
-            hostStatuses: console.hostStatuses,
+            hostStatuses: statuses,
             hostStandingFailures: console.hostStandingFailures,
-            hostsAwaitingSnapshot: console.hostsAwaitingSnapshot,
+            hostsAwaitingSnapshot: awaiting,
             hostSyncErrors: console.hostSyncErrors,
             collapsedWorkspaces: collapsedWorkspaces,
             collapsedHosts: collapsedHosts)

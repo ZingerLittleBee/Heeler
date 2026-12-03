@@ -301,6 +301,7 @@ final class ConsoleStore {
         let stores: Set<ConsoleAgent.ID>
     }
     @ObservationIgnored private var networkPausedHostIDs: Set<Host.ID> = []
+    @ObservationIgnored private var foregroundResumingHostIDs: Set<Host.ID> = []
     @ObservationIgnored private var chatSessionEventRevisions: [ConsoleAgent.ID: UInt64] = [:]
     @ObservationIgnored private var terminalSnapshotRevisions: [Host.ID: UInt64] = [:]
     @ObservationIgnored private var terminalTransportGenerations: [Host.ID: UInt64] = [:]
@@ -518,6 +519,7 @@ final class ConsoleStore {
         for (id, projection) in projections where incoming[id] != projection.host {
             resumeAllForegroundChatLoadWaiters(on: id)
             networkPausedHostIDs.remove(id)
+            foregroundResumingHostIDs.remove(id)
             dismissedLaunchNotices.removeHost(id)
             followRecords.removeHost(id)
             sidebarSnapshots.invalidate(id)
@@ -583,13 +585,36 @@ final class ConsoleStore {
         await activate(revalidating: true)
     }
 
+    func prepareForForegroundActivation() {
+        guard !isActive else { return }
+        let suspendedIDs = projections.values.compactMap { projection -> Host.ID? in
+            projection.status == .suspended ? projection.host.id : nil
+        }
+        guard !suspendedIDs.isEmpty else { return }
+        foregroundResumingHostIDs.formUnion(suspendedIDs)
+        rebuild()
+    }
+
+    func cancelForegroundActivationPreparation() {
+        guard !foregroundResumingHostIDs.isEmpty else { return }
+        foregroundResumingHostIDs.removeAll()
+        rebuild()
+    }
+
     private func activate(revalidating: Bool) async {
         await enqueueLifecycleTransition { [self] in
             isActive = true
             for store in chatStores.values { store.resume() }
             let projections = Array(self.projections.values)
-            for projection in projections {
-                await projection.resume()
+            let suspendedIDs = projections.compactMap { $0.status == .suspended ? $0.host.id : nil }
+            if !suspendedIDs.isEmpty {
+                foregroundResumingHostIDs.formUnion(suspendedIDs)
+                rebuild()
+            }
+            await withTaskGroup(of: Void.self) { group in
+                for projection in projections {
+                    group.addTask { await projection.resume() }
+                }
             }
             agyTitles.bumpRefreshEpoch()
             reconcileAgyAnnotationTitles()
@@ -625,6 +650,7 @@ final class ConsoleStore {
         await enqueueLifecycleTransition { [self] in
             isActive = false
             networkPausedHostIDs.removeAll()
+            foregroundResumingHostIDs.removeAll()
             resumeAllForegroundChatLoadWaiters()
             coreHostMemory.flush()
             for refresh in widgetUsageRefreshes.values { refresh.task.cancel() }
@@ -795,6 +821,7 @@ final class ConsoleStore {
 
     func cancelHostConnection(_ id: Host.ID) async {
         networkPausedHostIDs.remove(id)
+        foregroundResumingHostIDs.remove(id)
         await projections[id]?.cancelConnecting()
     }
 
@@ -3211,10 +3238,17 @@ final class ConsoleStore {
         // surface, including the list and saved Chat banners. Removed Hosts
         // have no projection; explicit ended and suspended states stay intact.
         let previousStatuses = hostStatuses
-        let nextStatuses = Dictionary(
-            uniqueKeysWithValues: current.map { projection in
-                (projection.host.id, projection.status ?? .connecting)
-            })
+        var nextStatuses: [Host.ID: EventsSessionStatus] = [:]
+        nextStatuses.reserveCapacity(current.count)
+        for projection in current {
+            let id = projection.host.id
+            if projection.status == .suspended, foregroundResumingHostIDs.contains(id) {
+                nextStatuses[id] = .connecting
+            } else {
+                foregroundResumingHostIDs.remove(id)
+                nextStatuses[id] = projection.status ?? .connecting
+            }
+        }
         if hostStatuses != nextStatuses { hostStatuses = nextStatuses }
         revalidateHostsLosingAServer(from: previousStatuses, to: nextStatuses, among: current)
         for (id, store) in agentUsageStores
