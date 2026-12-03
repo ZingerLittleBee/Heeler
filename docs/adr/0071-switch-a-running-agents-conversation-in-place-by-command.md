@@ -36,7 +36,8 @@ next prompt.
   the switch, the Agent keeps its terminal, and the same process group leads
   the pane, and, for Codex, while the pane's Codex holds the target or no
   thread at all; otherwise it drops it. ADR 0068's hold check still runs on
-  the target.
+  the target. While the hold lasts, Resume and the switch list show the left
+  conversation as free.
 - **Not for Pi, OpenCode or Amp.** Chat offers no `/resume` for them, so
   their own pickers stay in their terminals.
 - **Failures by their own words.** Heeler reads each program's failure from

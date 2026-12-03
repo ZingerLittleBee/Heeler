@@ -1804,8 +1804,11 @@ final class ConsoleStore {
             guard other.id != agentID, other.hostID == hostID, other.agent.kind == program.rawValue,
                 !isSavedChat(other.id)
             else { return false }
+            let left = switchedAway(of: other)
             for session in [other.agent.agentSession, standingResumeSeed(for: other)] {
-                if case .bound(let reference) = ConversationReference.resolve(session), names(reference.draftSessionID) {
+                if case .bound(let reference) = ConversationReference.resolve(session), reference != left,
+                    names(reference.draftSessionID)
+                {
                     return true
                 }
             }
@@ -2203,6 +2206,12 @@ final class ConsoleStore {
 
     func resumeSeed(for id: ConsoleAgent.ID) -> AgentSessionInfo? {
         endedResumes.seeds[id]
+    }
+
+    private func switchedAway(of row: ConsoleAgent) -> ConversationReference? {
+        let hold = chatStores[row.id].map(\.switchHold) ?? restoredSwitchHolds[row.id]
+        guard case .bound(let left) = hold?.left else { return nil }
+        return left
     }
 
     private func standingResumeSeed(for row: ConsoleAgent) -> AgentSessionInfo? {
@@ -5437,15 +5446,18 @@ extension ConsoleStore {
             if let followed = chatStores[row.id]?.followedConversation, followed.program == chatProgram {
                 sessions.append(followed.draftSessionID)
             }
+            let left = switchedAway(of: row)
             for session in [row.agent.agentSession, standingResumeSeed(for: row)] {
-                if case .bound(let reported) = ConversationReference.resolve(session), reported.program == chatProgram {
+                if case .bound(let reported) = ConversationReference.resolve(session), reported.program == chatProgram,
+                    reported != left
+                {
                     sessions.append(reported.draftSessionID)
                 }
             }
             if !projection.usesProcessBoundChat || coreScope != nil,
                 case .bound(let cached) = ConversationReference.resolve(
                     await cachedChats.cachedSession(for: row.agent, on: host, coreScope: coreScope)),
-                cached.program == chatProgram
+                cached.program == chatProgram, cached != switchedAway(of: row)
             {
                 sessions.append(cached.draftSessionID)
             }

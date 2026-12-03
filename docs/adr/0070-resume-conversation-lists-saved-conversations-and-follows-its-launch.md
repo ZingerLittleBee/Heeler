@@ -109,7 +109,10 @@ on loopback, on every Server Kind.
   browsing makes. A stat that fails starts as before.
 - **Never twice.** A conversation already open in a live Agent opens that
   Agent. Heeler knows it from herdr's report, the conversation Chat follows,
-  the device's cached binding, or its own resume, below.
+  the device's cached binding, or its own resume, below. While a Switch Hold
+  ([ADR 0071](0071-switch-a-running-agents-conversation-in-place-by-command.md))
+  reads herdr's report as the conversation Chat switched to, the
+  conversation herdr still names, and the cached binding of it, read as free.
 - **Codex without the shared server.** Codex resumes as
   `codex --no-daemon resume <id>`, since Chat shows nothing for a Codex on
   the shared server

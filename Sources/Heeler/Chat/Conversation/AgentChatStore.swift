@@ -363,7 +363,7 @@ final class AgentChatStore {
     private(set) var pickConfirmation = ChatPickConfirmation.none
     private(set) var switchListing = ChatSwitchListing.notAsked
     private(set) var leftConversation: ChatLeftConversation?
-    @ObservationIgnored private var switchHold: ChatSwitchHold?
+    @ObservationIgnored private(set) var switchHold: ChatSwitchHold?
     @ObservationIgnored private var hasReportedSession = false
     @ObservationIgnored private var switchFollowTask: Task<Void, Never>?
     @ObservationIgnored private var switchConfirmTask: Task<Void, Never>?
