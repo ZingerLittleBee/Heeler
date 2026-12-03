@@ -34,6 +34,7 @@ final class AgentListFieldsEditor {
     let layouts: AgentRowLayoutStore
     let snapshots: HerdrSidebarSnapshotStore
     private let fetch: Fetch
+    private let pluginSnapshot: @MainActor (Host.ID) -> AgentRowLayoutSnapshot?
     private let followsPlugin: @MainActor (Host.ID) -> Bool
     private let withoutPlugin: @MainActor (Host.ID) -> AgentRowLayout
     private(set) var isEditing = false
@@ -46,12 +47,14 @@ final class AgentListFieldsEditor {
         layouts: AgentRowLayoutStore,
         snapshots: HerdrSidebarSnapshotStore,
         fetch: @escaping Fetch,
+        pluginSnapshot: (@MainActor (Host.ID) -> AgentRowLayoutSnapshot?)? = nil,
         followsPlugin: @escaping @MainActor (Host.ID) -> Bool = { _ in true },
         withoutPlugin: @escaping @MainActor (Host.ID) -> AgentRowLayout = { _ in .hostWithoutPluginDefault }
     ) {
         self.layouts = layouts
         self.snapshots = snapshots
         self.fetch = fetch
+        self.pluginSnapshot = pluginSnapshot ?? { [snapshots] hostID in snapshots.snapshot(for: hostID) }
         self.followsPlugin = followsPlugin
         self.withoutPlugin = withoutPlugin
     }
@@ -63,7 +66,8 @@ final class AgentListFieldsEditor {
         self.init(
             layouts: console.rowLayouts, snapshots: console.sidebarSnapshots,
             fetch: { [console] hostID in await console.refreshSidebarLayout(for: hostID) },
-            followsPlugin: { [console] hostID in console.capabilities(for: hostID).syncLayoutFromPlugin },
+            pluginSnapshot: { [console] hostID in console.effectiveSidebarSnapshot(for: hostID) },
+            followsPlugin: { [console] hostID in console.followsSidebarPlugin(hostID) },
             withoutPlugin: { [console] hostID in console.rowLayoutWithoutPlugin(for: hostID) })
     }
 
@@ -71,7 +75,7 @@ final class AgentListFieldsEditor {
     func layout(for hostID: Host.ID) -> AgentRowLayout {
         if isEditing, let draft = drafts[hostID] { return draft }
         return layouts.resolvedLayout(
-            for: hostID, pluginSnapshot: snapshots.snapshot(for: hostID),
+            for: hostID, pluginSnapshot: pluginSnapshot(hostID),
             followsPlugin: followsPlugin(hostID), withoutPlugin: withoutPlugin(hostID))
     }
 
@@ -84,10 +88,12 @@ final class AgentListFieldsEditor {
     func underlyingSource(for hostID: Host.ID) -> LayoutSource {
         if layouts.hostLayouts[hostID] != nil { return .saved }
         guard followsPlugin(hostID) else { return .heeler }
+        if let snapshot = pluginSnapshot(hostID) {
+            return snapshot.diagnostics.isEmpty ? .plugin : .pluginDefaults
+        }
         switch snapshots.states[hostID] {
         case .loading: return .loading
-        case .loaded(let snapshot?): return snapshot.diagnostics.isEmpty ? .plugin : .pluginDefaults
-        case .loaded(nil): return .missing
+        case .loaded: return .missing
         case .unavailable, nil: return .unavailable
         }
     }
