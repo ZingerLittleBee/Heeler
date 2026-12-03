@@ -91,11 +91,22 @@ struct FileDiffPreparedDocument: Sendable {
             case .pair(let pair): .line(pair.id)
             }
         }
+        var lineID: Int? {
+            switch self {
+            case .line(let line): line.id
+            case .pair(let pair): pair.id
+            case .file, .hunk: nil
+            }
+        }
     }
 
     let rows: [Row]
     let pairedRows: [Row]
     let pairRowIDByLineID: [Int: Int]
+    let unifiedOrderByID: [Row.ID: Int]
+    let pairedOrderByID: [Row.ID: Int]
+    let unifiedLastLineID: Row.ID?
+    let pairedLastLineID: Row.ID?
     let wordChanges: [Int: [Range<Int>]]
     let numberDigits: Int
     let includesSideBySide: Bool
@@ -106,21 +117,41 @@ struct FileDiffPreparedDocument: Sendable {
         var wordChanges: [Int: [Range<Int>]] = [:]
         var paired: [Row] = []
         var lineMap: [Int: Int] = [:]
+        var unifiedOrder: [Row.ID: Int] = [:]
+        var pairedOrder: [Row.ID: Int] = [:]
+        var unifiedLastLine: Row.ID?
+        var pairedLastLine: Row.ID?
         for file in patch.files {
-            rows.append(.file(file))
-            if includesSideBySide { paired.append(.file(file)) }
+            let fileRow = Row.file(file)
+            unifiedOrder[fileRow.id] = rows.count
+            rows.append(fileRow)
+            if includesSideBySide {
+                pairedOrder[fileRow.id] = paired.count
+                paired.append(fileRow)
+            }
             for (index, hunk) in file.hunks.enumerated() {
                 let unchangedBefore = file.unchangedLinesBefore(hunkAt: index)
-                rows.append(.hunk(hunk, unchangedBefore: unchangedBefore))
-                if includesSideBySide { paired.append(.hunk(hunk, unchangedBefore: unchangedBefore)) }
+                let hunkRow = Row.hunk(hunk, unchangedBefore: unchangedBefore)
+                unifiedOrder[hunkRow.id] = rows.count
+                rows.append(hunkRow)
+                if includesSideBySide {
+                    pairedOrder[hunkRow.id] = paired.count
+                    paired.append(hunkRow)
+                }
                 wordChanges.merge(DiffWordChanges.ranges(in: hunk)) { _, new in new }
                 for line in hunk.lines {
-                    rows.append(.line(line))
+                    let lineRow = Row.line(line)
+                    unifiedOrder[lineRow.id] = rows.count
+                    rows.append(lineRow)
+                    unifiedLastLine = lineRow.id
                     maximumNumber = max(maximumNumber, max(line.oldNumber ?? 0, line.newNumber ?? 0))
                 }
                 if includesSideBySide {
                     for side in SideBySideDiff.rows(for: hunk) {
-                        paired.append(.pair(side))
+                        let pairRow = Row.pair(side)
+                        pairedOrder[pairRow.id] = paired.count
+                        paired.append(pairRow)
+                        pairedLastLine = pairRow.id
                         if let left = side.left { lineMap[left.id] = side.id }
                         if let right = side.right { lineMap[right.id] = side.id }
                     }
@@ -132,6 +163,10 @@ struct FileDiffPreparedDocument: Sendable {
         self.numberDigits = String(maximumNumber).count
         self.pairedRows = paired
         self.pairRowIDByLineID = lineMap
+        self.unifiedOrderByID = unifiedOrder
+        self.pairedOrderByID = pairedOrder
+        self.unifiedLastLineID = unifiedLastLine
+        self.pairedLastLineID = pairedLastLine
         self.includesSideBySide = includesSideBySide
     }
 }
@@ -160,9 +195,8 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
     @ScaledMetric(relativeTo: .footnote) private var glyphWidth: CGFloat =
         DiffLayoutPolicy.defaultGlyphWidth
     @State private var usableWidth: CGFloat?
-    /// Not observable: writing it as the user scrolls would rebuild every row.
+    @State private var restoringTarget: DiffRestoreTarget?
     @State private var anchor = DiffScrollAnchor<Row.ID>()
-    /// Not observable, for the same reason.
     @State private var endRecovery = DiffEndRecovery<Row.ID>()
 
     init(
@@ -181,9 +215,7 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
 
     var body: some View {
         let decision = self.decision
-        // Freeze the remembered line before this pass replaces row heights.
-        // The next frame sample would otherwise record whichever line now
-        // sits at the old content offset.
+        let activeRestoreTarget = restoringTarget
         let _ = anchor.holdIfChanging(
             layoutKey: decision.layout.rawValue, width: usableWidth, columnWidth: columnWidth)
         ScrollViewReader { scroll in
@@ -202,17 +234,25 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
                             .padding()
                     }
                     ForEach(decision.layout == .sideBySide ? pairedRows : rows) { @Sendable row in
-                        // Keep one concrete lazy child even when reference
-                        // menus change the row's conditional view structure.
                         MainActorContent {
                             VStack(alignment: .leading, spacing: 0) {
                                 rowView(row)
                             }
-                        }
-                        .anchorPreference(
-                            key: DiffLineFramesKey.self, value: .bounds
-                        ) { @Sendable frame in
-                            lineFrameAnchor(for: row, frame)
+                            .background {
+                                if let activeRestoreTarget, row.lineID == activeRestoreTarget.lineID {
+                                    Color.clear
+                                        .id(activeRestoreTarget.generation)
+                                        .onGeometryChange(for: CGRect.self) { proxy in
+                                            proxy.frame(in: .named(DiffScrollSpace.name))
+                                        } action: { frame in
+                                            anchor.observePendingFrame(
+                                                frame, for: activeRestoreTarget, probe: DiffScrollSpace.topProbe)
+                                        }
+                                        .onDisappear {
+                                            anchor.clearPendingFrame(for: activeRestoreTarget)
+                                        }
+                                }
+                            }
                         }
                         .id(row.id)
                     }
@@ -220,29 +260,12 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
                 }
                 .scrollTargetLayout()
                 .coordinateSpace(.named(DiffHatch.coordinateSpace))
-                // The rows' own width. Deriving it from the scroll view's
-                // safe area counted a sidebar beside the diff twice: the
-                // view already excluded it and still reported it as inset.
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { usableWidth = $0 }
             }
+            .coordinateSpace(.named(DiffScrollSpace.name))
             .accessibilityIdentifier("file-diff-scroll")
-            .backgroundPreferenceValue(DiffLineFramesKey.self) { anchors in
-                GeometryReader { proxy in
-                    // The reader's origin is the unobscured edge `scrollTo` uses.
-                    // `safeAreaInsets.top` still reports the bar, and adding it
-                    // selects the next row.
-                    let probe: CGFloat = 4
-                    let inspection = DiffLineFrames.inspect(
-                        in: anchors, probe: probe, pendingLine: anchor.pendingLine, proxy: proxy)
-                    let _ = anchor.observe(
-                        line: inspection.line.map(Row.ID.line),
-                        pendingFrame: inspection.pendingFrame,
-                        probe: probe,
-                        readerHeight: proxy.size.height)
-                    let _ = endRecovery.noteLines(realized: !anchors.isEmpty, lastLine: lastLineRowID)
-                    Color.clear
-                        .allowsHitTesting(false)
-                }
+            .onScrollTargetVisibilityChange(idType: Row.ID.self, threshold: 0.1) { visibleIDs in
+                handleVisibleTargets(visibleIDs)
             }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.containerSize.height
@@ -256,7 +279,7 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
                 endRecovery.noteEnd(contentHeight: height)
             }
             .onAppear {
-                anchor.adopt(scroll)
+                adoptAnchor(scroll)
                 endRecovery.adopt(scroll)
             }
             .onChange(of: decision.layout) { _, layout in
@@ -264,7 +287,7 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
             }
             .onChange(of: usableWidth) { old, new in
                 guard let old, let new, abs(new - old) >= 1 else {
-                    anchor.adopt(scroll)
+                    adoptAnchor(scroll)
                     return
                 }
                 keepTopLine(for: resolvedLayout(usableWidth: new, columnWidth: columnWidth), proxy: scroll)
@@ -316,18 +339,34 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
         }
     }
 
-    /// Line and pair rows publish the frame that tracks the readable edge.
-    /// File and hunk headers publish nothing.
-    ///
-    /// Nonisolated, as the row's `ForEach` content is (#471).
-    private nonisolated func lineFrameAnchor(
-        for row: Row, _ frame: Anchor<CGRect>
-    ) -> [Int: Anchor<CGRect>] {
-        switch row {
-        case .line(let line): [line.id: frame]
-        case .pair(let pair): [pair.id: frame]
-        case .file, .hunk: [:]
+    private func adoptAnchor(_ proxy: ScrollViewProxy) {
+        anchor.adopt(proxy) { target in
+            restoringTarget = target
         }
+    }
+
+    private func handleVisibleTargets(_ visibleIDs: [Row.ID]) {
+        let order = decision.layout == .sideBySide ? prepared.pairedOrderByID : prepared.unifiedOrderByID
+        var topmostIndex = Int.max
+        var topmostLine: Row.ID?
+        var topmostLineIndex = Int.max
+        var hasVisibleLine = false
+        for id in visibleIDs {
+            guard let index = order[id] else { continue }
+            if index < topmostIndex {
+                topmostIndex = index
+            }
+            if case .line = id {
+                hasVisibleLine = true
+                if index < topmostLineIndex {
+                    topmostLineIndex = index
+                    topmostLine = id
+                }
+            }
+        }
+        let topLine: Row.ID? = (topmostIndex == 0 && topmostLineIndex > 0) ? nil : topmostLine
+        anchor.observeVisibleTop(topLine)
+        endRecovery.noteLines(realized: hasVisibleLine, lastLine: lastLineRowID)
     }
 
     @ViewBuilder
@@ -409,14 +448,8 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
         return Binding(get: { settings.layout }, set: { settings.select($0) })
     }
 
-    /// The last row that shows code, in the layout on screen.
     private var lastLineRowID: Row.ID? {
-        (decision.layout == .sideBySide ? pairedRows : rows).last { row in
-            switch row {
-            case .line, .pair: true
-            case .file, .hunk: false
-            }
-        }?.id
+        decision.layout == .sideBySide ? prepared.pairedLastLineID : prepared.unifiedLastLineID
     }
 
     /// A side-by-side row id is already a unified line id. The other way
@@ -441,7 +474,7 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
     }
 
     private func keepTopLine(for layout: DiffLayout, proxy: ScrollViewProxy) {
-        anchor.adopt(proxy)
+        adoptAnchor(proxy)
         guard anchor.needsRestore, let top = anchor.top else { return }
         let target = anchorTarget(for: top, layout: layout)
         guard case .line(let line) = target else {
@@ -453,45 +486,14 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
 
 }
 
-/// Bounds of the realized diff lines, in the scroll view's coordinates.
-/// Only rows on screen publish one, so a long file does not record every line.
-private struct DiffLineFramesKey: PreferenceKey {
-    static let defaultValue: [Int: Anchor<CGRect>] = [:]
-
-    static func reduce(
-        value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]
-    ) {
-        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
-    }
+private enum DiffScrollSpace {
+    static let name = "file-diff-scroll-space"
+    static let topProbe: CGFloat = 4
 }
 
-private enum DiffLineFrames {
-    struct Inspection {
-        var line: Int?
-        var pendingFrame: CGRect?
-    }
-
-    /// The line whose frame contains the probe, plus the pending row's frame.
-    static func inspect(
-        in anchors: [Int: Anchor<CGRect>],
-        probe: CGFloat,
-        pendingLine: Int?,
-        proxy: GeometryProxy
-    ) -> Inspection {
-        var bestID: Int?
-        var bestMinY = CGFloat.greatestFiniteMagnitude
-        var pendingFrame: CGRect?
-        for (id, anchor) in anchors {
-            let frame = proxy[anchor]
-            if id == pendingLine {
-                pendingFrame = frame
-            }
-            guard frame.minY <= probe, frame.maxY > probe, frame.minY < bestMinY else { continue }
-            bestMinY = frame.minY
-            bestID = id
-        }
-        return Inspection(line: bestID, pendingFrame: pendingFrame)
-    }
+private struct DiffRestoreTarget: Equatable, Sendable {
+    let lineID: Int
+    let generation: Int
 }
 
 /// SwiftUI's lazy stack on iOS 26 can leave the viewport past its last row.
@@ -550,21 +552,16 @@ private final class DiffEndRecovery<ID: Hashable> {
     }
 }
 
-/// Topmost row. Not observable: publishing it would rebuild every line.
-///
-/// The remembered line is the one crossing the readable edge, below the top
-/// chrome, sampled into this class without invalidating the view. A layout
-/// change scrolls that row back. The first jump uses estimated heights; the
-/// next settled frames nudge it until the row contains the probe again.
-/// A restore always clears, including when its target never appears.
 @MainActor
 private final class DiffScrollAnchor<ID: Hashable> {
     var top: ID?
     var needsRestore = false
     private(set) var pendingLine: Int?
     private var proxy: ScrollViewProxy?
+    private var onRestoreTargetChange: (@MainActor (DiffRestoreTarget?) -> Void)?
     private var pending: ID?
     private var live: ID?
+    private var latestVisible: ID?
     private var generation = 0
     private var frozen = false
     private var seenLayout: String?
@@ -577,17 +574,22 @@ private final class DiffScrollAnchor<ID: Hashable> {
     private var samplePendingFrame: CGRect?
     private var correctionAnchorY: CGFloat = 0
 
-    func adopt(_ proxy: ScrollViewProxy) {
+    func adopt(
+        _ proxy: ScrollViewProxy,
+        onRestoreTargetChange: (@MainActor (DiffRestoreTarget?) -> Void)? = nil
+    ) {
         self.proxy = proxy
+        if let onRestoreTargetChange {
+            self.onRestoreTargetChange = onRestoreTargetChange
+        }
     }
 
     func noteContainerHeight(_ height: CGFloat) {
         guard height > 1 else { return }
         containerHeight = height
+        sampleContainerHeight = height
     }
 
-    /// Freeze the line sampled before this pass once a real width is on screen.
-    /// The first resolved width is the appearance transition, not a switch.
     func holdIfChanging(layoutKey: String, width: CGFloat?, columnWidth: CGFloat) {
         let hadWidth = seenWidth != nil
         let layoutChanged = seenLayout != nil && seenLayout != layoutKey
@@ -604,7 +606,6 @@ private final class DiffScrollAnchor<ID: Hashable> {
                 frozen = true
                 needsRestore = true
             } else if frozen, top != nil {
-                // A second switch can arrive before the first restore confirms.
                 needsRestore = true
             }
         }
@@ -613,23 +614,25 @@ private final class DiffScrollAnchor<ID: Hashable> {
         seenColumn = columnWidth
     }
 
-    /// Latest probe sample. Ignored while a restore is in flight so the new
-    /// layout cannot replace the line captured at the change. A sample with
-    /// no line means a header is on the edge, so the remembered line is cleared
-    /// and a later switch does not scroll back to it.
-    func observe(line: ID?, pendingFrame: CGRect?, probe: CGFloat, readerHeight: CGFloat) {
-        sampleToken &+= 1
-        sampleProbe = probe
-        sampleContainerHeight = containerHeight > 1 ? containerHeight : readerHeight
-        samplePendingFrame = pendingFrame
+    func observeVisibleTop(_ line: ID?) {
+        latestVisible = line
         guard !frozen else { return }
-        guard let line else {
-            live = nil
-            top = nil
-            return
-        }
         live = line
         top = line
+    }
+
+    func observePendingFrame(_ frame: CGRect, for target: DiffRestoreTarget, probe: CGFloat) {
+        guard pendingLine == target.lineID, generation == target.generation else { return }
+        sampleToken &+= 1
+        sampleProbe = probe
+        sampleContainerHeight = containerHeight
+        samplePendingFrame = frame
+    }
+
+    func clearPendingFrame(for target: DiffRestoreTarget) {
+        guard pendingLine == target.lineID, generation == target.generation else { return }
+        sampleToken &+= 1
+        samplePendingFrame = nil
     }
 
     func cancelRestore() {
@@ -641,20 +644,22 @@ private final class DiffScrollAnchor<ID: Hashable> {
         top = target
         pending = target
         pendingLine = line
+        samplePendingFrame = nil
         frozen = true
         needsRestore = false
         correctionAnchorY = 0
         generation += 1
         let generation = generation
+        let tokenAtStart = sampleToken
+        onRestoreTargetChange?(DiffRestoreTarget(lineID: line, generation: generation))
         Task { [weak self] in
-            await self?.finishRestore(generation)
+            await self?.finishRestore(generation, tokenAtStart: tokenAtStart)
         }
     }
 
-    private func finishRestore(_ generation: Int) async {
+    private func finishRestore(_ generation: Int, tokenAtStart: Int) async {
         await Task.yield()
         guard self.generation == generation, pending != nil else { return }
-        let tokenBeforeScroll = sampleToken
         scrollPending(anchorY: 0)
         try? await Task.sleep(for: .milliseconds(48))
         guard self.generation == generation, pending != nil else { return }
@@ -670,9 +675,7 @@ private final class DiffScrollAnchor<ID: Hashable> {
             }
             try? await Task.sleep(for: .milliseconds(32))
             guard self.generation == generation, pending != nil else { return }
-            // Preferences stop once the jump lands. Re-read that same frame
-            // so two stable samples can finish without another invalidation.
-            guard sampleToken != tokenBeforeScroll else { continue }
+            guard sampleToken != tokenAtStart else { continue }
             guard let frame = samplePendingFrame,
                 frame.height > 1,
                 sampleContainerHeight > frame.height + 1
@@ -708,9 +711,12 @@ private final class DiffScrollAnchor<ID: Hashable> {
         guard self.generation == generation else { return }
         pending = nil
         pendingLine = nil
+        samplePendingFrame = nil
         frozen = false
         needsRestore = false
-        if let live { top = live }
+        live = latestVisible
+        if let latestVisible { top = latestVisible }
+        onRestoreTargetChange?(nil)
     }
 
     private func scrollPending(anchorY: CGFloat) {
