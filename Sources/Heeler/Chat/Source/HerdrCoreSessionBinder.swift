@@ -343,7 +343,7 @@ struct HerdrCoreSessionBinder: Sendable {
         let folder: String?
         switch try await checkDroid(tree, directory: record.foreground?.cwd ?? record.cwd) {
         case .bound(let session, let root, _): (id, folder) = (session, root)
-        case .unavailable(.cannotTellSession(.droid)): (id, folder) = (nil, nil)
+        case .unavailable(.cannotTellSession(.droid)), .unavailable(.droidSessionUnconfirmed): (id, folder) = (nil, nil)
         default: return nil
         }
         var disabled = false
@@ -378,7 +378,7 @@ struct HerdrCoreSessionBinder: Sendable {
                 factoryHome = override
             }
             guard let active = try await foregroundDroid(pid, start, factoryHome, directory),
-                  active.session == id, active.file == file else { return cannotTell }
+                  active.session == id, active.file == file else { return .unavailable(.droidSessionUnconfirmed) }
         }
         return .bound(sessionID: id, transcriptRoot: folder, directory: nil)
     }

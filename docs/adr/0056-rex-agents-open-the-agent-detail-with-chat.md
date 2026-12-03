@@ -61,7 +61,7 @@ the code follows them:
 
 ## Update, 2026-11-27
 
-Droid Chat on macOS and Linux Rex Hosts uses a Factory lifecycle hook. Chat can register and remove the bundled hook in the SSH account’s Factory settings through a fixed SFTP operation. The same hook serves herdr-core and tmux. Each foreground Droid records its UUID, transcript path, PID and process start in `~/.factory/heeler-session/<pid>.json`. The binder reads that record before each send and the reader verifies the UUID in the transcript header. A labelled session can wake Chat while that process record controls the binding. See the [Rex observations](../agents/rex-compatibility.md#versioned-observations).
+Droid Chat on macOS and Linux Rex Hosts uses a Factory lifecycle hook. Chat can register and remove the bundled hook in the SSH account’s Factory settings through a fixed SFTP operation. The same hook serves herdr-core and tmux. Each foreground Droid records its UUID, transcript path, PID and process start in `~/.factory/heeler-session/<pid>.json`. The binder reads that record before each send and the reader verifies the UUID in the transcript header. A labelled session can wake Chat while that process record controls the binding. Droid's own log confirms the recorded session, and Droid 1.26.0 writes that line in a batch 13 to 20 seconds after its hook writes the record. Until then Chat says it is waiting for the session rather than asking for the hook, and before Droid's first session, while it shows its folder trust prompt or sign-in, Chat names that step. See the [Rex observations](../agents/rex-compatibility.md#versioned-observations).
 
 ## Decision
 
@@ -388,9 +388,11 @@ Chat. G5 gains the two programs, and G2 a second write:
   0055), and fall back to the listed one when the read fails or another
   server answers. The extension's file then appears a
   second or two after the program starts. After a check that could not tell
-  for a Pi or Oh My Pi on a Rex Host, Chat checks again after 2, 4 and 8
+  for a Pi or Oh My Pi on a Rex Host, Chat checks again after 2, 4, 8 and 16
   seconds, counted anew after any check something else asked for, and then
-  waits for the next change Rex announces.
+  waits for the next change Rex announces. A Droid whose log does not
+  confirm its hook's record yet is checked again the same way, on herdr-core
+  and tmux too.
 - **One file, one version.** The extension is the same file on every Server
   Kind, so its Rex branch raises the Host Helper to 0.5.10 and Hosts with a
   Helper are offered that update, whose only change does nothing outside a

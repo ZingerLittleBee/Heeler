@@ -194,12 +194,14 @@ final class AgentChatStore {
         /// evidence just after: Grok Build its `active_sessions.json` row, and Oh
         /// My Pi without its extension the open of its session file (ADR 0034).
         var lateEvidenceCheck: [ChatProgram: TimeInterval] = [.grok: 3, .omp: 10]
-        /// On a Rex Host, how long after a check that couldn't tell which
-        /// conversation a Pi or Oh My Pi is in Chat checks again, one wait after
-        /// another: Heeler's extension names the conversation in a file just
-        /// after the program starts, and Rex announces nothing when it does
-        /// (ADR 0056). They count from the last check anything else asked for.
-        var unannouncedEvidenceChecks: [TimeInterval] = [2, 4, 8]
+        /// How long after a check that couldn't tell which conversation an Agent
+        /// is in Chat checks again, one wait after another, when what names it
+        /// comes with no event. On a Rex Host, Heeler's extension names a Pi or
+        /// Oh My Pi conversation in a file just after the program starts (ADR
+        /// 0056). On herdr-core, tmux and Rex, Droid 1.26.0 writes the log line
+        /// that confirms the session its hook named 13 to 20 seconds later, in
+        /// a batch. They count from the last check anything else asked for.
+        var unannouncedEvidenceChecks: [TimeInterval] = [2, 4, 8, 16]
         /// How often Chat reads an Antigravity CLI pane's screen to confirm or
         /// retire running Background Work while Chat is visible vs hidden.
         var agyBackgroundTaskScreenCheckVisible: TimeInterval = 15
@@ -2113,11 +2115,15 @@ final class AgentChatStore {
     }
 
     /// The next of `Timing.unannouncedEvidenceChecks`, while any is left: what a
-    /// Pi or Oh My Pi's extension keeps on a Rex Host arrives with no event, so
-    /// nothing else would bring the check that reads it.
+    /// Pi or Oh My Pi's extension keeps on a Rex Host, and the log line that
+    /// confirms a Droid's session, arrive with no event, so nothing else would
+    /// bring the check that reads them.
     private func scheduleUnannouncedEvidenceCheck(after reason: ChatUnavailableReason) {
-        guard case .cannotTellSessionOnRex = reason,
-            unannouncedEvidenceChecksTaken < timing.unannouncedEvidenceChecks.count
+        let arrivesUnannounced = switch reason {
+        case .cannotTellSessionOnRex, .droidSessionUnconfirmed: true
+        default: false
+        }
+        guard arrivesUnannounced, unannouncedEvidenceChecksTaken < timing.unannouncedEvidenceChecks.count
         else { return }
         lateEvidenceCheckAt = now().addingTimeInterval(timing.unannouncedEvidenceChecks[unannouncedEvidenceChecksTaken])
         unannouncedEvidenceChecksTaken += 1
@@ -2457,7 +2463,7 @@ final class AgentChatStore {
             .unavailable(.multipleSessions), .unavailable(.noConversationYet),
             .unavailable(.cannotTellSessionOnWindows), .unavailable(.cannotReadProcessesOnWindows),
             .unavailable(.extensionNotLoaded), .unavailable(.transcriptOff), .unavailable(.codexSharedDaemon),
-            .unavailable(.cannotTellSessionOnRex):
+            .unavailable(.cannotTellSessionOnRex), .unavailable(.droidSessionUnconfirmed):
             true
         default: false
         }
@@ -3090,7 +3096,8 @@ final class AgentChatStore {
         else { return nil }
         switch reason {
         case .cannotTellSession, .multipleSessions, .extensionNotLoaded, .cannotTellSessionOnWindows,
-            .cannotReadProcessesOnWindows, .transcriptOff, .codexSharedDaemon, .cannotTellSessionOnRex:
+            .cannotReadProcessesOnWindows, .transcriptOff, .codexSharedDaemon, .cannotTellSessionOnRex,
+            .droidSessionUnconfirmed:
             sessionEvidenceMayHaveChanged()
             return Self.cannotTellSessionReason(program)
         default:

@@ -4833,7 +4833,7 @@ final class ConsoleStore {
     nonisolated static func chatPrefetchWaits(on phase: ChatConversationSnapshot.Phase) -> Bool {
         switch phase {
         case .locating: true
-        case .unavailable(.noSession), .unavailable(.notFound): true
+        case .unavailable(.noSession), .unavailable(.notFound), .unavailable(.droidSessionUnconfirmed): true
         default: false
         }
     }

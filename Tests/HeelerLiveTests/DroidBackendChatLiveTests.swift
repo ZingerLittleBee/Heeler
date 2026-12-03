@@ -58,7 +58,8 @@ struct DroidBackendChatLiveTests {
         var evidence = try await projection.checkChatSession(paneID: pane, program: .droid)
         if projection is RexConsoleProjection {
             let until = ContinuousClock.now + .seconds(20)
-            while case .unavailable(.cannotTellSession(.droid)) = evidence, ContinuousClock.now < until {
+            while [.unavailable(.cannotTellSession(.droid)), .unavailable(.droidSessionUnconfirmed)].contains(evidence),
+                  ContinuousClock.now < until {
                 try await Task.sleep(for: .milliseconds(250))
                 evidence = try await projection.checkChatSession(paneID: pane, program: .droid)
             }
