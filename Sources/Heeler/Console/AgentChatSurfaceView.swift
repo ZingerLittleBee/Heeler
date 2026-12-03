@@ -178,9 +178,22 @@ struct AgentChatSurfaceView: View {
             })
     }
 
-    /// The Agent's Chat; nil while its Host is not in the catalog.
+    private var hasLeftCore: Bool {
+        console.hasLeftCore(session.corePin, on: agent.hostID)
+    }
+
+    private var chatDeparture: ChatAgentDeparture? {
+        if hasLeftCore {
+            return .leftCore(
+                console.terminalEndedMessage(keepingTo: session.corePin, on: agent.hostID)
+                    ?? TerminalStatusPresentation.coreGoneMessage)
+        }
+        return console.chatDeparture(of: agent.id)
+    }
+
     private var chat: AgentChatStore? {
-        console.chatStore(for: agent, program: program)
+        guard !hasLeftCore else { return nil }
+        return console.chatStore(for: agent, program: program)
     }
 
     var body: some View {
@@ -437,13 +450,8 @@ struct AgentChatSurfaceView: View {
         program == .agy && console.capabilities(for: agent.hostID).checksAntigravityChat
     }
 
-    private var isCheckingAntigravityConversation: Bool {
-        chat != nil && isCheckedAntigravity && console.awaitsAntigravityCheck(agent.id)
-    }
-
     private var headerStatusTitle: String? {
-        if let recovery = console.connectionRecoveryTitle(for: agent.hostID) { return recovery }
-        return isCheckingAntigravityConversation ? String(localized: "Checking conversation…") : nil
+        console.connectionRecoveryTitle(for: agent.hostID)
     }
 
     private var showsChatInput: Bool {
@@ -741,8 +749,16 @@ struct AgentChatSurfaceView: View {
         case .timeline, .readFailed:
             EmptyView()
         case .departed(let departure):
-            ContentUnavailableView(
-                departure.title, systemImage: departure.systemImage, description: Text(departure.explanation))
+            ContentUnavailableView {
+                Label(departure.title, systemImage: departure.systemImage)
+            } description: {
+                Text(departure.explanation)
+            } actions: {
+                Button(action: { showAgentTerminal() }) {
+                    Text(AgentDetailSurface.terminal.showTitle)
+                }
+                .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
+            }
             .accessibilityIdentifier("chat.departed")
         case .locating:
             ChatLocatingView()
@@ -752,11 +768,16 @@ struct AgentChatSurfaceView: View {
                 retryNow: { startCheckAgain() },
                 showAgentTerminal: { showAgentTerminal() })
         case .awaitingHost:
-            // The banner above says how the connection is going.
-            ContentUnavailableView(
-                "Nothing Saved Yet", systemImage: "tray",
-                description: Text(
-                    "Chat shows this conversation once its Host connects. This device hasn't saved any of it."))
+            ContentUnavailableView {
+                Label("Nothing Saved Yet", systemImage: "tray")
+            } description: {
+                Text("Chat shows this conversation once its Host connects. This device hasn't saved any of it.")
+            } actions: {
+                Button(action: { showAgentTerminal() }) {
+                    Text(AgentDetailSurface.terminal.showTitle)
+                }
+                .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
+            }
             .accessibilityIdentifier("chat.awaitingHost")
         case .empty:
             ChatEmptyConversationView()
@@ -794,9 +815,17 @@ struct AgentChatSurfaceView: View {
                 }
             }
         case .disconnected:
-            ContentUnavailableView(
-                "Not Connected", systemImage: "wifi.slash",
-                description: Text("Chat shows the conversation once this Agent's Host connects."))
+            ContentUnavailableView {
+                Label("Not Connected", systemImage: "wifi.slash")
+            } description: {
+                Text("Chat shows the conversation once this Agent's Host connects.")
+            } actions: {
+                Button(action: { showAgentTerminal() }) {
+                    Text(AgentDetailSurface.terminal.showTitle)
+                }
+                .buttonStyle(UnavailableCapsuleStyle(prominence: .secondary))
+            }
+            .accessibilityIdentifier("chat.disconnected")
         }
     }
 
@@ -885,15 +914,11 @@ struct AgentChatSurfaceView: View {
     }
 
     private var bannerContent: [Banner] {
-        let checking = isCheckingAntigravityConversation
         let lines = ChatBannerLine.lines(
             hostStatus: console.hostStatuses[agent.hostID], conversation: chat?.conversation,
             hasPendingEchoes: !pendingEchoes.isEmpty, launchNotice: chat?.visibleLaunchNotice,
-            departure: console.chatDeparture(of: agent.id)
-        ).filter { line in
-            guard checking, case .unavailable(.noSession, _) = line else { return true }
-            return false
-        }
+            departure: chatDeparture
+        )
         var banners = lines.map { line in
             var banner = Banner(
                 id: line.id, systemImage: line.systemImage, text: line.text, showsProgress: line.showsProgress)
@@ -980,13 +1005,10 @@ struct AgentChatSurfaceView: View {
     }
 
     private var livePresentation: ChatSurfacePresentation {
-        if chat == nil, isHostConnected, isCheckedAntigravity, console.awaitsAntigravityCheck(agent.id) {
-            return .locating
-        }
-        return ChatSurfacePresentation(
+        ChatSurfacePresentation(
             conversation: chat?.conversation, hasPendingEchoes: !pendingEchoes.isEmpty,
             isHostConnected: isHostConnected, checkingLaunch: chat?.isCheckingLaunch ?? false,
-            departure: console.chatDeparture(of: agent.id))
+            departure: chatDeparture)
     }
 
     private func startCheckAgain() {
@@ -2165,7 +2187,7 @@ struct AgentChatSurfaceView: View {
     /// though the store can keep the card it showed, or read an Antigravity
     /// CLI for its trust prompt as the departure clears its status.
     private var showsBlockedCard: Bool {
-        showsChatInput && chat?.blocked.replacesComposer == true && console.chatDeparture(of: agent.id) == nil
+        showsChatInput && chat?.blocked.replacesComposer == true && chatDeparture == nil
     }
 
     /// A Blocked Agent's dialog, answered in the Composer's place, or a sign

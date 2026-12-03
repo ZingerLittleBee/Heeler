@@ -38,7 +38,7 @@ alias codex='codex --no-daemon'
 
 With the alias, run plain `codex` and `codex resume`: Codex refuses `--no-daemon` given twice.
 
-For Antigravity CLI on a macOS or Linux Rex Host, **Chat** opens when Heeler can match the foreground to its official conversation, or when an `agy` started with no arguments has no conversation yet. Then answer its folder trust prompt and send the first message from Chat. While Heeler checks, an Agent you last viewed in Chat stays in Chat and shows that it is looking for the conversation. If no conversation matches, it shows the Terminal. Use Chat for history, messages, attachments, approvals, and **Stop**, which also ends the background commands the turn started. Open the same Agent’s Terminal for commands.
+For Antigravity CLI on a macOS or Linux Rex Host, **Chat** opens when Heeler can match the foreground to its official conversation, or when `agy` has no conversation yet. Then answer its folder trust prompt and send the first message from Chat. While Heeler checks, an Agent you last viewed in Chat stays in Chat and shows that it is looking for the conversation. If no conversation matches, it shows the Terminal. Use Chat for history, messages, attachments, approvals, and **Stop**, which also ends the background commands the turn started. Open the same Agent’s Terminal for commands.
 
 On macOS and Linux, Amp Chat reads and sends messages in the thread selected in that terminal through Heeler’s Amp plugin on Herdr TUI, Herdr Core, Tmux, and Rex Hosts. Use the terminal for attachments, commands, and approvals. See [Amp setup on Rex](rex.md#chat).
 

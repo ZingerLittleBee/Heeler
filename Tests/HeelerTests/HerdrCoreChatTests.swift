@@ -261,7 +261,8 @@ struct HerdrCoreChatTests {
         let rig = Rig(host: host)
         try await rig.start(kernel: nil)
 
-        #expect(rig.store.chatProgram(for: try #require(rig.agent)) == nil)
+        #expect(rig.store.chatProgram(for: try #require(rig.agent)) == .claude)
+        #expect(rig.store.chatStore(for: try #require(rig.agent), program: .claude) == nil)
         rig.store.setHosts([])
     }
 

@@ -280,8 +280,8 @@ struct HerdrCoreLinuxSessionBinderTests {
 
     /// Until the core samples the program it became, Heeler's launch reads as still
     /// starting, not as can't tell: the shell reading its startup files, sampled or
-    /// not, and the `agy` its `exec` made of it before the first sample. A lock that
-    /// agy already holds binds as ever.
+    /// not, and the `agy` its `exec` made of it before the first sample, with or
+    /// without arguments. A lock that agy already holds binds as ever.
     @Test func heelersLaunchOfAntigravityCLIReadsAsStartingUntilTheCoreSamplesIt() async throws {
         let unsampled = try Self.launchRecord(foreground: nil)
         let sampledShell = try Self.launchRecord(foreground: ("bash", Self.launch))
@@ -301,13 +301,24 @@ struct HerdrCoreLinuxSessionBinderTests {
         #expect(
             try await Self.launchCheck([atPrompt], record: Self.launchRecord(foreground: ("agy", ["agy"])))
                 == .unavailable(.noConversationYet(.agy)))
+
+        let withArguments = Self.launch + ["--dangerously-skip-permissions"]
+        #expect(
+            try await Self.launchCheck([shell], record: Self.launchRecord(argv: withArguments, foreground: nil))
+                == .launching)
+        #expect(
+            try await Self.launchCheck([atPrompt], record: Self.launchRecord(argv: withArguments, foreground: nil))
+                == .launching)
+        let sampled = try Self.launchRecord(
+            argv: withArguments, foreground: ("agy", ["agy", "--dangerously-skip-permissions"]))
+        #expect(try await Self.launchCheck([atPrompt], record: sampled) == .unavailable(.noConversationYet(.agy)))
     }
 
     /// What ADR 0034 keeps at can't tell still reads so under Heeler's launch: a
     /// shell left in the Terminal, as a restart leaves the core's own, a launcher in
-    /// front of agy whatever it goes by, a second `agy` under the launch's shell, a
-    /// launch with arguments, and an agy holding a conversation's database without
-    /// its lock, as a second agy on an open conversation does.
+    /// front of agy whatever it goes by, a second `agy` under the launch's shell,
+    /// and an agy holding a conversation's database without its lock, as a second
+    /// agy on an open conversation does.
     @Test func whatCannotTellStillCannotUnderHeelersLaunch() async throws {
         let shell = Self.launchProcess("bash")
         let restarted = try Self.launchRecord(argv: ["/bin/bash"], foreground: ("bash", ["/bin/bash"]))
@@ -323,10 +334,6 @@ struct HerdrCoreLinuxSessionBinderTests {
                     == Self.cannotTell(.agy), "\(front)")
         }
 
-        let resumed = Self.launch + ["--conversation", "00000000-0000-4000-8000-000000000102"]
-        #expect(
-            try await Self.launchCheck([shell], record: Self.launchRecord(argv: resumed, foreground: nil))
-                == Self.cannotTell(.agy))
         let database = "\(Self.home)/.gemini/antigravity-cli/conversations/00000000-0000-4000-8000-000000000102.db"
         #expect(
             try await Self.launchCheck([Self.launchProcess("agy", files: [Self.agyLog, database])], record: unsampled)
