@@ -5443,7 +5443,8 @@ extension ConsoleStore {
             let program = ResumableProgram(chatProgram)
             var sessions: [String] = []
             if program == .agy, let root = agyTitles.rootConversationID(for: row) { sessions.append(root) }
-            if let followed = chatStores[row.id]?.followedConversation, followed.program == chatProgram {
+            let followed = chatStores[row.id]?.followedConversation
+            if let followed, followed.program == chatProgram {
                 sessions.append(followed.draftSessionID)
             }
             let left = switchedAway(of: row)
@@ -5454,7 +5455,7 @@ extension ConsoleStore {
                     sessions.append(reported.draftSessionID)
                 }
             }
-            if !projection.usesProcessBoundChat || coreScope != nil,
+            if !projection.usesProcessBoundChat || (coreScope != nil && followed == nil),
                 case .bound(let cached) = ConversationReference.resolve(
                     await cachedChats.cachedSession(for: row.agent, on: host, coreScope: coreScope)),
                 cached.program == chatProgram, cached != switchedAway(of: row)

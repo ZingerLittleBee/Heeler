@@ -119,6 +119,9 @@ on loopback, on every Server Kind.
   ([ADR 0071](0071-switch-a-running-agents-conversation-in-place-by-command.md))
   reads herdr's report as the conversation Chat switched to, the
   conversation herdr still names, and the cached binding of it, read as free.
+  On herdr-core, tmux and Rex the cached binding counts only while Chat
+  follows nothing for the Agent: Rex keeps no picked conversation in the
+  cache, so after a switch there it still names the one left.
 - **Codex without the shared server.** Codex resumes as
   `codex --no-daemon resume <id>`, since Chat shows nothing for a Codex on
   the shared server
