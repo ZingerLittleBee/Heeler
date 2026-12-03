@@ -331,10 +331,18 @@ final class ResumeConversationStore {
             let adapter = console.chatTranscriptAdapter(for: program)
         else { return .unreadable(String(localized: "Heeler can't read this conversation on this Host.")) }
         let reference = ConversationReference(program: program, sessionID: listed.conversation.sessionID)
+        var files = console.chatHostFiles(for: hostID)
+        if program == .opencode, let query = files.queryOpenCode {
+            files.queryOpenCode = { sent in
+                var closed = sent
+                closed.readsClosedStore = true
+                return try await query(closed)
+            }
+        }
         return await ChatCandidatePreview.read(
             reference,
             cacheKey: ChatCacheKey(hostID: hostID, socketLocation: host.socketLocation, reference: reference),
-            files: console.chatHostFiles(for: hostID), adapter: adapter, transcriptRoot: listed.root,
+            files: files, adapter: adapter, transcriptRoot: listed.root,
             directories: listed.conversation.directory.map { [$0] } ?? [], context: ChatProjectionContext(),
             now: { Date() })
     }

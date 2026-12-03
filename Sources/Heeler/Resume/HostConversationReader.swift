@@ -590,7 +590,7 @@ struct HostConversationReader: Sendable {
             let path = RemoteFilePath.join(transcript.folder, transcript.name)
             guard RemoteFilePath.isAcceptable(path) else { continue }
             let head = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: DroidSessionStart.byteLimit))
-            guard
+            guard DroidSessionStart.mayHoldPrompt(head.data),
                 let conversation = Self.droidConversation(
                     fileName: transcript.name, start: DroidSessionStart(firstLine: head.data),
                     modified: transcript.modified, account: account)
@@ -618,7 +618,8 @@ struct HostConversationReader: Sendable {
         var tables = OpenCodeQuery.Tables.v2
         while true {
             let request = OpenCodeQuery(
-                session: nil, kind: .savedSessions(since: Int64(cutoff) * 1000, limit: Self.limit), tables: tables)
+                session: nil, kind: .savedSessions(since: Int64(cutoff) * 1000, limit: Self.limit), tables: tables,
+                readsClosedStore: true)
             switch try await query(request) {
             case .records(let records):
                 return records.recentSessions.compactMap { row in

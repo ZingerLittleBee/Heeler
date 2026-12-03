@@ -249,6 +249,7 @@ enum HostConversationScan {
                         d=${p%/*}
                         d=${d##*/}
                         case $d in -*) ;; *) continue ;; esac
+                        grep -q '"role":"user","content":\[{' "$p" || continue
                         n=$((n + 1))
                         printf 'F %s %s\n' "$m" "${p##*/}"
                         printf 'D %s\n' "$d"

@@ -56,8 +56,8 @@ on loopback, on every Server Kind.
   first record and its latest title lines, a Codex rollout's first line and
   the matching `session_index.jsonl` names, an Antigravity CLI transcript's
   opening system messages and annotation, a Pi or Oh My Pi session
-  file's first two lines, a Grok Build `summary.json` and a Droid
-  session's first line. Long JSON strings are emptied on the Host, and the
+  file's first two lines, a Grok Build `summary.json` and the first line of
+  a Droid session the user has prompted. Long JSON strings are emptied on the Host, and the
   output stops at 1 MiB. Heeler parses these lines with Chat's own decoders.
   The list shows only programs Chat already reads on that Host and platform,
   and otherwise says why it can't.
@@ -69,7 +69,8 @@ on loopback, on every Server Kind.
   for Chat ([ADR 0025](0025-opencode-chat-reads-its-session-store.md)
   for OpenCode). An OpenCode store with neither side file, which OpenCode
   leaves after it exits on Linux, is read as immutable rather than refused,
-  as is a Devin database without its `-wal`.
+  for the list and a conversation's preview, as is a Devin database without
+  its `-wal`.
 - **Amp by running it.** The scan runs `amp threads list --json` with the
   installation id in Amp's `device-id.json`, so only this Host's threads
   list, and kills it after 10 seconds. It looks for `amp` where agent
@@ -87,6 +88,11 @@ on loopback, on every Server Kind.
   in them, the window's Codex day folders with up to 40 rollout heads, up
   to 40 Antigravity CLI transcript heads, and the 40 newest Grok Build or
   Droid project folders with up to 40 heads in them.
+- **Only conversations with a prompt.** Droid saves a session for every
+  start, so a Droid session lists only once it holds a prompt of the user's
+  (`"role":"user","content":[{`, which hook records and system notices lack).
+  Over SFTP, a session whose first 16 KB lack one is left out only when those
+  bytes are the whole file.
 - **Titles.** A harness's own title or thread name first, such as Oh My Pi's
   title slot, Grok Build's generated title or Droid's session title once it
   is more than Droid's placeholder. Otherwise each visible row reads its transcript's last 64 KB

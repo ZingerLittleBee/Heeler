@@ -11,7 +11,8 @@ import Foundation
 /// every statement after the version inside one transaction, so the lines
 /// come from one snapshot. A store whose `-wal` or `-shm` file is missing is
 /// closed and never opened, because stock SQLite would create them, except
-/// that `savedSessions` reads a store with neither as immutable. Output
+/// that a query that `readsClosedStore` reads a store with neither as
+/// immutable. Output
 /// is cut at ``outputCap`` bytes. Each line carries a one-letter tag
 /// (`OpenCodeProbe+SQL.swift` and ADR 0025 list them) between markers
 /// holding a per-request nonce.
@@ -80,7 +81,7 @@ enum OpenCodeProbe {
             "src=$db",
             "im=0",
         ]
-        if case .savedSessions = query.kind {
+        if query.readsClosedStore {
             lines += [
                 "if [ ! -e \"$db-wal\" ] && [ ! -e \"$db-shm\" ]; then",
                 "  case $db in *[?#%]*) ;; *) src=\"file:$db?mode=ro&immutable=1\"; im=1 ;; esac",

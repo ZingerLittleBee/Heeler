@@ -103,6 +103,11 @@ struct DroidForegroundSession: Decodable, Sendable {
 struct DroidSessionStart: Equatable, Sendable {
     static let byteLimit = 16 * 1024
     private static let placeholderTitles: Set<String> = ["New Session", "Generating title…", "Generating title..."]
+    private static let prompt = Data(#""role":"user","content":[{"#.utf8)
+
+    static func mayHoldPrompt(_ head: Data) -> Bool {
+        head.count >= byteLimit || head.range(of: prompt) != nil
+    }
 
     let id: String
     let title: String?

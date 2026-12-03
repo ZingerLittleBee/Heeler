@@ -165,7 +165,9 @@ The query shows nothing it cannot account for:
   next open. Chat then keeps the saved messages, says the database is closed,
   and checks again. `immutable=1` would open such a file, but it assumes no
   writer: if OpenCode starts writing mid-read, the reader can return torn
-  pages.
+  pages. Resume's list and its preview are the exception: they read a store
+  with neither file as immutable
+  ([ADR 0070](0070-resume-conversation-lists-saved-conversations-and-follows-its-launch.md)).
 
 ### One query at a time
 

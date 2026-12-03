@@ -36,6 +36,7 @@ struct OpenCodeQuery: Equatable, Sendable {
     var session: OpenCodeSessionID?
     var kind: Kind
     var tables: Tables = .v2
+    var readsClosedStore = false
 }
 
 /// What a poll already holds, so the query reads only what changed.

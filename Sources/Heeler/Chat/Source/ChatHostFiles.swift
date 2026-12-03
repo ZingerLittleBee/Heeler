@@ -20,7 +20,7 @@ struct ChatHostFiles: Sendable {
     let home: @Sendable () async throws -> String
     /// Reads one OpenCode session from OpenCode's database on the Host
     /// (`Transport.queryOpenCode`); nil where nothing can, as in the demo.
-    let queryOpenCode: (@Sendable (_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse)?
+    var queryOpenCode: (@Sendable (_ query: OpenCodeQuery) async throws -> OpenCodeQueryResponse)?
     /// The directories of a harness's added Accounts, from the Host's
     /// Account file: each is a config root the harness may file sessions
     /// under besides its default. Empty where the file names none.

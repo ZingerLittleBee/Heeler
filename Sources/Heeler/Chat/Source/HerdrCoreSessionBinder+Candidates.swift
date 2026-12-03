@@ -431,6 +431,7 @@ extension HerdrCoreSessionBinder {
             guard RemoteFilePath.isAcceptable(transcript.path),
                 let head = try? await files.read(
                     RemoteFileRange(path: transcript.path, offset: 0, maxBytes: DroidSessionStart.byteLimit)),
+                DroidSessionStart.mayHoldPrompt(head.data),
                 let start = DroidSessionStart(firstLine: head.data), start.id == transcript.session, !start.isChild
             else { continue }
             found.append(Found(session: transcript.session, modified: transcript.modified, title: start.title))
