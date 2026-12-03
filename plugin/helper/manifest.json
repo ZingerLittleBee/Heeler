@@ -207,7 +207,7 @@
     },
     {
       "path": "shared/usage/pricing.json",
-      "sha256": "0a5539718e0a529f859f26709330783f4cb38d81737af9ab8545a2f4eed2430e"
+      "sha256": "685fc14bfe57360cecced84fc7f29656460fdfb4eecaf76dc7f82c66cbfd94fc"
     },
     {
       "path": "shared/usage/process-environment.js",

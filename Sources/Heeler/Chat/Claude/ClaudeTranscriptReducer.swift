@@ -35,15 +35,11 @@ struct ClaudeTranscriptReducer: ChatTranscriptReducer {
     }
 
     mutating func append(_ lines: [ChatLine]) {
-        for line in lines {
-            index.apply(line)
-        }
+        index.apply(lines)
     }
 
     mutating func prepend(_ lines: [ChatLine]) {
-        for line in lines {
-            index.apply(line)
-        }
+        index.apply(lines)
     }
 
     /// The current branch. With the file's head loaded, a missing parent is

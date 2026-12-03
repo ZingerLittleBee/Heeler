@@ -197,7 +197,7 @@ final class HostAccountsStore {
     /// one with an Account, in herdr's order.
     var shownKinds: [SupportedAgentKind] {
         Self.usageKinds + SupportedAgentKind.allCases.filter { kind in
-            !Self.usageKinds.contains(kind) && !file.accounts(for: kind).isEmpty
+            !Self.usageKinds.contains(kind) && file.isSet(for: kind)
         }
     }
 

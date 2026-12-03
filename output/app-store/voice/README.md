@@ -25,6 +25,11 @@ the `scripts/store-shots.py` rig, so the conversation is a real Codex session.
 - `*-recording.png` is taken five seconds into a recording.
 - `*-draft.png` is taken after the transcript landed in the Composer.
 
+The three `*-draft.png` captures were retaken on 2026-12-03 from `33842e3b8`,
+the commit of 0.1.26 (72), on the same simulators and rig, because the
+Composer no longer has its ⋯ button. For those, the 2026-11-22 transcript was
+typed into the Composer; the recording captures are unchanged.
+
 The transcript is real: an OpenAI transcription of the spoken prompt, through
 the maintainer's own key. The waveform is not live microphone input, because
 the simulator records near silence. A temporary recorder replayed a speech

@@ -164,8 +164,18 @@ struct HostHelperFiles: HostNotificationFiles {
     }
 
     private func layout() async throws -> HostHelperLayout {
-        let script = HostHelperScript(.locate, nonce: nonce())
-        let result = try await host.runHostHelperScript(script)
+        try await host.hostHelperLayout(nonce: nonce)
+    }
+}
+
+extension HostHelperHost {
+    func hostHelperLayout(nonce: @escaping @Sendable () -> String) async throws -> HostHelperLayout {
+        try await locateHostHelperLayout(nonce: nonce())
+    }
+
+    func locateHostHelperLayout(nonce: String) async throws -> HostHelperLayout {
+        let script = HostHelperScript(.locate, nonce: nonce)
+        let result = try await runHostHelperScript(script)
         do {
             let lines = try HostHelperProbe.framedLines(stdout: result.stdout, nonce: script.nonce)
             return HostHelperLayout(locations: try HostHelperProbe.parseLocations(lines))

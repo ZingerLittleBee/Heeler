@@ -53,31 +53,60 @@ struct ClaudeTranscriptIndex: Sendable {
     ]
 
     mutating func apply(_ line: ChatLine) {
-        guard !line.isTruncated else {
-            oversizedOffsets.insert(line.offset)
-            return
-        }
-        switch ClaudeLine.decode(line) {
-        case .invalid:
-            invalidOffsets.insert(line.offset)
-        case .record(let record):
-            insert(record)
-        case .metadata(let metadata):
-            fold(metadata, at: line.offset)
-        }
+        apply([line])
     }
 
-    private mutating func insert(_ record: ClaudeRecord) {
-        if let existing = records[record.uuid] {
-            if existing.byteOffset > record.byteOffset { return }
-            removeOrderedRecord(uuid: existing.uuid, at: existing.byteOffset)
+    mutating func apply(_ lines: [ChatLine]) {
+        guard !lines.isEmpty else { return }
+        let decoder = JSONDecoder()
+        var added: [ClaudeRecord] = []
+        added.reserveCapacity(lines.count)
+        var replacedUUIDs: Set<String> = []
+
+        for line in lines {
+            guard !line.isTruncated else {
+                oversizedOffsets.insert(line.offset)
+                continue
+            }
+            switch ClaudeLine.decode(line, using: decoder) {
+            case .invalid:
+                invalidOffsets.insert(line.offset)
+            case .record(let record):
+                if let existing = records[record.uuid] {
+                    if existing.byteOffset > record.byteOffset { continue }
+                    replacedUUIDs.insert(record.uuid)
+                }
+                records[record.uuid] = record
+                added.append(record)
+                noteRecord(record)
+            case .metadata(let metadata):
+                fold(metadata, at: line.offset)
+            }
         }
-        records[record.uuid] = record
-        insertOrderedRecord(record)
+
+        guard !added.isEmpty else { return }
+
+        if !replacedUUIDs.isEmpty {
+            orderedRecords.removeAll { replacedUUIDs.contains($0.uuid) }
+            var seen: Set<String> = []
+            seen.reserveCapacity(replacedUUIDs.count)
+            var deduped: [ClaudeRecord] = []
+            deduped.reserveCapacity(added.count)
+            for record in added.reversed() {
+                if !replacedUUIDs.contains(record.uuid) || seen.insert(record.uuid).inserted {
+                    deduped.append(record)
+                }
+            }
+            deduped.reverse()
+            added = deduped
+        }
+
+        mergeOrderedRecords(added)
+    }
+
+    private mutating func noteRecord(_ record: ClaudeRecord) {
         if record.kind == .assistant, !record.isSidechain {
             lastAssistantOffset = max(lastAssistantOffset ?? 0, record.byteOffset)
-            // `<synthetic>` marks a reply Claude Code wrote itself (an API error), not a model.
-            // A teammate's reply is not the conversation Chat shows (`ClaudeChainResolver`).
             if record.teamName == nil, let model = record.model, !model.isEmpty, model != "<synthetic>" {
                 modelValue.offer(model, at: record.byteOffset)
                 effortValue.offer(record.effort.flatMap { $0.isEmpty ? nil : $0 }, at: record.byteOffset)
@@ -148,46 +177,56 @@ struct ClaudeTranscriptIndex: Sendable {
         orderedRecords
     }
 
-    private mutating func insertOrderedRecord(_ record: ClaudeRecord) {
-        if let last = orderedRecords.last, last.byteOffset <= record.byteOffset {
-            orderedRecords.append(record)
+    private mutating func mergeOrderedRecords(_ incoming: [ClaudeRecord]) {
+        var batch = incoming
+        var isSorted = true
+        for index in 1..<batch.count where batch[index - 1].byteOffset > batch[index].byteOffset {
+            isSorted = false
+            break
+        }
+        if !isSorted {
+            batch.sort { $0.byteOffset < $1.byteOffset }
+        }
+        if orderedRecords.isEmpty {
+            orderedRecords = batch
             return
         }
-        var low = 0
-        var high = orderedRecords.count
-        while low < high {
-            let mid = (low + high) / 2
-            if orderedRecords[mid].byteOffset <= record.byteOffset {
-                low = mid + 1
+        if let existingLast = orderedRecords.last, let batchFirst = batch.first,
+            existingLast.byteOffset <= batchFirst.byteOffset
+        {
+            orderedRecords.append(contentsOf: batch)
+            return
+        }
+        if let batchLast = batch.last, let existingFirst = orderedRecords.first,
+            batchLast.byteOffset < existingFirst.byteOffset
+        {
+            var combined: [ClaudeRecord] = []
+            combined.reserveCapacity(batch.count + orderedRecords.count)
+            combined.append(contentsOf: batch)
+            combined.append(contentsOf: orderedRecords)
+            orderedRecords = combined
+            return
+        }
+        var merged: [ClaudeRecord] = []
+        merged.reserveCapacity(orderedRecords.count + batch.count)
+        var existingIndex = 0
+        var batchIndex = 0
+        while existingIndex < orderedRecords.count && batchIndex < batch.count {
+            if orderedRecords[existingIndex].byteOffset <= batch[batchIndex].byteOffset {
+                merged.append(orderedRecords[existingIndex])
+                existingIndex += 1
             } else {
-                high = mid
+                merged.append(batch[batchIndex])
+                batchIndex += 1
             }
         }
-        orderedRecords.insert(record, at: low)
-    }
-
-    private mutating func removeOrderedRecord(uuid: String, at offset: UInt64) {
-        var low = 0
-        var high = orderedRecords.count
-        while low < high {
-            let mid = (low + high) / 2
-            if orderedRecords[mid].byteOffset < offset {
-                low = mid + 1
-            } else {
-                high = mid
-            }
+        if existingIndex < orderedRecords.count {
+            merged.append(contentsOf: orderedRecords[existingIndex...])
         }
-        var index = low
-        while index < orderedRecords.count, orderedRecords[index].byteOffset == offset {
-            if orderedRecords[index].uuid == uuid {
-                orderedRecords.remove(at: index)
-                return
-            }
-            index += 1
+        if batchIndex < batch.count {
+            merged.append(contentsOf: batch[batchIndex...])
         }
-        if let fallback = orderedRecords.firstIndex(where: { $0.uuid == uuid }) {
-            orderedRecords.remove(at: fallback)
-        }
+        orderedRecords = merged
     }
 }
 

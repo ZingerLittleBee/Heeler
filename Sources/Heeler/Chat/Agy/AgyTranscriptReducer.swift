@@ -25,39 +25,95 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
     private var oversized: Set<UInt64> = []
 
     mutating func append(_ lines: [ChatLine]) {
+        guard !lines.isEmpty else { return }
+        let decoder = JSONDecoder()
+        var batch: [AgyStep] = []
+        batch.reserveCapacity(lines.count)
+        var hasDuplicates = false
+
         for line in lines {
             if line.isTruncated {
                 oversized.insert(line.offset)
             }
-            guard let step = AgyStep.decode(line) else {
+            guard let step = AgyStep.decode(line, using: decoder) else {
                 invalid.insert(line.offset)
                 continue
             }
-            let existed = steps.updateValue(step, forKey: line.offset) != nil
-            upsertOrdered(step, existed: existed)
+            if steps.updateValue(step, forKey: line.offset) != nil {
+                hasDuplicates = true
+            }
+            batch.append(step)
         }
+
+        guard !batch.isEmpty else { return }
+
+        if hasDuplicates {
+            var seen: Set<UInt64> = []
+            seen.reserveCapacity(batch.count)
+            var deduped: [AgyStep] = []
+            deduped.reserveCapacity(batch.count)
+            for step in batch.reversed() where seen.insert(step.offset).inserted {
+                deduped.append(step)
+            }
+            deduped.reverse()
+            batch = deduped
+        }
+
+        mergeOrdered(batch)
     }
 
-    private mutating func upsertOrdered(_ step: AgyStep, existed: Bool) {
-        if !existed, let last = orderedSteps.last, last.offset < step.offset {
-            orderedSteps.append(step)
+    private mutating func mergeOrdered(_ incoming: [AgyStep]) {
+        var batch = incoming
+        var isAscending = true
+        for index in 1..<batch.count where batch[index - 1].offset >= batch[index].offset {
+            isAscending = false
+            break
+        }
+        if !isAscending {
+            batch.sort { $0.offset < $1.offset }
+        }
+        if orderedSteps.isEmpty {
+            orderedSteps = batch
             return
         }
-        var low = 0
-        var high = orderedSteps.count
-        while low < high {
-            let mid = (low + high) / 2
-            if orderedSteps[mid].offset < step.offset {
-                low = mid + 1
+        if let existingLast = orderedSteps.last, let batchFirst = batch.first, existingLast.offset < batchFirst.offset {
+            orderedSteps.append(contentsOf: batch)
+            return
+        }
+        if let batchLast = batch.last, let existingFirst = orderedSteps.first, batchLast.offset < existingFirst.offset {
+            var combined: [AgyStep] = []
+            combined.reserveCapacity(batch.count + orderedSteps.count)
+            combined.append(contentsOf: batch)
+            combined.append(contentsOf: orderedSteps)
+            orderedSteps = combined
+            return
+        }
+        var merged: [AgyStep] = []
+        merged.reserveCapacity(orderedSteps.count + batch.count)
+        var existingIndex = 0
+        var batchIndex = 0
+        while existingIndex < orderedSteps.count && batchIndex < batch.count {
+            let existingOffset = orderedSteps[existingIndex].offset
+            let incomingOffset = batch[batchIndex].offset
+            if existingOffset < incomingOffset {
+                merged.append(orderedSteps[existingIndex])
+                existingIndex += 1
+            } else if incomingOffset < existingOffset {
+                merged.append(batch[batchIndex])
+                batchIndex += 1
             } else {
-                high = mid
+                merged.append(batch[batchIndex])
+                existingIndex += 1
+                batchIndex += 1
             }
         }
-        if low < orderedSteps.count, orderedSteps[low].offset == step.offset {
-            orderedSteps[low] = step
-        } else {
-            orderedSteps.insert(step, at: low)
+        if existingIndex < orderedSteps.count {
+            merged.append(contentsOf: orderedSteps[existingIndex...])
         }
+        if batchIndex < batch.count {
+            merged.append(contentsOf: batch[batchIndex...])
+        }
+        orderedSteps = merged
     }
 
     mutating func prepend(_ lines: [ChatLine]) { append(lines) }

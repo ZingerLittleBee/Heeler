@@ -746,7 +746,7 @@ the app's update notice installs from that branch. See
   looked whole and never scanned. It says how many rows and columns the code
   needs, paints the code once the pane is large enough, and repaints it when
   the pane is resized.
-- The bundled price table is dated 2026-11-21 (also in Host Helper 0.5.12).
+- The bundled price table is dated 2026-12-03 (also in Host Helper 0.5.17).
 
 ### Updating to 0.11.0
 
