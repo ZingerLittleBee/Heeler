@@ -12,7 +12,7 @@ extension ChatUnavailableReason {
         case .amp(.noThread): String(localized: "Open an Amp Thread")
         case .amp: String(localized: "Amp Chat Is Unavailable")
         case .noSession(.agy), .noConversationYet, .awaitingFirstMessage: String(localized: "No Messages Yet")
-        case .noSession: String(localized: "Waiting for Conversation")
+        case .noSession, .droidSessionUnconfirmed: String(localized: "Waiting for Conversation")
         case .unidentifiedSession: String(localized: "Conversation Not Identified")
         case .notFound, .mismatched, .sessionStore(_, .sessionMissing): String(localized: "Conversation Not Found")
         case .compressed: String(localized: "Conversation Compressed")
@@ -30,7 +30,7 @@ extension ChatUnavailableReason {
 
     var systemImage: String {
         switch self {
-        case .noSession, .noConversationYet, .awaitingFirstMessage: "bubble.left.and.bubble.right"
+        case .noSession, .noConversationYet, .awaitingFirstMessage, .droidSessionUnconfirmed: "bubble.left.and.bubble.right"
         case .notFound, .mismatched, .sessionStore(_, .sessionMissing): "doc.text.magnifyingglass"
         default: "exclamationmark.bubble"
         }
@@ -91,6 +91,8 @@ extension ChatUnavailableReason {
             String(localized: "\(program.chatName) is on its home screen, so the conversation Herdr reported is no longer open there. Open a conversation in the terminal, or send a first message there to start one. Chat follows it once Herdr reports it.")
         case .cannotTellSession(.droid):
             String(localized: "Install Heeler’s Droid hook, then restart or resume Droid in this terminal so Chat can follow its conversation.")
+        case .droidSessionUnconfirmed:
+            String(localized: "Droid’s hook named this session. Chat follows it once Droid’s own log confirms it, which can take half a minute. If this lasts, restart or resume Droid in this terminal.")
         case .cannotTellSession(.pi):
             String(localized: "Install the Host Helper from this Host's details, then restart Pi.")
         case .cannotTellSession(.omp):
@@ -266,7 +268,7 @@ extension ChatUnavailableReason {
         let saved = showingSavedMessages
         return switch self {
         case .amp(let problem): problem.explanation
-        case .noSession:
+        case .noSession, .droidSessionUnconfirmed:
             String(localized: "Waiting for the Agent to report its conversation.")
         case .noConversationYet(let program):
             saved
@@ -344,7 +346,7 @@ extension ChatUnavailableReason {
             false
         case .noSession, .notFound, .mismatched, .startScreen, .cannotTellSession, .multipleSessions,
             .cannotTellSessionOnWindows, .cannotReadProcessesOnWindows, .extensionNotLoaded, .transcriptOff,
-            .codexSharedDaemon, .codexReportedElsewhere, .cannotTellSessionOnRex:
+            .codexSharedDaemon, .codexReportedElsewhere, .cannotTellSessionOnRex, .droidSessionUnconfirmed:
             true
         case .sessionStore(_, let problem): problem.isRetryable
         default: false
@@ -364,7 +366,7 @@ extension ChatUnavailableReason {
     /// banner shows progress and offers nothing to do.
     var isWaiting: Bool {
         switch self {
-        case .noSession, .noConversationYet, .awaitingFirstMessage: true
+        case .noSession, .noConversationYet, .awaitingFirstMessage, .droidSessionUnconfirmed: true
         default: false
         }
     }
@@ -738,12 +740,21 @@ struct ChatUnavailableView: View {
     var addExtension: (() -> Void)?
     var installDroidHook: (() -> Void)?
     var installAmp: (() -> Void)?
+    var droidStartupStep: String?
+
+    private var awaitedDroidStep: String? {
+        reason == .cannotTellSession(.droid) ? droidStartupStep : nil
+    }
 
     var body: some View {
         ContentUnavailableView {
-            Label(reason.title(launchNotice: launchNotice), systemImage: reason.systemImage(launchNotice: launchNotice))
+            Label(
+                awaitedDroidStep == nil ? reason.title(launchNotice: launchNotice) : String(localized: "Finish Droid Startup"),
+                systemImage: reason.systemImage(launchNotice: launchNotice))
         } description: {
-            if reason == .cannotTellSession(.droid), installDroidHook == nil {
+            if let awaitedDroidStep {
+                Text(awaitedDroidStep)
+            } else if reason == .cannotTellSession(.droid), installDroidHook == nil {
                 Text("Open this Agent’s terminal and check that Herdr’s Droid integration reports the running session.")
             } else {
                 reason.unavailableDescription(launchNotice: launchNotice)
@@ -755,7 +766,7 @@ struct ChatUnavailableView: View {
                 }
                 .fixedSize(horizontal: true, vertical: false)
 
-                if let guide = reason.guideURL(launchNotice: launchNotice) {
+                if awaitedDroidStep == nil, let guide = reason.guideURL(launchNotice: launchNotice) {
                     Link(destination: guide) {
                         HStack(spacing: 4) {
                             Text("Learn More")
@@ -779,7 +790,7 @@ struct ChatUnavailableView: View {
     /// Whether a settling action leads the capsule stack as the primary action.
     private var hasSettlingAction: Bool {
         chooseConversation != nil
-            || (installDroidHook != nil && reason == .cannotTellSession(.droid))
+            || (installDroidHook != nil && reason == .cannotTellSession(.droid) && awaitedDroidStep == nil)
             || (ampInstallTitle != nil && installAmp != nil)
             || (reviewEdit != nil && reason.offersOpenCodePluginEdit)
             || (addExtension != nil && reason.offersHeelersExtension)
@@ -794,7 +805,7 @@ struct ChatUnavailableView: View {
     }
 
     @ViewBuilder private var capsuleActions: some View {
-        if let installDroidHook, reason == .cannotTellSession(.droid) {
+        if let installDroidHook, reason == .cannotTellSession(.droid), awaitedDroidStep == nil {
             Button("Install Droid Hook…", action: installDroidHook)
                 .buttonStyle(UnavailableCapsuleStyle(prominence: .primary))
                 .accessibilityIdentifier("chat.droid.install")

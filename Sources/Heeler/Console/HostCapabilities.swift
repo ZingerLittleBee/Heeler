@@ -88,7 +88,7 @@ struct HostCapabilities: Equatable, Sendable {
     }
 
     func offersConversationSwitch(for program: ChatProgram) -> Bool {
-        ResumableProgram(program) != nil && composerSend && offersChat(for: program)
+        ResumableProgram(program).switchesInPlace && composerSend && offersChat(for: program)
             && !readOnlyChatPrograms.contains(program)
             && !isNativeWindowsCore && !isNativeWindowsTUI && !offersWindowsFiles
     }

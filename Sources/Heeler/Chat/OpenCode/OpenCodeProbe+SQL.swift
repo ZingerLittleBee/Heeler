@@ -3,8 +3,8 @@ import Foundation
 /// The SQL behind each query (ADR 0025). Every statement reads one session
 /// from `session_v2`, `session_message`, `event_sequence` or
 /// `session_inbox`, or for a session only OpenCode 1.x holds from `session`,
-/// `message` and `part`, but for `recentSessions`, which reads a directory's
-/// roots from `session_v2`, and nothing writes. The statements stay within SQLite
+/// `message` and `part`, but for `recentSessions` and `savedSessions`, which
+/// read roots from `session_v2` or 1.x's `session`, and nothing writes. The statements stay within SQLite
 /// 3.25 with JSON1: window functions and `pragma_table_info` are fine, while
 /// `->`, `iif`, `FILTER`, `NULLS FIRST`, `HAVING` without `GROUP BY` and
 /// `ORDER BY` inside an aggregate are newer. They also stay shallow: SQLite
@@ -31,6 +31,11 @@ extension OpenCodeProbe {
     static func statements(_ query: OpenCodeQuery) -> [String] {
         if case .recentSessions(let directory, let limit) = query.kind {
             return [versionStatement, tablesStatement, layoutStatement, recentSessions(directory, limit: limit)]
+        }
+        if case .savedSessions(let since, let limit) = query.kind {
+            return query.tables == .v2
+                ? [versionStatement, tablesStatement, savedSessions(since: since, limit: limit, tables: .v2)]
+                : [versionStatement, savedSessions(since: since, limit: limit, tables: .v1)]
         }
         let session = "'\(query.session?.rawValue ?? "")'"
         let store = Store(query.tables, session: session)
@@ -73,7 +78,7 @@ extension OpenCodeProbe {
             statements.append("""
                 \(with(store.messages, slimmed(rows, outputLimit: max(0, outputLimit))))SELECT 'R ' || \(rowObject(dataLimit: nil)) FROM r
                 """)
-        case .recentSessions:
+        case .recentSessions, .savedSessions:
             break
         }
         return statements
@@ -134,6 +139,15 @@ extension OpenCodeProbe {
         return """
             SELECT 'Q ' || json_object('id',id,'title',substr(title,1,512),'updated',time_updated)
               FROM session_v2 WHERE directory = CAST(x'\(hex)' AS TEXT) AND parent_id IS NULL
+             ORDER BY time_updated DESC LIMIT \(max(0, limit))
+            """
+    }
+
+    private static func savedSessions(since: Int64, limit: Int, tables: OpenCodeQuery.Tables) -> String {
+        let (table, archived) = tables == .v2 ? ("session_v2", " AND time_archived IS NULL") : ("session", "")
+        return """
+            SELECT 'Q ' || json_object('id',id,'title',substr(title,1,512),'updated',time_updated,'directory',substr(directory,1,4096))
+              FROM \(table) WHERE parent_id IS NULL\(archived) AND time_updated >= \(max(0, since))
              ORDER BY time_updated DESC LIMIT \(max(0, limit))
             """
     }

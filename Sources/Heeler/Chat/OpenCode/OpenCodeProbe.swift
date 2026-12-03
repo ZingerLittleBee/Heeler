@@ -10,7 +10,9 @@ import Foundation
 /// database read-only, ignore the user's settings, set `query_only`, and run
 /// every statement after the version inside one transaction, so the lines
 /// come from one snapshot. A store whose `-wal` or `-shm` file is missing is
-/// closed and never opened, because stock SQLite would create them. Output
+/// closed and never opened, because stock SQLite would create them, except
+/// that a query that `readsClosedStore` reads a store with neither as
+/// immutable. Output
 /// is cut at ``outputCap`` bytes. Each line carries a one-letter tag
 /// (`OpenCodeProbe+SQL.swift` and ADR 0025 list them) between markers
 /// holding a per-request nonce.
@@ -76,6 +78,17 @@ enum OpenCodeProbe {
         }
         lines += [
             "printf '%s\\n' \"__HEELER_OC_BEGIN_$N\"",
+            "src=$db",
+            "im=0",
+        ]
+        if query.readsClosedStore {
+            lines += [
+                "if [ ! -e \"$db-wal\" ] && [ ! -e \"$db-shm\" ]; then",
+                "  case $db in *[?#%]*) ;; *) src=\"file:$db?mode=ro&immutable=1\"; im=1 ;; esac",
+                "fi",
+            ]
+        }
+        lines += [
             "if [ ! -f \"$db\" ]; then",
             "  case $db in \"$HOME\"/*) p=\"~${db#\"$HOME\"}\" ;; *) p=$db ;; esac",
             // A range rather than `[:print:]`, which BusyBox's `tr -c` reads
@@ -83,17 +96,17 @@ enum OpenCodeProbe {
             "  printf 'P nodb %s\\n' \"$p\" | tr -c ' -~\\n' '?'",
             // Stock SQLite opens a WAL database read-only by creating its
             // missing side files; Apple's refuses. Neither reader starts.
-            "elif [ ! -e \"$db-wal\" ] || [ ! -e \"$db-shm\" ]; then",
+            "elif [ \"$im\" = 0 ] && { [ ! -e \"$db-wal\" ] || [ ! -e \"$db-shm\" ]; }; then",
             "  printf 'P closed\\n'",
             "elif [ -n \"$sq$py\" ]; then",
             // The CLI whenever there is one, Python only without it. Both
             // read the statements from the here-document below.
             "  { if [ -n \"$sq\" ]; then",
-            "    \"$sq\" -init /dev/null -readonly -batch -bail -noheader -list \"$db\"",
+            "    \"$sq\" -init /dev/null -readonly -batch -bail -noheader -list \"$src\"",
             "  else",
             "    \"$py\" -I -c '",
             pythonReader,
-            "' \"$db\"",
+            "' \"$db\" \"$im\"",
             "  fi <<'\(sqlDelimiter)'",
             ".timeout 1000",
             "PRAGMA query_only = 1;",
@@ -147,7 +160,7 @@ enum OpenCodeProbe {
         out = sys.stdout.buffer
         try:
             import sqlite3
-            c = sqlite3.connect("file:" + quote(sys.argv[1]) + "?mode=ro", uri=True,
+            c = sqlite3.connect("file:" + quote(sys.argv[1]) + "?mode=ro" + ("&immutable=1" if sys.argv[2:] == ["1"] else ""), uri=True,
                                 timeout=1.0, isolation_level=None)
             c.text_factory = bytes
             c.execute("PRAGMA query_only = 1")

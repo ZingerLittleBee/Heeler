@@ -45,6 +45,7 @@ struct ResumeConversationView: View {
         .task(id: store.loadKey) { await store.load() }
         .task(id: store.selectedHostID) { await store.loadDetails() }
         .task(id: store.platformKey) { await store.checkPlatform() }
+        .task(id: store.searchesUntitled) { await store.readUntitledTitles() }
         .onChange(of: store.resumeState) {
             if case .started(let id) = store.resumeState {
                 dismiss()
@@ -80,7 +81,7 @@ struct ResumeConversationView: View {
             unavailable(
                 "No Conversations to Resume", systemImage: "bubble.left.and.bubble.right",
                 description: String(
-                    localized: "Heeler can't read Claude Code, Codex or Antigravity CLI conversations on this Host."))
+                    localized: "Heeler can't read the conversations of any program it resumes on this Host."))
         case .reads(let programs):
             listed(programs: programs)
         }
@@ -99,7 +100,7 @@ struct ResumeConversationView: View {
                 ResumeGroupHeader(group: group, store: store)
             }
         }
-        if store.isLoading {
+        if store.isLoading || (groups.isEmpty && store.isReadingTitles) {
             Section {
                 HStack {
                     Spacer()

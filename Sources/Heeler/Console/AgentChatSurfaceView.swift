@@ -265,9 +265,9 @@ struct AgentChatSurfaceView: View {
             }
         }
         .sheet(item: $conversationSwitch) { request in
-            if let chat, let resumable = ResumableProgram(program) {
+            if let chat {
                 ChatConversationSwitchSheet(
-                    chat: chat, program: resumable, corePin: session.corePin, query: request.query,
+                    chat: chat, program: ResumableProgram(program), corePin: session.corePin, query: request.query,
                     blockReason: { switchRefusal },
                     holder: { switchHolder(of: $0) },
                     openAgent: { switchToAgent($0) },
@@ -776,7 +776,8 @@ struct AgentChatSurfaceView: View {
                     if let place = chat?.ampConnection?.location {
                         ampInstall = .init(place: place, updating: reason == .amp(.update))
                     }
-                })
+                },
+                droidStartupStep: chat?.blocked.droidStartupStep)
             .sheet(item: $extensionFlow) { flow in
                 HeelersExtensionSheet(flow: flow)
             }
@@ -813,6 +814,14 @@ struct AgentChatSurfaceView: View {
         (chat?.offersCandidates ?? false) && !console.hasLeftCore(session.corePin, on: agent.hostID)
     }
 
+    private var explainsDroidStartup: Bool {
+        switch presentation {
+        case .unavailable(.droidSessionUnconfirmed): true
+        case .unavailable(.cannotTellSession(.droid)): chat?.blocked.droidStartupStep != nil
+        default: false
+        }
+    }
+
     /// Always present, so its measured height drops to zero with the last
     /// banner.
     private var banners: some View {
@@ -834,7 +843,7 @@ struct AgentChatSurfaceView: View {
                 }
                 .padding(.horizontal, 12)
             }
-            if let reason = chat?.blocked.droidStartupGuidance, chat?.droidSessionID == nil {
+            if let reason = chat?.blocked.droidStartupGuidance, chat?.droidSessionID == nil, !explainsDroidStartup {
                 Button(action: openTerminal) {
                     Label {
                         Text(verbatim: agent.hostName + " · " + agent.agent.paneID + "\n" + reason)
@@ -1640,9 +1649,10 @@ struct AgentChatSurfaceView: View {
     }
 
     private func switchConversation(_ choice: ChatSwitchChoice) async -> ChatSwitchOutcome {
-        guard let chat, let resumable = ResumableProgram(program), offersConversationSwitch else {
+        guard let chat, offersConversationSwitch else {
             return .refused(String(localized: "This Agent can't switch conversations from Chat."))
         }
+        let resumable = ResumableProgram(program)
         if let reason = switchRefusal { return .refused(reason) }
         if let holder = switchHolder(of: choice.candidate) {
             return .refused(
@@ -1676,6 +1686,7 @@ struct AgentChatSurfaceView: View {
         let outcome = await runner.run(to: choice.candidate.sessionID)
         switch outcome {
         case .switched:
+            console.leaveResume(agent.id)
             await chat.followSwitch(
                 to: choice.candidate, in: choice.list, leaving: leaving, targetTitle: choice.title,
                 keepingTo: session.corePin)

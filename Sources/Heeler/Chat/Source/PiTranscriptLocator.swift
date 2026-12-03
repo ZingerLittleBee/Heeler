@@ -116,13 +116,7 @@ struct PiTranscriptLocator: Sendable {
     /// the conversation's identity across rewrites of the header and of
     /// the title slot before it. Nil when the header is not in them whole.
     static func sessionID(inHead head: Data) -> String? {
-        for line in JSONLLineFramer.lines(in: head).prefix(2) {
-            guard let record = try? JSONDecoder().decode(JSONValue.self, from: line.data) else { return nil }
-            if record["type"]?.stringValue == "title" { continue }
-            guard record["type"]?.stringValue == "session" else { return nil }
-            return record["id"]?.stringValue
-        }
-        return nil
+        PiSessionHead(inHead: head)?.id
     }
 
     static func projectKey(_ directory: String) -> String {
@@ -171,5 +165,38 @@ struct PiTranscriptLocator: Sendable {
             return .success(path)
         }
         return .failure(.mismatched)
+    }
+}
+
+struct PiSessionHead: Equatable, Sendable {
+    let id: String
+    let directory: String?
+    let title: String?
+
+    init?(inHead head: Data) {
+        self.init(lines: JSONLLineFramer.lines(in: head).prefix(2).map(\.data))
+    }
+
+    init?(lines: [Data]) {
+        var title: String?
+        for line in lines.prefix(2) {
+            guard let record = try? JSONDecoder().decode(JSONValue.self, from: line) else { return nil }
+            if let named = record["title"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !named.isEmpty {
+                title = named
+            }
+            switch record["type"]?.stringValue {
+            case "title":
+                continue
+            case "session":
+                guard let id = record["id"]?.stringValue else { return nil }
+                self.id = id
+                directory = record["cwd"]?.stringValue
+                self.title = title
+                return
+            default:
+                return nil
+            }
+        }
+        return nil
     }
 }

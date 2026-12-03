@@ -71,7 +71,10 @@ enum ChatCommandMenu {
     static func commands(
         skills: [AgentSkill], agentIsIdle: Bool, program: ChatProgram, switchesConversations: Bool = false
     ) -> [ChatCommand] {
-        if program == .amp || program.pinsComposerToSession { return [] }
+        if program == .amp { return [] }
+        if program.pinsComposerToSession {
+            return switchesConversations ? [conversationSwitch(agentIsIdle: agentIsIdle, program: program)] : []
+        }
         var commands = [
             ChatCommand(
                 name: "compact", summary: String(localized: "Summarize the conversation to free up context"),

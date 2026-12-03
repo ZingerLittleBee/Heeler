@@ -1719,8 +1719,8 @@ final class ConsoleStore {
             restoredSwitchHolds[id] = hold
             chatStores[id]?.restoreSwitchHold(hold)
         case .resume:
-            guard resumeSeed(for: id) == nil, let resumable = ResumableProgram(record.program) else { return }
-            seedResume(id, program: resumable, sessionID: record.follows)
+            guard resumeSeed(for: id) == nil else { return }
+            seedResume(id, program: ResumableProgram(record.program), sessionID: record.follows)
             chatStores[id]?.resumedSessionMayHaveChanged()
         }
     }
@@ -1804,8 +1804,11 @@ final class ConsoleStore {
             guard other.id != agentID, other.hostID == hostID, other.agent.kind == program.rawValue,
                 !isSavedChat(other.id)
             else { return false }
-            for session in [other.agent.agentSession, resumeSeed(for: other.id)] {
-                if case .bound(let reference) = ConversationReference.resolve(session), names(reference.sessionID) {
+            let left = switchedAway(of: other)
+            for session in [other.agent.agentSession, standingResumeSeed(for: other)] {
+                if case .bound(let reference) = ConversationReference.resolve(session), reference != left,
+                    names(reference.draftSessionID)
+                {
                     return true
                 }
             }
@@ -2203,6 +2206,22 @@ final class ConsoleStore {
 
     func resumeSeed(for id: ConsoleAgent.ID) -> AgentSessionInfo? {
         endedResumes.seeds[id]
+    }
+
+    private func switchedAway(of row: ConsoleAgent) -> ConversationReference? {
+        let hold = chatStores[row.id].map(\.switchHold) ?? restoredSwitchHolds[row.id]
+        guard case .bound(let left) = hold?.left else { return nil }
+        return left
+    }
+
+    private func standingResumeSeed(for row: ConsoleAgent) -> AgentSessionInfo? {
+        guard row.agent.agentSession == nil, chatStores[row.id]?.followedConversation == nil else { return nil }
+        return resumeSeed(for: row.id)
+    }
+
+    func leaveResume(_ id: ConsoleAgent.ID) {
+        endedResumes.dropSeed(id)
+        if followRecords.record(for: id)?.kind == .resume { followRecords.remove(id) }
     }
 
     @discardableResult
@@ -4814,7 +4833,7 @@ final class ConsoleStore {
     nonisolated static func chatPrefetchWaits(on phase: ChatConversationSnapshot.Phase) -> Bool {
         switch phase {
         case .locating: true
-        case .unavailable(.noSession), .unavailable(.notFound): true
+        case .unavailable(.noSession), .unavailable(.notFound), .unavailable(.droidSessionUnconfirmed): true
         default: false
         }
     }
@@ -5420,25 +5439,28 @@ extension ConsoleStore {
         let coreScope = projection.usesProcessBoundChat ? projection.chatCacheScope : nil
         var holders: [ResumableConversation.ID: ConsoleAgent] = [:]
         for row in projection.agentsByPane.values {
-            guard let chatProgram = ChatProgram(rawValue: row.agent.kind),
-                let program = ResumableProgram(chatProgram)
-            else { continue }
+            guard let chatProgram = ChatProgram(rawValue: row.agent.kind) else { continue }
+            let program = ResumableProgram(chatProgram)
             var sessions: [String] = []
             if program == .agy, let root = agyTitles.rootConversationID(for: row) { sessions.append(root) }
-            if let followed = chatStores[row.id]?.followedConversation, followed.program == chatProgram {
-                sessions.append(followed.sessionID)
+            let followed = chatStores[row.id]?.followedConversation
+            if let followed, followed.program == chatProgram {
+                sessions.append(followed.draftSessionID)
             }
-            for session in [row.agent.agentSession, resumeSeed(for: row.id)] {
-                if case .bound(let reported) = ConversationReference.resolve(session), reported.program == chatProgram {
-                    sessions.append(reported.sessionID)
+            let left = switchedAway(of: row)
+            for session in [row.agent.agentSession, standingResumeSeed(for: row)] {
+                if case .bound(let reported) = ConversationReference.resolve(session), reported.program == chatProgram,
+                    reported != left
+                {
+                    sessions.append(reported.draftSessionID)
                 }
             }
-            if !projection.usesProcessBoundChat || coreScope != nil,
+            if !projection.usesProcessBoundChat || (coreScope != nil && followed == nil),
                 case .bound(let cached) = ConversationReference.resolve(
                     await cachedChats.cachedSession(for: row.agent, on: host, coreScope: coreScope)),
-                cached.program == chatProgram
+                cached.program == chatProgram, cached != switchedAway(of: row)
             {
-                sessions.append(cached.sessionID)
+                sessions.append(cached.draftSessionID)
             }
             for session in sessions {
                 let id = ResumableConversation(
