@@ -56,8 +56,11 @@ struct SSHTransportSettings: Sendable {
             "command -v \(kind.executable) >/dev/null 2>&1"
                 + " && printf \"\(agentAvailabilityMarker)%s\\n\" \"\(kind.rawValue)\""
         }
+        let installerDirectories = SupportedAgentKind.allCases.compactMap(\.installerBinDirectory)
+        let installerPath = installerDirectories.isEmpty
+            ? "" : "PATH=\"$PATH:\(installerDirectories.joined(separator: ":"))\"; "
         return "/bin/sh -c '\(HerdrHostPath.pathExport); \(NodeToolchainProbe.globalBinScript)"
-            + "\(checks.joined(separator: "; ")); exit 0'"
+            + installerPath + "\(checks.joined(separator: "; ")); exit 0'"
     }
 
     /// Kinds reported by a Host `command -v` probe. Only marker-prefixed lines

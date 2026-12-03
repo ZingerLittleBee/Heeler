@@ -412,6 +412,13 @@ enum SupportedAgentKind: String, CaseIterable, Identifiable, Sendable, Equatable
         default: rawValue
         }
     }
+
+    var installerBinDirectory: String? {
+        switch self {
+        case .kimi: "${KIMI_CODE_HOME:-$HOME/.kimi-code}/bin"
+        default: nil
+        }
+    }
 }
 
 /// App-domain request for launching a fresh coding agent.
