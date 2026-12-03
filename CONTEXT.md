@@ -482,6 +482,9 @@ Chat shows the same Composer, draft and staging below the conversation. There
 Send follows Chat's rules instead, while Agent Status is Blocked a Blocked
 Card takes the Composer's place, and with the keyboard down the Composer folds
 to its input row.
+An unsent draft, and text typed into a Blocked Card's answer, stays on the
+device across a relaunch or crash until it is sent, for 30 days at most. An
+answer comes back only on the same question. Staged images do not.
 _Avoid_: reply bar, compose bar (the shelved predecessors), input box, message box
 
 **Attach**:

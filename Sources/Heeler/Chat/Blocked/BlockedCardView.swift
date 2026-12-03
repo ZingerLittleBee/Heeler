@@ -78,7 +78,14 @@ private struct BlockedDialogCard: View {
         self.store = store
         self.maxHeight = maxHeight
         _selection = State(initialValue: card.dialog.focus.checked)
+        let typed = store.typedAnswer(field: 0, on: card)
+        _text = State(initialValue: typed)
+        _isAddingNote = State(initialValue: !typed.isEmpty && Self.noteKinds.contains(card.dialog.kind))
     }
+
+    private static let noteKinds: Set<BlockedDialogKind> = [
+        .claudeBash, .claudeFileEdit, .claudeFileCreate, .claudeFileRead, .agyCommand,
+    ]
 
     private var dialog: BlockedDialog { card.dialog }
     private var isReady: Bool {
@@ -143,6 +150,7 @@ private struct BlockedDialogCard: View {
                     if let chat { perform(.choose(ordinal: chat.ordinal)) }
                 })
         }
+        .onChange(of: text) { _, text in store.keepTypedAnswer(text, field: 0, on: card) }
     }
 
     /// Claude's `Chat about this`: no answer, a conversation instead. It
@@ -833,14 +841,12 @@ private struct BlockedDialogCard: View {
     @ViewBuilder
     private var textEntry: some View {
         switch dialog.kind {
-        case .claudeBash, .claudeFileEdit, .claudeFileCreate, .claudeFileRead:
+        case let kind where Self.noteKinds.contains(kind):
             noteEntry
         case .claudePlan:
             if let field = dialog.options.last(where: { $0.role == .otherText && $0.input != nil }) {
                 planFeedback(field)
             }
-        case .agyCommand:
-            noteEntry
         case .claudeQuestion where dialog.subject.showsPreviews:
             previewAnswer
         case .claudeQuestion, .agyQuestion, .devinQuestion, .droidQuestion, .droidSpecFeedback:
@@ -870,6 +876,7 @@ private struct BlockedDialogCard: View {
             // An opened note brings its saved text to edit, in focus.
             ompTextEntry
                 .onChange(of: dialog.focus.notesText == nil, initial: true) { wasClosed, closed in
+                    guard wasClosed != closed || !closed else { return }
                     text = closed ? "" : dialog.focus.notesText ?? ""
                     // After the update that adds the field, which can't
                     // take focus before it exists.

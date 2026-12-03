@@ -328,6 +328,7 @@ final class ConsoleStore {
         self?.rebuild()
     }
     @ObservationIgnored private let pendingTitleRenames: PendingAgentTitleRenameStore
+    @ObservationIgnored private let unsentText: UnsentTextStore
     @ObservationIgnored private var pendingTitleRenameTasks:
         [ConsoleAgent.ID: (token: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var pendingTitleRenameCleanupTasks:
@@ -373,6 +374,7 @@ final class ConsoleStore {
         coreHostMemory: HerdrCoreHostMemory = HerdrCoreHostMemory(),
         harnessEdits: HarnessConfigEditStore = HarnessConfigEditStore(),
         pendingTitleRenames: PendingAgentTitleRenameStore = PendingAgentTitleRenameStore(),
+        unsentText: UnsentTextStore = UnsentTextStore(),
         pendingTitleRenameSleep: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
         },
@@ -400,6 +402,7 @@ final class ConsoleStore {
         self.coreHostMemory = coreHostMemory
         self.harnessEdits = harnessEdits
         self.pendingTitleRenames = pendingTitleRenames
+        self.unsentText = unsentText
         self.pendingTitleRenameSleep = pendingTitleRenameSleep
         self.hostHelperBundle = hostHelperBundle
         self.chatCache = chatCache
@@ -488,6 +491,7 @@ final class ConsoleStore {
             // transient empty read before any Host was seen must not wipe saved
             // Chats or downloaded files.
             if !retainedHosts.isEmpty || hasSeenCatalogHosts {
+                unsentText.retainHosts(retainedHosts)
                 dismissedLaunchNotices.retainHosts(retainedHosts)
                 followRecords.retainHosts(retainedHosts)
                 chatCacheRetention = Task { [previous = chatCacheRetention, chatCache, hostFileCache] in
@@ -661,6 +665,10 @@ final class ConsoleStore {
 
     func flushCoreHostMemory() {
         coreHostMemory.flush()
+    }
+
+    func saveUnsentText() {
+        unsentText.save()
     }
 
     func handleMemoryWarning() {
@@ -1272,7 +1280,8 @@ final class ConsoleStore {
             target: agent.agent.paneID,
             initialStatus: agent.agent.status,
             statusUpdates: agentStatusUpdates(for: agent.id),
-            checkedSend: checkedSend
+            checkedSend: checkedSend,
+            unsent: unsentText.text(of: agent.id)
         ) { [weak self] params in
             guard let self else { throw TransportError.cancelled }
             return try await self.promptAgent(params, on: hostID)
@@ -1599,6 +1608,7 @@ final class ConsoleStore {
         let store = AgentChatStore(
             agentID: agent.id, agent: rawAgent, program: program, source: source,
             dismissedLaunchNotices: dismissedLaunchNotices, timing: chatTiming, now: chatNow)
+        store.blocked.unsentAnswers = unsentText.text(of: agent.id)
         store.hostConnectionChanged(hostStatuses[hostID] == .connected)
         if let hold = restoredSwitchHolds[agent.id] { store.restoreSwitchHold(hold) }
         if !isActive { store.suspend() }
@@ -3386,6 +3396,7 @@ final class ConsoleStore {
         syncCachedChats(targetProjections)
         rebuildAgentOrder()
         pruneComposerSessions(scopedHostIDs: scopedHostIDs)
+        pruneUnsentText(scopedHostIDs: scopedHostIDs)
         publishAgentStatuses(scopedHostIDs: scopedHostIDs)
         reconcileChatPrefetches(targetProjections)
         reconcileAgyAnnotationTitles()
@@ -3425,6 +3436,19 @@ final class ConsoleStore {
             else { continue }
             session.end()
             composerSessions[id] = nil
+        }
+    }
+
+    private func pruneUnsentText(scopedHostIDs: Set<Host.ID>?) {
+        let hostIDs = unsentText.hostIDs.filter { hostID in
+            scopedHostIDs?.contains(hostID) != false && hostStatuses[hostID] == .connected
+                && !hostsAwaitingSnapshot.contains(hostID) && !hostsAwaitingFreshSnapshot.contains(hostID)
+        }
+        guard !hostIDs.isEmpty else { return }
+        let present = listedAgentIDs.union(departedAgents.map(\.id)).union(panesAwaitingForeground)
+            .union(composerSessions.keys).union(chatStores.keys)
+        for hostID in hostIDs {
+            unsentText.retainAgents(Set(present.lazy.filter { $0.hostID == hostID }.map(\.paneID)), on: hostID)
         }
     }
 
