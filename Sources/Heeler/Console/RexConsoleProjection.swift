@@ -100,6 +100,12 @@ final class RexConsoleProjection: ConsoleHostProjection {
     /// with a pick made or dropped here.
     private var inventoryReplacements: UInt64 = 0
     private var sessionEventCounts: [String: UInt64] = [:]
+    private struct AntigravityStatusWait {
+        let pid: Int?
+        let startedAt: Date
+    }
+    private var antigravityStatusWaits: [String: AntigravityStatusWait] = [:]
+    private static let antigravityStatusWaitLimit: TimeInterval = 12
     /// Picks a send guard dropped, which a check already under way may still
     /// hold, by terminal.
     private var droppedPicks: [String: Set<String>] = [:]
@@ -292,11 +298,13 @@ final class RexConsoleProjection: ConsoleHostProjection {
                     lastKnownAgentsByPane = [:]
                     shownAgents = []
                     sessionEventCounts = [:]
+                    antigravityStatusWaits = [:]
                     droppedPicks = [:]
                     chatTypings = [:]
                     titleRenameTokens = [:]
                 }
             } else if inventoryInstance != server.instanceID {
+                antigravityStatusWaits = [:]
                 droppedPicks = [:]
                 titleRenameTokens = [:]
             }
@@ -625,12 +633,6 @@ final class RexConsoleProjection: ConsoleHostProjection {
             : HerdrCoreHostSystem(kernel: kernel).cannotTellSession(program)
     }
 
-    var isInventoryCurrent: Bool {
-        status == .connected && !isAwaitingSnapshot && server != nil
-    }
-
-    /// The published status must still belong to the Antigravity process
-    /// named by this server's inventory. A bare shell never has a binding.
     func antigravityForeground(in paneID: String) -> Int? {
         guard (kernel == HerdrCoreLocator.linuxKernel || kernel == HerdrCoreLocator.macOSKernel),
               status == .connected, !isAwaitingSnapshot,
@@ -642,22 +644,15 @@ final class RexConsoleProjection: ConsoleHostProjection {
         }
     }
 
-    func awaitsForeground(in paneID: String) -> Bool {
-        guard status == .connected, !isAwaitingSnapshot, let address = RexPaneAddress(paneID: paneID) else { return false }
-        return listedDetails(at: address)?.awaitsForeground == true
+    private func isAwaitingAntigravityStatus(in paneID: String, pid: Int?) -> Bool {
+        let now = Date()
+        if let existing = antigravityStatusWaits[paneID], existing.pid == pid {
+            return now.timeIntervalSince(existing.startedAt) < Self.antigravityStatusWaitLimit
+        }
+        antigravityStatusWaits[paneID] = AntigravityStatusWait(pid: pid, startedAt: now)
+        return true
     }
 
-    func mayStillHoldAntigravity(_ pid: Int, in paneID: String) -> Bool {
-        guard status == .connected, !isAwaitingSnapshot,
-              let address = RexPaneAddress(paneID: paneID), let details = listedDetails(at: address) else { return false }
-        if details.awaitsForeground { return true }
-        return details.processID == pid && details.status == nil
-            && RexAgentRule.agentKind(in: details) == ChatProgram.agy.rawValue
-    }
-
-    /// One exec from the foreground Rex names, then the program's own files.
-    /// A program a Rex Host does not bind, or a terminal no longer listed,
-    /// cannot tell.
     func checkChatSession(paneID: String, program: ChatProgram) async throws -> ChatSessionEvidence {
         guard !isAwaitingSnapshot, inventory != nil, departedAgentsByPane[paneID] == nil else { throw TransportError.cancelled }
         guard HostCapabilities(serverKind: .rex, coreKernel: kernel).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
@@ -665,12 +660,19 @@ final class RexConsoleProjection: ConsoleHostProjection {
         else { return .unavailable(chatCannotTell(program)) }
         let unavailable = ChatSessionEvidence.unavailable(chatCannotTell(program))
         let antigravityPID = program == .agy ? antigravityForeground(in: paneID) : nil
-        if program == .agy, antigravityPID == nil, listed.awaitsForeground
-            || (listed.status == nil && RexAgentRule.agentKind(in: listed) == ChatProgram.agy.rawValue)
-        {
-            throw TransportError.cancelled
+        if program == .agy {
+            if antigravityPID != nil {
+                antigravityStatusWaits.removeValue(forKey: paneID)
+            } else {
+                if listed.awaitsForeground
+                    || (listed.status == nil && RexAgentRule.agentKind(in: listed) == ChatProgram.agy.rawValue),
+                    isAwaitingAntigravityStatus(in: paneID, pid: listed.processID)
+                {
+                    return .launching
+                }
+                return unavailable
+            }
         }
-        guard program != .agy || antigravityPID != nil else { return unavailable }
         let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: activeServer)
         if program == .agy {
             guard details.processID == antigravityPID,
@@ -954,6 +956,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
         }
         let prior = Self.signatures(in: previous)
         sessionEventCounts = sessionEventCounts.filter { current[$0.key] != nil }
+        antigravityStatusWaits = antigravityStatusWaits.filter { current[$0.key] != nil }
         for (paneID, signature) in current where prior[paneID] != signature {
             sessionEventCounts[paneID, default: 0] &+= 1
         }
