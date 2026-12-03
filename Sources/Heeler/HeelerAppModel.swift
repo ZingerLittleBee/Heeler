@@ -336,6 +336,11 @@ final class HeelerAppModel {
                 console?.handleMemoryWarning()
             }
         )
+        observers.append(
+            NotificationObserverToken(name: UIApplication.willEnterForegroundNotification) { [weak console] in
+                console?.prepareForForegroundActivation()
+            }
+        )
         Task { await pushRegistration.refresh() }
         // Existing installs' Notification Keys predate the app-group
         // mirror; refresh it off the main actor before a locked widget
@@ -364,6 +369,7 @@ final class HeelerAppModel {
         switch phase {
         case .active:
             protectedDataDidBecomeAvailable()
+            console.prepareForForegroundActivation()
             activity.didBecomeActive()
             // Re-probes notification permission on every return, grace
             // period or not: the user may have flipped it in the Settings
@@ -374,6 +380,7 @@ final class HeelerAppModel {
         case .background:
             console.saveUnsentText()
             console.flushCoreHostMemory()
+            console.cancelForegroundActivationPreparation()
             activity.didEnterBackground()
             // Heeler has no audio background mode; what was heard is sent.
             voiceInput.stopRecording()

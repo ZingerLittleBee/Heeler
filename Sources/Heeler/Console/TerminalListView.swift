@@ -120,14 +120,13 @@ struct TerminalListView: View {
 
     @ViewBuilder
     private var byHost: some View {
-        let groups = resolvedByHost()
+        let (groups, emptyIssues) = resolvedByHost()
         let hasWorkspaces = groups.contains { !$0.workspaces.isEmpty }
-        let groupIssues = groups.flatMap(\.issues)
-        if !hasWorkspaces && groupIssues.isEmpty {
+        if !hasWorkspaces && emptyIssues.isEmpty {
             emptyState
         } else if !hasWorkspaces {
             ConsoleOfflineHostsEmptyView(
-                issues: groupIssues,
+                issues: emptyIssues,
                 onShowIssues: onShowHostIssues,
                 onOpenHost: onOpenHost,
                 onRetry: onRetryHostIssues,
@@ -178,21 +177,28 @@ struct TerminalListView: View {
             filteredHostIDs: filteredHostIDs, searchQuery: searchQuery)
         let visibleIssues: [ConsoleHostStatusPresentation] =
             workspaces.isEmpty && searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? current.issues(filteredHostIDs: filteredHostIDs)
+            ? current.emptyStateIssues(filteredHostIDs: filteredHostIDs)
             : []
         let result = (workspaces, visibleIssues)
         hiddenSidebarCache.byWorkspace = result
         return result
     }
 
-    private func resolvedByHost() -> [TerminalHostGroup] {
+    private func resolvedByHost() -> (groups: [TerminalHostGroup], emptyIssues: [ConsoleHostStatusPresentation]) {
         if !isSidebarListShown, let cached = hiddenSidebarCache.byHost {
             return cached
         }
-        let groups = projection.hostGroups(
+        let current = projection
+        let groups = current.hostGroups(
             filteredHostIDs: filteredHostIDs, searchQuery: searchQuery)
-        hiddenSidebarCache.byHost = groups
-        return groups
+        let hasWorkspaces = groups.contains { !$0.workspaces.isEmpty }
+        let emptyIssues: [ConsoleHostStatusPresentation] =
+            !hasWorkspaces && searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? current.emptyStateIssues(filteredHostIDs: filteredHostIDs)
+            : []
+        let result = (groups, emptyIssues)
+        hiddenSidebarCache.byHost = result
+        return result
     }
 
     private func workspaceHeader(
@@ -910,7 +916,7 @@ private struct TerminalHostHeader: View {
 @MainActor
 private final class HiddenTerminalListCache {
     var byWorkspace: (workspaces: [TerminalWorkspaceGroup], visibleIssues: [ConsoleHostStatusPresentation])?
-    var byHost: [TerminalHostGroup]?
+    var byHost: (groups: [TerminalHostGroup], emptyIssues: [ConsoleHostStatusPresentation])?
 }
 
 private struct TerminalRowKey: Equatable, Sendable {
