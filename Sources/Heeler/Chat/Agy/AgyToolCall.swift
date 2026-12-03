@@ -86,6 +86,7 @@ struct AgyToolCall: Sendable {
         "swarm": .agent, "post_message": .agent, "read_board": .agent, "swarm_wait": .agent,
         "ask_question": .question,
         "generate_image": .image,
+        "update_steps": .todo,
     ]
 
     /// The tools that change part of a file, asked about in agy's `Pending
@@ -250,7 +251,9 @@ struct AgyToolCall: Sendable {
             tool.output = taskEnd.line
         } else if let subagentEnd {
             tool.output = subagentEnd.line
-        } else if let result, !isInTheBackground, subagentID == nil, !killedByManageTask {
+        } else if let result, !isInTheBackground, subagentID == nil, !killedByManageTask,
+            !(name == "update_steps" && result.status != .error && !checklistSteps.isEmpty)
+        {
             tool.output = ChatOutputReference(offset: result.offset, length: result.length)
             if result.isTruncated {
                 tool.preview?.isTruncated = true
@@ -267,6 +270,13 @@ struct AgyToolCall: Sendable {
         if let taskEnd { return Self.preview(ofTaskResult: taskEnd.result) }
         if let subagentEnd { return subagentEnd.text.flatMap(Self.preview(ofSubagentMessage:)) }
         if killedByManageTask || subagentID != nil { return nil }
+        if name == "update_steps" {
+            if let result, result.status == .error {
+                return Self.preview(of: result, kind: kind, name: name)
+            }
+            let steps = checklistSteps
+            return steps.isEmpty ? nil : ChatToolPreview(capping: Self.stepsPreviewText(steps))
+        }
         guard let result, result.status != .running else { return nil }
         return Self.preview(of: result, kind: kind, name: name)
     }
@@ -582,6 +592,15 @@ struct AgyToolCall: Sendable {
             subtitle = nil
         case "generate_image":
             title = string("Prompt")
+        case "update_steps":
+            let steps = checklistSteps
+            if steps.isEmpty {
+                title = String(localized: "Clear steps")
+            } else {
+                let done = steps.count { $0.status == .done }
+                title = String(localized: "Update steps (\(done)/\(steps.count))")
+            }
+            subtitle = summary ?? steps.first { $0.status == .inProgress }?.title
         default:
             title = filePath ?? Self.firstString(in: args)
         }
@@ -681,6 +700,31 @@ struct AgyToolCall: Sendable {
     }
 
     // MARK: Questions
+
+    var parsedSteps: [ChatStep]? {
+        guard name == "update_steps", case .array(let items)? = args?["steps"] else { return nil }
+        return items.compactMap { item in
+            guard let rawTitle = item["title"]?.stringValue else { return nil }
+            let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { return nil }
+            let status = item["status"]?.stringValue.flatMap(ChatStep.Status.init(rawValue:)) ?? .pending
+            return ChatStep(title: title, status: status)
+        }
+    }
+
+    var checklistSteps: [ChatStep] { parsedSteps ?? [] }
+
+    static func stepsPreviewText(_ steps: [ChatStep]) -> String {
+        steps.map { step in
+            switch step.status {
+            case .done: "[x] \(step.title)"
+            case .inProgress: "[~] \(step.title)"
+            case .failed: "[!] \(step.title)"
+            case .skipped: "[-] \(step.title)"
+            case .pending: "[ ] \(step.title)"
+            }
+        }.joined(separator: "\n")
+    }
 
     /// `ask_question`'s questions, answered from its result's `A<n>: …`
     /// lines; `User Skipped` marks a question skipped, with no answer. A

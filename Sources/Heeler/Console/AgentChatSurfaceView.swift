@@ -93,6 +93,7 @@ struct AgentChatSurfaceView: View {
     @State private var backgroundWorkHeight: CGFloat = 0
     @State private var isShowingBackgroundWork = false
     @State private var isShowingSwarm = false
+    @State private var isShowingSteps = false
     @State private var isChoosingConversation = false
     @State private var conversationSwitch: ChatSwitchRequest?
     /// The row the Background Work sheet opened from.
@@ -106,6 +107,7 @@ struct AgentChatSurfaceView: View {
     @AppStorage("agent.back-header-expanded") private var isBackHeaderExpanded = false
     @AppStorage(ChatFoldSettings.defaultsKey) private var foldsFinishedTurns = true
     @AppStorage(ChatBackgroundWorkStyle.foldedDefaultsKey) private var foldsBackgroundWork = false
+    @AppStorage(ChatStepsStyle.foldedDefaultsKey) private var foldsSteps = false
     @AppStorage(ChatTextSettings.sizeOffsetKey) private var textSizeOffset = ChatTextSettings.defaultSizeOffset
     @AppStorage(ChatTextSettings.fontKey) private var chatFont = ChatFontOption.system
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -224,6 +226,7 @@ struct AgentChatSurfaceView: View {
                 || isConfirmingClose
                 || isShowingBackgroundWork
                 || isShowingSwarm
+                || isShowingSteps
                 || switchQuestion != nil
                 || openCodeEditFlow != nil
                 || extensionFlow != nil
@@ -269,6 +272,13 @@ struct AgentChatSurfaceView: View {
                 ConsoleSheetContent(ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)) {
                     ChatSwarmSheet(
                         chat: chat, isHostConnected: isHostConnected, sheetPresentation: $0)
+                }
+            }
+        }
+        .sheet(isPresented: $isShowingSteps) {
+            if let chat {
+                ConsoleSheetContent(ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)) {
+                    ChatStepsSheet(chat: chat, sheetPresentation: $0)
                 }
             }
         }
@@ -528,6 +538,9 @@ struct AgentChatSurfaceView: View {
         .animation(
             reduceMotion ? nil : .spring(response: 0.266, dampingFraction: 1),
             value: foldsBackgroundWork)
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.266, dampingFraction: 1),
+            value: foldsSteps)
         // In place at the system keyboard's last height, as on the terminal,
         // and shown only while the Composer has switched to it.
         .overlay(alignment: .bottom) {
@@ -2218,7 +2231,10 @@ struct AgentChatSurfaceView: View {
                     isCondensed: condensesBackgroundWork,
                     isFolded: foldsBackgroundWork,
                     toggleFold: { foldsBackgroundWork.toggle() },
-                    openSwarm: { isShowingSwarm = true }
+                    openSwarm: { isShowingSwarm = true },
+                    isStepsFolded: foldsSteps,
+                    toggleStepsFold: { foldsSteps.toggle() },
+                    openSteps: { isShowingSteps = true }
                 ) { focus in
                     backgroundWorkFocus = focus
                     isShowingBackgroundWork = true
@@ -2682,14 +2698,26 @@ private struct BackgroundWorkInset: View {
     let isFolded: Bool
     let toggleFold: () -> Void
     let openSwarm: () -> Void
+    let isStepsFolded: Bool
+    let toggleStepsFold: () -> Void
+    let openSteps: () -> Void
     let open: (String?) -> Void
 
     var body: some View {
         let work = chat.backgroundWork
+        let transcript = chat.conversation.transcript
         let showsFinished = work.showsFinishedInStrip(
             agentStatus: chat.agent.status,
             isHostConnected: isHostConnected,
-            turns: chat.conversation.transcript.turns)
+            turns: transcript.turns)
+        let visibleSteps: ChatStepList? = transcript.steps.flatMap { steps in
+            steps.showsInStrip(
+                latestPromptOffset: transcript.latestPromptOffset,
+                showsFinished: showsFinished,
+                hasRunningBackgroundWork: work.hasUnfinished
+            ) ? steps : nil
+        }
+        let isStepsRunning = isHostConnected && work.isLive && (chat.agent.status == .working || work.hasUnfinished)
         ChatBackgroundWorkStrip(
             work: work,
             isHostConnected: isHostConnected,
@@ -2699,7 +2727,12 @@ private struct BackgroundWorkInset: View {
             toggleFold: toggleFold,
             open: open,
             swarm: chat.agySwarm,
-            openSwarm: openSwarm)
+            openSwarm: openSwarm,
+            steps: visibleSteps,
+            isStepsRunning: isStepsRunning,
+            isStepsFolded: isStepsFolded,
+            toggleStepsFold: toggleStepsFold,
+            openSteps: openSteps)
     }
 }
 

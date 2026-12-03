@@ -1186,6 +1186,7 @@
 		D76C58C4F1164102059D9FE4 /* HostRouteLeases.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02935BCF9774205D24DADCA0 /* HostRouteLeases.swift */; };
 		D788D9CF93001483F1B708B8 /* DevinChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74885C1615CA234644E80EFC /* DevinChatTests.swift */; };
 		D7AE740F6B99DA8F617CF57C /* RexSocketCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F7971BEF21271A809843C25 /* RexSocketCheck.swift */; };
+		D7BEA631DB97FB856F02B610 /* ChatStepsStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9855E885BCB391C07520B165 /* ChatStepsStrip.swift */; };
 		D7BF16F33CC87AB15B9D7EFD /* HostRouteLeasesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F6463E904DE31869D6E2737 /* HostRouteLeasesTests.swift */; };
 		D7DD62B232DBA9CE8C89AFDD /* NotificationKeyMirrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D55C5296892657D59171DFE /* NotificationKeyMirrorTests.swift */; };
 		D7E0DBBBC8229F24218C8958 /* TerminalRetentionBudget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ED55B6D7C29BC534BC116FE /* TerminalRetentionBudget.swift */; };
@@ -2335,6 +2336,7 @@
 		97F6D914DAA7D1E0C90859DE /* TmuxPaneFeedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxPaneFeedTests.swift; sourceTree = "<group>"; };
 		981810CF57DFB28432EA9C2E /* HostRouteUpgraderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostRouteUpgraderTests.swift; sourceTree = "<group>"; };
 		982D3522E84C4B10D49A503C /* chat-resume-command-poster.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "chat-resume-command-poster.png"; sourceTree = "<group>"; };
+		9855E885BCB391C07520B165 /* ChatStepsStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStepsStrip.swift; sourceTree = "<group>"; };
 		986C91A32D7B926A9B11B96A /* TmuxArgument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxArgument.swift; sourceTree = "<group>"; };
 		98C0671CAA8E30964D71B81A /* FakeRexDataEndpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeRexDataEndpoint.swift; sourceTree = "<group>"; };
 		98CF28C4CFD9E5A1823EA378 /* GrokFileChanges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrokFileChanges.swift; sourceTree = "<group>"; };
@@ -3706,6 +3708,7 @@
 				D1CFC5340F002BEC8FA2D363 /* ChatBackgroundWorkSheet.swift */,
 				026E21425C5C32E24C53FCFE /* ChatBackgroundWorkStrip.swift */,
 				7A4CB1E4F45E4974900F84B1 /* ChatSheetSection.swift */,
+				9855E885BCB391C07520B165 /* ChatStepsStrip.swift */,
 			);
 			path = BackgroundWork;
 			sourceTree = "<group>";
@@ -5369,6 +5372,7 @@
 				BE514EA5DE00BF97731E245E /* ChatSendRules.swift in Sources */,
 				7AE6192AFC124330E8A619E3 /* ChatSendWitness.swift in Sources */,
 				54888AFC62E07E5AEB509C2D /* ChatSheetSection.swift in Sources */,
+				D7BEA631DB97FB856F02B610 /* ChatStepsStrip.swift in Sources */,
 				91386D52E541ABB78FA4F39C /* ChatStopPlan.swift in Sources */,
 				529A33DD861882A86316682C /* ChatSwarmLiveBar.swift in Sources */,
 				9393659C506CE9BCD3F2A960 /* ChatSwarmSheet.swift in Sources */,

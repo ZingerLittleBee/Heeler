@@ -1199,6 +1199,53 @@ struct ChatRecordedPrompt: Equatable, Sendable {
     }
 }
 
+struct ChatStep: Equatable, Codable, Sendable {
+    enum Status: String, Equatable, Codable, Sendable {
+        case pending
+        case inProgress = "in_progress"
+        case done
+        case skipped
+        case failed
+
+        var isFinished: Bool {
+            switch self {
+            case .done, .skipped, .failed: true
+            case .pending, .inProgress: false
+            }
+        }
+    }
+
+    var title: String
+    var status: Status
+}
+
+struct ChatStepList: Equatable, Codable, Sendable {
+    var steps: [ChatStep]
+    var updatedAtOffset: UInt64
+
+    var completedCount: Int { steps.count { $0.status == .done } }
+    var failedCount: Int { steps.count { $0.status == .failed } }
+    var skippedCount: Int { steps.count { $0.status == .skipped } }
+    var inProgressSteps: [ChatStep] { steps.filter { $0.status == .inProgress } }
+    var hasUnfinished: Bool { steps.contains { !$0.status.isFinished } }
+    var allFinished: Bool { !steps.isEmpty && steps.allSatisfy { $0.status.isFinished } }
+
+    var activeStep: ChatStep? {
+        steps.first { $0.status == .inProgress } ?? steps.first { $0.status == .pending }
+    }
+
+    func showsInStrip(
+        latestPromptOffset: UInt64?, showsFinished: Bool, hasRunningBackgroundWork: Bool
+    ) -> Bool {
+        guard !steps.isEmpty else { return false }
+        if hasUnfinished {
+            let fromCurrentTurn = updatedAtOffset >= (latestPromptOffset ?? 0)
+            return fromCurrentTurn || showsFinished || hasRunningBackgroundWork
+        }
+        return showsFinished
+    }
+}
+
 /// One piece of Background Work: a Subagent, teammate, Workflow, background
 /// command, or scheduled timer/cron the program started beside the
 /// conversation, as the transcript records its launch and its end. Saved with
@@ -1580,6 +1627,7 @@ struct ChatTranscript: Equatable, Sendable {
     /// Antigravity CLI: whether the loaded lines record native Swarm tools or
     /// board wakeups, which prompts the engine to follow `.system_generated/swarm`.
     var hasSwarmActivity = false
+    var steps: ChatStepList? = nil
 
     init(
         entries: [ChatEntry] = [], title: String? = nil, needsOlderHistory: Bool = false,
