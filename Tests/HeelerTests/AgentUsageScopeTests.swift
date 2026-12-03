@@ -27,9 +27,9 @@ struct AgentUsageScopeTests {
         #expect(scope.total(.last30Days).tokens.total == 330)
         #expect(scope.day("2026-10-25").tokens.total == 120)
         // One model name is one model; one path on two Hosts is two directories.
-        #expect(claude.models.map(\.model) == ["claude-opus-5-5"])
-        #expect(claude.models.first?.tokens.total == 330)
-        #expect(claude.directories.map(\.hostName) == ["Studio Mac", "Build Box"])
+        #expect(scope.models(in: .range(.last30Days)).map(\.model) == ["claude-opus-5-5"])
+        #expect(scope.models(in: .range(.last30Days)).first?.summary.tokens.total == 330)
+        #expect(scope.directories(in: .range(.last30Days)).map(\.hostName) == ["Studio Mac", "Build Box"])
         #expect(scope.dayNote == "Days follow each Host’s time zone (Asia/Shanghai, UTC).")
     }
 

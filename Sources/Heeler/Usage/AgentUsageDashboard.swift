@@ -39,7 +39,8 @@ struct AgentUsageHostEntry: Identifiable {
 
     var reading: AgentUsageScope.HostReading {
         .init(id: id, name: name, state: store.state, refreshFailure: store.refreshFailure,
-            isRetryingRefresh: store.isRetryingRefresh, isConnected: isConnected)
+            isRetryingRefresh: store.isRetryingRefresh, isConnected: isConnected,
+            readsOverHostHelper: readsOverHostHelper, pluginVersion: store.pluginVersion)
     }
 }
 
@@ -394,13 +395,7 @@ struct AgentUsageDashboard: View {
         }
     }
 
-    private var rangeName: String {
-        switch range {
-        case .today: String(localized: "Today")
-        case .last7Days: String(localized: "Last 7 days")
-        case .last30Days: String(localized: "Last 30 days")
-        }
-    }
+    private var rangeName: String { range.name }
 
     // MARK: Usage Limits
 
@@ -741,9 +736,11 @@ struct AgentUsageDashboard: View {
                     breakdownPicker
                 }
             }
-            AgentUsageBreakdownTable(scope: scope, kind: breakdown, metric: metric)
+            AgentUsageBreakdownTable(
+                scope: scope, kind: breakdown, metric: metric, period: breakdownPeriod(scope, day: selectedDay))
                 .padding(.horizontal, 16)
                 .background(cardBackground)
+            breakdownNotes(scope, day: selectedDay)
         }
     }
 
@@ -757,15 +754,35 @@ struct AgentUsageDashboard: View {
     // MARK: Breakdown
 
     private func breakdownSection(_ scope: AgentUsageScope) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            sectionHeader(String(localized: "Breakdown"), detail: String(localized: "Last 30 days"))
+        let period = breakdownPeriod(scope, day: nil)
+        return VStack(alignment: .leading, spacing: 0) {
+            sectionHeader(
+                String(localized: "Breakdown"), detail: period.name(locale: locale, calendar: calendar))
             breakdownPicker
                 .padding(.bottom, 10)
-            AgentUsageBreakdown(scope: scope, kind: breakdown, metric: metric, limit: 4)
+            AgentUsageBreakdown(scope: scope, kind: breakdown, metric: metric, period: period, limit: 4)
                 .padding(.horizontal, 16)
                 .background(cardBackground)
+            breakdownNotes(scope, day: nil)
         }
         .padding(.top, 26)
+    }
+
+    private func breakdownPeriod(_ scope: AgentUsageScope, day: String?) -> AgentUsagePeriod {
+        guard breakdown != .days else { return .range(range) }
+        return scope.breakdownPeriod(for: day.map(AgentUsagePeriod.day) ?? .range(range))
+    }
+
+    private func breakdownNotes(_ scope: AgentUsageScope, day: String?) -> some View {
+        let notes = breakdown == .days ? [] : scope.breakdownNotes(for: day.map(AgentUsagePeriod.day) ?? .range(range))
+        return ForEach(notes, id: \.self) { note in
+            Text(note)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+                .padding(.top, 7)
+        }
     }
 
     // MARK: Notes

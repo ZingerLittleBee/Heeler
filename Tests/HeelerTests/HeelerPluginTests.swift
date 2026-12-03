@@ -487,7 +487,7 @@ struct HeelerPluginPresentationTests {
         #expect(notice.message.contains("0.7.1 → 0.8.0"))
         #expect(notice.notes == ["Claude Code Accounts need plugin 0.8.0 or newer; this Host has 0.7.1."])
         #expect(
-            HeelerPluginStatus.installed(HeelerPluginInstallation(version: "0.10.0"))
+            HeelerPluginStatus.installed(HeelerPluginInstallation(version: "0.11.0"))
                 .requirements(for: HeelerPluginFeature.allCases).isEmpty)
     }
 

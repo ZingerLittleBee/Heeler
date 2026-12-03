@@ -68,6 +68,7 @@ enum HeelerPluginFeature: CaseIterable, Hashable, Sendable {
     case codexAccounts
     /// Antigravity Token Usage, Usage Limits, and Accounts.
     case antigravityUsage
+    case dailyUsageBreakdowns
 
     var minimumVersion: PluginVersion {
         switch self {
@@ -78,6 +79,7 @@ enum HeelerPluginFeature: CaseIterable, Hashable, Sendable {
         case .claudeAccounts: PluginVersion(0, 8, 0)
         case .codexAccounts: PluginVersion(0, 9, 0)
         case .antigravityUsage: PluginVersion(0, 10, 0)
+        case .dailyUsageBreakdowns: PluginVersion(0, 11, 0)
         }
     }
 
@@ -96,6 +98,8 @@ enum HeelerPluginFeature: CaseIterable, Hashable, Sendable {
             String(localized: "Usage counts Codex Accounts from plugin \(String(describing: minimumVersion)); this Host has \(String(describing: installed)).")
         case .antigravityUsage:
             String(localized: "Usage counts Antigravity from plugin \(String(describing: minimumVersion)); this Host has \(String(describing: installed)).")
+        case .dailyUsageBreakdowns:
+            String(localized: "Directories and models by day need plugin \(String(describing: minimumVersion)) or newer; this Host has \(String(describing: installed)).")
         case .sidebarFields:
             String(localized: "Sync from plugin and Herdr's sidebar fields need plugin \(String(describing: minimumVersion)) or newer; this Host has \(String(describing: installed)).")
         case .liveActivityUpdates:

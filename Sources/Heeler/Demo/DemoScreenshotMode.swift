@@ -1607,11 +1607,32 @@
                 ]
             }
             let last30 = totals.reduce(0, +)
-            func split(_ shares: [String], key: String) -> [[String: Any]] {
-                shares.enumerated().map { index, value in
-                    let total = index == 0 ? last30 * 7 / 10 : last30 * 3 / 10
+            let dailyParts = totals.enumerated().map { index, total in
+                let first = total * [7, 6, 8, 5][index % 4] / 10
+                return [first, total - first]
+            }
+            func parts(_ days: ArraySlice<[Int]>) -> [Int] {
+                days.reduce([0, 0]) { [$0[0] + $1[0], $0[1] + $1[1]] }
+            }
+            func list(_ names: [String], key: String, _ shares: [Int]) -> [[String: Any]] {
+                zip(names, shares).filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.map { name, total in
+                    [
+                        key: name, "totalTokens": total, "estimatedCostUSD": Double(total) * costPerToken,
+                        "unpricedTokens": 0,
+                    ]
+                }
+            }
+            func period(_ total: Int, _ shares: [Int]) -> [String: Any] {
+                var entry = summary(total)
+                entry["models"] = list(models, key: "model", shares)
+                entry["directories"] = list(directories, key: "path", shares)
+                return entry
+            }
+            let monthParts = parts(dailyParts[...])
+            func split(_ names: [String], key: String) -> [[String: Any]] {
+                zip(names, monthParts).sorted { $0.1 > $1.1 }.map { name, total in
                     var entry = summary(total)
-                    entry[key] = value
+                    entry[key] = name
                     if key == "model" { entry["priced"] = true }
                     return entry
                 }
@@ -1619,12 +1640,12 @@
             return [
                 "state": "ok",
                 "totals": [
-                    "today": summary(totals[29]),
-                    "last7Days": summary(totals.suffix(7).reduce(0, +)),
-                    "last30Days": summary(last30),
+                    "today": period(totals[29], dailyParts[29]),
+                    "last7Days": period(totals.suffix(7).reduce(0, +), parts(dailyParts.suffix(7))),
+                    "last30Days": period(last30, monthParts),
                 ],
                 "daily": totals.enumerated().map { index, total in
-                    var entry = summary(total)
+                    var entry = period(total, dailyParts[index])
                     entry["date"] = day(index)
                     return entry
                 },
