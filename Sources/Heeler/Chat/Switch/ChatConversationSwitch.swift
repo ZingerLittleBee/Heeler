@@ -78,8 +78,7 @@ struct ChatConversationSwitch {
             PreSendGate.check($0, program: program, activity: .idle) == .send
         }
         let showsCommand: @Sendable (ANSIScreen) -> Bool = { screen in
-            guard case .text(let typed) = InputBoxStateDetector.detect(screen, program: program) else { return false }
-            return typed.trimmingCharacters(in: .whitespacesAndNewlines) == command
+            Self.typed(on: screen, program: program) == command
         }
         let pasted = program == .codex ? command : command + " "
         do {
@@ -129,9 +128,7 @@ struct ChatConversationSwitch {
             if let failure = Self.failure(in: added, program: self.program, sessionID: sessionID) {
                 return .refused(failure)
             }
-            if case .text(let typed) = InputBoxStateDetector.detect(screen, program: program),
-                typed.trimmingCharacters(in: .whitespacesAndNewlines) == command
-            {
+            if Self.typed(on: screen, program: program) == command {
                 settled = 0
                 continue
             }
@@ -139,6 +136,12 @@ struct ChatConversationSwitch {
             if settled >= Self.settledPolls { return .switched }
         }
         return settled > 0 ? .switched : .unanswered(Self.leftInBox)
+    }
+
+    nonisolated private static func typed(on screen: ANSIScreen, program: ChatProgram) -> String? {
+        let screen = program == .devin ? DevinInputBox.withoutCompletions(screen) : screen
+        guard case .text(let typed) = InputBoxStateDetector.detect(screen, program: program) else { return nil }
+        return typed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func stillIdle() -> Bool {

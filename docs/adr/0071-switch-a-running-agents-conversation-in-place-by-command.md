@@ -28,6 +28,8 @@ next prompt.
   ([ADR 0055](0055-rex-chat-types-on-the-control-connection.md)). Heeler
   refuses unless the Agent is idle and the screen shows an empty input box,
   and when another Agent holds the target it offers to open that Agent.
+  Devin CLI lists its completions below the box while the command is in it;
+  the box above them shows the line Enter sends, so Heeler checks that line.
 - **Switch Hold on Herdr TUI.** Heeler keeps its own record of the switch and
   reads herdr's report of the left conversation as the target, until herdr
   reports anything else. It also writes the record on the device with the

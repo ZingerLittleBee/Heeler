@@ -43,6 +43,16 @@ enum DevinInputBox {
         return .text(text)
     }
 
+    static func withoutCompletions(_ screen: ANSIScreen) -> ANSIScreen {
+        let rows = screen.rows
+        let completion: (ScreenRow) -> Bool = { $0.text.hasPrefix("○ ") || $0.text.hasPrefix("● ") }
+        guard let status = rows.lastIndex(where: { $0.trimmedText.hasSuffix("· esc close") }),
+              rows[(status + 1)...].contains(where: completion),
+              rows[(status + 1)...].allSatisfy({ $0.isBlank || completion($0) || $0.text.hasPrefix("  ") })
+        else { return screen }
+        return ANSIScreen(rows: Array(rows[...status]), reportedColumns: screen.reportedColumns)
+    }
+
     static func showsPaste(_ text: String, on screen: ANSIScreen) -> Bool {
         guard !text.isEmpty, let field = field(screen), field.width > 0 else { return false }
         // The viewport drops line-end blanks. At a soft wrap only a word or a
