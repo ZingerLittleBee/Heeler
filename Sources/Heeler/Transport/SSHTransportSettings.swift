@@ -56,7 +56,7 @@ struct SSHTransportSettings: Sendable {
             "command -v \(kind.executable) >/dev/null 2>&1"
                 + " && printf \"\(agentAvailabilityMarker)%s\\n\" \"\(kind.rawValue)\""
         }
-        return "/bin/sh -c '\(HerdrHostPath.pathExport); "
+        return "/bin/sh -c '\(HerdrHostPath.pathExport); \(NodeToolchainProbe.globalBinScript)"
             + "\(checks.joined(separator: "; ")); exit 0'"
     }
 

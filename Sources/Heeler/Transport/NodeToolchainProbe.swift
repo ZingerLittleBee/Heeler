@@ -118,6 +118,18 @@ enum NodeToolchainProbe {
             + "else printf \"node-missing\\n\"; fi",
     ]).map { $0 + "; " }.joined()
 
+    static let globalBinScript = ([
+        "__h_npm=",
+        "__h_g=",
+        "__h_try() { [ -z \"$__h_npm\" ] || return 0; [ -n \"$1\" ] && [ -x \"$1/npm\" ] || return 1; "
+            + "__h_p=\"$1${2:+:$2}\"; "
+            + "__h_g=$(PATH=\"$__h_p:$PATH\" \"$1/npm\" prefix -g </dev/null 2>/dev/null) || return 1; "
+            + "case \"$__h_g\" in /*) ;; *) return 1 ;; esac; "
+            + "__h_npm=\"$__h_p\"; }",
+    ] + directorySearches + [
+        "[ -z \"$__h_npm\" ] || PATH=\"$PATH:$__h_g/bin:$__h_npm\"",
+    ]).map { $0 + "; " }.joined()
+
     /// Homebrew's, with its versioned formulae, Nix's profiles, snap's and
     /// MacPorts' directories, `/usr/local/bin` and `/usr/bin`: each keeps its
     /// `node` in place across its manager's upgrades, as Fedora's and
@@ -134,7 +146,9 @@ enum NodeToolchainProbe {
     /// Tries each common install method's directory, in the order the type's
     /// documentation gives. A third word `keep` marks a link its manager keeps
     /// in place across versions, which only ``nodeOnlyScript`` reads.
-    private static let searches = [
+    private static let searches = directorySearches + [loginShellSearch]
+
+    private static let directorySearches = [
         "__h_data=\"${XDG_DATA_HOME:-$HOME/.local/share}\"",
         "__h_try \"${MISE_DATA_DIR:-$__h_data/mise}/shims\"",
         "__h_try \"${VOLTA_HOME:-$HOME/.volta}/bin\"",
@@ -164,24 +178,26 @@ enum NodeToolchainProbe {
         // rest.
         eachDirectory(of: "$PATH", with: ""),
         "for __h_d in \(stableDirectories.joined(separator: " ")); do __h_try \"$__h_d\" \"\" keep; done",
-        // Last, each directory on the login shell's own PATH, from its rc
-        // files, with that PATH kept whole after it because shims there may
-        // need other tools on it (asdf 0.16 runs `asdf`). `env` prints it
-        // the same way from all four shells. The output goes to a file, so
-        // a process the setup leaves behind cannot hold the exec open, and a
-        // watchdog ends a setup that waits, with the commands it started
-        // directly (shells without a terminal have no job control to end the
-        // rest). The watchdog takes its own `sleep` with it when it is not
-        // needed.
-        "if [ -z \"$__h_npm\" ] && [ -n \"$SHELL\" ]; then case \"${SHELL##*/}\" in bash|zsh|fish|ksh) "
-            + "__h_f=$(mktemp 2>/dev/null) && { "
-            + "\"$SHELL\" -lic /usr/bin/env </dev/null >\"$__h_f\" 2>/dev/null & __h_s=$!; "
-            + "( sleep \(loginShellSeconds) & __h_z=$!; trap \"kill $__h_z; exit\" TERM; wait \"$__h_z\"; "
-            + "pkill -9 -P \"$__h_s\"; kill -9 \"$__h_s\" ) </dev/null >/dev/null 2>&1 & __h_w=$!; "
-            + "{ wait \"$__h_s\"; kill \"$__h_w\"; wait \"$__h_w\"; } 2>/dev/null; "
-            + "__h_lp=$(sed -n \"s/^PATH=//p\" \"$__h_f\" | tail -n 1 | tr -d \"\\r\"); rm -f \"$__h_f\"; "
-            + eachDirectory(of: "$__h_lp", with: "$__h_lp") + "; }; ;; esac; fi",
     ]
+
+    // Last, each directory on the login shell's own PATH, from its rc
+    // files, with that PATH kept whole after it because shims there may
+    // need other tools on it (asdf 0.16 runs `asdf`). `env` prints it
+    // the same way from all four shells. The output goes to a file, so
+    // a process the setup leaves behind cannot hold the exec open, and a
+    // watchdog ends a setup that waits, with the commands it started
+    // directly (shells without a terminal have no job control to end the
+    // rest). The watchdog takes its own `sleep` with it when it is not
+    // needed.
+    private static let loginShellSearch =
+        "if [ -z \"$__h_npm\" ] && [ -n \"$SHELL\" ]; then case \"${SHELL##*/}\" in bash|zsh|fish|ksh) "
+        + "__h_f=$(mktemp 2>/dev/null) && { "
+        + "\"$SHELL\" -lic /usr/bin/env </dev/null >\"$__h_f\" 2>/dev/null & __h_s=$!; "
+        + "( sleep \(loginShellSeconds) & __h_z=$!; trap \"kill $__h_z; exit\" TERM; wait \"$__h_z\"; "
+        + "pkill -9 -P \"$__h_s\"; kill -9 \"$__h_s\" ) </dev/null >/dev/null 2>&1 & __h_w=$!; "
+        + "{ wait \"$__h_s\"; kill \"$__h_w\"; wait \"$__h_w\"; } 2>/dev/null; "
+        + "__h_lp=$(sed -n \"s/^PATH=//p\" \"$__h_f\" | tail -n 1 | tr -d \"\\r\"); rm -f \"$__h_f\"; "
+        + eachDirectory(of: "$__h_lp", with: "$__h_lp") + "; }; ;; esac; fi"
 
     /// Tries each absolute directory on the `:`-separated `list` in order,
     /// with `extra` after it, until one is chosen. One of

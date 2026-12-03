@@ -34,6 +34,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- List Agents installed with npm, such as Codex from `npm i -g @openai/codex`, under **New Agent** on a Herdr TUI Host when Node.js comes from nvm, fnm, Volta or another version manager, or npm installs into a prefix of its own. They were missing even though they ran in the Host's terminal. (PR #975)
 - Show what a new Droid Agent is waiting for in **Chat** on herdr-core, tmux and Rex Hosts: its folder trust prompt or sign-in, then its new session, which Droid confirms up to half a minute later. Chat asked you to install Heeler's Droid hook although it was installed, and followed the session only after you tapped **Check Again**. (PR #979)
 - Find a conversation in **Resume** by the prompt shown as its title when it has no title of its own, such as a Grok Build conversation started with `grok -p`. A search matched only the rows shown before it; it now reads the others' prompts first, with a spinner until it finds a match. (PR #979)
 - Show a conversation as free in **Resume** once its Agent switches to another. It still offered **Open in Agent** for the conversation the Agent had left: when the Agent was started from **Resume**, on herdr Hosts after a switch from **Chat** until the Agent's next prompt, and on Rex Hosts after a switch from **Chat**. (PR #978)
