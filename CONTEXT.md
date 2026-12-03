@@ -588,18 +588,24 @@ _Avoid_: Handoff (Apple's name for continuing a task on another device),
 transfer, fork, catch-up
 
 **Saved Conversation**:
-A conversation Claude Code, Codex, Antigravity CLI, Pi or Oh My Pi recorded on a Host, in
-the Default Account or an added Account, whether or not an Agent runs it now.
-Its Transcript names the directory it ran in, except Antigravity CLI's, which
-keeps conversations by id alone. One that a live Agent on the Host already has
-open is **held** by that Agent, as herdr reports, as Chat follows, or as
-Heeler just resumed it: Heeler opens that Agent instead of a second one on it.
+A conversation Claude Code, Codex, Antigravity CLI, Pi, Oh My Pi, Grok Build,
+OpenCode, Droid or Devin CLI recorded on a Host, in the Default Account or an
+added Account, or an Amp thread this Host's Amp started, whether or not an
+Agent runs it now. Its record names the directory it ran in, except
+Antigravity CLI's, which keeps conversations by id alone. Amp keeps its
+threads on Amp's servers. One that a live Agent on the Host already has open
+is **held** by that Agent, as herdr reports, as Chat follows, or as Heeler
+just resumed it until either says otherwise: Heeler opens that Agent instead
+of a second one on it.
 _Avoid_: session, history
 
 **Resume Conversation**:
 Starting a new Agent that continues a Saved Conversation:
 `claude --resume <id>`, `codex --no-daemon resume <id>`,
-`agy --conversation <id>`, `pi --session <id>` or `omp --resume <id>`. Heeler lists a Host's recent Saved Conversations by
+`agy --conversation <id>`, `pi --session <id>`, `omp --resume <id>`,
+`grok --resume <id>`, `opencode -s <id>`, `droid --resume <id>`,
+`devin --process-model=in-process --resume <id>` or
+`amp threads continue <id>`. Heeler lists a Host's recent Saved Conversations by
 directory, at most 20 per program from the last 30 days, and starts the Agent
 in the Workspace already open at the conversation's directory, or in a new
 Workspace there; for Antigravity CLI, in a Workspace the user picks. Chat
@@ -612,8 +618,8 @@ Moving a running Agent to another of its program's conversations from Chat,
 by typing the program's `/resume <id>` into a terminal whose screen shows an
 empty input box. The Agent stays the same and the conversation it leaves stays
 saved. Refused while the Agent works or waits on the user, or when another
-Agent holds the target; not offered for Pi, whose `/resume` takes no id, or on
-native Windows Hosts (ADR 0071).
+Agent holds the target; not offered for Pi, OpenCode or Amp, whose own
+commands only open a picker, or on native Windows Hosts (ADR 0071).
 _Avoid_: resume (Resume Conversation starts a new Agent)
 
 **Account**:

@@ -6,15 +6,24 @@ enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
     case agy
     case pi
     case omp
+    case grok
+    case opencode
+    case droid
+    case devin
+    case amp
 
-    init?(_ program: ChatProgram) {
+    init(_ program: ChatProgram) {
         switch program {
         case .claude: self = .claude
         case .codex: self = .codex
         case .agy: self = .agy
         case .pi: self = .pi
         case .omp: self = .omp
-        case .grok, .opencode, .amp, .droid, .devin: return nil
+        case .grok: self = .grok
+        case .opencode: self = .opencode
+        case .droid: self = .droid
+        case .devin: self = .devin
+        case .amp: self = .amp
         }
     }
 
@@ -25,6 +34,11 @@ enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
         case .antigravity: self = .agy
         case .pi: self = .pi
         case .omp: self = .omp
+        case .grok: self = .grok
+        case .opencode: self = .opencode
+        case .droid: self = .droid
+        case .devin: self = .devin
+        case .amp: self = .amp
         default: return nil
         }
     }
@@ -36,6 +50,11 @@ enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
         case .agy: .antigravity
         case .pi: .pi
         case .omp: .omp
+        case .grok: .grok
+        case .opencode: .opencode
+        case .droid: .droid
+        case .devin: .devin
+        case .amp: .amp
         }
     }
 
@@ -46,6 +65,11 @@ enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
         case .agy: .agy
         case .pi: .pi
         case .omp: .omp
+        case .grok: .grok
+        case .opencode: .opencode
+        case .droid: .droid
+        case .devin: .devin
+        case .amp: .amp
         }
     }
 
@@ -53,7 +77,12 @@ enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
 
     var keepsDirectory: Bool { self != .agy }
 
-    var switchesInPlace: Bool { self != .pi }
+    var switchesInPlace: Bool {
+        switch self {
+        case .claude, .codex, .agy, .omp, .grok, .droid, .devin: true
+        case .pi, .opencode, .amp: false
+        }
+    }
 
     func arguments(resuming sessionID: String) -> [String] {
         switch self {
@@ -62,6 +91,11 @@ enum ResumableProgram: String, CaseIterable, Hashable, Sendable {
         case .agy: ["--conversation", sessionID]
         case .pi: ["--session", sessionID]
         case .omp: ["--resume", sessionID]
+        case .grok: ["--resume", sessionID]
+        case .opencode: ["-s", sessionID]
+        case .droid: ["--resume", sessionID]
+        case .devin: ["--process-model=in-process", "--resume", sessionID]
+        case .amp: ["threads", "continue", sessionID]
         }
     }
 

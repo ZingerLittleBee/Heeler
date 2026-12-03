@@ -21,11 +21,15 @@ struct HostConversationReader: Sendable {
     static let codexIndexTailBytes = 256 * 1024
     static let agyHeadBytes = 16 * 1024
     static let piHeadBytes = 16 * 1024
+    static let devinRoot = DevinSession.defaultRoot
 
     let files: ChatHostFiles
     var now: @Sendable () -> Date = { Date() }
 
-    func scannedConversations(of programs: [ResumableProgram]) async -> [ResumableProgram: [ListedConversation]] {
+    func scannedConversations(
+        of programs: [ResumableProgram]
+    ) async -> [ResumableProgram: Result<[ListedConversation], any Error>] {
+        let programs = programs.filter { $0.scanProgram != nil }
         guard let scan = files.scanConversations, !programs.isEmpty else { return [:] }
         let cutoff = Self.cutoff(now())
         var roots: [ResumableProgram: [String]] = [:]
@@ -38,11 +42,13 @@ struct HostConversationReader: Sendable {
             }
             listing = try await scan(
                 HostConversationScan.Request(
-                    roots: Dictionary(uniqueKeysWithValues: roots.map { ($0.key.scanProgram, $0.value) }),
+                    roots: Dictionary(
+                        uniqueKeysWithValues: roots.compactMap { root in root.key.scanProgram.map { ($0, root.value) } }),
                     windowDays: Self.windowDays, transcriptLimit: Self.limit, headBudget: Self.headReadBudget,
                     claudeHeadBytes: Self.claudeHeadBytes, claudeTailBytes: Self.claudeTailBytes,
                     codexHeadBytes: CodexRolloutHead.byteLimit, codexIndexTailBytes: Self.codexIndexTailBytes,
                     agyHeadBytes: Self.agyHeadBytes, piHeadBytes: Self.piHeadBytes,
+                    grokSummaryBytes: GrokSessionSummary.byteLimit, droidHeadBytes: DroidSessionStart.byteLimit,
                     annotationBytes: AgyAnnotationTitle.maximumAnnotationBytes,
                     nonce: HostConversationScan.makeNonce()))
         } catch {
@@ -51,10 +57,11 @@ struct HostConversationReader: Sendable {
             }
             return [:]
         }
-        var results: [ResumableProgram: [ListedConversation]] = [:]
+        var results: [ResumableProgram: Result<[ListedConversation], any Error>] = [:]
         for program in programs {
-            guard let sections = listing[program.scanProgram] else { continue }
+            guard let scanProgram = program.scanProgram, let sections = listing[scanProgram] else { continue }
             var found: [ListedConversation] = []
+            var failure: (any Error)?
             for (index, section) in sections.enumerated() {
                 let account = index == 0 ? nil : section.root
                 switch program {
@@ -62,10 +69,23 @@ struct HostConversationReader: Sendable {
                 case .codex: found += codex(scanned: section, account: account, since: cutoff)
                 case .agy: found += agy(scanned: section, account: account, since: cutoff)
                 case .pi, .omp: found += piFamily(program, scanned: section, account: account, since: cutoff)
+                case .grok: found += grok(scanned: section, account: account, since: cutoff)
+                case .droid: found += droid(scanned: section, account: account, since: cutoff)
+                case .amp:
+                    do {
+                        found += try Self.ampThreads(scanned: section, since: cutoff)
+                    } catch {
+                        failure = failure ?? error
+                    }
+                case .opencode, .devin: break
                 }
             }
+            if found.isEmpty, let failure {
+                results[program] = .failure(failure)
+                continue
+            }
             if found.isEmpty, sections.contains(where: \.isUnreadable) { continue }
-            results[program] = Self.newest(found)
+            results[program] = .success(Self.newest(found))
         }
         return results
     }
@@ -86,6 +106,11 @@ struct HostConversationReader: Sendable {
                 case .codex: found += try await codex(in: root, account: account, since: cutoff, today: today)
                 case .agy: found += try await agy(in: root, account: account, since: cutoff)
                 case .pi, .omp: found += try await piFamily(program, in: root, account: account, since: cutoff)
+                case .grok: found += try await grok(in: root, account: account, since: cutoff)
+                case .droid: found += try await droid(in: root, account: account, since: cutoff)
+                case .opencode: found += try await openCode(root: root, since: cutoff)
+                case .devin: found += try await devin(in: root, since: cutoff)
+                case .amp: throw ResumeFailure(message: Self.ampUnlisted)
                 }
             } catch TransportError.hostFileUnreadable(let status) {
                 refusal = refusal ?? TransportError.hostFileUnreadable(status: status)
@@ -207,6 +232,11 @@ struct HostConversationReader: Sendable {
         case .agy: AgyTranscriptLocator.defaultRoot
         case .pi: ".pi/agent"
         case .omp: ".omp/agent"
+        case .grok: ".grok"
+        case .droid: ".factory"
+        case .opencode: ".local/share/opencode"
+        case .devin: devinRoot
+        case .amp: ".local/share/amp"
         }
     }
 
@@ -456,6 +486,242 @@ struct HostConversationReader: Sendable {
         return found
     }
 
+    private func grok(
+        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32
+    ) -> [ListedConversation] {
+        section.entries.compactMap { entry in
+            guard entry.modified >= cutoff, let line = entry.lines.first, let summary = GrokSessionSummary(line),
+                summary.isListed, summary.id == entry.name
+            else { return nil }
+            return ListedConversation(
+                conversation: Self.grokConversation(summary, modified: entry.modified, account: account),
+                root: section.root)
+        }
+    }
+
+    private func grok(in root: String, account: String?, since cutoff: UInt32) async throws -> [ListedConversation] {
+        let sessions = RemoteFilePath.join(root, "sessions")
+        guard
+            let listing = try await files.list(
+                RemoteFileListingRequest(
+                    directory: sessions, kinds: [.directory, .symlink],
+                    maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap))
+        else { return [] }
+        let groups = listing.entries
+            .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
+            .prefix(Self.projectFolderLimit)
+        var folders: [(path: String, id: String, modified: UInt32)] = []
+        for group in groups {
+            let directory = RemoteFilePath.join(sessions, group.name)
+            let entries = try await files.list(RemoteFileListingRequest(directory: directory, kinds: [.directory]))
+            for entry in entries?.entries ?? [] {
+                guard let id = ConversationReference.lowercaseUUID(entry.name),
+                    let modified = entry.status.modificationTime, modified >= cutoff
+                else { continue }
+                folders.append((RemoteFilePath.join(directory, entry.name), id, modified))
+            }
+        }
+        var found: [ListedConversation] = []
+        for folder in folders.sorted(by: { $0.modified > $1.modified }).prefix(Self.headReadBudget)
+        where found.count < Self.limit {
+            let path = RemoteFilePath.join(folder.path, GrokSessionSummary.fileName)
+            guard RemoteFilePath.isAcceptable(path) else { continue }
+            let head = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: GrokSessionSummary.byteLimit))
+            guard let length = head.length, length <= UInt64(GrokSessionSummary.byteLimit),
+                let summary = GrokSessionSummary(head.data), summary.isListed, summary.id == folder.id
+            else { continue }
+            found.append(
+                ListedConversation(
+                    conversation: Self.grokConversation(summary, modified: folder.modified, account: account),
+                    root: root))
+        }
+        return found
+    }
+
+    private static func grokConversation(
+        _ summary: GrokSessionSummary, modified: UInt32, account: String?
+    ) -> ResumableConversation {
+        ResumableConversation(
+            program: .grok, sessionID: summary.id, title: summary.title, directory: startDirectory(summary.directory),
+            modified: date(modified), accountDirectory: account)
+    }
+
+    private func droid(
+        scanned section: HostConversationScan.Section, account: String?, since cutoff: UInt32
+    ) -> [ListedConversation] {
+        let sessions = RemoteFilePath.join(section.root, "sessions")
+        return section.entries.compactMap { entry in
+            guard entry.modified >= cutoff, let folder = entry.folder, let line = entry.lines.first,
+                let conversation = Self.droidConversation(
+                    fileName: entry.name, start: DroidSessionStart(firstLine: line), modified: entry.modified,
+                    account: account)
+            else { return nil }
+            return ListedConversation(conversation: conversation, root: RemoteFilePath.join(sessions, folder))
+        }
+    }
+
+    private func droid(in root: String, account: String?, since cutoff: UInt32) async throws -> [ListedConversation] {
+        let sessions = RemoteFilePath.join(root, "sessions")
+        guard
+            let listing = try await files.list(
+                RemoteFileListingRequest(
+                    directory: sessions, kinds: [.directory, .symlink],
+                    maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap))
+        else { return [] }
+        let folders = listing.entries
+            .filter { $0.name.hasPrefix("-") }
+            .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
+            .prefix(Self.projectFolderLimit)
+        var transcripts: [(folder: String, name: String, modified: UInt32)] = []
+        for folder in folders {
+            let directory = RemoteFilePath.join(sessions, folder.name)
+            let entries = try await files.list(
+                RemoteFileListingRequest(directory: directory, kinds: [.regular], nameSuffixes: [".jsonl"]))
+            for entry in entries?.entries ?? [] where (entry.status.size ?? 0) > 0 {
+                guard let modified = entry.status.modificationTime, modified >= cutoff,
+                    ConversationReference.canonicalUUID(String(entry.name.dropLast(".jsonl".count))) != nil
+                else { continue }
+                transcripts.append((directory, entry.name, modified))
+            }
+        }
+        var found: [ListedConversation] = []
+        for transcript in transcripts.sorted(by: { $0.modified > $1.modified }).prefix(Self.headReadBudget)
+        where found.count < Self.limit {
+            let path = RemoteFilePath.join(transcript.folder, transcript.name)
+            guard RemoteFilePath.isAcceptable(path) else { continue }
+            let head = try await files.read(RemoteFileRange(path: path, offset: 0, maxBytes: DroidSessionStart.byteLimit))
+            guard
+                let conversation = Self.droidConversation(
+                    fileName: transcript.name, start: DroidSessionStart(firstLine: head.data),
+                    modified: transcript.modified, account: account)
+            else { continue }
+            found.append(ListedConversation(conversation: conversation, root: transcript.folder))
+        }
+        return found
+    }
+
+    private static func droidConversation(
+        fileName: String, start: DroidSessionStart?, modified: UInt32, account: String?
+    ) -> ResumableConversation? {
+        guard fileName.hasSuffix(".jsonl"), let start, !start.isChild,
+            ConversationReference.canonicalUUID(String(fileName.dropLast(".jsonl".count))) == start.id
+        else { return nil }
+        return ResumableConversation(
+            program: .droid, sessionID: start.id, title: start.title, directory: startDirectory(start.directory),
+            modified: date(modified), accountDirectory: account)
+    }
+
+    private func openCode(root: String, since cutoff: UInt32) async throws -> [ListedConversation] {
+        guard let query = files.queryOpenCode else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "OpenCode Chat"))
+        }
+        var tables = OpenCodeQuery.Tables.v2
+        while true {
+            let request = OpenCodeQuery(
+                session: nil, kind: .savedSessions(since: Int64(cutoff) * 1000, limit: Self.limit), tables: tables)
+            switch try await query(request) {
+            case .records(let records):
+                return records.recentSessions.compactMap { row in
+                    guard let session = OpenCodeSessionID(row.id) else { return nil }
+                    let title = row.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return ListedConversation(
+                        conversation: ResumableConversation(
+                            program: .opencode, sessionID: session.rawValue,
+                            title: title?.isEmpty == false ? title : nil, directory: Self.startDirectory(row.directory),
+                            modified: Date(timeIntervalSince1970: TimeInterval(row.updated) / 1000)),
+                        root: root)
+                }
+            case .unavailable(.olderOpenCode) where tables == .v2:
+                tables = .v1
+            case .unavailable(.noStore):
+                return []
+            case .unavailable(let problem):
+                throw OpenCodeRecordSource.unavailable(problem)
+            case .unchanged, .sessionMissing:
+                return []
+            }
+        }
+    }
+
+    private func devin(in root: String, since cutoff: UInt32) async throws -> [ListedConversation] {
+        guard let query = files.queryDevin else {
+            throw TransportError.hostFeatureUnavailable(feature: String(localized: "Devin Chat"))
+        }
+        let page = try await query(.listing(root: root, since: Int(cutoff), limit: Self.limit))
+        return (page.sessions ?? []).compactMap { row in
+            guard let session = DevinSession.id(row.id) else { return nil }
+            let title = row.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return ListedConversation(
+                conversation: ResumableConversation(
+                    program: .devin, sessionID: session, title: title?.isEmpty == false ? title : nil,
+                    directory: Self.startDirectory(row.directory), modified: Self.date(UInt32(clamping: row.updated))),
+                root: root)
+        }
+    }
+
+    private static var ampUnlisted: String {
+        String(localized: "Heeler lists Amp threads by running amp on a macOS or Linux Host, and couldn't run it here.")
+    }
+
+    private static func ampThreads(
+        scanned section: HostConversationScan.Section, since cutoff: UInt32
+    ) throws -> [ListedConversation] {
+        guard let status = section.exitStatus else { return [] }
+        guard status == 0 else {
+            let detail = section.errors.lazy
+                .map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespaces) }
+                .first { !$0.isEmpty }
+                .map { String($0.prefix(200)) }
+            switch status {
+            case 127:
+                throw ResumeFailure(message: String(localized: "Heeler couldn't find amp on this Host."))
+            case 2 where detail == nil:
+                throw ResumeFailure(message: String(localized: "Heeler couldn't read Amp's installation ID on this Host."))
+            case 143 where detail == nil:
+                throw ResumeFailure(
+                    message: String(localized: "Amp didn't list its threads within \(HostConversationScan.ampSeconds) seconds."))
+            default:
+                throw ResumeFailure(
+                    message: detail.map { String(localized: "Amp couldn't list its threads: \($0)") }
+                        ?? String(localized: "Amp couldn't list its threads (exit status \(status))."))
+            }
+        }
+        let json = Data(section.output.joined(separator: [UInt8(ascii: "\n")]))
+        guard let threads = try? JSONDecoder().decode([AmpListedThread].self, from: json) else {
+            throw ResumeFailure(message: String(localized: "Amp listed its threads in a form Heeler can't read."))
+        }
+        let since = Date(timeIntervalSince1970: TimeInterval(cutoff))
+        return threads.compactMap { thread in
+            guard let id = AmpChatConnection.threadID(thread.id), let modified = thread.modified, modified >= since
+            else { return nil }
+            let title = thread.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return ListedConversation(
+                conversation: ResumableConversation(
+                    program: .amp, sessionID: id, title: title?.isEmpty == false ? title : nil,
+                    directory: thread.directory, modified: modified),
+                root: section.root)
+        }
+    }
+
+    private struct AmpListedThread: Decodable {
+        let id: String
+        let title: String?
+        let updated: String?
+        let tree: String?
+
+        var modified: Date? {
+            guard let updated else { return nil }
+            let precise = ISO8601DateFormatter()
+            precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return precise.date(from: updated) ?? ISO8601DateFormatter().date(from: updated)
+        }
+
+        var directory: String? {
+            guard let tree, let url = URL(string: tree), url.isFileURL else { return nil }
+            return HostConversationReader.startDirectory(url.path)
+        }
+    }
+
     private func agyTitle(_ id: String, in root: String) async -> String? {
         guard case .titled(_, _, let title)? = try? await AgyAnnotationTitle.readAnnotation(in: root, rootID: id, files: files)
         else { return nil }
@@ -464,13 +730,17 @@ struct HostConversationReader: Sendable {
 }
 
 private extension ResumableProgram {
-    var scanProgram: HostConversationScan.Program {
+    var scanProgram: HostConversationScan.Program? {
         switch self {
         case .claude: .claude
         case .codex: .codex
         case .agy: .agy
         case .pi: .pi
         case .omp: .omp
+        case .grok: .grok
+        case .droid: .droid
+        case .amp: .amp
+        case .opencode, .devin: nil
         }
     }
 }

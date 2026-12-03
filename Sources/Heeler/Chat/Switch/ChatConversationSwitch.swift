@@ -167,7 +167,19 @@ struct ChatConversationSwitch {
         case .omp:
             anywhere = []
             nearID = ["not found"]
-        case .pi:
+        case .grok:
+            anywhere = ["No matches"]
+            nearID = []
+        case .droid:
+            anywhere = ["Error loading session"]
+            nearID = ["Session not found", "runs on another machine"]
+        case .devin:
+            anywhere = [
+                "Session not found", "No session found matching", "is already in use", "has this session open",
+                "from which directory", "requires an idle session",
+            ]
+            nearID = []
+        case .pi, .opencode, .amp:
             anywhere = []
             nearID = []
         }

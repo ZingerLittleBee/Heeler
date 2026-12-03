@@ -1719,8 +1719,8 @@ final class ConsoleStore {
             restoredSwitchHolds[id] = hold
             chatStores[id]?.restoreSwitchHold(hold)
         case .resume:
-            guard resumeSeed(for: id) == nil, let resumable = ResumableProgram(record.program) else { return }
-            seedResume(id, program: resumable, sessionID: record.follows)
+            guard resumeSeed(for: id) == nil else { return }
+            seedResume(id, program: ResumableProgram(record.program), sessionID: record.follows)
             chatStores[id]?.resumedSessionMayHaveChanged()
         }
     }
@@ -5430,9 +5430,8 @@ extension ConsoleStore {
         let coreScope = projection.usesProcessBoundChat ? projection.chatCacheScope : nil
         var holders: [ResumableConversation.ID: ConsoleAgent] = [:]
         for row in projection.agentsByPane.values {
-            guard let chatProgram = ChatProgram(rawValue: row.agent.kind),
-                let program = ResumableProgram(chatProgram)
-            else { continue }
+            guard let chatProgram = ChatProgram(rawValue: row.agent.kind) else { continue }
+            let program = ResumableProgram(chatProgram)
             var sessions: [String] = []
             if program == .agy, let root = agyTitles.rootConversationID(for: row) { sessions.append(root) }
             if let followed = chatStores[row.id]?.followedConversation, followed.program == chatProgram {

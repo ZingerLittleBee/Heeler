@@ -2744,7 +2744,7 @@ final class AgentChatStore {
     }
 
     var offersConversationSwitch: Bool {
-        ResumableProgram(program)?.switchesInPlace == true && source.files.amp == nil
+        ResumableProgram(program).switchesInPlace
     }
 
     var currentConversationID: String? {
@@ -2766,13 +2766,13 @@ final class AgentChatStore {
         let binder = HerdrCoreSessionBinder(
             program: program, processes: { _ in [:] }, foregroundDroid: nil, files: source.files,
             clearLabels: { _ in }, now: now)
-        guard let picks = source.picks else {
+        guard let picks = source.picks, !program.pinsComposerToSession else {
             let root = try await switchTranscriptRoot()
             let directories = directories
             let recent = try await binder.recentSwitchCandidates(root: root, directories: directories)
             return .listed(
                 ChatSwitchList(
-                    transcriptRoot: root, directories: directories,
+                    transcriptRoot: program == .droid ? nil : root, directories: directories,
                     conversations: ChatSwitchList.newestFirst(recent), process: nil))
         }
         switch try await picks.list(pin) {
@@ -2808,7 +2808,9 @@ final class AgentChatStore {
         case .agy: return RemoteFilePath.join(home, AgyTranscriptLocator.defaultRoot)
         case .pi: return RemoteFilePath.join(home, ".pi", "agent", "sessions")
         case .omp: return RemoteFilePath.join(home, ".omp", "agent", "sessions")
-        case .grok, .opencode, .droid, .devin, .amp: return nil
+        case .grok: return RemoteFilePath.join(home, ".grok")
+        case .devin: return RemoteFilePath.join(home, DevinSession.defaultRoot)
+        case .opencode, .droid, .amp: return nil
         }
     }
 

@@ -29,11 +29,17 @@ DEFAULTS = {
     "codexIndexTailBytes": 256 * 1024,
     "agyHeadBytes": 16 * 1024,
     "piHeadBytes": 16 * 1024,
+    "grokSummaryBytes": 16 * 1024,
+    "droidHeadBytes": 16 * 1024,
     "annotationBytes": 16 * 1024,
 }
 
 MAIN = """
 import Foundation
+
+enum HerdrHostPath {
+    static let extraPATH = "$HOME/.local/bin"
+}
 
 struct Input: Decodable {
     var roots: [String: [String]]
@@ -46,6 +52,8 @@ struct Input: Decodable {
     var codexIndexTailBytes: Int
     var agyHeadBytes: Int
     var piHeadBytes: Int
+    var grokSummaryBytes: Int
+    var droidHeadBytes: Int
     var annotationBytes: Int
     var nonce: String
 }
@@ -64,7 +72,8 @@ let request = HostConversationScan.Request(
     headBudget: input.headBudget, claudeHeadBytes: input.claudeHeadBytes,
     claudeTailBytes: input.claudeTailBytes, codexHeadBytes: input.codexHeadBytes,
     codexIndexTailBytes: input.codexIndexTailBytes, agyHeadBytes: input.agyHeadBytes,
-    piHeadBytes: input.piHeadBytes, annotationBytes: input.annotationBytes, nonce: input.nonce)
+    piHeadBytes: input.piHeadBytes, grokSummaryBytes: input.grokSummaryBytes,
+    droidHeadBytes: input.droidHeadBytes, annotationBytes: input.annotationBytes, nonce: input.nonce)
 
 func text(_ data: Data) -> String { String(decoding: data, as: UTF8.self) }
 
@@ -92,6 +101,9 @@ case "parse":
                 "root": section.root,
                 "unreadable": section.isUnreadable,
                 "index": section.indexLines.map(text),
+                "output": section.output.map(text),
+                "errors": section.errors.map(text),
+                "status": section.exitStatus.map { Int($0) as Any } ?? NSNull(),
                 "entries": section.entries.map { entry -> [String: Any] in
                     var value: [String: Any] = [
                         "modified": Int(entry.modified),
@@ -104,6 +116,7 @@ case "parse":
                     case .tooLarge?: value["annotation"] = "tooLarge"
                     case nil: break
                     }
+                    if let folder = entry.folder { value["folder"] = folder }
                     return value
                 },
             ]

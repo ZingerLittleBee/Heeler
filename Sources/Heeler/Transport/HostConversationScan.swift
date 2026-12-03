@@ -7,6 +7,9 @@ enum HostConversationScan {
         case agy
         case pi
         case omp
+        case grok
+        case droid
+        case amp
     }
 
     struct Request: Sendable, Equatable {
@@ -20,6 +23,8 @@ enum HostConversationScan {
         var codexIndexTailBytes: Int
         var agyHeadBytes: Int
         var piHeadBytes: Int
+        var grokSummaryBytes: Int
+        var droidHeadBytes: Int
         var annotationBytes: Int
         var nonce: String
     }
@@ -35,6 +40,7 @@ enum HostConversationScan {
         var lines: [Data] = []
         var hasTranscript = false
         var annotation: Annotation?
+        var folder: String?
     }
 
     struct Section: Sendable, Equatable {
@@ -42,6 +48,9 @@ enum HostConversationScan {
         var isUnreadable = false
         var entries: [Entry] = []
         var indexLines: [Data] = []
+        var output: [Data] = []
+        var errors: [Data] = []
+        var exitStatus: Int32?
     }
 
     typealias Listing = [Program: [Section]]
@@ -59,6 +68,9 @@ enum HostConversationScan {
     static let indexLineBytes = 4_096
     static let agyLineBytes = 4_096
     static let claudeDirectoryLines = 3
+    static let ampSeconds = 10
+    static let ampOutputBytes = 262_144
+    static let ampErrorBytes = 2_048
 
     private static let uuidGlob = "????????-????-????-????-????????????"
 
@@ -89,7 +101,8 @@ enum HostConversationScan {
                     switch program {
                     case .claude: RemoteFilePath.join(root, "projects")
                     case .codex, .agy: root
-                    case .pi, .omp: RemoteFilePath.join(root, "sessions")
+                    case .pi, .omp, .grok, .droid: RemoteFilePath.join(root, "sessions")
+                    case .amp: root
                     }
                 calls.append("printf 'P \(program.rawValue) \(index)\\n'")
                 calls.append("\(program.rawValue) \(quoted(target))")
@@ -120,6 +133,7 @@ enum HostConversationScan {
             AM='\#(agyNewestProgram)'
             AG='\#(agyHeadProgram)'
             PH=$SH'{ print "L " shrink($0) }'
+            XP="\#(HerdrHostPath.extraPATH)"
             u() {
                 if [ -e "$1" ] && { [ ! -r "$1" ] || [ ! -x "$1" ]; }; then printf 'U\n'; fi
             }
@@ -215,6 +229,53 @@ enum HostConversationScan {
             omp() {
                 pi "$1"
             }
+            grok() {
+                u "$1"
+                find -L "$1/" -mindepth 3 -maxdepth 3 -type f -name summary.json -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | sort -rn | head -n \#(request.headBudget) | while read -r m z p; do
+                    case $m in ''|*[!0-9]*) continue ;; esac
+                    case $z in ''|*[!0-9]*) continue ;; esac
+                    [ "$z" -le \#(request.grokSummaryBytes) ] || continue
+                    d=${p%/*}
+                    printf 'F %s %s\n' "$m" "${d##*/}"
+                    tr '\n' ' ' < "$p" | awk -v lim=\#(longStringBytes) "$PH"
+                done
+            }
+            droid() {
+                u "$1"
+                find -L "$1/" -mindepth 2 -maxdepth 2 -type f -name '\#(uuidGlob).jsonl' -size +0 -mtime -\#(days) -exec stat -L $SF "$FM" {} + | sort -rn | {
+                    n=0
+                    while [ "$n" -lt \#(request.headBudget) ] && read -r m z p; do
+                        case $m in ''|*[!0-9]*) continue ;; esac
+                        d=${p%/*}
+                        d=${d##*/}
+                        case $d in -*) ;; *) continue ;; esac
+                        n=$((n + 1))
+                        printf 'F %s %s\n' "$m" "${p##*/}"
+                        printf 'D %s\n' "$d"
+                        head -c \#(request.droidHeadBytes) "$p" | head -n 1 | awk -v lim=\#(longStringBytes) "$PH"
+                    done
+                }
+            }
+            amp() {
+                f=$1/device-id.json
+                [ -f "$f" ] || return 0
+                i=$(sed -n 's/.*"installationID"[^"]*"\([A-Za-z0-9._-]*\)".*/\1/p' "$f" | head -n 1)
+                if [ -z "$i" ]; then printf 'Z 2\n'; return 0; fi
+                a=$(unset -f amp; PATH="$XP:$PATH"; command -v amp) || a=
+                case $a in /*) ;; *) printf 'Z 127\n'; return 0 ;; esac
+                t=$(mktemp -d) || { printf 'Z 1\n'; return 0; }
+                PATH="$XP:$PATH" "$a" threads list --json --limit \#(request.transcriptLimit) --installation-id "$i" </dev/null >"$t/o" 2>"$t/e" &
+                k=$!
+                ( sleep \#(ampSeconds); kill "$k" ) >/dev/null 2>&1 &
+                w=$!
+                wait "$k"
+                s=$?
+                kill "$w" >/dev/null 2>&1
+                head -c \#(ampOutputBytes) "$t/o" | awk '{ print "J " $0 }'
+                head -c \#(ampErrorBytes) "$t/e" | awk 'NF && n < 3 { n++; print "X " $0 }'
+                printf 'Z %s\n' "$s"
+                rm -rf "$t"
+            }
             {
             printf '%s\n' '\#(beginMarker(request.nonce))'
             \#(calls.joined(separator: "\n"))
@@ -271,6 +332,16 @@ enum HostConversationScan {
                 current?.section.lastEntry { $0.annotation = contents.map(Annotation.contents) }
             case UInt8(ascii: "B"):
                 current?.section.lastEntry { $0.annotation = .tooLarge }
+            case UInt8(ascii: "D"):
+                let folder = String(decoding: payload, as: UTF8.self)
+                guard !folder.isEmpty, !folder.contains("/") else { continue }
+                current?.section.lastEntry { $0.folder = folder }
+            case UInt8(ascii: "J"):
+                current?.section.output.append(payload)
+            case UInt8(ascii: "X"):
+                current?.section.errors.append(payload)
+            case UInt8(ascii: "Z"):
+                current?.section.exitStatus = Int32(String(decoding: payload, as: UTF8.self))
             default:
                 continue
             }

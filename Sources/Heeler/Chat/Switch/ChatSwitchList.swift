@@ -30,17 +30,23 @@ struct ChatSwitchList: Equatable, Sendable {
     }
 
     static func transcriptRoot(ofTranscript path: String, program: ChatProgram) -> String? {
-        let marker: (name: String, depth: Int, isRoot: Bool)
+        let marker: (name: String, depth: Int, dropped: Int)
         switch program {
-        case .claude: marker = ("projects", 3, false)
-        case .codex: marker = ("sessions", 5, false)
-        case .agy: marker = ("brain", 5, false)
-        case .pi, .omp: marker = ("sessions", 3, true)
-        case .grok, .opencode, .droid, .devin, .amp: return nil
+        case .claude: marker = ("projects", 3, 3)
+        case .codex: marker = ("sessions", 5, 5)
+        case .agy: marker = ("brain", 5, 5)
+        case .pi, .omp: marker = ("sessions", 3, 2)
+        case .grok: marker = ("sessions", 4, 4)
+        case .droid: marker = ("sessions", 3, 1)
+        case .devin:
+            guard let leaf = path.split(separator: "/").last, leaf.hasPrefix("sessions.db#") else { return nil }
+            let root = String(path.dropLast(leaf.count + 1))
+            return RemoteFilePath.isAcceptable(root) && root.hasSuffix("/devin/cli") ? root : nil
+        case .opencode, .amp: return nil
         }
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count > marker.depth, parts[parts.count - marker.depth] == marker.name else { return nil }
-        let root = parts.dropLast(marker.isRoot ? marker.depth - 1 : marker.depth).joined(separator: "/")
+        let root = parts.dropLast(marker.dropped).joined(separator: "/")
         return RemoteFilePath.isAcceptable(root) ? root : nil
     }
 

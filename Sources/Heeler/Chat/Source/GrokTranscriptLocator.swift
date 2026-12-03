@@ -244,3 +244,45 @@ struct GrokTranscriptLocator: Sendable {
         }
     }
 }
+
+struct GrokSessionSummary: Equatable, Sendable {
+    static let fileName = "summary.json"
+    static let byteLimit = 16 * 1024
+
+    let id: String
+    let directory: String?
+    let title: String?
+    let isSubagent: Bool
+    let chatMessages: Int?
+
+    var isListed: Bool { !isSubagent && (title != nil || chatMessages.map { $0 > 0 } != false) }
+
+    init?(_ data: Data) {
+        struct Info: Decodable {
+            let id: String
+            let cwd: String?
+        }
+        struct Summary: Decodable {
+            let info: Info
+            let generatedTitle: String?
+            let sessionKind: String?
+            let numChatMessages: Int?
+
+            enum CodingKeys: String, CodingKey {
+                case info
+                case generatedTitle = "generated_title"
+                case sessionKind = "session_kind"
+                case numChatMessages = "num_chat_messages"
+            }
+        }
+        guard let summary = try? JSONDecoder().decode(Summary.self, from: data),
+            let id = ConversationReference.lowercaseUUID(summary.info.id)
+        else { return nil }
+        self.id = id
+        directory = summary.info.cwd
+        let title = summary.generatedTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.title = title?.isEmpty == false ? title : nil
+        isSubagent = summary.sessionKind == "subagent"
+        chatMessages = summary.numChatMessages
+    }
+}
