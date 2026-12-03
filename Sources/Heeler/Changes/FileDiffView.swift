@@ -6,6 +6,11 @@ struct FileDiffView: View {
     let store: FileDiffStore
     @State private var action: Task<Void, Never>?
     @Environment(\.diffSurface) private var surface
+    @Environment(\.diffLayoutSettings) private var injectedSettings
+
+    private var offersSideBySide: Bool {
+        (injectedSettings ?? .shared).offersSideBySide
+    }
 
     var body: some View {
         ZStack {
@@ -14,9 +19,15 @@ struct FileDiffView: View {
                 ProgressView("Reading Diff…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .loaded(let patch):
+                let prepared =
+                    if let existing = store.preparedDocument, !offersSideBySide || existing.includesSideBySide {
+                        existing
+                    } else {
+                        FileDiffPreparedDocument(patch: patch, includesSideBySide: offersSideBySide)
+                    }
                 FileDiffDocumentView(
                     patch: patch,
-                    prepared: store.preparedDocument ?? FileDiffPreparedDocument(patch: patch),
+                    prepared: prepared,
                     file: store.file,
                     refreshError: store.refreshError
                 ) {
@@ -48,7 +59,7 @@ struct FileDiffView: View {
                 }
             }
         }
-        .task { await store.appear() }
+        .task { await store.appear(offersSideBySide: offersSideBySide) }
         .onDisappear {
             action?.cancel()
             store.cancel()
@@ -87,8 +98,9 @@ struct FileDiffPreparedDocument: Sendable {
     let pairRowIDByLineID: [Int: Int]
     let wordChanges: [Int: [Range<Int>]]
     let numberDigits: Int
+    let includesSideBySide: Bool
 
-    nonisolated init(patch: FilePatch) {
+    nonisolated init(patch: FilePatch, includesSideBySide: Bool = true) {
         var rows: [Row] = []
         var maximumNumber = 1
         var wordChanges: [Int: [Range<Int>]] = [:]
@@ -96,20 +108,22 @@ struct FileDiffPreparedDocument: Sendable {
         var lineMap: [Int: Int] = [:]
         for file in patch.files {
             rows.append(.file(file))
-            paired.append(.file(file))
+            if includesSideBySide { paired.append(.file(file)) }
             for (index, hunk) in file.hunks.enumerated() {
                 let unchangedBefore = file.unchangedLinesBefore(hunkAt: index)
                 rows.append(.hunk(hunk, unchangedBefore: unchangedBefore))
-                paired.append(.hunk(hunk, unchangedBefore: unchangedBefore))
+                if includesSideBySide { paired.append(.hunk(hunk, unchangedBefore: unchangedBefore)) }
                 wordChanges.merge(DiffWordChanges.ranges(in: hunk)) { _, new in new }
                 for line in hunk.lines {
                     rows.append(.line(line))
                     maximumNumber = max(maximumNumber, max(line.oldNumber ?? 0, line.newNumber ?? 0))
                 }
-                for side in SideBySideDiff.rows(for: hunk) {
-                    paired.append(.pair(side))
-                    if let left = side.left { lineMap[left.id] = side.id }
-                    if let right = side.right { lineMap[right.id] = side.id }
+                if includesSideBySide {
+                    for side in SideBySideDiff.rows(for: hunk) {
+                        paired.append(.pair(side))
+                        if let left = side.left { lineMap[left.id] = side.id }
+                        if let right = side.right { lineMap[right.id] = side.id }
+                    }
                 }
             }
         }
@@ -118,6 +132,7 @@ struct FileDiffPreparedDocument: Sendable {
         self.numberDigits = String(maximumNumber).count
         self.pairedRows = paired
         self.pairRowIDByLineID = lineMap
+        self.includesSideBySide = includesSideBySide
     }
 }
 

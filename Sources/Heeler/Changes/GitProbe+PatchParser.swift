@@ -1,29 +1,49 @@
 import Foundation
 
+private enum PatchMarker {
+    static let diffGit = Data("diff --git ".utf8)
+    static let noNewline = Data("\\ No newline at end of file".utf8)
+    static let hunkStart = Data("@@ -".utf8)
+    static let hunkClose = Data(" @@".utf8)
+    static let headerSeparators = [Data(" b/".utf8), Data(" \"b/".utf8)]
+    static let devNull = Data("/dev/null".utf8)
+    static let prefixA = Data("a/".utf8)
+    static let prefixB = Data("b/".utf8)
+    static let oldFile = Data("--- ".utf8)
+    static let newFile = Data("+++ ".utf8)
+    static let renameFrom = Data("rename from ".utf8)
+    static let renameTo = Data("rename to ".utf8)
+    static let oldMode = Data("old mode ".utf8)
+    static let newMode = Data("new mode ".utf8)
+    static let newFileMode = Data("new file mode ".utf8)
+    static let deletedFileMode = Data("deleted file mode ".utf8)
+    static let binaryFiles = Data("Binary files ".utf8)
+    static let gitBinaryPatch = Data("GIT binary patch".utf8)
+}
+
 extension GitProbe {
-    /// Git's patch protocol is line-oriented in bytes. In particular CRLF
-    /// is one Swift Character, so splitting a String would merge rows.
     static func parsePatchFiles(_ body: Data, isTruncated: Bool) -> [DiffFile] {
         var files: [DiffFile] = []
         var current: PatchFileBuilder?
         var nextHunkID = 0
         var nextLineID = 0
         for bytes in body.split(separator: 0x0A, omittingEmptySubsequences: false) {
-            var line = Data(bytes)
-            if line.last == 0x0D { line.removeLast() }
-            if line.starts(with: Data("diff --git ".utf8)) {
+            var line = bytes
+            if line.last == 0x0D { line = line.dropLast() }
+            let first = line.first
+            if first == UInt8(ascii: "d"), line.starts(with: PatchMarker.diffGit) {
                 if let current { files.append(current.document(id: files.count)) }
-                let paths = patchHeaderPaths(Data(line.dropFirst(11)))
+                let paths = patchHeaderPaths(line.dropFirst(PatchMarker.diffGit.count))
                 current = PatchFileBuilder(oldPath: paths.0, newPath: paths.1)
                 continue
             }
             guard current != nil else { continue }
-            if let hunk = patchHunk(line, id: nextHunkID) {
+            if first == UInt8(ascii: "@"), let hunk = patchHunk(line, id: nextHunkID) {
                 current?.begin(hunk)
                 nextHunkID += 1
                 continue
             }
-            if line == Data("\\ No newline at end of file".utf8) {
+            if first == UInt8(ascii: "\\"), line.elementsEqual(PatchMarker.noNewline) {
                 current?.markMissingNewline()
                 continue
             }
@@ -39,24 +59,25 @@ extension GitProbe {
         return files
     }
 
-    private static func patchHunk(_ line: Data, id: Int) -> DiffHunk? {
-        guard line.starts(with: Data("@@ -".utf8)),
-            let close = line.range(of: Data(" @@".utf8), in: 3..<line.count)
+    private static func patchHunk(_ line: Data.SubSequence, id: Int) -> DiffHunk? {
+        guard line.starts(with: PatchMarker.hunkStart) else { return nil }
+        let searchStart = line.index(line.startIndex, offsetBy: 3)
+        guard let close = line.range(of: PatchMarker.hunkClose, in: searchStart..<line.endIndex)
         else { return nil }
-        let ranges = line[3..<close.lowerBound].split(separator: 0x20)
+        let ranges = line[searchStart..<close.lowerBound].split(separator: 0x20)
         guard ranges.count == 2,
             ranges[0].first == UInt8(ascii: "-"), ranges[1].first == UInt8(ascii: "+"),
-            let old = patchRange(Data(ranges[0].dropFirst())),
-            let new = patchRange(Data(ranges[1].dropFirst()))
+            let old = patchRange(ranges[0].dropFirst()),
+            let new = patchRange(ranges[1].dropFirst())
         else { return nil }
-        var section = Data(line[close.upperBound...])
-        if section.first == 0x20 { section.removeFirst() }
+        var section = line[close.upperBound...]
+        if section.first == 0x20 { section = section.dropFirst() }
         return DiffHunk(
             id: id, oldStart: old.0, oldCount: old.1, newStart: new.0, newCount: new.1,
             section: String(decoding: section, as: UTF8.self), lines: [])
     }
 
-    private static func patchRange(_ bytes: Data) -> (Int, Int)? {
+    private static func patchRange(_ bytes: Data.SubSequence) -> (Int, Int)? {
         let parts = bytes.split(separator: UInt8(ascii: ","), omittingEmptySubsequences: false)
         guard parts.count == 1 || parts.count == 2,
             let start = Int(String(decoding: parts[0], as: UTF8.self)), start >= 0
@@ -66,26 +87,21 @@ extension GitProbe {
         return (start, count)
     }
 
-    /// Header paths need a small tokenizer because spaces are not quoted by
-    /// git. Content headers and rename metadata later provide exact paths.
-    private static func patchHeaderPaths(_ bytes: Data) -> (Data?, Data?) {
+    private static func patchHeaderPaths(_ bytes: Data.SubSequence) -> (Data?, Data?) {
         if bytes.first == UInt8(ascii: "\"") {
             let old = patchUnquote(bytes)
-            let remainder = Data(bytes.dropFirst(old.consumed).drop(while: { $0 == 0x20 }))
+            let remainder = bytes.dropFirst(old.consumed).drop(while: { $0 == 0x20 })
             return (patchPath(old.bytes), patchPath(patchUnquote(remainder).bytes))
         }
-        // With relaxed quoting, equal paths can themselves contain " b/".
-        // Prefer the split whose two decoded suffixes agree before taking
-        // the first separator (renames provide authoritative metadata).
-        let separators = [Data(" b/".utf8), Data(" \"b/".utf8)]
         var candidates: [(Data?, Data?)] = []
-        for separator in separators {
+        for separator in PatchMarker.headerSeparators {
             var start = bytes.startIndex
             while start < bytes.endIndex,
                 let split = bytes.range(of: separator, in: start..<bytes.endIndex)
             {
-                let old = patchPath(Data(bytes[..<split.lowerBound]))
-                let new = patchPath(patchUnquote(Data(bytes[(split.lowerBound + 1)...])).bytes)
+                let old = patchPath(bytes[bytes.startIndex..<split.lowerBound])
+                let newStart = bytes.index(after: split.lowerBound)
+                let new = patchPath(patchUnquote(bytes[newStart...]).bytes)
                 if old == new { return (old, new) }
                 candidates.append((old, new))
                 start = split.upperBound
@@ -94,19 +110,17 @@ extension GitProbe {
         return candidates.first ?? (nil, nil)
     }
 
-    fileprivate static func patchPath(_ bytes: Data) -> Data? {
-        if bytes == Data("/dev/null".utf8) { return nil }
-        if bytes.starts(with: Data("a/".utf8)) || bytes.starts(with: Data("b/".utf8)) {
+    fileprivate static func patchPath(_ bytes: Data.SubSequence) -> Data? {
+        if bytes.elementsEqual(PatchMarker.devNull) { return nil }
+        if bytes.starts(with: PatchMarker.prefixA) || bytes.starts(with: PatchMarker.prefixB) {
             return Data(bytes.dropFirst(2))
         }
-        return bytes
+        return Data(bytes)
     }
 
-    /// C-quoted names are emitted even with core.quotePath=false for control
-    /// bytes, quotes and backslashes. Octal escapes recover raw path bytes.
-    fileprivate static func patchUnquote(_ data: Data) -> (bytes: Data, consumed: Int) {
+    fileprivate static func patchUnquote(_ data: Data.SubSequence) -> (bytes: Data, consumed: Int) {
+        guard data.first == UInt8(ascii: "\"") else { return (Data(data), data.count) }
         let bytes = Array(data)
-        guard bytes.first == UInt8(ascii: "\"") else { return (data, data.count) }
         var output = Data()
         var index = 1
         while index < bytes.count {
@@ -145,8 +159,6 @@ extension GitProbe {
     }
 }
 
-/// Mutable only while parsing one file. Appending through a hunk's array
-/// subscript mutates in place rather than copying its growing line array.
 private struct PatchFileBuilder {
     var oldPath: Data?
     var newPath: Data?
@@ -170,7 +182,7 @@ private struct PatchFileBuilder {
         newRemaining = hunk.newCount
     }
 
-    mutating func append(_ bytes: Data, id: Int) -> Bool {
+    mutating func append(_ bytes: Data.SubSequence, id: Int) -> Bool {
         guard !hunks.isEmpty else { return false }
         let kind: DiffLine.Kind
         let oldNumber: Int?
@@ -182,9 +194,6 @@ private struct PatchFileBuilder {
         case UInt8(ascii: "-") where oldRemaining > 0:
             kind = .removed; oldNumber = oldLine; newNumber = nil
             oldLine += 1; oldRemaining -= 1
-        // An empty line is a blank context line written without its
-        // space, as `diff.suppressBlankEmpty` writes it and `git apply`
-        // reads it; skipping it would shift every later line's number.
         case UInt8(ascii: " ") where oldRemaining > 0 && newRemaining > 0,
             nil where oldRemaining > 0 && newRemaining > 0:
             kind = .context; oldNumber = oldLine; newNumber = newLine
@@ -203,31 +212,54 @@ private struct PatchFileBuilder {
         hunks[hunk].lines[line].missingNewline = true
     }
 
-    mutating func readMetadata(_ line: Data) {
-        func value(after prefix: String) -> Data? {
-            let prefix = Data(prefix.utf8)
-            return line.starts(with: prefix) ? Data(line.dropFirst(prefix.count)) : nil
-        }
-        if var path = value(after: "--- ") {
-            if path.last == 0x09 { path.removeLast() }
-            oldPath = GitProbe.patchPath(GitProbe.patchUnquote(path).bytes)
-        } else if var path = value(after: "+++ ") {
-            if path.last == 0x09 { path.removeLast() }
-            newPath = GitProbe.patchPath(GitProbe.patchUnquote(path).bytes)
-        } else if let path = value(after: "rename from ") {
-            oldPath = GitProbe.patchUnquote(path).bytes; isRename = true
-        } else if let path = value(after: "rename to ") {
-            newPath = GitProbe.patchUnquote(path).bytes; isRename = true
-        } else if let mode = value(after: "old mode ") {
-            oldMode = String(decoding: mode, as: UTF8.self)
-        } else if let mode = value(after: "new mode ") {
-            newMode = String(decoding: mode, as: UTF8.self)
-        } else if value(after: "new file mode ") != nil {
-            oldPath = nil; isNew = true
-        } else if value(after: "deleted file mode ") != nil {
-            newPath = nil; isDeleted = true
-        } else if value(after: "Binary files ") != nil || line == Data("GIT binary patch".utf8) {
-            isBinary = true
+    mutating func readMetadata(_ line: Data.SubSequence) {
+        switch line.first {
+        case UInt8(ascii: "-"):
+            if line.starts(with: PatchMarker.oldFile) {
+                var path = line.dropFirst(PatchMarker.oldFile.count)
+                if path.last == 0x09 { path = path.dropLast() }
+                oldPath = GitProbe.patchPath(GitProbe.patchUnquote(path).bytes)
+            }
+        case UInt8(ascii: "+"):
+            if line.starts(with: PatchMarker.newFile) {
+                var path = line.dropFirst(PatchMarker.newFile.count)
+                if path.last == 0x09 { path = path.dropLast() }
+                newPath = GitProbe.patchPath(GitProbe.patchUnquote(path).bytes)
+            }
+        case UInt8(ascii: "r"):
+            if line.starts(with: PatchMarker.renameFrom) {
+                oldPath = GitProbe.patchUnquote(line.dropFirst(PatchMarker.renameFrom.count)).bytes
+                isRename = true
+            } else if line.starts(with: PatchMarker.renameTo) {
+                newPath = GitProbe.patchUnquote(line.dropFirst(PatchMarker.renameTo.count)).bytes
+                isRename = true
+            }
+        case UInt8(ascii: "o"):
+            if line.starts(with: PatchMarker.oldMode) {
+                oldMode = String(decoding: line.dropFirst(PatchMarker.oldMode.count), as: UTF8.self)
+            }
+        case UInt8(ascii: "n"):
+            if line.starts(with: PatchMarker.newMode) {
+                newMode = String(decoding: line.dropFirst(PatchMarker.newMode.count), as: UTF8.self)
+            } else if line.starts(with: PatchMarker.newFileMode) {
+                oldPath = nil
+                isNew = true
+            }
+        case UInt8(ascii: "d"):
+            if line.starts(with: PatchMarker.deletedFileMode) {
+                newPath = nil
+                isDeleted = true
+            }
+        case UInt8(ascii: "B"):
+            if line.starts(with: PatchMarker.binaryFiles) {
+                isBinary = true
+            }
+        case UInt8(ascii: "G"):
+            if line.elementsEqual(PatchMarker.gitBinaryPatch) {
+                isBinary = true
+            }
+        default:
+            break
         }
     }
 
