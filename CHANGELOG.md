@@ -34,6 +34,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Show a conversation as free in **Resume** once the Agent resumed on it switches to another, from **Chat** or its terminal. It still offered **Open in Agent** for the conversation the Agent had left. (PR #TBD)
 - Show a message you sent from **Chat** where the Agent took it in the conversation when you come back to Chat after the Agent wrote a lot while you were away, such as a turn with several screenshots. The message stayed below the newest reply with "Sent. It hasn't appeared in the conversation yet." though the Agent had received it. (PR #TBD)
 - Resume a Claude Code or Codex conversation whose directory is gone from the Host, such as a worktree you removed. Heeler asks before it creates the directory again, empty, then resumes the conversation there. On a Rex Host, Resume said "This directory no longer exists on the Host" instead. (PR #TBD)
 - Show an Agent's new title in its **Chat** header and the Agents list as soon as its terminal title changes on a Herdr TUI Host, such as after switching a Claude Code Agent to another conversation with `/resume`. The title of the conversation it left stayed until the Agent's status changed or the Host reconnected. (PR #974)

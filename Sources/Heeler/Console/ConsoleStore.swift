@@ -1804,7 +1804,7 @@ final class ConsoleStore {
             guard other.id != agentID, other.hostID == hostID, other.agent.kind == program.rawValue,
                 !isSavedChat(other.id)
             else { return false }
-            for session in [other.agent.agentSession, resumeSeed(for: other.id)] {
+            for session in [other.agent.agentSession, standingResumeSeed(for: other)] {
                 if case .bound(let reference) = ConversationReference.resolve(session), names(reference.draftSessionID) {
                     return true
                 }
@@ -2203,6 +2203,16 @@ final class ConsoleStore {
 
     func resumeSeed(for id: ConsoleAgent.ID) -> AgentSessionInfo? {
         endedResumes.seeds[id]
+    }
+
+    private func standingResumeSeed(for row: ConsoleAgent) -> AgentSessionInfo? {
+        guard row.agent.agentSession == nil, chatStores[row.id]?.followedConversation == nil else { return nil }
+        return resumeSeed(for: row.id)
+    }
+
+    func leaveResume(_ id: ConsoleAgent.ID) {
+        endedResumes.dropSeed(id)
+        if followRecords.record(for: id)?.kind == .resume { followRecords.remove(id) }
     }
 
     @discardableResult
@@ -5428,7 +5438,7 @@ extension ConsoleStore {
             if let followed = chatStores[row.id]?.followedConversation, followed.program == chatProgram {
                 sessions.append(followed.draftSessionID)
             }
-            for session in [row.agent.agentSession, resumeSeed(for: row.id)] {
+            for session in [row.agent.agentSession, standingResumeSeed(for: row)] {
                 if case .bound(let reported) = ConversationReference.resolve(session), reported.program == chatProgram {
                     sessions.append(reported.draftSessionID)
                 }

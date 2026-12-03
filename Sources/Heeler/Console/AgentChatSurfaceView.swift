@@ -1676,6 +1676,7 @@ struct AgentChatSurfaceView: View {
         let outcome = await runner.run(to: choice.candidate.sessionID)
         switch outcome {
         case .switched:
+            console.leaveResume(agent.id)
             await chat.followSwitch(
                 to: choice.candidate, in: choice.list, leaving: leaving, targetTitle: choice.title,
                 keepingTo: session.corePin)

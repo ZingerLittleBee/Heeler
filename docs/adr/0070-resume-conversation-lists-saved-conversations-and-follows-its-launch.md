@@ -89,9 +89,12 @@ on loopback, on every Server Kind.
   Agent (Pi and Oh My Pi report theirs as they start, so for them only
   briefly), Chat treats the seed as herdr's report. ADR 0068's hold check
   still runs on it. The first conversation herdr reports for the Agent
-  replaces the seed for good, and the seed goes when the Agent leaves the
-  list. On Herdr TUI Heeler also writes the seed on the device, with the
-  process group whose arguments name the conversation, for up to 30 minutes.
+  replaces the seed for good. The seed goes when Chat switches the Agent to
+  another conversation or the Agent leaves the list, and it marks its
+  conversation as held only while herdr reports none and Chat follows none,
+  so a conversation the Agent left from its terminal reads as free. On Herdr
+  TUI Heeler also writes the seed on the device, with the process group
+  whose arguments name the conversation, for up to 30 minutes.
   After an app restart it uses the seed only while herdr still reports no
   conversation for the Agent, the Agent keeps its terminal, the same process
   group leads the pane, and, for Codex, the pane's Codex holds that
