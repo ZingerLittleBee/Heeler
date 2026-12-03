@@ -570,6 +570,7 @@ actor ChatConversationEngine {
         transcript.model = document.model
         transcript.effort = document.effort
         transcript.permissionMode = document.permissionMode
+        transcript.steps = document.steps
         return transcript
     }
 
@@ -903,6 +904,7 @@ actor ChatConversationEngine {
             backgroundWork: transcript.savedBackgroundWork.filter { item in
                 item.taskID.flatMap { foundTeammates[$0] }?.id != item.id
             },
+            steps: transcript.steps,
             latestPromptOffset: transcript.latestPromptOffset, turns: transcript.turns,
             precedingTurnEnd: transcript.precedingTurnEnd, model: transcript.model,
             effort: transcript.effort, permissionMode: transcript.permissionMode,
@@ -2063,6 +2065,12 @@ actor ChatConversationEngine {
             transcript.carryBackgroundWork(
                 joined.backgroundWork ?? [], launchedBefore: windowStart,
                 latestPromptOffset: joined.latestPromptOffset)
+            if transcript.steps == nil, let earlierSteps = joined.steps {
+                let newerPrompt = transcript.latestPromptOffset ?? 0
+                if earlierSteps.hasUnfinished || newerPrompt <= earlierSteps.updatedAtOffset {
+                    transcript.steps = earlierSteps
+                }
+            }
             reachedStart = joined.reachedStart
         } else if olderUnreadable {
             transcript.entries.insert(

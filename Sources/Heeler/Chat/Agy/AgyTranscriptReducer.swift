@@ -17,7 +17,7 @@ import Foundation
 /// ended, so turns record when they started only, and Chat shows no time
 /// worked rather than one that leaves out the reply.
 struct AgyTranscriptReducer: ChatTranscriptReducer {
-    static let revision = 9
+    static let revision = 10
 
     private var steps: [UInt64: AgyStep] = [:]
     private var orderedSteps: [AgyStep] = []
@@ -143,6 +143,7 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
             // A result sent to the background tells the model how to follow
             // its task; it is no output (`AgyToolCall.activity`).
             guard step.status != .running else { return nil }
+            if tool.name == "update_steps", step.status != .error { return nil }
             return .preview(AgyToolCall.preview(of: step, kind: tool.kind, name: tool.name))
         case .systemMessage:
             if let end = Self.taskEnd(in: step) {
@@ -340,6 +341,7 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
         /// Waits sent to the background (`AgyToolCall.waitTools`) no step
         /// has come after yet.
         var waits: [Int] = []
+        var stepCallHistory: [Int: (previous: ChatStepList?, applied: ChatStepList?)] = [:]
         /// The steps read so far, for a step agy wrote twice.
         var seenSteps: Set<Int> = []
 
@@ -405,6 +407,9 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
 
         private mutating func readPrompt(_ step: AgyStep) {
             closeForNextPrompt()
+            if let current = transcript.steps, !current.hasUnfinished {
+                transcript.steps = nil
+            }
             if let selection = step.modelSelection {
                 transcript.model = selection.model
                 transcript.effort = selection.effort
@@ -485,7 +490,14 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
                 }
                 let entryID = Self.id(step, "tool:\(position)")
                 let index = calls.count
-                calls.append(AgyToolCall(entryID: entryID, call: call, offset: step.offset, createdAt: step.createdAt))
+                let agyCall = AgyToolCall(entryID: entryID, call: call, offset: step.offset, createdAt: step.createdAt)
+                calls.append(agyCall)
+                if let parsed = agyCall.parsedSteps {
+                    let previous = transcript.steps
+                    let next = parsed.isEmpty ? nil : ChatStepList(steps: parsed, updatedAtOffset: step.offset)
+                    stepCallHistory[index] = (previous: previous, applied: next)
+                    transcript.steps = next
+                }
                 pending.append(index)
                 open?.calls.append(index)
                 let placeholder = ChatToolActivity(kind: .other, name: call.name, title: call.name, status: .running)
@@ -503,6 +515,9 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
             note(step)
             let index = pending.removeFirst()
             calls[index].result = step
+            if step.status == .error, let entry = stepCallHistory[index], transcript.steps == entry.applied {
+                transcript.steps = entry.previous
+            }
             if step.status == .running {
                 if calls[index].name == "schedule" {
                     waits.append(index)

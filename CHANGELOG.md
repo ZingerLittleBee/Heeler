@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- See Antigravity CLI's live step checklist (`update_steps`) over the Composer in **Chat**, with each step's progress and status (`done`, `in_progress`, `pending`, `skipped`, `failed`), fold it to one line, or tap to open the full list; `update_steps` rows in the timeline also show their progress and checklist. (PR #991)
 - See what each project cost on one day: a day opened from the **Usage** calendar lists its directories and models, one row per directory with a bar split by program, and **Breakdown** on the Usage tab follows **Today**, **7 Days** or **30 Days** like **Programs**, with its rows sorted by Est. Cost or Tokens, whichever you show. On an iPad's wide layout, the breakdown table follows the selected day. Needs the updated Heeler plugin, or the updated Host Helper on herdr-core, tmux and Rex Hosts; until then Usage keeps the 30-day lists and says which update they need. (PR #982)
 - Keep an unsent draft, and text typed into a question card such as **Other**, when Heeler quits or crashes: it comes back when you open the Agent again, until you send it, for up to 30 days. Attached images don't come back. (PR #981)
 - See which shells are running a command in the **Terminals** list: a shell's row shows the command, such as `npm run dev`, beside its title once it has run for a second, and a collapsed Workspace or Host counts its running shells. On Rex Hosts it shows the program, such as `make`. Herdr TUI Hosts don't report it. (PR #TBD)
