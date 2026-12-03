@@ -211,14 +211,14 @@ struct QuestionFormDraft: Equatable {
 
     /// - Parameter checked: The first question's options already checked
     ///   in the terminal, which stay checked.
-    init(form: QuestionForm, checked: Set<Int> = []) {
+    init(form: QuestionForm, checked: Set<Int> = [], typed: [String] = []) {
         self.form = form
         let count = form.questions.count
         // Claude's page for a question with previews opens on its first
         // option, whose preview shows; so does the form's.
         choices = form.questions.map { $0.hasPreviews ? 0 : nil }
         selections = [checked] + Array(repeating: [], count: max(0, count - 1))
-        texts = Array(repeating: "", count: count)
+        texts = (0..<count).map { typed.indices.contains($0) ? typed[$0] : "" }
     }
 
     var question: ChatQuestion { form.questions[page] }

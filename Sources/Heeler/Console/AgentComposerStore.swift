@@ -126,7 +126,10 @@ final class AgentComposerStore: ComposerDraftOperations {
     private(set) var messages: [Message] = []
     private(set) var draft = "" {
         didSet {
-            if draft != oldValue { notice = nil }
+            if draft != oldValue {
+                notice = nil
+                keepUnsentDrafts()
+            }
         }
     }
     /// Staged and uploading images attached above the text input.
@@ -137,8 +140,13 @@ final class AgentComposerStore: ComposerDraftOperations {
         var attachments: [ComposerImageAttachment]
     }
 
-    @ObservationIgnored private var parkedDrafts: [String: StoredDraft] = [:]
-    private var draftOwner: String?
+    @ObservationIgnored private var parkedDrafts: [String: StoredDraft] = [:] {
+        didSet { keepUnsentDrafts() }
+    }
+    private var draftOwner: String? {
+        didSet { keepUnsentDrafts() }
+    }
+    @ObservationIgnored private var unsent: UnsentText?
     private var draftForeground: String?
     private var tracksDraftSession = false
 
@@ -172,6 +180,9 @@ final class AgentComposerStore: ComposerDraftOperations {
             replaceDraft(with: kept?.text ?? "")
             if let kept { draftSelection = kept.selection }
             imageAttachments = kept?.attachments ?? []
+        } else if draft.isEmpty, imageAttachments.isEmpty, let kept = parkedDrafts.removeValue(forKey: session) {
+            replaceDraft(with: kept.text)
+            draftSelection = kept.selection
         }
         draftOwner = session
     }
@@ -222,7 +233,11 @@ final class AgentComposerStore: ComposerDraftOperations {
     /// Agent Status changes, since the Agent it described has moved on.
     private(set) var notice: ComposerNotice?
     /// UTF-16 caret/selection, matching the Composer text view.
-    private(set) var draftSelection = NSRange(location: 0, length: 0)
+    private(set) var draftSelection = NSRange(location: 0, length: 0) {
+        didSet {
+            if draftSelection != oldValue { keepUnsentDrafts() }
+        }
+    }
     /// Stop's wait, per Agent like the draft: the other surface, a rebuilt
     /// one or a reconnect finds an Esc still waiting on the Agent.
     let stop: AgentComposerStopStore
@@ -293,6 +308,7 @@ final class AgentComposerStore: ComposerDraftOperations {
         stop: AgentComposerStopStore = AgentComposerStopStore(),
         checkedSend: (any CheckedComposerSend)? = nil,
         voice: ComposerVoiceInput = ComposerVoiceInput(),
+        unsent: UnsentText? = nil,
         prompt: @escaping @Sendable (AgentPromptParams) async throws -> Agent
     ) {
         self.target = target
@@ -305,6 +321,32 @@ final class AgentComposerStore: ComposerDraftOperations {
         self.agentNotReadyRetryBudget = agentNotReadyRetryBudget
         self.prompt = prompt
         voice.onTranscript = { [weak self] in self?.insertVoiceTextIfReady() }
+        restoreUnsentDrafts(from: unsent)
+        self.unsent = unsent
+    }
+
+    private func restoreUnsentDrafts(from unsent: UnsentText?) {
+        guard let unsent else { return }
+        for (owner, kept) in unsent.drafts() {
+            let end = NSRange(location: (kept.text as NSString).length, length: 0)
+            let selection = Self.clamped(kept.selection ?? end, to: kept.text)
+            if let owner {
+                parkedDrafts[owner] = .init(text: kept.text, selection: selection, attachments: [])
+            } else {
+                draft = kept.text
+                draftSelection = selection
+            }
+        }
+    }
+
+    private func keepUnsentDrafts() {
+        guard let unsent else { return }
+        var drafts: [String?: UnsentTextStore.Kept] = [:]
+        for (owner, parked) in parkedDrafts {
+            drafts[owner] = .init(text: parked.text, selection: parked.selection)
+        }
+        drafts[draftOwner] = .init(text: draft, selection: draftSelection)
+        unsent.keepDrafts(drafts)
     }
 
     /// The shell-readiness wait in `HeelerSSHTransport.startAgentAwaitingShell`

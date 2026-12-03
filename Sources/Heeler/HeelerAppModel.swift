@@ -78,7 +78,8 @@ final class HeelerAppModel {
                 defaults: .standard,
                 saveDebounce: HerdrCoreHostMemory.defaultSaveDebounce),
             harnessEdits: HarnessConfigEditStore(defaults: .standard),
-            pendingTitleRenames: PendingAgentTitleRenameStore(defaults: .standard)),
+            pendingTitleRenames: PendingAgentTitleRenameStore(defaults: .standard),
+            unsentText: UnsentTextStore(file: UnsentTextStore.defaultFile)),
         overlayNetworks: OverlayNetworkStore = OverlayNetworkStore(),
         activity: AppActivityCoordinator = AppActivityCoordinator(),
         liveActivityHosts: LiveActivityHostPublisher = LiveActivityHostPublisher(),
@@ -368,7 +369,10 @@ final class HeelerAppModel {
             // period or not: the user may have flipped it in the Settings
             // app while we were backgrounded.
             Task { await pushRegistration.refresh() }
+        case .inactive:
+            console.saveUnsentText()
         case .background:
+            console.saveUnsentText()
             console.flushCoreHostMemory()
             activity.didEnterBackground()
             // Heeler has no audio background mode; what was heard is sent.
