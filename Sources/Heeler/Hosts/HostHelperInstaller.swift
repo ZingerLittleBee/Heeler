@@ -5,6 +5,8 @@ import Foundation
 protocol HostHelperHost: Sendable {
     func hostPlatform() async throws -> HostPlatform
 
+    func hostHelperLayout(nonce: @escaping @Sendable () -> String) async throws -> HostHelperLayout
+
     /// Runs one step's script in one bounded exec.
     func runHostHelperScript(_ script: HostHelperScript) async throws -> GitExecResult
 
@@ -16,6 +18,25 @@ protocol HostHelperHost: Sendable {
     /// With a `privateDirectory`, that directory is made 0700 first; the unit's
     /// folder is not Heeler's to change, so it passes none.
     func replaceHostHelperFile(_ contents: Data, at path: String, privateDirectory: String?) async throws
+
+    func writeHostHelperStagingFiles(
+        _ files: [(relativePath: String, contents: Data)],
+        into stagingDirectory: String
+    ) async throws
+}
+
+extension HostHelperHost {
+    func writeHostHelperStagingFiles(
+        _ files: [(relativePath: String, contents: Data)],
+        into stagingDirectory: String
+    ) async throws {
+        for file in files {
+            try await replaceHostHelperFile(
+                file.contents,
+                at: "\(stagingDirectory)/\(file.relativePath)",
+                privateDirectory: nil)
+        }
+    }
 }
 
 /// An SSH connection that carries Host Helper reads, installs and removals:
@@ -449,13 +470,15 @@ struct HostHelperInstaller: Sendable {
                 folders: bundle.folders.map { "\(staging)/\($0)" }),
             step: String(localized: "Preparing the upload"))
         do {
+            var files: [(relativePath: String, contents: Data)] = []
+            files.reserveCapacity(bundle.manifest.files.count + 1)
             for file in bundle.manifest.files {
                 guard let contents = bundle.files[file.path] else { throw HostHelperError.bundleUnavailable }
-                try await write(contents, to: "\(staging)/\(file.path)", in: nil, step: String(localized: "Uploading the Host Helper"))
+                files.append((relativePath: file.path, contents: contents))
             }
-            try await write(
-                bundle.manifestData, to: "\(staging)/\(HostHelperScript.manifestFileName)", in: nil,
-                step: String(localized: "Uploading the Host Helper"))
+            files.append((relativePath: HostHelperScript.manifestFileName, contents: bundle.manifestData))
+            try await writeStagingFiles(
+                files, into: staging, step: String(localized: "Uploading the Host Helper"))
             let script = HostHelperScript(.hashTree(root: staging), nonce: nonce())
             let result = try await host.runHostHelperScript(script)
             let hashes: [String: String]?
@@ -555,6 +578,20 @@ struct HostHelperInstaller: Sendable {
     private func write(_ contents: Data, to path: String, in directory: String?, step: String) async throws {
         do {
             try await host.replaceHostHelperFile(contents, at: path, privateDirectory: directory)
+        } catch let error as HostHelperError {
+            throw error
+        } catch {
+            throw HostHelperError.stepFailed(step: step, detail: Self.detail(of: error))
+        }
+    }
+
+    private func writeStagingFiles(
+        _ files: [(relativePath: String, contents: Data)],
+        into stagingDirectory: String,
+        step: String
+    ) async throws {
+        do {
+            try await host.writeHostHelperStagingFiles(files, into: stagingDirectory)
         } catch let error as HostHelperError {
             throw error
         } catch {

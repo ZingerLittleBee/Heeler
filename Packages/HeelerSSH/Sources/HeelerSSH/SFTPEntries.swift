@@ -57,22 +57,34 @@ public struct SSHSFTPEntry: Sendable, Equatable {
 /// Which entries a listing keeps. Filtering happens while the directory is
 /// read, so a directory of thousands of files costs memory only for the
 /// entries that match.
-public struct SSHSFTPEntryQuery: Sendable, Equatable {
-    /// Hard ceilings on what a caller may ask for.
-    public static let entryLimit = 1_000
-    public static let scanLimit = 20_000
+public enum SSHSFTPEntrySortOrder: Sendable, Equatable {
+    case nameAscending
+    case newestModifiedFirst
 
-    /// Kinds to keep; empty keeps every kind. An entry whose kind the server
-    /// did not report matches only an empty set.
+    func isOrderedBefore(_ lhs: SSHSFTPEntry, _ rhs: SSHSFTPEntry) -> Bool {
+        switch self {
+        case .nameAscending:
+            return lhs.name < rhs.name
+        case .newestModifiedFirst:
+            let lhsTime = lhs.status.modificationTime ?? 0
+            let rhsTime = rhs.status.modificationTime ?? 0
+            if lhsTime != rhsTime { return lhsTime > rhsTime }
+            return lhs.name < rhs.name
+        }
+    }
+}
+
+public struct SSHSFTPEntryQuery: Sendable, Equatable {
+    public static let scanLimit = 20_000
+    public static let entryLimit = scanLimit
+
     public var kinds: Set<SSHSFTPEntryKind>
     public var namePrefix: String?
-    /// The name must end with one of these; empty accepts any ending.
     public var nameSuffixes: [String]
     public var nameContains: String?
-    /// At most this many matches are returned (1...1,000).
     public var maximumEntries: Int
-    /// The read stops after this many names (1...20,000).
     public var maximumScanned: Int
+    public var sortOrder: SSHSFTPEntrySortOrder
 
     public init(
         kinds: Set<SSHSFTPEntryKind> = [],
@@ -80,7 +92,8 @@ public struct SSHSFTPEntryQuery: Sendable, Equatable {
         nameSuffixes: [String] = [],
         nameContains: String? = nil,
         maximumEntries: Int = 500,
-        maximumScanned: Int = 5_000
+        maximumScanned: Int = 5_000,
+        sortOrder: SSHSFTPEntrySortOrder = .nameAscending
     ) {
         self.kinds = kinds
         self.namePrefix = namePrefix
@@ -88,6 +101,7 @@ public struct SSHSFTPEntryQuery: Sendable, Equatable {
         self.nameContains = nameContains
         self.maximumEntries = min(max(maximumEntries, 1), Self.entryLimit)
         self.maximumScanned = min(max(maximumScanned, 1), Self.scanLimit)
+        self.sortOrder = sortOrder
     }
 
     /// Whether `entry` belongs in the listing. `.` and `..` never do.
@@ -123,9 +137,8 @@ public struct SSHSFTPEntryListing: Sendable, Equatable {
         self.scanIncomplete = scanIncomplete
     }
 
-    /// Sorts the matches by name and caps them at the query's limit.
     public init(matches: [SSHSFTPEntry], query: SSHSFTPEntryQuery, scanIncomplete: Bool) {
-        let sorted = matches.sorted { $0.name < $1.name }
+        let sorted = matches.sorted(by: query.sortOrder.isOrderedBefore)
         self.init(
             entries: Array(sorted.prefix(query.maximumEntries)),
             truncated: sorted.count > query.maximumEntries,

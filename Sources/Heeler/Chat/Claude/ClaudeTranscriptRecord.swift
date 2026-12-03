@@ -19,8 +19,12 @@ enum ClaudeLine: Sendable, Equatable {
     static let chainTypes: Set<String> = ["user", "assistant", "system", "attachment", "progress"]
 
     static func decode(_ line: ChatLine) -> ClaudeLine {
+        decode(line, using: JSONDecoder())
+    }
+
+    static func decode(_ line: ChatLine, using decoder: JSONDecoder) -> ClaudeLine {
         guard !line.isTruncated,
-            let raw = try? JSONDecoder().decode(RawLine.self, from: line.data),
+            let raw = try? decoder.decode(RawLine.self, from: line.data),
             let type = raw.type
         else { return .invalid }
         if chainTypes.contains(type) {

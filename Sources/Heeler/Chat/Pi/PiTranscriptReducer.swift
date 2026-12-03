@@ -29,14 +29,18 @@ struct PiTranscriptReducer: ChatTranscriptReducer {
     }
 
     mutating func append(_ lines: [ChatLine]) {
+        guard !lines.isEmpty else { return }
+        let decoder = JSONDecoder()
+        var batch: [Record] = []
+        batch.reserveCapacity(lines.count)
+        var hasDuplicates = false
+
         for line in lines {
             if line.isTruncated {
                 oversized.insert(line.offset)
             }
-            // Preserve ids/parents before a large text or image block. The
-            // shared structural prefix repair never invents a partial string.
             let data = line.isTruncated ? CodexJSONPrefix.repaired(line.data) : line.data
-            guard let data, let value = try? JSONDecoder().decode(JSONValue.self, from: data),
+            guard let data, let value = try? decoder.decode(JSONValue.self, from: data),
                 value["type"]?.stringValue != nil
             else {
                 invalid.insert(line.offset)
@@ -44,31 +48,81 @@ struct PiTranscriptReducer: ChatTranscriptReducer {
             }
             let record = Record(
                 offset: line.offset, length: line.length, value: value, isTruncated: line.isTruncated)
-            let existed = records.updateValue(record, forKey: line.offset) != nil
-            upsertOrdered(record, existed: existed)
+            if records.updateValue(record, forKey: line.offset) != nil {
+                hasDuplicates = true
+            }
+            batch.append(record)
         }
+
+        guard !batch.isEmpty else { return }
+
+        if hasDuplicates {
+            var seen: Set<UInt64> = []
+            seen.reserveCapacity(batch.count)
+            var deduped: [Record] = []
+            deduped.reserveCapacity(batch.count)
+            for record in batch.reversed() where seen.insert(record.offset).inserted {
+                deduped.append(record)
+            }
+            deduped.reverse()
+            batch = deduped
+        }
+
+        mergeOrdered(batch)
     }
 
-    private mutating func upsertOrdered(_ record: Record, existed: Bool) {
-        if !existed, let last = orderedRecords.last, last.offset < record.offset {
-            orderedRecords.append(record)
+    private mutating func mergeOrdered(_ incoming: [Record]) {
+        var batch = incoming
+        var isAscending = true
+        for index in 1..<batch.count where batch[index - 1].offset >= batch[index].offset {
+            isAscending = false
+            break
+        }
+        if !isAscending {
+            batch.sort { $0.offset < $1.offset }
+        }
+        if orderedRecords.isEmpty {
+            orderedRecords = batch
             return
         }
-        var low = 0
-        var high = orderedRecords.count
-        while low < high {
-            let mid = (low + high) / 2
-            if orderedRecords[mid].offset < record.offset {
-                low = mid + 1
+        if let existingLast = orderedRecords.last, let batchFirst = batch.first, existingLast.offset < batchFirst.offset {
+            orderedRecords.append(contentsOf: batch)
+            return
+        }
+        if let batchLast = batch.last, let existingFirst = orderedRecords.first, batchLast.offset < existingFirst.offset {
+            var combined: [Record] = []
+            combined.reserveCapacity(batch.count + orderedRecords.count)
+            combined.append(contentsOf: batch)
+            combined.append(contentsOf: orderedRecords)
+            orderedRecords = combined
+            return
+        }
+        var merged: [Record] = []
+        merged.reserveCapacity(orderedRecords.count + batch.count)
+        var existingIndex = 0
+        var batchIndex = 0
+        while existingIndex < orderedRecords.count && batchIndex < batch.count {
+            let existingOffset = orderedRecords[existingIndex].offset
+            let incomingOffset = batch[batchIndex].offset
+            if existingOffset < incomingOffset {
+                merged.append(orderedRecords[existingIndex])
+                existingIndex += 1
+            } else if incomingOffset < existingOffset {
+                merged.append(batch[batchIndex])
+                batchIndex += 1
             } else {
-                high = mid
+                merged.append(batch[batchIndex])
+                existingIndex += 1
+                batchIndex += 1
             }
         }
-        if low < orderedRecords.count, orderedRecords[low].offset == record.offset {
-            orderedRecords[low] = record
-        } else {
-            orderedRecords.insert(record, at: low)
+        if existingIndex < orderedRecords.count {
+            merged.append(contentsOf: orderedRecords[existingIndex...])
         }
+        if batchIndex < batch.count {
+            merged.append(contentsOf: batch[batchIndex...])
+        }
+        orderedRecords = merged
     }
 
     mutating func prepend(_ lines: [ChatLine]) { append(lines) }

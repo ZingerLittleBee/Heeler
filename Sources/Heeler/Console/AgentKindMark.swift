@@ -328,37 +328,69 @@ struct AgentWorkingArc: View {
     @Environment(\.isSidebarListShown) private var isSidebarListShown
 
     var body: some View {
-        AgentWorkingArcLayerView(
+        SpinningArcLayerView(
             lineWidth: lineWidth,
+            strokeColor: AgentStatus.working.inkUIColor,
+            startAngle: CGFloat(-50.0 * .pi / 180.0),
+            trimFraction: 0.72,
+            period: 1.2,
             isSpinning: !reduceMotion && scenePhase == .active && isSidebarListShown)
     }
 }
 
-private struct AgentWorkingArcLayerView: UIViewRepresentable {
+struct SpinningArcLayerView: UIViewRepresentable {
     let lineWidth: CGFloat
+    let strokeColor: UIColor
+    let startAngle: CGFloat
+    let trimFraction: CGFloat
+    let period: CFTimeInterval
     let isSpinning: Bool
 
     func makeUIView(context: Context) -> ArcView {
-        ArcView(lineWidth: lineWidth, isSpinning: isSpinning)
+        ArcView(
+            lineWidth: lineWidth,
+            strokeColor: strokeColor,
+            startAngle: startAngle,
+            trimFraction: trimFraction,
+            period: period,
+            isSpinning: isSpinning)
     }
 
     func updateUIView(_ view: ArcView, context: Context) {
-        view.configure(lineWidth: lineWidth, isSpinning: isSpinning)
+        view.configure(
+            lineWidth: lineWidth,
+            strokeColor: strokeColor,
+            startAngle: startAngle,
+            trimFraction: trimFraction,
+            period: period,
+            isSpinning: isSpinning)
     }
 
     final class ArcView: UIView {
-        private static let period: CFTimeInterval = 1.2
-        private static let animationKey = "heeler.workingArc.spin"
-        private static let startAngle = CGFloat(-50.0 * .pi / 180.0)
-        private static let endAngle = CGFloat((-50.0 + 0.72 * 360.0) * .pi / 180.0)
+        private static let animationKey = "heeler.spinningArc.spin"
 
         private let shapeLayer = CAShapeLayer()
         private var lineWidth: CGFloat
+        private var strokeColor: UIColor
+        private var startAngle: CGFloat
+        private var trimFraction: CGFloat
+        private var period: CFTimeInterval
         private var isSpinning: Bool
         private var lastBoundsSize: CGSize = .zero
 
-        init(lineWidth: CGFloat, isSpinning: Bool) {
+        init(
+            lineWidth: CGFloat,
+            strokeColor: UIColor,
+            startAngle: CGFloat,
+            trimFraction: CGFloat,
+            period: CFTimeInterval,
+            isSpinning: Bool
+        ) {
             self.lineWidth = lineWidth
+            self.strokeColor = strokeColor
+            self.startAngle = startAngle
+            self.trimFraction = trimFraction
+            self.period = period
             self.isSpinning = isSpinning
             super.init(frame: .zero)
             isUserInteractionEnabled = false
@@ -379,12 +411,33 @@ private struct AgentWorkingArcLayerView: UIViewRepresentable {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
-        func configure(lineWidth: CGFloat, isSpinning: Bool) {
-            if self.lineWidth != lineWidth {
+        func configure(
+            lineWidth: CGFloat,
+            strokeColor: UIColor,
+            startAngle: CGFloat,
+            trimFraction: CGFloat,
+            period: CFTimeInterval,
+            isSpinning: Bool
+        ) {
+            if self.lineWidth != lineWidth
+                || self.startAngle != startAngle
+                || self.trimFraction != trimFraction
+            {
                 self.lineWidth = lineWidth
+                self.startAngle = startAngle
+                self.trimFraction = trimFraction
                 shapeLayer.lineWidth = lineWidth
                 lastBoundsSize = .zero
                 setNeedsLayout()
+            }
+            if self.strokeColor !== strokeColor && !self.strokeColor.isEqual(strokeColor) {
+                self.strokeColor = strokeColor
+                updateStrokeColor()
+            }
+            if self.period != period {
+                self.period = period
+                shapeLayer.removeAnimation(forKey: Self.animationKey)
+                syncAnimation()
             }
             if self.isSpinning != isSpinning {
                 self.isSpinning = isSpinning
@@ -406,11 +459,12 @@ private struct AgentWorkingArcLayerView: UIViewRepresentable {
             shapeLayer.frame = bounds
             let radius = max(0, min(bounds.width, bounds.height) / 2 - lineWidth / 2)
             let center = CGPoint(x: bounds.midX, y: bounds.midY)
+            let endAngle = startAngle + trimFraction * .pi * 2
             shapeLayer.path = UIBezierPath(
                 arcCenter: center,
                 radius: radius,
-                startAngle: Self.startAngle,
-                endAngle: Self.endAngle,
+                startAngle: startAngle,
+                endAngle: endAngle,
                 clockwise: true
             ).cgPath
             CATransaction.commit()
@@ -418,23 +472,24 @@ private struct AgentWorkingArcLayerView: UIViewRepresentable {
         }
 
         private func updateStrokeColor() {
-            shapeLayer.strokeColor = AgentStatus.working.inkUIColor
+            shapeLayer.strokeColor = strokeColor
                 .resolvedColor(with: traitCollection).cgColor
         }
 
         private func syncAnimation() {
-            let shouldAnimate = isSpinning && window != nil && bounds.width > 0 && bounds.height > 0
+            let shouldAnimate =
+                isSpinning && window != nil && bounds.width > 0 && bounds.height > 0 && period > 0
             if shouldAnimate {
                 guard shapeLayer.animation(forKey: Self.animationKey) == nil else { return }
                 let spin = CABasicAnimation(keyPath: "transform.rotation.z")
                 spin.fromValue = 0.0
                 spin.toValue = Double.pi * 2
-                spin.duration = Self.period
+                spin.duration = period
                 spin.repeatCount = .infinity
                 spin.isRemovedOnCompletion = false
                 let mediaNow = CACurrentMediaTime()
                 let layerNow = shapeLayer.convertTime(mediaNow, from: nil)
-                let phase = mediaNow.truncatingRemainder(dividingBy: Self.period)
+                let phase = mediaNow.truncatingRemainder(dividingBy: period)
                 spin.beginTime = layerNow - phase
                 shapeLayer.add(spin, forKey: Self.animationKey)
             } else if shapeLayer.animation(forKey: Self.animationKey) != nil {

@@ -475,7 +475,7 @@ final class ConsoleListPresentationStore {
         let pinsRevision: UInt64
         let orderFreezeGeneration: UInt64
         let isOrderFrozen: Bool
-        let rawAgents: [ConsoleAgent]
+        let agentsRevision: UInt64
         let filteredHostIDs: Set<Host.ID>
         let trimmedSearch: String
         let statusFilter: Set<ConsoleAgentStatusFilter>
@@ -488,7 +488,7 @@ final class ConsoleListPresentationStore {
         let orderFreezeGeneration: UInt64
         let isOrderFrozen: Bool
         let hosts: [Host]
-        let rawAgents: [ConsoleAgent]
+        let agentsRevision: UInt64
         let hostStatuses: [Host.ID: EventsSessionStatus]
         let awaitingSnapshot: Set<Host.ID>
         let issues: [ConsoleHostStatusPresentation]
@@ -505,8 +505,8 @@ final class ConsoleListPresentationStore {
         let orderFreezeGeneration: UInt64
         let isOrderFrozen: Bool
         let hosts: [Host]
-        let rawAgents: [ConsoleAgent]
-        let savedStructures: [Host.ID: [ChatCachedWorkspace]]
+        let agentsRevision: UInt64
+        let savedStructuresRevision: UInt64
         let filteredHostIDs: Set<Host.ID>
         let trimmedSearch: String
         let statusFilter: Set<ConsoleAgentStatusFilter>
@@ -721,7 +721,8 @@ final class ConsoleListPresentationStore {
     ) -> FilteredAgentSlice {
         let freezeGen = orderFreezeGeneration
         let statusFilter = self.statusFilter
-        let rawAgents = console.chatDisplayAgents
+        _ = console.chatDisplayAgents
+        let agentsRevision = console.chatDisplayAgentsRevision
         let pinsRevision = console.pins.revision
         let trimmedSearch = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = FilteredAgentSliceKey(
@@ -730,7 +731,7 @@ final class ConsoleListPresentationStore {
             pinsRevision: pinsRevision,
             orderFreezeGeneration: freezeGen,
             isOrderFrozen: isOrderFrozen,
-            rawAgents: rawAgents,
+            agentsRevision: agentsRevision,
             filteredHostIDs: filteredHostIDs,
             trimmedSearch: trimmedSearch,
             statusFilter: statusFilter)
@@ -889,6 +890,9 @@ final class ConsoleListPresentationStore {
         let collapsedIDs = collapsedWorkspaceIDs
         let searched = searchedAgents(effectiveAgents, searchQuery: searchQuery)
         let agentsByHost = Dictionary(grouping: searched, by: \.hostID)
+        let allAgentsByHost = isSearching
+            ? Dictionary(grouping: effectiveAgents, by: \.hostID)
+            : agentsByHost
         let agentPositions = Dictionary(
             searched.enumerated().map { ($0.element.id, $0.offset) },
             uniquingKeysWith: { first, _ in first })
@@ -908,41 +912,52 @@ final class ConsoleListPresentationStore {
                 let hostAgents = agentsByHost[host.id] ?? []
                 let buckets = Dictionary(grouping: hostAgents, by: \.agent.workspaceID)
                 var order: [String] = []
-                for agent in hostAgents where !order.contains(agent.agent.workspaceID) {
+                var seenOrder: Set<String> = []
+                for agent in hostAgents where seenOrder.insert(agent.agent.workspaceID).inserted {
                     order.append(agent.agent.workspaceID)
                 }
 
-                // Nesting is decided on every Agent of the Host, so a search
-                // that matches only a worktree still finds its main checkout.
-                // Workspaces exist here only through their Agents, or through
-                // the saved structure, whose Workspaces had Agents at the last
-                // snapshot: a main checkout with neither is not projected and
-                // cannot be a parent.
-                let everyAgent = effectiveAgents.filter { $0.hostID == host.id }
-                let allBuckets = Dictionary(grouping: everyAgent, by: \.agent.workspaceID)
+                let everyAgent = allAgentsByHost[host.id] ?? []
+                let allBuckets = isSearching
+                    ? Dictionary(grouping: everyAgent, by: \.agent.workspaceID)
+                    : buckets
                 let saved = savedStructures[host.id] ?? []
                 let savedByID = Dictionary(saved.map { ($0.id, $0) }) { first, _ in first }
                 var allOrder: [String] = []
-                for agent in everyAgent where !allOrder.contains(agent.agent.workspaceID) {
+                var seenAllOrder: Set<String> = []
+                for agent in everyAgent where seenAllOrder.insert(agent.agent.workspaceID).inserted {
                     allOrder.append(agent.agent.workspaceID)
                 }
-                for workspace in saved where !allOrder.contains(workspace.id) {
+                for workspace in saved where seenAllOrder.insert(workspace.id).inserted {
                     allOrder.append(workspace.id)
                 }
-                func checkout(_ workspaceID: String) -> RepositoryCheckout? {
-                    allBuckets[workspaceID]?.compactMap(\.repositoryCheckout).first
+                var checkoutByWorkspace: [String: RepositoryCheckout] = [:]
+                checkoutByWorkspace.reserveCapacity(allOrder.count)
+                for workspaceID in allOrder {
+                    if let info = allBuckets[workspaceID]?.first(where: { $0.repositoryCheckout != nil })?.repositoryCheckout
                         ?? savedByID[workspaceID]?.checkout
+                    {
+                        checkoutByWorkspace[workspaceID] = info
+                    }
                 }
-                func mainCheckouts(_ repoKey: String, in ids: [String]) -> [String] {
-                    ids.filter {
-                        let info = checkout($0)
-                        return info?.repoKey == repoKey && info?.isLinkedWorktree == false
+                var mainCheckoutByRepo: [String: String] = [:]
+                for workspaceID in order {
+                    if let info = checkoutByWorkspace[workspaceID], !info.isLinkedWorktree,
+                        mainCheckoutByRepo[info.repoKey] == nil
+                    {
+                        mainCheckoutByRepo[info.repoKey] = workspaceID
+                    }
+                }
+                for workspaceID in allOrder {
+                    if let info = checkoutByWorkspace[workspaceID], !info.isLinkedWorktree,
+                        mainCheckoutByRepo[info.repoKey] == nil
+                    {
+                        mainCheckoutByRepo[info.repoKey] = workspaceID
                     }
                 }
                 func parent(of workspaceID: String) -> String? {
-                    guard let info = checkout(workspaceID), info.isLinkedWorktree else { return nil }
-                    return mainCheckouts(info.repoKey, in: order).first
-                        ?? mainCheckouts(info.repoKey, in: allOrder).first
+                    guard let info = checkoutByWorkspace[workspaceID], info.isLinkedWorktree else { return nil }
+                    return mainCheckoutByRepo[info.repoKey]
                 }
                 var parentOf: [String: String] = [:]
                 for workspaceID in order {
@@ -952,9 +967,6 @@ final class ConsoleListPresentationStore {
                 for workspaceID in order {
                     if let parent = parentOf[workspaceID] { childrenOf[parent, default: []].append(workspaceID) }
                 }
-                // A saved worktree none of whose Agents is listed yet still makes
-                // its main checkout's card a repository's. It has no rows; a
-                // search, which lists only matches, leaves it out.
                 if !isSearching {
                     for workspace in saved where buckets[workspace.id] == nil {
                         guard let parent = parent(of: workspace.id) else { continue }
@@ -977,9 +989,8 @@ final class ConsoleListPresentationStore {
                         hostName: host.hostName, agents: members(workspaceID),
                         isCollapsed: !isSearching && collapsedIDs.contains(id),
                         parentID: parentID)
-                    if let info = checkout(workspaceID) {
+                    if let info = checkoutByWorkspace[workspaceID] {
                         section.checkout = info
-                        // Every Agent of a Host shortens its paths alike.
                         section.pathText = (allBuckets[workspaceID]?.first ?? everyAgent.first)?
                             .displayPath(info.checkoutPath)
                     }
@@ -1221,7 +1232,8 @@ final class ConsoleListPresentationStore {
         let freezeGen = orderFreezeGeneration
         let statusFilter = self.statusFilter
         let collapsedHosts = self.collapsedHostIDs
-        let rawAgents = console.chatDisplayAgents
+        _ = console.chatDisplayAgents
+        let agentsRevision = console.chatDisplayAgentsRevision
         let pinsRevision = console.pins.revision
         let hostStatuses = console.hostStatuses
         let awaitingSnapshot = console.hostsAwaitingSnapshot
@@ -1234,7 +1246,7 @@ final class ConsoleListPresentationStore {
             orderFreezeGeneration: freezeGen,
             isOrderFrozen: isOrderFrozen,
             hosts: hosts,
-            rawAgents: rawAgents,
+            agentsRevision: agentsRevision,
             hostStatuses: hostStatuses,
             awaitingSnapshot: awaitingSnapshot,
             issues: issues,
@@ -1287,9 +1299,11 @@ final class ConsoleListPresentationStore {
         let freezeGen = orderFreezeGeneration
         let statusFilter = self.statusFilter
         let collapsedWorkspaces = self.collapsedWorkspaceIDs
-        let rawAgents = console.chatDisplayAgents
+        _ = console.chatDisplayAgents
+        let agentsRevision = console.chatDisplayAgentsRevision
         let pinsRevision = console.pins.revision
         let savedStructures = console.savedWorkspaceStructures
+        let savedStructuresRevision = console.savedWorkspaceStructuresRevision
         let trimmedSearch = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = ConsoleWorkspaceCardsCacheKey(
             consoleID: ObjectIdentifier(console),
@@ -1298,8 +1312,8 @@ final class ConsoleListPresentationStore {
             orderFreezeGeneration: freezeGen,
             isOrderFrozen: isOrderFrozen,
             hosts: hosts,
-            rawAgents: rawAgents,
-            savedStructures: savedStructures,
+            agentsRevision: agentsRevision,
+            savedStructuresRevision: savedStructuresRevision,
             filteredHostIDs: filteredHostIDs,
             trimmedSearch: trimmedSearch,
             statusFilter: statusFilter,

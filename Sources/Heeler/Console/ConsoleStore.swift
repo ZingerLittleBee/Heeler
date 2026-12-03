@@ -106,6 +106,7 @@ final class ConsoleStore {
     /// Live rows plus saved Chat entry points while a Host is unproven. The
     /// separate `agents` property remains the only realtime inventory.
     private(set) var chatDisplayAgents: [ConsoleAgent] = []
+    @ObservationIgnored private(set) var chatDisplayAgentsRevision: UInt64 = 0
     /// The saved entries among `chatDisplayAgents`, each with its Host's
     /// readiness, so its row reads as saved rather than as an Agent that is
     /// running. Live Agents have no entry.
@@ -114,6 +115,7 @@ final class ConsoleStore {
     /// Hosts whose rows may be saved Chat entries, so By Workspace groups
     /// those entries as it grouped the live Agents.
     private(set) var savedWorkspaceStructures: [Host.ID: [ChatCachedWorkspace]] = [:]
+    @ObservationIgnored private(set) var savedWorkspaceStructuresRevision: UInt64 = 0
     /// The connection each Host's platform was last asked on.
     @ObservationIgnored private var hostPlatformGenerations: [Host.ID: UInt64] = [:]
 
@@ -4059,7 +4061,10 @@ final class ConsoleStore {
                 first, _ in first
             }
         }
-        if chatDisplayAgents != nextDisplay { chatDisplayAgents = nextDisplay }
+        if chatDisplayAgents != nextDisplay {
+            chatDisplayAgents = nextDisplay
+            chatDisplayAgentsRevision &+= 1
+        }
         if savedChatEntries != nextSavedEntries { savedChatEntries = nextSavedEntries }
         var nextStructures: [Host.ID: [ChatCachedWorkspace]] = [:]
         for projection in projections.values where showsSavedChats(for: projection) {
@@ -4068,6 +4073,7 @@ final class ConsoleStore {
         }
         if savedWorkspaceStructures != nextStructures {
             savedWorkspaceStructures = nextStructures
+            savedWorkspaceStructuresRevision &+= 1
         }
     }
 

@@ -294,7 +294,9 @@ extension HerdrCoreSessionBinder {
         let brain = RemoteFilePath.join(root, "brain")
         guard RemoteFilePath.isAcceptable(brain),
             let listing = try await files.list(
-                RemoteFileListingRequest(directory: brain, kinds: [.directory], maximumEntries: 5_000))
+                RemoteFileListingRequest(
+                    directory: brain, kinds: [.directory], maximumEntries: 5_000,
+                    sortOrder: .newestModifiedFirst))
         else { return [] }
         let folders = listing.entries
             .compactMap { entry -> (session: String, modified: UInt32)? in

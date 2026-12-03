@@ -255,7 +255,8 @@ struct HostConversationReader: Sendable {
             let listing = try await files.list(
                 RemoteFileListingRequest(
                     directory: projects, kinds: [.directory, .symlink],
-                    maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap))
+                    maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap,
+                    sortOrder: .newestModifiedFirst))
         else { return [] }
         let folders = listing.entries
             .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
@@ -419,7 +420,7 @@ struct HostConversationReader: Sendable {
             let entries = try await files.listUUIDNamed(
                 RemoteFileListingRequest(
                     directory: RemoteFilePath.join(root, "conversations"), kinds: [.regular],
-                    nameSuffixes: [".db", ".db-wal"]))
+                    nameSuffixes: [".db", ".db-wal"], sortOrder: .newestModifiedFirst))
         else { return [] }
         var latest: [String: UInt32] = [:]
         for entry in entries {
@@ -454,7 +455,8 @@ struct HostConversationReader: Sendable {
             let listing = try await files.list(
                 RemoteFileListingRequest(
                     directory: sessions, kinds: [.directory, .symlink],
-                    maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap))
+                    maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap,
+                    sortOrder: .newestModifiedFirst))
         else { return [] }
         let folders = listing.entries
             .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
@@ -505,7 +507,8 @@ struct HostConversationReader: Sendable {
             let listing = try await files.list(
                 RemoteFileListingRequest(
                     directory: sessions, kinds: [.directory, .symlink],
-                    maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap))
+                    maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap,
+                    sortOrder: .newestModifiedFirst))
         else { return [] }
         let groups = listing.entries
             .sorted { ($0.status.modificationTime ?? 0) > ($1.status.modificationTime ?? 0) }
@@ -566,7 +569,8 @@ struct HostConversationReader: Sendable {
             let listing = try await files.list(
                 RemoteFileListingRequest(
                     directory: sessions, kinds: [.directory, .symlink],
-                    maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap))
+                    maximumEntries: ChatHostFiles.listingEntryCap, maximumScanned: ChatHostFiles.listingScanCap,
+                    sortOrder: .newestModifiedFirst))
         else { return [] }
         let folders = listing.entries
             .filter { $0.name.hasPrefix("-") }
