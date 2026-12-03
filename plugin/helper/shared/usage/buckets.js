@@ -39,10 +39,27 @@ function calendarDays(timeZone) {
     return dates.get(timestamp);
   };
 }
+const part = (key, name) => ({ [key]: name, totalTokens: 0, estimatedCostUSD: 0, unpricedTokens: 0 });
+function addPart(parts, key, name, totalTokens, estimatedCostUSD, unpricedTokens) {
+  if (!parts.has(name)) parts.set(name, part(key, name));
+  const entry = parts.get(name);
+  entry.totalTokens += totalTokens;
+  entry.estimatedCostUSD += estimatedCostUSD;
+  entry.unpricedTokens += unpricedTokens;
+}
+function periodParts(days, key, limit = Infinity) {
+  const merged = new Map();
+  for (const parts of days) {
+    for (const [name, entry] of parts) addPart(merged, key, name, entry.totalTokens, entry.estimatedCostUSD, entry.unpricedTokens);
+  }
+  return [...merged.values()].sort((a, b) => b.totalTokens - a.totalTokens || a[key].localeCompare(b[key])).slice(0, limit)
+    .map(entry => ({ ...entry, estimatedCostUSD: entry.totalTokens > 0 && entry.unpricedTokens === entry.totalTokens ? null : Math.max(0, entry.estimatedCostUSD) }));
+}
 /** Token Usage over buckets already chosen for one program or Account. */
-function tokenUsage(buckets, dates, dayInZone) {
+function tokenUsage(buckets, dates, dayInZone, breakdowns) {
   const daily = dates.map(date => ({ date, tokens: zeroTokens(), estimatedCostUSD: 0, unpricedTokens: 0 }));
   const byDay = new Map(daily.map(day => [day.date, day]));
+  const dayParts = new Map(dates.map(date => [date, { models: new Map(), directories: new Map() }]));
   const models = new Map();
   const directories = new Map();
   let hasData = false;
@@ -58,6 +75,9 @@ function tokenUsage(buckets, dates, dayInZone) {
     addTokens(group.tokens, bucket.tokens);
     group.estimatedCostUSD += bucket.estimatedCostUSD || 0;
     group.unpricedTokens += unpricedTokens;
+    const parts = dayParts.get(day.date);
+    addPart(isDirectory ? parts.directories : parts.models, isDirectory ? "path" : "model", name,
+      bucket.tokens.total || 0, bucket.estimatedCostUSD || 0, unpricedTokens);
     if (!isDirectory) {
       addTokens(day.tokens, bucket.tokens);
       day.estimatedCostUSD += bucket.estimatedCostUSD || 0;
@@ -74,8 +94,14 @@ function tokenUsage(buckets, dates, dayInZone) {
     }
     return pricedSummary(total);
   };
+  const breakdown = days => ({
+    models: periodParts(days.map(day => dayParts.get(day.date).models), "model"),
+    directories: periodParts(days.map(day => dayParts.get(day.date).directories), "path", 10),
+  });
+  const period = days => breakdowns ? { ...sum(days), ...breakdown(days) } : sum(days);
   return hasData ? {
-    state: "ok", totals: { today: sum(daily.slice(-1)), last7Days: sum(daily.slice(-7)), last30Days: sum(daily) }, daily: daily.map(pricedSummary),
+    state: "ok", totals: { today: period(daily.slice(-1)), last7Days: period(daily.slice(-7)), last30Days: period(daily) },
+    daily: daily.map(day => breakdowns ? { ...pricedSummary(day), ...breakdown([day]) } : pricedSummary(day)),
     models: [...models.values()].sort((a, b) => b.tokens.total - a.tokens.total || a.model.localeCompare(b.model)).map(model => ({ ...pricedSummary(model), priced: model.unpricedTokens === 0 })),
     directories: [...directories.values()].sort((a, b) => b.tokens.total - a.tokens.total || a.path.localeCompare(b.path)).slice(0, 10).map(pricedSummary),
   } : { state: "noData" };
@@ -93,7 +119,7 @@ export function reportFromSnapshot(snapshot, timeZone, refreshing, now = Date.no
   const today = dayInZone(now);
   const dates = Array.from({ length: 30 }, (_, index) => new Date(Date.parse(today + "T12:00:00Z") - (29 - index) * 86_400_000).toISOString().slice(0, 10));
   const errors = snapshot?.errors || {};
-  const usage = (buckets, error) => error ? { state: "error", reason: error } : tokenUsage(buckets, dates, dayInZone);
+  const usage = (buckets, error, breakdowns = false) => error ? { state: "error", reason: error } : tokenUsage(buckets, dates, dayInZone, breakdowns);
   // Without a reading, limits are not read yet while a run will read them;
   // with no run (failures paused it, or none could start) that read failed.
   const limits = reading => expireLimitWindows(reading
@@ -115,7 +141,7 @@ export function reportFromSnapshot(snapshot, timeZone, refreshing, now = Date.no
   // The program's error covers the Accounts its snapshot counted (before
   // Accounts, the Default one); an Account added since is not counted yet.
   const countedBefore = Array.isArray(snapshot?.countedAccounts) ? snapshot.countedAccounts : ["default"];
-  const claude = { program: "claude", tokenUsage: usage([...counted.values()].flat(), errors.claude),
+  const claude = { program: "claude", tokenUsage: usage([...counted.values()].flat(), errors.claude, true),
     usageLimits: claudeLimitsOf(snapshot?.usageLimits?.claude),
     accounts: accounts.map(({ id, isDefault, name, directory, state }) => state !== "ok" ? { id, isDefault, name, directory, state } : {
       id, isDefault, name, directory, state,
@@ -128,7 +154,7 @@ export function reportFromSnapshot(snapshot, timeZone, refreshing, now = Date.no
   // snapshot counted.
   const codexBefore = Array.isArray(snapshot?.countedCodexAccounts) ? snapshot.countedCodexAccounts : ["default"];
   const codexReading = snapshot?.usageLimits?.codex;
-  const codex = { program: "codex", tokenUsage: usage([...codexCounted.values()].flat(), errors.codex), usageLimits: codexLimitsOf(codexReading),
+  const codex = { program: "codex", tokenUsage: usage([...codexCounted.values()].flat(), errors.codex, true), usageLimits: codexLimitsOf(codexReading),
     ...(others.codex ? {
       accounts: codexAccounts.map(({ id, isDefault, name, directory, state }) => state !== "ok" ? { id, isDefault, name, directory, state } : {
         id, isDefault, name, directory, state,
@@ -139,7 +165,7 @@ export function reportFromSnapshot(snapshot, timeZone, refreshing, now = Date.no
     } : {}) };
   const agyBefore = Array.isArray(snapshot?.countedAgyAccounts) ? snapshot.countedAgyAccounts : ["default"];
   const agyReading = snapshot?.usageLimits?.agy;
-  const agy = { program: "agy", tokenUsage: usage([...agyCounted.values()].flat(), errors.agy), usageLimits: agyLimitsOf(agyReading),
+  const agy = { program: "agy", tokenUsage: usage([...agyCounted.values()].flat(), errors.agy, true), usageLimits: agyLimitsOf(agyReading),
     ...(others.agy ? {
       accounts: agyAccounts.map(({ id, isDefault, name, directory, state }) => state !== "ok" ? { id, isDefault, name, directory, state } : {
         id, isDefault, name, directory, state,

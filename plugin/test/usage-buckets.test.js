@@ -3,6 +3,12 @@ import assert from "node:assert/strict";
 import { reportFromSnapshot } from "../src/usage/buckets.js";
 
 const claude = { accounts: [{ id: "default", isDefault: true, name: null, directory: "/home/u/.claude", state: "ok" }] };
+const accountUsage = usage => {
+  if (usage.state !== "ok") return usage;
+  const { totals, daily, ...rest } = usage;
+  return { ...rest, totals: Object.fromEntries(Object.entries(totals).map(([range, { models, directories, ...summary }]) => [range, summary])),
+    daily: daily.map(({ models, directories, ...day }) => day) };
+};
 
 function snapshotFor(timestamps) {
   return { complete: true, coveredSince: Date.parse(timestamps[0]), buckets: timestamps.flatMap(timestamp =>
@@ -132,7 +138,7 @@ test("without Codex Accounts, the Codex entry lists only its Default Account bes
   const { accounts, accountSuggestions, ...program } = reportFromSnapshot(snapshot, "UTC", false, Date.parse("2026-03-08T12:00:00Z"), false,
     { ...claude, programs: { codex } }).programs[1];
   assert.deepEqual(program, before);
-  assert.deepEqual(accounts, [{ ...codex.accounts[0], tokenUsage: before.tokenUsage, usageLimits: before.usageLimits }]);
+  assert.deepEqual(accounts, [{ ...codex.accounts[0], tokenUsage: accountUsage(before.tokenUsage), usageLimits: before.usageLimits }]);
   assert.deepEqual(accountSuggestions, []);
 });
 
