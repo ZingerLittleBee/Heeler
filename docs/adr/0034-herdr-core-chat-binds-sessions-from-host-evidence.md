@@ -775,3 +775,26 @@ Agent, so a wrapping shell or an unrelated runtime is never taken, and a wrong
 pick still binds nothing without a matching pid and start. Rex passes its
 foreground's argv0 and script for that reading. Windows keeps its runtime rule,
 and Linux needs neither, since a Bun program's kernel name there is its title.
+
+## Update 2026-12-03: Antigravity CLI's arguments no longer keep the terminal
+
+An agy that New Agent started from a launch preset with
+`--dangerously-skip-permissions` stopped at its folder trust prompt in the
+terminal, because only an agy with nothing after its name could read as having
+no conversation yet. The maintainer asked that its arguments not count.
+
+- **No conversation yet** now needs only what the open files and the process
+  tree say: the Terminal's foreground is the agy, it holds no conversation's
+  lock, folder or database, and no other `agy` runs under it. Its argv is not
+  read.
+- **What that gives up.** A second agy opened with `--conversation` on a
+  conversation another agy holds never takes the lock. On macOS it holds that
+  conversation's folder and database, which still keeps it at cannot tell. On
+  Linux it holds none of them about 30 s after it starts, and then reads as
+  having no conversation yet: Chat shows none, a Send goes into that
+  conversation, and Chat waits for a lock that never comes. That is the state
+  already accepted above for an agy that reaches such a conversation with its
+  own `/resume`.
+- **Heeler's own launch** of `agy` reads as still starting until the core's
+  first sample whatever arguments follow its name, a resume by id included,
+  whose lock then binds it.

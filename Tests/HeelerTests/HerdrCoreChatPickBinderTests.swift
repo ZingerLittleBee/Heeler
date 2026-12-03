@@ -790,22 +790,22 @@ struct HerdrCoreChatPickBinderTests {
         #expect(await rig.log.cleared.isEmpty)
     }
 
-    /// Any argument may open a conversation another agy holds, which it never locks
-    /// and on Linux holds no file of after about 30 s, as may an argv the core did
-    /// not report.
+    /// Its arguments do not count: holding no conversation's file, it has none yet,
+    /// even one opened with `--conversation` on a conversation another agy holds,
+    /// which on Linux holds none of its files after about 30 s (ADR 0034).
     @Test(arguments: [
-        ["agy", "-c"],
+        ["agy", "--dangerously-skip-permissions"],
         ["agy", "--model", "x"],
+        ["agy", "-c"],
         ["agy", "--conversation", uuid],
         ["agy", "--conversation=\(uuid)"],
-        ["agy", ""],
         [],
     ])
-    func anAntigravityCLIStartedWithAnythingAfterItsNameCannotTell(_ argv: [String]) async throws {
+    func anAntigravityCLIStartedWithArgumentsHoldingNoConversationHasNoneYet(_ argv: [String]) async throws {
         let rig = await Rig(.agy)
         await Self.agyTyped(rig, holding: Self.agyAtItsPrompt)
 
-        #expect(try await rig.binder.check(try Self.agyTypedRecord(argv: argv)) == .unavailable(.cannotTellSession(.agy)))
+        #expect(try await rig.binder.check(try Self.agyTypedRecord(argv: argv)) == .unavailable(.noConversationYet(.agy)))
     }
 
     /// A wrapper the user runs as `agy`, with the real one under it: the argv the

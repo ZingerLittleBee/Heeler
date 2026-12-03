@@ -321,3 +321,12 @@ sent the detail back to the terminal, and no dialog of it took a card's keys.
 - **Approvals** of a bound conversation take the rule above: a card answers
   the one unanswered call in the record.
 - Commands, Skills and the agent keys still use the terminal.
+
+## Update 2026-12-03: Antigravity CLI's arguments no longer count
+
+[ADR 0034's update of the same day](0034-herdr-core-chat-binds-sessions-from-host-evidence.md#update-2026-12-03-antigravity-clis-arguments-no-longer-keep-the-terminal)
+drops the rule that only an agy started with nothing after its name has no
+conversation yet. On a Rex Host the binder no longer reads the agy process's
+argument vector, so an agy that New Agent started with a launch preset's
+arguments opens Chat at its trust prompt like a bare one, and the process read
+asks only for `HOME` and the open files.

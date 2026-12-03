@@ -20,7 +20,7 @@ Entries reference the pull request that made the change.
 - Resume a Claude Code, Codex or Antigravity CLI conversation saved on a Host. Choose **Resume** from the Agents tab's **+** menu or under **No Agents**, or press ⌥⌘N, to see the Host's conversations from the last 30 days grouped by directory, read one, and resume it in the Workspace already open at its directory, or in a new one there. A conversation that an Agent already has open opens that Agent instead. (PR #966)
 - Switch a running Claude Code, Codex or Antigravity CLI Agent to another of its conversations from **Chat**: type `/resume`, pick a conversation and read it, then switch. The Agent switches in its own terminal and Chat follows, noting the conversation you left, or says so when it can't confirm the switch and offers the terminal. Not offered on native Windows Hosts. (PR #966)
 - Read the new [Herdr page](https://heelerapp.com/herdr) on the website, on using Heeler with Herdr TUI and the Herdr desktop app, and the new [Agent Notifications guide](https://docs.heelerapp.com/notifications) in the docs, in English and Chinese. (PR #958)
-- Open an Antigravity CLI Agent's **Chat** on macOS and Linux Rex Hosts before its first conversation. Answer its folder trust prompt from a card, send the first message from Chat, and answer its approvals there afterwards instead of switching to its terminal. This works for an `agy` started with no arguments; commands still go through the terminal. (PR #956)
+- Open an Antigravity CLI Agent's **Chat** on macOS and Linux Rex Hosts before its first conversation. Answer its folder trust prompt from a card, send the first message from Chat, and answer its approvals there afterwards instead of switching to its terminal. Commands still go through the terminal. (PR #956)
 - See Claude Code's notices, such as a plugin's messages, in **Chat** as small gray lines, and tap a command's output that ends in "…", such as `/context`, to see all of it. (PR #946)
 
 ### Changed
@@ -36,6 +36,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Open an Antigravity CLI Agent's **Chat** before its first message when `agy` starts with arguments, such as a launch preset's `--dangerously-skip-permissions`, on Rex and Herdr Core Hosts on macOS and Linux. It showed the terminal until the first message went in from there. (PR #TBD)
 - Show the same fields in **Settings › Agent List Fields** as the Agents list while a Herdr TUI Host's fields are still loading, such as on a slow link. Settings showed Heeler's own fields until they arrived, while the list already used the ones from the last connection, so a choice looked lost when Settings then switched. (PR #980)
 - List Agents installed with npm, such as Codex from `npm i -g @openai/codex`, under **New Agent** on a Herdr TUI Host when Node.js comes from nvm, fnm, Volta or another version manager, or npm installs into a prefix of its own. They were missing even though they ran in the Host's terminal. (PR #975)
 - Show what a new Droid Agent is waiting for in **Chat** on herdr-core, tmux and Rex Hosts: its folder trust prompt or sign-in, then its new session, which Droid confirms up to half a minute later. Chat asked you to install Heeler's Droid hook although it was installed, and followed the session only after you tapped **Check Again**. (PR #979)
