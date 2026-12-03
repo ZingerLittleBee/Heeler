@@ -37,6 +37,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Stop the **Terminals** list from briefly flashing **Connection Paused** when returning to the app after background suspension, or flashing **No Terminals** while a newly added Host or another Server on the same Host is still connecting; it now stays on the Host connecting state until terminals arrive or every Server settles. (PR #992)
 - Keep **Chat** open for every Chat-supported Agent when **Chat** is chosen, even while a Host is still connecting or slow to answer, when a conversation cannot be identified (including Antigravity CLI on a Rex Host), or after a core restarts. **Chat** now shows the matching status screen with **Retry Now** / **Check Again** and **Show Agent Terminal** instead of falling back to the terminal or getting stuck on **Looking for the conversation…**. (PR #990)
 - Show an Agent's terminal when its detail opens on the terminal and switches to **Chat** and back before the terminal appears, such as a new Antigravity CLI Agent while Heeler looks for its conversation. It stayed on **Connecting…** until you left the Agent and came back. (PR #990)
 - Open an Antigravity CLI Agent's **Chat** before its first message when `agy` starts with arguments, such as a launch preset's `--dangerously-skip-permissions`, on Rex and Herdr Core Hosts on macOS and Linux. It showed the terminal until the first message went in from there. (PR #990)
