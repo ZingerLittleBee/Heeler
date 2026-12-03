@@ -26,6 +26,15 @@ extension SSHSFTPEntryKind {
     }
 }
 
+extension SSHSFTPEntrySortOrder {
+    init(_ order: RemoteFileListingSortOrder) {
+        switch order {
+        case .nameAscending: self = .nameAscending
+        case .newestModifiedFirst: self = .newestModifiedFirst
+        }
+    }
+}
+
 extension RemoteFileStatus {
     init(_ status: SSHSFTPFileStatus) {
         self.init(

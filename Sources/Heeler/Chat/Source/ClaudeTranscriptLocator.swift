@@ -374,7 +374,9 @@ extension ClaudeTranscriptLocator {
     static func transcripts(inProject folder: String, files: ChatHostFiles) async throws -> [ClaudeListedTranscript]? {
         guard
             let entries = try await files.listUUIDNamed(
-                RemoteFileListingRequest(directory: folder, kinds: [.regular], nameSuffixes: [".jsonl"]))
+                RemoteFileListingRequest(
+                    directory: folder, kinds: [.regular], nameSuffixes: [".jsonl"],
+                    sortOrder: .newestModifiedFirst))
         else { return nil }
         return entries.compactMap { entry in
             guard (entry.status.size ?? 0) > 0,

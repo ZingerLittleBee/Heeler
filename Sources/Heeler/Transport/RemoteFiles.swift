@@ -45,18 +45,20 @@ struct RemoteFileEntry: Sendable, Equatable {
 
 /// Which entries of one directory a listing keeps. The Host filters while it
 /// reads, so a directory of thousands of rollouts costs only the matches.
+enum RemoteFileListingSortOrder: Sendable, Equatable {
+    case nameAscending
+    case newestModifiedFirst
+}
+
 struct RemoteFileListingRequest: Sendable, Equatable {
     let directory: String
-    /// Kinds to keep; empty keeps every kind.
     let kinds: Set<RemoteFileKind>
     let namePrefix: String?
-    /// The name must end with one of these; empty accepts any ending.
     let nameSuffixes: [String]
     let nameContains: String?
-    /// At most this many matches come back, sorted by name.
     let maximumEntries: Int
-    /// The read stops after this many names.
     let maximumScanned: Int
+    let sortOrder: RemoteFileListingSortOrder
 
     init(
         directory: String,
@@ -65,7 +67,8 @@ struct RemoteFileListingRequest: Sendable, Equatable {
         nameSuffixes: [String] = [],
         nameContains: String? = nil,
         maximumEntries: Int = 500,
-        maximumScanned: Int = 5_000
+        maximumScanned: Int = 5_000,
+        sortOrder: RemoteFileListingSortOrder = .nameAscending
     ) {
         self.directory = directory
         self.kinds = kinds
@@ -74,6 +77,7 @@ struct RemoteFileListingRequest: Sendable, Equatable {
         self.nameContains = nameContains
         self.maximumEntries = maximumEntries
         self.maximumScanned = maximumScanned
+        self.sortOrder = sortOrder
     }
 }
 

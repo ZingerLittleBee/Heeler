@@ -1275,7 +1275,8 @@ actor HeelerSSHTransport: Transport {
             nameSuffixes: request.nameSuffixes,
             nameContains: request.nameContains,
             maximumEntries: request.maximumEntries,
-            maximumScanned: request.maximumScanned)
+            maximumScanned: request.maximumScanned,
+            sortOrder: SSHSFTPEntrySortOrder(request.sortOrder))
         return try await withHostFileClient(path: request.directory) { client, directory in
             try await client.listEntries(at: directory, matching: query, timeout: timeout)
                 .map(RemoteFileListing.init)

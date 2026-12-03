@@ -2203,6 +2203,9 @@ actor SessionDriver {
                 guard let dirID = opened else { return nil }
                 do {
                     var matches: [SSHSFTPEntry] = []
+                    var truncated = false
+                    let trimThreshold =
+                        query.maximumEntries <= Int.max / 2 ? query.maximumEntries * 2 : Int.max
                     var scanned = 0
                     var lostBatches = 0
                     var incomplete = false
@@ -2217,13 +2220,17 @@ actor SessionDriver {
                         case .lostBatch:
                             incomplete = true
                             lostBatches += 1
-                            // Each lost batch is consumed, so this ends;
-                            // the cap only bounds a server that never
-                            // sends a decodable name.
                             if lostBatches >= Self.maximumLostReaddirBatches { break scan }
                         case .entry(let entry):
                             scanned += 1
-                            if query.matches(entry) { matches.append(entry) }
+                            if query.matches(entry) {
+                                matches.append(entry)
+                                if matches.count >= trimThreshold {
+                                    matches.sort(by: query.sortOrder.isOrderedBefore)
+                                    matches.removeSubrange(query.maximumEntries...)
+                                    truncated = true
+                                }
+                            }
                             if scanned >= query.maximumScanned {
                                 incomplete = true
                                 break scan
@@ -2234,9 +2241,11 @@ actor SessionDriver {
                         sftpID: id,
                         fileID: dirID,
                         timeout: timeout)
+                    matches.sort(by: query.sortOrder.isOrderedBefore)
+                    let isTruncated = truncated || matches.count > query.maximumEntries
                     return SSHSFTPEntryListing(
-                        matches: matches,
-                        query: query,
+                        entries: Array(matches.prefix(query.maximumEntries)),
+                        truncated: isTruncated,
                         scanIncomplete: incomplete)
                 } catch {
                     try? await closeSFTPFileWithinUse(
