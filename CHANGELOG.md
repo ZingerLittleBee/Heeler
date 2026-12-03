@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Keep an unsent draft, and text typed into a question card such as **Other**, when Heeler quits or crashes: it comes back when you open the Agent again, until you send it, for up to 30 days. Attached images don't come back. (PR #981)
 - See which shells are running a command in the **Terminals** list: a shell's row shows the command, such as `npm run dev`, beside its title once it has run for a second, and a collapsed Workspace or Host counts its running shells. On Rex Hosts it shows the program, such as `make`. Herdr TUI Hosts don't report it. (PR #TBD)
 - Resume a Pi, Oh My Pi, Grok Build, OpenCode, Droid, Devin CLI or Amp conversation saved on a Host from **Resume**, beside Claude Code, Codex and Antigravity CLI conversations, and switch a running Oh My Pi, Grok Build, Droid or Devin CLI Agent to another of its conversations from **Chat** with `/resume`. Pi, OpenCode and Amp only open their own pickers for that, so their Agents switch from the terminal. Amp lists the threads started on that Host, which takes a connection to Amp's servers. (PR #978)
 - Turn on **Detailed Alerts** for a Herdr TUI Host in **Settings › Notifications** to see which Agent a notification is about: its title names the workspace and tab, and its body the status, Agent kind and launch folder, such as `Done · Claude in ~/project`. It is off by default and needs the updated Heeler plugin on the Host. (PR #429)
