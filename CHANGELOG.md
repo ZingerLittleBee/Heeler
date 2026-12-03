@@ -36,6 +36,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Show an Agent's terminal when its detail opens on the terminal and switches to **Chat** and back before the terminal appears, such as a new Antigravity CLI Agent while Heeler looks for its conversation. It stayed on **Connecting…** until you left the Agent and came back. (PR #TBD)
 - Open an Antigravity CLI Agent's **Chat** before its first message when `agy` starts with arguments, such as a launch preset's `--dangerously-skip-permissions`, on Rex and Herdr Core Hosts on macOS and Linux. It showed the terminal until the first message went in from there. (PR #TBD)
 - Show the same fields in **Settings › Agent List Fields** as the Agents list while a Herdr TUI Host's fields are still loading, such as on a slow link. Settings showed Heeler's own fields until they arrived, while the list already used the ones from the last connection, so a choice looked lost when Settings then switched. (PR #980)
 - List Agents installed with npm, such as Codex from `npm i -g @openai/codex`, under **New Agent** on a Herdr TUI Host when Node.js comes from nvm, fnm, Volta or another version manager, or npm installs into a prefix of its own. They were missing even though they ran in the Host's terminal. (PR #975)

@@ -298,7 +298,10 @@ struct TerminalScreenView: UIViewRepresentable {
         // A kept surface comes back showing what it showed, and what it
         // received while away reached no screen. This one hears it now, not
         // at the next output, which a quiet terminal may never send.
-        if isKept { view.reportViewportTextSoon() }
+        if isKept {
+            view.reportViewportTextSoon()
+            view.reportGridSoon()
+        }
         #if DEBUG
         onSurfaceAttached?()
         #endif
@@ -1292,6 +1295,14 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     /// that handed the surface over.
     func reportViewportTextSoon() {
         scheduleViewportSnapshot(after: .zero)
+    }
+
+    func reportGridSoon() {
+        Task { @MainActor [weak self] in
+            guard let self, hasTerminalGridMetrics else { return }
+            callbackBridge.reportSettledSize(
+                columns: terminalGridSize.columns, rows: terminalGridSize.rows)
+        }
     }
 
     deinit {
