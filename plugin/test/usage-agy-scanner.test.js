@@ -96,7 +96,7 @@ test("consumeAgyLine tracks model outside USER_REQUEST, emits PLANNER_RESPONSE a
     output_tokens: 100,
   }, "child-id", undefined, cutoff, directories);
   const pricedCarbon = priceContribution(carbon);
-  assert.ok(Math.abs(pricedCarbon.estimatedCostUSD - 0.0016) < 1e-12);
+  assert.ok(Math.abs(pricedCarbon.estimatedCostUSD - 0.0032) < 1e-12);
   assert.equal(pricedCarbon.unpricedTokens, 0);
 
   const orchestrator = consumeAgyLine(carry, {
