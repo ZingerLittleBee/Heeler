@@ -622,6 +622,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             rows[record.address]?.isRestarting = record.isRestarting
             rows[record.address]?.gridColumns = record.columns
             rows[record.address]?.gridRows = record.rows
+            rows[record.address]?.foregroundCommand = TerminalForegroundCommand.text(of: record)
         }
         terminalsByPane = rows
         noteDepartedAgents(listed: agents)
@@ -2224,6 +2225,11 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     func listRemoteDirectories(at path: String) async throws -> RemoteDirectoryListing {
         try await session.withTransport { $0.hostServices }
             .listDirectories(at: RemoteFilePath.windowsForSFTP(path))
+    }
+
+    func makeRemoteDirectory(at path: String) async throws {
+        try await session.withTransport { $0.hostServices }
+            .makeDirectories(at: RemoteFilePath.windowsForSFTP(path))
     }
 
     func withHostServices<Value: Sendable>(

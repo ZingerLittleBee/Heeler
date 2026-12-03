@@ -162,6 +162,7 @@ final class BlockedCardStore {
     }
     var droidRevision: DroidRevision?
     private(set) var droidStartupGuidance: String?
+    private(set) var droidStartupStep: String?
     private(set) var progress: Progress = .ready
     /// Why the last action sent nothing or stopped part way.
     private(set) var notice: String?
@@ -440,7 +441,7 @@ final class BlockedCardStore {
         consecutiveCleanIdleReads = 0
         let readUnknown = readsUnknownTrust
         self.awaitingSession = awaitingSession
-        if !awaitingSession { droidStartupGuidance = nil }
+        if !awaitingSession { droidStartupGuidance = nil; droidStartupStep = nil }
         if !readsScreen, progress != .acting { clear() }
         noteUnknownTrust(wasRead: readUnknown)
         updateWatching()
@@ -1520,6 +1521,7 @@ final class BlockedCardStore {
             }
             if program == .droid, awaitingSession {
                 droidStartupGuidance = String(localized: "Chat could not read this terminal. Reopen it to check whether Droid has started.")
+                droidStartupStep = nil
             }
             return nil
         }
@@ -1527,7 +1529,9 @@ final class BlockedCardStore {
             droidStartupGuidance = DevinInputBox.guidance(screen) ?? String(localized: "Open this terminal to finish Devin startup. Chat needs the foreground client’s local session lock.")
         }
         if program == .droid, awaitingSession {
-            let hint = DroidInputBox.terminalGuidance(screen.rows.map(\.trimmedText))
+            let rows = screen.rows.map(\.trimmedText)
+            let hint = DroidInputBox.terminalGuidance(rows)
+            droidStartupStep = DroidInputBox.startupGuidance(rows)
             droidStartupGuidance = hint ?? (DroidInputBox.read(screen).isSendable
                 ? (io.herdrReportsDroidSession
                     ? String(localized: "Open this Agent’s terminal and check that Herdr’s Droid integration reports the running session.")

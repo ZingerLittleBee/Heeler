@@ -635,9 +635,18 @@ private struct RexGitHubOnly: GitHubHostCLI {
 /// update of 2026-11-25): the account's home directory, from the probe every
 /// Host's New Terminal makes, which names a native Windows account's
 /// `USERPROFILE` too, and the directories Browse Directory lists over SFTP.
+/// Its one write makes a missing directory a resumed conversation ran in,
+/// once the user confirms (ADR 0070).
 protocol RexHostBrowsing: Sendable {
     func remoteHomeDirectory() async throws -> String
     func listDirectories(at path: String) async throws -> RemoteDirectoryListing
+    func makeDirectories(at path: String) async throws
+}
+
+extension RexHostBrowsing {
+    func makeDirectories(at path: String) async throws {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Creating directories"))
+    }
 }
 
 /// A Rex Host connection's browsing, and nothing else of it.
@@ -650,6 +659,10 @@ private struct RexBrowsingOnly: RexHostBrowsing {
 
     func listDirectories(at path: String) async throws -> RemoteDirectoryListing {
         try await connection.listDirectories(at: path)
+    }
+
+    func makeDirectories(at path: String) async throws {
+        try await connection.makeDirectories(at: path)
     }
 }
 

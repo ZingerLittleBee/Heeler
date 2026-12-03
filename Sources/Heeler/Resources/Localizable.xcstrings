@@ -1740,6 +1740,16 @@
         }
       }
     },
+    "%@ no longer exists on the Host. Heeler can create it again as an empty directory and resume %@ there. Files that were in it don't come back." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ no longer exists on the Host. Heeler can create it again as an empty directory and resume %2$@ there. Files that were in it don't come back."
+          }
+        }
+      }
+    },
     "%@ not found" : {},
     "%@ now shows another conversation. Chat is switching to it; check it, then send again." : {
       "localizations" : {
@@ -9139,24 +9149,24 @@
         }
       }
     },
-    "Adds an image or file to the draft" : {
+    "Adds an image, a file, a skill or a snippet to the draft" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "画像またはファイルを下書きに追加します"
+            "value" : "画像、ファイル、スキル、スニペットを下書きに追加します"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "向草稿添加图片或文件"
+            "value" : "向草稿添加图片、文件、技能或快捷短语"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將圖片或檔案加入草稿"
+            "value" : "將圖片、檔案、技能或片語加入草稿"
           }
         }
       }
@@ -10542,6 +10552,10 @@
         }
       }
     },
+    "Amp couldn't list its threads (exit status %d)." : {},
+    "Amp couldn't list its threads: %@" : {},
+    "Amp didn't list its threads within %lld seconds." : {},
+    "Amp listed its threads in a form Heeler can't read." : {},
     "Amp sessions using this account and configuration share one installation." : {
       "localizations" : {
         "zh-Hans" : {
@@ -21726,6 +21740,7 @@
         }
       }
     },
+    "Creating directories" : {},
     "Creating the folders" : {
       "localizations" : {
         "ja" : {
@@ -23871,6 +23886,7 @@
     "Droid reported an unrecognized session ID. Chat cannot identify its transcript." : {},
     "Droid session" : {},
     "Droid's settings contain a hooks entry Heeler couldn't update." : {},
+    "Droid’s hook named this session. Chat follows it once Droid’s own log confirms it, which can take half a minute. If this lasts, restart or resume Droid in this terminal." : {},
     "Each Host decides which fields appear on its Agent rows in Console. Open a Host to change them." : {
       "localizations" : {
         "ja" : {
@@ -27151,6 +27167,7 @@
         }
       }
     },
+    "Finish Droid Startup" : {},
     "Finish Droid startup in this terminal. Chat is waiting for its session." : {},
     "Finish choosing a slash command in the Droid terminal." : {},
     "Finish choosing the model in the Droid terminal." : {},
@@ -30601,7 +30618,7 @@
         }
       }
     },
-    "Heeler can't read Claude Code, Codex or Antigravity CLI conversations on this Host." : {},
+    "Heeler can't read the conversations of any program it resumes on this Host." : {},
     "Heeler can't read this Agent's process, and a choice needs it. Check that the program still runs in its terminal. On a Mac, a program started through a script that Apple's /bin/sh or /bin/zsh keeps running can't be read, so start it directly instead." : {
       "localizations" : {
         "ja" : {
@@ -31409,6 +31426,7 @@
         }
       }
     },
+    "Heeler couldn't find amp on this Host." : {},
     "Heeler couldn't find this conversation's transcript on the Host. It keeps looking while Chat is open." : {
       "localizations" : {
         "ja" : {
@@ -31586,6 +31604,7 @@
         }
       }
     },
+    "Heeler couldn't read Amp's installation ID on this Host." : {},
     "Heeler couldn't read the Agent's screen after Stop, so %lld background commands may still run: %@. Stop them in the terminal: /tasks, then k." : {
       "comment" : "Under the Composer after Stop in Antigravity CLI: how many commands may still run, then the commands, each in quotes. /tasks and k are typed in Antigravity CLI",
       "localizations" : {
@@ -32256,6 +32275,7 @@
         }
       }
     },
+    "Heeler lists Amp threads by running amp on a macOS or Linux Host, and couldn't run it here." : {},
     "Heeler lists a Host's saved conversations once it's connected." : {},
     "Heeler looked for %@." : {
       "localizations" : {
@@ -32483,6 +32503,7 @@
         }
       }
     },
+    "Heeler reads an Amp thread through the Amp that has it open, so this one shows once it resumes." : {},
     "Heeler reads pull requests and issues through the gh command on %@. Install it there with GitHub's instructions for Linux, then check again." : {
       "localizations" : {
         "ja" : {
@@ -47669,6 +47690,7 @@
     "Open this proposal’s empty message field in the terminal." : {},
     "Open this terminal to finish Devin startup. Chat needs the foreground client’s local session lock." : {},
     "Open this terminal to review Devin’s current prompt." : {},
+    "OpenCode Chat" : {},
     "OpenCode asks what to do differently before it rejects. Answer it in the terminal." : {
       "localizations" : {
         "ja" : {
@@ -54532,6 +54554,8 @@
         }
       }
     },
+    "Recreate This Directory?" : {},
+    "Recreate and Resume" : {},
     "Refresh" : {
       "localizations" : {
         "ja" : {
@@ -57807,6 +57831,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "執行中"
+          }
+        }
+      }
+    },
+    "Running %@, %@, %@" : {
+      "comment" : "VoiceOver value of a Terminal row running a command. The first %@ is the command, the second its path, the third its tab.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Running %1$@, %2$@, %3$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ を実行中、%2$@、%3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在运行 %1$@，%2$@，%3$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在執行 %1$@，%2$@，%3$@"
           }
         }
       }
@@ -66019,6 +66072,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此處的終端機會繼承它，因此讀取 Herdr 變數的程式可能會誤以為自己在 Herdr 內執行。"
+          }
+        }
+      }
+    },
+    "Terminals running count" : {
+      "comment" : "Shells running a command in a collapsed Workspace or Host of the Terminals list.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%lld running"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "実行中 %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个运行中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個執行中"
           }
         }
       }

@@ -588,18 +588,24 @@ _Avoid_: Handoff (Apple's name for continuing a task on another device),
 transfer, fork, catch-up
 
 **Saved Conversation**:
-A conversation Claude Code, Codex or Antigravity CLI recorded on a Host, in
-the Default Account or an added Account, whether or not an Agent runs it now.
-Its Transcript names the directory it ran in, except Antigravity CLI's, which
-keeps conversations by id alone. One that a live Agent on the Host already has
-open is **held** by that Agent, as herdr reports, as Chat follows, or as
-Heeler just resumed it: Heeler opens that Agent instead of a second one on it.
+A conversation Claude Code, Codex, Antigravity CLI, Pi, Oh My Pi, Grok Build,
+OpenCode, Droid or Devin CLI recorded on a Host, in the Default Account or an
+added Account, or an Amp thread this Host's Amp started, whether or not an
+Agent runs it now. Its record names the directory it ran in, except
+Antigravity CLI's, which keeps conversations by id alone. Amp keeps its
+threads on Amp's servers. One that a live Agent on the Host already has open
+is **held** by that Agent, as herdr reports, as Chat follows, or as Heeler
+just resumed it until either says otherwise: Heeler opens that Agent instead
+of a second one on it.
 _Avoid_: session, history
 
 **Resume Conversation**:
 Starting a new Agent that continues a Saved Conversation:
-`claude --resume <id>`, `codex --no-daemon resume <id>` or
-`agy --conversation <id>`. Heeler lists a Host's recent Saved Conversations by
+`claude --resume <id>`, `codex --no-daemon resume <id>`,
+`agy --conversation <id>`, `pi --session <id>`, `omp --resume <id>`,
+`grok --resume <id>`, `opencode -s <id>`, `droid --resume <id>`,
+`devin --process-model=in-process --resume <id>` or
+`amp threads continue <id>`. Heeler lists a Host's recent Saved Conversations by
 directory, at most 20 per program from the last 30 days, and starts the Agent
 in the Workspace already open at the conversation's directory, or in a new
 Workspace there; for Antigravity CLI, in a Workspace the user picks. Chat
@@ -612,7 +618,8 @@ Moving a running Agent to another of its program's conversations from Chat,
 by typing the program's `/resume <id>` into a terminal whose screen shows an
 empty input box. The Agent stays the same and the conversation it leaves stays
 saved. Refused while the Agent works or waits on the user, or when another
-Agent holds the target; not offered on native Windows Hosts (ADR 0071).
+Agent holds the target; not offered for Pi, OpenCode or Amp, whose own
+commands only open a picker, or on native Windows Hosts (ADR 0071).
 _Avoid_: resume (Resume Conversation starts a new Agent)
 
 **Account**:
@@ -784,6 +791,18 @@ the Console's Terminals tab shows the ordinary panes of the same inventory as
 Workspace cards, By Workspace or By Host, with New Terminal on each card.
 Discovery is independent of loading: only selecting a terminal opens its PTY.
 _Avoid_: SSH session, tab (a Tab can contain several Workspace Terminals)
+
+**Running Command**:
+The program holding an ordinary shell Pane's foreground instead of its shell,
+shown on the shell's Terminals row in the Agent's Working colors, and counted
+on a collapsed Workspace or Host. The foreground is read as the Agent rule
+reads it: a shell, `login` and a known agent program are none, and a command
+shows once it has held the foreground for a second, so one that ends at once
+never does. herdr-core and tmux word it with its arguments; Rex gives only the
+program's first argument and an interpreter's script, so `make test` there
+reads `make`. A Herdr TUI Host's inventory names no foreground, so its shells
+show none.
+_Avoid_: busy, job, process (for the row's label)
 
 **Direct Input**:
 The opt-in Agent-detail mode that hides the Composer card and routes the

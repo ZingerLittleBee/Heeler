@@ -88,6 +88,7 @@
 		10C274CD2E9AD6D4B585F6C3 /* AgentUsageDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2FA2BD300034D269E1B7A6 /* AgentUsageDashboard.swift */; };
 		11000C3674DC2B037CCEC15A /* AgentComposerSession+Testing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F1770131A53B4FF56697542 /* AgentComposerSession+Testing.swift */; };
 		1101B66C6867930F6DC2F420 /* AgySwarmFollower.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CCB1E08BB9043D31276D455 /* AgySwarmFollower.swift */; };
+		1104DEC437028768D5D8CDB0 /* TerminalRunningCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09ED88235513B9D76320AD64 /* TerminalRunningCommands.swift */; };
 		11378C67D93A3D0017C59878 /* OMPDialogPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F405DAA24014435F4FE4ED13 /* OMPDialogPlanner.swift */; };
 		11488CC47583F11FA0E91538 /* AgentComposerChatRouteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8685922F4558E91588C4A956 /* AgentComposerChatRouteTests.swift */; };
 		11F7B6617DA23C1B24E3A027 /* AgentActivityContentBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29723E2E7A65ABAF27698733 /* AgentActivityContentBuilder.swift */; };
@@ -784,6 +785,7 @@
 		8D3112DF73BD74CB4E63382F /* TmuxVersion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F576A84C9C208C3A96BFA39 /* TmuxVersion.swift */; };
 		8D50AD4B1D4215729357DEF7 /* RexControlWireTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B4E662185DEE0DAD31542F1 /* RexControlWireTests.swift */; };
 		8D9ED28E1DB5A72B471CBD45 /* AppAppearanceSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAEAF21DF91A1BCE4C9F79A3 /* AppAppearanceSettings.swift */; };
+		8DA18B001878E67C682F3310 /* TerminalForegroundCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56CD27ECF4A32D3883BE8B26 /* TerminalForegroundCommand.swift */; };
 		8DE4A57F48CA21DE7DC70868 /* OpenCodeRecordSourceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7FD2219A8AED3A836669619 /* OpenCodeRecordSourceTests.swift */; };
 		8DF7095F918DBDA5B76F24F1 /* HeelerSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 13CFA5F5C15E83F411CC03BA /* HeelerSSH */; };
 		8E01A03CB8D7DFDD6BCE08A7 /* HostCapabilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D78C747C818346BDFE22ECC /* HostCapabilities.swift */; };
@@ -1530,6 +1532,7 @@
 		098C31232D2C36F910033723 /* droid */ = {isa = PBXFileReference; lastKnownFileType = folder; name = droid; path = integrations/droid; sourceTree = SOURCE_ROOT; };
 		09C8B33506454D0170CEEC11 /* PiTranscriptLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiTranscriptLocator.swift; sourceTree = "<group>"; };
 		09C9FB49251E6D882F895843 /* RexProgramStatusLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexProgramStatusLiveTests.swift; sourceTree = "<group>"; };
+		09ED88235513B9D76320AD64 /* TerminalRunningCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalRunningCommands.swift; sourceTree = "<group>"; };
 		0A06F7C3F4D8A7E510DAEB6A /* ResumeConversationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResumeConversationStore.swift; sourceTree = "<group>"; };
 		0A319930B80D42FB33DC8E42 /* AgentNotificationBannerStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentNotificationBannerStoreTests.swift; sourceTree = "<group>"; };
 		0A5AC4A835B6FCE7731E251E /* TerminalScrollControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalScrollControl.swift; sourceTree = "<group>"; };
@@ -1969,6 +1972,7 @@
 		553547520803896FA3A00231 /* ChatIcons.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = ChatIcons.xcassets; sourceTree = "<group>"; };
 		554F6BAC5AE6D16067124B3A /* TmuxInventoryLoopTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxInventoryLoopTests.swift; sourceTree = "<group>"; };
 		55D2BCB4E4038F510852F71C /* SecretStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretStore.swift; sourceTree = "<group>"; };
+		56CD27ECF4A32D3883BE8B26 /* TerminalForegroundCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalForegroundCommand.swift; sourceTree = "<group>"; };
 		56F4DE6F187A22A8AAAA8A32 /* HerdrCoreFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrCoreFrame.swift; sourceTree = "<group>"; };
 		571CB5240AB300D135A35EB2 /* HostHelperNotificationsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostHelperNotificationsTests.swift; sourceTree = "<group>"; };
 		57500F21E5ABB6A723B4235D /* GitProbeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitProbeTests.swift; sourceTree = "<group>"; };
@@ -4030,9 +4034,11 @@
 				B24EF5EA39899292A1907226 /* StartAgentStore.swift */,
 				CC2E07D2395573D9EF9DE8B9 /* StartAgentView.swift */,
 				58A1E19B4FC5774FEC1AFD71 /* TerminalConnectionPool.swift */,
+				56CD27ECF4A32D3883BE8B26 /* TerminalForegroundCommand.swift */,
 				B65B8AFEAFCE218D871E3F8F /* TerminalListPresentation.swift */,
 				E9F2E0AFE933B0CC1F932006 /* TerminalListView.swift */,
 				8ED55B6D7C29BC534BC116FE /* TerminalRetentionBudget.swift */,
+				09ED88235513B9D76320AD64 /* TerminalRunningCommands.swift */,
 				127861DF541762335A59A03E /* TerminalSizeNotice.swift */,
 				0DAC3DCDEF81B14A2019DDBE /* TerminalStatusDialog.swift */,
 				EDB708E56F9422560588F9E8 /* TmuxAgentRule.swift */,
@@ -5855,6 +5861,7 @@
 				C99BC52057BA048DDC4DE046 /* TerminalByteFeed.swift in Sources */,
 				F33E66589A8B317F039A7A82 /* TerminalConnectionPool.swift in Sources */,
 				C1B2B4664800E7E80FB02EBD /* TerminalFontSettings.swift in Sources */,
+				8DA18B001878E67C682F3310 /* TerminalForegroundCommand.swift in Sources */,
 				444BB2CD46ED2175D8993860 /* TerminalFullKeyboard.swift in Sources */,
 				74257FA18D6431785BFECE9A /* TerminalInputController.swift in Sources */,
 				4A3E4522975C1442711223F5 /* TerminalKeyEncoder.swift in Sources */,
@@ -5869,6 +5876,7 @@
 				558112530B864897BAE6900A /* TerminalOrphanSurfaceLayers.swift in Sources */,
 				68FAAC2CE60E94D5938493D8 /* TerminalPasswordPrompt.swift in Sources */,
 				D7E0DBBBC8229F24218C8958 /* TerminalRetentionBudget.swift in Sources */,
+				1104DEC437028768D5D8CDB0 /* TerminalRunningCommands.swift in Sources */,
 				289D5FF53D330E3C7CA81707 /* TerminalScreenView.swift in Sources */,
 				84107CE13DF5FB29C1D05AA0 /* TerminalScrollControl.swift in Sources */,
 				FFFDB4A4BE267D1C933B0CB7 /* TerminalSettings.swift in Sources */,

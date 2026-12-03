@@ -417,7 +417,14 @@ final class RexConsoleProjection: ConsoleHostProjection {
                 inventory, doneTerminals: doneTerminals, checkouts: knownCheckouts))
         let agents = builder.agentRows(liveChange: { _ in nil })
         let previousAgents = agentsByPane
-        terminalsByPane = builder.terminalRows(agents: agents, liveChange: { _ in nil })
+        var rows = builder.terminalRows(agents: agents, liveChange: { _ in nil })
+        for session in inventory.sessions {
+            for terminal in session.terminals {
+                rows[RexPaneAddress(sessionID: session.id, blockID: terminal.blockID).paneID]?
+                    .foregroundCommand = TerminalForegroundCommand.text(of: terminal.details)
+            }
+        }
+        terminalsByPane = rows
         agentsByPane = agents
         lastKnownAgentsByPane = agents
         var explanations: [String: HerdrCoreStatusExplanation] = [:]
@@ -1990,6 +1997,11 @@ final class RexConsoleProjection: ConsoleHostProjection {
 
     func listRemoteDirectories(at path: String) async throws -> RemoteDirectoryListing {
         try await session.withConnection { $0.transport.browsing }.listDirectories(at: path)
+    }
+
+    func makeRemoteDirectory(at path: String) async throws {
+        try await session.withConnection { $0.transport.browsing }
+            .makeDirectories(at: RemoteFilePath.windowsForSFTP(path))
     }
 
     /// Chat reads the Host's files and processes through `RexHostReads`, an

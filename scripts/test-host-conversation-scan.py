@@ -28,11 +28,18 @@ DEFAULTS = {
     "codexHeadBytes": 256 * 1024,
     "codexIndexTailBytes": 256 * 1024,
     "agyHeadBytes": 16 * 1024,
+    "piHeadBytes": 16 * 1024,
+    "grokSummaryBytes": 16 * 1024,
+    "droidHeadBytes": 16 * 1024,
     "annotationBytes": 16 * 1024,
 }
 
 MAIN = """
 import Foundation
+
+enum HerdrHostPath {
+    static let extraPATH = "$HOME/.local/bin"
+}
 
 struct Input: Decodable {
     var roots: [String: [String]]
@@ -44,6 +51,9 @@ struct Input: Decodable {
     var codexHeadBytes: Int
     var codexIndexTailBytes: Int
     var agyHeadBytes: Int
+    var piHeadBytes: Int
+    var grokSummaryBytes: Int
+    var droidHeadBytes: Int
     var annotationBytes: Int
     var nonce: String
 }
@@ -62,7 +72,8 @@ let request = HostConversationScan.Request(
     headBudget: input.headBudget, claudeHeadBytes: input.claudeHeadBytes,
     claudeTailBytes: input.claudeTailBytes, codexHeadBytes: input.codexHeadBytes,
     codexIndexTailBytes: input.codexIndexTailBytes, agyHeadBytes: input.agyHeadBytes,
-    annotationBytes: input.annotationBytes, nonce: input.nonce)
+    piHeadBytes: input.piHeadBytes, grokSummaryBytes: input.grokSummaryBytes,
+    droidHeadBytes: input.droidHeadBytes, annotationBytes: input.annotationBytes, nonce: input.nonce)
 
 func text(_ data: Data) -> String { String(decoding: data, as: UTF8.self) }
 
@@ -86,7 +97,7 @@ case "parse":
     var result: [String: Any] = [:]
     for (program, sections) in listing {
         result[program.rawValue] = sections.map { section -> [String: Any] in
-            [
+            var listed: [String: Any] = [
                 "root": section.root,
                 "unreadable": section.isUnreadable,
                 "index": section.indexLines.map(text),
@@ -102,9 +113,14 @@ case "parse":
                     case .tooLarge?: value["annotation"] = "tooLarge"
                     case nil: break
                     }
+                    if let folder = entry.folder { value["folder"] = folder }
                     return value
                 },
             ]
+            if !section.output.isEmpty { listed["output"] = section.output.map(text) }
+            if !section.errors.isEmpty { listed["errors"] = section.errors.map(text) }
+            if let status = section.exitStatus { listed["status"] = Int(status) }
+            return listed
         }
     }
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]))
@@ -210,7 +226,7 @@ class ScanTestCase(unittest.TestCase):
         self.assertEqual(script.returncode, 0, script.stderr)
         result = subprocess.run(
             shell, input=script.stdout, capture_output=True, timeout=60,
-            env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"},
+            env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(self.home)},
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, b"")
@@ -497,6 +513,136 @@ class AgyTests(ScanTestCase):
             self.assertEqual(entries[titled]["annotation"], contents.hex())
             self.assertEqual(entries[large]["annotation"], "tooLarge")
             self.assertNotIn("annotation", entries[bare])
+        self.for_each_shell(check)
+
+
+class PiTests(ScanTestCase):
+    def session(self, program: str, folder: str, lines: list[dict], hours_ago: float = 1) -> Path:
+        name = f"2026-12-03T01-00-00-000Z_{uuid.uuid4()}.jsonl"
+        body = "".join(compact(line) + "\n" for line in lines)
+        return self.write(self.home / f".{program}/agent/sessions" / folder / name, body, hours_ago)
+
+    def test_sends_the_first_two_lines_of_the_newest_session_files(self) -> None:
+        header = {"type": "session", "version": 3, "id": "s", "cwd": "/repo"}
+        model = {"type": "model_change", "id": "a", "parentId": None}
+        newest = self.session("pi", "--repo--", [header, model, {"type": "message", "id": "b"}], hours_ago=1)
+        self.session("pi", "--repo--", [header], hours_ago=2)
+        slot = {"type": "title", "v": 1, "title": "Named"}
+        named = self.session("omp", "--repo--", [slot, header, model])
+
+        def check(shell: list[str]) -> None:
+            listing = self.scan(
+                shell, transcriptLimit=1,
+                roots={"pi": [str(self.home / ".pi/agent")], "omp": [str(self.home / ".omp/agent")]})
+            pi = self.entries(listing, "pi")
+            self.assertEqual([entry["name"] for entry in pi], [newest.name])
+            self.assertEqual(self.lines(pi[0]), [header, model])
+            omp = self.entries(listing, "omp")
+            self.assertEqual([entry["name"] for entry in omp], [named.name])
+            self.assertEqual(self.lines(omp[0]), [slot, header])
+        self.for_each_shell(check)
+
+
+class GrokTests(ScanTestCase):
+    def summary(self, session: str, value: dict, folder: str = "%2Frepo", hours_ago: float = 1) -> Path:
+        return self.write(
+            self.home / ".grok/sessions" / folder / session / "summary.json", json.dumps(value, indent=2), hours_ago)
+
+    def test_sends_each_session_summary_as_one_line(self) -> None:
+        session = str(uuid.uuid4())
+        value = {"info": {"id": session, "cwd": "/repo"}, "generated_title": "Fix it", "num_chat_messages": 4}
+        self.summary(session, value)
+        self.write(self.home / ".grok/sessions/%2Frepo/summary.json", json.dumps(value))
+
+        def check(shell: list[str]) -> None:
+            entries = self.entries(self.scan(shell, roots={"grok": [str(self.home / ".grok")]}), "grok")
+            self.assertEqual([entry["name"] for entry in entries], [session])
+            self.assertEqual(self.lines(entries[0]), [value])
+        self.for_each_shell(check)
+
+    def test_skips_a_summary_larger_than_its_budget(self) -> None:
+        small = str(uuid.uuid4())
+        self.summary(small, {"info": {"id": small}}, hours_ago=2)
+        large = str(uuid.uuid4())
+        self.summary(large, {"info": {"id": large}, "pad": "x" * 600}, hours_ago=1)
+
+        def check(shell: list[str]) -> None:
+            listing = self.scan(shell, grokSummaryBytes=200, roots={"grok": [str(self.home / ".grok")]})
+            self.assertEqual([entry["name"] for entry in self.entries(listing, "grok")], [small])
+        self.for_each_shell(check)
+
+
+class DroidTests(ScanTestCase):
+    def session(self, folder: str, prompted: bool, hours_ago: float = 1) -> tuple[Path, dict]:
+        session = str(uuid.uuid4())
+        start = {"type": "session_start", "id": session, "title": "New Session", "cwd": "/repo"}
+        hook = {"type": "message", "message": {"role": "user", "content": [], "hookEventName": "SessionStart"}}
+        notice = {"type": "message", "message": {"role": "user", "systemNotice": True,
+                                                 "content": [{"type": "text", "text": "Hook settings changed"}]}}
+        lines = [start, hook, notice]
+        if prompted:
+            lines.append({"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": "Go"}]}})
+        body = "".join(compact(line) + "\n" for line in lines)
+        return self.write(self.home / ".factory/sessions" / folder / f"{session}.jsonl", body, hours_ago), start
+
+    def test_sends_the_folder_and_first_line_of_prompted_sessions_only(self) -> None:
+        self.session("-repo", prompted=False, hours_ago=1)
+        prompted, start = self.session("-repo", prompted=True, hours_ago=2)
+        self.session("repo", prompted=True, hours_ago=3)
+
+        def check(shell: list[str]) -> None:
+            listing = self.scan(shell, headBudget=1, roots={"droid": [str(self.home / ".factory")]})
+            entries = self.entries(listing, "droid")
+            self.assertEqual([entry["name"] for entry in entries], [prompted.name])
+            self.assertEqual(entries[0]["folder"], "-repo")
+            self.assertEqual(self.lines(entries[0]), [start])
+        self.for_each_shell(check)
+
+
+class AmpTests(ScanTestCase):
+    def amp(self, script: str) -> None:
+        path = self.write(self.home / ".local/bin/amp", "#!/bin/sh\n" + script)
+        path.chmod(0o755)
+
+    def installation(self, value: str = "0f1e2d3c-4b5a-6978") -> None:
+        self.write(self.home / ".local/share/amp/device-id.json", json.dumps({"installationID": value}))
+
+    def section(self, shell: list[str]) -> dict:
+        return self.scan(shell, roots={"amp": [str(self.home / ".local/share/amp")]})["amp"][0]
+
+    def test_sends_what_amp_lists_for_the_installation(self) -> None:
+        self.installation()
+        self.amp('printf "%s\\n" "$*" > "$HOME/args"\nprintf "[\\n  {}\\n]\\n"\necho "slow network" >&2\n')
+
+        def check(shell: list[str]) -> None:
+            section = self.section(shell)
+            self.assertEqual(section["output"], ["[", "  {}", "]"])
+            self.assertEqual(section["errors"], ["slow network"])
+            self.assertEqual(section["status"], 0)
+            self.assertEqual(
+                (self.home / "args").read_text(),
+                "threads list --json --limit 20 --installation-id 0f1e2d3c-4b5a-6978\n")
+        self.for_each_shell(check)
+
+    def test_sends_amps_error_and_exit_status(self) -> None:
+        self.installation()
+        self.amp('echo "Error: Cannot reach Amp servers." >&2\nexit 3\n')
+
+        def check(shell: list[str]) -> None:
+            section = self.section(shell)
+            self.assertNotIn("output", section)
+            self.assertEqual(section["errors"], ["Error: Cannot reach Amp servers."])
+            self.assertEqual(section["status"], 3)
+        self.for_each_shell(check)
+
+    def test_says_why_amp_did_not_run(self) -> None:
+        def check(shell: list[str]) -> None:
+            self.assertNotIn("status", self.section(shell))
+            self.installation("")
+            self.assertEqual(self.section(shell)["status"], 2)
+            self.installation()
+            self.assertEqual(self.section(shell)["status"], 127)
+            (self.home / ".local/share/amp/device-id.json").unlink()
         self.for_each_shell(check)
 
 

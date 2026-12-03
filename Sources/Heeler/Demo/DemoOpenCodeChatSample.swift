@@ -27,7 +27,7 @@
                 return records(conversation.rows.filter { $0.seq < before })
             case .row(let seq, _):
                 return records(conversation.rows.filter { $0.seq == seq })
-            case .recentSessions:
+            case .recentSessions, .savedSessions:
                 return records([])
             }
         }

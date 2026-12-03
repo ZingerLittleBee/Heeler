@@ -23,8 +23,6 @@ struct AgentChatSurfaceView: View {
     private let isOnStage: () -> Bool
     private let onSwitch: (ConsoleAgent.ID) -> Void
     private let onClosed: () -> Void
-    private let canOpenTerminal: Bool
-    private let isOpeningTerminal: Bool
     private let openTerminal: () -> Void
     private let showChanges: (() -> Void)?
     /// Opens Files over this screen; nil hides the menu entry.
@@ -142,8 +140,6 @@ struct AgentChatSurfaceView: View {
         isOnStage: @escaping () -> Bool,
         onSwitch: @escaping (ConsoleAgent.ID) -> Void,
         onClosed: @escaping () -> Void,
-        canOpenTerminal: Bool,
-        isOpeningTerminal: Bool,
         openTerminal: @escaping () -> Void,
         showChanges: (() -> Void)?,
         showFiles: (() -> Void)? = nil,
@@ -161,8 +157,6 @@ struct AgentChatSurfaceView: View {
         self.isOnStage = isOnStage
         self.onSwitch = onSwitch
         self.onClosed = onClosed
-        self.canOpenTerminal = canOpenTerminal
-        self.isOpeningTerminal = isOpeningTerminal
         self.openTerminal = openTerminal
         self.showChanges = showChanges
         self.showFiles = showFiles
@@ -271,9 +265,9 @@ struct AgentChatSurfaceView: View {
             }
         }
         .sheet(item: $conversationSwitch) { request in
-            if let chat, let resumable = ResumableProgram(program) {
+            if let chat {
                 ChatConversationSwitchSheet(
-                    chat: chat, program: resumable, corePin: session.corePin, query: request.query,
+                    chat: chat, program: ResumableProgram(program), corePin: session.corePin, query: request.query,
                     blockReason: { switchRefusal },
                     holder: { switchHolder(of: $0) },
                     openAgent: { switchToAgent($0) },
@@ -555,6 +549,7 @@ struct AgentChatSurfaceView: View {
                     isExpanded: $isBackHeaderExpanded,
                     onBack: showsBackButton && !usesVerticalToolbar ? { dismiss() } : nil,
                     actions: backHeaderActions,
+                    agentActions: composerActions,
                     surfaceSwitch: terminalSurfaceSwitch,
                     title: AgentDetailHeaderTitle(agent, sessionID: chatSessionID),
                     statusTitle: headerStatusTitle,
@@ -608,6 +603,7 @@ struct AgentChatSurfaceView: View {
             palette: themePalette,
             isExpanded: $isBackHeaderExpanded,
             actions: backHeaderActions,
+            agentActions: composerActions,
             surfaceSwitch: terminalSurfaceSwitch,
             onBack: showsBackButton && usesVerticalToolbar ? { dismiss() } : nil)
         .prioritizesVerticalDetailToolbar()
@@ -780,7 +776,8 @@ struct AgentChatSurfaceView: View {
                     if let place = chat?.ampConnection?.location {
                         ampInstall = .init(place: place, updating: reason == .amp(.update))
                     }
-                })
+                },
+                droidStartupStep: chat?.blocked.droidStartupStep)
             .sheet(item: $extensionFlow) { flow in
                 HeelersExtensionSheet(flow: flow)
             }
@@ -817,6 +814,14 @@ struct AgentChatSurfaceView: View {
         (chat?.offersCandidates ?? false) && !console.hasLeftCore(session.corePin, on: agent.hostID)
     }
 
+    private var explainsDroidStartup: Bool {
+        switch presentation {
+        case .unavailable(.droidSessionUnconfirmed): true
+        case .unavailable(.cannotTellSession(.droid)): chat?.blocked.droidStartupStep != nil
+        default: false
+        }
+    }
+
     /// Always present, so its measured height drops to zero with the last
     /// banner.
     private var banners: some View {
@@ -838,7 +843,7 @@ struct AgentChatSurfaceView: View {
                 }
                 .padding(.horizontal, 12)
             }
-            if let reason = chat?.blocked.droidStartupGuidance, chat?.droidSessionID == nil {
+            if let reason = chat?.blocked.droidStartupGuidance, chat?.droidSessionID == nil, !explainsDroidStartup {
                 Button(action: openTerminal) {
                     Label {
                         Text(verbatim: agent.hostName + " · " + agent.agent.paneID + "\n" + reason)
@@ -1338,7 +1343,9 @@ struct AgentChatSurfaceView: View {
             offersTitleRename: console.offersTitleRename(for: agent),
             offersHandOff: console.offersHandOff(for: agent),
             capabilities: console.capabilities(for: agent.hostID),
-            isSavedChat: console.isSavedChat(agent.id))
+            isSavedChat: console.isSavedChat(agent.id),
+            isConfirmingClose: isConfirmingClose,
+            closeRequest: closeRequest)
     }
 
     private var composerChromeKey: ComposerChromeKey {
@@ -1353,15 +1360,10 @@ struct AgentChatSurfaceView: View {
             chromeColorScheme: chromeColorScheme,
             availableToolsHeight: composerKeyboardLayout.availableToolsHeight,
             canBeginStaging: session.staging.canBegin,
-            canOpenTerminal: canOpenTerminal,
-            isOpeningTerminal: isOpeningTerminal,
             hasChanges: showChanges != nil,
             hasSkills: skills != nil,
             commands: commands,
             capabilities: console.capabilities(for: agent.hostID),
-            removesSavedChat: console.isSavedChat(agent.id),
-            isConfirmingClose: isConfirmingClose,
-            closeRequest: closeRequest,
             sessionSettings: sessionSettings,
             isSessionControlsEnabled: isSessionControlsEnabled,
             switchingSettingRaw: switchingSetting?.rawValue,
@@ -1647,9 +1649,10 @@ struct AgentChatSurfaceView: View {
     }
 
     private func switchConversation(_ choice: ChatSwitchChoice) async -> ChatSwitchOutcome {
-        guard let chat, let resumable = ResumableProgram(program), offersConversationSwitch else {
+        guard let chat, offersConversationSwitch else {
             return .refused(String(localized: "This Agent can't switch conversations from Chat."))
         }
+        let resumable = ResumableProgram(program)
         if let reason = switchRefusal { return .refused(reason) }
         if let holder = switchHolder(of: choice.candidate) {
             return .refused(
@@ -1683,6 +1686,7 @@ struct AgentChatSurfaceView: View {
         let outcome = await runner.run(to: choice.candidate.sessionID)
         switch outcome {
         case .switched:
+            console.leaveResume(agent.id)
             await chat.followSwitch(
                 to: choice.candidate, in: choice.list, leaving: leaving, targetTitle: choice.title,
                 keepingTo: session.corePin)
@@ -2247,12 +2251,8 @@ struct AgentChatSurfaceView: View {
                 ? { session.pasteClipboard() } : nil,
             addFile: offers.attachments && program != .amp ? { sharedModals.isSelectingFile = true } : nil,
             showAttachLinks: {},
-            openTerminal: canOpenTerminal
-                ? {
-                    armShellTerminalKeyboardHandoffIfKeyboardIsUp()
-                    openTerminal()
-                } : nil,
-            isOpeningTerminal: isOpeningTerminal,
+            openTerminal: nil,
+            isOpeningTerminal: false,
             showChanges: showChanges,
             startAgent: offers.newAgent ? { sharedModals.isStartingAgent = true } : nil,
             manageSnippets: { sharedModals.isManagingSnippets = true },
@@ -2406,7 +2406,8 @@ struct AgentChatSurfaceView: View {
         var actions: [AgentDetailHeaderAction] = []
         if workspaceDrawer != nil {
             actions.append(AgentDetailHeaderAction(
-                id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle"
+                id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle",
+                showsInRow: true
             ) {
                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
                     isBackHeaderExpanded = true
@@ -2416,10 +2417,13 @@ struct AgentChatSurfaceView: View {
         }
         if let showChanges {
             actions.append(AgentDetailHeaderAction(
-                id: "changes", title: "Changes", systemImage: "arrow.triangle.branch", perform: showChanges))
+                id: "changes", title: "Changes", systemImage: "arrow.triangle.branch", showsInRow: true,
+                perform: showChanges))
         }
         if let showFiles {
-            actions.append(AgentDetailHeaderAction(id: "files", title: "Files", systemImage: "folder") {
+            actions.append(AgentDetailHeaderAction(
+                id: "files", title: "Files", systemImage: "folder", showsInRow: true
+            ) {
                 composerKeyboardDismissRequest += 1
                 showFiles()
             })
@@ -2569,6 +2573,8 @@ private struct HeaderChromeKey: Equatable, Sendable {
     var offersHandOff: Bool
     var capabilities: HostCapabilities
     var isSavedChat: Bool
+    var isConfirmingClose: Bool
+    var closeRequest: AgentCloseRequest
 }
 
 private struct ComposerChromeKey: Equatable, Sendable {
@@ -2577,15 +2583,10 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var chromeColorScheme: ColorScheme
     var availableToolsHeight: CGFloat
     var canBeginStaging: Bool
-    var canOpenTerminal: Bool
-    var isOpeningTerminal: Bool
     var hasChanges: Bool
     var hasSkills: Bool
     var commands: [ChatCommand]
     var capabilities: HostCapabilities
-    var removesSavedChat: Bool
-    var isConfirmingClose: Bool
-    var closeRequest: AgentCloseRequest
     var sessionSettings: AgentSessionSettings?
     var isSessionControlsEnabled: Bool
     var switchingSettingRaw: Int?

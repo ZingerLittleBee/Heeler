@@ -85,7 +85,7 @@ struct TranscriptFollowerTests {
         await files.append(Self.lines(4..<200), to: Self.path)
         await files.clearRecords()
 
-        guard case .reset(let lines, replaced: false) = try await follower.poll(files.hostFiles()) else {
+        guard case .skippedAhead(let lines) = try await follower.poll(files.hostFiles()) else {
             Issue.record("expected the tail of the same file")
             return
         }

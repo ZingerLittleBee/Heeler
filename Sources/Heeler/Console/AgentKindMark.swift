@@ -320,7 +320,7 @@ extension EnvironmentValues {
 /// Animation render server, so they turn in step with zero main-thread frame
 /// ticks; reduced motion holds it still, still open where Done and Blocked
 /// are closed.
-private struct AgentWorkingArc: View {
+struct AgentWorkingArc: View {
     let lineWidth: CGFloat
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

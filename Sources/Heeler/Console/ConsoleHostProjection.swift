@@ -157,6 +157,7 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     func chatHostFiles() -> ChatHostFiles
     func remoteHomeDirectory() async throws -> String
     func listRemoteDirectories(at path: String) async throws -> RemoteDirectoryListing
+    func makeRemoteDirectory(at path: String) async throws
 
     func withProjectReads<Value: Sendable>(
         _ operation: @escaping @Sendable (any HostProjectReading) async throws -> Value
@@ -279,6 +280,10 @@ extension ConsoleHostProjection {
     }
 
     var departedAgentsByPane: [String: ConsoleAgent] { [:] }
+
+    func makeRemoteDirectory(at path: String) async throws {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Creating directories"))
+    }
 
     /// For a Server Kind whose `withHostServices` never runs an operation
     /// again on a new connection; one that does runs a mutation itself.

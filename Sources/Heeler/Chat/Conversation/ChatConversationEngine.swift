@@ -54,6 +54,7 @@ enum ChatUnavailableReason: Equatable, Sendable {
     /// (ADR 0056). `extensionInPlace` says the Agent's own extension folder holds
     /// one that reports there, which this process then has not loaded.
     case cannotTellSessionOnRex(ChatProgram, extensionInPlace: Bool)
+    case droidSessionUnconfirmed
     /// The Agent's process carries a variable that stops the program keeping
     /// a Transcript, so there is no file to wait for (ADR 0034).
     case transcriptOff(ChatTranscriptOffVariable, coreCarriesIt: Bool)
@@ -663,6 +664,8 @@ actor ChatConversationEngine {
                     }
                 case .reset(let lines, _):
                     try await start(source, lines: lines)
+                case .skippedAhead(let lines):
+                    try await start(source, lines: lines, keepsOffsets: true)
                 case .missing:
                     // Claude moves a session's file on `/cd`, Codex on
                     // archive, and a store can lose the session: look for
@@ -1542,7 +1545,7 @@ actor ChatConversationEngine {
                 case .appended(let lines):
                     peek.reducer.append(lines)
                     peek.cachedTranscript = nil
-                case .reset(let lines, _):
+                case .reset(let lines, _), .skippedAhead(let lines):
                     peek.reducer = AgyTranscriptReducer()
                     peek.reducer.append(lines)
                     peek.cachedTranscript = nil
@@ -1926,13 +1929,13 @@ actor ChatConversationEngine {
             stop(.notFound(searchedAll: true))
             return
         }
-        try await start(follower, lines: lines, hydratingFromCache: true)
+        try await start(follower, lines: lines, keepsOffsets: true)
     }
 
     /// Starts over on a freshly opened source: a new reducer over its tail
     /// window. Nothing changes if building it fails.
     private func start(
-        _ source: any ChatTranscriptSource, lines: [ChatLine], hydratingFromCache: Bool = false
+        _ source: any ChatTranscriptSource, lines: [ChatLine], keepsOffsets: Bool = false
     ) async throws {
         let firstLine = try await firstLine(for: source)
         if reference.program == .droid {
@@ -1948,7 +1951,7 @@ actor ChatConversationEngine {
             stop(.unsupportedFormat(format))
             return
         }
-        var movedLayout = (hasFollowed && !hydratingFromCache) || snapshot.readOffset > source.readOffset
+        var movedLayout = (hasFollowed && !keepsOffsets) || snapshot.readOffset > source.readOffset
         if let cached,
             !TranscriptFollower.sameConversation(cached.head, source.head, identity: adapter.identity)
         {

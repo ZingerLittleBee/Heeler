@@ -194,12 +194,14 @@ final class AgentChatStore {
         /// evidence just after: Grok Build its `active_sessions.json` row, and Oh
         /// My Pi without its extension the open of its session file (ADR 0034).
         var lateEvidenceCheck: [ChatProgram: TimeInterval] = [.grok: 3, .omp: 10]
-        /// On a Rex Host, how long after a check that couldn't tell which
-        /// conversation a Pi or Oh My Pi is in Chat checks again, one wait after
-        /// another: Heeler's extension names the conversation in a file just
-        /// after the program starts, and Rex announces nothing when it does
-        /// (ADR 0056). They count from the last check anything else asked for.
-        var unannouncedEvidenceChecks: [TimeInterval] = [2, 4, 8]
+        /// How long after a check that couldn't tell which conversation an Agent
+        /// is in Chat checks again, one wait after another, when what names it
+        /// comes with no event. On a Rex Host, Heeler's extension names a Pi or
+        /// Oh My Pi conversation in a file just after the program starts (ADR
+        /// 0056). On herdr-core, tmux and Rex, Droid 1.26.0 writes the log line
+        /// that confirms the session its hook named 13 to 20 seconds later, in
+        /// a batch. They count from the last check anything else asked for.
+        var unannouncedEvidenceChecks: [TimeInterval] = [2, 4, 8, 16]
         /// How often Chat reads an Antigravity CLI pane's screen to confirm or
         /// retire running Background Work while Chat is visible vs hidden.
         var agyBackgroundTaskScreenCheckVisible: TimeInterval = 15
@@ -363,7 +365,7 @@ final class AgentChatStore {
     private(set) var pickConfirmation = ChatPickConfirmation.none
     private(set) var switchListing = ChatSwitchListing.notAsked
     private(set) var leftConversation: ChatLeftConversation?
-    @ObservationIgnored private var switchHold: ChatSwitchHold?
+    @ObservationIgnored private(set) var switchHold: ChatSwitchHold?
     @ObservationIgnored private var hasReportedSession = false
     @ObservationIgnored private var switchFollowTask: Task<Void, Never>?
     @ObservationIgnored private var switchConfirmTask: Task<Void, Never>?
@@ -2113,11 +2115,15 @@ final class AgentChatStore {
     }
 
     /// The next of `Timing.unannouncedEvidenceChecks`, while any is left: what a
-    /// Pi or Oh My Pi's extension keeps on a Rex Host arrives with no event, so
-    /// nothing else would bring the check that reads it.
+    /// Pi or Oh My Pi's extension keeps on a Rex Host, and the log line that
+    /// confirms a Droid's session, arrive with no event, so nothing else would
+    /// bring the check that reads them.
     private func scheduleUnannouncedEvidenceCheck(after reason: ChatUnavailableReason) {
-        guard case .cannotTellSessionOnRex = reason,
-            unannouncedEvidenceChecksTaken < timing.unannouncedEvidenceChecks.count
+        let arrivesUnannounced = switch reason {
+        case .cannotTellSessionOnRex, .droidSessionUnconfirmed: true
+        default: false
+        }
+        guard arrivesUnannounced, unannouncedEvidenceChecksTaken < timing.unannouncedEvidenceChecks.count
         else { return }
         lateEvidenceCheckAt = now().addingTimeInterval(timing.unannouncedEvidenceChecks[unannouncedEvidenceChecksTaken])
         unannouncedEvidenceChecksTaken += 1
@@ -2457,7 +2463,7 @@ final class AgentChatStore {
             .unavailable(.multipleSessions), .unavailable(.noConversationYet),
             .unavailable(.cannotTellSessionOnWindows), .unavailable(.cannotReadProcessesOnWindows),
             .unavailable(.extensionNotLoaded), .unavailable(.transcriptOff), .unavailable(.codexSharedDaemon),
-            .unavailable(.cannotTellSessionOnRex):
+            .unavailable(.cannotTellSessionOnRex), .unavailable(.droidSessionUnconfirmed):
             true
         default: false
         }
@@ -2744,12 +2750,12 @@ final class AgentChatStore {
     }
 
     var offersConversationSwitch: Bool {
-        ResumableProgram(program) != nil && source.files.amp == nil
+        ResumableProgram(program).switchesInPlace
     }
 
     var currentConversationID: String? {
         guard let followed, resolution != .noSession else { return nil }
-        return agyRootSessionID ?? followed.sessionID
+        return agyRootSessionID ?? followed.draftSessionID
     }
 
     func listSwitchCandidates(keepingTo pin: TerminalCorePin? = nil) async {
@@ -2766,13 +2772,13 @@ final class AgentChatStore {
         let binder = HerdrCoreSessionBinder(
             program: program, processes: { _ in [:] }, foregroundDroid: nil, files: source.files,
             clearLabels: { _ in }, now: now)
-        guard let picks = source.picks else {
+        guard let picks = source.picks, !program.pinsComposerToSession else {
             let root = try await switchTranscriptRoot()
             let directories = directories
             let recent = try await binder.recentSwitchCandidates(root: root, directories: directories)
             return .listed(
                 ChatSwitchList(
-                    transcriptRoot: root, directories: directories,
+                    transcriptRoot: program == .droid ? nil : root, directories: directories,
                     conversations: ChatSwitchList.newestFirst(recent), process: nil))
         }
         switch try await picks.list(pin) {
@@ -2806,7 +2812,11 @@ final class AgentChatStore {
         case .claude: return RemoteFilePath.join(home, ".claude")
         case .codex: return RemoteFilePath.join(home, ".codex")
         case .agy: return RemoteFilePath.join(home, AgyTranscriptLocator.defaultRoot)
-        case .grok, .opencode, .pi, .omp, .droid, .devin, .amp: return nil
+        case .pi: return RemoteFilePath.join(home, ".pi", "agent", "sessions")
+        case .omp: return RemoteFilePath.join(home, ".omp", "agent", "sessions")
+        case .grok: return RemoteFilePath.join(home, ".grok")
+        case .devin: return RemoteFilePath.join(home, DevinSession.defaultRoot)
+        case .opencode, .droid, .amp: return nil
         }
     }
 
@@ -2815,6 +2825,13 @@ final class AgentChatStore {
         if program == .agy, let root = list.transcriptRoot,
             case .titled(_, _, let title)? = try? await AgyAnnotationTitle.readAnnotation(
                 in: root, rootID: candidate.sessionID, files: source.files)
+        {
+            return title
+        }
+        if program == .pi || program == .omp, let file = candidate.file,
+            let head = try? await source.files.read(
+                RemoteFileRange(path: file, offset: 0, maxBytes: HostConversationReader.piHeadBytes)),
+            let title = PiSessionHead(inHead: head.data)?.title
         {
             return title
         }
@@ -3079,7 +3096,8 @@ final class AgentChatStore {
         else { return nil }
         switch reason {
         case .cannotTellSession, .multipleSessions, .extensionNotLoaded, .cannotTellSessionOnWindows,
-            .cannotReadProcessesOnWindows, .transcriptOff, .codexSharedDaemon, .cannotTellSessionOnRex:
+            .cannotReadProcessesOnWindows, .transcriptOff, .codexSharedDaemon, .cannotTellSessionOnRex,
+            .droidSessionUnconfirmed:
             sessionEvidenceMayHaveChanged()
             return Self.cannotTellSessionReason(program)
         default:

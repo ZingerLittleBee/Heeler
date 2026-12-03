@@ -113,6 +113,8 @@ protocol HostServices: HarnessConfigFileAccess, OpenCodeReading, HostProjectRead
     /// One absolute Host path's subdirectories, for the remote directory browser.
     func listDirectories(at path: String) async throws -> RemoteDirectoryListing
 
+    func makeDirectories(at path: String) async throws
+
     /// The Host's operating system family, known once the transport has
     /// resolved the remote environment.
     func hostPlatform() async throws -> HostPlatform
@@ -201,6 +203,10 @@ extension HostServices {
 
     func listDirectories(at path: String) async throws -> RemoteDirectoryListing {
         throw TransportError.hostFeatureUnavailable(feature: String(localized: "Browsing directories"))
+    }
+
+    func makeDirectories(at path: String) async throws {
+        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Creating directories"))
     }
 
     func hostPlatform() async throws -> HostPlatform { .posix }

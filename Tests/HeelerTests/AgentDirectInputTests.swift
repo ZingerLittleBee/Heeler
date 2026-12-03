@@ -73,13 +73,15 @@ struct AgentDirectInputTests {
 
     @Test func sharedActionMenuContractIsExhaustive() {
         #expect(
-            AgentActionMenuPolicy.composerAddSections == [.addAttachments])
+            AgentActionMenuPolicy.composerAddSections == [.addAttachments, .draftTools])
         #expect(
-            AgentActionMenuPolicy.composerMoreSections
-                == [.navigation, .sessionTools, .agentLifecycle])
+            AgentActionMenuPolicy.headerAgentSections == [.sessionTools, .agentLifecycle])
+        #expect(
+            AgentActionMenuPolicy.headerAgentHiddenItems
+                == [.showChat, .showAgentTerminal, .openTerminal, .changes])
         #expect(
             AgentActionMenuPolicy.directInputMoreSections
-                == [.navigation, .addAttachments, .sessionTools, .agentLifecycle])
+                == [.navigation, .addAttachments, .sessionTools, .draftTools, .agentLifecycle])
         #expect(
             AgentActionMenuSection.navigation.items == [.backToConsole])
         #expect(
@@ -87,10 +89,9 @@ struct AgentDirectInputTests {
                 == [.addImage, .pasteImage, .addFile])
         #expect(
             AgentActionMenuSection.sessionTools.items
-                == [
-                    .showChat, .showAgentTerminal, .openTerminal, .changes, .newAgent, .skills,
-                    .snippets,
-                ])
+                == [.showChat, .showAgentTerminal, .openTerminal, .changes, .newAgent])
+        #expect(
+            AgentActionMenuSection.draftTools.items == [.skills, .snippets])
         #expect(
             AgentActionMenuSection.agentLifecycle.items
                 == [.worktreeDetails, .renameAgent, .renameWorkspace, .closeAgent])
