@@ -38,6 +38,7 @@ Entries reference the pull request that made the change.
 ### Fixed
 
 - List Kimi CLI in **New Agent** on a Herdr TUI Host when the Kimi Code installer put `kimi` in `~/.kimi-code/bin`, where only your shell's startup files find it, and offer its Launch Presets there. (PR #TBD)
+- Keep a harness on a Host's **Accounts** screen after you rename its Default Account or name its Folder Variable, such as Kimi CLI with `KIMI_CODE_HOME`. It disappeared when you came back unless you had added a second Account, though the change was saved. (PR #TBD)
 - Show the same fields in **Settings › Agent List Fields** as the Agents list while a Herdr TUI Host's fields are still loading, such as on a slow link. Settings showed Heeler's own fields until they arrived, while the list already used the ones from the last connection, so a choice looked lost when Settings then switched. (PR #980)
 - List Agents installed with npm, such as Codex from `npm i -g @openai/codex`, under **New Agent** on a Herdr TUI Host when Node.js comes from nvm, fnm, Volta or another version manager, or npm installs into a prefix of its own. They were missing even though they ran in the Host's terminal. (PR #975)
 - Show what a new Droid Agent is waiting for in **Chat** on herdr-core, tmux and Rex Hosts: its folder trust prompt or sign-in, then its new session, which Droid confirms up to half a minute later. Chat asked you to install Heeler's Droid hook although it was installed, and followed the session only after you tapped **Check Again**. (PR #979)

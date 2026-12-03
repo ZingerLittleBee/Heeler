@@ -246,6 +246,11 @@ struct UsageAccountFile: Codable, Equatable, Sendable {
     /// `kind`'s added Accounts, in the order the user added them.
     func accounts(for kind: SupportedAgentKind) -> [Account] { section(kind).accounts }
 
+    func isSet(for kind: SupportedAgentKind) -> Bool {
+        let section = section(kind)
+        return section.defaultName != nil || !section.accounts.isEmpty || section.variable != nil
+    }
+
     /// The added Accounts' directories for `kind`, in the file's order.
     func directories(for kind: SupportedAgentKind) -> [String] { accounts(for: kind).map(\.directory) }
 
