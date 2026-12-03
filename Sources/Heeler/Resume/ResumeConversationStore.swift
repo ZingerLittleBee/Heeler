@@ -74,6 +74,7 @@ final class ResumeConversationStore {
     private(set) var holders: [ResumableConversation.ID: ConsoleAgent] = [:]
     private(set) var accountNames: [String: String] = [:]
     private(set) var readTitles: [ResumableConversation.ID: String] = [:]
+    private(set) var isReadingTitles = false
     private(set) var home: String?
     private(set) var resumeState: ResumeState = .idle
     private var loadGeneration = 0
@@ -298,6 +299,36 @@ final class ResumeConversationStore {
         guard !Task.isCancelled, selectedHostID == hostID else { return }
         readTitles[listed.id] = title ?? ""
     }
+
+    var searchesUntitled: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isLoading
+    }
+
+    func readUntitledTitles() async {
+        guard searchesUntitled else {
+            isReadingTitles = false
+            return
+        }
+        var pending = ResumableProgram.allCases
+            .flatMap { program -> [ListedConversation] in
+                guard case .listed(let conversations) = listings[program] else { return [] }
+                return conversations
+            }
+            .filter { $0.conversation.title?.isEmpty != false && readTitles[$0.id] == nil }[...]
+        isReadingTitles = !pending.isEmpty
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<Self.concurrentTitleReads {
+                guard let listed = pending.popFirst() else { break }
+                group.addTask { await self.readTitle(of: listed) }
+            }
+            while await group.next() != nil, let listed = pending.popFirst() {
+                group.addTask { await self.readTitle(of: listed) }
+            }
+        }
+        if !Task.isCancelled { isReadingTitles = false }
+    }
+
+    private static let concurrentTitleReads = 4
 
     func displayPath(_ path: String) -> String {
         RemoteHostPath.abbreviatingHome(path, home: home)

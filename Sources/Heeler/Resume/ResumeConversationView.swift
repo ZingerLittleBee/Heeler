@@ -45,6 +45,7 @@ struct ResumeConversationView: View {
         .task(id: store.loadKey) { await store.load() }
         .task(id: store.selectedHostID) { await store.loadDetails() }
         .task(id: store.platformKey) { await store.checkPlatform() }
+        .task(id: store.searchesUntitled) { await store.readUntitledTitles() }
         .onChange(of: store.resumeState) {
             if case .started(let id) = store.resumeState {
                 dismiss()
@@ -99,7 +100,7 @@ struct ResumeConversationView: View {
                 ResumeGroupHeader(group: group, store: store)
             }
         }
-        if store.isLoading {
+        if store.isLoading || (groups.isEmpty && store.isReadingTitles) {
             Section {
                 HStack {
                     Spacer()

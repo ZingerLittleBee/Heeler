@@ -98,6 +98,8 @@ on loopback, on every Server Kind.
   is more than Droid's placeholder. Otherwise each visible row reads its transcript's last 64 KB
   and shows the latest prompt, the same rule a Conversation Switch uses
   ([ADR 0071](0071-switch-a-running-agents-conversation-in-place-by-command.md)).
+  A search reads the rest, four at a time, so it can match them, and shows
+  progress instead of no results until they are read.
 - **Where it starts.** Every program but Antigravity CLI starts in the
   Workspace already open at the conversation's directory (Droid's last one,
   Amp's thread tree): its launch
