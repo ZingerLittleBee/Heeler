@@ -1,7 +1,7 @@
 {
-  "pricingVersion": "2026-11-21",
+  "pricingVersion": "2026-12-03",
   "source": "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
-  "sourceSHA256": "c436a6e5121c438a20b0c014d46129acfe41d2d1b23725bfda733dd901141210",
+  "sourceSHA256": "b0ac3c0472824df122ae73b37f0c2d8995fe4bf4e3b059a60710464bc0b11498",
   "license": "MIT",
   "models": {
     "claude-fable-5": {
@@ -159,12 +159,6 @@
         "output": 0.000025,
         "cacheRead": 5e-7,
         "cacheWrite": 0.00000625
-      },
-      "fast": {
-        "input": 0.00001,
-        "output": 0.00005,
-        "cacheRead": 0.000001,
-        "cacheWrite": 0.0000125
       }
     },
     "claude-opus-5": {
@@ -546,36 +540,36 @@
     },
     "gemini-4-argon": {
       "base": {
+        "input": 0.000004,
+        "output": 0.00002,
+        "cacheRead": 2e-7
+      },
+      "fast": {
+        "input": 0.0000072,
+        "output": 0.000036,
+        "cacheRead": 3.6e-7
+      },
+      "flex": {
         "input": 0.000002,
         "output": 0.00001,
         "cacheRead": 1e-7
-      },
-      "fast": {
-        "input": 0.0000036,
-        "output": 0.000018,
-        "cacheRead": 1.8e-7
-      },
-      "flex": {
-        "input": 0.000001,
-        "output": 0.000005,
-        "cacheRead": 5e-8
       }
     },
     "gemini-4-carbon": {
       "base": {
+        "input": 0.000004,
+        "output": 0.00002,
+        "cacheRead": 2e-7
+      },
+      "fast": {
+        "input": 0.0000072,
+        "output": 0.000036,
+        "cacheRead": 3.6e-7
+      },
+      "flex": {
         "input": 0.000002,
         "output": 0.00001,
         "cacheRead": 1e-7
-      },
-      "fast": {
-        "input": 0.0000036,
-        "output": 0.000018,
-        "cacheRead": 1.8e-7
-      },
-      "flex": {
-        "input": 0.000001,
-        "output": 0.000005,
-        "cacheRead": 5e-8
       }
     },
     "gemini-4-hydrogen": {
@@ -1543,42 +1537,42 @@
     },
     "gpt-5.6": {
       "base": {
-        "input": 0.000004,
-        "output": 0.00002,
-        "cacheRead": 4e-7,
-        "cacheWrite": 0.000005
+        "input": 0.000005,
+        "output": 0.00003,
+        "cacheRead": 5e-7,
+        "cacheWrite": 0.00000625
       },
       "fast": {
-        "input": 0.000008,
-        "output": 0.00004,
-        "cacheRead": 8e-7,
-        "cacheWrite": 0.00001
+        "input": 0.00001,
+        "output": 0.00006,
+        "cacheRead": 0.000001,
+        "cacheWrite": 0.0000125
       },
       "flex": {
-        "input": 0.000002,
-        "output": 0.00001,
-        "cacheRead": 2e-7,
-        "cacheWrite": 0.0000025
+        "input": 0.0000025,
+        "output": 0.000015,
+        "cacheRead": 2.5e-7,
+        "cacheWrite": 0.000003125
       },
       "longContext": {
         "threshold": 272000,
         "base": {
-          "input": 0.000008,
-          "output": 0.00003,
-          "cacheRead": 8e-7,
-          "cacheWrite": 0.00001
+          "input": 0.00001,
+          "output": 0.000045,
+          "cacheRead": 0.000001,
+          "cacheWrite": 0.0000125
         },
         "fast": {
-          "input": 0.000016,
-          "output": 0.00006,
-          "cacheRead": 0.0000016,
-          "cacheWrite": 0.00002
+          "input": 0.00002,
+          "output": 0.00009,
+          "cacheRead": 0.000002,
+          "cacheWrite": 0.000025
         },
         "flex": {
-          "input": 0.000004,
-          "output": 0.000015,
-          "cacheRead": 4e-7,
-          "cacheWrite": 0.000005
+          "input": 0.000005,
+          "output": 0.0000225,
+          "cacheRead": 5e-7,
+          "cacheWrite": 0.00000625
         }
       }
     },
@@ -1642,42 +1636,42 @@
     },
     "gpt-5.6-sol": {
       "base": {
-        "input": 0.000004,
-        "output": 0.00002,
-        "cacheRead": 4e-7,
-        "cacheWrite": 0.000005
+        "input": 0.000005,
+        "output": 0.00003,
+        "cacheRead": 5e-7,
+        "cacheWrite": 0.00000625
       },
       "fast": {
-        "input": 0.000008,
-        "output": 0.00004,
-        "cacheRead": 8e-7,
-        "cacheWrite": 0.00001
+        "input": 0.00001,
+        "output": 0.00006,
+        "cacheRead": 0.000001,
+        "cacheWrite": 0.0000125
       },
       "flex": {
-        "input": 0.000002,
-        "output": 0.00001,
-        "cacheRead": 2e-7,
-        "cacheWrite": 0.0000025
+        "input": 0.0000025,
+        "output": 0.000015,
+        "cacheRead": 2.5e-7,
+        "cacheWrite": 0.000003125
       },
       "longContext": {
         "threshold": 272000,
         "base": {
-          "input": 0.000008,
-          "output": 0.00003,
-          "cacheRead": 8e-7,
-          "cacheWrite": 0.00001
+          "input": 0.00001,
+          "output": 0.000045,
+          "cacheRead": 0.000001,
+          "cacheWrite": 0.0000125
         },
         "fast": {
-          "input": 0.000016,
-          "output": 0.00006,
-          "cacheRead": 0.0000016,
-          "cacheWrite": 0.00002
+          "input": 0.00002,
+          "output": 0.00009,
+          "cacheRead": 0.000002,
+          "cacheWrite": 0.000025
         },
         "flex": {
-          "input": 0.000004,
-          "output": 0.000015,
-          "cacheRead": 4e-7,
-          "cacheWrite": 0.000005
+          "input": 0.000005,
+          "output": 0.0000225,
+          "cacheRead": 5e-7,
+          "cacheWrite": 0.00000625
         }
       }
     },
@@ -1763,6 +1757,31 @@
         }
       }
     },
+    "gpt-6-astra-healthcare": {
+      "base": {
+        "input": 0.00001,
+        "output": 0.00005,
+        "cacheRead": 0.000001
+      },
+      "fast": {
+        "input": 0.00002,
+        "output": 0.0001,
+        "cacheRead": 0.000002
+      },
+      "longContext": {
+        "threshold": 272000,
+        "base": {
+          "input": 0.00002,
+          "output": 0.000075,
+          "cacheRead": 0.000002
+        },
+        "fast": {
+          "input": 0.00004,
+          "output": 0.00015,
+          "cacheRead": 0.000004
+        }
+      }
+    },
     "gpt-6-astra-law": {
       "base": {
         "input": 0.00001,
@@ -1790,7 +1809,8 @@
         "base": {
           "input": 0.00004,
           "output": 0.00015,
-          "cacheRead": 0.000004
+          "cacheRead": 0.000004,
+          "cacheWrite": 0.00005
         }
       }
     },
@@ -1934,6 +1954,31 @@
         }
       }
     },
+    "gpt-6.1-sol-healthcare": {
+      "base": {
+        "input": 0.000002,
+        "output": 0.00001,
+        "cacheRead": 1e-7
+      },
+      "fast": {
+        "input": 0.000004,
+        "output": 0.00002,
+        "cacheRead": 2e-7
+      },
+      "longContext": {
+        "threshold": 272000,
+        "base": {
+          "input": 0.000004,
+          "output": 0.000015,
+          "cacheRead": 2e-7
+        },
+        "fast": {
+          "input": 0.000008,
+          "output": 0.00003,
+          "cacheRead": 4e-7
+        }
+      }
+    },
     "gpt-6.1-terra": {
       "base": {
         "input": 0.000001,
@@ -2004,6 +2049,33 @@
         }
       }
     },
+    "gpt-6.2-astra-healthcare": {
+      "base": {
+        "input": 0.000008,
+        "output": 0.00004,
+        "cacheRead": 4e-7,
+        "cacheWrite": 0.00001
+      },
+      "fast": {
+        "input": 0.000016,
+        "output": 0.00008,
+        "cacheRead": 8e-7
+      },
+      "longContext": {
+        "threshold": 272000,
+        "base": {
+          "input": 0.000016,
+          "output": 0.00006,
+          "cacheRead": 8e-7,
+          "cacheWrite": 0.00002
+        },
+        "fast": {
+          "input": 0.000032,
+          "output": 0.00012,
+          "cacheRead": 0.0000016
+        }
+      }
+    },
     "gpt-6.2-astra-law": {
       "base": {
         "input": 0.000008,
@@ -2050,6 +2122,33 @@
         }
       }
     },
+    "gpt-6.2-sol-healthcare": {
+      "base": {
+        "input": 0.000002,
+        "output": 0.00001,
+        "cacheRead": 1e-7,
+        "cacheWrite": 0.0000025
+      },
+      "fast": {
+        "input": 0.000004,
+        "output": 0.00002,
+        "cacheRead": 2e-7
+      },
+      "longContext": {
+        "threshold": 272000,
+        "base": {
+          "input": 0.000004,
+          "output": 0.000015,
+          "cacheRead": 2e-7,
+          "cacheWrite": 0.000005
+        },
+        "fast": {
+          "input": 0.000008,
+          "output": 0.00003,
+          "cacheRead": 4e-7
+        }
+      }
+    },
     "gpt-audio": {
       "base": {
         "input": 0.0000025,
@@ -2088,18 +2187,18 @@
     },
     "gpt-daybreak-blue-latest": {
       "base": {
-        "input": 0.000004,
-        "output": 0.00002,
-        "cacheRead": 4e-7,
-        "cacheWrite": 0.000005
+        "input": 0.000005,
+        "output": 0.00003,
+        "cacheRead": 5e-7,
+        "cacheWrite": 0.00000625
       },
       "longContext": {
         "threshold": 272000,
         "base": {
-          "input": 0.000008,
-          "output": 0.00003,
-          "cacheRead": 8e-7,
-          "cacheWrite": 0.00001
+          "input": 0.00001,
+          "output": 0.000045,
+          "cacheRead": 0.000001,
+          "cacheWrite": 0.0000125
         }
       }
     },
