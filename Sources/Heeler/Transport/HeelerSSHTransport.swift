@@ -4640,6 +4640,69 @@ extension HeelerSSHTransport: HostHelperHost {
             contents, at: path, privateDirectory: privateDirectory, enforcesPermissions: true)
     }
 
+    func writeHostHelperStagingFiles(
+        _ files: [(relativePath: String, contents: Data)],
+        into stagingDirectory: String
+    ) async throws {
+        guard !files.isEmpty else { return }
+        guard await notificationConnectionIsAvailable() else {
+            throw NotificationRegistrationError.writeFailed(
+                detail: String(localized: "The SSH connection is unavailable."))
+        }
+        let operationID = UUID()
+        do {
+            try await channelAdmission.withChannel(.ordinarySession) {
+                try await self.performHostHelperStagingFilesWrite(
+                    files,
+                    into: stagingDirectory,
+                    operationID: operationID)
+            }
+        } catch {
+            try Self.notificationWriteError(error)
+        }
+    }
+
+    private func performHostHelperStagingFilesWrite(
+        _ files: [(relativePath: String, contents: Data)],
+        into stagingDirectory: String,
+        operationID: UUID
+    ) async throws {
+        let sftp: SSHSFTPClient
+        do {
+            sftp = try await openSFTP()
+        } catch {
+            try Self.notificationWriteError(error)
+        }
+        notificationFileClients[operationID] = sftp
+
+        do {
+            for file in files {
+                try Task.checkCancellation()
+                let path = "\(stagingDirectory)/\(file.relativePath)"
+                let handle = try await sftp.openFileForWriting(
+                    at: path,
+                    permissions: 0o600,
+                    timeout: requestTimeout)
+                do {
+                    if !file.contents.isEmpty {
+                        try await handle.write(file.contents, timeout: requestTimeout)
+                    }
+                    try await handle.close(timeout: requestTimeout)
+                } catch {
+                    try? await handle.close(timeout: .seconds(2))
+                    throw error
+                }
+            }
+            try await sftp.close(timeout: .seconds(2))
+            notificationFileClients[operationID] = nil
+        } catch {
+            try? await sftp.close(timeout: .seconds(2))
+            notificationFileClients[operationID] = nil
+            if !(await connection.isConnected) { connected = false }
+            try Self.notificationWriteError(error)
+        }
+    }
+
     private func replaceHostFile(
         _ contents: Data, at path: String, privateDirectory: String?, enforcesPermissions: Bool
     ) async throws {
