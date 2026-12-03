@@ -92,6 +92,7 @@ struct ChatCacheDocument: Codable, Equatable, Sendable {
     /// listed against, which a later window carries in when this document
     /// joins it. Nil in documents saved before Chat listed it.
     var backgroundWork: [ChatBackgroundWorkItem]?
+    var steps: ChatStepList?
     var latestPromptOffset: UInt64?
     /// The turns the entries open, so a reopened conversation folds the
     /// ones above its live window. Nil in documents saved before Chat
@@ -135,6 +136,7 @@ struct ChatCacheDocument: Codable, Equatable, Sendable {
         key: ChatCacheKey, adapterRevision: Int, transcriptPath: String, head: Data,
         coverageStart: UInt64, coverageEnd: UInt64, reachedStart: Bool, title: String?,
         entries: [ChatEntry], savedAt: Date, backgroundWork: [ChatBackgroundWorkItem]? = nil,
+        steps: ChatStepList? = nil,
         latestPromptOffset: UInt64? = nil, turns: [ChatTurn]? = nil,
         precedingTurnEnd: ChatTurnEnd? = nil, model: String? = nil, effort: String? = nil,
         permissionMode: String? = nil, tailAnchor: Data? = nil, hadTransientState: Bool? = nil,
@@ -153,6 +155,7 @@ struct ChatCacheDocument: Codable, Equatable, Sendable {
         self.entries = entries
         self.savedAt = savedAt
         self.backgroundWork = backgroundWork
+        self.steps = steps
         self.latestPromptOffset = latestPromptOffset
         self.turns = turns
         self.precedingTurnEnd = precedingTurnEnd

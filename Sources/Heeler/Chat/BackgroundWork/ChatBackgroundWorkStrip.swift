@@ -24,10 +24,19 @@ struct ChatBackgroundWorkStrip: View {
     /// The Agent's Swarm, which leads the strip.
     var swarm: AgySwarmSnapshot? = nil
     var openSwarm: () -> Void = {}
+    var steps: ChatStepList? = nil
+    var isStepsRunning = false
+    var isStepsFolded = false
+    var toggleStepsFold: () -> Void = {}
+    var openSteps: () -> Void = {}
 
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
     @Environment(\.themeColors) private var themeColors
+
+    private var showsSteps: Bool {
+        steps.map { !$0.steps.isEmpty } ?? false
+    }
 
     private var showsWork: Bool {
         !work.rows.isEmpty && (showsFinishedWork || work.hasUnfinished)
@@ -37,13 +46,23 @@ struct ChatBackgroundWorkStrip: View {
     private var isFoldable: Bool { showsWork && work.rows.count > 1 }
 
     var body: some View {
-        if swarm != nil || showsWork {
+        if swarm != nil || showsSteps || showsWork {
             let shape = RoundedRectangle(cornerRadius: isCondensed ? 14 : 16, style: .continuous)
             VStack(spacing: 0) {
                 if let swarm {
                     // Folded work takes the Swarm to its one line with it.
                     ChatSwarmLiveBar(
                         swarm: swarm, isCondensed: isCondensed || (isFoldable && isFolded), open: openSwarm)
+                }
+                if let steps, showsSteps {
+                    ChatStepsSection(
+                        steps: steps,
+                        isActivelyRunning: isStepsRunning,
+                        isLed: swarm != nil,
+                        isCondensed: isCondensed,
+                        isFolded: isStepsFolded,
+                        toggleFold: toggleStepsFold,
+                        openSheet: openSteps)
                 }
                 if showsWork {
                     // Only a running row's time moves, so only then does it tick.
@@ -81,7 +100,7 @@ struct ChatBackgroundWorkStrip: View {
     /// it stands for them. The line keeps its place across the fold, so
     /// folding moves the rows and not the line.
     private func content(_ presentation: ChatBackgroundWorkPresentation) -> some View {
-        let isLed = swarm != nil
+        let isLed = swarm != nil || showsSteps
         let role: ChatBackgroundWorkSummaryLine.Role? =
             isCondensed ? .opensSheet : !isFoldable ? nil : isFolded ? .unfolds : .folds
         return VStack(spacing: 0) {
