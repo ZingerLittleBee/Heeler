@@ -23886,6 +23886,7 @@
     "Droid reported an unrecognized session ID. Chat cannot identify its transcript." : {},
     "Droid session" : {},
     "Droid's settings contain a hooks entry Heeler couldn't update." : {},
+    "Droid’s hook named this session. Chat follows it once Droid’s own log confirms it, which can take half a minute. If this lasts, restart or resume Droid in this terminal." : {},
     "Each Host decides which fields appear on its Agent rows in Console. Open a Host to change them." : {
       "localizations" : {
         "ja" : {
@@ -27166,6 +27167,7 @@
         }
       }
     },
+    "Finish Droid Startup" : {},
     "Finish Droid startup in this terminal. Chat is waiting for its session." : {},
     "Finish choosing a slash command in the Droid terminal." : {},
     "Finish choosing the model in the Droid terminal." : {},

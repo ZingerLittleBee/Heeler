@@ -65,17 +65,27 @@ enum DroidInputBox {
         return String(row[...last])
     }
 
-    /// Identify only the active page. Old tool output can mention any menu.
-    static func terminalGuidance(_ rows: [String]) -> String? {
+    private static func activePage(_ rows: [String]) -> (visible: [String], hint: String)? {
         let visible = rows.filter { !$0.isEmpty }
         guard let footer = visible.last else { return nil }
-        let hint = footer.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return (visible, footer.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+    }
+
+    static func startupGuidance(_ rows: [String]) -> String? {
+        guard case let (visible, hint)? = activePage(rows) else { return nil }
         if visible.suffix(5).contains("Please login with your Factory account to continue.") {
             return String(localized: "Sign in to Factory in this terminal. Chat will check for the session after sign-in.")
         }
         if hint == "Enter to confirm · Esc to exit" {
             return String(localized: "Review the full folder path and choose whether to trust it in this Droid terminal.")
         }
+        return nil
+    }
+
+    /// Identify only the active page. Old tool output can mention any menu.
+    static func terminalGuidance(_ rows: [String]) -> String? {
+        if let step = startupGuidance(rows) { return step }
+        guard case let (visible, hint)? = activePage(rows) else { return nil }
         if hint == "Type search ↑↓ focus list Enter select Tab switch Esc cancel" {
             return String(localized: "Finish choosing the model in the Droid terminal.")
         }

@@ -54,6 +54,7 @@ enum ChatUnavailableReason: Equatable, Sendable {
     /// (ADR 0056). `extensionInPlace` says the Agent's own extension folder holds
     /// one that reports there, which this process then has not loaded.
     case cannotTellSessionOnRex(ChatProgram, extensionInPlace: Bool)
+    case droidSessionUnconfirmed
     /// The Agent's process carries a variable that stops the program keeping
     /// a Transcript, so there is no file to wait for (ADR 0034).
     case transcriptOff(ChatTranscriptOffVariable, coreCarriesIt: Bool)
