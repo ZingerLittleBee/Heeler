@@ -524,6 +524,8 @@ plaintext is compact JSON:
 | `ts`     | integer | Unix-seconds of the status transition. Positive. |
 | `project`| string  | Optional, display only: the workspace label the Agent runs in — the project name the app's alert leads with. Omitted when the Host cannot resolve it. At most 256 characters (the hook trims to 80 before encrypting). |
 | `title`  | string  | Optional, display only: the Agent's terminal title with status glyphs stripped — what it is working on. Same absence and length rules as `project`. |
+| `tab`    | string  | Optional, display only: the label of the tab the Agent runs in, sent only when it tells tabs apart (the Live Activity `tab` field rule). Same absence and length rules as `project`. |
+| `directory` | string | Optional, display only: the Agent's launch directory (herdr's `cwd`), with the Host user's home shortened to `~`. Same absence and length rules as `project`. |
 
 A plaintext that is not JSON or violates these rules is rejected
 (`bad_payload`). Every rejection is a typed error on the app side; the
@@ -558,7 +560,12 @@ push per device entry. It lives at `notifications.json` inside this plugin's
 config directory (the app resolves that directory via
 `herdr plugin config-dir`). Writers replace the whole file atomically
 (temp file + rename). The app keeps at most one entry per device token and
-herdr session; removing an entry revokes that device for that session.
+herdr session; removing an entry revokes that device for that session. When
+it reads the file from a Host it reaches, the app also removes every entry
+carrying its current device token whose `key` is none of the Notification
+Keys the device holds, since the device can decrypt none of its pushes. Such
+an entry is left behind when a Host is removed while unreachable, and can be
+an entry from before session scoping.
 
 ```json
 {
@@ -739,7 +746,16 @@ the app's update notice installs from that branch. See
   looked whole and never scanned. It says how many rows and columns the code
   needs, paints the code once the pane is large enough, and repaints it when
   the pane is resized.
-- The bundled price table is dated 2026-11-21 (also in Host Helper 0.5.12).
+- The bundled price table is dated 2026-12-03 (also in Host Helper 0.5.17).
+
+### Updating to 0.11.0
+
+- Plugin 0.11.0 (and Host Helper 0.5.17) reports models and the top 10
+  working directories for each day, today and the last 7 days, not only for
+  30 days, so Heeler can show what one day cost per directory. Older plugins
+  keep the 30-day lists, which Heeler shows with a note naming the update.
+- The report is built from the cache the plugin already keeps: the update
+  reads no Transcript again.
 
 ## Usage
 
@@ -747,8 +763,9 @@ Plugin 0.7.0 adds Usage for Claude Code and Codex on Linux and macOS Hosts, and
 plugin 0.10.0 (and Host Helper 0.5.8) adds Antigravity CLI (`agy`).
 Open the Host's Usage section in Heeler, then **View Usage Details** for
 today, 7-day and 30-day Token Usage, a daily chart, per-model totals and the
-top 10 working directories. Usage Limits show the account's windows and
-reset times; Codex shows only its default limit group.
+top 10 working directories, for each day and range from plugin 0.11.0. Usage
+Limits show the account's windows and reset times; Codex shows only its default
+limit group.
 
 The plugin reads Transcripts locally. Transcript contents stay on the Host;
 only aggregated usage, model names and directory paths reach Heeler over
