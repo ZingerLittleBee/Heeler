@@ -72,10 +72,12 @@ struct AgyStep: Sendable {
     let media: [Media]
 
     static func decode(_ line: ChatLine) -> AgyStep? {
-        // A cut line still parses up to its last complete value, which keeps
-        // the step's index, type and status ahead of any long field.
+        decode(line, using: JSONDecoder())
+    }
+
+    static func decode(_ line: ChatLine, using decoder: JSONDecoder) -> AgyStep? {
         let data = line.isTruncated ? CodexJSONPrefix.repaired(line.data) : line.data
-        guard let data, let value = try? JSONDecoder().decode(JSONValue.self, from: data),
+        guard let data, let value = try? decoder.decode(JSONValue.self, from: data),
             let type = value["type"]?.stringValue
         else { return nil }
         var calls: [Call] = []
