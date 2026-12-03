@@ -399,6 +399,7 @@ final class AgentChatStore {
     /// How many of `Timing.unannouncedEvidenceChecks` were taken since a check
     /// that an event, the user or opening Chat asked for.
     @ObservationIgnored private var unannouncedEvidenceChecksTaken = 0
+    @ObservationIgnored private var isLaunchingEvidence = false
     var droidSessionID: String? { program.pinsComposerToSession ? followed?.sessionID : nil }
     var tracksConversationDraft: Bool { program.pinsComposerToSession || source.requiresIndependentInputSession }
 
@@ -1894,7 +1895,9 @@ final class AgentChatStore {
     }
 
     private var loopPace: Duration {
-        if engine == nil { return .seconds(timing.sessionRecheck) }
+        if engine == nil {
+            return .seconds(isLaunchingEvidence ? min(timing.sessionRecheck, 2) : timing.sessionRecheck)
+        }
         return pace(active: source.adapter.readsByQuery ? timing.queryActiveInterval : timing.activeInterval)
     }
 
@@ -1935,6 +1938,10 @@ final class AgentChatStore {
         if agentRefreshFailure != nil {
             guard let lastAgentRefresh else { return true }
             return now().timeIntervalSince(lastAgentRefresh) >= timing.sessionRecheck
+        }
+        if isLaunchingEvidence, isVisible {
+            guard let lastAgentRefresh else { return true }
+            return now().timeIntervalSince(lastAgentRefresh) >= min(timing.sessionRecheck, 2)
         }
         // Devin can replace the ACP writer during /resume without changing
         // the pane's status or the last session reported by a hook.
@@ -1987,8 +1994,15 @@ final class AgentChatStore {
             guard !Task.isCancelled, recordRevision == sessionRecordRevision,
                 !(error is CancellationError), error as? TransportError != .cancelled
             else { return nil }
-            let failure = error as? TransportError
-                ?? .channelFailed(detail: String(describing: type(of: error)))
+            let failure: TransportError =
+                switch error {
+                case let error as TransportError:
+                    error == .timedOut && source.sessionEvidence != nil ? .hostFileTimedOut : error
+                case RexControlError.deadlineExceeded:
+                    .hostFileTimedOut
+                default:
+                    .channelFailed(detail: String(describing: type(of: error)))
+                }
             // A core Host's check never runs on a timer, so no second one would
             // come to say so: it says so now.
             if source.sessionEvidence == nil {
@@ -2053,6 +2067,7 @@ final class AgentChatStore {
         }
         switch evidence {
         case .bound(let sessionID, let transcriptRoot, let directory):
+            isLaunchingEvidence = false
             forgetPick()
             let shown = followed
             adoptBinding(sessionID: sessionID, transcriptRoot: transcriptRoot, directory: directory)
@@ -2067,6 +2082,7 @@ final class AgentChatStore {
                     agyRootSessionID ?? followed?.sessionID ?? sessionID)
             }
         case .picked(let sessionID, let transcriptRoot):
+            isLaunchingEvidence = false
             followsPick = true
             adoptBinding(sessionID: sessionID, transcriptRoot: transcriptRoot, directory: nil)
             if !source.requiresIndependentInputSession {
@@ -2078,6 +2094,7 @@ final class AgentChatStore {
                     agyRootSessionID ?? followed?.sessionID ?? sessionID)
             }
         case .unavailable(let reason):
+            isLaunchingEvidence = false
             let leavesPick = followsPick
             forgetPick()
             evidenceReason = reason
@@ -2091,13 +2108,14 @@ final class AgentChatStore {
             }
             scheduleUnannouncedEvidenceCheck(after: reason)
         case .pickUnconfirmed(let reason):
+            isLaunchingEvidence = false
             evidenceReason = reason
             if program == .agy {
                 source.onAgyConversationBound?(nil, nil)
             }
             awaitSession(reason)
         case .launching:
-            // As before the first check, it stays looking.
+            isLaunchingEvidence = true
             let leavesPick = followsPick
             forgetPick()
             evidenceReason = nil

@@ -775,3 +775,31 @@ Agent, so a wrapping shell or an unrelated runtime is never taken, and a wrong
 pick still binds nothing without a matching pid and start. Rex passes its
 foreground's argv0 and script for that reading. Windows keeps its runtime rule,
 and Linux needs neither, since a Bun program's kernel name there is its title.
+
+## Update 2026-12-03: only agy's conversation flags keep the terminal
+
+An agy that New Agent started from a launch preset with
+`--dangerously-skip-permissions` stopped at its folder trust prompt in the
+terminal, because only an agy with nothing after its name could read as having
+no conversation yet. The maintainer asked that such arguments not count.
+
+- **No conversation yet** now needs the open files and the process tree as
+  before, and an argv with none of the flags that open a conversation agy
+  already has: `--conversation` and its aliases `--resume` and `-r`, and
+  `--continue` and `-c`, in each spelling Go's flag package takes (one dash or
+  two, a value after `=`). Any other argument, `--dangerously-skip-permissions`,
+  `--model` or `--mode` among them, does not count. An argv the core did not
+  report still cannot tell.
+- **Why those flags still count.** Live on 2026-12-03, agy 1.5.23's
+  `--conversation` and `-c` both opened a conversation another agy held, and
+  on Linux that second agy held none of its files from about 30 s after its
+  start ([herdr compatibility](../agents/herdr-compatibility.md)). Without the
+  flags it would read as having no conversation yet: Chat would show none, a
+  Send would go into that conversation, and Chat would wait for a lock that never
+  comes. On macOS it kept the conversation's `brain/<id>` folder open, which
+  already keeps it at cannot tell.
+- **The candidate list** names the conversation that `--resume` or `-r`
+  names, as it does `--conversation`'s, in every spelling.
+- **Heeler's own launch** of `agy` reads as still starting until the core's
+  first sample whatever arguments follow its name, a resume by id included,
+  whose lock then binds it.

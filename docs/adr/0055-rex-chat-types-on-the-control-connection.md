@@ -321,3 +321,14 @@ sent the detail back to the terminal, and no dialog of it took a card's keys.
 - **Approvals** of a bound conversation take the rule above: a card answers
   the one unanswered call in the record.
 - Commands, Skills and the agent keys still use the terminal.
+
+## Update 2026-12-03: only agy's conversation flags count
+
+[ADR 0034's update of the same day](0034-herdr-core-chat-binds-sessions-from-host-evidence.md#update-2026-12-03-only-agys-conversation-flags-keep-the-terminal)
+drops the rule that only an agy started with nothing after its name has no
+conversation yet; only the flags that open a conversation agy already has
+still keep it at cannot tell. On a Rex Host the process read asks for every
+spelling of those flags alone, so an agy that New Agent started with a launch
+preset's arguments opens Chat at its trust prompt like a bare one. The Host's
+ordered argument read now keeps an asked option's name before `=` for a
+single-dash option too (`-r=`), still never its value.

@@ -148,27 +148,24 @@ extension HerdrCoreSessionBinder {
 
     // MARK: Named on the command line
 
-    /// The conversation `agy --conversation <id>` or `--conversation=<id>` opened,
-    /// from the argv the core reports for the Terminal's foreground, the check's own
-    /// exec reading none. It counts only while that foreground is the Agent's process,
-    /// so a shell's, launcher's or wrapper's argv never does. On Linux a second agy on
-    /// a conversation already open holds its database for about 30 s after it starts,
-    /// then none of its files (agy 1.5.3, herdr-core 0.1.18, ADR 0034), so this is
-    /// what names it there. `agy -c` names none. The last flag counts, as a later flag
-    /// replaces an earlier one.
+    /// The conversation `agy --conversation <id>`, or its aliases `--resume` and `-r`,
+    /// opened, in any spelling Go's flag package takes, from the argv the core reports
+    /// for the Terminal's foreground, the check's own exec reading none. It counts only
+    /// while that foreground is the Agent's process, so a shell's, launcher's or
+    /// wrapper's argv never does. On Linux a second agy on a conversation already open
+    /// holds its database for about 30 s after it starts, then none of its files (agy
+    /// 1.5.3 and 1.5.23, ADR 0034), so this is what names it there. `agy -c` names
+    /// none. The last flag counts, as a later flag replaces an earlier one.
     private func commandLineConversation(of record: HerdrCoreTerminalRecord, agent pid: String) -> String? {
         guard program == .agy, let foreground = record.foreground, foreground.pid.map(String.init) == pid else {
             return nil
         }
-        let flag = "--conversation"
         var named: String?
         var arguments = foreground.argv.dropFirst().makeIterator()
         while let argument = arguments.next() {
-            if argument == flag {
-                named = arguments.next() ?? ""
-            } else if argument.hasPrefix(flag + "=") {
-                named = String(argument.dropFirst(flag.count + 1))
-            }
+            guard let flag = Self.antigravityFlag(argument), Self.antigravityConversationIDFlags.contains(flag.name)
+            else { continue }
+            named = flag.value ?? arguments.next() ?? ""
         }
         return named.flatMap(ConversationReference.canonicalUUID)
     }

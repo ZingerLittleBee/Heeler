@@ -601,16 +601,21 @@ struct HerdrCoreChatPickBinderTests {
                 openFiles: files))
     }
 
-    /// Linux, 2026-11-09 (agy 1.5.3, herdr-core 0.1.18): a second agy on a
-    /// conversation another agy had open held none of its files once about 30 s
-    /// after its start had passed, and the core's
+    /// Linux, 2026-11-09 (agy 1.5.3, herdr-core 0.1.18) and 2026-12-03 (agy 1.5.23): a
+    /// second agy on a conversation another agy had open held none of its files once
+    /// about 30 s after its start had passed, and the core's
     /// record of the Terminal's foreground carried its argv. agy prints the `=` form
-    /// on exit. Choosing it binds as any pick does.
+    /// on exit, and takes `--resume` and `-r` for `--conversation`, each with one dash
+    /// or two. Choosing it binds as any pick does.
     @Test(arguments: [
         ["agy", "--conversation", uuid],
         ["agy", "--conversation=\(uuid)"],
         ["agy", "--conversation", uuid.uppercased()],
         ["agy", "--conversation", other, "--conversation=\(uuid)"],
+        ["agy", "-r", uuid],
+        ["agy", "--resume=\(uuid)"],
+        ["agy", "-conversation=\(uuid)"],
+        ["agy", "--model", "x", "-r=\(uuid)"],
     ])
     func antigravityListsTheConversationItsCommandLineNames(_ argv: [String]) async throws {
         let rig = await Rig(.agy)
@@ -790,18 +795,39 @@ struct HerdrCoreChatPickBinderTests {
         #expect(await rig.log.cleared.isEmpty)
     }
 
-    /// Any argument may open a conversation another agy holds, which it never locks
-    /// and on Linux holds no file of after about 30 s, as may an argv the core did
-    /// not report.
+    /// Arguments that open no conversation do not count: holding no conversation's
+    /// file, such an agy has none yet (ADR 0034).
+    @Test(arguments: [
+        ["agy", "--dangerously-skip-permissions"],
+        ["agy", "--model", "x", "--mode", "accept-edits"],
+        ["agy", "--conversations", uuid],
+        ["agy", "-i", "hello"],
+    ])
+    func anAntigravityCLIStartedWithArgumentsHoldingNoConversationHasNoneYet(_ argv: [String]) async throws {
+        let rig = await Rig(.agy)
+        await Self.agyTyped(rig, holding: Self.agyAtItsPrompt)
+
+        #expect(try await rig.binder.check(try Self.agyTypedRecord(argv: argv)) == .unavailable(.noConversationYet(.agy)))
+    }
+
+    /// A flag that opens a conversation agy already has may open one another agy
+    /// holds, which it never locks and on Linux holds no file of after about 30 s
+    /// (agy 1.5.23, `-c` included), as may an argv the core did not report.
     @Test(arguments: [
         ["agy", "-c"],
-        ["agy", "--model", "x"],
+        ["agy", "--continue"],
+        ["agy", "-continue"],
+        ["agy", "--dangerously-skip-permissions", "-c"],
         ["agy", "--conversation", uuid],
         ["agy", "--conversation=\(uuid)"],
-        ["agy", ""],
+        ["agy", "-conversation=\(uuid)"],
+        ["agy", "-r", uuid],
+        ["agy", "--r=\(uuid)"],
+        ["agy", "--resume", uuid],
+        ["agy", "-resume=\(uuid)"],
         [],
     ])
-    func anAntigravityCLIStartedWithAnythingAfterItsNameCannotTell(_ argv: [String]) async throws {
+    func anAntigravityCLIStartedOnAConversationItHasCannotTell(_ argv: [String]) async throws {
         let rig = await Rig(.agy)
         await Self.agyTyped(rig, holding: Self.agyAtItsPrompt)
 

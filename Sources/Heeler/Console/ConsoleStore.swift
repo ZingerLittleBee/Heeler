@@ -301,17 +301,6 @@ final class ConsoleStore {
         let stores: Set<ConsoleAgent.ID>
     }
     @ObservationIgnored private var networkPausedHostIDs: Set<Host.ID> = []
-    private struct RexAntigravityCheck: Equatable {
-        let instance: String
-        let pid: Int
-        let opensChat: Bool
-    }
-    private enum RexAntigravityChat {
-        case opens
-        case checking
-        case unavailable
-    }
-    private var rexAntigravityChecks: [ConsoleAgent.ID: RexAntigravityCheck] = [:]
     @ObservationIgnored private var chatSessionEventRevisions: [ConsoleAgent.ID: UInt64] = [:]
     @ObservationIgnored private var terminalSnapshotRevisions: [Host.ID: UInt64] = [:]
     @ObservationIgnored private var terminalTransportGenerations: [Host.ID: UInt64] = [:]
@@ -1406,20 +1395,13 @@ final class ConsoleStore {
     func chatStore(for agent: ConsoleAgent, program: ChatProgram) -> AgentChatStore? {
         let capabilities = capabilities(for: agent.hostID)
         let savedChat = isSavedChat(agent.id)
-        let checksAntigravity = program == .agy && capabilities.checksAntigravityChat
-        if !savedChat, checksAntigravity, capabilities.offersChat(for: program),
-           antigravityChat(for: agent.id) == .checking, let existing = chatStores[agent.id], existing.program == program
-        {
-            touchChatStore(agent.id)
-            return existing
-        }
-        guard savedChat
-            || (capabilities.offersChat(for: program) && (!checksAntigravity || opensAntigravityChat(agent)))
-        else { return nil }
         if let existing = chatStores[agent.id], existing.program == program {
             touchChatStore(agent.id)
             return existing
         }
+        guard savedChat
+            || (capabilities.chat && capabilities.offersChat(for: program) && knownChatPlatform(on: agent.hostID) != nil)
+        else { return nil }
         guard let hostProjection = projections[agent.hostID], let adapter = chatAdapter(program) else {
             return nil
         }
@@ -3176,9 +3158,6 @@ final class ConsoleStore {
     private func rebuild(scopedHostIDs: Set<Host.ID>? = nil) {
         dirtyHostIDs.removeAll()
         needsFullRebuild = false
-        for (id, check) in rexAntigravityChecks where !antigravityCheckHolds(check, at: id) {
-            rexAntigravityChecks.removeValue(forKey: id)
-        }
         rebuildCoalesceTask?.cancel()
         rebuildCoalesceTask = nil
         #if DEBUG
@@ -4559,94 +4538,55 @@ final class ConsoleStore {
             form: form, files: try OpenCodePluginEdit.pluginFiles(from: try hostHelperBundle()))
     }
 
-    /// The foreground detail asks about its own pane. A lock can change in
-    /// the same process without Rex announcing a new foreground.
-    func refreshAntigravityBinding(for agent: ConsoleAgent) async {
-        let id = agent.id
-        guard let rex = projections[id.hostID] as? RexConsoleProjection else {
-            rexAntigravityChecks.removeValue(forKey: id)
-            return
-        }
-        guard rex.isInventoryCurrent, rex.departedAgentsByPane[id.paneID] == nil else { return }
-        guard let instance = rex.server?.instanceID, let pid = rex.antigravityForeground(in: id.paneID) else {
-            if let check = rexAntigravityChecks[id], !antigravityCheckHolds(check, at: id) {
-                rexAntigravityChecks.removeValue(forKey: id)
-            }
-            return
-        }
-        let evidence: ChatSessionEvidence
-        do {
-            evidence = try await rex.checkChatSession(paneID: id.paneID, program: .agy)
-        } catch {
-            return
-        }
-        guard !Task.isCancelled, projections[id.hostID] === rex, rex.server?.instanceID == instance,
-              rex.antigravityForeground(in: id.paneID) == pid else { return }
-        let opensChat =
-            switch evidence {
-            case .bound, .unavailable(.noConversationYet): true
-            default: false
-            }
-        let check = RexAntigravityCheck(instance: instance, pid: pid, opensChat: opensChat)
-        if rexAntigravityChecks[id] != check { rexAntigravityChecks[id] = check }
-    }
-
-    func awaitsAntigravityCheck(_ id: ConsoleAgent.ID) -> Bool {
-        capabilities(for: id.hostID).checksAntigravityChat && antigravityChat(for: id) == .checking
-    }
-
-    private func backgroundChatProgram(for agent: ConsoleAgent) -> ChatProgram? {
-        guard agent.agent.kind != ChatProgram.agy.rawValue || !awaitsAntigravityCheck(agent.id) else { return nil }
-        return chatProgram(for: agent)
-    }
-
-    private func opensAntigravityChat(_ agent: ConsoleAgent) -> Bool {
-        antigravityChat(for: agent.id) == .opens
-    }
-
-    private func antigravityChat(for id: ConsoleAgent.ID) -> RexAntigravityChat {
-        guard let rex = projections[id.hostID] as? RexConsoleProjection else { return .unavailable }
-        if let check = rexAntigravityChecks[id], antigravityCheckHolds(check, at: id) {
-            return check.opensChat ? .opens : .unavailable
-        }
-        guard rex.departedAgentsByPane[id.paneID] == nil else { return .unavailable }
-        guard rex.isInventoryCurrent, !rex.awaitsForeground(in: id.paneID) else { return .checking }
-        return rex.antigravityForeground(in: id.paneID) == nil ? .unavailable : .checking
-    }
-
-    private func antigravityCheckHolds(_ check: RexAntigravityCheck, at id: ConsoleAgent.ID) -> Bool {
-        guard let rex = projections[id.hostID] as? RexConsoleProjection else { return false }
-        guard rex.isInventoryCurrent, rex.departedAgentsByPane[id.paneID] == nil else { return true }
-        guard check.instance == rex.server?.instanceID else { return false }
-        return check.pid == rex.antigravityForeground(in: id.paneID) || rex.mayStillHoldAntigravity(check.pid, in: id.paneID)
-    }
-
     func chatProgram(for agent: ConsoleAgent, keepingTo corePin: TerminalCorePin? = nil) -> ChatProgram? {
-        guard !hasLeftCore(corePin, on: agent.hostID) else { return nil }
-        if isSavedChat(agent.id) {
-            return AgentChatAvailability.program(
-                for: agent.agent, platform: .posix, hasAdapter: { chatAdapter($0) != nil })
+        guard let program = ChatProgram(rawValue: agent.agent.kind), chatAdapter(program) != nil else {
+            return nil
+        }
+        if isSavedChat(agent.id) || hasLeftCore(corePin, on: agent.hostID) {
+            return program
         }
         let capabilities = capabilities(for: agent.hostID)
-        guard capabilities.chat else { return nil }
-        if capabilities.checksAntigravityChat, agent.agent.kind == ChatProgram.agy.rawValue,
-            antigravityChat(for: agent.id) == .unavailable
-        {
+        guard !hasKnownUnsupportedChat(for: program, on: agent.hostID, capabilities: capabilities) else {
             return nil
         }
-        if let program = ChatProgram(rawValue: agent.agent.kind), !capabilities.offersChat(for: program) {
-            return nil
+        return program
+    }
+
+    private func hasKnownUnsupportedChat(
+        for program: ChatProgram, on hostID: Host.ID, capabilities: HostCapabilities
+    ) -> Bool {
+        if capabilities.chat {
+            if !capabilities.offersChat(for: program) { return true }
+            if let platform = knownChatPlatform(on: hostID) {
+                return !AgentChatAvailability.reads(
+                    program, platform: platform,
+                    readsChatOnNativeWindows: readsChatOnNativeWindows(on: hostID, capabilities),
+                    hasAdapter: { chatAdapter($0) != nil })
+            }
+            return false
         }
-        if let platform = chatPlatform(on: agent.hostID) {
-            return AgentChatAvailability.program(
-                for: agent.agent, platform: platform,
-                readsChatOnNativeWindows: readsChatOnNativeWindows(on: agent.hostID, capabilities),
-                hasAdapter: { chatAdapter($0) != nil })
+        let host = catalog.first(where: { $0.id == hostID })
+        switch host?.serverKind {
+        case .rex:
+            if hostCoreKernels[hostID] != nil { return true }
+            if host?.rexSocket?.isWindowsPipe == true {
+                return !HostCapabilities.rexWindowsChatPrograms.contains(program)
+            }
+            return false
+        case .tmux:
+            return hostCoreKernels[hostID] != nil
+        case .herdrCore:
+            if hostCoreKernels[hostID] != nil { return true }
+            return hostPlatforms[hostID] == .nativeWindows
+        case .herdrTUI, .unconfirmed, nil:
+            return false
         }
-        guard let host = projections[agent.hostID]?.host,
-            cachedChats.agents(on: host).contains(where: { $0.id == agent.id }) else { return nil }
-        return AgentChatAvailability.program(
-            for: agent.agent, platform: .posix, hasAdapter: { chatAdapter($0) != nil })
+    }
+
+    private func knownChatPlatform(on hostID: Host.ID) -> HostPlatform? {
+        let host = catalog.first(where: { $0.id == hostID })
+        if host?.serverKind == .rex, host?.rexSocket?.isWindowsPipe == true { return .nativeWindows }
+        return hostPlatforms[hostID]
     }
 
     private func chatPlatform(on hostID: Host.ID) -> HostPlatform? {
@@ -4735,7 +4675,7 @@ final class ConsoleStore {
             let candidates = projection.agentsByPane.values.filter { agent in
                 let offered =
                     processBound
-                    ? backgroundChatProgram(for: agent) != nil
+                    ? chatProgram(for: agent) != nil
                     : AgentChatAvailability.mayOfferChat(for: agent.agent, hasAdapter: { chatAdapter($0) != nil })
                 guard offered else { return false }
                 guard ChatProgram(rawValue: agent.agent.kind).flatMap(chatAdapter)?.readsByQuery != true
@@ -4756,7 +4696,7 @@ final class ConsoleStore {
                         guard !Task.isCancelled, isActive, projections[host.id] === projection,
                             projection.status == .connected, !projection.isAwaitingSnapshot,
                             projection.transportGeneration == generation, projection.chatCacheScope == scope,
-                            backgroundChatProgram(for: agent) == program else { break }
+                            chatProgram(for: agent) == program else { break }
                     }
                     guard projection.agentsByPane[agent.agent.paneID]?.agent.kind == agent.agent.kind else { continue }
                     let existing = chatStores[agent.id]

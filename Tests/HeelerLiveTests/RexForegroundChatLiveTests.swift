@@ -902,7 +902,6 @@ struct RexAntigravityChatLiveTests {
                 && $0.agent.kind == ChatProgram.agy.rawValue && $0.agent.cwd == directory && $0.agent.status == .blocked }
         }
         let row = try #require(console.agents.first { $0.id.hostID == host.id && $0.id.paneID == peer.address.paneID })
-        await console.refreshAntigravityBinding(for: row)
         #expect(console.chatProgram(for: row) == .agy)
         let chat = try #require(console.chatStore(for: row, program: .agy))
         defer { chat.end() }
@@ -947,7 +946,6 @@ struct RexAntigravityChatLiveTests {
         }
         func checkBinding(_ peer: Peer) async -> ConsoleAgent? {
             guard let current = agent(peer) else { return nil }
-            await console.refreshAntigravityBinding(for: current)
             return console.chatProgram(for: current) == .agy ? current : nil
         }
         func file(_ path: String) async throws -> Data {
@@ -974,7 +972,6 @@ struct RexAntigravityChatLiveTests {
         }
         try await wait("all three official foregrounds in the Console") { [a, b, fresh].allSatisfy { agent($0) != nil } }
         let empty = try #require(agent(fresh))
-        await console.refreshAntigravityBinding(for: empty)
         #expect(console.chatProgram(for: empty) == .agy)
         #expect(AgentDetailView.openingSurface(for: empty, console: console, preferred: .chat, keepingTo: nil) == .chat)
         try await wait("the two published foregrounds") {
@@ -1093,8 +1090,7 @@ struct RexAntigravityChatLiveTests {
             let f = RexInventoryWire.process(try await request(a, "process"))
             return f.program == "bash" && f.processID != a.pid
         }
-        await console.refreshAntigravityBinding(for: row)
-        #expect(console.chatProgram(for: row) == nil)
+        #expect(console.chatProgram(for: row) == .agy)
         #expect(!(await originalCheck()))
         let shellRequests = try await link.blockRequests(at: a.address, readDeadline: .sharedLinkRead)
         let shell = try await RexChatScreen.read(on: shellRequests).screen

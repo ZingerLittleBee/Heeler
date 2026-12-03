@@ -348,17 +348,17 @@ extension HerdrCoreSessionBinder {
     /// A new agy makes its conversation (folder, database and lock) only with its
     /// first prompt, so before that there is none to tell, and a Send starts it. That
     /// holds only for an agy with nothing to say otherwise: the Terminal's own
-    /// foreground, started with nothing after its name, holding no file of any
-    /// conversation, and with no other `agy` under it, which a walk that did not
-    /// answer cannot rule out. With `--conversation` or `-c` it may be on a
-    /// conversation another agy holds, which it never locks and, on Linux, stops
-    /// holding any file of about 30 s after it starts; a launcher in front may have
-    /// passed either, and one that goes by `agy` itself is the nearest `agy`, while
-    /// the conversation is its child's. The name rules out a shell left in the
-    /// foreground after agy exits, which the Agent's rule takes for the Agent when
-    /// nothing runs under it (ADR 0034).
+    /// foreground, holding no file of any conversation, with no other `agy` under
+    /// it, which a walk that did not answer cannot rule out, and started with no
+    /// flag that opens a conversation it already has. One opened that way on a
+    /// conversation another agy holds never locks it and, on Linux, holds none of
+    /// its files about 30 s after it starts (agy 1.5.23), so only its argv tells it
+    /// from a new one. Any other argument does not count. A launcher in front is the
+    /// foreground in agy's place, and one that goes by `agy` itself has the real one
+    /// under it. The name rules out a shell left in the foreground after agy exits,
+    /// which the Agent's rule takes for the Agent when nothing runs under it (ADR 0034).
     ///
-    /// Heeler's own launch of a bare `agy` that the core has not sampled yet reads as
+    /// Heeler's own launch of `agy` that the core has not sampled yet reads as
     /// launching, whether its shell still reads its startup files or has just become
     /// that agy, which would otherwise read the same until the core's first sample.
     func checkAntigravity(_ record: HerdrCoreTerminalRecord, tree: HerdrCoreTerminalProcesses) -> ChatSessionEvidence {
@@ -382,22 +382,53 @@ extension HerdrCoreSessionBinder {
         // The agy the launch's `exec` made of its shell, under the same pid.
         if launch != nil, pid == tree.root { return .launching }
         guard let foreground = record.foreground, foreground.pid.map(String.init) == pid,
-              antigravityArgumentCount(foreground, process: process) == 1
+              let argv = antigravityArguments(foreground, process: process), !argv.isEmpty,
+              !Self.antigravityOpensAConversation(argv)
         else { return cannotTell }
         return .unavailable(.noConversationYet(program))
     }
 
-    private func antigravityArgumentCount(_ foreground: HerdrCoreForeground, process: HostProcessReader.Facts) -> Int? {
-        guard case .rex = processScope else { return foreground.argv.count }
+    /// The agy's argv: the core's record of the foreground, or on a Rex Host, which
+    /// names none, the process's own, with only ``antigravityConversationWords`` kept.
+    private func antigravityArguments(_ foreground: HerdrCoreForeground, process: HostProcessReader.Facts) -> [String]? {
+        guard case .rex = processScope else { return foreground.argv }
         guard case .value(let argv) = process.argumentVector else { return nil }
-        return argv.count
+        return argv
     }
 
-    /// The shell of Heeler's own launch of `agy` with nothing after its name
-    /// (`HerdrCoreShellLaunch`), from the Terminal's record. Nil for any other
-    /// Terminal, a launch with arguments included.
+    /// agy's flags that open a conversation it already has: `--conversation` and its
+    /// aliases `--resume` and `-r`, which take its id, and `--continue` and `-c`, for
+    /// the most recent one. agy parses them with Go's flag package, so each takes one
+    /// dash or two, and a value after `=`.
+    static let antigravityConversationFlags: Set<String> = ["conversation", "resume", "r", "continue", "c"]
+    static let antigravityConversationIDFlags: Set<String> = ["conversation", "resume", "r"]
+
+    /// Every spelling of those flags, the only words a Rex Host reports from agy's argv.
+    static var antigravityConversationWords: [String] {
+        antigravityConversationFlags.sorted().flatMap { ["-" + $0, "--" + $0] }
+    }
+
+    /// A word's flag name and its value after `=`, for a word with one dash or two.
+    static func antigravityFlag(_ word: String) -> (name: String, value: String?)? {
+        guard word.hasPrefix("-"), !word.hasPrefix("---") else { return nil }
+        let body = word.hasPrefix("--") ? word.dropFirst(2) : word.dropFirst()
+        let parts = body.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let name = parts.first, !name.isEmpty else { return nil }
+        return (String(name), parts.count == 2 ? String(parts[1]) : nil)
+    }
+
+    /// Whether an argv opens a conversation agy already has. Every word counts, since
+    /// a value cannot be told from a flag's without knowing which flags take one.
+    static func antigravityOpensAConversation(_ argv: [String]) -> Bool {
+        argv.dropFirst().contains { word in
+            antigravityFlag(word).map { antigravityConversationFlags.contains($0.name) } ?? false
+        }
+    }
+
+    /// The shell of Heeler's own launch of `agy`, with or without arguments
+    /// (`HerdrCoreShellLaunch`), from the Terminal's record. Nil for any other Terminal.
     func antigravityLaunch(in record: HerdrCoreTerminalRecord) -> String? {
-        guard program == .agy, let launch = HerdrCoreShellLaunch.launch(in: record.argv), launch.program == ["agy"]
+        guard program == .agy, let launch = HerdrCoreShellLaunch.launch(in: record.argv), launch.program.first == "agy"
         else { return nil }
         return launch.shell
     }
@@ -461,11 +492,13 @@ extension HerdrCoreSessionBinder {
         }
     }
 
-    /// `HOME`, for the data root a pick and the candidate list read under.
+    /// `HOME`, for the data root a pick and the candidate list read under, and on a
+    /// Rex Host the flags of agy's argv that open a conversation.
     var antigravityProcessAsk: ProcessAsk {
         guard case .rex = processScope else { return ProcessAsk(values: [Self.homeVariable], readsOpenFiles: true) }
         return ProcessAsk(
-            values: [Self.homeVariable], arguments: ["agy"], preservesArgumentOrder: true, readsOpenFiles: true)
+            values: [Self.homeVariable], arguments: Self.antigravityConversationWords, preservesArgumentOrder: true,
+            readsOpenFiles: true)
     }
 
     /// `~/.gemini/antigravity-cli` under the Agent's own `HOME`. No variable is known

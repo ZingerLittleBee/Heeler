@@ -500,7 +500,7 @@ struct HerdrCoreAgentsTests {
         defer { store.setHosts([]) }
         let row = try #require(agent(store, "t1"))
 
-        #expect(store.chatProgram(for: row) == nil)
+        #expect(store.chatProgram(for: row) == .claude)
         #expect(store.chatStore(for: row, program: .claude) == nil)
         #expect(store.chatDisplayAgents.map(\.id) == [row.id])
         #expect(store.savedChatEntries.isEmpty)

@@ -430,13 +430,14 @@ enum ChatAgentDeparture: Equatable, Sendable {
     case restarting
     /// Its program exited, so nothing comes back.
     case ended
+    case leftCore(String)
     /// A shell runs in its place until an Agent starts there.
     case shell
 
     var title: String {
         switch self {
         case .restarting: String(localized: "Restarting…")
-        case .ended: String(localized: "Agent Ended")
+        case .ended, .leftCore: String(localized: "Agent Ended")
         case .shell: String(localized: "Agent Gone")
         }
     }
@@ -444,7 +445,7 @@ enum ChatAgentDeparture: Equatable, Sendable {
     var systemImage: String {
         switch self {
         case .restarting: "arrow.clockwise"
-        case .ended: "stop.circle"
+        case .ended, .leftCore: "stop.circle"
         case .shell: "terminal"
         }
     }
@@ -455,6 +456,8 @@ enum ChatAgentDeparture: Equatable, Sendable {
             String(localized: "The program was lost. A new shell takes its place in a moment.")
         case .ended:
             String(localized: "Its program exited, so it will not come back.")
+        case .leftCore(let message):
+            message
         case .shell:
             String(localized: "A shell runs in its Terminal now. Chat comes back with the next Agent it can read there.")
         }
@@ -489,7 +492,11 @@ enum ChatSurfacePresentation: Equatable {
         checkingLaunch: Bool = false, departure: ChatAgentDeparture? = nil
     ) {
         guard let conversation else {
-            self = .disconnected
+            if let departure {
+                self = .departed(departure)
+            } else {
+                self = isHostConnected ? .locating : .disconnected
+            }
             return
         }
         if conversation.showsTimeline(hasPendingEchoes: hasPendingEchoes) {
@@ -622,6 +629,8 @@ enum ChatBannerLine: Equatable, Identifiable {
             String(localized: "Restarting… \(ChatAgentDeparture.restarting.explanation)")
         case .departure(.ended):
             String(localized: "The Agent ended. \(ChatAgentDeparture.ended.explanation)")
+        case .departure(.leftCore(let message)):
+            String(localized: "The Agent ended. \(message)")
         case .departure(.shell):
             String(localized: "The Agent is gone. \(ChatAgentDeparture.shell.explanation)")
         }

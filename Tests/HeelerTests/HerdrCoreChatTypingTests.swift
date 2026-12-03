@@ -399,7 +399,8 @@ struct HerdrCoreChatTypingTests {
         _ = try await moveToAnotherCore(fixture)
         let row = try #require(console.agents.first)
 
-        #expect(console.chatProgram(for: row, keepingTo: pin) == nil)
+        #expect(console.hasLeftCore(pin, on: fixture.host.id))
+        #expect(console.chatProgram(for: row, keepingTo: pin) == .claude)
         #expect(console.chatProgram(for: row, keepingTo: console.corePin(on: fixture.host.id)) != nil)
         fixture.finish()
     }
