@@ -1,5 +1,5 @@
 {
-  "version": "0.5.16",
+  "version": "0.5.17",
   "files": [
     {
       "path": "core/agent-rule.js",
@@ -159,7 +159,7 @@
     },
     {
       "path": "shared/usage/buckets.js",
-      "sha256": "4e5b9ea8fdf5730d988d10e935948a9ffd4e67974396bef2c731b999dd050d00"
+      "sha256": "44eea63e691ada39394ed83d50a852404692b203b3fb1eda45fbfac4cc4c0d0d"
     },
     {
       "path": "shared/usage/cache.js",
@@ -307,7 +307,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "d0a1ad57dc76ddddd0f07db143dbf233e9e0deaa52528ec1507186d95610cb64"
+      "sha256": "eef1fdf0ff8b8c05abe6f524c9f07a2af35a7e5b625d648a27ab922b1f876d65"
     }
   ]
 }

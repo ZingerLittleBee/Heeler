@@ -16,6 +16,8 @@ struct AgentUsageScope: Equatable {
         /// cannot answer until it reconnects. See
         /// `ConsoleStore.agentUsageEntries(for:)`, which sets it per Server Kind.
         var isConnected = true
+        var readsOverHostHelper = false
+        var pluginVersion: PluginVersion? = nil
     }
 
     /// A Host whose report the scope adds up.
@@ -26,6 +28,8 @@ struct AgentUsageScope: Equatable {
         let refreshFailure: String?
         let isRetryingRefresh: Bool
         let isConnected: Bool
+        let readsOverHostHelper: Bool
+        let pluginVersion: PluginVersion?
         let last30Days: AgentUsageReport.Summary
 
         var programs: [AgentUsageReport.Program] { report.programs ?? [] }
@@ -41,10 +45,27 @@ struct AgentUsageScope: Equatable {
         var reason: String { exclusion.reason }
     }
 
-    struct Directory: Equatable, Identifiable {
+    struct ProgramPart: Equatable, Identifiable {
+        let program: String
+        let summary: AgentUsageReport.Summary
+        var id: String { program }
+    }
+
+    struct DirectoryUsage: Equatable, Identifiable {
+        let hostID: Host.ID
         let hostName: String
-        let directory: AgentUsageReport.Directory
-        var id: String { "\(hostName)\u{0}\(directory.path)" }
+        let path: String
+        let parts: [ProgramPart]
+        var summary: AgentUsageReport.Summary { AgentUsageScope.sum(parts.map(\.summary)) }
+        var id: String { "\(hostID)\u{0}\(path)" }
+    }
+
+    struct ModelUsage: Equatable, Identifiable {
+        let program: String
+        let model: String
+        let summary: AgentUsageReport.Summary
+        var priced: Bool { (summary.unpricedTokens ?? 0) == 0 }
+        var id: String { "\(program)\u{0}\(model)" }
     }
 
     /// One program's Token Usage across the scope's Hosts.
@@ -53,8 +74,6 @@ struct AgentUsageScope: Equatable {
         let totals: AgentUsageReport.Totals
         /// Days by the date each Host reported, in its own time zone.
         let daily: [AgentUsageReport.Daily]
-        let models: [AgentUsageReport.Model]
-        let directories: [Directory]
         var id: String { program }
         var displayName: String { AgentUsageReport.Program.displayName(for: program) }
     }
@@ -77,6 +96,8 @@ struct AgentUsageScope: Equatable {
                     refreshFailure: reading.refreshFailure,
                     isRetryingRefresh: reading.isRetryingRefresh,
                     isConnected: reading.isConnected,
+                    readsOverHostHelper: reading.readsOverHostHelper,
+                    pluginVersion: reading.pluginVersion,
                     last30Days: Self.sum((report.programs ?? []).compactMap(\.okTotals?.last30Days))))
             case _ where !reading.isConnected:
                 excluded.append(ExcludedHost(id: reading.id, name: reading.name, exclusion: .notConnected))
@@ -131,6 +152,85 @@ struct AgentUsageScope: Equatable {
     /// The dates any program reported, oldest first.
     var dates: [String] {
         Array(Set(programs.flatMap { $0.daily.map(\.date) })).sorted()
+    }
+
+    func directories(in period: AgentUsagePeriod) -> [DirectoryUsage] {
+        let order = programs.map(\.program)
+        var keys: [String] = []
+        var rows: [String: (host: IncludedHost, path: String, parts: [String: [AgentUsageReport.Summary]])] = [:]
+        for host in included {
+            for program in host.programs where program.okTotals != nil {
+                for part in program.tokenUsage.directoryParts(in: period) ?? [] {
+                    let key = "\(host.id)\u{0}\(part.name)"
+                    if rows[key] == nil {
+                        keys.append(key)
+                        rows[key] = (host, part.name, [:])
+                    }
+                    rows[key]?.parts[program.program, default: []].append(part.summary)
+                }
+            }
+        }
+        return keys.compactMap { key in
+            guard let row = rows[key] else { return nil }
+            return DirectoryUsage(
+                hostID: row.host.id, hostName: row.host.name, path: row.path,
+                parts: order.compactMap { program in
+                    row.parts[program].map { ProgramPart(program: program, summary: Self.sum($0)) }
+                })
+        }
+    }
+
+    func models(in period: AgentUsagePeriod) -> [ModelUsage] {
+        programs.flatMap { program in
+            var order: [String] = []
+            var entries: [String: [AgentUsageReport.Summary]] = [:]
+            for host in included {
+                for usage in host.programs where usage.program == program.program && usage.okTotals != nil {
+                    for part in usage.tokenUsage.modelParts(in: period) ?? [] {
+                        if entries[part.name] == nil { order.append(part.name) }
+                        entries[part.name, default: []].append(part.summary)
+                    }
+                }
+            }
+            return order.map { model in
+                ModelUsage(program: program.program, model: model, summary: Self.sum(entries[model] ?? []))
+            }
+        }
+    }
+
+    func hostsWithoutBreakdowns(in period: AgentUsagePeriod) -> [IncludedHost] {
+        included.filter { host in
+            host.programs.contains { $0.okTotals != nil && $0.tokenUsage.directoryParts(in: period) == nil }
+        }
+    }
+
+    func breakdownPeriod(for period: AgentUsagePeriod) -> AgentUsagePeriod {
+        let lacking = hostsWithoutBreakdowns(in: period)
+        return !lacking.isEmpty && lacking.count == included.count ? .range(.last30Days) : period
+    }
+
+    func breakdownNotes(for period: AgentUsagePeriod) -> [String] {
+        hostsWithoutBreakdowns(in: period).map { host in
+            let note = Self.breakdownsRequirement(
+                readsOverHostHelper: host.readsOverHostHelper, pluginVersion: host.pluginVersion)
+            return included.count == 1
+                ? note
+                : String(
+                    localized: "Usage note about one Host", defaultValue: "\(host.name): \(note)",
+                    comment: "A note about one of several Hosts: the Host's name, then the note")
+        }
+    }
+
+    static func breakdownsRequirement(readsOverHostHelper: Bool, pluginVersion: PluginVersion?) -> String {
+        if readsOverHostHelper {
+            let helper = String(describing: HostHelperCompatibility.firstWithDailyUsageBreakdowns)
+            return String(localized: "Directories and models by day need Host Helper \(helper) or newer.")
+        }
+        if let pluginVersion {
+            return HeelerPluginFeature.dailyUsageBreakdowns.requirementNote(installed: pluginVersion)
+        }
+        let plugin = String(describing: HeelerPluginFeature.dailyUsageBreakdowns.minimumVersion)
+        return String(localized: "Directories and models by day need plugin \(plugin) or newer.")
     }
 
     /// One Claude Code Account's part of its program for a range.
@@ -203,14 +303,6 @@ struct AgentUsageScope: Equatable {
             for (_, usage) in usages {
                 for day in usage.daily ?? [] { days[day.date, default: []].append(day.summary) }
             }
-            var models: [String: [AgentUsageReport.Model]] = [:]
-            var modelOrder: [String] = []
-            for (_, usage) in usages {
-                for model in usage.models ?? [] {
-                    if models[model.model] == nil { modelOrder.append(model.model) }
-                    models[model.model, default: []].append(model)
-                }
-            }
             return Program(
                 program: name,
                 totals: AgentUsageReport.Totals(
@@ -222,21 +314,7 @@ struct AgentUsageScope: Equatable {
                     return AgentUsageReport.Daily(
                         date: date, tokens: day.tokens, estimatedCostUSD: day.estimatedCostUSD,
                         unpricedTokens: day.unpricedTokens)
-                },
-                models: modelOrder.compactMap { model in
-                    guard let entries = models[model] else { return nil }
-                    let summary = sum(entries.map(\.summary))
-                    return AgentUsageReport.Model(
-                        model: model, priced: entries.allSatisfy(\.priced), tokens: summary.tokens,
-                        estimatedCostUSD: summary.estimatedCostUSD,
-                        unpricedTokens: summary.unpricedTokens ?? 0)
-                }
-                .sorted { $0.tokens.total > $1.tokens.total },
-                // The same path on two Hosts is two directories.
-                directories: usages.flatMap { hostName, usage in
-                    (usage.directories ?? []).map { Directory(hostName: hostName, directory: $0) }
-                }
-                .sorted { $0.directory.tokens.total > $1.directory.tokens.total })
+                })
         }
     }
 }
@@ -253,6 +331,55 @@ extension AgentUsageReport.Tokens {
     }
 }
 
+enum AgentUsagePeriod: Hashable, Sendable {
+    case range(AgentUsageRange)
+    case day(String)
+}
+
+extension AgentUsageReport.Program.TokenUsage {
+    var hasDailyBreakdowns: Bool {
+        totals?.today.directories != nil && totals?.today.models != nil
+    }
+
+    func directoryParts(in period: AgentUsagePeriod) -> [AgentUsageReport.Part]? {
+        switch period {
+        case .range(.last30Days):
+            totals?.last30Days.directories ?? (directories ?? []).map {
+                AgentUsageReport.Part(
+                    name: $0.path, totalTokens: $0.tokens.total, estimatedCostUSD: $0.estimatedCostUSD,
+                    unpricedTokens: $0.unpricedTokens)
+            }
+        case .range(let range):
+            hasDailyBreakdowns ? totals.flatMap { range.summary(in: $0).directories } ?? [] : nil
+        case .day(let date):
+            hasDailyBreakdowns ? daily?.first { $0.date == date }?.directories ?? [] : nil
+        }
+    }
+
+    func modelParts(in period: AgentUsagePeriod) -> [AgentUsageReport.Part]? {
+        switch period {
+        case .range(.last30Days):
+            totals?.last30Days.models ?? (models ?? []).map {
+                AgentUsageReport.Part(
+                    name: $0.model, totalTokens: $0.tokens.total, estimatedCostUSD: $0.estimatedCostUSD,
+                    unpricedTokens: $0.unpricedTokens)
+            }
+        case .range(let range):
+            hasDailyBreakdowns ? totals.flatMap { range.summary(in: $0).models } ?? [] : nil
+        case .day(let date):
+            hasDailyBreakdowns ? daily?.first { $0.date == date }?.models ?? [] : nil
+        }
+    }
+}
+
+extension AgentUsageReport.Part {
+    var summary: AgentUsageReport.Summary {
+        .init(
+            tokens: .init(input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0, total: totalTokens),
+            estimatedCostUSD: estimatedCostUSD, unpricedTokens: unpricedTokens)
+    }
+}
+
 extension AgentUsageReport.Program {
     /// The totals of Token Usage that read ok.
     var okTotals: AgentUsageReport.Totals? {
@@ -261,18 +388,6 @@ extension AgentUsageReport.Program {
 }
 
 extension AgentUsageReport.Daily {
-    var summary: AgentUsageReport.Summary {
-        .init(tokens: tokens, estimatedCostUSD: estimatedCostUSD, unpricedTokens: unpricedTokens)
-    }
-}
-
-extension AgentUsageReport.Model {
-    var summary: AgentUsageReport.Summary {
-        .init(tokens: tokens, estimatedCostUSD: estimatedCostUSD, unpricedTokens: unpricedTokens)
-    }
-}
-
-extension AgentUsageReport.Directory {
     var summary: AgentUsageReport.Summary {
         .init(tokens: tokens, estimatedCostUSD: estimatedCostUSD, unpricedTokens: unpricedTokens)
     }

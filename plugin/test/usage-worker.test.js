@@ -9,6 +9,12 @@ import { processStart } from "../src/usage/cache.js";
 
 const plugin = fileURLToPath(new URL("..", import.meta.url));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const accountUsage = usage => {
+  if (usage.state !== "ok") return usage;
+  const { totals, daily, ...rest } = usage;
+  return { ...rest, totals: Object.fromEntries(Object.entries(totals).map(([range, { models, directories, ...summary }]) => [range, summary])),
+    daily: daily.map(({ models, directories, ...day }) => day) };
+};
 function fixture(t, claudeLimits = false) {
   const root = mkdtempSync(join(tmpdir(), "heeler-worker-"));
   const env = { PATH: "/usr/bin:/bin", HOME: join(root, "home"), CLAUDE_CONFIG_DIR: join(root, "claude,one"),
@@ -288,7 +294,7 @@ test("the shared v1 vector comes from the worker's Claude and Codex aggregation"
   const codexDefault = codexAccounts[0].tokenUsage;
   assert.deepEqual(codexAccounts.map(account => [account.id, account.state, account.tokenUsage.state]),
     [["default", "ok", "ok"], ["a1b2c3d4", "ok", "noData"]]);
-  assert.deepEqual(codexDefault, report.programs[1].tokenUsage);
+  assert.deepEqual(codexDefault, accountUsage(report.programs[1].tokenUsage));
   assert.deepEqual(codexDefault.models.map(model => [model.model, model.priced, model.tokens.total]), [["gpt-5.3-codex", true, 250]]);
   assert.deepEqual(codexDefault.directories.map(directory => [directory.path, directory.tokens.total]), [["/work/codex", 250]]);
   assert.ok(Math.abs(claude(report).totals.today.estimatedCostUSD - 0.92225) < 1e-10);
@@ -303,7 +309,7 @@ test("the shared v1 vector comes from the worker's Claude and Codex aggregation"
   const accounts = report.programs[0].accounts;
   assert.deepEqual(accounts.map(account => [account.id, account.state, account.tokenUsage?.state]),
     [["default", "ok", "ok"], ["7f3c9a2e", "ok", "noData"], ["c41d07b9", "missing", undefined]]);
-  assert.deepEqual(accounts[0].tokenUsage, claude(report));
+  assert.deepEqual(accounts[0].tokenUsage, accountUsage(claude(report)));
   // The program's reading is the Default Account's; the stub answers the added one alike.
   for (const { usageLimits } of accounts.slice(0, 2)) {
     assert.deepEqual(usageLimits, { ...claudeLimits, observedAt: usageLimits.observedAt });
@@ -335,7 +341,7 @@ test("the shared v1 vector comes from the worker's Claude and Codex aggregation"
   assert.equal(agyProgram.program, "agy");
   assert.deepEqual(agyAccounts.map(account => [account.id, account.state, account.tokenUsage.state]),
     [["default", "ok", "ok"], ["b2c3d4e5", "ok", "noData"]]);
-  assert.deepEqual(agyAccounts[0].tokenUsage, agyProgram.tokenUsage);
+  assert.deepEqual(agyAccounts[0].tokenUsage, accountUsage(agyProgram.tokenUsage));
   assert.deepEqual(agyProgram.tokenUsage.totals.today.tokens,
     { input: 1000, cacheRead: 4000, cacheWrite: 0, output: 500, reasoning: 0, total: 5500 });
   assert.deepEqual(agyProgram.tokenUsage.models.map(model => [model.model, model.priced, model.tokens.total]),

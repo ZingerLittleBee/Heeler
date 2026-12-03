@@ -27,6 +27,35 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
         let tokens: Tokens
         let estimatedCostUSD: Double?
         let unpricedTokens: Int64?
+        var models: [Part]? = nil
+        var directories: [Part]? = nil
+    }
+
+    struct Part: Decodable, Equatable, Sendable {
+        let name: String
+        let totalTokens: Int64
+        let estimatedCostUSD: Double?
+        let unpricedTokens: Int64
+
+        private enum CodingKeys: String, CodingKey {
+            case path, model, totalTokens, estimatedCostUSD, unpricedTokens
+        }
+
+        init(name: String, totalTokens: Int64, estimatedCostUSD: Double?, unpricedTokens: Int64) {
+            self.name = name
+            self.totalTokens = totalTokens
+            self.estimatedCostUSD = estimatedCostUSD
+            self.unpricedTokens = unpricedTokens
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = try container.decodeIfPresent(String.self, forKey: .path)
+                ?? container.decode(String.self, forKey: .model)
+            totalTokens = try container.decode(Int64.self, forKey: .totalTokens)
+            estimatedCostUSD = try container.decodeIfPresent(Double.self, forKey: .estimatedCostUSD)
+            unpricedTokens = try container.decodeIfPresent(Int64.self, forKey: .unpricedTokens) ?? 0
+        }
     }
 
     struct Totals: Decodable, Equatable, Sendable {
@@ -40,6 +69,8 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
         let tokens: Tokens
         let estimatedCostUSD: Double?
         let unpricedTokens: Int64?
+        var models: [Part]? = nil
+        var directories: [Part]? = nil
     }
 
     struct Model: Decodable, Equatable, Sendable {

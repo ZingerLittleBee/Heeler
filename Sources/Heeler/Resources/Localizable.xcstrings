@@ -2688,28 +2688,6 @@
         }
       }
     },
-    "%@ · Last 30 days" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · 過去 30 日間"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · 过去 30 天"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · 近 30 天"
-          }
-        }
-      }
-    },
     "%@ · Linked locally" : {
       "comment" : "Plugin row value; %@ is the plugin version",
       "localizations" : {
@@ -23278,6 +23256,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目錄"
+          }
+        }
+      }
+    },
+    "Directories and models by day need Host Helper %@ or newer." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日ごとのディレクトリとモデルには Host Helper %@ 以降が必要です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按天查看目录和模型需要 Host Helper %@ 或更高版本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按日查看目錄和模型需要 Host Helper %@ 或更新版本。"
+          }
+        }
+      }
+    },
+    "Directories and models by day need plugin %@ or newer." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日ごとのディレクトリとモデルにはプラグイン %@ 以降が必要です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按天查看目录和模型需要插件 %@ 或更高版本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按日查看目錄和模型需要外掛 %@ 或更新版本。"
+          }
+        }
+      }
+    },
+    "Directories and models by day need plugin %@ or newer; this Host has %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Directories and models by day need plugin %1$@ or newer; this Host has %2$@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日ごとのディレクトリとモデルにはプラグイン %1$@ 以降が必要です。このホストには %2$@ が導入されています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按天查看目录和模型需要插件 %1$@ 或更高版本；此主机当前版本为 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按日查看目錄和模型需要外掛 %1$@ 或更新版本；此主機的版本為 %2$@。"
           }
         }
       }
@@ -45941,6 +45991,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "過去 30 天沒有任何記錄。"
+          }
+        }
+      }
+    },
+    "Nothing recorded in the last 7 days." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "過去 7 日間に記録はありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "过去 7 天内无记录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "過去 7 天沒有任何記錄。"
+          }
+        }
+      }
+    },
+    "Nothing recorded on this day." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この日の記録はありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这一天无记录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這一天沒有任何記錄。"
+          }
+        }
+      }
+    },
+    "Nothing recorded today." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日の記録はありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天无记录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天沒有任何記錄。"
           }
         }
       }
@@ -82171,6 +82287,36 @@
         }
       }
     },
+    "Usage breakdown title" : {
+      "comment" : "A Usage breakdown's title: Models, Directories or Days, then the day or range it covers",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
     "Usage comes with the Host Helper, which is not available on native Windows yet." : {
       "localizations" : {
         "ja" : {
@@ -82359,6 +82505,36 @@
     },
     "Usage note about one Host" : {
       "comment" : "A note about one of several Hosts: the Host's name, then the note",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@：%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@：%2$@"
+          }
+        }
+      }
+    },
+    "Usage program part" : {
+      "comment" : "One program's part of a directory's usage, read by VoiceOver: the program, then its figure",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {

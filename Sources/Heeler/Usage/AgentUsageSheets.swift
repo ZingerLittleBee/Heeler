@@ -147,7 +147,6 @@ struct AgentUsageLimitChipView: View {
     }
 }
 
-/// Models, directories, or days over the last 30 days.
 struct AgentUsageBreakdown: View {
     enum Kind: String, CaseIterable, Identifiable {
         case models, directories, days
@@ -179,27 +178,30 @@ struct AgentUsageBreakdown: View {
         var host: String? = nil
         let summary: AgentUsageReport.Summary
         let priced: Bool
+        var parts: [AgentUsageScope.ProgramPart]? = nil
     }
 
     let scope: AgentUsageScope
     let kind: Kind
     let metric: AgentUsageMetric
+    let period: AgentUsagePeriod
     /// Rows before Show All; nil shows every row.
     var limit: Int?
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
 
     var body: some View {
-        let rows = Self.rows(kind, in: scope, locale: locale, calendar: calendar)
+        let rows = Self.rows(kind, in: scope, period: period, metric: metric, locale: locale, calendar: calendar)
         let total = rows.reduce(0) { $0 + metric.value(of: $1.summary) }
+        let largest = rows.map { metric.value(of: $0.summary) }.max() ?? 0
         let shown = limit.map { Array(rows.prefix($0)) } ?? rows
         VStack(spacing: 0) {
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, row in
-                if index > 0 { Divider().padding(.leading, 18) }
-                rowView(row, total: total)
+                if index > 0 { Divider().padding(.leading, row.parts == nil ? 18 : 0) }
+                rowView(row, total: total, largest: largest)
             }
             if shown.isEmpty {
-                Text("Nothing recorded in the last 30 days.")
+                Text(period.emptyText)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
@@ -208,10 +210,11 @@ struct AgentUsageBreakdown: View {
                 Divider()
                 NavigationLink {
                     List {
-                        AgentUsageBreakdown(scope: scope, kind: kind, metric: metric)
+                        AgentUsageBreakdown(scope: scope, kind: kind, metric: metric, period: period)
                     }
-                    .navigationTitle("\(kind.title) · Last 30 days")
+                    .navigationTitle(Self.title(kind, period: period, locale: locale, calendar: calendar))
                     .navigationBarTitleDisplayMode(.inline)
+                    .toolbar(.visible, for: .navigationBar)
                 } label: {
                     HStack {
                         Text(kind.showAll(rows.count))
@@ -227,87 +230,151 @@ struct AgentUsageBreakdown: View {
         }
     }
 
-    private func rowView(_ row: Row, total: Double) -> some View {
+    private func rowView(_ row: Row, total: Double, largest: Double) -> some View {
         let value = metric.value(of: row.summary)
-        return HStack(spacing: 10) {
-            Circle()
-                .fill(row.program.map(AgentUsageStyle.color(for:)) ?? Color.secondary)
-                .frame(width: 8, height: 8)
-                .opacity(row.program == nil ? 0 : 1)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.title)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-                if let subtitle = row.subtitle {
-                    (Text(row.host.map { "\($0) · " } ?? "")
-                        + Text(subtitle).monospaced())
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 10) {
+                if row.parts == nil {
+                    Circle()
+                        .fill(row.program.map(AgentUsageStyle.color(for:)) ?? Color.secondary)
+                        .frame(width: 8, height: 8)
+                        .opacity(row.program == nil ? 0 : 1)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title)
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                    if let subtitle = row.subtitle {
+                        (Text(row.host.map { "\($0) · " } ?? "")
+                            + Text(subtitle).monospaced())
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(AgentUsageStyle.value(row.summary, metric: metric, locale: locale))
+                        .font(.subheadline.weight(.semibold))
+                    Text("\(AgentUsageStyle.share(value, of: total, locale: locale)) · \(metric == .cost ? String(localized: "\(AgentUsageStyle.tokens(row.summary.tokens.total, locale: locale)) tokens") : AgentUsageStyle.cost(row.summary.estimatedCostUSD, locale: locale))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    if !row.priced {
+                        Text("Includes unpriced tokens").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
+                .monospacedDigit()
+                .layoutPriority(1)
             }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(AgentUsageStyle.value(row.summary, metric: metric, locale: locale))
-                    .font(.subheadline.weight(.semibold))
-                Text("\(AgentUsageStyle.share(value, of: total, locale: locale)) · \(metric == .cost ? String(localized: "\(AgentUsageStyle.tokens(row.summary.tokens.total, locale: locale)) tokens") : AgentUsageStyle.cost(row.summary.estimatedCostUSD, locale: locale))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if !row.priced {
-                    Text("Includes unpriced tokens").font(.caption).foregroundStyle(.secondary)
-                }
+            if let parts = row.parts {
+                AgentUsagePartsBar(parts: parts, metric: metric, share: largest > 0 ? value / largest : 0)
             }
-            .monospacedDigit()
-            .layoutPriority(1)
         }
         .padding(.vertical, 8)
         .frame(minHeight: 56)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(Self.partsDescription(row.parts, metric: metric, locale: locale))
     }
 
-    static func rows(_ kind: Kind, in scope: AgentUsageScope, locale: Locale, calendar: Calendar) -> [Row] {
+    static func partsDescription(
+        _ parts: [AgentUsageScope.ProgramPart]?, metric: AgentUsageMetric, locale: Locale
+    ) -> String {
+        guard let parts, parts.count > 1 else { return "" }
+        return parts.map { part in
+            let name = AgentUsageReport.Program.displayName(for: part.program)
+            let value = AgentUsageStyle.value(part.summary, metric: metric, locale: locale)
+            return String(
+                localized: "Usage program part", defaultValue: "\(name): \(value)",
+                comment: "One program's part of a directory's usage, read by VoiceOver: the program, then its figure")
+        }
+        .formatted(.list(type: .and).locale(locale))
+    }
+
+    static func title(_ kind: Kind, period: AgentUsagePeriod, locale: Locale, calendar: Calendar) -> String {
+        let place = period.name(locale: locale, calendar: calendar)
+        return String(
+            localized: "Usage breakdown title", defaultValue: "\(kind.title) · \(place)",
+            comment: "A Usage breakdown's title: Models, Directories or Days, then the day or range it covers")
+    }
+
+    static func rows(
+        _ kind: Kind, in scope: AgentUsageScope, period: AgentUsagePeriod, metric: AgentUsageMetric,
+        locale: Locale, calendar: Calendar
+    ) -> [Row] {
+        let rows: [Row]
         switch kind {
         case .models:
-            return scope.programs.flatMap { program in
-                program.models.map { model in
-                    Row(id: "\(program.program)\(model.model)", program: program.program, title: model.model,
-                        subtitle: nil, summary: model.summary,
-                        priced: model.priced)
-                }
+            rows = scope.models(in: period).map { model in
+                Row(id: model.id, program: model.program, title: model.model, subtitle: nil,
+                    summary: model.summary, priced: model.priced)
             }
-            .sorted { $0.summary.tokens.total > $1.summary.tokens.total }
         case .directories:
             let showsHost = scope.included.count > 1
-            return scope.programs.flatMap { program in
-                program.directories.map { entry in
-                    let path = entry.directory.path
-                    let name = (path as NSString).lastPathComponent
-                    return Row(id: "\(program.program)\(entry.id)", program: program.program,
-                        title: name.isEmpty ? path : name,
-                        subtitle: path,
-                        host: showsHost ? entry.hostName : nil,
-                        summary: entry.directory.summary, priced: entry.directory.unpricedTokens == 0)
-                }
+            rows = scope.directories(in: period).map { entry in
+                let name = (entry.path as NSString).lastPathComponent
+                let summary = entry.summary
+                return Row(id: entry.id, program: nil, title: name.isEmpty ? entry.path : name,
+                    subtitle: entry.path, host: showsHost ? entry.hostName : nil,
+                    summary: summary, priced: (summary.unpricedTokens ?? 0) == 0, parts: entry.parts)
             }
-            .sorted { $0.summary.tokens.total > $1.summary.tokens.total }
         case .days:
-            return scope.dates.suffix(30).reversed().map { day in
+            let days: [String] = switch period {
+            case .range(let range): scope.dates.suffix(range.dayCount).reversed()
+            case .day(let day): [day]
+            }
+            return days.map { day in
                 Row(id: day, program: nil,
                     title: AgentUsageCalendarDay.text(day, locale: locale, calendar: calendar, includesYear: false),
                     subtitle: nil, summary: scope.day(day), priced: true)
             }
         }
+        return rows.sorted { left, right in
+            let leftValue = metric.value(of: left.summary)
+            let rightValue = metric.value(of: right.summary)
+            if leftValue != rightValue { return leftValue > rightValue }
+            if left.summary.tokens.total != right.summary.tokens.total {
+                return left.summary.tokens.total > right.summary.tokens.total
+            }
+            return left.id < right.id
+        }
+    }
+}
+
+struct AgentUsagePartsBar: View {
+    let parts: [AgentUsageScope.ProgramPart]
+    let metric: AgentUsageMetric
+    let share: Double
+    var height: CGFloat = 4
+
+    var body: some View {
+        let values = parts.map { (program: $0.program, value: metric.value(of: $0.summary)) }.filter { $0.value > 0 }
+        let sum = values.reduce(0) { $0 + $1.value }
+        GeometryReader { proxy in
+            let width = proxy.size.width * min(max(share, 0.015), 1)
+            let gaps = CGFloat(max(values.count - 1, 0)) * 1.5
+            HStack(spacing: 1.5) {
+                ForEach(values, id: \.program) { entry in
+                    AgentUsageStyle.color(for: entry.program)
+                        .frame(width: sum > 0 ? max((width - gaps) * entry.value / sum, 0) : 0)
+                }
+            }
+            .frame(width: width, alignment: .leading)
+            .clipShape(.rect(cornerRadius: height / 2))
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
     }
 }
 
 /// A calendar day: the scope's total, each Host's, and each program's
-/// token-type split. Models and directories exist only for 30 days.
+/// token-type split.
 struct AgentUsageDaySheet: View {
     let scope: AgentUsageScope
     @State var selection: AgentUsageDaySelection
+    @State private var kind = AgentUsageBreakdown.Kind.directories
     /// A regular-width page shows a form sheet: the sheet's own size class
     /// is compact, so the page decides.
     var isFormSheet = false
@@ -331,7 +398,7 @@ struct AgentUsageDaySheet: View {
                         .monospacedDigit()
                     if scope.included.count > 1 { byHost }
                     byProgram
-                    links
+                    breakdown
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
@@ -443,18 +510,57 @@ struct AgentUsageDaySheet: View {
         .padding(.top, 16)
     }
 
-    private var links: some View {
-        VStack(spacing: 0) {
+    @ViewBuilder
+    private var breakdown: some View {
+        let period = AgentUsagePeriod.day(selection.day)
+        let notes = scope.breakdownNotes(for: period)
+        if scope.breakdownPeriod(for: period) == period {
+            Picker("Breakdown", selection: $kind) {
+                ForEach([AgentUsageBreakdown.Kind.directories, .models]) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.top, 20)
+            AgentUsageBreakdown(scope: scope, kind: kind, metric: .cost, period: period, limit: 4)
+                .padding(.horizontal, 14)
+                .background(Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: 16, style: .continuous))
+                .padding(.top, 10)
+            ForEach(notes, id: \.self) { note in
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+            }
+        } else {
+            links(notes: notes)
+        }
+    }
+
+    private func links(notes: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(notes, id: \.self) { note in
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 12)
+                Divider()
+            }
             ForEach([AgentUsageBreakdown.Kind.models, .directories]) { kind in
+                let title = AgentUsageBreakdown.title(
+                    kind, period: .range(.last30Days), locale: locale, calendar: calendar)
                 if kind == .directories { Divider() }
                 NavigationLink {
-                    List { AgentUsageBreakdown(scope: scope, kind: kind, metric: .cost) }
-                        .navigationTitle("\(kind.title) · Last 30 days")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar(.visible, for: .navigationBar)
+                    List {
+                        AgentUsageBreakdown(scope: scope, kind: kind, metric: .cost, period: .range(.last30Days))
+                    }
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar(.visible, for: .navigationBar)
                 } label: {
                     HStack {
-                        Text("\(kind.title) · Last 30 days")
+                        Text(title)
                         Spacer()
                         Image(systemName: "chevron.right")
                             .font(.footnote.weight(.semibold))

@@ -28,7 +28,23 @@
               "total": 882000
             },
             "estimatedCostUSD": 0.92225,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "claude-opus-4-5",
+                "totalTokens": 882000,
+                "estimatedCostUSD": 0.92225,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/project",
+                "totalTokens": 882000,
+                "estimatedCostUSD": 0.92225,
+                "unpricedTokens": 0
+              }
+            ]
           },
           "last7Days": {
             "tokens": {
@@ -40,7 +56,23 @@
               "total": 882000
             },
             "estimatedCostUSD": 0.92225,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "claude-opus-4-5",
+                "totalTokens": 882000,
+                "estimatedCostUSD": 0.92225,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/project",
+                "totalTokens": 882000,
+                "estimatedCostUSD": 0.92225,
+                "unpricedTokens": 0
+              }
+            ]
           },
           "last30Days": {
             "tokens": {
@@ -52,7 +84,23 @@
               "total": 882000
             },
             "estimatedCostUSD": 0.92225,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "claude-opus-4-5",
+                "totalTokens": 882000,
+                "estimatedCostUSD": 0.92225,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/project",
+                "totalTokens": 882000,
+                "estimatedCostUSD": 0.92225,
+                "unpricedTokens": 0
+              }
+            ]
           }
         },
         "daily": [
@@ -67,7 +115,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-25",
@@ -80,7 +130,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-26",
@@ -93,7 +145,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-27",
@@ -106,7 +160,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-28",
@@ -119,7 +175,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-29",
@@ -132,7 +190,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-30",
@@ -145,7 +205,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-01",
@@ -158,7 +220,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-02",
@@ -171,7 +235,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-03",
@@ -184,7 +250,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-04",
@@ -197,7 +265,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-05",
@@ -210,7 +280,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-06",
@@ -223,7 +295,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-07",
@@ -236,7 +310,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-08",
@@ -249,7 +325,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-09",
@@ -262,7 +340,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-10",
@@ -275,7 +355,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-11",
@@ -288,7 +370,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-12",
@@ -301,7 +385,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-13",
@@ -314,7 +400,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-14",
@@ -327,7 +415,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-15",
@@ -340,7 +430,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-16",
@@ -353,7 +445,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-17",
@@ -366,7 +460,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-18",
@@ -379,7 +475,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-19",
@@ -392,7 +490,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-20",
@@ -405,7 +505,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-21",
@@ -418,7 +520,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-22",
@@ -431,7 +535,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-23",
@@ -444,7 +550,23 @@
               "total": 882000
             },
             "estimatedCostUSD": 0.92225,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "claude-opus-4-5",
+                "totalTokens": 882000,
+                "estimatedCostUSD": 0.92225,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/project",
+                "totalTokens": 882000,
+                "estimatedCostUSD": 0.92225,
+                "unpricedTokens": 0
+              }
+            ]
           }
         ],
         "models": [
@@ -1108,7 +1230,23 @@
               "total": 250
             },
             "estimatedCostUSD": 0.000742,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "gpt-5.3-codex",
+                "totalTokens": 250,
+                "estimatedCostUSD": 0.000742,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/codex",
+                "totalTokens": 250,
+                "estimatedCostUSD": 0.000742,
+                "unpricedTokens": 0
+              }
+            ]
           },
           "last7Days": {
             "tokens": {
@@ -1120,7 +1258,23 @@
               "total": 250
             },
             "estimatedCostUSD": 0.000742,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "gpt-5.3-codex",
+                "totalTokens": 250,
+                "estimatedCostUSD": 0.000742,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/codex",
+                "totalTokens": 250,
+                "estimatedCostUSD": 0.000742,
+                "unpricedTokens": 0
+              }
+            ]
           },
           "last30Days": {
             "tokens": {
@@ -1132,7 +1286,23 @@
               "total": 250
             },
             "estimatedCostUSD": 0.000742,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "gpt-5.3-codex",
+                "totalTokens": 250,
+                "estimatedCostUSD": 0.000742,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/codex",
+                "totalTokens": 250,
+                "estimatedCostUSD": 0.000742,
+                "unpricedTokens": 0
+              }
+            ]
           }
         },
         "daily": [
@@ -1147,7 +1317,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-25",
@@ -1160,7 +1332,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-26",
@@ -1173,7 +1347,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-27",
@@ -1186,7 +1362,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-28",
@@ -1199,7 +1377,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-29",
@@ -1212,7 +1392,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-30",
@@ -1225,7 +1407,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-01",
@@ -1238,7 +1422,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-02",
@@ -1251,7 +1437,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-03",
@@ -1264,7 +1452,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-04",
@@ -1277,7 +1467,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-05",
@@ -1290,7 +1482,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-06",
@@ -1303,7 +1497,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-07",
@@ -1316,7 +1512,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-08",
@@ -1329,7 +1527,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-09",
@@ -1342,7 +1542,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-10",
@@ -1355,7 +1557,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-11",
@@ -1368,7 +1572,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-12",
@@ -1381,7 +1587,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-13",
@@ -1394,7 +1602,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-14",
@@ -1407,7 +1617,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-15",
@@ -1420,7 +1632,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-16",
@@ -1433,7 +1647,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-17",
@@ -1446,7 +1662,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-18",
@@ -1459,7 +1677,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-19",
@@ -1472,7 +1692,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-20",
@@ -1485,7 +1707,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-21",
@@ -1498,7 +1722,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-22",
@@ -1511,7 +1737,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-23",
@@ -1524,7 +1752,23 @@
               "total": 250
             },
             "estimatedCostUSD": 0.000742,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "gpt-5.3-codex",
+                "totalTokens": 250,
+                "estimatedCostUSD": 0.000742,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/codex",
+                "totalTokens": 250,
+                "estimatedCostUSD": 0.000742,
+                "unpricedTokens": 0
+              }
+            ]
           }
         ],
         "models": [
@@ -2113,7 +2357,23 @@
               "total": 5500
             },
             "estimatedCostUSD": 0.002925,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "gemini-3.8-flash-high",
+                "totalTokens": 5500,
+                "estimatedCostUSD": 0.002925,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/agy",
+                "totalTokens": 5500,
+                "estimatedCostUSD": 0.002925,
+                "unpricedTokens": 0
+              }
+            ]
           },
           "last7Days": {
             "tokens": {
@@ -2125,7 +2385,23 @@
               "total": 5500
             },
             "estimatedCostUSD": 0.002925,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "gemini-3.8-flash-high",
+                "totalTokens": 5500,
+                "estimatedCostUSD": 0.002925,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/agy",
+                "totalTokens": 5500,
+                "estimatedCostUSD": 0.002925,
+                "unpricedTokens": 0
+              }
+            ]
           },
           "last30Days": {
             "tokens": {
@@ -2137,7 +2413,23 @@
               "total": 5500
             },
             "estimatedCostUSD": 0.002925,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "gemini-3.8-flash-high",
+                "totalTokens": 5500,
+                "estimatedCostUSD": 0.002925,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/agy",
+                "totalTokens": 5500,
+                "estimatedCostUSD": 0.002925,
+                "unpricedTokens": 0
+              }
+            ]
           }
         },
         "daily": [
@@ -2152,7 +2444,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-25",
@@ -2165,7 +2459,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-26",
@@ -2178,7 +2474,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-27",
@@ -2191,7 +2489,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-28",
@@ -2204,7 +2504,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-29",
@@ -2217,7 +2519,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-09-30",
@@ -2230,7 +2534,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-01",
@@ -2243,7 +2549,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-02",
@@ -2256,7 +2564,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-03",
@@ -2269,7 +2579,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-04",
@@ -2282,7 +2594,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-05",
@@ -2295,7 +2609,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-06",
@@ -2308,7 +2624,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-07",
@@ -2321,7 +2639,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-08",
@@ -2334,7 +2654,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-09",
@@ -2347,7 +2669,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-10",
@@ -2360,7 +2684,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-11",
@@ -2373,7 +2699,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-12",
@@ -2386,7 +2714,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-13",
@@ -2399,7 +2729,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-14",
@@ -2412,7 +2744,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-15",
@@ -2425,7 +2759,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-16",
@@ -2438,7 +2774,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-17",
@@ -2451,7 +2789,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-18",
@@ -2464,7 +2804,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-19",
@@ -2477,7 +2819,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-20",
@@ -2490,7 +2834,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-21",
@@ -2503,7 +2849,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-22",
@@ -2516,7 +2864,9 @@
               "total": 0
             },
             "estimatedCostUSD": 0,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [],
+            "directories": []
           },
           {
             "date": "2026-10-23",
@@ -2529,7 +2879,23 @@
               "total": 5500
             },
             "estimatedCostUSD": 0.002925,
-            "unpricedTokens": 0
+            "unpricedTokens": 0,
+            "models": [
+              {
+                "model": "gemini-3.8-flash-high",
+                "totalTokens": 5500,
+                "estimatedCostUSD": 0.002925,
+                "unpricedTokens": 0
+              }
+            ],
+            "directories": [
+              {
+                "path": "/work/agy",
+                "totalTokens": 5500,
+                "estimatedCostUSD": 0.002925,
+                "unpricedTokens": 0
+              }
+            ]
           }
         ],
         "models": [

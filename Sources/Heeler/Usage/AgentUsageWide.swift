@@ -6,6 +6,7 @@ struct AgentUsageBreakdownTable: View {
     let scope: AgentUsageScope
     let kind: AgentUsageBreakdown.Kind
     let metric: AgentUsageMetric
+    let period: AgentUsagePeriod
     var limit = 5
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
@@ -13,7 +14,8 @@ struct AgentUsageBreakdownTable: View {
     private var showsHost: Bool { kind == .directories && scope.included.count > 1 }
 
     var body: some View {
-        let rows = AgentUsageBreakdown.rows(kind, in: scope, locale: locale, calendar: calendar)
+        let rows = AgentUsageBreakdown.rows(
+            kind, in: scope, period: period, metric: metric, locale: locale, calendar: calendar)
         let largest = rows.map { metric.value(of: $0.summary) }.max() ?? 0
         VStack(spacing: 0) {
             line(rank: Text("#"), name: Text(kind == .models ? "Model" : kind == .directories ? "Directory" : "Day"),
@@ -28,7 +30,7 @@ struct AgentUsageBreakdownTable: View {
             }
             if rows.isEmpty {
                 Divider()
-                Text("Nothing recorded in the last 30 days.")
+                Text(period.emptyText)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -38,14 +40,15 @@ struct AgentUsageBreakdownTable: View {
                 if rows.count > limit {
                     NavigationLink(kind.showAll(rows.count)) {
                         List {
-                            AgentUsageBreakdown(scope: scope, kind: kind, metric: metric)
+                            AgentUsageBreakdown(scope: scope, kind: kind, metric: metric, period: period)
                         }
-                        .navigationTitle("\(kind.title) · Last 30 days")
+                        .navigationTitle(
+                            AgentUsageBreakdown.title(kind, period: period, locale: locale, calendar: calendar))
                         .navigationBarTitleDisplayMode(.inline)
                     }
                 }
                 Spacer(minLength: 8)
-                Text("Last 30 days").font(.footnote).foregroundStyle(.secondary)
+                Text(period.name(locale: locale, calendar: calendar)).font(.footnote).foregroundStyle(.secondary)
             }
             .frame(minHeight: 44)
         }
@@ -62,9 +65,14 @@ struct AgentUsageBreakdownTable: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
-                color.frame(width: max(32 * share, 3), height: 2)
-                    .clipShape(.capsule)
-                    .accessibilityHidden(true)
+                if let parts = row.parts {
+                    AgentUsagePartsBar(parts: parts, metric: metric, share: max(share, 3 / 32), height: 2)
+                        .frame(width: 32)
+                } else {
+                    color.frame(width: max(32 * share, 3), height: 2)
+                        .clipShape(.capsule)
+                        .accessibilityHidden(true)
+                }
             }
         }
         return line(
@@ -76,6 +84,7 @@ struct AgentUsageBreakdownTable: View {
             .font(.body)
             .frame(minHeight: 44)
             .accessibilityElement(children: .combine)
+            .accessibilityValue(AgentUsageBreakdown.partsDescription(row.parts, metric: metric, locale: locale))
     }
 
     private func line(
