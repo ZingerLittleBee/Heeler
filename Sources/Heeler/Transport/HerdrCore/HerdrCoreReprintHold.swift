@@ -73,9 +73,9 @@ struct HerdrCoreReprint {
     private static let blockClose = Data("\u{1B}[?2026l".utf8)
     private static let erase = Data("\u{1B}[3J".utf8)
     private static let lineFeed = UInt8(ascii: "\n")
-    /// The erase, then at most a cursor move home, then the block's opening.
     private static let openings = [erase + blockOpen, erase + Data("\u{1B}[H".utf8) + blockOpen]
-    /// An opening cut across reads starts within this much of a read's end.
+    private static let openingBytes: [[UInt8]] = openings.map { Array($0) }
+    private static let minOpeningCount = openings.map(\.count).min() ?? 1
     private static let overlap = (openings.map(\.count).max() ?? 1) - 1
 
     private var phase = Phase.passing
@@ -247,28 +247,41 @@ struct HerdrCoreReprint {
         }
     }
 
-    /// Looks at output that nothing holds, and returns what a block that opens
-    /// in it takes: the bytes from the block's opening on. An opening that
-    /// began in the last read is held from where this one starts: the surface
-    /// already has the opening's first bytes and takes the rest with the block.
     private mutating func pass(_ output: Data, into step: inout Step) -> Data {
-        let window = passedEnd + output
-        guard let opening = Self.opening(in: window, from: 0) else {
-            passedEnd = Data(window.suffix(Self.overlap))
-            step.passed.append(output)
-            return Data()
+        if !passedEnd.isEmpty {
+            let prefixCount = min(output.count, Self.overlap)
+            var boundary = Data(capacity: passedEnd.count + prefixCount)
+            boundary.append(passedEnd)
+            boundary.append(output.prefix(prefixCount))
+            if let opening = Self.opening(in: boundary, from: 0) {
+                let cut = max(0, opening.upperBound - Self.blockOpen.count - passedEnd.count)
+                if cut > 0 { step.passed.append(Data(output.prefix(cut))) }
+                passedEnd = Data()
+                reprints = true
+                phase = .block(Data(), body: nil, from: 0)
+                return Data(output.dropFirst(cut))
+            }
         }
-        let cut = max(0, opening.upperBound - Self.blockOpen.count - passedEnd.count)
-        if cut > 0 { step.passed.append(Data(output.prefix(cut))) }
-        passedEnd = Data()
-        reprints = true
-        phase = .block(Data(), body: nil, from: 0)
-        return Data(output.dropFirst(cut))
+        if let opening = Self.opening(in: output, from: 0) {
+            let cut = max(0, opening.upperBound - Self.blockOpen.count)
+            if cut > 0 { step.passed.append(Data(output.prefix(cut))) }
+            passedEnd = Data()
+            reprints = true
+            phase = .block(Data(), body: nil, from: 0)
+            return Data(output.dropFirst(cut))
+        }
+        if output.count >= Self.overlap {
+            passedEnd = Data(output.suffix(Self.overlap))
+        } else {
+            passedEnd.append(output)
+            if passedEnd.count > Self.overlap {
+                passedEnd = Data(passedEnd.suffix(Self.overlap))
+            }
+        }
+        step.passed.append(output)
+        return Data()
     }
 
-    /// A resize's time ran out: what it held goes out, and the program that
-    /// reprinted is taken to be gone. A resize that brought nothing says
-    /// nothing about the program, and neither does one that was only presumed.
     private mutating func giveUp(into step: inout Step) {
         guard case .resized(let held, _, _) = phase else { return }
         phase = .passing
@@ -284,9 +297,39 @@ struct HerdrCoreReprint {
         step.passed.append(held)
     }
 
-    /// The first opening in `data`, which starts at 0, from `from` on.
-    private static func opening(in data: Data, from: Int) -> Range<Int>? {
-        openings.compactMap { data.range(of: $0, in: from..<data.count) }.min { $0.lowerBound < $1.lowerBound }
+    private static func opening(in data: Data, from offset: Int) -> Range<Int>? {
+        let count = data.count
+        guard offset >= 0, count - offset >= minOpeningCount else { return nil }
+        return data.withUnsafeBytes { raw -> Range<Int>? in
+            guard let base = raw.baseAddress else { return nil }
+            let bytes = raw.bindMemory(to: UInt8.self)
+            var pos = offset
+            while pos <= count - minOpeningCount {
+                guard let found = memchr(base + pos, 0x1B, count - pos - minOpeningCount + 1) else {
+                    return nil
+                }
+                let idx = UnsafeRawPointer(found) - base
+                if bytes[idx + 1] == 0x5B, bytes[idx + 2] == 0x33, bytes[idx + 3] == 0x4A {
+                    for pattern in openingBytes {
+                        let len = pattern.count
+                        if idx + len <= count, Self.matches(pattern, in: bytes, at: idx) {
+                            return idx..<(idx + len)
+                        }
+                    }
+                    pos = idx + 4
+                } else {
+                    pos = idx + 1
+                }
+            }
+            return nil
+        }
+    }
+
+    private static func matches(_ pattern: [UInt8], in bytes: UnsafeBufferPointer<UInt8>, at start: Int) -> Bool {
+        for offset in 4..<pattern.count where bytes[start + offset] != pattern[offset] {
+            return false
+        }
+        return true
     }
 
     /// Whether `data` ends with the erase and as much of an opening as came
@@ -329,12 +372,10 @@ final class HerdrCoreReprintHold: Sendable {
 
     private struct State {
         var reprint: HerdrCoreReprint
-        /// Output already decided, oldest first.
         var ready: [Data] = []
-        /// Held bytes already credited that the consumer has not reported.
+        var readyHead = 0
         var prepaid = 0
-        /// A read a wait gave up on, still in flight.
-        var pending: PendingRead?
+        var pump: TimedReadPump?
         var ended = false
     }
 
@@ -342,9 +383,6 @@ final class HerdrCoreReprintHold: Sendable {
     private let read: Read
     private let credit: Credit
 
-    /// `read` gives the attach's output, its first paint whole and first, and
-    /// `credit` returns a held read's credit on arrival. `reprint` is what is
-    /// known of the program beforehand.
     init(
         expecting reprint: TerminalReprint = .unknown,
         limit: Int = HerdrCoreFrame.maximumPayload, quiet: Duration = HerdrCoreReprintHold.quiet,
@@ -358,52 +396,86 @@ final class HerdrCoreReprintHold: Sendable {
         self.credit = credit
     }
 
-    /// A resize is about to be sent. Call it before the resize leaves, so
-    /// nothing the resize brings can arrive first.
     func resized() {
         state.withLock { $0.reprint.resized(at: .now) }
     }
 
-    /// The next output: each read as it comes, and a reprint whole.
     func next() async throws -> Data? {
         while true {
-            let (output, ended, pending, patience) = state.withLock { state in
-                (state.ready.isEmpty ? nil : state.ready.removeFirst(), state.ended, state.pending,
-                    state.reprint.patience(at: .now))
+            let (output, ended, existingPump, patience) = state.withLock { state -> (Data?, Bool, TimedReadPump?, Duration?) in
+                let output: Data?
+                if state.readyHead < state.ready.count {
+                    output = state.ready[state.readyHead]
+                    state.readyHead += 1
+                    if state.readyHead >= state.ready.count {
+                        state.ready.removeAll(keepingCapacity: true)
+                        state.readyHead = 0
+                    } else if state.readyHead >= 32 && state.readyHead * 2 >= state.ready.count {
+                        state.ready.removeFirst(state.readyHead)
+                        state.readyHead = 0
+                    }
+                } else {
+                    output = nil
+                }
+                return (output, state.ended, state.pump, state.reprint.patience(at: .now))
             }
             if let output { return output }
             if ended { return nil }
             let chunk: Data?
-            if pending == nil, patience == nil {
+            if existingPump == nil, patience == nil {
                 chunk = try await read()
             } else {
-                // Only what is held is waited on with a limit, and a wait that
-                // gives up must leave its read in flight for the next one.
-                let inFlight = pending ?? PendingRead(read)
-                state.withLock { $0.pending = inFlight }
-                guard let outcome = await inFlight.outcome(within: patience) else {
+                let pump = existingPump ?? TimedReadPump(read)
+                if existingPump == nil {
+                    state.withLock { $0.pump = pump }
+                }
+                guard let outcome = await pump.next(within: patience) else {
                     release()
                     continue
                 }
-                state.withLock { $0.pending = nil }
+                let retirePump = state.withLock { state -> Bool in
+                    if case .failure = outcome {
+                        state.pump = nil
+                        return true
+                    }
+                    if case .success(nil) = outcome {
+                        state.pump = nil
+                        return true
+                    }
+                    if state.reprint.patience(at: .now) == nil {
+                        state.pump = nil
+                        return true
+                    }
+                    return false
+                }
+                if retirePump { pump.stop() }
                 chunk = try outcome.get()
             }
             guard let chunk else {
-                state.withLock { $0.ended = true }
+                let stopped = state.withLock { state -> TimedReadPump? in
+                    state.ended = true
+                    defer { state.pump = nil }
+                    return state.pump
+                }
+                stopped?.stop()
                 release(ended: true)
                 continue
             }
-            let held = state.withLock { state in
+            let (held, stopped) = state.withLock { state -> (Int, TimedReadPump?) in
                 let step = state.reprint.receive(chunk, at: .now)
                 state.ready.append(contentsOf: step.passed)
                 state.prepaid += step.held
-                return step.held
+                if state.reprint.patience(at: .now) == nil, let pump = state.pump {
+                    state.pump = nil
+                    return (step.held, pump)
+                }
+                return (step.held, nil)
             }
+            stopped?.stop()
             if held > 0 { await credit(held) }
         }
     }
 
-    /// The consumer took `count` bytes; returns the credit still owed for them.
     func consumed(_ count: Int) -> Int {
         state.withLock { state in
             let covered = min(count, state.prepaid)
@@ -419,56 +491,232 @@ final class HerdrCoreReprintHold: Sendable {
     }
 }
 
-/// A read whose wait can end before it does. A cancelled read closes its
-/// channel (`HerdrCoreLinkStream`), so a wait with a limit cannot cancel the
-/// read it gives up on: the read runs in a task of its own, and the next wait
-/// takes it up again. Only a cancelled waiter cancels it.
-private final class PendingRead: Sendable {
+private final class TimedReadPump: Sendable {
     typealias Outcome = Result<Data?, any Error>
 
-    private let task: Task<Data?, any Error>
-
-    init(_ read: @escaping HerdrCoreReprintHold.Read) {
-        task = Task { try await read() }
+    private struct State {
+        var demandWaiter: CheckedContinuation<Bool, Never>?
+        var pendingDemand = false
+        var reading = false
+        var stopped = false
+        var outcome: Outcome?
+        var consumerWaiter: CheckedContinuation<Outcome?, Never>?
+        var deadline: ContinuousClock.Instant?
+        var timerWakeTarget: ContinuousClock.Instant?
+        var timerTask: Task<Void, Never>?
+        var readerTask: Task<Void, Never>?
     }
 
-    /// How the read ended, or nil once `limit` passes first.
-    func outcome(within limit: Duration?) async -> Outcome? {
-        let task = task
+    private let state = Mutex(State())
+
+    init(_ read: @escaping HerdrCoreReprintHold.Read) {
+        let task = Task { [weak self] in
+            while let self, await self.awaitDemand() {
+                let result: Outcome
+                do {
+                    result = .success(try await read())
+                } catch {
+                    result = .failure(error)
+                }
+                self.deliver(result)
+                switch result {
+                case .failure, .success(nil):
+                    return
+                case .success(.some):
+                    continue
+                }
+            }
+        }
+        state.withLock { $0.readerTask = task }
+    }
+
+    deinit {
+        stop()
+    }
+
+    func stop() {
+        let (demand, consumer, timer, reader) = state.withLock {
+            state -> (
+                CheckedContinuation<Bool, Never>?,
+                CheckedContinuation<Outcome?, Never>?,
+                Task<Void, Never>?,
+                Task<Void, Never>?
+            ) in
+            state.stopped = true
+            let demand = state.demandWaiter
+            state.demandWaiter = nil
+            let consumer = state.consumerWaiter
+            state.consumerWaiter = nil
+            let timer = state.timerTask
+            state.timerTask = nil
+            state.timerWakeTarget = nil
+            state.deadline = nil
+            let reader = state.readerTask
+            state.readerTask = nil
+            return (demand, consumer, timer, reader)
+        }
+        demand?.resume(returning: false)
+        consumer?.resume(returning: .failure(CancellationError()))
+        timer?.cancel()
+        if demand == nil { reader?.cancel() }
+    }
+
+    func next(within limit: Duration?) async -> Outcome? {
+        if Task.isCancelled {
+            cancelReader()
+            return .failure(CancellationError())
+        }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Outcome?, Never>) in
-                let waiter = Waiter(continuation)
-                let timer = limit.map { limit in
-                    Task {
-                        guard (try? await Task.sleep(for: limit)) != nil else { return }
-                        waiter.resume(nil)
+                let action = state.withLock { state -> (Outcome?, CheckedContinuation<Bool, Never>?, Task<Void, Never>?, ContinuousClock.Instant?) in
+                    if state.stopped {
+                        return (.failure(CancellationError()), nil, nil, nil)
                     }
+                    if let outcome = state.outcome {
+                        state.outcome = nil
+                        state.deadline = nil
+                        return (outcome, nil, nil, nil)
+                    }
+                    state.consumerWaiter = continuation
+                    var demandToResume: CheckedContinuation<Bool, Never>?
+                    if !state.reading {
+                        state.reading = true
+                        if let demand = state.demandWaiter {
+                            state.demandWaiter = nil
+                            demandToResume = demand
+                        } else {
+                            state.pendingDemand = true
+                        }
+                    }
+                    guard let limit else {
+                        let oldTimer = state.timerTask
+                        state.timerTask = nil
+                        state.timerWakeTarget = nil
+                        state.deadline = nil
+                        return (nil, demandToResume, oldTimer, nil)
+                    }
+                    let target = ContinuousClock.now + limit
+                    state.deadline = target
+                    if let currentWake = state.timerWakeTarget, currentWake <= target, state.timerTask != nil {
+                        return (nil, demandToResume, nil, nil)
+                    }
+                    let oldTimer = state.timerTask
+                    state.timerTask = nil
+                    state.timerWakeTarget = target
+                    return (nil, demandToResume, oldTimer, target)
                 }
-                Task {
-                    let outcome = await task.result
-                    timer?.cancel()
-                    waiter.resume(outcome)
+                action.2?.cancel()
+                action.1?.resume(returning: true)
+                if let outcome = action.0 {
+                    continuation.resume(returning: outcome)
+                    return
+                }
+                if let target = action.3 {
+                    armTimer(until: target)
                 }
             }
         } onCancel: {
-            task.cancel()
+            self.cancelReader()
         }
     }
 
-    /// Resumes its continuation for whichever comes first, once.
-    private final class Waiter: Sendable {
-        private let continuation: Mutex<CheckedContinuation<Outcome?, Never>?>
-
-        init(_ continuation: CheckedContinuation<Outcome?, Never>) {
-            self.continuation = Mutex(continuation)
-        }
-
-        func resume(_ outcome: Outcome?) {
-            let waiting = continuation.withLock { continuation in
-                defer { continuation = nil }
-                return continuation
+    private func armTimer(until target: ContinuousClock.Instant) {
+        let timer = Task { [weak self] in
+            var wake = target
+            while let self {
+                do {
+                    try await Task.sleep(until: wake, clock: .continuous)
+                } catch {
+                    return
+                }
+                let nextWake = self.handleTimerFired()
+                if let nextWake {
+                    wake = nextWake
+                } else {
+                    return
+                }
             }
-            waiting?.resume(returning: outcome)
         }
+        let stale = state.withLock { state -> Bool in
+            guard !state.stopped, state.timerWakeTarget == target, state.consumerWaiter != nil else {
+                return true
+            }
+            state.timerTask = timer
+            return false
+        }
+        if stale { timer.cancel() }
+    }
+
+    private func handleTimerFired() -> ContinuousClock.Instant? {
+        let (waiter, nextWake) = state.withLock { state -> (CheckedContinuation<Outcome?, Never>?, ContinuousClock.Instant?) in
+            guard let deadline = state.deadline, state.consumerWaiter != nil else {
+                state.timerTask = nil
+                state.timerWakeTarget = nil
+                return (nil, nil)
+            }
+            let now = ContinuousClock.now
+            if now < deadline {
+                state.timerWakeTarget = deadline
+                return (nil, deadline)
+            }
+            let waiter = state.consumerWaiter
+            state.consumerWaiter = nil
+            state.deadline = nil
+            state.timerTask = nil
+            state.timerWakeTarget = nil
+            return (waiter, nil)
+        }
+        waiter?.resume(returning: nil)
+        return nextWake
+    }
+
+    private func awaitDemand() async -> Bool {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            let decision = state.withLock { state -> Bool? in
+                if state.stopped { return false }
+                if state.pendingDemand {
+                    state.pendingDemand = false
+                    return true
+                }
+                state.demandWaiter = continuation
+                return nil
+            }
+            if let decision { continuation.resume(returning: decision) }
+        }
+    }
+
+    private func deliver(_ outcome: Outcome) {
+        let waiter = state.withLock { state -> CheckedContinuation<Outcome?, Never>? in
+            state.reading = false
+            state.deadline = nil
+            if let waiter = state.consumerWaiter {
+                state.consumerWaiter = nil
+                return waiter
+            }
+            state.outcome = outcome
+            return nil
+        }
+        waiter?.resume(returning: outcome)
+    }
+
+    private func cancelReader() {
+        let (waiter, demand, timer, reader) = state.withLock { state -> (CheckedContinuation<Outcome?, Never>?, CheckedContinuation<Bool, Never>?, Task<Void, Never>?, Task<Void, Never>?) in
+            state.stopped = true
+            let waiter = state.consumerWaiter
+            state.consumerWaiter = nil
+            let demand = state.demandWaiter
+            state.demandWaiter = nil
+            let timer = state.timerTask
+            state.timerTask = nil
+            state.timerWakeTarget = nil
+            state.deadline = nil
+            let reader = state.readerTask
+            state.readerTask = nil
+            return (waiter, demand, timer, reader)
+        }
+        timer?.cancel()
+        demand?.resume(returning: false)
+        reader?.cancel()
+        waiter?.resume(returning: .failure(CancellationError()))
     }
 }

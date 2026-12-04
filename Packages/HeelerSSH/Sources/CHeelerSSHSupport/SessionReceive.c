@@ -1,4 +1,5 @@
 #include "CHeelerSSHSupport.h"
+#include <sys/ioctl.h>
 
 /*
  * libssh2 keeps its transport callbacks behind one generic function pointer,
@@ -34,4 +35,12 @@ void heeler_libssh2_set_send_callback(
         LIBSSH2_CALLBACK_SEND,
         (libssh2_cb_generic *)callback
     );
+}
+
+int heeler_socket_readable_bytes(int fd) {
+    int available = 0;
+    if (ioctl(fd, FIONREAD, &available) != 0) {
+        return -1;
+    }
+    return available;
 }

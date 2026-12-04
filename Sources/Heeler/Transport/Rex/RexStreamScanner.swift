@@ -140,13 +140,88 @@ struct RexStreamScanner: Sendable {
         prefix = [Self.escape] + Array("_rex1;\(nonce);".utf8)
     }
 
-    /// The items `chunk` completes, in stream order.
     mutating func scan(_ chunk: Data) -> [Item] {
+        guard !chunk.isEmpty else { return [] }
+        if held.isEmpty {
+            if !isPastSnapshot {
+                switch scanBuffer(chunk) {
+                case .none:
+                    skippedSnapshotBytes += UInt64(chunk.count)
+                    return []
+                case .partial(let offset):
+                    skippedSnapshotBytes += UInt64(offset)
+                    held = Array(chunk.dropFirst(offset))
+                    return []
+                case .complete(let offset):
+                    skippedSnapshotBytes += UInt64(offset)
+                    isPastSnapshot = true
+                    return scanLive(Array(chunk.dropFirst(offset)), from: 0)
+                }
+            }
+            if !discarding {
+                switch scanBuffer(chunk) {
+                case .none:
+                    programByteCount += UInt64(chunk.count)
+                    return [.program(chunk)]
+                case .partial(let offset):
+                    var items: [Item] = []
+                    if offset > 0 {
+                        items.append(.program(Data(chunk.prefix(offset))))
+                        programByteCount += UInt64(offset)
+                    }
+                    held = Array(chunk.dropFirst(offset))
+                    return items
+                case .complete(let offset):
+                    var items: [Item] = []
+                    if offset > 0 {
+                        items.append(.program(Data(chunk.prefix(offset))))
+                        programByteCount += UInt64(offset)
+                    }
+                    let rest = scanLive(Array(chunk.dropFirst(offset)), from: 0)
+                    if items.isEmpty { return rest }
+                    items.append(contentsOf: rest)
+                    return items
+                }
+            }
+        }
         var bytes = held
         bytes.append(contentsOf: chunk)
         held = []
         guard isPastSnapshot else { return skipSnapshot(bytes) }
         return scanLive(bytes, from: 0)
+    }
+
+    private enum BufferScan {
+        case none
+        case partial(Int)
+        case complete(Int)
+    }
+
+    private func scanBuffer(_ chunk: Data) -> BufferScan {
+        let count = chunk.count
+        let prefixCount = prefix.count
+        return chunk.withUnsafeBytes { raw -> BufferScan in
+            guard let base = raw.baseAddress else { return .none }
+            let bytes = raw.bindMemory(to: UInt8.self)
+            var pos = 0
+            while pos < count {
+                guard let found = memchr(base + pos, Int32(Self.escape), count - pos) else {
+                    return .none
+                }
+                let escape = UnsafeRawPointer(found) - base
+                let available = min(count - escape, prefixCount)
+                var matched = true
+                for offset in 1..<available where bytes[escape + offset] != prefix[offset] {
+                    matched = false
+                    break
+                }
+                if matched {
+                    return available == prefixCount ? .complete(escape) : .partial(escape)
+                }
+                pos = escape + 1
+            }
+            return .none
+        }
     }
 
     // MARK: Snapshot

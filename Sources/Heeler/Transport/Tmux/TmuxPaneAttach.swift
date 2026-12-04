@@ -35,6 +35,7 @@ actor TmuxPaneAttach {
     private var isViewed: Bool
     private let includingHistory: Bool
     private let instance: String?
+    private let onActivity: (@Sendable () -> Void)?
     private var window: String?
     private var ignoringSize = false
     private var lastSizedWindow: (width: Int, height: Int)?
@@ -42,9 +43,18 @@ actor TmuxPaneAttach {
     private var lastPainted: (paneWidth: Int, paneHeight: Int, viewColumns: Int, viewRows: Int)?
     private var syncingPlacement = false
     private var needsPlacementSync = false
+    private var resizeDebounceTask: Task<Void, Never>?
+    private var notificationSyncTask: Task<Void, Never>?
     private var feed: TmuxPaneFeed?
     private var starting: CheckedContinuation<Void, any Error>?
     private var startResult: Result<Void, any Error>?
+    private var readyStart: (session: String, window: String)?
+    private var initialClientsReply: TmuxControlReply?
+    private var initialGeometryReply: TmuxControlReply?
+    private var pipelinedPlacement = false
+    private var waitingInitialSize = false
+    private var pendingInitialSizeCheck: (columns: Int, rows: Int)?
+    private var cachedPaneKeyMode: String?
     private var pending = Data()
     private var reader: (id: UInt64, continuation: CheckedContinuation<Data?, any Error>)?
     private var nextReaderID: UInt64 = 0
@@ -52,10 +62,17 @@ actor TmuxPaneAttach {
     private var isClosing = false
     private var typed = TmuxInputStream()
 
-    /// The tag of the barrier. `TmuxPaneFeed` tags its commands from 1.
     private static let barrierTag: UInt64 = 0
+    private static let initialClientsTag: UInt64 = UInt64.max - 1
+    private static let initialGeometryTag: UInt64 = UInt64.max - 2
+    private static let initialSizeTag: UInt64 = UInt64.max - 3
+    private static let resizeSettleDelay: Duration = .milliseconds(120)
+    private static let notificationCoalesceDelay: Duration = .milliseconds(30)
 
-    private init(client: TmuxControlClient, session: String, pane: String, request: TerminalAttachRequest) {
+    private init(
+        client: TmuxControlClient, session: String, pane: String, request: TerminalAttachRequest,
+        onActivity: (@Sendable () -> Void)? = nil
+    ) {
         self.client = client
         self.session = session
         self.pane = pane
@@ -65,25 +82,37 @@ actor TmuxPaneAttach {
         isViewed = request.isViewed && request.viewer != .observe
         includingHistory = !request.surfaceHasHistory
         instance = request.coreID
+        self.onActivity = onActivity
     }
 
-    /// Opens the Attach on `channel`, an exec of `TmuxAttachScript.script`
-    /// for `session` and `pane`, once its session started as meant and within
-    /// `startLimit`.
     static func open(
         channel: any WindowsTerminalExecChannel, session: String, pane: String, request: TerminalAttachRequest,
-        startLimit: Duration
+        startLimit: Duration,
+        onActivity: (@Sendable () -> Void)? = nil
     ) async throws -> TerminalAttachSession {
         let client = TmuxControlClient(
-            channel: channel, closeCommand: TmuxAttachScript.killSession(session: session))
-        let attach = TmuxPaneAttach(client: client, session: session, pane: pane, request: request)
+            channel: channel,
+            closeCommand: TmuxAttachScript.killSession(session: session),
+            waitsForFirstOutput: true,
+            batchesWrites: true)
+        let attach = TmuxPaneAttach(
+            client: client, session: session, pane: pane, request: request, onActivity: onActivity)
         try await attach.start(within: startLimit)
         let input = TerminalAttachInputQueue()
         let pump = Task {
-            // A write fails only once the client has ended, which `output`
-            // reports: there is nothing else for this task to say.
             try? await input.pump(
-                write: { try await attach.type($0, moreQueued: { input.hasQueuedKeystrokes }) },
+                write: { first in
+                    let queued = input.takeQueuedKeystrokes()
+                    if queued.isEmpty {
+                        try await attach.type(first, moreQueued: { input.hasQueuedKeystrokes })
+                    } else {
+                        var batch: [Data] = []
+                        batch.reserveCapacity(queued.count + 1)
+                        batch.append(first)
+                        batch.append(contentsOf: queued)
+                        try await attach.typeBatch(batch, moreQueued: { input.hasQueuedKeystrokes })
+                    }
+                },
                 resize: { cols, rows in await attach.resize(columns: cols, rows: rows) })
         }
         let (presences, presence) = AsyncStream.makeStream(of: TerminalViewerPresence.self)
@@ -200,6 +229,16 @@ actor TmuxPaneAttach {
             for await event in events { await self.take(event) }
         }
         try await client.send(TmuxAttachScript.barrier(session: session), tag: Self.barrierTag)
+        if isViewed, sizesWindow, viewColumns > 0, viewRows > 0 {
+            pipelinedPlacement = true
+            try await client.send(TmuxPaneSize.clientsCommand(), tag: Self.initialClientsTag)
+            try await client.send(TmuxPaneSize.readCommand(pane: pane), tag: Self.initialGeometryTag)
+        } else {
+            pipelinedPlacement = false
+            waitingInitialSize = true
+            ignoringSize = true
+            try await client.send(TmuxPaneSize.ignoreSizeCommand(), tag: Self.initialSizeTag)
+        }
         let timer = Task { [weak self] in
             try await Task.sleep(for: limit)
             await self?.failStart(TransportError.timedOut)
@@ -233,34 +272,64 @@ actor TmuxPaneAttach {
 
     func prepareToClose() async {
         isClosing = true
+        resizeDebounceTask?.cancel()
+        resizeDebounceTask = nil
+        notificationSyncTask?.cancel()
+        notificationSyncTask = nil
         await client.abortFlushWaiters()
     }
 
-    /// Ends the Attach. The client's `%exit` or a channel that ends while this
-    /// is in progress is the close itself, so the output finishes without the
-    /// Pane-gone failure those ends mean at any other time.
     func close() async {
         isClosing = true
+        resizeDebounceTask?.cancel()
+        resizeDebounceTask = nil
+        notificationSyncTask?.cancel()
+        notificationSyncTask = nil
         await client.close()
         finishOutput(.success(()))
     }
 
-    // MARK: Events
-
     private func take(_ event: TmuxControlClient.Event) async {
+        if case .output(let from, let bytes) = event, from == pane {
+            onActivity?()
+            if cachedPaneKeyMode != nil, bytes.contains(0x1B) {
+                cachedPaneKeyMode = nil
+            }
+        } else if case .notification(.paused(let paused)) = event, paused == pane {
+            cachedPaneKeyMode = nil
+        }
+        if case .replied(Self.initialSizeTag, _) = event, startResult == nil {
+            waitingInitialSize = false
+            if feed != nil {
+                finishStart(.success(()))
+            } else {
+                await maybeFinishStart()
+            }
+            return
+        }
         guard var feed else {
             await starting(with: event)
             return
         }
         if case .ended(let end) = event {
+            if startResult == nil {
+                finishStart(.failure(Self.startFailure(end)))
+            }
             finishOutput(isClosing ? .success(()) : Self.outcome(of: end))
             return
         }
         let actions = feed.receive(event)
         self.feed = feed
+        if let expected = pendingInitialSizeCheck, let actual = feed.paneSize {
+            pendingInitialSizeCheck = nil
+            if actual.columns != expected.columns || actual.rows != expected.rows {
+                settled = nil
+                schedulePlacementSync()
+            }
+        }
         await perform(actions)
         if shouldSyncPlacement(after: event) {
-            schedulePlacementSync()
+            scheduleCoalescedPlacementSync()
         }
     }
 
@@ -285,23 +354,8 @@ actor TmuxPaneAttach {
             switch TmuxAttachScript.started(reply, pane: pane, instance: instance) {
             case .ready(let session, let window):
                 self.window = window
-                do {
-                    try await applyInitialPlacement()
-                } catch let ended as TmuxControlClient.Ended {
-                    finishStart(.failure(Self.startFailure(ended.end)))
-                    return
-                } catch {
-                    await failStart(error)
-                    return
-                }
-                guard startResult == nil else { return }
-                var feed = TmuxPaneFeed(
-                    pane: pane, window: window, session: session, viewRows: viewRows,
-                    includingHistory: includingHistory)
-                let actions = feed.start()
-                self.feed = feed
-                finishStart(.success(()))
-                await perform(actions)
+                readyStart = (session, window)
+                await maybeFinishStart()
             case .failed(let session):
                 let failure = await refusal()
                 if let session { await end(session) }
@@ -310,10 +364,106 @@ actor TmuxPaneAttach {
                 await end(session)
                 await failStart(TransportError.tmuxServerGone)
             }
+        case .replied(Self.initialClientsTag, let reply):
+            initialClientsReply = reply
+            await maybeFinishStart()
+        case .replied(Self.initialGeometryTag, let reply):
+            initialGeometryReply = reply
+            await maybeFinishStart()
         case .ended(let end):
             finishStart(.failure(Self.startFailure(end)))
         default:
             break
+        }
+    }
+
+    private func maybeFinishStart() async {
+        guard startResult == nil, let ready = readyStart else { return }
+        if pipelinedPlacement {
+            guard let clientsReply = initialClientsReply, let geometryReply = initialGeometryReply else { return }
+            pipelinedPlacement = false
+            initialClientsReply = nil
+            initialGeometryReply = nil
+            if clientsReply.succeeded, geometryReply.succeeded,
+                let line = geometryReply.lines.first,
+                let initial = TmuxPaneGeometry(line)
+            {
+                let ceiling = TmuxPaneSize.clientCeiling(from: clientsReply.lines, forWindow: ready.window)
+                let targetColumns = viewColumns
+                let targetRows = viewRows
+                if initial.paneWidth == initial.windowWidth, initial.paneHeight == initial.windowHeight {
+                    var sizer = TmuxPaneSizer(targetColumns: targetColumns, targetRows: targetRows, ceiling: ceiling)
+                    let first = sizer.initialRequest(from: initial)
+                    do {
+                        waitingInitialSize = true
+                        try await client.send(
+                            TmuxPaneSize.sizeCommand(
+                                window: initial.windowID, columns: first.columns, rows: first.rows,
+                                clearingIgnoreSize: ignoringSize),
+                            tag: Self.initialSizeTag)
+                        ignoringSize = false
+                        lastSizedWindow = (first.columns, first.rows)
+                        lastPainted = (
+                            paneWidth: first.columns, paneHeight: first.rows,
+                            viewColumns: targetColumns, viewRows: targetRows
+                        )
+                        settled = (
+                            TmuxPaneGeometry(
+                                windowID: initial.windowID, windowWidth: first.columns, windowHeight: first.rows,
+                                paneWidth: first.columns, paneHeight: first.rows),
+                            targetColumns, targetRows, ceiling
+                        )
+                        pendingInitialSizeCheck = (first.columns, first.rows)
+                        var feed = TmuxPaneFeed(
+                            pane: pane, window: ready.window, session: ready.session, viewRows: viewRows,
+                            includingHistory: includingHistory, historyFirst: true)
+                        let actions = feed.start()
+                        self.feed = feed
+                        await perform(actions)
+                        return
+                    } catch let ended as TmuxControlClient.Ended {
+                        finishStart(.failure(Self.startFailure(ended.end)))
+                        return
+                    } catch {
+                        await failStart(error)
+                        return
+                    }
+                } else {
+                    do {
+                        if let final = try await runSizer(
+                            from: initial, targetColumns: targetColumns, targetRows: targetRows, ceiling: ceiling)
+                        {
+                            lastPainted = (
+                                paneWidth: final.paneWidth, paneHeight: final.paneHeight,
+                                viewColumns: targetColumns, viewRows: targetRows
+                            )
+                        }
+                    } catch let ended as TmuxControlClient.Ended {
+                        finishStart(.failure(Self.startFailure(ended.end)))
+                        return
+                    } catch {
+                        await failStart(error)
+                        return
+                    }
+                }
+            }
+            guard startResult == nil else { return }
+            var feed = TmuxPaneFeed(
+                pane: pane, window: ready.window, session: ready.session, viewRows: viewRows,
+                includingHistory: includingHistory, historyFirst: true)
+            let actions = feed.start()
+            self.feed = feed
+            finishStart(.success(()))
+            await perform(actions)
+        } else {
+            guard !waitingInitialSize else { return }
+            var feed = TmuxPaneFeed(
+                pane: pane, window: ready.window, session: ready.session, viewRows: viewRows,
+                includingHistory: includingHistory, historyFirst: true)
+            let actions = feed.start()
+            self.feed = feed
+            finishStart(.success(()))
+            await perform(actions)
         }
     }
 
@@ -393,7 +543,11 @@ actor TmuxPaneAttach {
             feed?.updateViewRows(rows)
         }
         guard isViewed, sizesWindow else { return }
-        schedulePlacementSync()
+        resizeDebounceTask?.cancel()
+        resizeDebounceTask = Task { [weak self] in
+            do { try await Task.sleep(for: Self.resizeSettleDelay) } catch { return }
+            await self?.schedulePlacementSync()
+        }
     }
 
     func applyPresence(_ presence: TerminalViewerPresence) {
@@ -405,33 +559,35 @@ actor TmuxPaneAttach {
                 isViewed = true
                 settled = nil
             }
+            resizeDebounceTask?.cancel()
+            resizeDebounceTask = nil
+            notificationSyncTask?.cancel()
+            notificationSyncTask = nil
             schedulePlacementSync()
         case .hidden:
             guard isViewed || !ignoringSize else { return }
             isViewed = false
             settled = nil
+            resizeDebounceTask?.cancel()
+            resizeDebounceTask = nil
+            notificationSyncTask?.cancel()
+            notificationSyncTask = nil
             schedulePlacementSync()
         case .factsChanged:
             return
         }
     }
 
-    private func applyInitialPlacement() async throws {
-        if isViewed, sizesWindow, viewColumns > 0, viewRows > 0, let window {
-            let targetColumns = viewColumns
-            let targetRows = viewRows
-            guard case .ceiling(let ceiling) = try await readClientCeiling(for: window),
-                let initial = try await readGeometry(),
-                let final = try await runSizer(
-                    from: initial, targetColumns: targetColumns, targetRows: targetRows, ceiling: ceiling)
-            else { return }
-            lastPainted = (
-                paneWidth: final.paneWidth, paneHeight: final.paneHeight,
-                viewColumns: targetColumns, viewRows: targetRows
-            )
-        } else {
-            try await client.post(TmuxPaneSize.ignoreSizeCommand())
-            ignoringSize = true
+    private func scheduleCoalescedPlacementSync() {
+        guard outcome == nil else { return }
+        if syncingPlacement {
+            needsPlacementSync = true
+            return
+        }
+        notificationSyncTask?.cancel()
+        notificationSyncTask = Task { [weak self] in
+            do { try await Task.sleep(for: Self.notificationCoalesceDelay) } catch { return }
+            await self?.schedulePlacementSync()
         }
     }
 
@@ -465,9 +621,12 @@ actor TmuxPaneAttach {
         let targetColumns = viewColumns
         let targetRows = viewRows
         do {
-            guard case .ceiling(let ceiling) = try await readClientCeiling(for: window) else { return }
+            async let ceilingRead = readClientCeiling(for: window)
+            async let initialRead = readGeometry()
+            let (ceilingResult, initialOpt) = try await (ceilingRead, initialRead)
+            guard case .ceiling(let ceiling) = ceilingResult else { return }
             guard isViewed, sizesWindow, viewColumns == targetColumns, viewRows == targetRows else { return }
-            guard let initial = try await readGeometry() else { return }
+            guard let initial = initialOpt else { return }
             if lastSizedWindow != nil {
                 lastSizedWindow = (initial.windowWidth, initial.windowHeight)
             }
@@ -575,28 +734,29 @@ actor TmuxPaneAttach {
     /// key is then dropped, or a paste, whose buffer is then deleted.
     private static let answerTimeout = Duration.seconds(5)
 
-    /// Types the terminal view's bytes into the Pane through the client, in
-    /// order (ADR 0045): text with `send-keys -l`, each key by its tmux name,
-    /// and a paste through a buffer named for this Attach, so it arrives
-    /// exactly and bracketed only if the program asked for that. A paste goes
-    /// on across writes (`TmuxInputStream`); `moreQueued` says whether another
-    /// write already waits. Throws once the client has ended.
     func type(_ bytes: Data, moreQueued: @Sendable () -> Bool = { false }) async throws {
+        try await typeBatch([bytes], moreQueued: moreQueued)
+    }
+
+    func typeBatch(_ batches: [Data], moreQueued: @Sendable () -> Bool = { false }) async throws {
         var posted = false
-        for input in typed.read(bytes, moreQueued: moreQueued()) {
-            switch input {
-            case .text(let text):
-                try await client.post(TmuxControlCommand(["send-keys", "-l", "-t", pane, "--", text]))
-                posted = true
-            case .key(let key):
-                guard try await tmuxEncodes(key) else { continue }
-                try await client.post(TmuxControlCommand(["send-keys", "-t", pane, key.name]))
-                posted = true
-            case .paste(let text):
-                try await paste(text)
-            case .reports(let reports):
-                try await sendReports(reports)
-                posted = true
+        for (index, bytes) in batches.enumerated() {
+            let hasMore = index + 1 < batches.count || moreQueued()
+            for input in typed.read(bytes, moreQueued: hasMore) {
+                switch input {
+                case .text(let text):
+                    try await client.post(TmuxControlCommand(["send-keys", "-l", "-t", pane, "--", text]))
+                    posted = true
+                case .key(let key):
+                    guard try await tmuxEncodes(key) else { continue }
+                    try await client.post(TmuxControlCommand(["send-keys", "-t", pane, key.name]))
+                    posted = true
+                case .paste(let text):
+                    try await paste(text)
+                case .reports(let reports):
+                    try await sendReports(reports)
+                    posted = true
+                }
             }
         }
         if posted, !isClosing {
@@ -781,11 +941,11 @@ actor TmuxPaneAttach {
         }
     }
 
-    /// Whether tmux can encode `key` for the Pane's program now: a key with no
-    /// legacy encoding only in an extended mode, which tmux shows from 3.5.
-    /// Anything typed after it waits for the answer.
     private func tmuxEncodes(_ key: TmuxKey) async throws -> Bool {
         guard key.isExtended else { return true }
+        if let cached = cachedPaneKeyMode {
+            return key.isSent(whilePaneKeyModeReads: cached)
+        }
         let reply: TmuxControlReply
         do {
             reply = try await client.run(
@@ -796,6 +956,7 @@ actor TmuxPaneAttach {
         }
         guard reply.succeeded else { return false }
         let mode = reply.lines.map { String(decoding: $0, as: UTF8.self) }.joined(separator: "\n")
+        cachedPaneKeyMode = mode
         return key.isSent(whilePaneKeyModeReads: mode)
     }
 

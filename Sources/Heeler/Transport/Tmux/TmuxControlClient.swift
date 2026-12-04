@@ -49,17 +49,25 @@ actor TmuxControlClient {
         let writeWaiterID: UInt64?
     }
 
+    private static let maxWriteBatchBytes = 32 * 1024
+
     nonisolated let events: AsyncStream<Event>
     private let eventSink: AsyncStream<Event>.Continuation
-    private let lines: AsyncStream<QueuedLine>
-    private let lineSink: AsyncStream<QueuedLine>.Continuation
     private let channel: any WindowsTerminalExecChannel
     private let closeCommand: TmuxControlCommand
     private let readTimeout: Duration
     private let writeTimeout: Duration
     private let closeTimeout: Duration
+    private let waitsForFirstOutput: Bool
+    private let batchesWrites: Bool
     private var reader: TmuxControlReader
     private var waiters: [Waiter] = []
+    private var waitersHead = 0
+    private var outbox: [QueuedLine] = []
+    private var outboxHead = 0
+    private var outboxClosed = false
+    private var writerWaiter: CheckedContinuation<[QueuedLine]?, Never>?
+    private var writerInFlight = false
     private var runs: [UInt64: CheckedContinuation<TmuxControlReply, any Error>] = [:]
     private var nextRun: UInt64 = 0
     private var writeWaiters: [UInt64: CheckedContinuation<Void, any Error>] = [:]
@@ -69,9 +77,6 @@ actor TmuxControlClient {
     private var isClosing = false
     private var closeWaiters: [CheckedContinuation<Void, Never>] = []
 
-    /// The replies of the commands the client was started with, one block each
-    /// with no client flag, as far as they ran before the first reply to a
-    /// command the client wrote. A failed one stopped the rest.
     private(set) var startReplies: [TmuxControlReply] = []
     private(set) var end: End?
 
@@ -81,7 +86,9 @@ actor TmuxControlClient {
         readTimeout: Duration = .seconds(30),
         writeTimeout: Duration = .seconds(10),
         closeTimeout: Duration = .seconds(2),
-        reader: TmuxControlReader = TmuxControlReader()
+        reader: TmuxControlReader = TmuxControlReader(),
+        waitsForFirstOutput: Bool = true,
+        batchesWrites: Bool = false
     ) {
         self.channel = channel
         self.closeCommand = closeCommand
@@ -89,39 +96,44 @@ actor TmuxControlClient {
         self.writeTimeout = writeTimeout
         self.closeTimeout = closeTimeout
         self.reader = reader
+        self.waitsForFirstOutput = waitsForFirstOutput
+        self.batchesWrites = batchesWrites
         (events, eventSink) = AsyncStream.makeStream(of: Event.self)
-        (lines, lineSink) = AsyncStream.makeStream(of: QueuedLine.self)
+        Task { await self.start() }
+    }
+
+    private func start() {
+        if !waitsForFirstOutput {
+            startWriting()
+        }
         Task { await self.read() }
     }
 
-    /// Commands written or waiting to be, whose replies have not come.
-    var waitingCommands: Int { waiters.count }
+    var waitingCommands: Int { waiters.count - waitersHead }
 
-    /// Whether tmux printed and the client began writing.
     var isWriting: Bool { writer != nil }
 
-    /// Sends `command`; its reply arrives in `events` as `.replied(tag:)`, in
-    /// order with the output around it.
     func send(_ command: TmuxControlCommand, tag: UInt64) throws {
         if let end { throw Ended(end: end) }
         waiters.append(.tagged(tag))
-        lineSink.yield(QueuedLine(data: Self.line(command), writeWaiterID: nil))
+        enqueueLine(QueuedLine(data: Self.line(command), writeWaiterID: nil))
     }
 
-    /// Sends `command` without waiting for its reply, which is dropped. Its
-    /// effects come in order with everything sent before and after it.
     func post(_ command: TmuxControlCommand, replies: Int = 1) throws {
         if let end { throw Ended(end: end) }
         let count = max(replies, 1)
         for remaining in stride(from: count - 1, through: 0, by: -1) {
             waiters.append(.dropped(skipFollowingOnError: remaining))
         }
-        lineSink.yield(QueuedLine(data: Self.line(command), writeWaiterID: nil))
+        enqueueLine(QueuedLine(data: Self.line(command), writeWaiterID: nil))
     }
 
     func flushWrites() async throws {
         if let end { throw Ended(end: end) }
         try Task.checkCancellation()
+        if writer != nil, outboxHead >= outbox.count, !writerInFlight {
+            return
+        }
         nextWriteWaiterID += 1
         let id = nextWriteWaiterID
         try await withTaskCancellationHandler {
@@ -130,9 +142,11 @@ actor TmuxControlClient {
                     continuation.resume(throwing: CancellationError())
                 } else if let end {
                     continuation.resume(throwing: Ended(end: end))
+                } else if writer != nil, outboxHead >= outbox.count, !writerInFlight {
+                    continuation.resume()
                 } else {
                     writeWaiters[id] = continuation
-                    lineSink.yield(QueuedLine(data: Data(), writeWaiterID: id))
+                    enqueueLine(QueuedLine(data: Data(), writeWaiterID: id))
                 }
             }
         } onCancel: {
@@ -152,9 +166,6 @@ actor TmuxControlClient {
         writeWaiters.removeValue(forKey: id)?.resume(throwing: CancellationError())
     }
 
-    /// Sends `command` and waits for its reply. A run that times out or is
-    /// cancelled still has its reply coming, and keeps its place in line. A
-    /// run whose task was cancelled before it began sends nothing.
     func run(
         _ command: TmuxControlCommand,
         timeout: Duration,
@@ -192,7 +203,7 @@ actor TmuxControlClient {
         let id = nextRun
         if hasSetup { waiters.append(.setup(forRun: id)) }
         waiters.append(.run(id))
-        lineSink.yield(QueuedLine(data: line, writeWaiterID: nil))
+        enqueueLine(QueuedLine(data: line, writeWaiterID: nil))
         onSent?()
         let timer = Task { [weak self] in
             try await sleep(timeout)
@@ -201,8 +212,6 @@ actor TmuxControlClient {
         defer { timer.cancel() }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                // A cancel that came before the run waited here has nothing
-                // to stop yet.
                 if Task.isCancelled {
                     continuation.resume(throwing: CancellationError())
                 } else {
@@ -214,16 +223,6 @@ actor TmuxControlClient {
         }
     }
 
-    /// Posts `closeCommand`, keeps reading until `%exit` or the channel ends,
-    /// then closes the exec.
-    ///
-    /// An Attach passes `kill-session -t "=<session>"` so `server_destroy_session`
-    /// clears `c->session` synchronously before `CLIENT_EXIT` and before
-    /// `session_destroy`: detaching under `destroy-unattached on` leaves
-    /// `c->session` pointing at a session whose `curw` is `NULL`, and `CLIENT_EXIT`
-    /// with `c->session != NULL` while output is queued aborts `control_append_data`.
-    /// Lines already queued are written first. A client that never ends still
-    /// closes once `closeTimeout` passes.
     func close() async {
         if !isClosing, end == nil {
             isClosing = true
@@ -239,7 +238,6 @@ actor TmuxControlClient {
         try? await channel.close(timeout: closeTimeout)
     }
 
-    /// Resumes once the client has ended, or once `timeout` has passed.
     private func waitForEnd(within timeout: Duration) async {
         if end != nil { return }
         let timeoutTask = Task { [weak self] in
@@ -270,8 +268,6 @@ actor TmuxControlClient {
         runs.removeValue(forKey: id)?.resume(throwing: error)
     }
 
-    // MARK: Reading
-
     private func read() async {
         while end == nil {
             let bytes: Data?
@@ -298,10 +294,61 @@ actor TmuxControlClient {
                     .failed(.malformedResponse(String(localized: "Tmux: The control client printed a line too long to read."))))
                 return
             }
+            var pendingOutputPane: String?
+            var pendingOutputBytes = Data()
             for event in read {
+                if case .output(let pane, let chunk) = event {
+                    if let currentPane = pendingOutputPane {
+                        if currentPane == pane {
+                            pendingOutputBytes.append(chunk)
+                            continue
+                        }
+                        eventSink.yield(.output(pane: currentPane, bytes: pendingOutputBytes))
+                        pendingOutputPane = pane
+                        pendingOutputBytes = chunk
+                    } else {
+                        pendingOutputPane = pane
+                        pendingOutputBytes = chunk
+                    }
+                    continue
+                }
+                if let currentPane = pendingOutputPane {
+                    eventSink.yield(.output(pane: currentPane, bytes: pendingOutputBytes))
+                    pendingOutputPane = nil
+                    pendingOutputBytes = Data()
+                }
                 take(event)
                 if end != nil { return }
             }
+            if let currentPane = pendingOutputPane, end == nil {
+                eventSink.yield(.output(pane: currentPane, bytes: pendingOutputBytes))
+            }
+        }
+    }
+
+    private func popWaiter() -> Waiter? {
+        guard waitersHead < waiters.count else { return nil }
+        let waiter = waiters[waitersHead]
+        waitersHead += 1
+        if waitersHead == waiters.count {
+            waiters.removeAll(keepingCapacity: true)
+            waitersHead = 0
+        } else if waitersHead >= 64, waitersHead * 2 >= waiters.count {
+            waiters.removeFirst(waitersHead)
+            waitersHead = 0
+        }
+        return waiter
+    }
+
+    private func dropWaiters(_ count: Int) {
+        let dropCount = min(count, waiters.count - waitersHead)
+        waitersHead += dropCount
+        if waitersHead == waiters.count {
+            waiters.removeAll(keepingCapacity: true)
+            waitersHead = 0
+        } else if waitersHead >= 64, waitersHead * 2 >= waiters.count {
+            waiters.removeFirst(waitersHead)
+            waitersHead = 0
         }
     }
 
@@ -313,23 +360,23 @@ actor TmuxControlClient {
                 return
             }
             repliedToClient = true
-            guard !waiters.isEmpty else {
+            guard let waiter = popWaiter() else {
                 finish(.failed(.malformedResponse(String(localized: "Tmux: A reply came that no command asked for."))))
                 return
             }
-            switch waiters.removeFirst() {
+            switch waiter {
             case .tagged(let tag):
                 eventSink.yield(.replied(tag: tag, reply))
             case .run(let id):
                 runs.removeValue(forKey: id)?.resume(returning: reply)
             case .dropped(let skipFollowingOnError):
                 if !reply.succeeded, skipFollowingOnError > 0 {
-                    waiters.removeFirst(min(skipFollowingOnError, waiters.count))
+                    dropWaiters(skipFollowingOnError)
                 }
             case .setup(let runID):
                 if !reply.succeeded {
-                    if case .run(let nextID)? = waiters.first, nextID == runID {
-                        waiters.removeFirst()
+                    if waitersHead < waiters.count, case .run(let nextID) = waiters[waitersHead], nextID == runID {
+                        _ = popWaiter()
                     }
                     runs.removeValue(forKey: runID)?.resume(returning: reply)
                 }
@@ -343,22 +390,105 @@ actor TmuxControlClient {
         }
     }
 
-    // MARK: Writing
+    private func enqueueLine(_ item: QueuedLine) {
+        guard !outboxClosed else { return }
+        if let waiter = writerWaiter {
+            writerWaiter = nil
+            writerInFlight = true
+            waiter.resume(returning: [item])
+        } else {
+            outbox.append(item)
+        }
+    }
+
+    private func takeNextBatch() async -> [QueuedLine]? {
+        if outboxHead < outbox.count {
+            writerInFlight = true
+            return drainOutboxBatch()
+        }
+        if outboxClosed || end != nil {
+            writerInFlight = false
+            return nil
+        }
+        writerInFlight = false
+        return await withCheckedContinuation { continuation in
+            if outboxHead < outbox.count {
+                writerInFlight = true
+                continuation.resume(returning: drainOutboxBatch())
+            } else if outboxClosed || end != nil {
+                continuation.resume(returning: nil)
+            } else {
+                writerWaiter = continuation
+            }
+        }
+    }
+
+    private func drainOutboxBatch() -> [QueuedLine] {
+        guard outboxHead < outbox.count else { return [] }
+        if !batchesWrites {
+            let item = outbox[outboxHead]
+            outboxHead += 1
+            compactOutbox()
+            return [item]
+        }
+        var batch: [QueuedLine] = []
+        var totalBytes = 0
+        while outboxHead < outbox.count {
+            let next = outbox[outboxHead]
+            if !batch.isEmpty, totalBytes + next.data.count > Self.maxWriteBatchBytes, !next.data.isEmpty {
+                break
+            }
+            batch.append(next)
+            totalBytes += next.data.count
+            outboxHead += 1
+        }
+        compactOutbox()
+        return batch
+    }
+
+    private func compactOutbox() {
+        if outboxHead == outbox.count {
+            outbox.removeAll(keepingCapacity: true)
+            outboxHead = 0
+        } else if outboxHead >= 64, outboxHead * 2 >= outbox.count {
+            outbox.removeFirst(outboxHead)
+            outboxHead = 0
+        }
+    }
 
     private func startWriting() {
         guard writer == nil, end == nil else { return }
-        writer = Task { [lines, channel, writeTimeout] in
-            for await item in lines {
-                if !item.data.isEmpty {
-                    do {
-                        try await channel.write(item.data, timeout: writeTimeout)
-                    } catch {
-                        self.finish(.failed(Self.transportError(error)))
-                        return
+        writer = Task {
+            await self.runWriter()
+        }
+    }
+
+    private func runWriter() async {
+        while let batch = await takeNextBatch() {
+            var payload = Data()
+            var total = 0
+            for item in batch { total += item.data.count }
+            if total > 0 {
+                if batch.count == 1 {
+                    payload = batch[0].data
+                } else {
+                    payload.reserveCapacity(total)
+                    for item in batch where !item.data.isEmpty {
+                        payload.append(item.data)
                     }
                 }
+                do {
+                    try await channel.write(payload, timeout: writeTimeout)
+                } catch {
+                    writerInFlight = false
+                    finish(.failed(Self.transportError(error)))
+                    return
+                }
+            }
+            writerInFlight = false
+            for item in batch {
                 if let id = item.writeWaiterID {
-                    self.completeWriteWaiter(id)
+                    completeWriteWaiter(id)
                 }
             }
         }
@@ -368,20 +498,26 @@ actor TmuxControlClient {
         writeWaiters.removeValue(forKey: id)?.resume()
     }
 
-    // MARK: Ending
-
     private func finish(_ end: End, closingChannel: Bool = true) {
         guard self.end == nil else { return }
         self.end = end
         resumeCloseWaiters()
         waiters = []
+        waitersHead = 0
+        outboxClosed = true
+        outbox = []
+        outboxHead = 0
+        writerInFlight = false
+        if let waiter = writerWaiter {
+            writerWaiter = nil
+            waiter.resume(returning: nil)
+        }
         let waiting = runs
         runs = [:]
         for continuation in waiting.values { continuation.resume(throwing: Ended(end: end)) }
         let waitingWrites = writeWaiters
         writeWaiters = [:]
         for continuation in waitingWrites.values { continuation.resume(throwing: Ended(end: end)) }
-        lineSink.finish()
         eventSink.yield(.ended(end))
         eventSink.finish()
         if closingChannel {

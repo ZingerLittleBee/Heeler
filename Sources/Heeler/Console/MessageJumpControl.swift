@@ -237,28 +237,21 @@ final class AgentMessageJumpWiring {
     let messageIndex: AttachUserMessageIndex
     let controller: TerminalMessageJumpController
 
-    /// Latest viewport frame delivered through Agent detail's production seam.
-    private(set) var lastViewportFrame: String?
+    @ObservationIgnored private(set) var lastViewportFrame: String?
     private(set) var liveGeneration = SessionGeneration(value: 0)
-    /// True only after a jump Task has passed its entry generation check.
     private(set) var isJumpRunning = false
-    /// Direction of the jump in flight, for the chrome's progress indicator.
-    /// Nil whenever ``isJumpRunning`` is false.
     private(set) var runningDirection: TerminalMessageJumpController.Direction?
-    /// Which directions still have somewhere to go. Drives per-button
-    /// visibility; reset with the session.
     private(set) var reach = MessageJumpReach()
-    /// How many jump bodies passed the entry guard. Test seam for the
-    /// reset-before-start race.
-    private(set) var jumpInvocationCount = 0
+    @ObservationIgnored private(set) var jumpInvocationCount = 0
 
-    private var nextGeneration: UInt64 = 0
-    private var jumpEpoch: UInt64 = 0
-    private var jumpTask: Task<Void, Never>?
+    @ObservationIgnored private var nextGeneration: UInt64 = 0
+    @ObservationIgnored private var jumpEpoch: UInt64 = 0
+    @ObservationIgnored private var jumpTask: Task<Void, Never>?
 
     init(
         policy: TerminalMessageJumpPolicy = .neighborAppearance,
-        maximumPromptIndent: Int = AttachUserMessageIndex.maximumPromptIndent
+        maximumPromptIndent: Int = AttachUserMessageIndex.maximumPromptIndent,
+        measuredRTT: @escaping @MainActor () -> Duration? = { nil }
     ) {
         let scrollControl = TerminalScrollControl()
         let messageIndex = AttachUserMessageIndex(maximumPromptIndent: maximumPromptIndent)
@@ -272,16 +265,21 @@ final class AgentMessageJumpWiring {
                     rows: rows)
             },
             visibleMessages: { messageIndex.visibleMessageKeys($0) },
-            viewportRows: { scrollControl.viewportRows })
+            viewportRows: { scrollControl.viewportRows },
+            measuredRTT: measuredRTT)
         scrollControl.onTouchScroll = { [weak self] towardOlderContent in
             self?.noteTouchScroll(towardOlderContent: towardOlderContent)
         }
     }
 
-    convenience init(profile: AgentMessageJumpProfile) {
+    convenience init(
+        profile: AgentMessageJumpProfile,
+        measuredRTT: @escaping @MainActor () -> Duration? = { nil }
+    ) {
         self.init(
             policy: profile.policy,
-            maximumPromptIndent: profile.maximumPromptIndent)
+            maximumPromptIndent: profile.maximumPromptIndent,
+            measuredRTT: measuredRTT)
     }
 
     /// Feeds the jump controller from `TerminalScreenView.onViewportTextChanged`.
@@ -315,6 +313,7 @@ final class AgentMessageJumpWiring {
                     self.jumpTask = nil
                     self.isJumpRunning = false
                     self.runningDirection = nil
+                    self.scrollControl.setJumpActive(false)
                 }
             }
             guard !Task.isCancelled, self.isLive(session), epoch == self.jumpEpoch else {
@@ -323,6 +322,7 @@ final class AgentMessageJumpWiring {
             self.jumpInvocationCount &+= 1
             self.isJumpRunning = true
             self.runningDirection = direction
+            self.scrollControl.setJumpActive(true)
             await body(session)
         }
     }
@@ -400,6 +400,7 @@ final class AgentMessageJumpWiring {
         liveGeneration = SessionGeneration(value: nextGeneration)
         isJumpRunning = false
         runningDirection = nil
+        scrollControl.setJumpActive(false)
         reach = MessageJumpReach()
         controller.cancel()
         messageIndex.reset()

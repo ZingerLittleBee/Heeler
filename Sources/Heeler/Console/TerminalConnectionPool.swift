@@ -26,32 +26,35 @@ final class TerminalConnectionPool {
     }
 
     @MainActor
+    @Observable
     final class Entry {
-        let store: ShellTerminalStore
-        let surfaceRetention = TerminalSurfaceRetention()
-        fileprivate let retentionID = UUID()
-        fileprivate let corePin: TerminalCorePin?
-        fileprivate let retainsWhenHidden: Bool
-        fileprivate let lifetime: Lifetime
-        fileprivate var ownerID: UUID?
-        /// The window the owner shows in; see `mayClaim`.
-        fileprivate var ownerSceneID: UUID?
-        fileprivate var isPresented: (@MainActor () -> Bool)?
-        fileprivate var selectionID: UUID
-        fileprivate var idleSince: Date?
-        fileprivate var idleID: UUID?
-        fileprivate var expiry: Task<Void, Never>?
+        @ObservationIgnored let store: ShellTerminalStore
+        @ObservationIgnored let surfaceRetention = TerminalSurfaceRetention()
+        @ObservationIgnored fileprivate let retentionID = UUID()
+        @ObservationIgnored fileprivate let corePin: TerminalCorePin?
+        @ObservationIgnored fileprivate let retainsWhenHidden: Bool
+        @ObservationIgnored fileprivate let lifetime: Lifetime
+        @ObservationIgnored fileprivate var ownerID: UUID?
+        @ObservationIgnored fileprivate var ownerSceneID: UUID?
+        @ObservationIgnored fileprivate var isPresented: (@MainActor () -> Bool)?
+        @ObservationIgnored fileprivate var selectionID: UUID
+        @ObservationIgnored fileprivate var idleSince: Date?
+        @ObservationIgnored fileprivate var idleID: UUID?
+        @ObservationIgnored fileprivate var expiry: Task<Void, Never>?
+        private(set) var isRetained = true
 
         fileprivate var isVisible: Bool { ownerID != nil && (isPresented?() ?? false) }
-        /// Only a core Terminal ends this way. Nobody is looking at it, so opening
-        /// its address again means whatever runs there now.
         fileprivate var isOverAndLeft: Bool { !isVisible && store.terminalStatus == .finished }
 
-        /// Whether this is another Terminal than the one `pin` keeps to, however its
-        /// identity reads: addresses do not cross cores.
         fileprivate func keepsToAnotherCore(than pin: TerminalCorePin?) -> Bool {
             guard let pin, let corePin else { return false }
             return !corePin.keepsToSameCore(as: pin)
+        }
+
+        fileprivate func markEvicted() {
+            isRetained = false
+            lifetime.retained = false
+            isPresented = nil
         }
 
         fileprivate init(
@@ -79,7 +82,8 @@ final class TerminalConnectionPool {
     let maximumShellsPerHost: Int
     @ObservationIgnored private let budget: TerminalRetentionBudget
     @ObservationIgnored private let now: @MainActor () -> Date
-    @ObservationIgnored private var mutationTail: Task<Void, Never>?
+    @ObservationIgnored private var mutationTails: [Host.ID: (id: UInt64, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var mutationSequence: UInt64 = 0
     @ObservationIgnored private var hostEpochs: [Host.ID: UInt64] = [:]
 
     init(
@@ -114,7 +118,7 @@ final class TerminalConnectionPool {
     ) async throws -> Entry {
         let selectionID = UUID()
         let hostEpoch = hostEpochs[hostID, default: 0]
-        let previous = mutationTail
+        let previous = mutationTails[hostID]?.task
         let task = Task { @MainActor [self] in
             await previous?.value
             try Task.checkCancellation()
@@ -171,7 +175,7 @@ final class TerminalConnectionPool {
                         if self.entries[key] === entry {
                             await self.removeEntry(key)
                         } else {
-                            entry.lifetime.retained = false
+                            entry.markEvicted()
                         }
                     })
                 try Task.checkCancellation()
@@ -182,15 +186,14 @@ final class TerminalConnectionPool {
                 return entry
             } catch {
                 entry.expiry?.cancel()
-                entry.lifetime.retained = false
-                entry.isPresented = nil
+                entry.markEvicted()
                 await entry.store.leave().value
                 entry.surfaceRetention.clear()
                 budget.remove(key: budgetKey(key), ownerID: entry.retentionID)
                 throw error
             }
         }
-        mutationTail = Task { _ = await task.result }
+        recordMutationTail(for: hostID, wrapping: Task { @MainActor in _ = await task.result })
         return try await withTaskCancellationHandler {
             let entry = try await task.value
             if Task.isCancelled {
@@ -281,10 +284,10 @@ final class TerminalConnectionPool {
         entry.expiry?.cancel()
         guard entry.retainsWhenHidden else {
             entry.expiry = nil
-            entry.lifetime.retained = false
+            entry.markEvicted()
             entries.removeValue(forKey: key)
             let leaving = entry.store.leave()
-            enqueueMutation {
+            enqueueMutation(for: hostID) {
                 await leaving.value
                 entry.surfaceRetention.clear(keepingKeyboard: keepingKeyboard)
                 self.budget.remove(key: self.budgetKey(key), ownerID: entry.retentionID)
@@ -296,7 +299,7 @@ final class TerminalConnectionPool {
         entry.expiry = Task { @MainActor [weak self, weak entry] in
             do { try await Task.sleep(for: timeout) } catch { return }
             guard let self, let entry else { return }
-            await self.mutate {
+            await self.mutate(for: hostID) {
                 guard entry.ownerID == nil, entry.idleID == idleID,
                     self.entries[key] === entry else { return }
                 await self.removeEntry(key)
@@ -315,8 +318,18 @@ final class TerminalConnectionPool {
         }
     }
 
+    func localViewportText(hostID: Host.ID, paneID: String) -> String? {
+        for (key, entry) in entries where key.hostID == hostID && key.identity.paneID == paneID {
+            guard entry.store.terminalStatus == .live else { continue }
+            if let text = entry.store.localViewportText, !text.isEmpty {
+                return text
+            }
+        }
+        return nil
+    }
+
     func remove(hostID: Host.ID, identity: ShellTerminalIdentity) async {
-        await mutate { await self.removeEntry(Key(hostID: hostID, identity: identity)) }
+        await mutate(for: hostID) { await self.removeEntry(Key(hostID: hostID, identity: identity)) }
     }
 
     @discardableResult
@@ -327,16 +340,11 @@ final class TerminalConnectionPool {
             .compactMap { key in
                 guard let entry = entries.removeValue(forKey: key) else { return nil }
                 entry.expiry?.cancel()
-                entry.lifetime.retained = false
-                entry.isPresented = nil
+                entry.markEvicted()
                 return (key, entry, entry.store.leave())
             }
-        return enqueueMutation {
-            for (key, entry, leaving) in detached {
-                await leaving.value
-                entry.surfaceRetention.clear()
-                self.budget.remove(key: self.budgetKey(key), ownerID: entry.retentionID)
-            }
+        return enqueueMutation(for: hostID) {
+            await self.finishDetached(detached)
         }
     }
 
@@ -345,71 +353,121 @@ final class TerminalConnectionPool {
     }
 
     func suspend() async {
-        await mutate {
-            for key in Array(self.entries.keys) { await self.removeEntry(key) }
-        }
-    }
-
-    /// Discard idle pipelines from an obsolete transport; a visible pipeline
-    /// keeps its identity and uses the existing foreground recovery logic.
-    func transportGenerationDidChange(
-        _ generation: UInt64?, for hostID: Host.ID,
-        isCurrent: @escaping @MainActor () -> Bool = { true }
-    ) async {
-        await mutate {
-            guard isCurrent() else { return }
-            for key in self.entries.keys.filter({ $0.hostID == hostID }) {
-                guard isCurrent() else { return }
-                guard let entry = self.entries[key] else { continue }
-                if entry.ownerID == nil {
-                    await self.removeEntry(key)
-                } else {
-                    entry.store.transportGenerationDidChange(generation)
+        let hostIDs = Set(entries.keys.map(\.hostID)).union(mutationTails.keys)
+        let tasks = hostIDs.map { hostID in
+            Task { @MainActor in
+                await self.mutate(for: hostID) {
+                    let keys = self.entries.keys.filter { $0.hostID == hostID }
+                    await self.removeEntries(keys)
                 }
+            }
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for task in tasks {
+                group.addTask { await task.value }
             }
         }
     }
 
-    /// Reconcile only with an authoritative snapshot from the current Host.
-    /// `serverInstance` is set only on tmux and Rex Hosts, where a server restart
-    /// over the same SSH connection does not bump `transportGeneration`, and a
-    /// tmux one can reuse `%0`. An idle entry pinned to another instance goes.
+    func transportGenerationDidChange(
+        _ generation: UInt64?, for hostID: Host.ID,
+        isCurrent: @escaping @MainActor () -> Bool = { true }
+    ) async {
+        await mutate(for: hostID) {
+            guard isCurrent() else { return }
+            var idleKeys: [Key] = []
+            for key in self.entries.keys.filter({ $0.hostID == hostID }) {
+                guard let entry = self.entries[key] else { continue }
+                if entry.ownerID == nil {
+                    idleKeys.append(key)
+                } else {
+                    entry.store.transportGenerationDidChange(generation)
+                }
+            }
+            await self.removeEntries(idleKeys)
+        }
+    }
+
     func reconcile(
         hostID: Host.ID,
         identities: Set<ShellTerminalIdentity>,
         serverInstance: String? = nil,
         isCurrent: @escaping @MainActor () -> Bool = { true }
     ) async {
-        await mutate {
+        await mutate(for: hostID) {
             guard isCurrent() else { return }
+            var evictedKeys: [Key] = []
             for key in self.entries.keys.filter({ $0.hostID == hostID }) {
-                guard isCurrent() else { return }
                 guard let entry = self.entries[key] else { continue }
                 let leftServer = entry.ownerID == nil
                     && serverInstance.flatMap { server in entry.corePin.map { !$0.admits(server) } } == true
                 if leftServer || !identities.contains(key.identity) {
-                    await self.removeEntry(key)
+                    evictedKeys.append(key)
                 }
             }
+            await self.removeEntries(evictedKeys)
         }
     }
 
     func expireIdle() async {
-        await mutate {
-            let cutoff = self.now().addingTimeInterval(-self.idleTimeout.timeInterval)
-            for key in Array(self.entries.keys) {
-                guard let entry = self.entries[key], entry.ownerID == nil,
-                    let idleSince = entry.idleSince, idleSince <= cutoff else { continue }
-                await self.removeEntry(key)
+        let hostIDs = Set(entries.keys.map(\.hostID))
+        let tasks = hostIDs.map { hostID in
+            Task { @MainActor in
+                await self.mutate(for: hostID) {
+                    let cutoff = self.now().addingTimeInterval(-self.idleTimeout.timeInterval)
+                    let expired = self.entries.keys.filter { key in
+                        guard key.hostID == hostID,
+                            let entry = self.entries[key], entry.ownerID == nil,
+                            let idleSince = entry.idleSince, idleSince <= cutoff
+                        else { return false }
+                        return true
+                    }
+                    await self.removeEntries(expired)
+                }
             }
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for task in tasks {
+                group.addTask { await task.value }
+            }
+        }
+    }
+
+    private func removeEntries(_ keys: [Key]) async {
+        guard !keys.isEmpty else { return }
+        let detached: [(Key, Entry, Task<Void, Never>)] = keys.compactMap { key in
+            guard let entry = entries.removeValue(forKey: key) else { return nil }
+            entry.expiry?.cancel()
+            entry.markEvicted()
+            return (key, entry, entry.store.leave())
+        }
+        await finishDetached(detached)
+    }
+
+    private func finishDetached(_ detached: [(Key, Entry, Task<Void, Never>)]) async {
+        guard !detached.isEmpty else { return }
+        if detached.count == 1 {
+            let (key, entry, leaving) = detached[0]
+            await leaving.value
+            entry.surfaceRetention.clear()
+            budget.remove(key: budgetKey(key), ownerID: entry.retentionID)
+            return
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for (_, _, leaving) in detached {
+                group.addTask { await leaving.value }
+            }
+        }
+        for (key, entry, _) in detached {
+            entry.surfaceRetention.clear()
+            budget.remove(key: budgetKey(key), ownerID: entry.retentionID)
         }
     }
 
     private func removeEntry(_ key: Key) async {
         guard let entry = entries.removeValue(forKey: key) else { return }
         entry.expiry?.cancel()
-        entry.lifetime.retained = false
-        entry.isPresented = nil
+        entry.markEvicted()
         await entry.store.leave().value
         entry.surfaceRetention.clear()
         budget.remove(key: budgetKey(key), ownerID: entry.retentionID)
@@ -419,19 +477,36 @@ final class TerminalConnectionPool {
         .init(hostID: key.hostID, terminalID: key.identity.terminalID)
     }
 
+    private func recordMutationTail(for hostID: Host.ID, wrapping task: Task<Void, Never>) {
+        mutationSequence &+= 1
+        let id = mutationSequence
+        mutationTails[hostID] = (id, task)
+        Task { @MainActor [weak self] in
+            await task.value
+            guard self?.mutationTails[hostID]?.id == id else { return }
+            self?.mutationTails.removeValue(forKey: hostID)
+        }
+    }
+
     @discardableResult
-    private func enqueueMutation(_ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
-        let previous = mutationTail
+    private func enqueueMutation(
+        for hostID: Host.ID,
+        _ operation: @escaping @MainActor () async -> Void
+    ) -> Task<Void, Never> {
+        let previous = mutationTails[hostID]?.task
         let task = Task { @MainActor in
             await previous?.value
             await operation()
         }
-        mutationTail = task
+        recordMutationTail(for: hostID, wrapping: task)
         return task
     }
 
-    private func mutate(_ operation: @escaping @MainActor () async -> Void) async {
-        await enqueueMutation(operation).value
+    private func mutate(
+        for hostID: Host.ID,
+        _ operation: @escaping @MainActor () async -> Void
+    ) async {
+        await enqueueMutation(for: hostID, operation).value
     }
 }
 

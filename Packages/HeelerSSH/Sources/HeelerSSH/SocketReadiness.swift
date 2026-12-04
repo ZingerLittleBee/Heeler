@@ -131,6 +131,13 @@ final class SessionSocketMonitor: @unchecked Sendable {
         let id: ObjectIdentifier
         let waiter: DispatchWaiter
         let holdingOperation: Bool
+        let isInteractive: Bool
+    }
+
+    private struct TimedWaiterEntry {
+        let id: ObjectIdentifier
+        let waiter: DispatchWaiter
+        let deadline: ContinuousClock.Instant
     }
 
     private let lock = NSLock()
@@ -139,6 +146,7 @@ final class SessionSocketMonitor: @unchecked Sendable {
         qos: .userInitiated)
     private let readSource: any DispatchSourceRead
     private let writeSource: any DispatchSourceWrite
+    private let timeoutTimer: any DispatchSourceTimer
 
     private var readActivated = false
     private var readArmed = false
@@ -147,6 +155,8 @@ final class SessionSocketMonitor: @unchecked Sendable {
     private var closed = false
     private var readWaiters: [WaiterEntry] = []
     private var writeWaiters: [WaiterEntry] = []
+    private var timedWaiters: [TimedWaiterEntry] = []
+    private var scheduledDeadline: ContinuousClock.Instant?
 
     init?(socket: SessionSocket) {
         guard socket.beginWait() else { return nil }
@@ -156,6 +166,7 @@ final class SessionSocketMonitor: @unchecked Sendable {
         }
         readSource = DispatchSource.makeReadSource(fileDescriptor: socket.descriptor, queue: queue)
         writeSource = DispatchSource.makeWriteSource(fileDescriptor: socket.descriptor, queue: queue)
+        timeoutTimer = DispatchSource.makeTimerSource(queue: queue)
         readSource.setCancelHandler { socket.endWait() }
         writeSource.setCancelHandler { socket.endWait() }
         readSource.setEventHandler { [weak self] in
@@ -164,6 +175,11 @@ final class SessionSocketMonitor: @unchecked Sendable {
         writeSource.setEventHandler { [weak self] in
             self?.handleReady(direction: .write)
         }
+        timeoutTimer.setEventHandler { [weak self] in
+            self?.handleTimeouts()
+        }
+        timeoutTimer.schedule(deadline: .distantFuture)
+        timeoutTimer.activate()
     }
 
     deinit {
@@ -175,6 +191,7 @@ final class SessionSocketMonitor: @unchecked Sendable {
         until deadline: ContinuousClock.Instant,
         cancellable: Bool = true,
         holdingOperation: Bool = false,
+        isInteractive: Bool = false,
         watching watch: SessionActivityWatch? = nil,
         onTimeout: (@Sendable () -> Void)? = nil
     ) async throws {
@@ -197,22 +214,18 @@ final class SessionSocketMonitor: @unchecked Sendable {
             watch?.unregister(waiter)
         }
 
-        if let watch, !watch.register(waiter) {
+        if let watch, !watch.register(waiter, isInteractive: isInteractive) {
             return
         }
 
-        if !register(waiter, directions: directions, holdingOperation: holdingOperation) {
+        if !register(
+            waiter,
+            directions: directions,
+            holdingOperation: holdingOperation,
+            isInteractive: isInteractive,
+            deadline: deadline)
+        {
             waiter.finish(.success(()))
-        } else {
-            let timeoutTask = Task { [weak waiter] in
-                do {
-                    try await Task.sleep(until: deadline, clock: .continuous)
-                } catch {
-                    return
-                }
-                waiter?.finish(.failure(SSHError.timedOut))
-            }
-            waiter.setTimeout(timeoutTask)
         }
 
         do {
@@ -248,6 +261,9 @@ final class SessionSocketMonitor: @unchecked Sendable {
             let all = readWaiters.map(\.waiter) + writeWaiters.map(\.waiter)
             readWaiters.removeAll()
             writeWaiters.removeAll()
+            timedWaiters.removeAll()
+            scheduledDeadline = nil
+            timeoutTimer.cancel()
 
             readSource.cancel()
             if !readActivated {
@@ -278,15 +294,19 @@ final class SessionSocketMonitor: @unchecked Sendable {
     private func register(
         _ waiter: DispatchWaiter,
         directions: SocketDirections,
-        holdingOperation: Bool
+        holdingOperation: Bool,
+        isInteractive: Bool,
+        deadline: ContinuousClock.Instant
     ) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard !closed, !waiter.isFinished else { return false }
+        let id = ObjectIdentifier(waiter)
         let entry = WaiterEntry(
-            id: ObjectIdentifier(waiter),
+            id: id,
             waiter: waiter,
-            holdingOperation: holdingOperation)
+            holdingOperation: holdingOperation,
+            isInteractive: isInteractive)
         if directions.contains(.read) {
             readWaiters.append(entry)
             armReadLocked()
@@ -294,6 +314,11 @@ final class SessionSocketMonitor: @unchecked Sendable {
         if directions.contains(.write) {
             writeWaiters.append(entry)
             armWriteLocked()
+        }
+        let insertIndex = timedWaiters.firstIndex(where: { $0.deadline > deadline }) ?? timedWaiters.endIndex
+        timedWaiters.insert(TimedWaiterEntry(id: id, waiter: waiter, deadline: deadline), at: insertIndex)
+        if insertIndex == 0 {
+            rescheduleTimerLocked()
         }
         return true
     }
@@ -304,8 +329,59 @@ final class SessionSocketMonitor: @unchecked Sendable {
         defer { lock.unlock() }
         readWaiters.removeAll { $0.id == id }
         writeWaiters.removeAll { $0.id == id }
+        timedWaiters.removeAll { $0.id == id }
         if readWaiters.isEmpty { disarmReadLocked() }
         if writeWaiters.isEmpty { disarmWriteLocked() }
+        if timedWaiters.first?.deadline != scheduledDeadline {
+            rescheduleTimerLocked()
+        }
+    }
+
+    private func handleTimeouts() {
+        let expired: [DispatchWaiter] = lock.withLock {
+            guard !closed else { return [] }
+            let now = ContinuousClock.now
+            var due: [DispatchWaiter] = []
+            while let first = timedWaiters.first, first.deadline <= now {
+                timedWaiters.removeFirst()
+                readWaiters.removeAll { $0.id == first.id }
+                writeWaiters.removeAll { $0.id == first.id }
+                due.append(first.waiter)
+            }
+            if readWaiters.isEmpty { disarmReadLocked() }
+            if writeWaiters.isEmpty { disarmWriteLocked() }
+            rescheduleTimerLocked()
+            return due
+        }
+        for waiter in expired {
+            waiter.finish(.failure(SSHError.timedOut))
+        }
+    }
+
+    private func rescheduleTimerLocked() {
+        guard !closed else { return }
+        if let earliest = timedWaiters.first?.deadline {
+            scheduledDeadline = earliest
+            timeoutTimer.schedule(
+                deadline: .now() + SocketReadiness.dispatchInterval(until: earliest),
+                leeway: .milliseconds(1))
+        } else if scheduledDeadline != nil {
+            scheduledDeadline = nil
+            timeoutTimer.schedule(deadline: .distantFuture)
+        }
+    }
+
+    private func popPreferredLocked(from waiters: inout [WaiterEntry]) -> WaiterEntry? {
+        if let index = waiters.firstIndex(where: { $0.holdingOperation }) {
+            return waiters.remove(at: index)
+        }
+        if let index = waiters.firstIndex(where: { $0.isInteractive }) {
+            return waiters.remove(at: index)
+        }
+        if !waiters.isEmpty {
+            return waiters.removeFirst()
+        }
+        return nil
     }
 
     private func handleReady(direction: SocketDirections) {
@@ -319,26 +395,20 @@ final class SessionSocketMonitor: @unchecked Sendable {
                 guard !closed else { return nil }
                 let entry: WaiterEntry?
                 if direction == .read {
-                    if let index = readWaiters.firstIndex(where: { $0.holdingOperation }) {
-                        entry = readWaiters.remove(at: index)
-                    } else if !readWaiters.isEmpty {
-                        entry = readWaiters.removeFirst()
-                    } else {
-                        entry = nil
-                    }
+                    entry = popPreferredLocked(from: &readWaiters)
                     if let entry {
                         writeWaiters.removeAll { $0.id == entry.id }
                     }
                 } else {
-                    if let index = writeWaiters.firstIndex(where: { $0.holdingOperation }) {
-                        entry = writeWaiters.remove(at: index)
-                    } else if !writeWaiters.isEmpty {
-                        entry = writeWaiters.removeFirst()
-                    } else {
-                        entry = nil
-                    }
+                    entry = popPreferredLocked(from: &writeWaiters)
                     if let entry {
                         readWaiters.removeAll { $0.id == entry.id }
+                    }
+                }
+                if let entry {
+                    timedWaiters.removeAll { $0.id == entry.id }
+                    if timedWaiters.first?.deadline != scheduledDeadline {
+                        rescheduleTimerLocked()
                     }
                 }
                 if readWaiters.isEmpty { disarmReadLocked() }
@@ -384,6 +454,222 @@ final class SessionSocketMonitor: @unchecked Sendable {
         guard !closed, writeArmed else { return }
         writeArmed = false
         writeSource.suspend()
+    }
+}
+
+final class DirectTCPIPPumpMonitor: @unchecked Sendable {
+    private let lock = NSLock()
+    private let queue = DispatchQueue(
+        label: "dev.bybee.heeler.ssh.direct-tcpip-pump",
+        qos: .userInitiated)
+    private let outerRead: any DispatchSourceRead
+    private let outerWrite: any DispatchSourceWrite
+    private let innerRead: any DispatchSourceRead
+    private let innerWrite: any DispatchSourceWrite
+    private let timeoutTimer: any DispatchSourceTimer
+
+    private var outerReadActivated = false
+    private var outerReadArmed = false
+    private var outerWriteActivated = false
+    private var outerWriteArmed = false
+    private var innerReadActivated = false
+    private var innerReadArmed = false
+    private var innerWriteActivated = false
+    private var innerWriteArmed = false
+    private var closed = false
+    private var activeWaiter: DispatchWaiter?
+    private var activeDeadline: ContinuousClock.Instant?
+
+    init?(outer: SessionSocket, inner: SessionSocket) {
+        guard outer.beginWait() else { return nil }
+        guard outer.beginWait() else {
+            outer.endWait()
+            return nil
+        }
+        guard inner.beginWait() else {
+            outer.endWait()
+            outer.endWait()
+            return nil
+        }
+        guard inner.beginWait() else {
+            inner.endWait()
+            outer.endWait()
+            outer.endWait()
+            return nil
+        }
+        outerRead = DispatchSource.makeReadSource(fileDescriptor: outer.descriptor, queue: queue)
+        outerWrite = DispatchSource.makeWriteSource(fileDescriptor: outer.descriptor, queue: queue)
+        innerRead = DispatchSource.makeReadSource(fileDescriptor: inner.descriptor, queue: queue)
+        innerWrite = DispatchSource.makeWriteSource(fileDescriptor: inner.descriptor, queue: queue)
+        timeoutTimer = DispatchSource.makeTimerSource(queue: queue)
+        outerRead.setCancelHandler { outer.endWait() }
+        outerWrite.setCancelHandler { outer.endWait() }
+        innerRead.setCancelHandler { inner.endWait() }
+        innerWrite.setCancelHandler { inner.endWait() }
+        outerRead.setEventHandler { [weak self] in self?.handleReady() }
+        outerWrite.setEventHandler { [weak self] in self?.handleReady() }
+        innerRead.setEventHandler { [weak self] in self?.handleReady() }
+        innerWrite.setEventHandler { [weak self] in self?.handleReady() }
+        timeoutTimer.setEventHandler { [weak self] in self?.handleTimeout() }
+        timeoutTimer.schedule(deadline: .distantFuture)
+        timeoutTimer.activate()
+    }
+
+    deinit {
+        close()
+    }
+
+    func wait(
+        outerDirections: SocketDirections,
+        innerDirections: SocketDirections,
+        until deadline: ContinuousClock.Instant
+    ) async throws {
+        guard !outerDirections.isEmpty || !innerDirections.isEmpty else {
+            await Task.yield()
+            return
+        }
+        if Task.isCancelled { throw SSHError.cancelled }
+        if ContinuousClock.now >= deadline { throw SSHError.timedOut }
+
+        let waiter = DispatchWaiter()
+        defer { clearWaiter(waiter) }
+
+        let armed: Bool = lock.withLock {
+            guard !closed, !waiter.isFinished else { return false }
+            activeWaiter = waiter
+            activeDeadline = deadline
+            if outerDirections.contains(.read) { armLocked(outerRead, activated: &outerReadActivated, armed: &outerReadArmed) }
+            if outerDirections.contains(.write) { armLocked(outerWrite, activated: &outerWriteActivated, armed: &outerWriteArmed) }
+            if innerDirections.contains(.read) { armLocked(innerRead, activated: &innerReadActivated, armed: &innerReadArmed) }
+            if innerDirections.contains(.write) { armLocked(innerWrite, activated: &innerWriteActivated, armed: &innerWriteArmed) }
+            timeoutTimer.schedule(
+                deadline: .now() + SocketReadiness.dispatchInterval(until: deadline),
+                leeway: .milliseconds(1))
+            return true
+        }
+        if !armed {
+            waiter.finish(.success(()))
+        }
+
+        try await withTaskCancellationHandler {
+            try await waiter.value()
+        } onCancel: {
+            waiter.finish(.failure(SSHError.cancelled))
+        }
+    }
+
+    func close() {
+        let waiter: DispatchWaiter? = lock.withLock {
+            guard !closed else { return nil }
+            closed = true
+            let current = activeWaiter
+            activeWaiter = nil
+            activeDeadline = nil
+            timeoutTimer.cancel()
+            cancelLocked(outerRead, activated: &outerReadActivated, armed: &outerReadArmed)
+            cancelLocked(outerWrite, activated: &outerWriteActivated, armed: &outerWriteArmed)
+            cancelLocked(innerRead, activated: &innerReadActivated, armed: &innerReadArmed)
+            cancelLocked(innerWrite, activated: &innerWriteActivated, armed: &innerWriteArmed)
+            return current
+        }
+        waiter?.finish(.success(()))
+    }
+
+    private func clearWaiter(_ waiter: DispatchWaiter) {
+        lock.withLock {
+            guard activeWaiter === waiter else { return }
+            activeWaiter = nil
+            activeDeadline = nil
+            disarmAllLocked()
+            if !closed {
+                timeoutTimer.schedule(deadline: .distantFuture)
+            }
+        }
+    }
+
+    private func handleReady() {
+        let waiter: DispatchWaiter? = lock.withLock {
+            disarmAllLocked()
+            if !closed {
+                timeoutTimer.schedule(deadline: .distantFuture)
+            }
+            let current = activeWaiter
+            activeWaiter = nil
+            activeDeadline = nil
+            return current
+        }
+        waiter?.finish(.success(()))
+    }
+
+    private func handleTimeout() {
+        let waiter: DispatchWaiter? = lock.withLock {
+            guard let activeDeadline else { return nil }
+            let now = ContinuousClock.now
+            guard now >= activeDeadline else {
+                if !closed {
+                    timeoutTimer.schedule(
+                        deadline: .now() + SocketReadiness.dispatchInterval(until: activeDeadline),
+                        leeway: .milliseconds(1))
+                }
+                return nil
+            }
+            disarmAllLocked()
+            if !closed {
+                timeoutTimer.schedule(deadline: .distantFuture)
+            }
+            let current = activeWaiter
+            activeWaiter = nil
+            self.activeDeadline = nil
+            return current
+        }
+        waiter?.finish(.failure(SSHError.timedOut))
+    }
+
+    private func disarmAllLocked() {
+        disarmLocked(outerRead, armed: &outerReadArmed)
+        disarmLocked(outerWrite, armed: &outerWriteArmed)
+        disarmLocked(innerRead, armed: &innerReadArmed)
+        disarmLocked(innerWrite, armed: &innerWriteArmed)
+    }
+
+    private func armLocked(
+        _ source: any DispatchSourceProtocol,
+        activated: inout Bool,
+        armed: inout Bool
+    ) {
+        guard !closed, !armed else { return }
+        armed = true
+        if !activated {
+            activated = true
+            source.activate()
+        } else {
+            source.resume()
+        }
+    }
+
+    private func disarmLocked(
+        _ source: any DispatchSourceProtocol,
+        armed: inout Bool
+    ) {
+        guard !closed, armed else { return }
+        armed = false
+        source.suspend()
+    }
+
+    private func cancelLocked(
+        _ source: any DispatchSourceProtocol,
+        activated: inout Bool,
+        armed: inout Bool
+    ) {
+        source.cancel()
+        if !activated {
+            activated = true
+            armed = true
+            source.activate()
+        } else if !armed {
+            armed = true
+            source.resume()
+        }
     }
 }
 

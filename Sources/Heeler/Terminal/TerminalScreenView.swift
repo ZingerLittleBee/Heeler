@@ -1,6 +1,7 @@
 import GhosttyTerminal
 import Observation
 import SwiftUI
+import Synchronization
 import UIKit
 
 /// Remote terminal output is untrusted. Only ordinary web links cross from
@@ -196,6 +197,7 @@ final class TerminalSurfaceRetention {
         surface?.onOpenLink = nil
         surface?.onFontSizeChanged = nil
         surface?.onKeyboardHandoffEnded = nil
+        surface?.setSurfaceVisible(false)
         surface?.retireLocalInput(keepingKeyboard: keepingKeyboard)
     }
 }
@@ -288,6 +290,7 @@ struct TerminalScreenView: UIViewRepresentable {
         view.setTextInputStyle(textInputStyle)
         view.setLocalInputEnabled(isLocalInputEnabled)
         view.setRemoteScrollEnabled(isRemoteScrollEnabled)
+        view.setSurfaceVisible(true)
         reportDisplayColors()
         view.onCellPixelsChange = { [weak feed] width, height in
             feed?.updateDisplayFacts { $0.cell = .init(width: width, height: height) }
@@ -327,11 +330,9 @@ struct TerminalScreenView: UIViewRepresentable {
         theme: TerminalTheme = .default,
         fontSize: Float = TerminalZoomSettings.defaultFontSize,
         fontFamily: String? = nil,
-        /// The center the terminal observes the keyboard through. Tests pass
-        /// their own so one test's keyboard cannot end another test's
-        /// handoff (#157); production keeps the default.
         notificationCenter: NotificationCenter = .default,
-        clipboard: TerminalClipboard = .system
+        clipboard: TerminalClipboard = .system,
+        terminalController: TerminalController? = nil
     ) -> HeelerTerminalView {
         let view = HeelerTerminalView(
             frame: .zero,
@@ -343,7 +344,8 @@ struct TerminalScreenView: UIViewRepresentable {
             theme: theme,
             fontSize: fontSize,
             fontFamily: fontFamily,
-            clipboard: clipboard)
+            clipboard: clipboard,
+            terminalController: terminalController)
         view.installKeyboardSwitcher(notificationCenter: notificationCenter)
         return view
     }
@@ -531,6 +533,13 @@ final class TerminalSessionCallbackBridge {
     }
 
     nonisolated func send(_ data: Data) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                onReliableInput?()
+                onSend?(data)
+            }
+            return
+        }
         Task { @MainActor [weak self] in
             self?.onReliableInput?()
             self?.onSend?(data)
@@ -797,7 +806,42 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     /// handoff, and a lost rebuild costs the terminal a toolbar's worth of
     /// height without a crash to show for it.
     private(set) var inputViewRebuildCount = 0
+    private static var sharedTerminalController: TerminalController?
+    private static let outputBacklogHighWater = 256 * 1_024
+    private static let outputBacklogLowWater = 64 * 1_024
+    private static let viewportSnapshotIdleDelay: Duration = .milliseconds(300)
+    private static let viewportSnapshotJumpDelay: Duration = .milliseconds(50)
+    private static let pinchZoomApplyInterval: CFTimeInterval = 0.1
+    private static let boundsResizeSettleDelay: TimeInterval = 0.1
+    private static let maximumTextInputUTF16Length = 256
+
+    private static func sharedController(
+        theme: TerminalTheme,
+        fontSize: Float,
+        fontFamily: String?
+    ) -> TerminalController {
+        let configuration = terminalConfiguration(size: fontSize, family: fontFamily)
+        if let existing = sharedTerminalController {
+            if existing.theme != theme {
+                _ = existing.setTheme(theme)
+            }
+            if existing.terminalConfiguration != configuration {
+                _ = existing.setTerminalConfiguration(configuration)
+            }
+            return existing
+        }
+        let created = TerminalController(
+            theme: theme,
+            terminalConfiguration: configuration)
+        sharedTerminalController = created
+        return created
+    }
+
     private var zoomBaseFontSize: Float?
+    private var pinchZoomPendingFontSize: Float?
+    private var pinchZoomLastApplyTime: CFTimeInterval = 0
+    private var pinchZoomThrottleTask: Task<Void, Never>?
+    private var pinchZoomOwnsSizeDeferral = false
     private var terminalInputView: UIView?
     /// The modes of the stream this surface shows: the feed's once one attaches
     /// it, and until then its own.
@@ -847,20 +891,19 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     /// full TUI redraw.
     private static let windowResizeSettleDelay: TimeInterval = 0.15
     private var windowResizeTracker = TerminalWindowResizeTracker()
+    private var lastLayoutBoundsSize: CGSize?
+    private var isFinishingKeyboardTransitionLayout = false
     private var surfaceScaleSettle = TerminalSurfaceScaleSettle()
     private var surfaceScaleSettleTask: Task<Void, Never>?
-    /// A window resize froze grid reports and no thaw has forwarded its
-    /// settled grid yet. A cancelled freeze must then report it itself.
     private var windowResizeGridIsPending = false
     private var responderGate = TerminalKeyboardResponderGate()
-    /// The user's standing wish for the keyboard on this surface. Unlike
-    /// `isFirstResponder` it survives UIKit's own resigns (a sheet,
-    /// backgrounding) and the deferred release of a retired surface, so a
-    /// replacement surface can read what the user last asked for.
     var wantsKeyboard: Bool { responderGate.userWantsKeyboard }
     private var viewportSnapshotTask: Task<Void, Never>?
     private var viewportSnapshotDeadline: ContinuousClock.Instant?
     private var hasPendingViewportSnapshot = false
+    private var isViewportSnapshotHighFrequency = false
+    private var lastReportedViewportText: String?
+    private var forcesNextViewportReport = false
     private(set) var isLocalInputEnabled = true
     private var isRemoteScrollEnabled = true
     private var textInputStyle = TerminalTextInputStyle.terminal
@@ -1101,7 +1144,8 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         theme: TerminalTheme,
         fontSize: Float,
         fontFamily: String?,
-        clipboard: TerminalClipboard
+        clipboard: TerminalClipboard,
+        terminalController: TerminalController? = nil
     ) {
         self.clipboard = clipboard
         let callbackBridge = TerminalSessionCallbackBridge(
@@ -1119,25 +1163,22 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
                 callbackBridge?.resize(viewport)
             },
             suppressesPixelOnlyResizes: true)
-        // Font size rides the controller's per-session configuration rather
-        // than the surface's one-shot option, so later changes reach the live
-        // surface through the same path the initial value took.
         let clampedFontSize = TerminalZoomSettings.clamped(fontSize)
-        terminalController = TerminalController(
+        self.terminalController = terminalController ?? Self.sharedController(
             theme: theme,
-            terminalConfiguration: Self.terminalConfiguration(
-                size: clampedFontSize, family: fontFamily))
+            fontSize: clampedFontSize,
+            fontFamily: fontFamily)
         appliedTheme = theme
         appliedFontSize = clampedFontSize
         appliedFontFamily = fontFamily
         super.init(frame: frame)
-        // The view is its own surface delegate so orphan-layer cleanup runs
-        // wherever the view is used, not only under the SwiftUI representable.
+        isOpaque = true
+        updateOpaqueBackgroundColor()
         delegate = self
         pasteConfiguration = UIPasteConfiguration(forAccepting: String.self)
         inputAccessoryItems = []
         configuration = TerminalSurfaceOptions(backend: .inMemory(terminalSession))
-        controller = terminalController
+        controller = self.terminalController
         callbackBridge.isSizeReportCurrent = { [weak self] columns, rows in
             guard let self, hasTerminalGridMetrics else { return true }
             return terminalGridSize.columns == columns && terminalGridSize.rows == rows
@@ -1145,15 +1186,15 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         callbackBridge.onReliableInput = { [weak self] in
             self?.reliableInputDidBegin()
         }
-        // A new grid moves where the output ends on screen (the keyboard, a
-        // rotation, a pinch), and a server that keeps its own size, as Rex
-        // does for a terminal another device sized, need not redraw for it.
         callbackBridge.onEngineResize = { [weak self] in
             self?.scheduleViewportSnapshot()
         }
         observeModeSource()
         installTouchScrolling()
         installZoom()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+            self.updateOpaqueBackgroundColor()
+        }
     }
 
     @available(*, unavailable)
@@ -1177,21 +1218,22 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
 
     @discardableResult
     func applyTheme(_ theme: TerminalTheme) -> Bool {
-        guard theme != appliedTheme, terminalController.setTheme(theme) else {
-            return false
+        guard theme != appliedTheme else { return false }
+        if terminalController.theme != theme {
+            guard terminalController.setTheme(theme) else { return false }
         }
         appliedTheme = theme
+        updateOpaqueBackgroundColor()
         return true
     }
 
     @discardableResult
     func applyFontSize(_ fontSize: Float) -> Bool {
         let clamped = TerminalZoomSettings.clamped(fontSize)
-        guard clamped != appliedFontSize,
-            terminalController.setTerminalConfiguration(
-                Self.terminalConfiguration(size: clamped, family: appliedFontFamily))
-        else {
-            return false
+        guard clamped != appliedFontSize else { return false }
+        let nextConfiguration = Self.terminalConfiguration(size: clamped, family: appliedFontFamily)
+        if terminalController.terminalConfiguration != nextConfiguration {
+            guard terminalController.setTerminalConfiguration(nextConfiguration) else { return false }
         }
         appliedFontSize = clamped
         return true
@@ -1199,14 +1241,22 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
 
     @discardableResult
     func applyFontFamily(_ family: String?) -> Bool {
-        guard family != appliedFontFamily,
-            terminalController.setTerminalConfiguration(
-                Self.terminalConfiguration(size: appliedFontSize, family: family))
-        else {
-            return false
+        guard family != appliedFontFamily else { return false }
+        let nextConfiguration = Self.terminalConfiguration(size: appliedFontSize, family: family)
+        if terminalController.terminalConfiguration != nextConfiguration {
+            guard terminalController.setTerminalConfiguration(nextConfiguration) else { return false }
         }
         appliedFontFamily = family
         return true
+    }
+
+    private func updateOpaqueBackgroundColor() {
+        let color = terminalController.backgroundColor
+        backgroundColor = UIColor(
+            red: CGFloat(color.red) / 255,
+            green: CGFloat(color.green) / 255,
+            blue: CGFloat(color.blue) / 255,
+            alpha: 1)
     }
 
     /// ghostty treats `font-family` as a set that repeated values append to,
@@ -1245,6 +1295,87 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         scheduleViewportSnapshot()
     }
 
+    private final class BacklogStateRelay: Sendable {
+        private struct State {
+            var generation: UInt64 = 0
+            var isBacklogged = false
+            var handler: (@MainActor @Sendable (Bool) -> Void)?
+        }
+
+        private let state = Mutex(State())
+
+        deinit {
+            let handler = state.withLock { current -> (@MainActor @Sendable (Bool) -> Void)? in
+                guard current.isBacklogged, let handler = current.handler else { return nil }
+                current.isBacklogged = false
+                current.handler = nil
+                current.generation &+= 1
+                return handler
+            }
+            if let handler {
+                Task { @MainActor in
+                    handler(false)
+                }
+            }
+        }
+
+        func install(_ handler: (@MainActor @Sendable (Bool) -> Void)?) {
+            state.withLock { current in
+                current.generation &+= 1
+                current.isBacklogged = false
+                current.handler = handler
+            }
+        }
+
+        func record(_ isBacklogged: Bool) -> (generation: UInt64, handler: (@MainActor @Sendable (Bool) -> Void))? {
+            state.withLock { current in
+                guard let handler = current.handler else { return nil }
+                current.generation &+= 1
+                current.isBacklogged = isBacklogged
+                return (current.generation, handler)
+            }
+        }
+
+        func latest(ifStill generation: UInt64) -> Bool? {
+            state.withLock { current in
+                guard current.generation == generation, current.handler != nil else { return nil }
+                return current.isBacklogged
+            }
+        }
+    }
+
+    private let backlogRelay = BacklogStateRelay()
+
+    func setBacklogHandler(_ handler: (@MainActor @Sendable (Bool) -> Void)?) {
+        backlogRelay.install(handler)
+        guard handler != nil else {
+            terminalSession.setOutputBacklogHandler(
+                highWater: Self.outputBacklogHighWater,
+                lowWater: Self.outputBacklogLowWater,
+                nil)
+            return
+        }
+        let relay = backlogRelay
+        terminalSession.setOutputBacklogHandler(
+            highWater: Self.outputBacklogHighWater,
+            lowWater: Self.outputBacklogLowWater
+        ) { isBacklogged in
+            guard let delivery = relay.record(isBacklogged) else { return }
+            Task { @MainActor in
+                guard let latest = relay.latest(ifStill: delivery.generation) else { return }
+                delivery.handler(latest)
+            }
+        }
+    }
+
+    func setViewportSnapshotHighFrequency(_ enabled: Bool) {
+        guard isViewportSnapshotHighFrequency != enabled else { return }
+        isViewportSnapshotHighFrequency = enabled
+        if enabled, viewportSnapshotDeadline != nil {
+            scheduleViewportSnapshot(after: Self.viewportSnapshotJumpDelay)
+        }
+    }
+
     /// A remounted surface takes over modes already set, which its
     /// ``onAlternateScreenChange`` listener has not read yet.
     func adoptModes(_ modes: TerminalModeSource) {
@@ -1279,21 +1410,16 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         hasTerminalGridMetrics ? terminalGridSize.rows : nil
     }
 
-    /// Viewport reads are supplemental to raw-stream discovery. Ghostty
-    /// parses host output off-main, so coalescing briefly lets redraw bursts
-    /// settle without making terminal rendering wait on link collection.
     func reportViewportText() {
         guard callbackBridge.onViewportTextChanged != nil else { return }
         guard let text = terminalSession.readViewportText() else { return }
+        forcesNextViewportReport = false
+        lastReportedViewportText = text
         callbackBridge.viewportTextDidChange(text)
     }
 
-    /// Reports the viewport on the next turn rather than after output's
-    /// settling delay, for a kept surface handed to a new screen: it shows
-    /// what it has already parsed, and output still arriving schedules its
-    /// own report. The next turn keeps the read out of the SwiftUI update
-    /// that handed the surface over.
     func reportViewportTextSoon() {
+        forcesNextViewportReport = true
         scheduleViewportSnapshot(after: .zero)
     }
 
@@ -1307,10 +1433,11 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
 
     deinit {
         viewportSnapshotTask?.cancel()
+        pinchZoomThrottleTask?.cancel()
         touchScrollMomentumDisplayLink?.invalidate()
     }
 
-    private func scheduleViewportSnapshot(after delay: Duration = .milliseconds(50)) {
+    private func scheduleViewportSnapshot(after delay: Duration? = nil) {
         guard callbackBridge.onViewportTextChanged != nil else {
             viewportSnapshotTask?.cancel()
             viewportSnapshotTask = nil
@@ -1325,11 +1452,17 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
             viewportSnapshotDeadline = nil
             return
         }
-        let target = ContinuousClock.now + delay
-        if delay == .zero {
+        let effectiveDelay = delay ?? (
+            isViewportSnapshotHighFrequency
+                ? Self.viewportSnapshotJumpDelay
+                : Self.viewportSnapshotIdleDelay)
+        let target = ContinuousClock.now + effectiveDelay
+        if effectiveDelay == .zero {
             viewportSnapshotDeadline = target
         } else if let existing = viewportSnapshotDeadline {
-            if target > existing {
+            if isViewportSnapshotHighFrequency {
+                viewportSnapshotDeadline = target
+            } else if target > existing {
                 viewportSnapshotDeadline = target
             }
         } else {
@@ -1358,8 +1491,27 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
                 hasPendingViewportSnapshot = true
                 return
             }
+            guard callbackBridge.onViewportTextChanged != nil else {
+                hasPendingViewportSnapshot = false
+                return
+            }
             hasPendingViewportSnapshot = false
-            reportViewportText()
+            let session = terminalSession
+            let text = await Task.detached(priority: .utility) {
+                session.readViewportText()
+            }.value
+            guard !Task.isCancelled else { return }
+            guard window != nil else {
+                hasPendingViewportSnapshot = true
+                return
+            }
+            guard let text else { continue }
+            if !forcesNextViewportReport, text == lastReportedViewportText {
+                continue
+            }
+            forcesNextViewportReport = false
+            lastReportedViewportText = text
+            callbackBridge.viewportTextDidChange(text)
         }
     }
 
@@ -1635,14 +1787,30 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     }
 
     private func recordCommittedText(_ text: String) {
-        let storage = NSMutableString(string: textInputStorage)
-        storage.replaceCharacters(in: textInputSelection, with: text)
-        textInputStorage = storage as String
+        let currentLength = textInputStorage.utf16.count
+        if textInputSelection.length == 0 && textInputSelection.location == currentLength {
+            textInputStorage.append(text)
+        } else {
+            let storage = NSMutableString(string: textInputStorage)
+            storage.replaceCharacters(in: textInputSelection, with: text)
+            textInputStorage = storage as String
+        }
 
         if let lineBreak = textInputStorage.rangeOfCharacter(
             from: .newlines, options: .backwards)
         {
             textInputStorage = String(textInputStorage[lineBreak.upperBound...])
+        }
+        let utf16 = textInputStorage.utf16
+        let utf16Count = utf16.count
+        if utf16Count > Self.maximumTextInputUTF16Length {
+            let dropCount = utf16Count - Self.maximumTextInputUTF16Length
+            var cut = utf16.index(utf16.startIndex, offsetBy: dropCount)
+            while cut < utf16.endIndex && cut.samePosition(in: textInputStorage) == nil {
+                cut = utf16.index(after: cut)
+            }
+            let aligned = cut.samePosition(in: textInputStorage) ?? textInputStorage.endIndex
+            textInputStorage = String(textInputStorage[aligned...])
         }
         textInputSelection = NSRange(
             location: textInputStorage.utf16.count,
@@ -1859,18 +2027,12 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
 
     override func layoutSubviews() {
         guard !defersLayoutForKeyboardTransition else { return }
-        // Before Ghostty's layout, so the freeze is in force by the time the
-        // pass reports its grid.
-        deferGridReportsForWindowResize()
+        deferGridReportsForResize()
         super.layoutSubviews()
         reloadInputViewsAfterWindowResize()
         settleSurfaceScaleAfterResize()
     }
 
-    /// Lays out again after a size change so Ghostty's layer scale is set once
-    /// its renderer has rebuilt the surface; see ``TerminalSurfaceScaleSettle``.
-    /// The follow-up goes through `layoutSubviews`, so the keyboard and window
-    /// resize freezes still apply, and an unchanged grid reports nothing.
     private func settleSurfaceScaleAfterResize() {
         guard surfaceScaleSettle.boundsDidLayout(size: bounds.size) else { return }
         surfaceScaleSettleTask?.cancel()
@@ -1880,41 +2042,58 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
                 try? await Task.sleep(for: .seconds(delay - elapsed))
                 elapsed = delay
                 guard !Task.isCancelled, let self, self.window != nil else { return }
+                guard self.hasDriftedSublayerScale() else { continue }
                 self.setNeedsLayout()
                 self.layoutIfNeeded()
             }
         }
     }
 
-    /// Stage Manager live resize, like rotation, changes the window's size on
-    /// consecutive frames, and Ghostty reports a PTY resize for every grid
-    /// that passes by. Those reports go through the same freeze the keyboard
-    /// handoff uses: held while the window keeps changing, then forwarded
-    /// once, as the grid the window settled on. A keyboard or split-view
-    /// column change leaves the window's size alone and reports as before.
-    private func deferGridReportsForWindowResize() {
-        guard let windowSize = window?.bounds.size,
-              windowResizeTracker.windowDidLayout(size: windowSize)
+    private func hasDriftedSublayerScale() -> Bool {
+        let expectedScale = window?.screen.nativeScale ?? traitCollection.displayScale
+        guard expectedScale > 0, let sublayers = layer.sublayers else { return false }
+        for sublayer in sublayers where !(sublayer.delegate is UIView) {
+            if abs(sublayer.contentsScale - expectedScale) > 0.001 {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func deferGridReportsForResize() {
+        if let windowSize = window?.bounds.size,
+           windowResizeTracker.windowDidLayout(size: windowSize)
+        {
+            if bounds.size.width > 0, bounds.size.height > 0 {
+                lastLayoutBoundsSize = bounds.size
+            }
+            armDeferredGridSettle(after: Self.windowResizeSettleDelay)
+            return
+        }
+        let currentSize = bounds.size
+        guard currentSize.width > 0, currentSize.height > 0 else { return }
+        defer { lastLayoutBoundsSize = currentSize }
+        guard !isFinishingKeyboardTransitionLayout,
+              !pinchZoomOwnsSizeDeferral,
+              hasTerminalGridMetrics,
+              let previousSize = lastLayoutBoundsSize,
+              previousSize != currentSize
         else { return }
-        // A freeze already holding (a keyboard settle still waiting to
-        // report, or this burst's previous frame) keeps its deferred grid;
-        // re-arming it would throw that grid away.
+        armDeferredGridSettle(after: Self.boundsResizeSettleDelay)
+    }
+
+    private func armDeferredGridSettle(after settleDelay: TimeInterval) {
         if callbackBridge.gridReportPhase != .deferring {
             callbackBridge.beginSizeReportDeferral()
         }
         windowResizeGridIsPending = true
         keyboardGridReportTask?.cancel()
-        let settleDelay = Self.windowResizeSettleDelay
         keyboardGridReportTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(settleDelay))
             guard !Task.isCancelled, let self else { return }
             keyboardGridReportTask = nil
             windowResizeGridIsPending = false
             if hasTerminalGridMetrics {
-                // Ghostty reports a grid only when it changes, so a burst
-                // that returns to a grid it already passed through produces
-                // no final callback. The surface's synchronous metrics are
-                // the grid the window settled on either way.
                 callbackBridge.provideAuthoritativeDeferredSize(
                     columns: terminalGridSize.columns,
                     rows: terminalGridSize.rows)
@@ -1926,10 +2105,13 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil {
+            setSurfaceVisible(false)
             stopTouchScrollMomentum()
             responderGate.invalidateTouches()
             surfaceScaleSettleTask?.cancel()
             surfaceScaleSettleTask = nil
+            pinchZoomThrottleTask?.cancel()
+            pinchZoomThrottleTask = nil
             if viewportSnapshotDeadline != nil || viewportSnapshotTask != nil {
                 hasPendingViewportSnapshot = true
             }
@@ -1937,6 +2119,8 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
             viewportSnapshotTask = nil
             viewportSnapshotDeadline = nil
         } else {
+            setSurfaceVisible(true)
+            updateOpaqueBackgroundColor()
             inheritKeyboard()
             if hasPendingViewportSnapshot {
                 scheduleViewportSnapshot(after: .zero)
@@ -2118,8 +2302,10 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
             // publish the settled frame.
             UIView.performWithoutAnimation { reloadInputViews() }
         }
+        isFinishingKeyboardTransitionLayout = true
         setNeedsLayout()
         layoutIfNeeded()
+        isFinishingKeyboardTransitionLayout = false
         if hasTerminalGridMetrics {
             // A fresh surface can publish its first grid just before the
             // handoff freeze begins. The bridge correctly rejects that queued
@@ -2307,11 +2493,56 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         switch gesture.state {
         case .began:
             zoomBaseFontSize = appliedFontSize
+            pinchZoomPendingFontSize = nil
+            pinchZoomLastApplyTime = 0
+            pinchZoomThrottleTask?.cancel()
+            pinchZoomThrottleTask = nil
+            if callbackBridge.gridReportPhase != .deferring {
+                pinchZoomOwnsSizeDeferral = true
+                callbackBridge.beginSizeReportDeferral()
+            } else {
+                pinchZoomOwnsSizeDeferral = false
+            }
         case .changed:
             guard let zoomBaseFontSize else { return }
-            zoom(to: zoomBaseFontSize * Float(gesture.scale))
+            let raw = zoomBaseFontSize * Float(gesture.scale)
+            let quantized = (raw * 2).rounded() / 2
+            let clamped = TerminalZoomSettings.clamped(quantized)
+            guard clamped != (pinchZoomPendingFontSize ?? appliedFontSize) else { return }
+            pinchZoomPendingFontSize = clamped
+            let now = CACurrentMediaTime()
+            let elapsed = now - pinchZoomLastApplyTime
+            if elapsed >= Self.pinchZoomApplyInterval {
+                pinchZoomThrottleTask?.cancel()
+                pinchZoomThrottleTask = nil
+                pinchZoomLastApplyTime = now
+                _ = applyFontSize(clamped)
+            } else if pinchZoomThrottleTask == nil {
+                let remaining = Self.pinchZoomApplyInterval - elapsed
+                pinchZoomThrottleTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(remaining))
+                    guard !Task.isCancelled, let self else { return }
+                    self.pinchZoomThrottleTask = nil
+                    guard let target = self.pinchZoomPendingFontSize else { return }
+                    self.pinchZoomLastApplyTime = CACurrentMediaTime()
+                    _ = self.applyFontSize(target)
+                }
+            }
         case .ended, .cancelled, .failed:
+            pinchZoomThrottleTask?.cancel()
+            pinchZoomThrottleTask = nil
+            if let target = pinchZoomPendingFontSize {
+                _ = applyFontSize(target)
+                pinchZoomPendingFontSize = nil
+            }
+            if let base = zoomBaseFontSize, appliedFontSize != base {
+                onFontSizeChanged?(appliedFontSize)
+            }
             zoomBaseFontSize = nil
+            if pinchZoomOwnsSizeDeferral {
+                pinchZoomOwnsSizeDeferral = false
+                armDeferredGridSettle(after: Self.gridSettleDelay)
+            }
         default:
             break
         }

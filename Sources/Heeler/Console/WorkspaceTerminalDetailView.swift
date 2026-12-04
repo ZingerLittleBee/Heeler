@@ -80,7 +80,7 @@ struct WorkspaceTerminalDetailView: View {
 
     /// The pool's entry while this screen shows its terminal.
     private var shownEntry: TerminalConnectionPool.Entry? {
-        guard let entry, console.terminalConnections.entries[poolKey] === entry else { return nil }
+        guard let entry, entry.isRetained else { return nil }
         return entry
     }
 
@@ -118,33 +118,69 @@ struct WorkspaceTerminalDetailView: View {
                     }
                 }
             } else if let entry = shownEntry {
-                ShellTerminalView(
-                    store: entry.store,
-                    agentID: .init(hostID: terminal.hostID, paneID: terminal.paneID),
-                    terminal: settings,
-                    activity: activity,
-                    isReturning: false,
-                    isClosingTerminal: isClosing,
-                    onCloseTerminal: console.capabilities(for: terminal.hostID).closeTab
-                        ? { @MainActor @Sendable in closeTerminal() } : nil,
-                    finishedMessage: console.terminalEndedMessage(keepingTo: corePin, on: terminal.hostID),
-                    managesLifecycle: false,
-                    offersTakeOver: console.capabilities(for: terminal.hostID).takeOver,
-                    surfaceRetention: entry.surfaceRetention,
-                    title: terminal.displayTitle,
-                    hostName: console.hostName(for: terminal.hostID),
-                    backTitle: backTitle,
-                    copyablePaneID: console.capabilities(for: terminal.hostID).copyablePaneID(terminal.paneID),
-                    workspaceDrawer: workspaceDrawer,
-                    keyboardHandoff: keyboardHandoff,
-                    backReturnsToAgent: false,
-                    startedAgentID: startedAgentID,
-                    onAgentStarted: { onSelectAgent($0) },
-                    chatDepartures: AgentChatDepartures(
-                        opensOnChat: { opensOnChat($0) },
-                        awaitingKeyboardHide: $departureAwaitingKeyboardHide),
-                    keyboardInsetOverride: keyboardInset,
-                    onBack: { onBack() })
+                MainActorContent {
+                    let drawer = workspaceDrawer
+                    let capabilities = console.capabilities(for: terminal.hostID)
+                    let finishedMessage = console.terminalEndedMessage(keepingTo: corePin, on: terminal.hostID)
+                    let hostName = console.hostName(for: terminal.hostID)
+                    let copyablePaneID = capabilities.copyablePaneID(terminal.paneID)
+                    KeyedContent(
+                        key: WorkspaceShellSurfaceKey(
+                            entryID: ObjectIdentifier(entry),
+                            title: terminal.displayTitle,
+                            isClosing: isClosing,
+                            startedAgentID: startedAgentID,
+                            offersCloseTab: capabilities.closeTab,
+                            offersTakeOver: capabilities.takeOver,
+                            finishedMessage: finishedMessage,
+                            hostName: hostName,
+                            copyablePaneID: copyablePaneID,
+                            drawerTerminals: drawer?.terminals,
+                            drawerSelectedPaneID: drawer?.selectedPaneID,
+                            drawerOffersNewTerminal: drawer?.onNewTerminal != nil,
+                            drawerIsCreatingTerminal: drawer?.isCreatingTerminal ?? false,
+                            backTitle: backTitle,
+                            themeAppearance: themeAppearance)
+                    ) {
+                        ShellTerminalView(
+                            store: entry.store,
+                            agentID: .init(hostID: terminal.hostID, paneID: terminal.paneID),
+                            terminal: settings,
+                            activity: activity,
+                            isReturning: false,
+                            isClosingTerminal: isClosing,
+                            onCloseTerminal: capabilities.closeTab
+                                ? { @MainActor @Sendable in closeTerminal() } : nil,
+                            finishedMessage: finishedMessage,
+                            managesLifecycle: false,
+                            offersTakeOver: capabilities.takeOver,
+                            surfaceRetention: entry.surfaceRetention,
+                            title: terminal.displayTitle,
+                            hostName: hostName,
+                            backTitle: backTitle,
+                            copyablePaneID: copyablePaneID,
+                            workspaceDrawer: drawer,
+                            keyboardHandoff: keyboardHandoff,
+                            backReturnsToAgent: false,
+                            startedAgentID: startedAgentID,
+                            onAgentStarted: { onSelectAgent($0) },
+                            chatDepartures: AgentChatDepartures(
+                                opensOnChat: { opensOnChat($0) },
+                                awaitingKeyboardHide: $departureAwaitingKeyboardHide),
+                            keyboardInsetOverride: keyboardInset,
+                            localScreen: { [console, hostID = terminal.hostID] paneID in
+                                console.localTerminalScreen(paneID, on: hostID)
+                            },
+                            readScreenBatch: { [console, hostID = terminal.hostID] paneIDs in
+                                await console.readTerminalScreens(paneIDs, on: hostID)
+                            },
+                            hostLatency: { [console, hostID = terminal.hostID] in
+                                console.hostLatencies[hostID]
+                            },
+                            onBack: { onBack() })
+                    }
+                    .equatable()
+                }
             } else if let failure {
                 terminalSurface {
                     TerminalStatusDialog(
@@ -394,4 +430,22 @@ struct WorkspaceTerminalDetailView: View {
             }
         }
     }
+}
+
+private struct WorkspaceShellSurfaceKey: Equatable, Sendable {
+    let entryID: ObjectIdentifier
+    let title: String
+    let isClosing: Bool
+    let startedAgentID: ConsoleAgent.ID?
+    let offersCloseTab: Bool
+    let offersTakeOver: Bool
+    let finishedMessage: String?
+    let hostName: String?
+    let copyablePaneID: String?
+    let drawerTerminals: [ConsoleTerminal]?
+    let drawerSelectedPaneID: String?
+    let drawerOffersNewTerminal: Bool
+    let drawerIsCreatingTerminal: Bool
+    let backTitle: String
+    let themeAppearance: ColorScheme
 }

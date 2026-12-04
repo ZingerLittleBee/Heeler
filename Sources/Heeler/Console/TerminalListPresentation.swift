@@ -236,33 +236,26 @@ struct TerminalListProjection {
     let hostSyncErrors: [Host.ID: String]
     var collapsedWorkspaces: Set<TerminalWorkspaceGroup.ID> = []
     var collapsedHosts: Set<Host.ID> = []
+    var workspaceFallbackDirectories: [Host.ID: [String: String]]? = nil
 
-    /// Every Workspace card, in the Hosts tab's order of Hosts with a Host's
-    /// Servers together in catalog order, then each Server's Workspace
-    /// order. A Workspace is one Server's, so two of the same name on two
-    /// Servers of a Host are two cards, both under the Host's name. A query
-    /// keeps matching shells only and drops cards left empty; without one,
-    /// an empty Workspace stays listed where its card offers New Terminal.
     func workspaces(filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "")
         -> [TerminalWorkspaceGroup]
     {
-        visibleGroups(filteredHostIDs).flatMap(\.servers)
-            .flatMap { workspaces(on: $0, searchQuery: searchQuery) }
+        let shellsByHost = indexedShellsByHost()
+        return visibleGroups(filteredHostIDs).flatMap(\.servers)
+            .flatMap { workspaces(on: $0, shells: shellsByHost[$0.id] ?? [], searchQuery: searchQuery) }
     }
 
-    /// One group per Host, by its name, in the Hosts tab's order. A query
-    /// drops Hosts without a match, whatever their state, as the Agents list
-    /// does, and opens every Host so no match hides behind a collapsed one.
-    /// Without one, a Host with no Workspace to list stays while it has
-    /// something to say or could start a terminal, and otherwise would be a
-    /// bare header.
     func hostGroups(filteredHostIDs: Set<Host.ID> = [], searchQuery: String = "")
         -> [TerminalHostGroup]
     {
         let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let shellsByHost = indexedShellsByHost()
         return visibleGroups(filteredHostIDs).compactMap { group in
             guard let first = group.servers.first else { return nil }
-            let cards = group.servers.flatMap { workspaces(on: $0, searchQuery: searchQuery) }
+            let cards = group.servers.flatMap {
+                workspaces(on: $0, shells: shellsByHost[$0.id] ?? [], searchQuery: searchQuery)
+            }
             let servers = group.servers.map { host in
                 ConsoleHostServerState(
                     hostID: host.id, connectionStatus: hostStatuses[host.id],
@@ -284,7 +277,6 @@ struct TerminalListProjection {
                         host: first, status: hostStatuses[first.id],
                         standingFailure: hostStandingFailures[first.id]) != nil,
                 workspaces: cards,
-                // Folded while any of its Servers is, as the Agents list reads it.
                 isCollapsed: !isSearching && group.servers.contains { collapsedHosts.contains($0.id) })
         }
     }
@@ -332,27 +324,30 @@ struct TerminalListProjection {
             hosts.filter { filteredHostIDs.isEmpty || filteredHostIDs.contains($0.id) })
     }
 
-    private func workspaces(on host: Host, searchQuery: String) -> [TerminalWorkspaceGroup] {
+    private func indexedShellsByHost() -> [Host.ID: [ConsoleTerminal]] {
+        var result: [Host.ID: [ConsoleTerminal]] = [:]
+        for terminal in terminals where !terminal.isAgent {
+            result[terminal.hostID, default: []].append(terminal)
+        }
+        return result
+    }
+
+    private func workspaces(
+        on host: Host, shells hostShells: [ConsoleTerminal], searchQuery: String
+    ) -> [TerminalWorkspaceGroup] {
         let needle = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let shells = terminals
-            .filter { $0.hostID == host.id && !$0.isAgent }
+        let shells = hostShells
             .sorted {
                 ($0.workspaceOrder, $0.tabPosition ?? Int.max, $0.snapshotOrder)
                     < ($1.workspaceOrder, $1.tabPosition ?? Int.max, $1.snapshotOrder)
             }
         let shellsByWorkspace = Dictionary(grouping: shells, by: \.workspaceID)
         let known = (workspacesByHost[host.id] ?? []).sorted { $0.order < $1.order }
-        // A pane can outrun its Workspace between snapshots; keep it listed
-        // under its own id rather than dropping a live shell.
         var ordered: [(id: String, workspace: ConsoleWorkspace?)] = known.map { ($0.id, $0) }
-        for shell in shells where !ordered.contains(where: { $0.id == shell.workspaceID }) {
+        var seenWorkspaceIDs = Set(known.map(\.id))
+        for shell in shells where seenWorkspaceIDs.insert(shell.workspaceID).inserted {
             ordered.append((shell.workspaceID, nil))
         }
-        // A card with no shell holds New Terminal alone, as a Rex session's
-        // does when its terminals all run Agents (ADR 0054), so where the Host
-        // never starts terminals it would have nothing to show or offer. Read
-        // from the Host's kind rather than its connection, so a herdr-core
-        // card keeps its place while the core is still being located.
         let offersNewTerminal = host.capabilities.startsTerminals
         return ordered.compactMap { id, workspace in
             let all = shellsByWorkspace[id] ?? []
@@ -369,7 +364,6 @@ struct TerminalListProjection {
                 title: label.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Workspace \(id)"),
                 terminals: matching,
                 directory: directory(of: workspace, host: host, workspaceID: id, shells: all),
-                // A search result is never hidden behind a collapsed card.
                 isCollapsed: needle.isEmpty && collapsedWorkspaces.contains(groupID))
         }
     }
@@ -378,12 +372,19 @@ struct TerminalListProjection {
         of workspace: ConsoleWorkspace?, host: Host, workspaceID: String,
         shells: [ConsoleTerminal]
     ) -> String? {
-        let agentDirectories = agents
+        if let checkout = workspace?.checkoutPath, host.reportedDirectoryStartsTerminals(checkout) {
+            return checkout
+        }
+        if let shellDir = shells.lazy.compactMap(\.pane.cwd).first(where: host.reportedDirectoryStartsTerminals) {
+            return shellDir
+        }
+        if let fallback = workspaceFallbackDirectories?[host.id]?[workspaceID] {
+            return fallback
+        }
+        return agents.lazy
             .filter { $0.hostID == host.id && $0.agent.workspaceID == workspaceID }
             .map(\.agent.cwd)
-        let candidates: [String?] =
-            [workspace?.checkoutPath] + shells.map(\.pane.cwd) + agentDirectories.map { $0 }
-        return candidates.lazy.compactMap { $0 }.first(where: host.reportedDirectoryStartsTerminals)
+            .first(where: host.reportedDirectoryStartsTerminals)
     }
 
     private func issue(for host: Host) -> ConsoleHostStatusPresentation? {
@@ -416,13 +417,14 @@ extension TerminalListProjection {
             hosts: hosts,
             terminals: console.terminals,
             workspacesByHost: console.workspacesByHost,
-            agents: console.agents,
+            agents: [],
             hostStatuses: statuses,
             hostStandingFailures: console.hostStandingFailures,
             hostsAwaitingSnapshot: awaiting,
             hostSyncErrors: console.hostSyncErrors,
             collapsedWorkspaces: collapsedWorkspaces,
-            collapsedHosts: collapsedHosts)
+            collapsedHosts: collapsedHosts,
+            workspaceFallbackDirectories: console.workspaceFallbackDirectories)
     }
 }
 

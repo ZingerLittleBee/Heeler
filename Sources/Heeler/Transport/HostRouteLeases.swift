@@ -43,6 +43,7 @@ actor HostRouteLeases {
         var route: Int
         var holders: [UUID: Liveness] = [:]
         var standsUntil: ContinuousClock.Instant?
+        var isDiscoveryOnly = false
     }
 
     private struct DiscoveryWaiter {
@@ -141,9 +142,31 @@ actor HostRouteLeases {
             recordLastWinningRoute(lease.route, for: host)
             return lease.route
         }
-        leases[host, default: Lease(route: route)].holders[UUID()] = isAlive
+        var lease = leases[host] ?? Lease(route: route)
+        lease.holders[UUID()] = isAlive
+        if lease.isDiscoveryOnly {
+            lease.isDiscoveryOnly = false
+            lease.standsUntil = nil
+        }
+        leases[host] = lease
         recordLastWinningRoute(route, for: host)
         return route
+    }
+
+    func publishDiscoveredRoute(_ route: Int, for host: HostMachine.Connection) {
+        if leases[host] == nil {
+            leases[host] = Lease(
+                route: route,
+                standsUntil: now().advanced(by: Self.moveGrace),
+                isDiscoveryOnly: true)
+        }
+        recordLastWinningRoute(route, for: host)
+        let settled = leases[host]?.route ?? route
+        if let discovery = discoveries.removeValue(forKey: host) {
+            for waiter in discovery.waiters {
+                waiter.continuation.resume(returning: settled)
+            }
+        }
     }
 
     func move(_ host: HostMachine.Connection, to route: Int) {
@@ -315,6 +338,9 @@ actor HostRouteLeases {
     }
 
     private func finishDiscovery(_ leader: UUID, for host: HostMachine.Connection, route: Int?) {
+        if route == nil, let lease = leases[host], lease.isDiscoveryOnly, lease.holders.isEmpty {
+            leases[host] = nil
+        }
         guard let discovery = discoveries[host], discovery.leader == leader else { return }
         discoveries[host] = nil
         for waiter in discovery.waiters {

@@ -212,8 +212,17 @@ final class AgentAttachStore {
         terminal.viewDidResize(cols: cols, rows: rows)
     }
 
+    var hasRenderedOutput: Bool {
+        terminal.hasRenderedOutput
+    }
+
+    var localViewportText: String? {
+        terminal.latestViewportText
+    }
+
     func viewportTextDidChange(_ text: String) {
         guard lifecycleState == .active else { return }
+        terminal.recordViewportText(text)
         linkIndex.receiveViewportText(text)
     }
 
@@ -429,7 +438,14 @@ final class AgentAttachStore {
                 return
             }
             let previous = self.terminal
-            await previous.stop(preservingPendingPaste: true)
+            if let acquired = previous.acquiredTransportGeneration,
+                let current = self.transportGeneration,
+                acquired != current
+            {
+                previous.stopDetached(preservingPendingPaste: true)
+            } else {
+                await previous.stop(preservingPendingPaste: true)
+            }
             guard isStillWanted() else {
                 if !self.isOnStage() {
                     self.abortTerminalRecoveryOffStage(ownedBy: recoveryOwner)

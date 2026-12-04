@@ -352,9 +352,10 @@ public final class SSHConnection: Sendable {
     /// window while the caller reads a stdout protocol.
     public func openExec(
         command: String,
-        timeout: Duration
+        timeout: Duration,
+        interactive: Bool = true
     ) async throws -> SSHExecChannel {
-        try await driver.openExec(command: command, timeout: timeout)
+        try await driver.openExec(command: command, timeout: timeout, interactive: interactive)
     }
 
     /// Opens one direct-streamlocal channel, writes one request, reads one
@@ -385,25 +386,24 @@ public final class SSHConnection: Sendable {
     /// when native teardown succeeds.
     public func openStreamLocal(
         socketPath: String,
-        timeout: Duration
+        timeout: Duration,
+        interactive: Bool = true
     ) async throws -> SSHStreamLocalChannel {
         try await driver.openStreamLocal(
             socketPath: socketPath,
-            timeout: timeout)
+            timeout: timeout,
+            interactive: interactive)
     }
 
-    /// Opens one long-lived direct-tcpip channel to `endpoint` as the server
-    /// reaches it, beside this connection's other channels. A server that
-    /// forbids forwarding throws `forwardingDenied` and one that could not
-    /// connect throws `targetUnreachable`; either leaves this connection
-    /// reusable, as does closing the returned handle.
     public func openDirectTCPIPStream(
         endpoint: SSHEndpoint,
-        timeout: Duration
+        timeout: Duration,
+        interactive: Bool = false
     ) async throws -> SSHDirectTCPIPChannel {
         try await driver.openDirectTCPIPStream(
             endpoint: endpoint,
-            timeout: timeout)
+            timeout: timeout,
+            interactive: interactive)
     }
 
     /// Opens the package's deliberately small SFTP surface on one SSH session
@@ -417,6 +417,15 @@ public final class SSHConnection: Sendable {
     /// this false before the app can reuse the connection.
     public var isConnected: Bool {
         get async { await driver.isReusable }
+    }
+
+    public func probeLiveness(
+        recentActivityWindow: Duration = .seconds(3),
+        timeout: Duration = .seconds(8)
+    ) async -> Bool {
+        await driver.probeLiveness(
+            recentActivityWindow: recentActivityWindow,
+            timeout: timeout)
     }
 
 #if DEBUG

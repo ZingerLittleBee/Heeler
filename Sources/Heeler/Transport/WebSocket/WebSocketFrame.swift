@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Which end of a connection a codec serves. RFC 6455 has a client mask every
@@ -138,128 +139,195 @@ struct WebSocketFrame: Sendable, Equatable {
         return WebSocketFrame(opcode: .close, payload: payload)
     }
 
-    /// The frame's bytes on the wire, its payload masked with `maskKey` when
-    /// there is one. A client passes a fresh random key for every frame; a
-    /// server passes nil.
     func encoded(maskKey: UInt32?) -> Data {
         let count = payload.count
-        var bytes: [UInt8] = []
-        bytes.reserveCapacity(count + 14)
-        bytes.append((isFinal ? 0x80 : 0) | opcode.rawValue)
-        let maskBit: UInt8 = maskKey == nil ? 0 : 0x80
-        if count < 126 {
-            bytes.append(maskBit | UInt8(count))
-        } else if count <= Int(UInt16.max) {
-            bytes.append(maskBit | 126)
-            bytes.append(UInt8(truncatingIfNeeded: count >> 8))
-            bytes.append(UInt8(truncatingIfNeeded: count))
-        } else {
-            bytes.append(maskBit | 127)
-            let length = UInt64(count)
-            for shift in stride(from: 56, through: 0, by: -8) {
-                bytes.append(UInt8(truncatingIfNeeded: length >> UInt64(shift)))
+        let lengthBytes = count < 126 ? 0 : count <= Int(UInt16.max) ? 2 : 8
+        let headerBytes = 2 + lengthBytes + (maskKey == nil ? 0 : 4)
+        var result = Data(count: headerBytes + count)
+        result.withUnsafeMutableBytes { raw in
+            guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+            base[0] = (isFinal ? 0x80 : 0) | opcode.rawValue
+            let maskBit: UInt8 = maskKey == nil ? 0 : 0x80
+            var cursor = 2
+            if count < 126 {
+                base[1] = maskBit | UInt8(count)
+            } else if count <= Int(UInt16.max) {
+                base[1] = maskBit | 126
+                base[2] = UInt8(truncatingIfNeeded: count >> 8)
+                base[3] = UInt8(truncatingIfNeeded: count)
+                cursor = 4
+            } else {
+                base[1] = maskBit | 127
+                let length = UInt64(count)
+                base[2] = UInt8(truncatingIfNeeded: length >> 56)
+                base[3] = UInt8(truncatingIfNeeded: length >> 48)
+                base[4] = UInt8(truncatingIfNeeded: length >> 40)
+                base[5] = UInt8(truncatingIfNeeded: length >> 32)
+                base[6] = UInt8(truncatingIfNeeded: length >> 24)
+                base[7] = UInt8(truncatingIfNeeded: length >> 16)
+                base[8] = UInt8(truncatingIfNeeded: length >> 8)
+                base[9] = UInt8(truncatingIfNeeded: length)
+                cursor = 10
+            }
+            if let maskKey {
+                base[cursor] = UInt8(truncatingIfNeeded: maskKey >> 24)
+                base[cursor + 1] = UInt8(truncatingIfNeeded: maskKey >> 16)
+                base[cursor + 2] = UInt8(truncatingIfNeeded: maskKey >> 8)
+                base[cursor + 3] = UInt8(truncatingIfNeeded: maskKey)
+                cursor += 4
+            }
+            if count > 0 {
+                payload.withUnsafeBytes { src in
+                    guard let srcBase = src.baseAddress else { return }
+                    memcpy(base.advanced(by: cursor), srcBase, count)
+                }
+                if let maskKey {
+                    Self.applyMask(maskKey, to: base.advanced(by: cursor), count: count)
+                }
             }
         }
-        guard let maskKey else {
-            bytes.append(contentsOf: payload)
-            return Data(bytes)
+        return result
+    }
+
+    fileprivate static func applyMask(_ key: UInt32, to pointer: UnsafeMutablePointer<UInt8>, count: Int) {
+        let k0 = UInt8(truncatingIfNeeded: key >> 24)
+        let k1 = UInt8(truncatingIfNeeded: key >> 16)
+        let k2 = UInt8(truncatingIfNeeded: key >> 8)
+        let k3 = UInt8(truncatingIfNeeded: key)
+        var mask64: UInt64 = 0
+        withUnsafeMutableBytes(of: &mask64) { bytes in
+            bytes[0] = k0
+            bytes[1] = k1
+            bytes[2] = k2
+            bytes[3] = k3
+            bytes[4] = k0
+            bytes[5] = k1
+            bytes[6] = k2
+            bytes[7] = k3
         }
-        let key = Self.keyBytes(maskKey)
-        bytes.append(contentsOf: key)
-        let start = bytes.count
-        bytes.append(contentsOf: payload)
-        Self.applyMask(key, to: &bytes, from: start)
-        return Data(bytes)
-    }
-
-    fileprivate static func keyBytes(_ key: UInt32) -> [UInt8] {
-        [
-            UInt8(truncatingIfNeeded: key >> 24), UInt8(truncatingIfNeeded: key >> 16),
-            UInt8(truncatingIfNeeded: key >> 8), UInt8(truncatingIfNeeded: key),
-        ]
-    }
-
-    /// Masking and unmasking are the same XOR.
-    fileprivate static func applyMask(_ key: [UInt8], to bytes: inout [UInt8], from start: Int) {
-        var index = 0
-        for position in start..<bytes.count {
-            bytes[position] ^= key[index & 3]
-            index += 1
+        var offset = 0
+        let raw = UnsafeMutableRawPointer(pointer)
+        while offset + 8 <= count {
+            var xored = raw.loadUnaligned(fromByteOffset: offset, as: UInt64.self) ^ mask64
+            withUnsafeBytes(of: &xored) { src in
+                guard let srcBase = src.baseAddress else { return }
+                memcpy(raw.advanced(by: offset), srcBase, 8)
+            }
+            offset += 8
+        }
+        while offset < count {
+            let maskByte: UInt8
+            switch offset & 3 {
+            case 0: maskByte = k0
+            case 1: maskByte = k1
+            case 2: maskByte = k2
+            default: maskByte = k3
+            }
+            pointer[offset] ^= maskByte
+            offset += 1
         }
     }
 }
 
-/// Reads whole frames from a byte stream, however its bytes are split across
-/// reads. Every check runs on bytes that have arrived, never on where a read
-/// happened to end, so any split gives the same frames and the same violation.
-/// After a violation the decoder stays where it was and throws it again.
 struct WebSocketFrameDecoder: Sendable {
+    private static let compactThresholdBytes = 4096
+
     let role: WebSocketRole
-    private var buffer: [UInt8] = []
+    private var buffer = Data()
     private var start = 0
 
     init(role: WebSocketRole) {
         self.role = role
     }
 
-    /// Bytes that have arrived but are not yet part of a returned frame.
     var bufferedByteCount: Int { buffer.count - start }
 
     mutating func append(_ bytes: Data) {
-        if start > 0 {
-            buffer.removeFirst(start)
+        guard !bytes.isEmpty else { return }
+        if start == buffer.count {
+            buffer.removeAll(keepingCapacity: true)
+            start = 0
+        } else if start >= Self.compactThresholdBytes, start * 2 >= buffer.count {
+            let dropEnd = buffer.index(buffer.startIndex, offsetBy: start)
+            buffer.removeSubrange(buffer.startIndex..<dropEnd)
             start = 0
         }
-        buffer.append(contentsOf: bytes)
+        buffer.append(bytes)
     }
 
-    /// The next whole frame, or nil until one has arrived. A data frame whose
-    /// length passes `payloadLimit` fails with `.messageTooBig` as soon as its
-    /// header is in, before any of its payload is kept.
     mutating func next(payloadLimit: Int) throws(WebSocketViolation) -> WebSocketFrame? {
         let available = buffer.count - start
         guard available >= 2 else { return nil }
-        let first = buffer[start]
-        let second = buffer[start + 1]
-        guard first & 0x70 == 0 else { throw .reservedBitsSet }
-        guard let opcode = WebSocketOpcode(rawValue: first & 0x0F) else { throw .unknownOpcode }
-        let isFinal = first & 0x80 != 0
-        let isMasked = second & 0x80 != 0
-        switch role {
-        case .client where isMasked: throw .maskedServerFrame
-        case .server where !isMasked: throw .unmaskedClientFrame
-        default: break
-        }
-        let shortLength = Int(second & 0x7F)
-        if opcode.isControl {
-            guard isFinal else { throw .fragmentedControlFrame }
-            guard shortLength <= WebSocketFrame.maximumControlPayloadBytes else { throw .oversizedControlFrame }
-        }
-        let lengthBytes = shortLength == 126 ? 2 : shortLength == 127 ? 8 : 0
-        let headerBytes = 2 + lengthBytes + (isMasked ? 4 : 0)
-        guard available >= headerBytes else { return nil }
-        var length = UInt64(shortLength)
-        if lengthBytes > 0 {
-            length = 0
-            for offset in 0..<lengthBytes {
-                length = length << 8 | UInt64(buffer[start + 2 + offset])
+        let outcome: Result<(frame: WebSocketFrame, total: Int)?, WebSocketViolation> = buffer.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return .success(nil) }
+            let first = base[start]
+            let second = base[start + 1]
+            guard first & 0x70 == 0 else { return .failure(.reservedBitsSet) }
+            guard let opcode = WebSocketOpcode(rawValue: first & 0x0F) else { return .failure(.unknownOpcode) }
+            let isFinal = first & 0x80 != 0
+            let isMasked = second & 0x80 != 0
+            switch role {
+            case .client where isMasked: return .failure(.maskedServerFrame)
+            case .server where !isMasked: return .failure(.unmaskedClientFrame)
+            default: break
             }
-            guard length >> 63 == 0 else { throw .invalidLength }
+            let shortLength = Int(second & 0x7F)
+            if opcode.isControl {
+                guard isFinal else { return .failure(.fragmentedControlFrame) }
+                guard shortLength <= WebSocketFrame.maximumControlPayloadBytes else {
+                    return .failure(.oversizedControlFrame)
+                }
+            }
+            let lengthBytes = shortLength == 126 ? 2 : shortLength == 127 ? 8 : 0
+            let headerBytes = 2 + lengthBytes + (isMasked ? 4 : 0)
+            guard available >= headerBytes else { return .success(nil) }
+            var length = UInt64(shortLength)
+            if lengthBytes > 0 {
+                length = 0
+                for offset in 0..<lengthBytes {
+                    length = length << 8 | UInt64(base[start + 2 + offset])
+                }
+                guard length >> 63 == 0 else { return .failure(.invalidLength) }
+            }
+            if !opcode.isControl, length > UInt64(max(payloadLimit, 0)) { return .failure(.messageTooBig) }
+            let payloadLength = Int(length)
+            let total = headerBytes + payloadLength
+            guard available >= total else { return .success(nil) }
+            var payload = payloadLength > 0
+                ? Data(bytes: base.advanced(by: start + headerBytes), count: payloadLength)
+                : Data()
+            var maskKey: UInt32?
+            if isMasked {
+                let keyStart = start + 2 + lengthBytes
+                let key =
+                    (UInt32(base[keyStart]) << 24)
+                    | (UInt32(base[keyStart + 1]) << 16)
+                    | (UInt32(base[keyStart + 2]) << 8)
+                    | UInt32(base[keyStart + 3])
+                maskKey = key
+                if payloadLength > 0 {
+                    payload.withUnsafeMutableBytes { dst in
+                        guard let dstBase = dst.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+                        WebSocketFrame.applyMask(key, to: dstBase, count: payloadLength)
+                    }
+                }
+            }
+            return .success((WebSocketFrame(opcode: opcode, payload: payload, isFinal: isFinal, maskKey: maskKey), total))
         }
-        if !opcode.isControl, length > UInt64(max(payloadLimit, 0)) { throw .messageTooBig }
-        // Below the limit, or at most 125 for a control frame, so it fits an Int.
-        let total = headerBytes + Int(length)
-        guard available >= total else { return nil }
-        var payload = Array(buffer[(start + headerBytes)..<(start + total)])
-        var maskKey: UInt32?
-        if isMasked {
-            let keyStart = start + 2 + lengthBytes
-            let key = Array(buffer[keyStart..<(keyStart + 4)])
-            maskKey = key.reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-            WebSocketFrame.applyMask(key, to: &payload, from: 0)
+        let parsed: (frame: WebSocketFrame, total: Int)?
+        switch outcome {
+        case .success(let value):
+            parsed = value
+        case .failure(let violation):
+            throw violation
         }
-        start += total
-        return WebSocketFrame(opcode: opcode, payload: Data(payload), isFinal: isFinal, maskKey: maskKey)
+        guard let parsed else { return nil }
+        start += parsed.total
+        if start == buffer.count {
+            buffer.removeAll(keepingCapacity: true)
+            start = 0
+        }
+        return parsed.frame
     }
 }
 

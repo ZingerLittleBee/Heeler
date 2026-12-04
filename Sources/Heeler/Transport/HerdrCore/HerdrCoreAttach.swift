@@ -25,13 +25,20 @@ enum HerdrCoreAttach {
             credit: { await stream.consumed($0) })
         let input = TerminalAttachInputQueue()
         let pump = Task {
-            // A write fails only once the channel or the link has ended, which
-            // `output` reports: there is nothing else for this task to say.
             try? await input.pump(
-                write: { try await stream.write($0) },
+                write: { data in
+                    let extra = input.takeQueuedKeystrokes()
+                    if extra.isEmpty {
+                        try await stream.write(data)
+                    } else {
+                        var combined = Data(capacity: data.count + extra.reduce(0) { $0 + $1.count })
+                        combined.append(data)
+                        for chunk in extra { combined.append(chunk) }
+                        try await stream.write(combined)
+                    }
+                },
                 resize: { columns, rows in
                     guard Self.isValidGeometry(columns: columns, rows: rows) else { return }
-                    // Ahead of the resize, so what it brings finds the hold ready.
                     reprint.resized()
                     try await stream.resize(columns: columns, rows: rows)
                 })

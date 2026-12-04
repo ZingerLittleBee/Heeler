@@ -340,25 +340,42 @@ actor RexControlLink {
     private func callErased(_ method: String, payload: (any Encodable & Sendable)?, deadline: Duration?)
         async throws -> RexResponse
     {
-        try await exchange(method, payload: payload, wait: .fromNow(deadline ?? options.requestDeadline)).outcome.get()
+        try await exchange(
+            method, payload: payload, wait: .fromNow(deadline ?? options.requestDeadline),
+            priority: Self.sendPriority(for: method)
+        ).outcome.get()
     }
 
     @inline(never)
     private func callErased(
         _ method: String, payload: (any Encodable & Sendable)?, waiting deadline: RexDeliveryDeadline
     ) async throws -> RexResponse {
-        try await exchange(method, payload: payload, wait: .afterWriting(deadline)).outcome.get()
+        try await exchange(
+            method, payload: payload, wait: .afterWriting(deadline),
+            priority: Self.sendPriority(for: method)
+        ).outcome.get()
     }
 
     @inline(never)
     private func deliverErased(
         _ method: String, payload: (any Encodable & Sendable)?, deadline: RexDeliveryDeadline
     ) async -> RexDelivery {
-        let exchange = await exchange(method, payload: payload, wait: .afterWriting(deadline))
+        let exchange = await exchange(
+            method, payload: payload, wait: .afterWriting(deadline), priority: .interactive)
         switch exchange.outcome {
         case .success(let response): return .answered(response)
         case .failure(RexControlError.server(let failure)): return .refused(failure)
         case .failure: return exchange.left ? .unknown : .notSent
+        }
+    }
+
+    private static func sendPriority(for method: String) -> WebSocketLink.SendPriority {
+        switch method {
+        case "terminal.write", "terminal.key", "terminal.mouse", "terminal.resize",
+            "session.own_block", "session.disown_block", "data.connect":
+            .interactive
+        default:
+            .normal
         }
     }
 
@@ -369,19 +386,21 @@ actor RexControlLink {
 
     @inline(never)
     private func exchange(
-        _ method: String, payload: (any Encodable & Sendable)?, wait: Wait
+        _ method: String, payload: (any Encodable & Sendable)?, wait: Wait,
+        priority: WebSocketLink.SendPriority
     ) async -> (left: Bool, outcome: Result<RexResponse, any Error>) {
         if let ending { return (false, .failure(RexControlError.linkEnded(ending))) }
         if Task.isCancelled { return (false, .failure(CancellationError())) }
         nextRequest += 1
         let id = "h\(nextRequest)"
         let text = Self.request(id: id, method: method, payload: payload)
-        return await exchangeEncoded(method, id: id, text: text, wait: wait)
+        return await exchangeEncoded(method, id: id, text: text, wait: wait, priority: priority)
     }
 
     @inline(never)
     private func exchangeEncoded(
-        _ method: String, id: String, text: String?, wait: Wait
+        _ method: String, id: String, text: String?, wait: Wait,
+        priority: WebSocketLink.SendPriority
     ) async -> (left: Bool, outcome: Result<RexResponse, any Error>) {
         guard let text else {
             return (false, .failure(RexControlError.requestUnencodable(method: method)))
@@ -400,7 +419,7 @@ actor RexControlLink {
         pending[id] = Pending(method: method, deadline: timer)
         var left = false
         do {
-            try await webSocket.send(text: text)
+            try await webSocket.send(text: text, priority: priority)
             left = true
             if case .afterWriting(let deadline) = wait { armDeliveryDeadline(id, method: method, deadline: deadline) }
         } catch let error as WebSocketError {

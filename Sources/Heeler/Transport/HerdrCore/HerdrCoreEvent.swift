@@ -284,21 +284,24 @@ struct HerdrCoreTerminalRecord: Decodable, Equatable, Sendable {
     }
 }
 
-/// The terminals a subscription starts from, or that a `missed` replaces them
-/// with. Federated addresses belong to another machine and are left out.
 struct HerdrCoreSnapshot: Equatable, Sendable {
     let sequence: Int
     let terminals: [HerdrCoreTerminalRecord]
-    /// The events channel; only a subscribe result names one.
     let channel: UInt32?
+
+    init(sequence: Int, terminals: [HerdrCoreTerminalRecord], channel: UInt32?) {
+        self.sequence = sequence
+        self.terminals = terminals
+        self.channel = channel
+    }
 
     init(result: JSONValue) throws {
         guard let sequence = HerdrCoreWire.integer(result["seq"]), sequence >= 0,
-            case .array(let records) = result["terminals"]
+            let terminalsValue = result["terminals"], case .array = terminalsValue
         else { throw TransportError.malformedResponse(String(localized: "Herdr Core: Invalid subscription snapshot.")) }
         self.sequence = sequence
-        terminals = try records.map { try HerdrCoreWire.typed($0) as HerdrCoreTerminalRecord }
-            .filter { !$0.address.contains("/") }
+        let decoded: [HerdrCoreTerminalRecord] = try HerdrCoreWire.typed(terminalsValue)
+        terminals = decoded.filter { !$0.address.contains("/") }
         channel = HerdrCoreWire.integer(result["channel"]).flatMap(UInt32.init(exactly:))
     }
 }
@@ -343,32 +346,32 @@ struct HerdrCoreTypedEventCursor {
         self.sequence = sequence
     }
 
-    /// One notification line. Nil means nothing for the consumer: a stale
-    /// event, a federated terminal or a notification this app does not know.
     mutating func decode(line: Data) throws -> HerdrCoreEvent? {
-        let envelope: JSONValue
+        try decode(line: line, using: JSONDecoder())
+    }
+
+    mutating func decode(line: Data, using decoder: JSONDecoder) throws -> HerdrCoreEvent? {
+        let decoded: DecodedNotification
         do {
-            envelope = try JSONDecoder().decode(JSONValue.self, from: line)
+            decoded = try decoder.decode(DecodedNotification.self, from: line)
+        } catch let error as TransportError {
+            throw error
         } catch {
             throw TransportError.malformedResponse(String(localized: "Herdr Core: Invalid event notification."))
         }
-        let method = envelope["method"]?.stringValue
-        guard method == "event" || method == "heartbeat" || method == "missed" else { return nil }
-        let params = envelope["params"] ?? .null
-        guard let next = HerdrCoreWire.integer(params["seq"]), next >= 0 else {
-            throw TransportError.malformedResponse(String(localized: "Herdr Core: An event has no sequence."))
-        }
-        // A heartbeat reports the core's current global sequence, not a
-        // delivered-event watermark. It can precede events already queued for
-        // this subscriber; advancing here would silently discard them.
-        if method == "heartbeat" { return .heartbeat(sequence: next) }
-        if method == "missed" {
+        switch decoded.kind {
+        case .ignored:
+            return nil
+        case .heartbeat(let next):
+            return .heartbeat(sequence: next)
+        case .missed(let snapshot):
+            sequence = snapshot.sequence
+            return .missed(snapshot)
+        case .event(let next, let event):
+            guard next > sequence else { return nil }
             sequence = next
-            return .missed(try HerdrCoreSnapshot(result: params))
+            return event
         }
-        guard next > sequence else { return nil }
-        sequence = next
-        return try Self.event(from: params)
     }
 
     private static let terminalKinds: Set<String> = [
@@ -376,54 +379,147 @@ struct HerdrCoreTypedEventCursor {
         "lost", "finished", "removed",
     ]
 
-    private static func event(from params: JSONValue) throws -> HerdrCoreEvent? {
-        guard let type = params["type"]?.stringValue else {
-            throw TransportError.malformedResponse(String(localized: "Herdr Core: An event has no type."))
+    private struct DecodedNotification: Decodable {
+        enum Kind {
+            case ignored
+            case heartbeat(Int)
+            case missed(HerdrCoreSnapshot)
+            case event(Int, HerdrCoreEvent?)
         }
-        let data = params["data"] ?? .null
-        if type == "doc" {
-            let document: DocumentData = try HerdrCoreWire.typed(data)
-            return .document(
-                name: document.name, version: document.version,
-                machine: params["machine"]?.stringValue)
+
+        let kind: Kind
+
+        private enum RootKeys: String, CodingKey {
+            case method, params
         }
-        guard let terminal = params["terminal"]?.stringValue, !terminal.isEmpty else {
-            // A newer core's kind need not be about one Terminal, as `doc` is not.
-            guard terminalKinds.contains(type) else { return .unknown(type: type) }
-            throw TransportError.malformedResponse(
-                String(localized: "Herdr Core: A terminal event has no terminal address."))
+
+        private enum ParamsKeys: String, CodingKey {
+            case seq, type, terminal, data, machine, terminals, channel
         }
-        guard !terminal.contains("/") else { return nil }
-        switch type {
-        case "created": return .created(try HerdrCoreWire.typed(data))
-        case "restarted": return .restarted(try HerdrCoreWire.typed(data))
-        case "size":
-            let size: SizeData = try HerdrCoreWire.typed(data)
-            return .size(terminal: terminal, columns: size.cols, rows: size.rows)
-        case "title":
-            let title: TitleData = try HerdrCoreWire.typed(data)
-            return .title(terminal: terminal, title: title.title)
-        case "foreground":
-            return .foreground(
-                terminal: terminal, data == .null ? nil : try HerdrCoreWire.typed(data))
-        case "status":
-            let status: StatusData = try HerdrCoreWire.typed(data)
-            return .status(
-                terminal: terminal, status.status, records: status.records ?? [:],
-                reported: status.reported ?? false)
-        case "turn":
-            let turn: TurnData = try HerdrCoreWire.typed(data)
-            return .turn(terminal: terminal, turn: turn.turn, state: turn.state)
-        case "labels":
-            let labels: LabelsData = try HerdrCoreWire.typed(data)
-            return .labels(terminal: terminal, labels.labels)
-        case "keep":
-            let keep: KeepData = try HerdrCoreWire.typed(data)
-            return .keep(terminal: terminal, keep.keep)
-        case "lost": return .lost(terminal: terminal, try HerdrCoreWire.typed(data))
-        case "finished": return .finished(terminal: terminal, try HerdrCoreWire.typed(data))
-        case "removed": return .removed(terminal: terminal)
-        default: return .unknown(type: type)
+
+        init(from decoder: any Decoder) throws {
+            let root = try decoder.container(keyedBy: RootKeys.self)
+            let method = try? root.decode(String.self, forKey: .method)
+            guard method == "event" || method == "heartbeat" || method == "missed" else {
+                kind = .ignored
+                return
+            }
+            guard let params = try? root.nestedContainer(keyedBy: ParamsKeys.self, forKey: .params),
+                let next = Self.decodeNonNegativeInteger(in: params, forKey: .seq)
+            else {
+                throw TransportError.malformedResponse(String(localized: "Herdr Core: An event has no sequence."))
+            }
+            if method == "heartbeat" {
+                kind = .heartbeat(next)
+                return
+            }
+            if method == "missed" {
+                guard let records = try? params.decode([HerdrCoreTerminalRecord].self, forKey: .terminals) else {
+                    throw TransportError.malformedResponse(String(localized: "Herdr Core: Invalid subscription snapshot."))
+                }
+                let channel = Self.decodeNonNegativeInteger(in: params, forKey: .channel).flatMap(UInt32.init(exactly:))
+                kind = .missed(HerdrCoreSnapshot(
+                    sequence: next,
+                    terminals: records.filter { !$0.address.contains("/") },
+                    channel: channel))
+                return
+            }
+            guard let type = try? params.decode(String.self, forKey: .type) else {
+                throw TransportError.malformedResponse(String(localized: "Herdr Core: An event has no type."))
+            }
+            if type == "doc" {
+                let document: DocumentData
+                do {
+                    document = try params.decode(DocumentData.self, forKey: .data)
+                } catch {
+                    throw TransportError.malformedResponse(String(localized: "Herdr Core: Invalid DocumentData."))
+                }
+                let machine = try? params.decode(String.self, forKey: .machine)
+                kind = .event(next, .document(name: document.name, version: document.version, machine: machine))
+                return
+            }
+            let terminal = try? params.decode(String.self, forKey: .terminal)
+            guard let terminal, !terminal.isEmpty else {
+                guard HerdrCoreTypedEventCursor.terminalKinds.contains(type) else {
+                    kind = .event(next, .unknown(type: type))
+                    return
+                }
+                throw TransportError.malformedResponse(
+                    String(localized: "Herdr Core: A terminal event has no terminal address."))
+            }
+            guard !terminal.contains("/") else {
+                kind = .event(next, nil)
+                return
+            }
+            kind = .event(next, try Self.decodeTerminalEvent(type: type, terminal: terminal, params: params))
+        }
+
+        private static func decodeTerminalEvent(
+            type: String,
+            terminal: String,
+            params: KeyedDecodingContainer<ParamsKeys>
+        ) throws -> HerdrCoreEvent {
+            do {
+                switch type {
+                case "created":
+                    return .created(try params.decode(HerdrCoreTerminalRecord.self, forKey: .data))
+                case "restarted":
+                    return .restarted(try params.decode(HerdrCoreTerminalRecord.self, forKey: .data))
+                case "size":
+                    let size = try params.decode(SizeData.self, forKey: .data)
+                    return .size(terminal: terminal, columns: size.cols, rows: size.rows)
+                case "title":
+                    let title = try params.decode(TitleData.self, forKey: .data)
+                    return .title(terminal: terminal, title: title.title)
+                case "foreground":
+                    if (try? params.decodeNil(forKey: .data)) == true || !params.contains(.data) {
+                        return .foreground(terminal: terminal, nil)
+                    }
+                    return .foreground(terminal: terminal, try params.decode(HerdrCoreForeground.self, forKey: .data))
+                case "status":
+                    let status = try params.decode(StatusData.self, forKey: .data)
+                    return .status(
+                        terminal: terminal, status.status, records: status.records ?? [:],
+                        reported: status.reported ?? false)
+                case "turn":
+                    let turn = try params.decode(TurnData.self, forKey: .data)
+                    return .turn(terminal: terminal, turn: turn.turn, state: turn.state)
+                case "labels":
+                    let labels = try params.decode(LabelsData.self, forKey: .data)
+                    return .labels(terminal: terminal, labels.labels)
+                case "keep":
+                    let keep = try params.decode(KeepData.self, forKey: .data)
+                    return .keep(terminal: terminal, keep.keep)
+                case "lost":
+                    return .lost(terminal: terminal, try params.decode(HerdrCoreTerminalEnd.self, forKey: .data))
+                case "finished":
+                    return .finished(terminal: terminal, try params.decode(HerdrCoreTerminalEnd.self, forKey: .data))
+                case "removed":
+                    return .removed(terminal: terminal)
+                default:
+                    return .unknown(type: type)
+                }
+            } catch {
+                throw TransportError.malformedResponse(String(localized: "Herdr Core: Invalid event payload."))
+            }
+        }
+
+        private static func decodeNonNegativeInteger(
+            in container: KeyedDecodingContainer<ParamsKeys>,
+            forKey key: ParamsKeys
+        ) -> Int? {
+            if let value = try? container.decode(Int.self, forKey: key), value >= 0 {
+                return value
+            }
+            if let number = try? container.decode(Double.self, forKey: key),
+                number.isFinite,
+                number.rounded(.towardZero) == number,
+                number >= 0,
+                number < Double(Int.max)
+            {
+                return Int(number)
+            }
+            return nil
         }
     }
 
@@ -472,19 +568,29 @@ struct HerdrCoreLineBuffer {
         self.maximumLineBytes = maximumLineBytes
     }
 
-    /// The lines these bytes complete, without their newlines. Blank lines are dropped.
     mutating func append(_ bytes: Data) throws -> [Data] {
         var lines: [Data] = []
         var start = bytes.startIndex
         while let newline = bytes[start...].firstIndex(of: 0x0A) {
-            pending.append(bytes.subdata(in: start..<newline))
-            try checkLength()
-            if !pending.isEmpty { lines.append(pending) }
-            pending = Data()
+            if pending.isEmpty {
+                let length = newline - start
+                guard length <= maximumLineBytes else {
+                    throw TransportError.malformedResponse(
+                        String(localized: "Herdr Core: An event line exceeds \(maximumLineBytes) bytes."))
+                }
+                if length > 0 { lines.append(bytes.subdata(in: start..<newline)) }
+            } else {
+                pending.append(bytes[start..<newline])
+                try checkLength()
+                if !pending.isEmpty { lines.append(pending) }
+                pending = Data()
+            }
             start = newline + 1
         }
-        pending.append(bytes.subdata(in: start..<bytes.endIndex))
-        try checkLength()
+        if start < bytes.endIndex {
+            pending.append(bytes[start..<bytes.endIndex])
+            try checkLength()
+        }
         return lines
     }
 
@@ -543,10 +649,11 @@ final class HerdrCoreEventStream: Sendable {
         let pump = Task {
             var cursor = HerdrCoreTypedEventCursor(snapshot: snapshot)
             var lines = HerdrCoreLineBuffer()
+            let decoder = JSONDecoder()
             do {
                 while let bytes = try await source.read() {
                     for line in try lines.append(bytes) {
-                        guard let event = try cursor.decode(line: line) else { continue }
+                        guard let event = try cursor.decode(line: line, using: decoder) else { continue }
                         if case .dropped = continuation.yield(event) {
                             _ = continuation.yield(.dropped)
                         }

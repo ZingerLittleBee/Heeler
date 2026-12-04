@@ -57,6 +57,9 @@ struct ShellTerminalView: View {
     /// Where this screen hears and measures the keyboard. Nil gives it one of
     /// its own on UIKit's center; a test passes one it drives.
     var keyboardInsetOverride: TerminalKeyboardInset? = nil
+    var localScreen: (@MainActor (String) -> ANSIScreen?)? = nil
+    var readScreenBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil
+    var hostLatency: (@MainActor () -> Duration?)? = nil
     let onBack: @MainActor () async -> Void
 
     /// An Agent's screen this one leaves for: one its shell started.
@@ -128,10 +131,13 @@ struct ShellTerminalView: View {
         screen.onPaste = { text, bracketed in
             store.requestPaste(text, bracketedPaste: bracketed)
         }
-        screen.onViewportTextChanged = { [passwordPrompts, noticeEdge = $sizeNoticeEdge] text in
+        screen.onViewportTextChanged = { [store, passwordPrompts, noticeEdge = $sizeNoticeEdge] text in
+            store.viewportTextDidChange(text)
             passwordPrompts.viewportDidChange(text)
-            let edge = TerminalSizeNotice.edge(forViewport: text)
-            if edge != noticeEdge.wrappedValue { noticeEdge.wrappedValue = edge }
+            if store.sizeNotice != nil || store.sizeReport?.isSetElsewhere == true {
+                let edge = TerminalSizeNotice.edge(forViewport: text)
+                if edge != noticeEdge.wrappedValue { noticeEdge.wrappedValue = edge }
+            }
         }
         screen.keyboardControl = keyboardControl
         screen.isLocalInputEnabled = true
@@ -315,6 +321,12 @@ struct ShellTerminalView: View {
                     .chromeColorScheme(for: themeAppearance),
                 edge: sizeNoticeEdge, top: sizeNoticeTop - terminalTopInset,
                 bottom: sizeNoticeBottom))
+            .onChange(of: store.sizeNotice != nil, initial: true) { _, hasNotice in
+                if hasNotice {
+                    let edge = TerminalSizeNotice.edge(forViewport: store.localViewportText ?? "")
+                    if edge != sizeNoticeEdge { sizeNoticeEdge = edge }
+                }
+            }
             .overlay(alignment: .bottomTrailing) { passwordButton }
             .overlay { statusOverlay }
             // Above the status dialog, whose dim would take every touch
@@ -386,6 +398,7 @@ struct ShellTerminalView: View {
                             Task { await goBack() }
                         } : nil,
                     actions: backHeaderActions,
+                    statusTitle: connectionRecoveryTitle,
                     controlPlacement: headerControlPlacement)
                 .environment(
                     \.colorScheme,
@@ -473,8 +486,14 @@ struct ShellTerminalView: View {
                 isPresenting: isConfirmingClose || store.pendingPaste != nil
                     || store.pasteErrorMessage != nil || passwordRequest != nil || isShowingTerminalOverview))
             .workspaceTerminalOverview(
-                isPresented: $isShowingTerminalOverview, drawer: workspaceDrawer,
-                screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
+                isPresented: $isShowingTerminalOverview,
+                drawer: workspaceDrawer,
+                screenColors: {
+                    terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance)
+                },
+                localScreen: localScreen,
+                readBatch: readScreenBatch,
+                hostLatency: hostLatency,
                 onPick: pickFromTerminalOverview)
             .onChange(of: activity.activationCount, initial: true) { _, _ in
                 store.didBecomeActive(
@@ -775,9 +794,18 @@ struct ShellTerminalView: View {
         keyboardControl.requestKeyboard()
     }
 
+    private var connectionRecoveryTitle: String? {
+        if store.terminalStatus == .reconnecting, store.hasRenderedOutput {
+            return String(localized: "Reconnecting…")
+        }
+        return nil
+    }
+
     @ViewBuilder
     private var statusOverlay: some View {
-        if let presentation = TerminalStatusPresentation(status: store.terminalStatus) {
+        if connectionRecoveryTitle == nil,
+            let presentation = TerminalStatusPresentation(status: store.terminalStatus)
+        {
             switch presentation.kind {
             case .connecting:
                 HostLinkStatus(

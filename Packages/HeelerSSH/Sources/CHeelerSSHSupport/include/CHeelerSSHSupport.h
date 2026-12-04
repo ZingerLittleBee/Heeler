@@ -32,4 +32,6 @@ void heeler_libssh2_set_send_callback(
     heeler_libssh2_send_callback callback
 );
 
+int heeler_socket_readable_bytes(int fd);
+
 #endif

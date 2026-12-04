@@ -187,10 +187,13 @@ final class AgentTerminalCache {
     }
 
     func activate(
-        _ entry: Entry, ownerID: UUID,
+        _ entry: Entry, ownerID: UUID, sceneID: UUID? = nil,
         isPresented: @escaping @MainActor () -> Bool = { true }
     ) {
         guard entries[entry.agentID] === entry, entry.presentationOwnerID == ownerID else { return }
+        if let sceneID {
+            entry.presentationSceneID = sceneID
+        }
         entry.expiry?.cancel()
         entry.expiry = nil
         entry.lifetime.visible = true
@@ -231,6 +234,14 @@ final class AgentTerminalCache {
         release(entry, ownerID: ownerID, keepingKeyboard: keepingKeyboard)
     }
 
+    func localViewportText(hostID: Host.ID, paneID: String) -> String? {
+        let id = ConsoleAgent.ID(hostID: hostID, paneID: paneID)
+        guard let entry = entries[id], entry.attach.terminalStatus == .live,
+            let text = entry.attach.localViewportText, !text.isEmpty
+        else { return nil }
+        return text
+    }
+
     @discardableResult
     func beginRemoveHost(_ hostID: Host.ID) -> Task<Void, Never> {
         let identities = Set(entries.keys).union(teardowns.keys).filter { $0.hostID == hostID }
@@ -244,9 +255,13 @@ final class AgentTerminalCache {
             return nil
         }
         return Task { @MainActor [weak self] in
+            await withTaskGroup(of: Void.self) { group in
+                for (_, task) in tasks {
+                    group.addTask { await task.value }
+                }
+            }
+            guard let self else { return }
             for (id, task) in tasks {
-                await task.value
-                guard let self else { continue }
                 if self.teardowns[id] == task {
                     self.teardowns[id] = nil
                 }
@@ -260,39 +275,58 @@ final class AgentTerminalCache {
 
     func suspend() async {
         let hosts = Set(entries.keys.map(\.hostID)).union(teardowns.keys.map(\.hostID))
-        for hostID in hosts { await removeHost(hostID) }
+        let tasks = hosts.map { beginRemoveHost($0) }
+        await withTaskGroup(of: Void.self) { group in
+            for task in tasks {
+                group.addTask { await task.value }
+            }
+        }
     }
 
     func transportGenerationDidChange(
         _ generation: UInt64?, for hostID: Host.ID,
         isCurrent: @escaping @MainActor () -> Bool = { true }
     ) async {
+        guard isCurrent() else { return }
+        var evictions: [Task<Void, Never>] = []
         for entry in entries.values.filter({ $0.agentID.hostID == hostID }) {
-            guard isCurrent() else { return }
             if entry.lifetime.visible {
                 entry.attach.transportGenerationDidChange(generation)
             } else {
-                await evict(entry).value
+                evictions.append(evict(entry))
+            }
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for task in evictions {
+                group.addTask { await task.value }
             }
         }
     }
 
-    /// `tmuxServerInstance` is set only on tmux Hosts, where a server restart over
-    /// the same SSH connection can reuse `%0` without bumping `transportGeneration`.
     func reconcile(
         hostID: Host.ID, agents: [ConsoleAgent], tmuxServerInstance: String? = nil,
         isCurrent: @escaping @MainActor () -> Bool = { true }
     ) async {
+        guard isCurrent() else { return }
+        let livePairs = Set(agents.map { ReconcileKey(agentID: $0.id, terminalID: $0.agent.terminalID) })
+        var evictions: [Task<Void, Never>] = []
         for entry in entries.values.filter({ $0.agentID.hostID == hostID }) {
-            guard isCurrent() else { return }
             let leftServer = !entry.lifetime.visible
                 && tmuxServerInstance.map { !entry.corePin.admits($0) } == true
-            if leftServer || !agents.contains(where: {
-                $0.id == entry.agentID && $0.agent.terminalID == entry.terminalID
-            }) {
-                await evict(entry).value
+            if leftServer || !livePairs.contains(ReconcileKey(agentID: entry.agentID, terminalID: entry.terminalID)) {
+                evictions.append(evict(entry))
             }
         }
+        await withTaskGroup(of: Void.self) { group in
+            for task in evictions {
+                group.addTask { await task.value }
+            }
+        }
+    }
+
+    private struct ReconcileKey: Hashable {
+        let agentID: ConsoleAgent.ID
+        let terminalID: String
     }
 
     private func key(for entry: Entry) -> TerminalRetentionBudget.Key {

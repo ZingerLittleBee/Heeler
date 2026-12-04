@@ -33,11 +33,17 @@ struct HerdrCoreServerInfo: Equatable, Sendable {
             ]))
     }
 
-    /// A reply's result, with the kinds that mean an older core mapped to
-    /// `HerdrCoreUpdateRequired`.
     static func result(from data: Data, id: String) throws -> JSONValue {
         do {
             return try HerdrCoreWire.result(from: data, id: id)
+        } catch let error as HerdrAPIError where updateRequiredKinds.contains(error.code) {
+            throw HerdrCoreUpdateRequired(kind: error.code)
+        }
+    }
+
+    static func result(from envelope: JSONValue, id: String) throws -> JSONValue {
+        do {
+            return try HerdrCoreWire.result(from: envelope, id: id)
         } catch let error as HerdrAPIError where updateRequiredKinds.contains(error.code) {
             throw HerdrCoreUpdateRequired(kind: error.code)
         }

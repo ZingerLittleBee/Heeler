@@ -67,7 +67,7 @@ actor RexInventoryFollower {
     /// events, and before the inventory applies it. `publish` hears each
     /// inventory in order.
     init(
-        link: RexControlLink, carrying: [RexPaneAddress: RexTerminalDetails] = [:], maxReadsInFlight: Int = 16,
+        link: RexControlLink, carrying: [RexPaneAddress: RexTerminalDetails] = [:], maxReadsInFlight: Int = 4,
         prioritizedAddresses: Set<RexPaneAddress> = [],
         initialListing: Task<Result<RexResponse, any Error>, Never>? = nil,
         readDeadline: RexDeliveryDeadline = .sharedLinkRead, firstReadRetryDelay: Duration = .seconds(2),

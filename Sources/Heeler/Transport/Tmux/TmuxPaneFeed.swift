@@ -63,6 +63,7 @@ struct TmuxPaneFeed: Sendable {
     private let session: String
     private var viewRows: Int
     private let wantsHistory: Bool
+    private let historyFirst: Bool
     private var nextTag: UInt64 = 1
     private var purposes: [UInt64: Purpose] = [:]
     private var generation: UInt64 = 0
@@ -80,13 +81,16 @@ struct TmuxPaneFeed: Sendable {
     private var ended = false
     private(set) var paneSize: (columns: Int, rows: Int)?
 
-    /// `includingHistory` when the terminal has no history of the Pane yet.
-    init(pane: String, window: String, session: String, viewRows: Int, includingHistory: Bool) {
+    init(
+        pane: String, window: String, session: String, viewRows: Int, includingHistory: Bool,
+        historyFirst: Bool = false
+    ) {
         self.pane = pane
         self.window = window
         self.session = session
         self.viewRows = viewRows
         wantsHistory = includingHistory
+        self.historyFirst = historyFirst
     }
 
     /// Asks where the Pane's window is linked: a row per session, saying
@@ -149,7 +153,7 @@ struct TmuxPaneFeed: Sendable {
         generation += 1
         attempts += 1
         let needsHistory = wantsHistory && !painted && capturedHistory == nil
-        let steps = TmuxPanePaint.steps(includingHistory: needsHistory)
+        let steps = TmuxPanePaint.orderedSteps(includingHistory: needsHistory, historyFirst: historyFirst)
         paint = Paint(generation: generation, steps: steps)
         return steps.map { send(TmuxPanePaint.command($0, pane: pane), for: .paint(generation: generation, step: $0)) }
     }

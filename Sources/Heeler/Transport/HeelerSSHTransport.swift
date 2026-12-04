@@ -327,6 +327,9 @@ final class HeelerSSHAttachOutputGate: Sendable {
                             state.buffered.removeAll(keepingCapacity: true)
                             state.bufferedIndex = 0
                             state.bufferedBytes = 0
+                        } else if state.bufferedIndex >= 64, state.bufferedIndex * 2 >= state.buffered.count {
+                            state.buffered.removeFirst(state.bufferedIndex)
+                            state.bufferedIndex = 0
                         }
                         if state.bufferedBytes <= Self.lowWaterBytes, let producer = state.producerWaiter {
                             state.producerWaiter = nil
@@ -578,6 +581,9 @@ actor HeelerSSHTransport: Transport {
                 settings: settings, preferredRoute: preferredRoute, gate: gate)
             connection = won.connection
             index = won.index
+            if let routeLease {
+                await routeLease.leases.publishDiscoveredRoute(index, for: routeLease.host)
+            }
         }
         do {
             try await authenticate(
@@ -1146,7 +1152,7 @@ actor HeelerSSHTransport: Transport {
             // acquire a counted slot on the healthy client.
             let opening = Task { () throws -> Void in
                 defer { sessionFileClientOpening = nil }
-                let lease = try await channelAdmission.acquire(.ordinarySession, priority: .interactive)
+                let lease = try await channelAdmission.acquire(.ordinarySession, priority: .normal)
                 let client: SSHSFTPClient
                 do {
                     client = try await openSFTP()
@@ -3284,7 +3290,9 @@ actor HeelerSSHTransport: Transport {
                         exec = try await self.connection.openExec(
                             command: PowerShellCommand.herdr(
                                 arguments: ["remote-api-bridge"], socketPath: socketPath,
-                                location: self.socketLocation, streaming: true), timeout: timeout)
+                                location: self.socketLocation, streaming: true),
+                            timeout: timeout,
+                            interactive: priority == .interactive)
                     } catch { throw await self.mapOperationError(error) }
                     let channel = BootstrappedExecChannel(channel: exec)
                     do {
@@ -4090,12 +4098,15 @@ actor HeelerSSHTransport: Transport {
                 let exec = try await connection.openExec(
                     command: PowerShellCommand.herdr(
                         arguments: ["remote-api-bridge"], socketPath: socketPath,
-                        location: socketLocation, streaming: true), timeout: requestTimeout)
+                        location: socketLocation, streaming: true),
+                    timeout: requestTimeout,
+                    interactive: false)
                 channel = BootstrappedExecChannel(channel: exec)
             } else {
                 channel = try await connection.openStreamLocal(
                     socketPath: socketPath,
-                    timeout: requestTimeout)
+                    timeout: requestTimeout,
+                    interactive: false)
             }
         } catch SSHError.streamLocalOpenFailed {
             throw try await classifyStreamLocalOpenFailure(socketPath: socketPath)
@@ -4260,7 +4271,7 @@ actor HeelerSSHTransport: Transport {
         var admissionLease: SSHChannelAdmissionLease?
 
         do {
-            let lease = try await channelAdmission.acquire(.attach)
+            let lease = try await channelAdmission.acquire(.attach, priority: .interactive)
             admissionLease = lease
             let socketPath = try await resolvedSocketPath()
             let selectedAttachCommand = Self.attachCommand(
@@ -4561,6 +4572,7 @@ actor HeelerSSHTransport: Transport {
             group.addTask {
                 do {
                     try await input.pump(
+                        coalesceKeystrokes: true,
                         write: { data in
                             try await channel.write(data, timeout: requestTimeout)
                         },
@@ -4606,7 +4618,7 @@ actor HeelerSSHTransport: Transport {
                         let bytes: Data?
                         do {
                             bytes = try await channel.read(
-                                maximumBytes: 32 * 1024,
+                                maximumBytes: 64 * 1024,
                                 timeout: Self.streamReadSafetyTimeout)
                         } catch SSHError.timedOut {
                             continue
@@ -4697,7 +4709,10 @@ extension HeelerSSHTransport: TmuxHostConnection {
         let timeout = requestTimeout
         let channel = try await channelAdmission.admitSessionExec {
             do {
-                return try await self.connection.openExec(command: Self.gitScriptCommand, timeout: timeout)
+                return try await self.connection.openExec(
+                    command: Self.gitScriptCommand,
+                    timeout: timeout,
+                    interactive: false)
             } catch {
                 throw await self.mapOperationError(error)
             }
@@ -5058,7 +5073,7 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
             HostProcessReader.script(request, nonce: nonce), feature: String(localized: "Agent permission modes"),
             deadline: .seconds(12), remoteSeconds: 8,
             timeoutMarkerPrefix: "__HEELER_PROCESS_READ_TIMEOUT_", timedOut: .hostFileTimedOut,
-            priority: .interactive)
+            priority: .normal)
         guard result.exitStatus == 0 else { return [:] }
         return try HostProcessReader.parse(stdout: result.stdout, nonce: nonce, request: request)
     }
@@ -5071,28 +5086,26 @@ extension HeelerSSHTransport: HerdrCoreHostConnection {
             try HostConversationScan.script(request), feature: String(localized: "Resume Conversation"),
             deadline: HostConversationScan.deadline, remoteSeconds: HostConversationScan.remoteSeconds,
             timeoutMarkerPrefix: "__HEELER_RESUME_SCAN_TIMEOUT_", timedOut: .hostFileTimedOut,
-            priority: .interactive)
+            priority: .normal)
         guard result.exitStatus == 0 else {
             throw TransportError.hostFeatureUnavailable(feature: String(localized: "Resume Conversation"))
         }
         return try HostConversationScan.parse(stdout: result.stdout, request: request)
     }
 
-    /// One bounded exec of a native Windows process read's command.
     private func runWindowsProcessRead(_ command: String) async throws -> GitExecResult {
         let bound = WindowsHostExec.processRead.bound
         let result = try await withRequestDeadline(timeout: bound) {
-            try await self.runExec(command, timeout: bound, priority: .interactive)
+            try await self.runExec(command, timeout: bound, priority: .normal)
         }
         return GitExecResult(stdout: result.stdout, stderr: result.stderr, exitStatus: result.exitStatus)
     }
 
-    /// One bounded exec. A process read takes a shell, `od` and `awk`, or `perl`.
     func runHostProcessRead(_ script: Data) async throws -> GitExecResult {
         try await runBoundedScript(
             script, feature: String(localized: "Herdr Core Hosts"), deadline: .seconds(12), remoteSeconds: 8,
             timeoutMarkerPrefix: "__HEELER_PROCESS_READ_TIMEOUT_", timedOut: .timedOut,
-            priority: .interactive)
+            priority: .normal)
     }
 
     /// One bounded exec, cut off on the Host if a startup file waits for input
@@ -5381,10 +5394,8 @@ private struct SSHPortPreviewStream: PortPreviewStream {
     func read() async throws -> Data? {
         while true {
             do {
-                return try await channel.read(maximumBytes: 32 * 1024, timeout: .seconds(5))
+                return try await channel.read(maximumBytes: 32 * 1024, timeout: .seconds(60))
             } catch SSHError.timedOut {
-                // A quiet connection, such as a live-reload socket between
-                // edits, is not a failed one.
                 continue
             }
         }
@@ -5420,23 +5431,21 @@ extension HeelerSSHTransport: PortPreviewConnection {
         }
     }
 
-    /// One bounded exec: a shell, and `ss` or `lsof`.
     func runListeningPortsRead(_ script: Data) async throws -> GitExecResult {
         try await runBoundedScript(
             script, feature: String(localized: "Ports"), deadline: .seconds(12), remoteSeconds: 8,
             timeoutMarkerPrefix: "__HEELER_PORTS_READ_TIMEOUT_", timedOut: .hostFileTimedOut,
-            priority: .interactive)
+            priority: .normal)
     }
 
-    /// An exec that only exits. A Host that does not answer it in the wait
-    /// is treated as gone, which costs a slow one a new connection.
     func answers() async -> Bool {
         guard connected else { return false }
-        do {
-            _ = try await runExec("exit 0", timeout: .seconds(4), priority: .interactive)
-            return true
-        } catch {
-            return false
+        let alive = await connection.probeLiveness(
+            recentActivityWindow: .seconds(3),
+            timeout: .seconds(8))
+        if !alive, !(await connection.isConnected) {
+            connected = false
         }
+        return alive
     }
 }

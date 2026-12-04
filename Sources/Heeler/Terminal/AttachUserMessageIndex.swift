@@ -100,8 +100,8 @@ final class AttachUserMessageIndex {
         }
     }
 
-    /// Oldest entries are dropped past this so a long session stays bounded.
     static let maximumEntryCount = 200
+    static let maximumPendingBytes = 4 * 1_024
 
     /// TUIs may truncate or reflow a long message; matching the whole
     /// normalised entry would miss those frames. This many leading characters
@@ -151,13 +151,6 @@ final class AttachUserMessageIndex {
         case ss3
     }
 
-    /// Bytes the app is about to write to the Attach PTY. Printable content
-    /// accumulates; a keystroke carriage return or line feed closes the
-    /// pending line. Newlines inside a Composer insert, Snippet, or Paste are
-    /// content. The Esc quick key cancels a Composer-inserted pending line.
-    /// A keystroke write that ends on an unresolved ESC does the same when
-    /// that pending line is a Composer insert (hardware Esc); keystroke
-    /// pending keeps CSI/SS3 split-tolerant scanning.
     func observeOutgoing(_ data: Data, source: OutgoingSource = .keystroke) {
         if source == .escapeKey {
             if pendingSource == .composerInsert {
@@ -167,17 +160,68 @@ final class AttachUserMessageIndex {
             return
         }
 
-        var bytes: [UInt8]
-        if utf8Remainder.isEmpty {
-            bytes = Array(data)
-        } else {
-            bytes = utf8Remainder
-            bytes.append(contentsOf: data)
-            utf8Remainder.removeAll(keepingCapacity: true)
+        guard !data.isEmpty else { return }
+
+        data.withUnsafeBytes { rawBuffer in
+            let bytes = rawBuffer.bindMemory(to: UInt8.self)
+            guard !bytes.isEmpty else { return }
+
+            var startOffset = 0
+            if !utf8Remainder.isEmpty {
+                let previousCount = utf8Remainder.count
+                let take = min(4 - previousCount, bytes.count)
+                var prefix = utf8Remainder
+                utf8Remainder.removeAll(keepingCapacity: true)
+                prefix.append(contentsOf: bytes[0..<take])
+
+                var prefixIndex = 0
+                while prefixIndex < previousCount {
+                    let result = prefix.withUnsafeBufferPointer {
+                        Self.validateUTF8($0, at: prefixIndex)
+                    }
+                    switch result {
+                    case .incomplete:
+                        utf8Remainder = Array(prefix[prefixIndex...])
+                        return
+                    case .valid(let width):
+                        let slice = prefix[prefixIndex..<(prefixIndex + width)]
+                        slice.withUnsafeBufferPointer { appendPendingUTF8($0, source: source) }
+                        let consumedFromBytes = max(0, prefixIndex + width - previousCount)
+                        startOffset = consumedFromBytes
+                        prefixIndex = previousCount
+                    case .invalid:
+                        prefixIndex += 1
+                    }
+                }
+            }
+
+            scanContiguous(bytes, startOffset: startOffset, source: source)
         }
 
-        var offset = 0
-        while offset < bytes.count {
+        if scanState == .escape, pendingSource == .composerInsert {
+            cancelPending()
+            scanState = .text
+        }
+    }
+
+    private func scanContiguous(
+        _ bytes: UnsafeBufferPointer<UInt8>,
+        startOffset: Int,
+        source: OutgoingSource
+    ) {
+        let count = bytes.count
+        var offset = startOffset
+        var runStart: Int?
+
+        func flushRun(upTo end: Int) {
+            guard let start = runStart else { return }
+            runStart = nil
+            if end > start {
+                appendPendingUTF8(UnsafeBufferPointer(rebasing: bytes[start..<end]), source: source)
+            }
+        }
+
+        while offset < count {
             switch scanState {
             case .escape:
                 switch bytes[offset] {
@@ -188,8 +232,6 @@ final class AttachUserMessageIndex {
                     scanState = .ss3
                     offset += 1
                 default:
-                    // Raw ESC that is not CSI/SS3. Skip it; do not infer the
-                    // Esc key. Cancellation is `.escapeKey` provenance.
                     scanState = .text
                 }
                 continue
@@ -214,6 +256,29 @@ final class AttachUserMessageIndex {
             }
 
             let byte = bytes[offset]
+            if byte >= 0x20 && byte < 0x7F {
+                if runStart == nil { runStart = offset }
+                offset += 1
+                continue
+            }
+            if byte >= 0xC2 && byte <= 0xF4 {
+                switch Self.validateUTF8(bytes, at: offset) {
+                case .valid(let width):
+                    if runStart == nil { runStart = offset }
+                    offset += width
+                case .incomplete:
+                    flushRun(upTo: offset)
+                    utf8Remainder = Array(bytes[offset..<count])
+                    return
+                case .invalid:
+                    flushRun(upTo: offset)
+                    offset += 1
+                }
+                continue
+            }
+
+            flushRun(upTo: offset)
+
             if byte == 0x1B {
                 scanState = .escape
                 offset += 1
@@ -261,33 +326,10 @@ final class AttachUserMessageIndex {
                 offset += 1
                 continue
             }
-            if byte < 0x20 {
-                offset += 1
-                continue
-            }
-            if byte < 0x80 {
-                appendPending(Character(Unicode.Scalar(byte)), source: source)
-                offset += 1
-                continue
-            }
+            offset += 1
+        }
 
-            switch Self.utf8Step(bytes, at: offset) {
-            case .incomplete:
-                utf8Remainder = Array(bytes[offset...])
-                return
-            case .invalid:
-                offset += 1
-            case .scalar(let scalar, let width):
-                appendPending(Character(scalar), source: source)
-                offset += width
-            }
-        }
-        // Hardware Esc arrives as a keystroke write of `0x1B`. If the pending
-        // line is a Composer insert, that is cancel, not CSI lookahead.
-        if scanState == .escape, pendingSource == .composerInsert {
-            cancelPending()
-            scanState = .text
-        }
+        flushRun(upTo: count)
     }
 
     /// A message delivered out of band — the Composer's `agent.prompt` path,
@@ -389,7 +431,27 @@ final class AttachUserMessageIndex {
         if pendingText.isEmpty || source == .composerInsert {
             pendingSource = source
         }
+        guard pendingText.utf8.count < Self.maximumPendingBytes else { return }
         pendingText.append(character)
+    }
+
+    private func appendPendingUTF8(_ slice: UnsafeBufferPointer<UInt8>, source: OutgoingSource) {
+        guard !slice.isEmpty else { return }
+        if pendingText.isEmpty || source == .composerInsert {
+            pendingSource = source
+        }
+        let remaining = Self.maximumPendingBytes - pendingText.utf8.count
+        guard remaining > 0 else { return }
+        if slice.count <= remaining {
+            pendingText.append(String(decoding: slice, as: UTF8.self))
+            return
+        }
+        var limit = remaining
+        while limit > 0 && (slice[limit] & 0xC0) == 0x80 {
+            limit -= 1
+        }
+        guard limit > 0 else { return }
+        pendingText.append(String(decoding: UnsafeBufferPointer(rebasing: slice[0..<limit]), as: UTF8.self))
     }
 
     private static func newlineIsContent(_ source: OutgoingSource) -> Bool {
@@ -498,36 +560,51 @@ final class AttachUserMessageIndex {
         (0x2500...0x259F).contains(scalar.value)
     }
 
-    private enum UTF8Step {
-        case scalar(Unicode.Scalar, width: Int)
+    private enum UTF8Validation {
+        case valid(width: Int)
         case incomplete
         case invalid
     }
 
-    private static func utf8Step(_ bytes: [UInt8], at offset: Int) -> UTF8Step {
+    private static func validateUTF8(_ bytes: UnsafeBufferPointer<UInt8>, at offset: Int) -> UTF8Validation {
         let lead = bytes[offset]
         let available = bytes.count - offset
-        let width: Int
         switch lead {
         case 0xC2...0xDF:
-            width = 2
+            guard available >= 2 else { return .incomplete }
+            return (0x80...0xBF).contains(bytes[offset + 1]) ? .valid(width: 2) : .invalid
         case 0xE0...0xEF:
-            width = 3
+            guard available >= 2 else { return .incomplete }
+            let b1 = bytes[offset + 1]
+            let validB1: Bool
+            if lead == 0xE0 {
+                validB1 = (0xA0...0xBF).contains(b1)
+            } else if lead == 0xED {
+                validB1 = (0x80...0x9F).contains(b1)
+            } else {
+                validB1 = (0x80...0xBF).contains(b1)
+            }
+            guard validB1 else { return .invalid }
+            guard available >= 3 else { return .incomplete }
+            return (0x80...0xBF).contains(bytes[offset + 2]) ? .valid(width: 3) : .invalid
         case 0xF0...0xF4:
-            width = 4
+            guard available >= 2 else { return .incomplete }
+            let b1 = bytes[offset + 1]
+            let validB1: Bool
+            if lead == 0xF0 {
+                validB1 = (0x90...0xBF).contains(b1)
+            } else if lead == 0xF4 {
+                validB1 = (0x80...0x8F).contains(b1)
+            } else {
+                validB1 = (0x80...0xBF).contains(b1)
+            }
+            guard validB1 else { return .invalid }
+            guard available >= 3 else { return .incomplete }
+            guard (0x80...0xBF).contains(bytes[offset + 2]) else { return .invalid }
+            guard available >= 4 else { return .incomplete }
+            return (0x80...0xBF).contains(bytes[offset + 3]) ? .valid(width: 4) : .invalid
         default:
             return .invalid
         }
-        if available < width {
-            return .incomplete
-        }
-        let slice = Data(bytes[offset..<(offset + width)])
-        guard let decoded = String(data: slice, encoding: .utf8),
-            let scalar = decoded.unicodeScalars.first,
-            decoded.unicodeScalars.count == 1
-        else {
-            return .invalid
-        }
-        return .scalar(scalar, width: width)
     }
 }

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Synchronization
 
@@ -311,29 +312,41 @@ struct AttachExitDiagnostic {
     /// A trailing escape sequence that may be an incomplete mode switch.
     private var carried: [UInt8] = []
 
-    /// Feeds the next chunk of attach output, in arrival order.
     mutating func record(_ chunk: Data) {
         guard !chunk.isEmpty else { return }
+        if carried.isEmpty {
+            chunk.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+                scan(UnsafeBufferPointer(start: base, count: raw.count))
+            }
+            return
+        }
         var bytes = carried
         carried = []
         bytes.append(contentsOf: chunk)
+        bytes.withUnsafeBufferPointer { scan($0) }
+    }
 
+    private mutating func scan(_ bytes: UnsafeBufferPointer<UInt8>) {
+        guard let base = bytes.baseAddress else { return }
+        let count = bytes.count
         var index = 0
         var runStart = 0
-        while index < bytes.count {
-            guard bytes[index] == 0x1B else {
-                index += 1
-                continue
+        while index < count {
+            guard let found = memchr(base.advanced(by: index), 0x1B, count - index) else {
+                retain(bytes, from: runStart, to: count)
+                return
             }
-            switch Self.modeSwitch(in: bytes, at: index) {
+            let escIndex = UnsafePointer(found.assumingMemoryBound(to: UInt8.self)) - base
+            switch Self.modeSwitch(in: bytes, at: escIndex) {
             case .incomplete:
-                retain(bytes[runStart..<index])
-                carried = Array(bytes[index...])
+                retain(bytes, from: runStart, to: escIndex)
+                carried = Array(UnsafeBufferPointer(rebasing: bytes[escIndex..<count]))
                 return
             case .notAModeSwitch:
-                index += 1
+                index = escIndex + 1
             case .modeSwitch(let entersAlternateScreen, let end):
-                retain(bytes[runStart..<index])
+                retain(bytes, from: runStart, to: escIndex)
                 if let entersAlternateScreen {
                     if entersAlternateScreen != isInAlternateScreen {
                         retained = []
@@ -345,7 +358,7 @@ struct AttachExitDiagnostic {
                 runStart = end
             }
         }
-        retain(bytes[runStart...])
+        retain(bytes, from: runStart, to: count)
     }
 
     /// The line to quote, or nil when the command left nothing quotable.
@@ -391,10 +404,9 @@ struct AttachExitDiagnostic {
         return lowered.hasPrefix("note:") || lowered.hasPrefix("for more information")
     }
 
-    private mutating func retain(_ bytes: ArraySlice<UInt8>) {
-        guard !isInAlternateScreen, !bytes.isEmpty else { return }
-        retained.append(contentsOf: bytes)
-        // Trim in batches so a long stream is not shifted on every chunk.
+    private mutating func retain(_ bytes: UnsafeBufferPointer<UInt8>, from start: Int, to end: Int) {
+        guard !isInAlternateScreen, end > start else { return }
+        retained.append(contentsOf: UnsafeBufferPointer(rebasing: bytes[start..<end]))
         if retained.count > 2 * Self.maximumRetainedBytes {
             retained.removeFirst(retained.count - Self.maximumRetainedBytes)
             didTruncate = true
@@ -404,35 +416,36 @@ struct AttachExitDiagnostic {
     private enum ModeSwitchScan {
         case incomplete
         case notAModeSwitch
-        /// A DEC private mode set or reset ending before `end`. The flag is
-        /// nil when it names no alternate-screen mode.
         case modeSwitch(entersAlternateScreen: Bool?, end: Int)
     }
 
-    /// Recognizes `ESC [ ? Pm h` and `ESC [ ? Pm l` at `start`. Modes 1049,
-    /// 1047, and 47 all switch to the alternate screen.
-    private static func modeSwitch(in bytes: [UInt8], at start: Int) -> ModeSwitchScan {
-        let introducer: [UInt8] = [0x1B, UInt8(ascii: "["), UInt8(ascii: "?")]
-        for offset in 1..<introducer.count {
-            guard start + offset < bytes.count else {
-                return bytes.count - start <= maximumCarriedBytes ? .incomplete : .notAModeSwitch
-            }
-            guard bytes[start + offset] == introducer[offset] else { return .notAModeSwitch }
+    private static func modeSwitch(in bytes: UnsafeBufferPointer<UInt8>, at start: Int) -> ModeSwitchScan {
+        let count = bytes.count
+        if start + 1 >= count {
+            return count - start <= maximumCarriedBytes ? .incomplete : .notAModeSwitch
         }
-        var index = start + introducer.count
-        var parameters: [Int] = []
+        guard bytes[start + 1] == UInt8(ascii: "[") else { return .notAModeSwitch }
+        if start + 2 >= count {
+            return count - start <= maximumCarriedBytes ? .incomplete : .notAModeSwitch
+        }
+        guard bytes[start + 2] == UInt8(ascii: "?") else { return .notAModeSwitch }
+        var index = start + 3
+        var switchesScreen = false
         var current = 0
-        while index < bytes.count {
+        while index < count {
             let byte = bytes[index]
             switch byte {
             case UInt8(ascii: "0")...UInt8(ascii: "9"):
                 current = min(current * 10 + Int(byte - UInt8(ascii: "0")), 100_000)
             case UInt8(ascii: ";"):
-                parameters.append(current)
+                if current == 1049 || current == 1047 || current == 47 {
+                    switchesScreen = true
+                }
                 current = 0
             case UInt8(ascii: "h"), UInt8(ascii: "l"):
-                parameters.append(current)
-                let switchesScreen = parameters.contains { [1049, 1047, 47].contains($0) }
+                if current == 1049 || current == 1047 || current == 47 {
+                    switchesScreen = true
+                }
                 return .modeSwitch(
                     entersAlternateScreen: switchesScreen ? byte == UInt8(ascii: "h") : nil,
                     end: index + 1)
@@ -617,10 +630,11 @@ final class TerminalAttachInputQueue: Sendable {
         var reliable: [ReliableItem] = []
         var pendingScroll: PendingScroll?
         var waiter: CheckedContinuation<Void, Never>?
+        var scrollPaceWaiter: CheckedContinuation<Void, Never>?
+        var scrollPaceGeneration: UInt64 = 0
+        var scrollPaceElapsed = false
         var isFinished = false
-        /// The item the writer is working on, when someone waits to hear of it.
         var inFlightAcknowledgement: Acknowledgement?
-        /// Nothing will write what is queued from now on.
         var hasStoppedPumping = false
     }
 
@@ -811,16 +825,18 @@ final class TerminalAttachInputQueue: Sendable {
 
     func finish() {
         var waiter: CheckedContinuation<Void, Never>?
+        var paceWaiter: CheckedContinuation<Void, Never>?
         state.withLock { state in
             guard !state.isFinished else { return }
             state.isFinished = true
-            // Explicit shutdown still drains reliable input already accepted
-            // by the session. Only ephemeral scroll momentum is abandoned.
             state.pendingScroll = nil
             waiter = state.waiter
             state.waiter = nil
+            paceWaiter = state.scrollPaceWaiter
+            state.scrollPaceWaiter = nil
         }
         waiter?.resume()
+        paceWaiter?.resume()
     }
 
     private func enqueueReliable(
@@ -828,6 +844,7 @@ final class TerminalAttachInputQueue: Sendable {
         discardingPendingScroll: Bool
     ) {
         var waiter: CheckedContinuation<Void, Never>?
+        var paceWaiter: CheckedContinuation<Void, Never>?
         var refused: Acknowledgement?
         state.withLock { state in
             guard !state.isFinished, !state.hasStoppedPumping else {
@@ -837,12 +854,24 @@ final class TerminalAttachInputQueue: Sendable {
             if discardingPendingScroll {
                 state.pendingScroll = nil
             }
-            state.reliable.append(item)
+            if item.acknowledgement == nil,
+                case .input(.resize) = item.payload,
+                let last = state.reliable.last,
+                last.acknowledgement == nil,
+                case .input(.resize) = last.payload
+            {
+                state.reliable[state.reliable.count - 1] = item
+            } else {
+                state.reliable.append(item)
+            }
             waiter = state.waiter
             state.waiter = nil
+            paceWaiter = state.scrollPaceWaiter
+            state.scrollPaceWaiter = nil
         }
         refused?.resume(throwing: TerminalAttachInputError.sessionEnded)
         waiter?.resume()
+        paceWaiter?.resume()
     }
 
     private func finishInFlight(_ result: Result<Void, any Error>) {
@@ -853,27 +882,80 @@ final class TerminalAttachInputQueue: Sendable {
         acknowledgement?.resume(with: result)
     }
 
-    /// Whoever waits on bytes no writer will take hears so now.
     private func stopPumping() {
+        var paceWaiter: CheckedContinuation<Void, Never>?
         let abandoned = state.withLock { state -> [Acknowledgement] in
             state.hasStoppedPumping = true
+            paceWaiter = state.scrollPaceWaiter
+            state.scrollPaceWaiter = nil
             defer {
                 state.inFlightAcknowledgement = nil
                 state.reliable.removeAll()
             }
             return ([state.inFlightAcknowledgement] + state.reliable.map(\.acknowledgement)).compactMap { $0 }
         }
+        paceWaiter?.resume()
         for acknowledgement in abandoned {
             acknowledgement.resume(throwing: TerminalAttachInputError.sessionEnded)
         }
     }
 
-    /// Drains the queue onto a live PTY channel until the queue finishes or
-    /// the task is cancelled. Scroll batches are paced so momentum cannot
-    /// monopolize the channel ahead of keystrokes. A write that throws
-    /// `TerminalAttachInputError.notSent` is skipped; any other error ends
-    /// the pump.
+    private func wakeScrollPace() {
+        let waiter = state.withLock { state -> CheckedContinuation<Void, Never>? in
+            state.scrollPaceElapsed = true
+            defer { state.scrollPaceWaiter = nil }
+            return state.scrollPaceWaiter
+        }
+        waiter?.resume()
+    }
+
+    private func expireScrollPace(generation: UInt64) {
+        let waiter = state.withLock { state -> CheckedContinuation<Void, Never>? in
+            guard state.scrollPaceGeneration == generation else { return nil }
+            state.scrollPaceElapsed = true
+            defer { state.scrollPaceWaiter = nil }
+            return state.scrollPaceWaiter
+        }
+        waiter?.resume()
+    }
+
+    private func waitForScrollPace() async throws {
+        try Task.checkCancellation()
+        let generation = state.withLock { state -> UInt64 in
+            state.scrollPaceGeneration &+= 1
+            state.scrollPaceElapsed = false
+            return state.scrollPaceGeneration
+        }
+        let timer = Task { [weak self] in
+            do { try await Task.sleep(for: Self.scrollPacingInterval) } catch { return }
+            self?.expireScrollPace(generation: generation)
+        }
+        defer { timer.cancel() }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let parked = state.withLock { state -> Bool in
+                    guard !Task.isCancelled,
+                        !state.scrollPaceElapsed,
+                        state.reliable.isEmpty,
+                        !state.isFinished,
+                        !state.hasStoppedPumping
+                    else { return false }
+                    state.scrollPaceWaiter = continuation
+                    return true
+                }
+                if !parked {
+                    continuation.resume()
+                }
+            }
+        } onCancel: {
+            timer.cancel()
+            wakeScrollPace()
+        }
+        try Task.checkCancellation()
+    }
+
     func pump(
+        coalesceKeystrokes: Bool = false,
         write: (Data) async throws -> Void,
         resize: (Int, Int) async throws -> Void
     ) async throws {
@@ -882,8 +964,24 @@ final class TerminalAttachInputQueue: Sendable {
             guard !Task.isCancelled else { return }
             switch payload {
             case .input(.keystrokes(let data)):
+                let bytesToWrite: Data
+                if coalesceKeystrokes, state.withLock({ $0.inFlightAcknowledgement == nil }) {
+                    let extra = takeQueuedKeystrokes()
+                    if extra.isEmpty {
+                        bytesToWrite = data
+                    } else {
+                        var combined = Data(capacity: data.count + extra.reduce(0) { $0 + $1.count })
+                        combined.append(data)
+                        for chunk in extra {
+                            combined.append(chunk)
+                        }
+                        bytesToWrite = combined
+                    }
+                } else {
+                    bytesToWrite = data
+                }
                 do {
-                    try await write(data)
+                    try await write(bytesToWrite)
                     finishInFlight(.success(()))
                 } catch TerminalAttachInputError.notSent {
                     finishInFlight(.failure(TerminalAttachInputError.notSent))
@@ -897,7 +995,7 @@ final class TerminalAttachInputQueue: Sendable {
                 } catch TerminalAttachInputError.notSent {
                     continue
                 }
-                try await Task.sleep(for: Self.scrollPacingInterval)
+                try await waitForScrollPace()
             case .input(.resize(let cols, let rows)):
                 try await resize(cols, rows)
             case .action(let action):

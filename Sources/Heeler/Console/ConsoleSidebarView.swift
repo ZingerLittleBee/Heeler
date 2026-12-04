@@ -471,6 +471,13 @@ private struct ConsoleAgentDetailHost: View {
     }
 }
 
+private struct ConsoleTerminalDetailKey: Equatable, Sendable {
+    let terminal: ConsoleTerminal
+    let corePin: ObjectIdentifier
+    let opening: Int
+    let tab: ConsoleTab
+}
+
 private struct ConsoleTerminalDetailHost: View {
     let selectedTerminal: ConsoleTerminal
     let deps: ConsoleDependencies
@@ -482,24 +489,35 @@ private struct ConsoleTerminalDetailHost: View {
     let onBack: () -> Void
 
     var body: some View {
-        WorkspaceTerminalDetailView(
-            terminal: deps.console.terminals.first(where: { $0.id == selectedTerminal.id })
-                ?? selectedTerminal,
-            console: deps.console,
-            corePin: ui.detailCores.pin(for: selectedTerminal, console: deps.console),
-            settings: deps.terminal,
-            activity: deps.activity,
-            onSelectAgent: onSelectAgent,
-            onSelectTerminal: onSelectTerminal,
-            isSelected: { [ui, deps, currentTab] in
-                ui.selectedTerminal?.id == selectedTerminal.id
-                    && deps.notificationRouter.path.isEmpty
-                    && currentTab() == tab
-            },
-            keyboardHandoff: ui.keyboardHandoff,
-            agentSurface: deps.detailSurface,
-            onBack: onBack)
-            .id(ConsoleDetailIdentity(shown: .terminal(selectedTerminal.id), opening: ui.detailOpening))
+        let resolvedTerminal = deps.console.terminals.first(where: { $0.id == selectedTerminal.id })
+            ?? selectedTerminal
+        let corePin = ui.detailCores.pin(for: selectedTerminal, console: deps.console)
+        KeyedContent(
+            key: ConsoleTerminalDetailKey(
+                terminal: resolvedTerminal,
+                corePin: ObjectIdentifier(corePin),
+                opening: ui.detailOpening,
+                tab: tab)
+        ) {
+            WorkspaceTerminalDetailView(
+                terminal: resolvedTerminal,
+                console: deps.console,
+                corePin: corePin,
+                settings: deps.terminal,
+                activity: deps.activity,
+                onSelectAgent: onSelectAgent,
+                onSelectTerminal: onSelectTerminal,
+                isSelected: { [ui, deps, currentTab] in
+                    ui.selectedTerminal?.id == selectedTerminal.id
+                        && deps.notificationRouter.path.isEmpty
+                        && currentTab() == tab
+                },
+                keyboardHandoff: ui.keyboardHandoff,
+                agentSurface: deps.detailSurface,
+                onBack: onBack)
+                .id(ConsoleDetailIdentity(shown: .terminal(selectedTerminal.id), opening: ui.detailOpening))
+        }
+        .equatable()
     }
 }
 

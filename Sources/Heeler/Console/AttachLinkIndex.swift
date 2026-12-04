@@ -25,7 +25,11 @@ final class AttachLinkIndex {
 
     @ObservationIgnored private var streamObservedTargets: Set<String> = []
     @ObservationIgnored private var viewportOnlyTargets: Set<String> = []
+    @ObservationIgnored private var knownTargets: Set<String> = []
     @ObservationIgnored private var streamGeneration: UInt64 = 0
+    @ObservationIgnored private var streamRevision: UInt64 = 0
+    @ObservationIgnored private var lastScannedViewportText: String?
+    @ObservationIgnored private var lastScannedStreamRevision: UInt64 = 0
     @ObservationIgnored private let streamContinuation: AsyncStream<StreamCommand>.Continuation
     @ObservationIgnored private var pendingStream: AsyncStream<StreamCommand>?
 
@@ -46,6 +50,12 @@ final class AttachLinkIndex {
     }
 
     func receiveViewportText(_ text: String) {
+        guard text != lastScannedViewportText || lastScannedStreamRevision != streamRevision else {
+            return
+        }
+        lastScannedViewportText = text
+        lastScannedStreamRevision = streamRevision
+        guard Self.mayContainLinkOrOSC(text) else { return }
         var viewportScanner = AttachLinkScanner()
         viewportScanner.receive(text.utf8) { target in
             recordViewportTarget(target)
@@ -55,6 +65,41 @@ final class AttachLinkIndex {
         }
     }
 
+    private static func mayContainLinkOrOSC(_ text: String) -> Bool {
+        let utf8 = text.utf8
+        let matched = utf8.withContiguousStorageIfAvailable { buffer -> Bool in
+            let count = buffer.count
+            var index = 0
+            while index < count {
+                let byte = buffer[index]
+                if byte == 0x1B || byte == 0x9D {
+                    return true
+                }
+                if byte == 0x3A, index + 2 < count, buffer[index + 1] == 0x2F, buffer[index + 2] == 0x2F {
+                    return true
+                }
+                index += 1
+            }
+            return false
+        }
+        if let matched {
+            return matched
+        }
+        var previous: UInt8 = 0
+        var beforePrevious: UInt8 = 0
+        for byte in utf8 {
+            if byte == 0x1B || byte == 0x9D {
+                return true
+            }
+            if byte == 0x2F && previous == 0x2F && beforePrevious == 0x3A {
+                return true
+            }
+            beforePrevious = previous
+            previous = byte
+        }
+        return false
+    }
+
     func finishOutput() {
         guard pendingStream == nil else { return }
         streamContinuation.yield(.finish(generation: streamGeneration))
@@ -62,11 +107,15 @@ final class AttachLinkIndex {
 
     func clear() {
         streamGeneration &+= 1
+        streamRevision &+= 1
+        lastScannedViewportText = nil
+        lastScannedStreamRevision = 0
         if pendingStream == nil {
             streamContinuation.yield(.reset(generation: streamGeneration))
         }
         streamObservedTargets.removeAll(keepingCapacity: false)
         viewportOnlyTargets.removeAll(keepingCapacity: false)
+        knownTargets.removeAll(keepingCapacity: false)
         links.removeAll(keepingCapacity: false)
     }
 
@@ -105,6 +154,7 @@ final class AttachLinkIndex {
 
     private func applyStreamTargets(_ targets: [String], generation: UInt64) {
         guard generation == streamGeneration else { return }
+        streamRevision &+= 1
         for target in targets {
             recordStreamTarget(target)
         }
@@ -135,11 +185,13 @@ final class AttachLinkIndex {
     }
 
     private func removeViewportOnlyPrefixes(of target: String) {
+        guard !viewportOnlyTargets.isEmpty else { return }
         let prefixes = viewportOnlyTargets.filter {
             $0 != target && target.hasPrefix($0)
         }
         guard !prefixes.isEmpty else { return }
         links.removeAll { prefixes.contains($0.target) }
+        knownTargets.subtract(prefixes)
         viewportOnlyTargets.subtract(prefixes)
     }
 
@@ -152,7 +204,7 @@ final class AttachLinkIndex {
         if links.first?.target == target {
             return true
         }
-        let isDistinct = !links.contains(where: { $0.target == target })
+        let isDistinct = !knownTargets.contains(target)
         if !moveExistingToFront, !isDistinct {
             return true
         }
@@ -161,12 +213,16 @@ final class AttachLinkIndex {
             links.removeAll { $0.target == link.target }
         }
         links.insert(link, at: 0)
+        knownTargets.insert(target)
         if links.count > Self.maximumLinkCount {
+            let dropped = links[Self.maximumLinkCount...]
+            for item in dropped {
+                knownTargets.remove(item.target)
+                streamObservedTargets.remove(item.target)
+                viewportOnlyTargets.remove(item.target)
+            }
             links.removeLast(links.count - Self.maximumLinkCount)
         }
-        let retainedTargets = Set(links.map(\.target))
-        streamObservedTargets.formIntersection(retainedTargets)
-        viewportOnlyTargets.formIntersection(retainedTargets)
         return true
     }
 }
@@ -562,6 +618,13 @@ private struct PlainAttachLinkScanner: Sendable {
     }
 
     private static func removingSurroundingPunctuation(from text: String) -> String {
+        guard let lastByte = text.utf8.last else { return text }
+        switch lastByte {
+        case 0x2E, 0x2C, 0x3B, 0x3A, 0x21, 0x29, 0x5D, 0x7D:
+            break
+        default:
+            return text
+        }
         var target = text
         var removedCharacter = true
         while removedCharacter, let last = target.last {

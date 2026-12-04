@@ -1,19 +1,11 @@
 import Foundation
 
-/// The surface a `TerminalByteFeed` writes into.
-///
-/// Held weakly by the feed on purpose: SwiftUI remakes the representable view
-/// whenever it likes. An object sink lets the feed distinguish a live receiver
-/// from a released one; it does not reveal whether the receiver drew or
-/// presented the bytes (#141).
 @MainActor
 protocol TerminalByteSink: AnyObject {
-    /// Output that no feed has read modes from.
     func receive(_ data: Data)
-    /// Output whose modes are already in the feed's source.
     func receiveTracked(_ data: Data)
-    /// The modes of the stream this sink now shows.
     func adoptModes(_ modes: TerminalModeSource)
+    func setBacklogHandler(_ handler: (@MainActor @Sendable (Bool) -> Void)?)
 }
 
 extension TerminalByteSink {
@@ -22,22 +14,22 @@ extension TerminalByteSink {
     }
 
     func adoptModes(_ modes: TerminalModeSource) {}
+
+    func setBacklogHandler(_ handler: (@MainActor @Sendable (Bool) -> Void)?) {}
 }
 
-/// The modes of one terminal stream, shared by its pipeline and the view that
-/// shows it. A view can be remade at any time; the program that set the modes
-/// is still running, so they outlive the view.
 @MainActor
 final class TerminalModeSource {
     private(set) var tracker = TerminalModeTracker()
-    /// Alternate screen or mouse tracking flipped.
     var onScrollModesChange: (() -> Void)?
+    var onReset: (() -> Void)?
 
     func receive(_ data: Data) {
         change { $0.receive(data) }
     }
 
     func reset() {
+        onReset?()
         change { $0 = TerminalModeTracker() }
     }
 
@@ -53,30 +45,76 @@ final class TerminalModeSource {
     }
 }
 
-/// The byte pipe between an Attach store and its terminal view. Bytes that
-/// arrive before the view exists are buffered, so opening output is never lost.
 @MainActor
 final class TerminalByteFeed {
     static let maximumBufferedBytes = 512 * 1_024
+    static let coalesceInterval: Duration = .milliseconds(6)
+    static let coalesceByteLimit = 64 * 1_024
+
+    private struct ConsumedEntry {
+        let bytes: Int
+        let callback: @MainActor (Int) -> Void
+    }
 
     let modes = TerminalModeSource()
     private weak var sink: (any TerminalByteSink)?
     private var hasAttached = false
     private var buffered: [(data: Data, consumed: (@MainActor (Int) -> Void)?)] = []
     private var bufferedByteCount = 0
+    private var isBurstWindowOpen = false
+    private var burstWindowTask: Task<Void, Never>?
+    private var coalescedData = Data()
+    private var coalescedConsumed: [ConsumedEntry] = []
+    private var isSinkBacklogged = false
+    private var deferredConsumed: [ConsumedEntry] = []
     private(set) var displayFacts: TerminalDisplayFacts?
     var onDisplayFactsChange: ((TerminalDisplayFacts) -> Void)?
 
+    init() {
+        modes.onReset = { [weak self] in
+            self?.handleModesReset()
+        }
+    }
+
     func attach(_ sink: any TerminalByteSink) {
+        if let previous = self.sink, previous !== sink {
+            previous.setBacklogHandler(nil)
+        }
         self.sink = sink
         hasAttached = true
+        isSinkBacklogged = false
         sink.adoptModes(modes)
+        sink.setBacklogHandler { [weak self, weak sink] backlogged in
+            guard let self else { return }
+            if let sink {
+                guard self.sink === sink else { return }
+                self.handleBacklogChange(backlogged)
+            } else if !backlogged {
+                self.handleSinkDeallocated()
+            }
+        }
+        flushDeferredConsumed()
+        if !coalescedData.isEmpty {
+            flushCoalesced(to: sink)
+        }
         let pending = buffered
         buffered.removeAll(keepingCapacity: true)
         bufferedByteCount = 0
-        for (data, consumed) in pending {
-            sink.receiveTracked(data)
-            consumed?(data.count)
+        if pending.count == 1, let entry = pending.first {
+            let entries = entry.consumed.map { [ConsumedEntry(bytes: entry.data.count, callback: $0)] } ?? []
+            deliverToSink(sink, data: entry.data, consumedEntries: entries)
+        } else if !pending.isEmpty {
+            var merged = Data()
+            merged.reserveCapacity(pending.reduce(0) { $0 + $1.data.count })
+            var entries: [ConsumedEntry] = []
+            entries.reserveCapacity(pending.count)
+            for entry in pending {
+                merged.append(entry.data)
+                if let consumed = entry.consumed {
+                    entries.append(ConsumedEntry(bytes: entry.data.count, callback: consumed))
+                }
+            }
+            deliverToSink(sink, data: merged, consumedEntries: entries)
         }
     }
 
@@ -88,24 +126,36 @@ final class TerminalByteFeed {
         onDisplayFactsChange?(facts)
     }
 
-    /// Whether `candidate` is the surface currently receiving this feed's bytes.
-    /// The hosted terminal binds in `TerminalScreenView.makeUIView`; a
-    /// replacement pipeline's feed is not attached until that remount runs.
     func isAttached(to candidate: any TerminalByteSink) -> Bool {
         sink === candidate
     }
 
-    /// `consumed` runs once the surface has taken the bytes, or once there is
-    /// no surface left to take them, and never before.
     func write(_ data: Data, consumed: (@MainActor (Int) -> Void)? = nil) {
         guard !data.isEmpty else { return }
         modes.receive(data)
         if let sink {
-            sink.receiveTracked(data)
-            consumed?(data.count)
+            if !isBurstWindowOpen && coalescedData.isEmpty && !isSinkBacklogged {
+                let entries = consumed.map { [ConsumedEntry(bytes: data.count, callback: $0)] } ?? []
+                deliverToSink(sink, data: data, consumedEntries: entries)
+                openBurstWindow()
+                return
+            }
+            coalescedData.append(data)
+            if let consumed {
+                coalescedConsumed.append(ConsumedEntry(bytes: data.count, callback: consumed))
+            }
+            if coalescedData.count >= Self.coalesceByteLimit && !isSinkBacklogged {
+                flushCoalesced(to: sink)
+                openBurstWindow()
+            } else if burstWindowTask == nil {
+                openBurstWindow()
+            }
             return
         }
         guard !hasAttached else {
+            isSinkBacklogged = false
+            discardCoalescedAndReleaseCredit()
+            flushDeferredConsumed()
             consumed?(data.count)
             return
         }
@@ -139,5 +189,113 @@ final class TerminalByteFeed {
         if dropCount > 0 {
             buffered.removeFirst(dropCount)
         }
+    }
+
+    private func openBurstWindow() {
+        isBurstWindowOpen = true
+        burstWindowTask?.cancel()
+        burstWindowTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.coalesceInterval)
+            guard !Task.isCancelled else { return }
+            self?.finishBurstWindow()
+        }
+    }
+
+    private func finishBurstWindow() {
+        burstWindowTask = nil
+        if let sink {
+            if !coalescedData.isEmpty {
+                flushCoalesced(to: sink)
+            }
+        } else {
+            isSinkBacklogged = false
+            discardCoalescedAndReleaseCredit()
+            flushDeferredConsumed()
+        }
+        isBurstWindowOpen = false
+    }
+
+    private func flushCoalesced(to sink: any TerminalByteSink) {
+        let batch = coalescedData
+        let entries = coalescedConsumed
+        coalescedData = Data()
+        coalescedConsumed.removeAll(keepingCapacity: true)
+        guard !batch.isEmpty else {
+            releaseOrDeferConsumed(entries)
+            return
+        }
+        deliverToSink(sink, data: batch, consumedEntries: entries)
+    }
+
+    private func discardCoalescedAndReleaseCredit() {
+        let entries = coalescedConsumed
+        coalescedData = Data()
+        coalescedConsumed.removeAll(keepingCapacity: true)
+        for entry in entries where entry.bytes > 0 {
+            entry.callback(entry.bytes)
+        }
+    }
+
+    private func deliverToSink(
+        _ sink: any TerminalByteSink,
+        data: Data,
+        consumedEntries: [ConsumedEntry]
+    ) {
+        sink.receiveTracked(data)
+        releaseOrDeferConsumed(consumedEntries)
+    }
+
+    private func releaseOrDeferConsumed(_ entries: [ConsumedEntry]) {
+        guard !entries.isEmpty else { return }
+        if isSinkBacklogged {
+            deferredConsumed.append(contentsOf: entries)
+        } else {
+            flushDeferredConsumed()
+            for entry in entries where entry.bytes > 0 {
+                entry.callback(entry.bytes)
+            }
+        }
+    }
+
+    private func flushDeferredConsumed() {
+        guard !deferredConsumed.isEmpty else { return }
+        let entries = deferredConsumed
+        deferredConsumed.removeAll(keepingCapacity: true)
+        for entry in entries where entry.bytes > 0 {
+            entry.callback(entry.bytes)
+        }
+    }
+
+    private func handleBacklogChange(_ backlogged: Bool) {
+        isSinkBacklogged = backlogged
+        if !backlogged {
+            flushDeferredConsumed()
+            if let sink, coalescedData.count >= Self.coalesceByteLimit {
+                flushCoalesced(to: sink)
+            }
+        }
+    }
+
+    private func handleSinkDeallocated() {
+        guard sink == nil else { return }
+        burstWindowTask?.cancel()
+        burstWindowTask = nil
+        isBurstWindowOpen = false
+        isSinkBacklogged = false
+        discardCoalescedAndReleaseCredit()
+        flushDeferredConsumed()
+    }
+
+    private func handleModesReset() {
+        burstWindowTask?.cancel()
+        burstWindowTask = nil
+        isBurstWindowOpen = false
+        if let sink, !coalescedData.isEmpty {
+            flushCoalesced(to: sink)
+        } else {
+            discardCoalescedAndReleaseCredit()
+        }
+        isSinkBacklogged = false
+        flushDeferredConsumed()
     }
 }

@@ -22,9 +22,22 @@ struct TerminalSizeNotice: Equatable {
     /// bottom while the last row with text is in the upper half of the
     /// `viewport` (one line per row), the top otherwise.
     static func edge(forViewport viewport: String) -> VerticalEdge {
-        let rows = viewport.split(separator: "\n", omittingEmptySubsequences: false)
-        let lastText = rows.lastIndex { !$0.allSatisfy(\.isWhitespace) } ?? -1
-        return lastText < rows.count / 2 ? .bottom : .top
+        var totalRows = 1
+        var lastTextRow = -1
+        var rowIndex = 0
+        var hasNonWhitespace = false
+        for character in viewport {
+            if character == "\n" {
+                if hasNonWhitespace { lastTextRow = rowIndex }
+                rowIndex += 1
+                totalRows += 1
+                hasNonWhitespace = false
+            } else if !hasNonWhitespace, !character.isWhitespace {
+                hasNonWhitespace = true
+            }
+        }
+        if hasNonWhitespace { lastTextRow = rowIndex }
+        return lastTextRow < totalRows / 2 ? .bottom : .top
     }
 }
 

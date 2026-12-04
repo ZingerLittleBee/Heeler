@@ -90,6 +90,11 @@ actor WebSocketLink {
         init() {}
     }
 
+    enum SendPriority: Sendable {
+        case normal
+        case interactive
+    }
+
     private enum OutboundKind {
         case upgrade
         case message
@@ -105,12 +110,68 @@ actor WebSocketLink {
         var completion: CheckedContinuation<Void, any Error>?
     }
 
+    private struct OutboundQueue {
+        var items: [Outbound] = []
+        var head = 0
+
+        var isEmpty: Bool { head >= items.count }
+
+        var first: Outbound? { head < items.count ? items[head] : nil }
+
+        mutating func append(_ item: Outbound) {
+            items.append(item)
+        }
+
+        mutating func popFirst() -> Outbound? {
+            guard head < items.count else { return nil }
+            let item = items[head]
+            head += 1
+            if head == items.count {
+                items.removeAll(keepingCapacity: true)
+                head = 0
+            } else if head >= 64, head * 2 >= items.count {
+                items.removeFirst(head)
+                head = 0
+            }
+            return item
+        }
+
+        mutating func removeFirst(where predicate: (Outbound) -> Bool) -> Outbound? {
+            guard head < items.count, let index = items[head...].firstIndex(where: predicate) else {
+                return nil
+            }
+            let removed = items.remove(at: index)
+            if head == items.count {
+                items.removeAll(keepingCapacity: true)
+                head = 0
+            }
+            return removed
+        }
+
+        mutating func replaceFirst(where predicate: (Outbound) -> Bool, with item: Outbound) -> Bool {
+            guard head < items.count, let index = items[head...].firstIndex(where: predicate) else {
+                return false
+            }
+            items[index] = item
+            return true
+        }
+
+        mutating func drainAll() -> [Outbound] {
+            guard head < items.count else { return [] }
+            let remaining = Array(items[head...])
+            items.removeAll(keepingCapacity: false)
+            head = 0
+            return remaining
+        }
+    }
+
     private struct Receiver {
         let id: UInt64
         let continuation: CheckedContinuation<WebSocketMessage, any Error>
     }
 
     private static let readChunkBytes = 64 * 1024
+    private static let coalesceWriteByteCap = 32 * 1024
     private static let readPoll: Duration = .seconds(120)
     private static let minimumWriteTimeout: Duration = .seconds(30)
     private static let slowestWriteBytesPerSecond = 64 * 1024
@@ -121,11 +182,9 @@ actor WebSocketLink {
     private let sleep: Sleep
     private let handshake: WebSocketHandshake
 
-    /// What has arrived of the upgrade answer; nil once frames began.
     private var handshakeBuffer: Data? = Data()
     private var handshakeWaiter: CheckedContinuation<Void, any Error>?
     private var reader: WebSocketMessageReader
-    /// Set by a violation: nothing more that arrives is read.
     private var inputBroken = false
 
     private var inbox: [WebSocketMessage] = []
@@ -134,9 +193,11 @@ actor WebSocketLink {
     private var receivers: [Receiver] = []
     private var readerPause: CheckedContinuation<Void, Never>?
 
-    private var outbox: [Outbound] = []
-    private var inFlight: Outbound?
-    private var writerWaiter: CheckedContinuation<Outbound?, Never>?
+    private var controlOutbox = OutboundQueue()
+    private var interactiveOutbox = OutboundQueue()
+    private var normalOutbox = OutboundQueue()
+    private var inFlight: [Outbound] = []
+    private var writerWaiter: CheckedContinuation<Void, Never>?
     private var nextID: UInt64 = 0
 
     /// What every call reports once the link ended; nil while it is open.
@@ -205,14 +266,12 @@ actor WebSocketLink {
 
     // MARK: Messages
 
-    /// Sends one text message, returning once it is written.
-    func send(text: String) async throws {
-        try await send(.text, payload: Data(text.utf8))
+    func send(text: String, priority: SendPriority = .normal) async throws {
+        try await send(.text, payload: Data(text.utf8), priority: priority)
     }
 
-    /// Sends one binary message, returning once it is written.
-    func send(binary: Data) async throws {
-        try await send(.binary, payload: binary)
+    func send(binary: Data, priority: SendPriority = .normal) async throws {
+        try await send(.binary, payload: binary, priority: priority)
     }
 
     /// The next whole message. After the link ended, the messages that
@@ -265,7 +324,7 @@ actor WebSocketLink {
         await closeTask?.value
     }
 
-    private func send(_ opcode: WebSocketOpcode, payload: Data) async throws {
+    private func send(_ opcode: WebSocketOpcode, payload: Data, priority: SendPriority) async throws {
         if let ending { throw ending }
         try Task.checkCancellation()
         let bytes = WebSocketFrame(opcode: opcode, payload: payload).encoded(maskKey: Self.maskKey())
@@ -273,7 +332,9 @@ actor WebSocketLink {
         let id = nextID
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                enqueue(Outbound(id: id, kind: .message, bytes: bytes, completion: continuation))
+                enqueue(
+                    Outbound(id: id, kind: .message, bytes: bytes, completion: continuation),
+                    priority: priority)
             }
         } onCancel: {
             Task { await self.sendCancelled(id) }
@@ -310,10 +371,14 @@ actor WebSocketLink {
         abandon()
     }
 
-    /// A send that has not reached the writer is dropped. One being written finishes.
     private func sendCancelled(_ id: UInt64) {
-        guard let index = outbox.firstIndex(where: { $0.id == id }) else { return }
-        outbox.remove(at: index).completion?.resume(throwing: CancellationError())
+        if let removed = interactiveOutbox.removeFirst(where: { $0.id == id }) {
+            removed.completion?.resume(throwing: CancellationError())
+            return
+        }
+        if let removed = normalOutbox.removeFirst(where: { $0.id == id }) {
+            removed.completion?.resume(throwing: CancellationError())
+        }
     }
 
     // MARK: Opening
@@ -479,27 +544,40 @@ actor WebSocketLink {
 
     // MARK: Writer
 
-    private func enqueue(_ item: Outbound) {
-        if let writerWaiter {
-            self.writerWaiter = nil
-            inFlight = item
-            writerWaiter.resume(returning: item)
-        } else {
-            outbox.append(item)
+    private func enqueue(_ item: Outbound, priority: SendPriority = .normal) {
+        switch item.kind {
+        case .upgrade:
+            controlOutbox.append(item)
+        case .ping, .pong:
+            enqueueControl(item)
+            return
+        case .message:
+            switch priority {
+            case .interactive:
+                interactiveOutbox.append(item)
+            case .normal:
+                normalOutbox.append(item)
+            }
+        case .close:
+            normalOutbox.append(item)
         }
+        wakeWriter()
     }
 
-    /// Ahead of queued messages. A newer ping's pong replaces an unsent one.
     private func enqueueControl(_ item: Outbound) {
-        guard writerWaiter == nil else {
-            enqueue(item)
+        if item.kind == .pong, controlOutbox.replaceFirst(where: { $0.kind == .pong }, with: item) {
+            wakeWriter()
             return
         }
-        if item.kind == .pong, let index = outbox.firstIndex(where: { $0.kind == .pong }) {
-            outbox[index] = item
-            return
+        controlOutbox.append(item)
+        wakeWriter()
+    }
+
+    private func wakeWriter() {
+        if let writerWaiter {
+            self.writerWaiter = nil
+            writerWaiter.resume()
         }
-        outbox.insert(item, at: outbox.firstIndex(where: { $0.kind == .message }) ?? outbox.endIndex)
     }
 
     private func queueClose(_ code: WebSocketCloseCode?, reason: String) {
@@ -513,29 +591,77 @@ actor WebSocketLink {
         }
     }
 
-    private func nextOutbound() async -> Outbound? {
-        guard closeTask == nil else { return nil }
-        guard outbox.isEmpty else {
-            let item = outbox.removeFirst()
-            inFlight = item
-            return item
+    private func popHighestPriorityOutbound() -> Outbound? {
+        if let item = controlOutbox.popFirst() { return item }
+        if let item = interactiveOutbox.popFirst() { return item }
+        return normalOutbox.popFirst()
+    }
+
+    private func peekHighestPriorityOutbound() -> Outbound? {
+        if let item = controlOutbox.first { return item }
+        if let item = interactiveOutbox.first { return item }
+        return normalOutbox.first
+    }
+
+    private func nextOutboundBatch() async -> [Outbound]? {
+        while closeTask == nil {
+            if let first = popHighestPriorityOutbound() {
+                var batch = [first]
+                if first.kind != .upgrade && first.kind != .close {
+                    var totalBytes = first.bytes.count
+                    while let next = peekHighestPriorityOutbound(),
+                        next.kind != .upgrade,
+                        next.kind != .close,
+                        totalBytes + next.bytes.count <= Self.coalesceWriteByteCap
+                    {
+                        if let popped = popHighestPriorityOutbound() {
+                            batch.append(popped)
+                            totalBytes += popped.bytes.count
+                        } else {
+                            break
+                        }
+                    }
+                }
+                inFlight = batch
+                return batch
+            }
+            await withCheckedContinuation { writerWaiter = $0 }
         }
-        return await withCheckedContinuation { writerWaiter = $0 }
+        return nil
     }
 
     private func runWriter() async {
-        while let item = await nextOutbound() {
+        while let batch = await nextOutboundBatch() {
+            let payload: Data
+            if batch.count == 1 {
+                payload = batch[0].bytes
+            } else {
+                let totalBytes = batch.reduce(0) { $0 + $1.bytes.count }
+                var combined = Data(capacity: totalBytes)
+                for item in batch {
+                    combined.append(item.bytes)
+                }
+                payload = combined
+            }
             do {
-                try await channel.write(item.bytes, timeout: Self.writeTimeout(forBytes: item.bytes.count))
+                try await channel.write(payload, timeout: Self.writeTimeout(forBytes: payload.count))
             } catch {
-                inFlight?.completion?.resume(throwing: WebSocketError.sendInterrupted)
-                inFlight = nil
+                let current = inFlight
+                inFlight = []
+                for item in current {
+                    item.completion?.resume(throwing: WebSocketError.sendInterrupted)
+                }
                 lost(error)
                 return
             }
-            inFlight?.completion?.resume()
-            inFlight = nil
-            if item.kind == .close { closeFrameWritten() }
+            let completed = inFlight
+            inFlight = []
+            var wroteClose = false
+            for item in completed {
+                item.completion?.resume()
+                if item.kind == .close { wroteClose = true }
+            }
+            if wroteClose { closeFrameWritten() }
         }
     }
 
@@ -610,14 +736,14 @@ actor WebSocketLink {
 
     // MARK: Teardown
 
-    /// Records why the link ended and fails what can no longer happen: queued
-    /// sends never left, and nothing more is read for a local end.
+    private func drainAllOutboxes() -> [Outbound] {
+        controlOutbox.drainAll() + interactiveOutbox.drainAll() + normalOutbox.drainAll()
+    }
+
     private func end(_ error: WebSocketError) {
         guard ending == nil else { return }
         ending = error
-        let queued = outbox
-        outbox = []
-        for item in queued { item.completion?.resume(throwing: error) }
+        for item in drainAllOutboxes() { item.completion?.resume(throwing: error) }
         if case .closedLocally = error {
             inbox = []
             inboxHead = 0
@@ -642,17 +768,17 @@ actor WebSocketLink {
         finish()
     }
 
-    /// Stops everything and closes the channel. Idempotent.
     private func finish() {
         guard closeTask == nil else { return }
         let error = ending ?? .closedLocally
         if ending == nil { end(error) }
-        inFlight?.completion?.resume(throwing: WebSocketError.sendInterrupted)
-        inFlight = nil
-        let queued = outbox
-        outbox = []
-        for item in queued { item.completion?.resume(throwing: error) }
-        writerWaiter?.resume(returning: nil)
+        let current = inFlight
+        inFlight = []
+        for item in current {
+            item.completion?.resume(throwing: WebSocketError.sendInterrupted)
+        }
+        for item in drainAllOutboxes() { item.completion?.resume(throwing: error) }
+        writerWaiter?.resume()
         writerWaiter = nil
         readerPause?.resume()
         readerPause = nil

@@ -667,18 +667,26 @@ actor HerdrCoreHostSession {
 
     // MARK: Keepalive
 
-    /// Each interval must have carried a line, and the core sends a heartbeat
-    /// every 15 seconds, so a silent interval is a lost link. `server.status`
-    /// then proves channel 0 as well and measures the round trip.
     private func startKeepalive(stream: HerdrCoreEventStream, transport: any HerdrCoreTransport) {
         guard let keepalive else { return }
         keepaliveTask = Task { [sleep] in
+            var intervalStarted = ContinuousClock.now
             while !Task.isCancelled {
                 do { try await sleep(keepalive.interval) } catch { break }
                 if Task.isCancelled { break }
-                guard await self.takeTraffic() else {
-                    await self.keepaliveDidFail(.timedOut, on: stream)
-                    break
+                let hadEventTraffic = await self.takeTraffic()
+                let hadTerminalTraffic = transport.lastStreamActivity.map { $0 > intervalStarted } ?? false
+                intervalStarted = ContinuousClock.now
+                if !hadEventTraffic {
+                    guard hadTerminalTraffic else {
+                        await self.keepaliveDidFail(.timedOut, on: stream)
+                        break
+                    }
+                    guard let probe = self.checkConnection(
+                        on: stream, transport: transport, timeout: keepalive.timeout)
+                    else { break }
+                    guard await probe.value else { break }
+                    continue
                 }
                 guard let probe = self.checkConnection(on: stream, transport: transport) else { break }
                 _ = await probe.value
@@ -769,13 +777,20 @@ actor HerdrCoreHostSession {
     }
 
     private func awaitSilence(_ silence: Duration, since start: ContinuousClock.Instant) async throws {
-        var quietSince = max(lastLineAt, start)
+        var quietSince = max(latestActivity(), start)
         while true {
             try await Task.sleep(until: quietSince.advanced(by: silence), clock: .continuous)
-            let latest = max(lastLineAt, start)
+            let latest = max(latestActivity(), start)
             guard latest > quietSince else { return }
             quietSince = latest
         }
+    }
+
+    private func latestActivity() -> ContinuousClock.Instant {
+        if let streamActivity = currentTransport?.lastStreamActivity, streamActivity > lastLineAt {
+            return streamActivity
+        }
+        return lastLineAt
     }
 
     private func probeIsCurrent(_ id: UUID, on stream: HerdrCoreEventStream, generation: UInt64) -> Bool {

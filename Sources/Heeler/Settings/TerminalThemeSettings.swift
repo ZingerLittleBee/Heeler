@@ -153,16 +153,51 @@ enum TerminalThemeOption: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    private struct ThemeCacheKey: Hashable, Sendable {
+        let option: TerminalThemeOption
+        let isDark: Bool
+    }
+
+    private static let definitionCache = Mutex<[String: TerminalThemeDefinition]>([:])
+    private static let configurationCache = Mutex<[ThemeCacheKey: TerminalConfiguration]>([:])
+    private static let terminalThemeCache = Mutex<[ThemeCacheKey: TerminalTheme]>([:])
+    private static let colorsCache = Mutex<[ThemeCacheKey: TerminalThemeColors?]>([:])
+
     func configuration(isDark: Bool) -> TerminalConfiguration {
-        if self == .followSystem {
-            return isDark ? .afterglow : .alabaster
+        let key = ThemeCacheKey(option: self, isDark: isDark)
+        if let cached = Self.configurationCache.withLock({ $0[key] }) {
+            return cached
         }
-        return Self.definition(named: catalogName(isDark: isDark))?
-            .toTerminalConfiguration() ?? .default
+        let resolved: TerminalConfiguration
+        if self == .followSystem {
+            resolved = isDark ? .afterglow : .alabaster
+        } else {
+            resolved = Self.definition(named: catalogName(isDark: isDark))?
+                .toTerminalConfiguration() ?? .default
+        }
+        Self.configurationCache.withLock { $0[key] = resolved }
+        return resolved
+    }
+
+    func cachedTerminalTheme(isDark: Bool) -> TerminalTheme {
+        let key = ThemeCacheKey(option: self, isDark: isDark)
+        if let cached = Self.terminalThemeCache.withLock({ $0[key] }) {
+            return cached
+        }
+        let configuration = configuration(isDark: isDark)
+        let theme = TerminalTheme(light: configuration, dark: configuration)
+        Self.terminalThemeCache.withLock { $0[key] = theme }
+        return theme
     }
 
     func colors(isDark: Bool) -> TerminalThemeColors? {
-        packedTheme(isDark: isDark).map(TerminalThemeColors.init(packed:))
+        let key = ThemeCacheKey(option: self, isDark: isDark)
+        if let cached = Self.colorsCache.withLock({ $0[key] }) {
+            return cached
+        }
+        let resolved = packedTheme(isDark: isDark).map(TerminalThemeColors.init(packed:))
+        Self.colorsCache.withLock { $0[key] = resolved }
+        return resolved
     }
 
     func packedTheme(isDark: Bool) -> PackedTerminalTheme? {
@@ -179,8 +214,6 @@ enum TerminalThemeOption: String, CaseIterable, Identifiable, Sendable {
     static var missingCatalogThemeNames: [String] {
         requiredCatalogThemeNames.filter { PackedTerminalTheme.named($0) == nil }
     }
-
-    private static let definitionCache = Mutex<[String: TerminalThemeDefinition]>([:])
 
     static func definition(named name: String) -> TerminalThemeDefinition? {
         if let cached = definitionCache.withLock({ $0[name] }) {
@@ -653,8 +686,7 @@ final class TerminalThemeSettings {
     /// terminal drawn in the other appearance (a dark theme for Light Mode
     /// darkens the app) still shows that slot's theme.
     func terminalTheme(for appearance: ColorScheme) -> TerminalTheme {
-        let configuration = selection(for: appearance).configuration(isDark: appearance == .dark)
-        return TerminalTheme(light: configuration, dark: configuration)
+        selection(for: appearance).cachedTerminalTheme(isDark: appearance == .dark)
     }
 
     func selection(for colorScheme: ColorScheme) -> TerminalThemeOption {

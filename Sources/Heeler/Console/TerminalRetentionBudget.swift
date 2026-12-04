@@ -34,7 +34,9 @@ final class TerminalRetentionBudget {
     let maximumTotal: Int
     private var registrations: [Key: Registration] = [:]
     private var sequence: UInt64 = 0
-    private var admissionTail: Task<Void, Never>?
+    private var hostAdmissionTails: [Host.ID: (id: UInt64, task: Task<Void, Never>)] = [:]
+    private var globalAdmissionTail: (id: UInt64, task: Task<Void, Never>)?
+    private var tailSequence: UInt64 = 0
 
     init(maximumPerHost: Int = 5, maximumTotal: Int = 8) {
         self.maximumPerHost = max(1, min(maximumPerHost, 5))
@@ -52,9 +54,13 @@ final class TerminalRetentionBudget {
             touch(key: key, ownerID: ownerID)
             return
         }
-        let previous = admissionTail
+        let previousHost = hostAdmissionTails[key.hostID]?.task
+        let previousGlobal = globalAdmissionTail?.task
         let task = Task { @MainActor [self] in
-            try await waitForAdmission(previous)
+            try await waitForAdmission(previousHost)
+            if previousGlobal != nil {
+                try await waitForAdmission(previousGlobal)
+            }
             try Task.checkCancellation()
             if let previous = registrations[key] {
                 if previous.ownerID == ownerID {
@@ -86,11 +92,17 @@ final class TerminalRetentionBudget {
             registrations[key] = Registration(
                 ownerID: ownerID, isVisible: isVisible, onEvict: onEvict, recency: sequence)
         }
-        admissionTail = Task {
-            // A cancelled waiter can return before its predecessor ends, but
-            // the queue itself must still preserve admission order.
-            await previous?.value
+        let chainTask = Task { @MainActor in
+            await previousHost?.value
             _ = await task.result
+        }
+        tailSequence &+= 1
+        let tailID = tailSequence
+        hostAdmissionTails[key.hostID] = (tailID, chainTask)
+        Task { @MainActor [weak self] in
+            await chainTask.value
+            guard self?.hostAdmissionTails[key.hostID]?.id == tailID else { return }
+            self?.hostAdmissionTails.removeValue(forKey: key.hostID)
         }
         try await withTaskCancellationHandler {
             try await task.value
@@ -129,24 +141,46 @@ final class TerminalRetentionBudget {
     }
 
     func evictAllIdle() async {
-        let previous = admissionTail
+        let previousGlobal = globalAdmissionTail?.task
+        let previousHosts = hostAdmissionTails.values.map(\.task)
         let task = Task { @MainActor [self] in
-            await previous?.value
+            await previousGlobal?.value
+            await withTaskGroup(of: Void.self) { group in
+                for hostTask in previousHosts {
+                    group.addTask { await hostTask.value }
+                }
+            }
             let idle = registrations.filter { !$0.value.isVisible() }
                 .sorted { $0.value.recency < $1.value.recency }
+            var evictTasks: [Task<Void, Never>] = []
+            evictTasks.reserveCapacity(idle.count)
             for entry in idle {
                 guard let current = registrations[entry.key],
                     current.ownerID == entry.value.ownerID,
                     !current.isVisible()
                 else { continue }
                 registrations.removeValue(forKey: entry.key)
-                await current.onEvict()
+                let onEvict = current.onEvict
+                evictTasks.append(Task { @MainActor in
+                    await onEvict()
+                })
+            }
+            await withTaskGroup(of: Void.self) { group in
+                for evictTask in evictTasks {
+                    group.addTask { await evictTask.value }
+                }
             }
         }
-        admissionTail = Task {
-            await previous?.value
+        tailSequence &+= 1
+        let globalID = tailSequence
+        let chainTask = Task { @MainActor [weak self] in
+            await previousGlobal?.value
             await task.value
+            if self?.globalAdmissionTail?.id == globalID {
+                self?.globalAdmissionTail = nil
+            }
         }
+        globalAdmissionTail = (globalID, chainTask)
         await task.value
     }
 }
