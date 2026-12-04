@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import Synchronization
 
 typealias TerminalSessionOperation =
     @MainActor @Sendable (TerminalAttachSession) async throws -> Void
@@ -1014,11 +1013,8 @@ final class AttachTerminalStore {
             session.setPresence(.hidden)
         }
 
-        let (coalescedOutput, outputProducer) = CoalescedOutput.stream(from: session.output)
-        defer { outputProducer.cancel() }
-
         do {
-            for try await bytes in coalescedOutput {
+            for try await bytes in session.output {
                 if status == .connecting || status == .reconnecting || status == .restarting {
                     inputGeneration = inputGeneration ?? beginInput()
                     status = .live
@@ -1081,137 +1077,5 @@ final class AttachTerminalStore {
         default:
             String(localized: "The session failed.")
         }
-    }
-}
-
-private enum CoalescedOutput {
-    private static let maximumBatchBytes = 96 * 1_024
-    private static let burstThresholdBytes = 1_024
-    private static let burstWindow = Duration.milliseconds(5)
-
-    private struct Buffer: ~Copyable {
-        var chunks: [Data] = []
-        var totalBytes = 0
-        var finished = false
-        var failure: (any Error)?
-        var waiter: CheckedContinuation<Void, Never>?
-        var deliveredCount = 0
-        var lastDeliveredBytes = 0
-    }
-
-    private final class StateBox: Sendable {
-        let state = Mutex(Buffer())
-    }
-
-    static func stream(
-        from source: AsyncThrowingStream<Data, any Error>
-    ) -> (stream: AsyncThrowingStream<Data, any Error>, producer: Task<Void, Never>) {
-        let box = StateBox()
-        let producer = Task.detached(priority: .userInitiated) {
-            do {
-                for try await chunk in source {
-                    let waiter = box.state.withLock { buffer -> CheckedContinuation<Void, Never>? in
-                        buffer.chunks.append(chunk)
-                        buffer.totalBytes += chunk.count
-                        let pending = buffer.waiter
-                        buffer.waiter = nil
-                        return pending
-                    }
-                    waiter?.resume()
-                }
-                let waiter = box.state.withLock { buffer -> CheckedContinuation<Void, Never>? in
-                    buffer.finished = true
-                    let pending = buffer.waiter
-                    buffer.waiter = nil
-                    return pending
-                }
-                waiter?.resume()
-            } catch {
-                let waiter = box.state.withLock { buffer -> CheckedContinuation<Void, Never>? in
-                    buffer.failure = error
-                    buffer.finished = true
-                    let pending = buffer.waiter
-                    buffer.waiter = nil
-                    return pending
-                }
-                waiter?.resume()
-            }
-        }
-        let output = AsyncThrowingStream<Data, any Error> { continuation in
-            let consumer = Task.detached(priority: .userInitiated) {
-                while !Task.isCancelled {
-                    let needsWait = box.state.withLock { buffer in
-                        buffer.chunks.isEmpty && !buffer.finished
-                    }
-                    if needsWait {
-                        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
-                            let parked = box.state.withLock { buffer -> Bool in
-                                guard buffer.chunks.isEmpty && !buffer.finished else { return false }
-                                buffer.waiter = waiter
-                                return true
-                            }
-                            if !parked { waiter.resume() }
-                        }
-                    }
-                    if Task.isCancelled { break }
-                    let shouldCoalesce = box.state.withLock { buffer -> Bool in
-                        buffer.deliveredCount > 0
-                            && buffer.lastDeliveredBytes >= Self.burstThresholdBytes
-                            && !buffer.finished
-                            && buffer.totalBytes < Self.maximumBatchBytes
-                    }
-                    if shouldCoalesce {
-                        try? await Task.sleep(for: Self.burstWindow)
-                    }
-                    let outcome = box.state.withLock { buffer -> (Data?, Bool, (any Error)?) in
-                        if !buffer.chunks.isEmpty {
-                            let batch: Data
-                            if buffer.chunks.count == 1 {
-                                batch = buffer.chunks[0]
-                            } else {
-                                var combined = Data()
-                                combined.reserveCapacity(buffer.totalBytes)
-                                for chunk in buffer.chunks {
-                                    combined.append(chunk)
-                                }
-                                batch = combined
-                            }
-                            buffer.chunks.removeAll(keepingCapacity: true)
-                            buffer.totalBytes = 0
-                            buffer.deliveredCount &+= 1
-                            buffer.lastDeliveredBytes = batch.count
-                            return (batch, false, nil)
-                        }
-                        if buffer.finished {
-                            return (nil, true, buffer.failure)
-                        }
-                        return (nil, false, nil)
-                    }
-                    if let batch = outcome.0 {
-                        continuation.yield(batch)
-                    } else if outcome.1 {
-                        if let failure = outcome.2 {
-                            continuation.finish(throwing: failure)
-                        } else {
-                            continuation.finish()
-                        }
-                        return
-                    }
-                }
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in
-                consumer.cancel()
-                producer.cancel()
-                let waiter = box.state.withLock { buffer -> CheckedContinuation<Void, Never>? in
-                    buffer.finished = true
-                    let pending = buffer.waiter
-                    buffer.waiter = nil
-                    return pending
-                }
-                waiter?.resume()
-            }
-        }
-        return (output, producer)
     }
 }

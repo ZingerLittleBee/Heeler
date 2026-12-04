@@ -530,20 +530,33 @@ private final class TimedReadPump: Sendable {
         state.withLock { $0.readerTask = task }
     }
 
+    deinit {
+        stop()
+    }
+
     func stop() {
-        let (demand, timer, reader) = state.withLock { state -> (CheckedContinuation<Bool, Never>?, Task<Void, Never>?, Task<Void, Never>?) in
+        let (demand, consumer, timer, reader) = state.withLock {
+            state -> (
+                CheckedContinuation<Bool, Never>?,
+                CheckedContinuation<Outcome?, Never>?,
+                Task<Void, Never>?,
+                Task<Void, Never>?
+            ) in
             state.stopped = true
             let demand = state.demandWaiter
             state.demandWaiter = nil
+            let consumer = state.consumerWaiter
+            state.consumerWaiter = nil
             let timer = state.timerTask
             state.timerTask = nil
             state.timerWakeTarget = nil
             state.deadline = nil
             let reader = state.readerTask
             state.readerTask = nil
-            return (demand, timer, reader)
+            return (demand, consumer, timer, reader)
         }
         demand?.resume(returning: false)
+        consumer?.resume(returning: .failure(CancellationError()))
         timer?.cancel()
         if demand == nil { reader?.cancel() }
     }

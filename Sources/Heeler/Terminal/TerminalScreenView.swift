@@ -1,6 +1,7 @@
 import GhosttyTerminal
 import Observation
 import SwiftUI
+import Synchronization
 import UIKit
 
 /// Remote terminal output is untrusted. Only ordinary web links cross from
@@ -1294,20 +1295,75 @@ final class HeelerTerminalView: UITerminalView, TerminalByteSink {
         scheduleViewportSnapshot()
     }
 
+    private final class BacklogStateRelay: Sendable {
+        private struct State {
+            var generation: UInt64 = 0
+            var isBacklogged = false
+            var handler: (@MainActor @Sendable (Bool) -> Void)?
+        }
+
+        private let state = Mutex(State())
+
+        deinit {
+            let handler = state.withLock { current -> (@MainActor @Sendable (Bool) -> Void)? in
+                guard current.isBacklogged, let handler = current.handler else { return nil }
+                current.isBacklogged = false
+                current.handler = nil
+                current.generation &+= 1
+                return handler
+            }
+            if let handler {
+                Task { @MainActor in
+                    handler(false)
+                }
+            }
+        }
+
+        func install(_ handler: (@MainActor @Sendable (Bool) -> Void)?) {
+            state.withLock { current in
+                current.generation &+= 1
+                current.isBacklogged = false
+                current.handler = handler
+            }
+        }
+
+        func record(_ isBacklogged: Bool) -> (generation: UInt64, handler: (@MainActor @Sendable (Bool) -> Void))? {
+            state.withLock { current in
+                guard let handler = current.handler else { return nil }
+                current.generation &+= 1
+                current.isBacklogged = isBacklogged
+                return (current.generation, handler)
+            }
+        }
+
+        func latest(ifStill generation: UInt64) -> Bool? {
+            state.withLock { current in
+                guard current.generation == generation, current.handler != nil else { return nil }
+                return current.isBacklogged
+            }
+        }
+    }
+
+    private let backlogRelay = BacklogStateRelay()
+
     func setBacklogHandler(_ handler: (@MainActor @Sendable (Bool) -> Void)?) {
-        guard let handler else {
+        backlogRelay.install(handler)
+        guard handler != nil else {
             terminalSession.setOutputBacklogHandler(
                 highWater: Self.outputBacklogHighWater,
                 lowWater: Self.outputBacklogLowWater,
                 nil)
             return
         }
+        let relay = backlogRelay
         terminalSession.setOutputBacklogHandler(
             highWater: Self.outputBacklogHighWater,
             lowWater: Self.outputBacklogLowWater
         ) { isBacklogged in
+            guard let delivery = relay.record(isBacklogged) else { return }
             Task { @MainActor in
-                handler(isBacklogged)
+                guard let latest = relay.latest(ifStill: delivery.generation) else { return }
+                delivery.handler(latest)
             }
         }
     }

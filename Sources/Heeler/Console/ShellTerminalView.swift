@@ -321,6 +321,12 @@ struct ShellTerminalView: View {
                     .chromeColorScheme(for: themeAppearance),
                 edge: sizeNoticeEdge, top: sizeNoticeTop - terminalTopInset,
                 bottom: sizeNoticeBottom))
+            .onChange(of: store.sizeNotice != nil, initial: true) { _, hasNotice in
+                if hasNotice {
+                    let edge = TerminalSizeNotice.edge(forViewport: store.localViewportText ?? "")
+                    if edge != sizeNoticeEdge { sizeNoticeEdge = edge }
+                }
+            }
             .overlay(alignment: .bottomTrailing) { passwordButton }
             .overlay { statusOverlay }
             // Above the status dialog, whose dim would take every touch

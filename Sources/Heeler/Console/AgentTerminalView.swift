@@ -1065,6 +1065,12 @@ struct AgentTerminalView: View {
             edge: sizeNoticeEdge,
             top: max(backHeaderTop + AgentDetailHeader.controlSize, terminalTopInset) + 8 - terminalTopInset,
             bottom: 8))
+        .onChange(of: attach.sizeNotice != nil, initial: true) { _, hasNotice in
+            if hasNotice {
+                let edge = TerminalSizeNotice.edge(forViewport: attach.localViewportText ?? "")
+                if edge != sizeNoticeEdge { sizeNoticeEdge = edge }
+            }
+        }
         // Above alternateScreenBottomRegion; only the buttons take hits —
         // see MessageJumpChromeContainer.
         .overlay {

@@ -129,6 +129,7 @@ actor SessionDriver {
     private struct StreamLocalChannelState {
         let channel: OpaquePointer
         let priority: OperationPriority
+        var pendingOutput = Data()
         var acceptsIO = true
         var teardownInProgress = false
     }
@@ -136,6 +137,7 @@ actor SessionDriver {
     private struct PTYChannelState {
         let channel: OpaquePointer
         let priority: OperationPriority
+        var pendingPTYOutput = Data()
         var pendingExecOutput = Data()
         var execReadsSinceStderrDrain: UInt8 = 0
         var reachedEOF = false
@@ -823,6 +825,11 @@ actor SessionDriver {
                 let progress: (eof: Bool, pendingSend: Bool, wait: SessionWaitPlan?)
                 do {
                     try checkProgress(deadline: deadline)
+                    _ = try resolveChannel(.pty(id))
+                    if collected.isEmpty, let pending = takePendingPTYOutput(id: id, maximumBytes: maximumBytes) {
+                        releaseOperation()
+                        return pending
+                    }
                     try await waitForTransportSendAdmission(
                         owner: owner,
                         deadline: deadline,
@@ -832,13 +839,18 @@ actor SessionDriver {
                     let channel = try resolveChannel(.pty(id))
                     let remaining = maximumBytes - collected.count
                     if remaining > 0 {
-                        let chunk = try readAvailableDrainingNoting(
-                            channel: channel,
-                            stream: 0,
-                            maximumBytes: remaining,
-                            owner: owner,
-                            session: session,
-                            failure: channelIOFailure)
+                        let chunk: Data
+                        if let pending = takePendingPTYOutput(id: id, maximumBytes: remaining) {
+                            chunk = pending
+                        } else {
+                            chunk = try readAvailableDrainingNoting(
+                                channel: channel,
+                                stream: 0,
+                                maximumBytes: remaining,
+                                owner: owner,
+                                session: session,
+                                failure: channelIOFailure)
+                        }
                         if !chunk.isEmpty {
                             if collected.isEmpty {
                                 collected = chunk
@@ -848,15 +860,17 @@ actor SessionDriver {
                         }
                     }
                     let eof = libssh2_channel_eof(channel) == 1
+                        && ptyChannels[id]?.pendingPTYOutput.isEmpty == true
                     if eof { ptyChannels[id]?.reachedEOF = true }
                     let pendingSend = transportSendOwner == owner
                     let needsWait = pendingSend || (collected.isEmpty && !eof)
                     progress = (eof, pendingSend, needsWait ? sessionWaitPlan(session) : nil)
                     releaseOperation()
                 } catch {
-                    await finishOwnedSendIfNeeded(owner: owner) {
-                        guard let channel = try? resolveChannel(.pty(id)) else { return nil }
-                        return readOnce(channel: channel, stream: 0, maximumBytes: max(1, maximumBytes - collected.count))
+                    await finishPTYReadIfNeeded(
+                        id: id, owner: owner, capacity: max(1, maximumBytes - collected.count))
+                    if !collected.isEmpty {
+                        ptyChannels[id]?.pendingPTYOutput = collected + (ptyChannels[id]?.pendingPTYOutput ?? Data())
                     }
                     releaseOperation()
                     throw normalize(error)
@@ -871,9 +885,10 @@ actor SessionDriver {
                         try await awaitSessionProgress(wait, until: deadline, isInteractive: isInteractive)
                     } catch {
                         await acquireOperation(priority: priority)
-                        await finishOwnedSendIfNeeded(owner: owner) {
-                            guard let channel = try? resolveChannel(.pty(id)) else { return nil }
-                            return readOnce(channel: channel, stream: 0, maximumBytes: max(1, maximumBytes - collected.count))
+                        await finishPTYReadIfNeeded(
+                            id: id, owner: owner, capacity: max(1, maximumBytes - collected.count))
+                        if !collected.isEmpty {
+                            ptyChannels[id]?.pendingPTYOutput = collected + (ptyChannels[id]?.pendingPTYOutput ?? Data())
                         }
                         releaseOperation()
                         throw normalize(error)
@@ -881,6 +896,32 @@ actor SessionDriver {
                 }
             }
         }
+    }
+
+    private func finishPTYReadIfNeeded(id: UInt64, owner: UInt64, capacity: Int) async {
+        await finishOwnedSendIfNeeded(owner: owner) {
+            guard let channel = try? resolveChannel(.pty(id)) else { return nil }
+            let (count, chunk) = rawChannelReadCapturing(
+                channel: channel,
+                stream: 0,
+                maximumBytes: capacity,
+                capture: true)
+            if let chunk {
+                ptyChannels[id]?.pendingPTYOutput.append(chunk)
+            }
+            if count == Int(LIBSSH2_ERROR_EAGAIN) { return LIBSSH2_ERROR_EAGAIN }
+            if count >= 0 { return 0 }
+            return Int32(clamping: count)
+        }
+    }
+
+    private func takePendingPTYOutput(id: UInt64, maximumBytes: Int) -> Data? {
+        guard var state = ptyChannels[id], !state.pendingPTYOutput.isEmpty else { return nil }
+        let count = min(maximumBytes, state.pendingPTYOutput.count)
+        let data = Data(state.pendingPTYOutput.prefix(count))
+        state.pendingPTYOutput.removeFirst(count)
+        ptyChannels[id] = state
+        return data
     }
 
     func readExec(
@@ -1514,6 +1555,11 @@ actor SessionDriver {
                 let progress: (eof: Bool, pendingSend: Bool, wait: SessionWaitPlan?)
                 do {
                     try checkProgress(deadline: deadline)
+                    _ = try resolveChannel(.streamLocal(id))
+                    if collected.isEmpty, let pending = takePendingStreamLocalOutput(id: id, maximumBytes: maximumBytes) {
+                        releaseOperation()
+                        return pending
+                    }
                     try await waitForTransportSendAdmission(
                         owner: owner,
                         deadline: deadline,
@@ -1523,13 +1569,18 @@ actor SessionDriver {
                     let channel = try resolveChannel(.streamLocal(id))
                     let remaining = maximumBytes - collected.count
                     if remaining > 0 {
-                        let chunk = try readAvailableDrainingNoting(
-                            channel: channel,
-                            stream: 0,
-                            maximumBytes: remaining,
-                            owner: owner,
-                            session: session,
-                            failure: channelIOFailure)
+                        let chunk: Data
+                        if let pending = takePendingStreamLocalOutput(id: id, maximumBytes: remaining) {
+                            chunk = pending
+                        } else {
+                            chunk = try readAvailableDrainingNoting(
+                                channel: channel,
+                                stream: 0,
+                                maximumBytes: remaining,
+                                owner: owner,
+                                session: session,
+                                failure: channelIOFailure)
+                        }
                         if !chunk.isEmpty {
                             if collected.isEmpty {
                                 collected = chunk
@@ -1539,14 +1590,16 @@ actor SessionDriver {
                         }
                     }
                     let eof = libssh2_channel_eof(channel) == 1
+                        && streamLocalChannels[id]?.pendingOutput.isEmpty == true
                     let pendingSend = transportSendOwner == owner
                     let needsWait = pendingSend || (collected.isEmpty && !eof)
                     progress = (eof, pendingSend, needsWait ? sessionWaitPlan(session) : nil)
                     releaseOperation()
                 } catch {
-                    await finishOwnedSendIfNeeded(owner: owner) {
-                        guard let channel = try? resolveChannel(.streamLocal(id)) else { return nil }
-                        return readOnce(channel: channel, stream: 0, maximumBytes: max(1, maximumBytes - collected.count))
+                    await finishStreamLocalReadIfNeeded(
+                        id: id, owner: owner, capacity: max(1, maximumBytes - collected.count))
+                    if !collected.isEmpty {
+                        streamLocalChannels[id]?.pendingOutput = collected + (streamLocalChannels[id]?.pendingOutput ?? Data())
                     }
                     releaseOperation()
                     throw normalize(error)
@@ -1561,9 +1614,10 @@ actor SessionDriver {
                         try await awaitSessionProgress(wait, until: deadline, isInteractive: isInteractive)
                     } catch {
                         await acquireOperation(priority: priority)
-                        await finishOwnedSendIfNeeded(owner: owner) {
-                            guard let channel = try? resolveChannel(.streamLocal(id)) else { return nil }
-                            return readOnce(channel: channel, stream: 0, maximumBytes: max(1, maximumBytes - collected.count))
+                        await finishStreamLocalReadIfNeeded(
+                            id: id, owner: owner, capacity: max(1, maximumBytes - collected.count))
+                        if !collected.isEmpty {
+                            streamLocalChannels[id]?.pendingOutput = collected + (streamLocalChannels[id]?.pendingOutput ?? Data())
                         }
                         releaseOperation()
                         throw normalize(error)
@@ -1571,6 +1625,32 @@ actor SessionDriver {
                 }
             }
         }
+    }
+
+    private func finishStreamLocalReadIfNeeded(id: UInt64, owner: UInt64, capacity: Int) async {
+        await finishOwnedSendIfNeeded(owner: owner) {
+            guard let channel = try? resolveChannel(.streamLocal(id)) else { return nil }
+            let (count, chunk) = rawChannelReadCapturing(
+                channel: channel,
+                stream: 0,
+                maximumBytes: capacity,
+                capture: true)
+            if let chunk {
+                streamLocalChannels[id]?.pendingOutput.append(chunk)
+            }
+            if count == Int(LIBSSH2_ERROR_EAGAIN) { return LIBSSH2_ERROR_EAGAIN }
+            if count >= 0 { return 0 }
+            return Int32(clamping: count)
+        }
+    }
+
+    private func takePendingStreamLocalOutput(id: UInt64, maximumBytes: Int) -> Data? {
+        guard var state = streamLocalChannels[id], !state.pendingOutput.isEmpty else { return nil }
+        let count = min(maximumBytes, state.pendingOutput.count)
+        let data = Data(state.pendingOutput.prefix(count))
+        state.pendingOutput.removeFirst(count)
+        streamLocalChannels[id] = state
+        return data
     }
 
     func closeStreamLocal(id: UInt64, timeout: Duration) async throws {
@@ -3645,7 +3725,9 @@ actor SessionDriver {
                     releaseOperation()
                     return false
                 }
-                if let elapsed = activity.timeSinceLastReceive, elapsed <= recentActivityWindow {
+                if transportSendOwner != owner,
+                    let elapsed = activity.timeSinceLastReceive, elapsed <= recentActivityWindow
+                {
                     releaseOperation()
                     return true
                 }

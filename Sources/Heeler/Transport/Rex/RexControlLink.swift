@@ -372,7 +372,7 @@ actor RexControlLink {
     private static func sendPriority(for method: String) -> WebSocketLink.SendPriority {
         switch method {
         case "terminal.write", "terminal.key", "terminal.mouse", "terminal.resize",
-            "session.own_block", "session.release_block", "stream.ticket":
+            "session.own_block", "session.disown_block", "data.connect":
             .interactive
         default:
             .normal

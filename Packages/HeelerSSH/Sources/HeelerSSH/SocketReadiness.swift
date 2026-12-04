@@ -478,6 +478,7 @@ final class DirectTCPIPPumpMonitor: @unchecked Sendable {
     private var innerWriteArmed = false
     private var closed = false
     private var activeWaiter: DispatchWaiter?
+    private var activeDeadline: ContinuousClock.Instant?
 
     init?(outer: SessionSocket, inner: SessionSocket) {
         guard outer.beginWait() else { return nil }
@@ -536,6 +537,7 @@ final class DirectTCPIPPumpMonitor: @unchecked Sendable {
         let armed: Bool = lock.withLock {
             guard !closed, !waiter.isFinished else { return false }
             activeWaiter = waiter
+            activeDeadline = deadline
             if outerDirections.contains(.read) { armLocked(outerRead, activated: &outerReadActivated, armed: &outerReadArmed) }
             if outerDirections.contains(.write) { armLocked(outerWrite, activated: &outerWriteActivated, armed: &outerWriteArmed) }
             if innerDirections.contains(.read) { armLocked(innerRead, activated: &innerReadActivated, armed: &innerReadArmed) }
@@ -562,6 +564,7 @@ final class DirectTCPIPPumpMonitor: @unchecked Sendable {
             closed = true
             let current = activeWaiter
             activeWaiter = nil
+            activeDeadline = nil
             timeoutTimer.cancel()
             cancelLocked(outerRead, activated: &outerReadActivated, armed: &outerReadArmed)
             cancelLocked(outerWrite, activated: &outerWriteActivated, armed: &outerWriteArmed)
@@ -576,6 +579,7 @@ final class DirectTCPIPPumpMonitor: @unchecked Sendable {
         lock.withLock {
             guard activeWaiter === waiter else { return }
             activeWaiter = nil
+            activeDeadline = nil
             disarmAllLocked()
             if !closed {
                 timeoutTimer.schedule(deadline: .distantFuture)
@@ -591,6 +595,7 @@ final class DirectTCPIPPumpMonitor: @unchecked Sendable {
             }
             let current = activeWaiter
             activeWaiter = nil
+            activeDeadline = nil
             return current
         }
         waiter?.finish(.success(()))
@@ -598,12 +603,23 @@ final class DirectTCPIPPumpMonitor: @unchecked Sendable {
 
     private func handleTimeout() {
         let waiter: DispatchWaiter? = lock.withLock {
+            guard let activeDeadline else { return nil }
+            let now = ContinuousClock.now
+            guard now >= activeDeadline else {
+                if !closed {
+                    timeoutTimer.schedule(
+                        deadline: .now() + SocketReadiness.dispatchInterval(until: activeDeadline),
+                        leeway: .milliseconds(1))
+                }
+                return nil
+            }
             disarmAllLocked()
             if !closed {
                 timeoutTimer.schedule(deadline: .distantFuture)
             }
             let current = activeWaiter
             activeWaiter = nil
+            self.activeDeadline = nil
             return current
         }
         waiter?.finish(.failure(SSHError.timedOut))

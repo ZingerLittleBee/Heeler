@@ -80,19 +80,13 @@ final class TerminalRetentionBudget {
                 await candidate.value.onEvict()
                 try Task.checkCancellation()
             }
-            if registrations.count >= maximumTotal {
-                let globalPredecessor = globalAdmissionTail?.task
-                if let globalPredecessor, globalPredecessor != previousGlobal {
-                    try await waitForAdmission(globalPredecessor)
-                }
-                while registrations.count >= maximumTotal {
-                    let candidate = registrations.filter { !$0.value.isVisible() }
-                        .min { $0.value.recency < $1.value.recency }
-                    guard let candidate else { break }
-                    registrations.removeValue(forKey: candidate.key)
-                    await candidate.value.onEvict()
-                    try Task.checkCancellation()
-                }
+            while registrations.count >= maximumTotal {
+                let candidate = registrations.filter { !$0.value.isVisible() }
+                    .min { $0.value.recency < $1.value.recency }
+                guard let candidate else { break }
+                registrations.removeValue(forKey: candidate.key)
+                await candidate.value.onEvict()
+                try Task.checkCancellation()
             }
             sequence &+= 1
             registrations[key] = Registration(

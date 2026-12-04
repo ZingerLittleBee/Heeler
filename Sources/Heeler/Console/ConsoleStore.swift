@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Synchronization
 
 /// The Console aggregate: reconciles the Host catalog and publishes one
 /// Agent list with Pin and status-priority ordering across every Server Kind. Each ConsoleHostProjection
@@ -243,7 +244,38 @@ final class ConsoleStore {
     @ObservationIgnored private var sessionUsageStores: [ConsoleAgent.ID: AgentSessionUsageStore] = [:]
     @ObservationIgnored private var sessionUsageOrder: [ConsoleAgent.ID] = []
     private static let maximumSessionUsageStores = 16
-    @ObservationIgnored private var rebuildWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private final class RebuildWaiterBox: Sendable {
+        private let state = Mutex<[UUID: CheckedContinuation<Void, Never>]>([:])
+
+        func register(_ continuation: CheckedContinuation<Void, Never>, id: UUID) -> Bool {
+            state.withLock { current in
+                guard !Task.isCancelled else { return false }
+                current[id] = continuation
+                return true
+            }
+        }
+
+        func take(_ id: UUID) -> CheckedContinuation<Void, Never>? {
+            state.withLock { $0.removeValue(forKey: id) }
+        }
+
+        func takeAll() -> [CheckedContinuation<Void, Never>] {
+            state.withLock { current in
+                guard !current.isEmpty else { return [] }
+                let pending = Array(current.values)
+                current.removeAll(keepingCapacity: true)
+                return pending
+            }
+        }
+    }
+
+    @ObservationIgnored private let rebuildWaiters = RebuildWaiterBox()
+
+    deinit {
+        for continuation in rebuildWaiters.takeAll() {
+            continuation.resume()
+        }
+    }
     /// Hosts that share a plugin config directory share its Account file,
     /// so every Host's Account changes take turns.
     @ObservationIgnored private let usageAccountFileGate = GitExecGate()
@@ -2427,16 +2459,7 @@ final class ConsoleStore {
     func shellTerminalStillExists(
         _ identity: ShellTerminalIdentity, on hostID: Host.ID
     ) async throws -> Bool {
-        if hostStatuses[hostID] == .connected,
-            !hostsAwaitingSnapshot.contains(hostID),
-            !hostsAwaitingFreshSnapshot.contains(hostID),
-            terminals.contains(where: {
-                $0.hostID == hostID && $0.paneID == identity.paneID && $0.terminalID == identity.terminalID
-            })
-        {
-            return true
-        }
-        return try await projection(for: hostID).paneExists(identity.paneID)
+        try await projection(for: hostID).paneExists(identity.paneID)
     }
 
     @discardableResult
@@ -2504,37 +2527,30 @@ final class ConsoleStore {
     private func waitForNextRebuild(until deadline: ContinuousClock.Instant) async -> Bool {
         guard !Task.isCancelled else { return false }
         let id = UUID()
-        let timeoutTask = Task { @MainActor [weak self] in
+        let waiters = rebuildWaiters
+        let timeoutTask = Task {
             do {
                 try await Task.sleep(until: deadline, clock: .continuous)
             } catch {
                 return
             }
-            guard let self else { return }
-            self.rebuildWaiters.removeValue(forKey: id)?.resume()
+            waiters.take(id)?.resume()
         }
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                if Task.isCancelled {
+                if !waiters.register(continuation, id: id) {
                     continuation.resume()
-                    return
                 }
-                rebuildWaiters[id] = continuation
             }
         } onCancel: {
-            Task { @MainActor [weak self] in
-                self?.rebuildWaiters.removeValue(forKey: id)?.resume()
-            }
+            waiters.take(id)?.resume()
         }
         timeoutTask.cancel()
         return !Task.isCancelled
     }
 
     private func notifyRebuildWaiters() {
-        guard !rebuildWaiters.isEmpty else { return }
-        let waiters = rebuildWaiters
-        rebuildWaiters.removeAll(keepingCapacity: true)
-        for continuation in waiters.values {
+        for continuation in rebuildWaiters.takeAll() {
             continuation.resume()
         }
     }

@@ -93,7 +93,7 @@ actor TmuxPaneAttach {
         let client = TmuxControlClient(
             channel: channel,
             closeCommand: TmuxAttachScript.killSession(session: session),
-            waitsForFirstOutput: false,
+            waitsForFirstOutput: true,
             batchesWrites: true)
         let attach = TmuxPaneAttach(
             client: client, session: session, pane: pane, request: request, onActivity: onActivity)
