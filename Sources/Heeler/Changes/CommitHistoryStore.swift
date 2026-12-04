@@ -116,6 +116,7 @@ final class CommitHistoryStore {
     }
 
     func closeOpened() {
+        opened?.closeAll()
         opened = nil
     }
 
@@ -428,6 +429,12 @@ final class CommitDetailStore {
     }
 
     func closeParent() {
+        parent?.closeAll()
         parent = nil
+    }
+
+    func closeAll() {
+        closeParent()
+        closeFile()
     }
 }

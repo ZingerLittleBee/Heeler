@@ -108,6 +108,7 @@ final class AgentChangesPresentation {
 
     private func leaveShown() {
         guard let shown = store else { return }
+        shown.history.closeOpened()
         store = nil
         handBack(shown)
     }
