@@ -127,15 +127,18 @@ private struct ComposerDropDestinationModifier: ViewModifier {
     let accept: ([ComposerDropItem]) -> Void
 
     func body(content: Content) -> some View {
-        if isEnabled {
-            content.dropDestination(for: ComposerDropTransfer.self) { transfers, _ in
+        content
+            .dropDestination(for: ComposerDropTransfer.self) { transfers, _ in
+                guard isEnabled else { return false }
                 accept(transfers.map(\.item))
                 return true
             } isTargeted: { targeted in
-                isTargeted = targeted
+                isTargeted = isEnabled && targeted
             }
-        } else {
-            content
-        }
+            .onChange(of: isEnabled) { _, enabled in
+                if !enabled, isTargeted {
+                    isTargeted = false
+                }
+            }
     }
 }

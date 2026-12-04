@@ -157,6 +157,41 @@ struct AgentDetailHeader: View {
 
     @ViewBuilder
     private func titlePill(_ title: AgentDetailHeaderTitle) -> some View {
+        let modelChoices = (sessionControls?.modelChoices ?? []).map {
+            HeaderMenuChoice(id: $0.id, title: $0.title)
+        }
+        let effortChoices = sessionControls?.effortChoices ?? []
+        let selectedModelID = sessionControls.flatMap { controls in
+            controls.modelChoices.first { controls.modelMatches(sessionSettings?.model, $0.id) }?.id
+        } ?? ""
+        let selectedEffort = sessionSettings?.effort ?? ""
+        let key = TitlePillMenuKey(
+            title: title,
+            statusTitle: statusTitle,
+            model: sessionSettings?.model,
+            effort: sessionSettings?.effort,
+            hasQueuedModelOrEffort: sessionControls?.hasQueuedModelOrEffort ?? false,
+            isModelControlsEnabled: sessionControls?.isModelControlsEnabled ?? false,
+            modelChoices: modelChoices,
+            effortChoices: effortChoices,
+            selectedModelID: selectedModelID,
+            selectedEffort: selectedEffort,
+            foregroundColor: palette.foreground)
+        KeyedContent(key: key) {
+            titlePillContent(
+                title,
+                selectedModelID: selectedModelID,
+                selectedEffort: selectedEffort)
+        }
+        .equatable()
+    }
+
+    @ViewBuilder
+    private func titlePillContent(
+        _ title: AgentDetailHeaderTitle,
+        selectedModelID: String,
+        selectedEffort: String
+    ) -> some View {
         let mark = AgentKindMark(kind: title.kind)
         let primary = statusTitle ?? title.title
         let subtitleParts = title.connection.map { [$0] } ?? [
@@ -170,32 +205,32 @@ struct AgentDetailHeader: View {
 
         Group {
             if let controls = sessionControls, !controls.modelChoices.isEmpty {
+                let isDisabled = !controls.isModelControlsEnabled || statusTitle != nil
                 Menu {
                     Menu("Model", systemImage: "cpu") {
-                        Section("Model") {
-                            Picker("Model", selection: Binding(
-                                get: { controls.modelChoices.first { controls.modelMatches(sessionSettings?.model, $0.id) }?.id ?? "" },
-                                set: { controls.setModel($0) })
+                        Picker("Model", selection: Binding(
+                            get: { selectedModelID },
+                            set: { controls.setModel($0) })
+                        ) {
+                            ForEach(controls.modelChoices, id: \.id) { choice in
+                                Text(choice.title).tag(choice.id)
+                            }
+                        }
+                        .labelsHidden()
+                        .disabled(isDisabled)
+                    }
+                    if !controls.effortChoices.isEmpty {
+                        Menu("Effort", systemImage: "gauge.with.needle") {
+                            Picker("Effort", selection: Binding(
+                                get: { selectedEffort },
+                                set: { controls.setEffort($0) })
                             ) {
-                                ForEach(controls.modelChoices, id: \.id) { choice in
-                                    Text(choice.title).tag(choice.id)
+                                ForEach(controls.effortChoices, id: \.self) { level in
+                                    Text(level).tag(level)
                                 }
                             }
                             .labelsHidden()
-                            .disabled(!controls.isEnabled || statusTitle != nil)
-                        }
-                        if !controls.effortChoices.isEmpty {
-                            Section("Effort") {
-                                Picker("Effort", selection: Binding(
-                                    get: { sessionSettings?.effort ?? "" }, set: { controls.setEffort($0) })
-                                ) {
-                                    ForEach(controls.effortChoices, id: \.self) { level in
-                                        Text(level).tag(level)
-                                    }
-                                }
-                                .labelsHidden()
-                                .disabled(!controls.isEnabled || statusTitle != nil)
-                            }
+                            .disabled(isDisabled)
                         }
                     }
                 } label: {
@@ -311,6 +346,11 @@ struct AgentDetailHeader: View {
                 Text(verbatim: "·")
                     .fixedSize()
                     .accessibilityHidden(true)
+                if sessionControls?.hasQueuedModelOrEffort == true {
+                    Image(systemName: "clock")
+                        .font(.system(size: 10))
+                        .accessibilityHidden(true)
+                }
                 Text(verbatim: AgentSessionSettings.modelTitle(rawModel))
                     .truncationMode(.middle)
                     .layoutPriority(1)
@@ -325,9 +365,20 @@ struct AgentDetailHeader: View {
                 Text(verbatim: "·")
                     .fixedSize()
                     .accessibilityHidden(true)
-                Text("Model")
-                    .fixedSize()
-                    .layoutPriority(2)
+                if sessionControls?.hasQueuedModelOrEffort == true {
+                    Image(systemName: "clock")
+                        .font(.system(size: 10))
+                        .accessibilityHidden(true)
+                }
+                if let effort = sessionSettings?.effort, !effort.isEmpty {
+                    Text(verbatim: effort)
+                        .fixedSize()
+                        .layoutPriority(2)
+                } else {
+                    Text("Model")
+                        .fixedSize()
+                        .layoutPriority(2)
+                }
             }
             if let sessionID = title.sessionID {
                 Text(verbatim: "·")
@@ -340,6 +391,25 @@ struct AgentDetailHeader: View {
             }
         }
     }
+}
+
+private struct HeaderMenuChoice: Equatable, Sendable {
+    var id: String
+    var title: String
+}
+
+private struct TitlePillMenuKey: Equatable, Sendable {
+    var title: AgentDetailHeaderTitle
+    var statusTitle: String?
+    var model: String?
+    var effort: String?
+    var hasQueuedModelOrEffort: Bool
+    var isModelControlsEnabled: Bool
+    var modelChoices: [HeaderMenuChoice]
+    var effortChoices: [String]
+    var selectedModelID: String
+    var selectedEffort: String
+    var foregroundColor: Color
 }
 
 /// Where the detail header's actions are drawn. Vertical wins when a regular
@@ -573,7 +643,7 @@ private struct AgentDetailHeaderVerticalBarControls: ToolbarContent {
 #endif
 
 /// The task title and launch folder; Chat adds its live model separately.
-struct AgentDetailHeaderTitle: Equatable {
+struct AgentDetailHeaderTitle: Equatable, Sendable {
     let title: String
     let kind: String
     let directory: String?
