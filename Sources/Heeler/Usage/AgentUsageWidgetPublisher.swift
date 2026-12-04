@@ -403,11 +403,11 @@ extension UsageWidgetSnapshot.Limits {
             program: program, name: name, account: account, accountID: accountID, message: message,
             isLastReading: limits.state == "throttled",
             source: shown ? (limits.source == "lastSession" ? .lastSession : .program) : nil,
-            observedAt: AgentUsageLimitsView.date(limits.observedAt),
+            observedAt: AgentUsageISO8601.date(limits.observedAt),
             windows: windows.map { window in
                 UsageWidgetSnapshot.Window(
                     id: window.id, name: AgentUsageLimitsView.windowName(window, program: program),
-                    usedPercent: window.usedPercent, resetsAt: AgentUsageLimitsView.date(window.resetsAt),
+                    usedPercent: window.usedPercent, resetsAt: AgentUsageISO8601.date(window.resetsAt),
                     expired: window.expired)
             })
     }

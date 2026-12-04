@@ -5,22 +5,19 @@ import Foundation
 /// Hosts may share an account and the report carries no account identity,
 /// so they stay per Host.
 struct AgentUsageScope: Equatable {
-    /// One Host as the scope reads it.
     struct HostReading: Equatable, Identifiable {
         let id: Host.ID
         let name: String
         let state: AgentUsageStore.State
         var refreshFailure: String? = nil
         var isRetryingRefresh = false
-        /// A Host's Usage has a connection to answer over: without one it
-        /// cannot answer until it reconnects. See
-        /// `ConsoleStore.agentUsageEntries(for:)`, which sets it per Server Kind.
         var isConnected = true
         var readsOverHostHelper = false
         var pluginVersion: PluginVersion? = nil
+        var isLoading = false
+        var isShowingCachedData = false
     }
 
-    /// A Host whose report the scope adds up.
     struct IncludedHost: Equatable, Identifiable {
         let id: Host.ID
         let name: String
@@ -31,6 +28,8 @@ struct AgentUsageScope: Equatable {
         let readsOverHostHelper: Bool
         let pluginVersion: PluginVersion?
         let last30Days: AgentUsageReport.Summary
+        let isLoading: Bool
+        let isShowingCachedData: Bool
 
         var programs: [AgentUsageReport.Program] { report.programs ?? [] }
     }
@@ -68,21 +67,41 @@ struct AgentUsageScope: Equatable {
         var id: String { "\(program)\u{0}\(model)" }
     }
 
-    /// One program's Token Usage across the scope's Hosts.
     struct Program: Equatable, Identifiable {
         let program: String
         let totals: AgentUsageReport.Totals
-        /// Days by the date each Host reported, in its own time zone.
         let daily: [AgentUsageReport.Daily]
+        private let dailyByDate: [String: AgentUsageReport.Daily]
+
+        init(program: String, totals: AgentUsageReport.Totals, daily: [AgentUsageReport.Daily]) {
+            self.program = program
+            self.totals = totals
+            self.daily = daily
+            var index: [String: AgentUsageReport.Daily] = [:]
+            index.reserveCapacity(daily.count)
+            for entry in daily where index[entry.date] == nil {
+                index[entry.date] = entry
+            }
+            dailyByDate = index
+        }
+
+        func dailyEntry(for date: String) -> AgentUsageReport.Daily? {
+            dailyByDate[date]
+        }
+
         var id: String { program }
         var displayName: String { AgentUsageReport.Program.displayName(for: program) }
     }
 
     let included: [IncludedHost]
     let excluded: [ExcludedHost]
-    /// Hosts still answering their first read.
     let loading: [HostReading]
     let programs: [Program]
+    let dates: [String]
+    private let dailyTotalsByDate: [String: AgentUsageReport.Summary]
+    private let todayTotal: AgentUsageReport.Summary
+    private let last7DaysTotal: AgentUsageReport.Summary
+    private let last30DaysTotal: AgentUsageReport.Summary
 
     init(readings: [HostReading]) {
         var included: [IncludedHost] = []
@@ -98,7 +117,9 @@ struct AgentUsageScope: Equatable {
                     isConnected: reading.isConnected,
                     readsOverHostHelper: reading.readsOverHostHelper,
                     pluginVersion: reading.pluginVersion,
-                    last30Days: Self.sum((report.programs ?? []).compactMap(\.okTotals?.last30Days))))
+                    last30Days: Self.sum((report.programs ?? []).compactMap(\.okTotals?.last30Days)),
+                    isLoading: reading.isLoading,
+                    isShowingCachedData: reading.isShowingCachedData))
             case _ where !reading.isConnected:
                 excluded.append(ExcludedHost(id: reading.id, name: reading.name, exclusion: .notConnected))
             case .idle, .loading:
@@ -111,16 +132,45 @@ struct AgentUsageScope: Equatable {
         self.included = included
         self.excluded = excluded
         self.loading = loading
-        programs = Self.programs(in: included)
+        let programs = Self.programs(in: included)
+        self.programs = programs
+        var summariesByDate: [String: [AgentUsageReport.Summary]] = [:]
+        for program in programs {
+            for entry in program.daily {
+                summariesByDate[entry.date, default: []].append(entry.summary)
+            }
+        }
+        dates = summariesByDate.keys.sorted()
+        var totalsByDate: [String: AgentUsageReport.Summary] = [:]
+        totalsByDate.reserveCapacity(summariesByDate.count)
+        for (date, entries) in summariesByDate {
+            totalsByDate[date] = Self.sum(entries)
+        }
+        dailyTotalsByDate = totalsByDate
+        todayTotal = Self.sum(programs.map(\.totals.today))
+        last7DaysTotal = Self.sum(programs.map(\.totals.last7Days))
+        last30DaysTotal = Self.sum(programs.map(\.totals.last30Days))
     }
 
     var isEmpty: Bool { included.isEmpty }
+
+    var isInitialLoading: Bool {
+        if included.isEmpty { return !loading.isEmpty }
+        return included.allSatisfy { $0.isConnected && $0.report.isAwaitingInitialScan && $0.refreshFailure == nil }
+    }
 
     var refreshing: Bool {
         included.contains { $0.isConnected && $0.report.refreshing == true && $0.refreshFailure == nil }
     }
 
-    /// The days' time zones, in Host order.
+    var isRefreshing: Bool {
+        refreshing || included.contains { $0.isConnected && $0.isLoading && $0.refreshFailure == nil }
+    }
+
+    var isShowingCachedData: Bool {
+        !included.isEmpty && included.contains(\.isShowingCachedData)
+    }
+
     var timeZones: [String] {
         var zones: [String] = []
         for host in included {
@@ -137,21 +187,16 @@ struct AgentUsageScope: Equatable {
         return zones.first.map { String(localized: "Days shown in \($0).") }
     }
 
-    /// Every program's totals for a range.
     func total(_ range: AgentUsageRange) -> AgentUsageReport.Summary {
-        Self.sum(programs.map { range.summary(in: $0.totals) })
+        switch range {
+        case .today: todayTotal
+        case .last7Days: last7DaysTotal
+        case .last30Days: last30DaysTotal
+        }
     }
 
-    /// Every program's day, by date.
     func day(_ date: String) -> AgentUsageReport.Summary {
-        Self.sum(programs.compactMap { program in
-            program.daily.first { $0.date == date }.map(\.summary)
-        })
-    }
-
-    /// The dates any program reported, oldest first.
-    var dates: [String] {
-        Array(Set(programs.flatMap { $0.daily.map(\.date) })).sorted()
+        dailyTotalsByDate[date] ?? AgentUsageReport.Summary(tokens: .zero, estimatedCostUSD: 0, unpricedTokens: 0)
     }
 
     func directories(in period: AgentUsagePeriod) -> [DirectoryUsage] {
@@ -279,12 +324,37 @@ struct AgentUsageScope: Equatable {
     }
 
     static func sum(_ summaries: [AgentUsageReport.Summary]) -> AgentUsageReport.Summary {
-        let priced = summaries.compactMap(\.estimatedCostUSD)
+        guard !summaries.isEmpty else {
+            return AgentUsageReport.Summary(tokens: .zero, estimatedCostUSD: 0, unpricedTokens: 0)
+        }
+        var input: Int64 = 0
+        var cacheRead: Int64 = 0
+        var cacheWrite: Int64 = 0
+        var output: Int64 = 0
+        var reasoning: Int64 = 0
+        var total: Int64 = 0
+        var cost: Double = 0
+        var hasPriced = false
+        var unpricedTokens: Int64 = 0
+        for summary in summaries {
+            input += summary.tokens.input
+            cacheRead += summary.tokens.cacheRead
+            cacheWrite += summary.tokens.cacheWrite
+            output += summary.tokens.output
+            reasoning += summary.tokens.reasoning
+            total += summary.tokens.total
+            if let estimated = summary.estimatedCostUSD {
+                cost += estimated
+                hasPriced = true
+            }
+            unpricedTokens += summary.unpricedTokens ?? 0
+        }
         return AgentUsageReport.Summary(
-            tokens: .sum(summaries.map(\.tokens)),
-            // Unpriced throughout stays unpriced rather than becoming $0.
-            estimatedCostUSD: priced.isEmpty && !summaries.isEmpty ? nil : priced.reduce(0, +),
-            unpricedTokens: summaries.reduce(0) { $0 + ($1.unpricedTokens ?? 0) })
+            tokens: AgentUsageReport.Tokens(
+                input: input, cacheRead: cacheRead, cacheWrite: cacheWrite,
+                output: output, reasoning: reasoning, total: total),
+            estimatedCostUSD: hasPriced ? cost : nil,
+            unpricedTokens: unpricedTokens)
     }
 
     private static func programs(in hosts: [IncludedHost]) -> [Program] {

@@ -1,29 +1,25 @@
 import Foundation
+import os
 
-/// The plugin's small `usage` v1 response. Unknown fields are deliberately
-/// ignored so newer plugins can add data without breaking older apps.
-struct AgentUsageReport: Decodable, Equatable, Sendable {
-    struct Scan: Decodable, Equatable, Sendable {
+struct AgentUsageReport: Codable, Equatable, Sendable {
+    struct Scan: Codable, Equatable, Sendable {
         let state: String
         let coveredFrom: String?
         let coveredThrough: String?
         let skippedArchives: Int
-        /// Transcripts or folders the last run could not read; the plugin
-        /// retries them. Optional so a report without the count still decodes.
         let unreadableFiles: Int?
     }
 
-    struct Tokens: Decodable, Equatable, Sendable {
+    struct Tokens: Codable, Equatable, Sendable {
         let input: Int64
         let cacheRead: Int64
         let cacheWrite: Int64
         let output: Int64
-        /// Informative only: already included in output for programs that report it.
         let reasoning: Int64
         let total: Int64
     }
 
-    struct Summary: Decodable, Equatable, Sendable {
+    struct Summary: Codable, Equatable, Sendable {
         let tokens: Tokens
         let estimatedCostUSD: Double?
         let unpricedTokens: Int64?
@@ -31,7 +27,7 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
         var directories: [Part]? = nil
     }
 
-    struct Part: Decodable, Equatable, Sendable {
+    struct Part: Codable, Equatable, Sendable {
         let name: String
         let totalTokens: Int64
         let estimatedCostUSD: Double?
@@ -56,15 +52,23 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
             estimatedCostUSD = try container.decodeIfPresent(Double.self, forKey: .estimatedCostUSD)
             unpricedTokens = try container.decodeIfPresent(Int64.self, forKey: .unpricedTokens) ?? 0
         }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(name, forKey: .path)
+            try container.encode(totalTokens, forKey: .totalTokens)
+            try container.encodeIfPresent(estimatedCostUSD, forKey: .estimatedCostUSD)
+            try container.encode(unpricedTokens, forKey: .unpricedTokens)
+        }
     }
 
-    struct Totals: Decodable, Equatable, Sendable {
+    struct Totals: Codable, Equatable, Sendable {
         let today: Summary
         let last7Days: Summary
         let last30Days: Summary
     }
 
-    struct Daily: Decodable, Equatable, Sendable {
+    struct Daily: Codable, Equatable, Sendable {
         let date: String
         let tokens: Tokens
         let estimatedCostUSD: Double?
@@ -73,7 +77,7 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
         var directories: [Part]? = nil
     }
 
-    struct Model: Decodable, Equatable, Sendable {
+    struct Model: Codable, Equatable, Sendable {
         let model: String
         let priced: Bool
         let tokens: Tokens
@@ -81,15 +85,15 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
         let unpricedTokens: Int64
     }
 
-    struct Directory: Decodable, Equatable, Sendable {
+    struct Directory: Codable, Equatable, Sendable {
         let path: String
         let tokens: Tokens
         let estimatedCostUSD: Double?
         let unpricedTokens: Int64
     }
 
-    struct Program: Decodable, Equatable, Sendable {
-        struct TokenUsage: Decodable, Equatable, Sendable {
+    struct Program: Codable, Equatable, Sendable {
+        struct TokenUsage: Codable, Equatable, Sendable {
             let state: String
             let reason: String?
             let totals: Totals?
@@ -97,8 +101,8 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
             let models: [Model]?
             let directories: [Directory]?
         }
-        struct UsageLimits: Decodable, Equatable, Sendable {
-            struct Window: Decodable, Equatable, Sendable, Identifiable {
+        struct UsageLimits: Codable, Equatable, Sendable {
+            struct Window: Codable, Equatable, Sendable, Identifiable {
                 let id: String
                 let label: String?
                 let durationMinutes: Int?
@@ -115,7 +119,6 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
             let plan: String?
             let windows: [Window]?
 
-            /// `keychainUnavailable` as read through the Host Helper.
             static let keychainNeedsUserLogin = "keychainNeedsUserLogin"
         }
         let program: String
@@ -145,18 +148,12 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
         }
     }
 
-    /// One Claude Code config directory the plugin reads usage from
-    /// (ADR 0030). Only `ok` Accounts carry figures.
-    struct Account: Decodable, Equatable, Sendable, Identifiable {
+    struct Account: Codable, Equatable, Sendable, Identifiable {
         enum State: Equatable, Sendable {
             case ok
-            /// Its directory does not exist or is not a directory.
             case missing
-            /// Its real path is one another Account already counts.
             case duplicate
-            /// After three counted Accounts, in a hand-edited file.
             case overLimit
-            /// A state a newer plugin reports; counted as not readable.
             case other(String)
 
             init(_ value: String) {
@@ -168,25 +165,30 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
                 default: self = .other(value)
                 }
             }
+
+            var rawValue: String {
+                switch self {
+                case .ok: "ok"
+                case .missing: "missing"
+                case .duplicate: "duplicate"
+                case .overLimit: "overLimit"
+                case .other(let value): value
+                }
+            }
         }
 
-        /// `default` for the Default Account; otherwise the Account file's id.
         let id: String
         let isDefault: Bool
-        /// nil only for the Default Account without a name of its own.
         let name: String?
-        /// As chosen, not resolved; the Default Account's first root.
         let directory: String
         let state: State
         let tokenUsage: Program.TokenUsage?
         var usageLimits: Program.UsageLimits?
 
-        /// The app's own label for a Default Account without a name.
         static let defaultDisplayName = "Default"
 
         var displayName: String { name ?? Self.defaultDisplayName }
 
-        /// Whether its Transcripts and Usage Limits count.
         var isReadable: Bool { state == .ok }
 
         private enum CodingKeys: String, CodingKey {
@@ -203,17 +205,23 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
             tokenUsage = try container.decodeIfPresent(Program.TokenUsage.self, forKey: .tokenUsage)
             usageLimits = try container.decodeIfPresent(Program.UsageLimits.self, forKey: .usageLimits)
         }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(isDefault, forKey: .isDefault)
+            try container.encodeIfPresent(name, forKey: .name)
+            try container.encode(directory, forKey: .directory)
+            try container.encode(state.rawValue, forKey: .state)
+            try container.encodeIfPresent(tokenUsage, forKey: .tokenUsage)
+            try container.encodeIfPresent(usageLimits, forKey: .usageLimits)
+        }
     }
 
-    /// A directory the plugin offers as an Account: from a running Agent's
-    /// environment or the home folder listing.
-    struct AccountSuggestion: Decodable, Equatable, Sendable, Identifiable {
+    struct AccountSuggestion: Codable, Equatable, Sendable, Identifiable {
         enum Source: Equatable, Sendable {
-            /// `CLAUDE_CONFIG_DIR` of a running Claude Code Agent.
             case agent
-            /// A `.claude*` directory in the home or config folder.
             case home
-            /// A source a newer plugin reports.
             case other(String)
 
             init(_ value: String) {
@@ -223,10 +231,17 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
                 default: self = .other(value)
                 }
             }
+
+            var rawValue: String {
+                switch self {
+                case .agent: "agent"
+                case .home: "home"
+                case .other(let value): value
+                }
+            }
         }
 
         let directory: String
-        /// Its base name without the leading dot.
         let name: String
         let source: Source
 
@@ -241,6 +256,13 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
             directory = try container.decode(String.self, forKey: .directory)
             name = try container.decode(String.self, forKey: .name)
             source = Source(try container.decodeIfPresent(String.self, forKey: .source) ?? "")
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(directory, forKey: .directory)
+            try container.encode(name, forKey: .name)
+            try container.encode(source.rawValue, forKey: .source)
         }
 
         init(directory: String, name: String, source: Source) {
@@ -259,32 +281,79 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
     let scan: Scan?
     var programs: [Program]?
 
-    /// Claude Code's entry, when the report has one.
+    private enum CodingKeys: String, CodingKey {
+        case version, runtime, generatedAt, timeZone, refreshing, pricingVersion, scan, programs
+    }
+
+    init(
+        version: Int, runtime: String, generatedAt: String?, timeZone: String?,
+        refreshing: Bool?, pricingVersion: String?, scan: Scan?, programs: [Program]?
+    ) {
+        self.version = version
+        self.runtime = runtime
+        self.generatedAt = generatedAt
+        self.timeZone = timeZone
+        self.refreshing = refreshing
+        self.pricingVersion = pricingVersion
+        self.scan = scan
+        self.programs = programs
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let version = try container.decode(Int.self, forKey: .version)
+        guard version == 1 else {
+            throw AgentUsageError.unsupportedVersion
+        }
+        self.version = version
+        runtime = try container.decode(String.self, forKey: .runtime)
+        generatedAt = try container.decodeIfPresent(String.self, forKey: .generatedAt)
+        timeZone = try container.decodeIfPresent(String.self, forKey: .timeZone)
+        refreshing = try container.decodeIfPresent(Bool.self, forKey: .refreshing)
+        pricingVersion = try container.decodeIfPresent(String.self, forKey: .pricingVersion)
+        scan = try container.decodeIfPresent(Scan.self, forKey: .scan)
+        programs = try container.decodeIfPresent([Program].self, forKey: .programs)
+    }
+
     var claudeProgram: Program? { programs?.first { $0.program == "claude" } }
 
-    /// Codex's entry, when the report has one.
     var codexProgram: Program? { programs?.first { $0.program == "codex" } }
 
-    /// Antigravity's entry, when the report has one.
     var agyProgram: Program? { programs?.first { $0.program == "agy" } }
 
-    /// When the oldest figures in the report were read on the Host, for a
-    /// report the app read at `readAt`. A refreshing report is the last
-    /// run's until the running one commits its scan, and keeps the last
-    /// run's limits until that one has read them, which can be hours old
-    /// when nothing read the Host in between.
+    var hasRecordedUsage: Bool {
+        (programs ?? []).contains { $0.tokenUsage.state == "ok" }
+    }
+
+    var isAwaitingInitialScan: Bool {
+        refreshing == true && scan?.state == "partial" && scan?.coveredThrough == nil && !hasRecordedUsage
+    }
+
+    func withoutRefreshing() -> Self {
+        guard refreshing == true else { return self }
+        return Self(
+            version: version, runtime: runtime, generatedAt: generatedAt, timeZone: timeZone,
+            refreshing: false, pricingVersion: pricingVersion, scan: scan, programs: programs)
+    }
+
     func figuresDate(readAt: Date) -> Date {
         guard refreshing == true else { return readAt }
-        var read = [AgentUsageLimitsView.date(scan?.coveredThrough)]
+        var earliest: Date? = AgentUsageISO8601.date(scan?.coveredThrough)
         for program in programs ?? [] {
-            let limits = [program.usageLimits] + (program.accounts ?? []).compactMap(\.usageLimits)
-            // A reading from a past session, or kept through a failed read,
-            // is no older for the wait.
-            for reading in limits where reading.state == "ok" && reading.source == "service" {
-                read.append(AgentUsageLimitsView.date(reading.observedAt))
+            if program.usageLimits.state == "ok" && program.usageLimits.source == "service",
+                let date = AgentUsageISO8601.date(program.usageLimits.observedAt)
+            {
+                earliest = earliest.map { min($0, date) } ?? date
+            }
+            for account in program.accounts ?? [] {
+                guard let reading = account.usageLimits,
+                    reading.state == "ok" && reading.source == "service",
+                    let date = AgentUsageISO8601.date(reading.observedAt)
+                else { continue }
+                earliest = earliest.map { min($0, date) } ?? date
             }
         }
-        return read.compactMap(\.self).min().map { min($0, readAt) } ?? readAt
+        return earliest.map { min($0, readAt) } ?? readAt
     }
 
     /// A device that opted out must never show a reading cached by another query.
@@ -393,13 +462,7 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
     }
 
     static func decode(_ data: Data) throws -> Self {
-        // Check the envelope before interpreting any version-specific fields.
-        struct Envelope: Decodable { let version: Int }
-        let decoder = JSONDecoder()
-        guard try decoder.decode(Envelope.self, from: data).version == 1 else {
-            throw AgentUsageError.unsupportedVersion
-        }
-        let report = try decoder.decode(Self.self, from: data)
+        let report = try JSONDecoder().decode(Self.self, from: data)
         guard report.runtime == "missing" || (
             report.runtime == "recorded" && report.generatedAt != nil
                 && report.timeZone != nil && report.refreshing != nil
@@ -409,34 +472,156 @@ struct AgentUsageReport: Decodable, Equatable, Sendable {
     }
 }
 
-/// The plugin's `YYYY-MM-DD` days are already folded into the report's time
-/// zone, so they are parsed and formatted in UTC and never shift a second
-/// time on a phone in another zone.
-enum AgentUsageCalendarDay {
-    static func date(_ day: String) -> Date? {
-        let parts = day.split(separator: "-", omittingEmptySubsequences: false)
-        guard parts.count == 3, let year = Int(parts[0]), let month = Int(parts[1]),
-            let dayOfMonth = Int(parts[2])
-        else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        let components = DateComponents(year: year, month: month, day: dayOfMonth)
-        guard components.isValidDate(in: calendar) else { return nil }
-        return calendar.date(from: components)
+enum AgentUsageISO8601 {
+    private final class Formatters: @unchecked Sendable {
+        let fractional: ISO8601DateFormatter
+        let standard: ISO8601DateFormatter
+
+        init() {
+            let fractional = ISO8601DateFormatter()
+            fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            self.fractional = fractional
+            let standard = ISO8601DateFormatter()
+            standard.formatOptions = [.withInternetDateTime]
+            self.standard = standard
+        }
     }
 
-    /// The day in the reader's locale and calendar, or the plugin's text
-    /// when it is not a date.
+    private static let fallback = OSAllocatedUnfairLock(initialState: Formatters())
+
+    static func date(_ value: String?) -> Date? {
+        guard let value, !value.isEmpty else { return nil }
+        if let fast = parseFastUTC(value) { return fast }
+        return fallback.withLock { formatters in
+            formatters.fractional.date(from: value) ?? formatters.standard.date(from: value)
+        }
+    }
+
+    private static func parseFastUTC(_ value: String) -> Date? {
+        let bytes = Array(value.utf8)
+        let count = bytes.count
+        guard count >= 20, bytes[count - 1] == 90,
+            bytes[4] == 45, bytes[7] == 45, bytes[10] == 84,
+            bytes[13] == 58, bytes[16] == 58
+        else { return nil }
+        guard let year = digits(bytes, 0, 4),
+            let month = digits(bytes, 5, 2),
+            let day = digits(bytes, 8, 2),
+            let hour = digits(bytes, 11, 2),
+            let minute = digits(bytes, 14, 2),
+            let second = digits(bytes, 17, 2),
+            hour < 24, minute < 60, second < 60,
+            let days = AgentUsageCalendarDay.daysSince1970(year: year, month: month, day: day)
+        else { return nil }
+        var fractionalSeconds: Double = 0
+        if count > 20 {
+            guard bytes[19] == 46 else { return nil }
+            let fracCount = count - 21
+            guard fracCount >= 1 && fracCount <= 9 else { return nil }
+            var scale: Double = 0.1
+            for index in 20..<(count - 1) {
+                let byte = bytes[index]
+                guard byte >= 48 && byte <= 57 else { return nil }
+                fractionalSeconds += Double(byte - 48) * scale
+                scale *= 0.1
+            }
+        }
+        let seconds = Double(days) * 86_400 + Double(hour * 3_600 + minute * 60 + second) + fractionalSeconds
+        return Date(timeIntervalSince1970: seconds)
+    }
+
+    private static func digits(_ bytes: [UInt8], _ start: Int, _ length: Int) -> Int? {
+        var result = 0
+        for index in start..<(start + length) {
+            let byte = bytes[index]
+            guard byte >= 48 && byte <= 57 else { return nil }
+            result = result * 10 + Int(byte - 48)
+        }
+        return result
+    }
+}
+
+enum AgentUsageCalendarDay {
+    private struct TextCacheKey: Hashable, Sendable {
+        let day: String
+        let localeIdentifier: String
+        let calendarIdentifier: Calendar.Identifier
+        let includesYear: Bool
+        let includesWeekday: Bool
+    }
+
+    private static let textCache = OSAllocatedUnfairLock<[TextCacheKey: String]>(initialState: [:])
+    private static let maxTextCacheCount = 512
+
+    static func date(_ day: String) -> Date? {
+        let bytes = Array(day.utf8)
+        guard bytes.count >= 5 else { return nil }
+        guard let firstDash = bytes.firstIndex(of: 45),
+            firstDash > 0,
+            let secondDash = bytes[(firstDash + 1)...].firstIndex(of: 45),
+            secondDash > firstDash + 1,
+            secondDash + 1 < bytes.count,
+            bytes[(secondDash + 1)...].firstIndex(of: 45) == nil
+        else { return nil }
+        guard let year = parseInt(bytes[..<firstDash]),
+            let month = parseInt(bytes[(firstDash + 1)..<secondDash]),
+            let dayOfMonth = parseInt(bytes[(secondDash + 1)...]),
+            let days = daysSince1970(year: year, month: month, day: dayOfMonth)
+        else { return nil }
+        return Date(timeIntervalSince1970: Double(days) * 86_400)
+    }
+
+    static func daysSince1970(year: Int, month: Int, day: Int) -> Int? {
+        guard year >= 1, month >= 1 && month <= 12, day >= 1 else { return nil }
+        let maxDay: Int
+        switch month {
+        case 1, 3, 5, 7, 8, 10, 12: maxDay = 31
+        case 4, 6, 9, 11: maxDay = 30
+        case 2:
+            let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+            maxDay = leap ? 29 : 28
+        default: return nil
+        }
+        guard day <= maxDay else { return nil }
+        let adjustedYear = month <= 2 ? year - 1 : year
+        let era = (adjustedYear >= 0 ? adjustedYear : adjustedYear - 399) / 400
+        let yoe = adjustedYear - era * 400
+        let doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146_097 + doe - 719_468
+    }
+
+    private static func parseInt(_ slice: ArraySlice<UInt8>) -> Int? {
+        guard !slice.isEmpty, slice.count <= 9 else { return nil }
+        var value = 0
+        for byte in slice {
+            guard byte >= 48 && byte <= 57 else { return nil }
+            value = value * 10 + Int(byte - 48)
+        }
+        return value
+    }
+
     static func text(
         _ day: String, locale: Locale, calendar: Calendar, includesYear: Bool, includesWeekday: Bool = false
     ) -> String {
+        let key = TextCacheKey(
+            day: day, localeIdentifier: locale.identifier, calendarIdentifier: calendar.identifier,
+            includesYear: includesYear, includesWeekday: includesWeekday)
+        if let cached = textCache.withLock({ $0[key] }) {
+            return cached
+        }
         guard let date = date(day) else { return day }
         var calendar = calendar
         calendar.timeZone = .gmt
         var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: .gmt).month(.abbreviated).day()
         if includesYear { style = style.year() }
         if includesWeekday { style = style.weekday(.abbreviated) }
-        return date.formatted(style)
+        let formatted = date.formatted(style)
+        textCache.withLock { cache in
+            if cache.count >= maxTextCacheCount { cache.removeAll(keepingCapacity: true) }
+            cache[key] = formatted
+        }
+        return formatted
     }
 }
 
