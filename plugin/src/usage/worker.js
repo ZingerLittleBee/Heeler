@@ -418,7 +418,8 @@ export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgy
         limits.claudeVersion = version ?? undefined;
       }
       const elsewhere = readClaudeLimitsElsewhere ? await readClaudeLimitsElsewhere(runtime, directory, version?.version, {
-        account, wait: async () => { await sleep(100); maintainHeartbeat(); } }) : null;
+        account, configDirectory: values.config, accountsDirectory: values.accounts ?? values.config,
+        wait: async () => { await sleep(100); maintainHeartbeat(); } }) : null;
       const reading = elsewhere ?? await readClaudeLimits(accountRuntime(runtime, account), directory, version?.version);
       limits.claude[account.id] = cacheClaudeLimits(limits.claude[account.id], reading);
       heartbeat();

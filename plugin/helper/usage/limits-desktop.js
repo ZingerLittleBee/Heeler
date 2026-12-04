@@ -6,14 +6,14 @@ import { fileURLToPath } from "node:url";
 
 import { AGY_READING, AGY_REQUEST, agyAtOrBefore, keychainUsable } from "../shared/usage/agy-limits.js";
 import { readJSON, writeJSON } from "../shared/usage/cache.js";
-import { failed } from "../shared/usage/claude-limits.js";
+import { failed, READING, REQUEST } from "../shared/usage/claude-limits.js";
 import { agyExecutable } from "../shared/usage/runtime-record.js";
 
-const READER = fileURLToPath(new URL("../usage-agy-reader.js", import.meta.url));
-const JOB_PLIST = "agy-reader.plist";
+const READER = fileURLToPath(new URL("../usage-limits-reader.js", import.meta.url));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 const xml = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const absolute = value => typeof value === "string" && isAbsolute(value);
 
 function jobPlist(label, programArguments) {
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -39,24 +39,22 @@ function launchctl(args) {
   }, error => resolve(!error)));
 }
 
-export async function readAgyLimitsInDesktop(runtime, directory, version, { configDirectory, wait = () => sleep(100) }) {
-  if (typeof configDirectory !== "string" || !isAbsolute(configDirectory) || !isAbsolute(runtime.node)
-      || !agyExecutable(runtime) || !Array.isArray(version) || agyAtOrBefore(version)) return null;
+async function readInDesktop(runtime, directory, { program, request, requestFile, readingFile, readerArguments, wait }) {
   const uid = process.getuid?.();
   if (!Number.isInteger(uid) || await keychainUsable(runtime, directory)) return null;
   const domain = `gui/${uid}`;
-  const label = `dev.bybee.heeler.usage-agy.${basename(directory)}`;
+  const label = `dev.bybee.heeler.usage-${program}.${basename(directory)}`;
   const service = `${domain}/${label}`;
-  const plist = join(directory, JOB_PLIST);
-  const request = join(directory, AGY_REQUEST);
+  const plist = join(directory, `${program}-reader.plist`);
+  const requestPath = join(directory, requestFile);
   const token = randomUUID();
-  writeJSON(request, { token, version });
-  writeFileSync(plist, jobPlist(label, [runtime.node, READER, "--config", configDirectory]), { mode: 0o600 });
+  writeJSON(requestPath, { token, ...request });
+  writeFileSync(plist, jobPlist(label, [runtime.node, READER, "--program", program, ...readerArguments]), { mode: 0o600 });
   try {
     await launchctl(["bootout", service]);
     if (!await launchctl(["bootstrap", domain, plist])) return null;
     for (let attempt = 0; attempt < 250; attempt++) {
-      const answer = readJSON(join(directory, AGY_READING));
+      const answer = readJSON(join(directory, readingFile));
       if (answer?.token === token && typeof answer.reading?.state === "string") return answer.reading;
       await wait();
     }
@@ -64,6 +62,22 @@ export async function readAgyLimitsInDesktop(runtime, directory, version, { conf
   } finally {
     await launchctl(["bootout", service]);
     rmSync(plist, { force: true });
-    rmSync(request, { force: true });
+    rmSync(requestPath, { force: true });
   }
+}
+
+export async function readAgyLimitsInDesktop(runtime, directory, version, { configDirectory, wait = () => sleep(100) }) {
+  if (!absolute(configDirectory) || !absolute(runtime.node)
+      || !agyExecutable(runtime) || !Array.isArray(version) || agyAtOrBefore(version)) return null;
+  return readInDesktop(runtime, directory, { program: "agy", request: { version },
+    requestFile: AGY_REQUEST, readingFile: AGY_READING, readerArguments: ["--config", configDirectory], wait });
+}
+
+export async function readClaudeLimitsInDesktop(runtime, directory, version, {
+  account, configDirectory, accountsDirectory, wait = () => sleep(100) }) {
+  if (!absolute(configDirectory) || !absolute(accountsDirectory) || !absolute(runtime.node) || !absolute(runtime.claude)) return null;
+  return readInDesktop(runtime, directory, { program: "claude",
+    request: { version: Array.isArray(version) ? version : null, directory: account.isDefault ? null : account.directory },
+    requestFile: REQUEST, readingFile: READING,
+    readerArguments: ["--config", configDirectory, "--accounts", accountsDirectory], wait });
 }
