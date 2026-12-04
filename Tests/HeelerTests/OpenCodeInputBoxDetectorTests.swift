@@ -21,7 +21,7 @@ struct OpenCodeInputBoxDetectorTests {
     private static let home =
         "OpenCode is on its home screen, where a message starts a new conversation. Open this conversation in the terminal first."
     private static let panel = "OpenCode shows its subagent panel instead of the input box. Close it in the terminal first."
-    private static let working = "OpenCode is working. Send once it's idle, or steer from the terminal."
+    private static let armed = "esc again to interrupt"
 
     // MARK: Captures
 
@@ -60,8 +60,8 @@ struct OpenCodeInputBoxDetectorTests {
         "opencode-05-slash-space-180": Expected(.session, .text("/")),
         "opencode-06-at-popup-180": Expected(.session, .overlay(openCodeSkill)),
         "opencode-07-shell-mode-180": Expected(.session, .shellMode("")),
-        "opencode-08-working-180": Expected(.session, .disabled(working)),
-        "opencode-09-armed-180": Expected(.session, .disabled(working)),
+        "opencode-08-working-180": empty,
+        "opencode-09-armed-180": Expected(.session, .overlay(armed)),
         "opencode-10-permission-180": dialog,
         "opencode-11-permission-right1-180": dialog,
         "opencode-12-permission-right2-180": dialog,
@@ -87,15 +87,15 @@ struct OpenCodeInputBoxDetectorTests {
         "opencode-32-session-empty-62": empty,
         "opencode-33-wrapped-draft-62": Expected(.session, .text(wrappedDraft)),
         "opencode-34-pasted-lines-62": Expected(.session, .text("[Pasted ~3 lines]")),
-        "opencode-35-working-62": Expected(.session, .disabled(working)),
-        "opencode-36-armed-62": Expected(.session, .disabled(working)),
+        "opencode-35-working-62": empty,
+        "opencode-36-armed-62": Expected(.session, .overlay(armed)),
         "opencode-37-permission-long-62": dialog,
         "opencode-38-question-long-62": dialog,
         "opencode-39-slash-popup-62": Expected(.session, .overlay(agentsCommand)),
         "opencode-40-shell-mode-62": Expected(.session, .shellMode("")),
         "opencode-41-subagent-panel-62": Expected(.subagentPanel, .noComposer(panel)),
         "opencode-42-reject-feedback-62": dialog,
-        "opencode-43-queued-dock-62": Expected(.session, .disabled(working)),
+        "opencode-43-queued-dock-62": empty,
     ]
 
     private func expectItsState(_ stem: String) throws {
@@ -226,18 +226,25 @@ struct OpenCodeInputBoxDetectorTests {
         #expect(detect(try ScreenFixture.screen(stem)) == .noComposer(Self.panel))
     }
 
-    /// Enter in an empty box while a turn runs would steer it, and a
-    /// prompt that shows before herdr's Enter would take that Enter as its
-    /// answer (decision 1). herdr's status can lag the screen, so the hold
-    /// comes from the footer.
     @Test(arguments: [
-        "opencode-08-working-180", "opencode-09-armed-180", "opencode-35-working-62", "opencode-36-armed-62",
+        "opencode-08-working-180", "opencode-35-working-62", "opencode-43-queued-dock-62",
     ])
-    func aWorkingSessionHoldsSends(stem: String) throws {
+    func aWorkingSessionIsSendable(stem: String) throws {
         let screen = try ScreenFixture.screen(stem)
-        #expect(detect(screen) == .disabled(Self.working))
+        #expect(detect(screen) == .empty(placeholder: nil))
         for activity in [ChatAgentActivity.working, .idle, .unknown] {
-            #expect(PreSendGate.check(screen, program: .opencode, activity: activity) == .hold(.disabled(Self.working)))
+            #expect(PreSendGate.check(screen, program: .opencode, activity: activity) == .send)
+        }
+    }
+
+    @Test(arguments: [
+        "opencode-09-armed-180", "opencode-36-armed-62",
+    ])
+    func anArmedInterruptHoldsSends(stem: String) throws {
+        let screen = try ScreenFixture.screen(stem)
+        #expect(detect(screen) == .overlay(Self.armed))
+        for activity in [ChatAgentActivity.working, .idle, .unknown] {
+            #expect(PreSendGate.check(screen, program: .opencode, activity: activity) == .hold(.overlay(Self.armed)))
         }
     }
 
@@ -276,7 +283,7 @@ struct OpenCodeInputBoxDetectorTests {
             Self.prompt(footer: Self.footer(Self.text + "[⋯] esc...rupt  " + Self.muted + "ctrl+p commands")))
         #expect(still.isRunning)
         #expect(!still.isArmed)
-        #expect(still.state == .disabled(Self.working))
+        #expect(still.state == .empty(placeholder: nil))
     }
 
     /// The box is found by its text and layout, so a theme Heeler doesn't
