@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 
 /// Program-reported account windows, kept separate from the Host's token totals.
@@ -263,11 +264,29 @@ struct AgentUsageLimitsView: View {
         }
     }
 
+    private enum CachedDate: Sendable {
+        case valid(Date)
+        case invalid
+    }
+
+    private nonisolated static let isoFractionalStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private nonisolated static let isoPlainStyle = Date.ISO8601FormatStyle()
+    private nonisolated static let dateCache = OSAllocatedUnfairLock<[String: CachedDate]>(initialState: [:])
+    private static var relativeFormatters: [String: RelativeDateTimeFormatter] = [:]
+
     private func sourceSummary(now: Date) -> String? {
         guard let observed = date(limits.observedAt) else { return nil }
-        let relative = RelativeDateTimeFormatter()
-        relative.locale = locale
-        relative.unitsStyle = .full
+        let localeID = locale.identifier
+        let relative: RelativeDateTimeFormatter
+        if let cached = Self.relativeFormatters[localeID] {
+            relative = cached
+        } else {
+            let created = RelativeDateTimeFormatter()
+            created.locale = locale
+            created.unitsStyle = .full
+            Self.relativeFormatters[localeID] = created
+            relative = created
+        }
         let age = relative.localizedString(for: observed, relativeTo: now)
         if limits.source == "lastSession" {
             return String(localized: "Last session · as of \(timestamp(observed)) (\(age))")
@@ -283,11 +302,21 @@ struct AgentUsageLimitsView: View {
 
     nonisolated static func date(_ value: String?) -> Date? {
         guard let value else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let result = formatter.date(from: value) { return result }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: value)
+        if let cached = dateCache.withLock({ $0[value] }) {
+            switch cached {
+            case .valid(let date): return date
+            case .invalid: return nil
+            }
+        }
+        let parsed =
+            (try? Date(value, strategy: isoFractionalStyle))
+            ?? (try? Date(value, strategy: isoPlainStyle))
+        let entry: CachedDate = parsed.map(CachedDate.valid) ?? .invalid
+        dateCache.withLock { cache in
+            if cache.count >= 512 { cache.removeAll(keepingCapacity: true) }
+            cache[value] = entry
+        }
+        return parsed
     }
 }
 

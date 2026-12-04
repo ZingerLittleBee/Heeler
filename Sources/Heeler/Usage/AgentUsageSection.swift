@@ -133,7 +133,9 @@ struct AgentUsageSection: View {
 
     var body: some View {
         Section("Usage") {
-            if case .available(let report) = store.state {
+            if store.isInitialLoading {
+                loadingSummary
+            } else if case .available(let report) = store.state {
                 summary(report)
             } else {
                 AgentUsageContent(state: store.state, refreshFailure: store.refreshFailure,
@@ -160,6 +162,31 @@ struct AgentUsageSection: View {
                 .foregroundStyle(.tertiary)
         }
         .contentShape(.rect)
+    }
+
+    private var loadingSummary: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Estimated API cost · Last 30 days")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Text(verbatim: "US$0,000.00")
+                .font(.system(size: 28, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .redacted(reason: .placeholder)
+                .agentUsageShimmer()
+            Text(verbatim: "000M tokens on this Host")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .redacted(reason: .placeholder)
+                .agentUsageShimmer()
+            AgentUsageDayStripPlaceholder()
+                .padding(.top, 10)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading Usage…")
     }
 
     @ViewBuilder
@@ -199,10 +226,14 @@ struct AgentUsageSection: View {
 }
 
 /// The last 30 days as one row of cells, oldest first.
-struct AgentUsageDayStrip: View {
+struct AgentUsageDayStrip: View, Equatable {
     let scope: AgentUsageScope
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.scope == rhs.scope
+    }
 
     var body: some View {
         let dates = Array(scope.dates.suffix(30))
@@ -226,6 +257,38 @@ struct AgentUsageDayStrip: View {
                 Text(dates.first.map {
                     AgentUsageCalendarDay.text($0, locale: locale, calendar: calendar, includesYear: false)
                 } ?? "")
+                Spacer()
+                Text("Today")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct AgentUsageDayStripPlaceholder: View {
+    var body: some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 2) {
+                ForEach(0..<30, id: \.self) { index in
+                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                        .fill(Color.primary.opacity(0.08))
+                        .overlay {
+                            if index == 29 {
+                                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                    .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 1.5)
+                            }
+                        }
+                }
+            }
+            .frame(height: 26)
+            .overlay { AgentUsageShimmerSweep() }
+            .clipped()
+            HStack {
+                Text(verbatim: "00 Nov")
+                    .redacted(reason: .placeholder)
+                    .agentUsageShimmer()
                 Spacer()
                 Text("Today")
             }
