@@ -483,9 +483,12 @@ struct AgentChatSurfaceView: View {
     }
 
     private var supportsCommandMode: Bool {
-        (program == .agy || program == .claude || program == .codex)
-            && !console.isSavedChat(agent.id)
-            && showsChatInput
+        switch program {
+        case .agy, .claude, .codex, .pi, .omp, .grok, .opencode:
+            !console.isSavedChat(agent.id) && showsChatInput
+        case .amp, .droid, .devin:
+            false
+        }
     }
 
     private var chatSurface: some View {
