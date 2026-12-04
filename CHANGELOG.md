@@ -30,6 +30,8 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Separate **Model** and **Effort** into sibling menus under the **Chat** header title pill, allow selecting model and effort anytime (queuing changes while an Agent is working or switching settings and applying them automatically once idle), and keep the open header menu from refreshing, jumping back to the top, or closing on background Agent updates. (PR #1015)
+- Widen the keyboard-dismissal grabber along the top edge of the **Composer** card so it is easier to see and pull down. (PR #1014)
 - Match the **Usage** tab's header spacing and scroll-to-inline bar transition to the **GitHub** tab, so its status subtitle (such as **Refreshing** or **Updated**) sits cleanly below the **Usage** title and crossfades into the navigation bar on scroll. (PR #1012)
 - Show a zero-jitter shimmer loading state in **Usage** before data arrives across compact and wide layouts, and speed up **Usage** loading by roughly 10x with parallel multi-core transcript scanning, byte-level prefiltering, selective checkpoint reads, stale-while-revalidate disk caching, persistent plugin resolution, adaptive refresh polling, and lighter SwiftUI chart and calendar rendering. (PR #1010)
 - Speed up **Host Helper** installation, updates, and health checks on Linux and macOS Hosts by streaming a pre-compressed `helper.zlib` bundle in a single SSH command, reusing active Host SSH connections, confirming LaunchAgent startup through a readiness marker instead of waiting on a second poll, and scoping post-install refreshes to the updated Host. (PR #1009)
@@ -52,6 +54,7 @@ Entries reference the pull request that made the change.
 ### Fixed
 
 - Keep the system keyboard up and responsive when toggling Command Mode (`!`) in **Chat**, avoiding composer view teardown, keyboard dismiss-and-reappear flicker, and full chat surface redraws on each switch. (PR #1018)
+- Preserve cached **Usage Limits** across refreshes instead of overwriting them with mid-refresh snapshots, and show a loading state (**Reading…** with a spinner) instead of **Unavailable** while unread or expired limits are refreshing. (PR #1017)
 - Read where an Agent is now in **Changes** after its shell moves to another directory with `cd` on a Herdr TUI Host: opening Changes, pulling to refresh or **Try Again** checks the Agent's directory, where Changes kept reading the old one until Heeler restarted. (PR #1004)
 - Stop a renamed file's diff from saying twice where it was renamed from. (PR #1004)
 - Keep a long file name readable in **Changes**: its folder is left out when there's no room for it, where it shrank to a single letter. (PR #1004)
