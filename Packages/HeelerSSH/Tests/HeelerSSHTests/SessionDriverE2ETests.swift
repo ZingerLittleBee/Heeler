@@ -595,7 +595,7 @@ struct SessionDriverE2ETests {
     func directTCPIPPumpBackpressuresFastRawWriter() async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
         let observer = try await environment.connect()
-        let payloadSize = 4 * 1_048_576
+        let payloadSize = 16 * 1_048_576
         // Known before launch so a timeout/cancel/parse failure can still clean
         // the remote process and temp dir without a parsed PID handle.
         let directory = "/tmp/heeler-raw-tcp-\(UUID().uuidString)"
