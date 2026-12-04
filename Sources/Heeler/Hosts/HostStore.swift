@@ -569,6 +569,7 @@ final class HostStore {
             name: machine.givenName,
             username: source.username,
             authMethod: source.authMethod,
+            certificateProfileID: source.certificateProfileID,
             serverKind: server.kind,
             sessionName: server.name,
             tmuxPaths: tmuxPaths,
@@ -590,6 +591,7 @@ final class HostStore {
             name: source.name,
             username: source.username,
             authMethod: source.authMethod,
+            certificateProfileID: source.certificateProfileID,
             serverKind: .unconfirmed,
             routes: source.routes)
         try add(record, password: source.authMethod == .password ? try password(for: source) : nil)
@@ -607,8 +609,30 @@ final class HostStore {
             record.name = edited.name
             record.username = edited.username
             record.authMethod = edited.authMethod
+            record.certificateProfileID = edited.certificateProfileID
             record.routes = edited.routes
             try update(record, password: password)
+        }
+    }
+
+    /// Assigns (or clears) a Certificate Profile across every Server record of a Host.
+    func setCertificateProfileID(_ profileID: String?, forHostOf member: Host.ID) throws {
+        guard let machine = machine(containing: member) else { throw HostStoreError.unknownHost }
+        for existing in machine.members {
+            var updated = existing
+            let resolved = existing.authMethod == .deviceKey ? profileID : nil
+            guard updated.certificateProfileID != resolved else { continue }
+            updated.certificateProfileID = resolved
+            try update(updated)
+        }
+    }
+
+    /// Clears references to a deleted Certificate Profile so assigned Hosts return to Device Key.
+    func clearCertificateProfile(id profileID: String) throws {
+        for existing in hosts where existing.certificateProfileID == profileID {
+            var updated = existing
+            updated.certificateProfileID = nil
+            try update(updated)
         }
     }
 

@@ -62,6 +62,7 @@ struct HostRoutesSection: View {
     let presentation: HostRoutesPresentation
     let reconnect: (@MainActor () -> Void)?
     let stopConnecting: (@MainActor () -> Void)?
+    var suppressFailures: Bool = false
 
     @Environment(OverlayNetworkStore.self) private var overlayNetworks: OverlayNetworkStore?
 
@@ -78,7 +79,7 @@ struct HostRoutesSection: View {
     }
 
     private func row(_ index: Int, _ route: HostRoute) -> some View {
-        let failure = presentation.failures[index]
+        let failure = suppressFailures ? nil : presentation.failures[index]
         return HostRouteLabel(kind: HostRouteKind(route)) {
             Text(route.endpointDescription.wrappingAtAddressSeparators)
                 .font(.body.monospaced())
@@ -143,8 +144,10 @@ struct HostRoutesSection: View {
         case .note(let text):
             Text(text)
         case .problem(let text):
-            Text(text)
-                .foregroundStyle(.errorInk)
+            if !suppressFailures {
+                Text(text)
+                    .foregroundStyle(.errorInk)
+            }
         }
     }
 

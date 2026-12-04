@@ -890,6 +890,36 @@ final class ConsoleStore {
         await projections[id]?.retry()
     }
 
+    /// Retries every Host whose connection failed due to a missing, expired, or corrupt
+    /// SSH certificate once its assigned Certificate Profile holds a valid certificate.
+    func retryHostsWithRenewedCertificates(
+        profileStore: SSHCertificateProfileStore = .shared
+    ) async {
+        for (hostID, status) in hostStatuses {
+            let isCertFailure: Bool = {
+                switch status {
+                case .failed(let error):
+                    return error.isDeviceCertificateFailure
+                case .reconnecting(_, _, let error):
+                    return error.isDeviceCertificateFailure
+                default:
+                    return false
+                }
+            }()
+            guard isCertFailure, let host = projections[hostID]?.host else { continue }
+            let canRetryNow: Bool
+            if let profileID = host.certificateProfileID, !profileID.isEmpty {
+                canRetryNow = profileStore.cachedCertificate(for: profileID)?.isValid() == true
+            } else {
+                // Profile was deleted or unassigned (Host returned to Device Key).
+                canRetryNow = true
+            }
+            if canRetryNow {
+                await retryHost(hostID)
+            }
+        }
+    }
+
     func cancelHostConnection(_ id: Host.ID) async {
         networkPausedHostIDs.remove(id)
         foregroundResumingHostIDs.remove(id)

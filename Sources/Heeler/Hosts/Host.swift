@@ -177,6 +177,9 @@ struct Host: Identifiable, Codable, Hashable, Sendable {
     var name: String
     var username: String
     var authMethod: AuthMethod
+    /// Optional SSH Certificate Profile ID paired with `deviceKey` authentication.
+    /// `nil` uses the standard raw Device Key.
+    var certificateProfileID: String?
     var serverKind: ServerKind
     /// Persisted session selection; onboarding discovers available sessions,
     /// while this field remains editable for older herdr versions. Blank
@@ -218,7 +221,7 @@ struct Host: Identifiable, Codable, Hashable, Sendable {
     /// on decode and drops it on the Host's next save.
     private enum CodingKeys: String, CodingKey {
         case herdrEndpoint
-        case id, name, username, authMethod, serverKind, sessionName
+        case id, name, username, authMethod, certificateProfileID, serverKind, sessionName
         // An unconfirmed Host's name when herdr would refuse it. Builds before
         // Server Kinds ignore the kind and fail their whole catalog on such a
         // name in `sessionName`.
@@ -237,6 +240,7 @@ struct Host: Identifiable, Codable, Hashable, Sendable {
         name: String = "",
         username: String,
         authMethod: AuthMethod = .deviceKey,
+        certificateProfileID: String? = nil,
         serverKind: ServerKind = .herdrTUI,
         sessionName: String = "",
         herdrEndpoint: HerdrEndpoint? = nil,
@@ -249,6 +253,7 @@ struct Host: Identifiable, Codable, Hashable, Sendable {
         self.name = name
         self.username = username
         self.authMethod = authMethod
+        self.certificateProfileID = authMethod == .deviceKey ? certificateProfileID : nil
         self.serverKind = herdrEndpoint == nil ? serverKind : .herdrTUI
         self.sessionName = sessionName
         self.herdrEndpoint = herdrEndpoint
@@ -265,6 +270,7 @@ struct Host: Identifiable, Codable, Hashable, Sendable {
         port: Int = 22,
         username: String,
         authMethod: AuthMethod = .deviceKey,
+        certificateProfileID: String? = nil,
         serverKind: ServerKind = .herdrTUI,
         sessionName: String = "",
         jumpAddress: String = "",
@@ -280,6 +286,7 @@ struct Host: Identifiable, Codable, Hashable, Sendable {
             name: name,
             username: username,
             authMethod: authMethod,
+            certificateProfileID: certificateProfileID,
             serverKind: serverKind,
             sessionName: sessionName,
             herdrEndpoint: herdrEndpoint,
@@ -310,6 +317,10 @@ struct Host: Identifiable, Codable, Hashable, Sendable {
                 debugDescription: "Unknown authentication method: \(authMethodValue)")
         }
         authMethod = decodedAuthMethod
+        let decodedCertProfileID = try container.decodeIfPresent(String.self, forKey: .certificateProfileID)
+        certificateProfileID =
+            decodedAuthMethod == .deviceKey && decodedCertProfileID?.isEmpty == false
+            ? decodedCertProfileID : nil
         let decodedKind = try container.decodeIfPresent(ServerKind.self, forKey: .serverKind)
         sessionName = try container.decodeIfPresent(String.self, forKey: .sessionName) ?? ""
         // Absent in Hosts saved before Pairing Code v2, and in every Host not
@@ -371,6 +382,9 @@ struct Host: Identifiable, Codable, Hashable, Sendable {
         try container.encode(name, forKey: .name)
         try container.encode(username, forKey: .username)
         try container.encode(authMethod, forKey: .authMethod)
+        if authMethod == .deviceKey {
+            try container.encodeIfPresent(certificateProfileID, forKey: .certificateProfileID)
+        }
         try container.encode(serverKind, forKey: .serverKind)
         if serverKind == .unconfirmed, !ServerKind.herdrTUI.isValidSessionName(sessionName) {
             try container.encode("", forKey: .sessionName)

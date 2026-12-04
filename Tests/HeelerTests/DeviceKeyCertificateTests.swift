@@ -255,6 +255,60 @@ struct DeviceKeyCertificateTests {
         #expect(cert.expirySummary(at: Date(timeIntervalSince1970: TimeInterval(start - 1_800))) == "Valid in 30m")
         #expect(cert.expirySummary(at: Date(timeIntervalSince1970: TimeInterval(start + 2_880))) == "Expires in 5h 12m")
         #expect(cert.expirySummary(at: Date(timeIntervalSince1970: TimeInterval(end + 7_200))) == "Expired 2h ago")
+
+        // DateComponentsFormatter handles singular/plural naturally without manual English strings.
+        #expect(DeviceKeyCertificate.formatAccessibleDuration(seconds: 60).contains("1 minute"))
+        #expect(DeviceKeyCertificate.formatAccessibleDuration(seconds: 3_600).contains("1 hour"))
+        #expect(DeviceKeyCertificate.formatAccessibleDuration(seconds: 86_400).contains("1 day"))
+        #expect(DeviceKeyCertificate.formatAccessibleDuration(seconds: 2 * 3_600).contains("2 hours"))
+    }
+
+    @Test func hardensMultilinePasteOptionsFramingAndDistantDates() throws {
+        let key = DeviceKey(privateKey: Curve25519.Signing.PrivateKey())
+        let validLine = makeCertificateLine(
+            publicKeyRaw: key.privateKey.publicKey.rawRepresentation,
+            validAfter: 1_700_000_000,
+            validBefore: 1_700_003_600)
+
+        // Multi-line clipboard pastes must be rejected.
+        #expect(throws: DeviceKeyCertificateError.invalidFormat) {
+            _ = try DeviceKeyCertificate(openSSHLine: "\(validLine)\nextra-line", matching: key)
+        }
+        #expect(throws: DeviceKeyCertificateError.invalidFormat) {
+            _ = try DeviceKeyCertificate(openSSHLine: "\(validLine)\rextra-line", matching: key)
+        }
+
+        // Corrupt criticalOptions framing (claims 100 bytes when only 1 byte follows) must be rejected.
+        var badOptions = Data()
+        var bogusLen = UInt32(100).bigEndian
+        badOptions.append(Data(bytes: &bogusLen, count: 4))
+        badOptions.append(Data([0x41]))
+        let badBlob = makeCertificateBlob(
+            publicKeyRaw: key.privateKey.publicKey.rawRepresentation,
+            validAfter: 1_700_000_000,
+            validBefore: 1_700_003_600,
+            criticalOptions: badOptions)
+        #expect(throws: DeviceKeyCertificateError.truncated) {
+            _ = try DeviceKeyCertificate(wireBlob: badBlob, matching: key)
+        }
+
+        // Extreme Date values (.distantFuture / .distantPast) must not trap UInt64 conversion.
+        let cert = try DeviceKeyCertificate(openSSHLine: validLine, matching: key)
+        if case .expired = cert.validity(at: .distantFuture) {
+            // expected
+        } else {
+            Issue.record("Expected .expired at Date.distantFuture")
+        }
+        if case .notYetValid = cert.validity(at: .distantPast) {
+            // expected
+        } else {
+            Issue.record("Expected .notYetValid at Date.distantPast")
+        }
+
+        // LocalizedError conformance supplies human-readable messages.
+        #expect(DeviceKeyCertificateError.publicKeyMismatch.errorDescription?.isEmpty == false)
+        #expect(DeviceKeyCertificateError.notUserCertificate(2).errorDescription?.isEmpty == false)
+        #expect(DeviceKeyCertificateError.invalidFormat.errorDescription?.isEmpty == false)
     }
 }
 
@@ -285,7 +339,8 @@ func makeCertificateBlob(
     keyID: String = "test-cert",
     principals: [String] = ["dev"],
     validAfter: UInt64 = 0,
-    validBefore: UInt64 = UInt64.max
+    validBefore: UInt64 = UInt64.max,
+    criticalOptions: Data = Data()
 ) -> Data {
     var out = Data()
     appendSSHString(&out, Data(DeviceKeyCertificate.algorithm.utf8))
@@ -301,7 +356,7 @@ func makeCertificateBlob(
     appendSSHString(&out, principalsBlob)
     appendUInt64(&out, validAfter)
     appendUInt64(&out, validBefore)
-    appendSSHString(&out, Data())  // critical options
+    appendSSHString(&out, criticalOptions)  // critical options
     appendSSHString(&out, Data())  // extensions
     appendSSHString(&out, Data())  // reserved
     appendSSHString(&out, Data(repeating: 0x22, count: 16))  // signature key

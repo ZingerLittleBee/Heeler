@@ -232,7 +232,9 @@ struct NewHostWizardView: View {
             onPasswordSubmit: {
                 isPasswordFocused = false
                 if wizard.canConnect { connect() }
-            }
+            },
+            certificateProfileID: SSHCertificateProfileStore.shared.profiles.isEmpty
+                ? nil : $wizard.draft.certificateProfileID
         )
         .disabled(wizard.isConnecting)
     }

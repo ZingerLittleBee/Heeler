@@ -263,6 +263,15 @@ final class HeelerAppModel {
                 self?.protectedDataDidBecomeAvailable()
             }
         )
+        observers.append(
+            NotificationObserverToken(
+                name: SSHCertificateProfileStore.certificateDidChangeNotification,
+                object: SSHCertificateProfileStore.shared
+            ) { [weak console] in
+                guard let console else { return }
+                Task { await console.retryHostsWithRenewedCertificates() }
+            }
+        )
     }
 
     private func protectedDataDidBecomeAvailable() {
@@ -602,10 +611,11 @@ private final class NotificationObserverToken {
     init(
         center: NotificationCenter = .default,
         name: Notification.Name,
+        object: AnyObject? = nil,
         onReceive: @escaping @MainActor @Sendable () -> Void
     ) {
         self.center = center
-        token = center.addObserver(forName: name, object: nil, queue: .main) { _ in
+        token = center.addObserver(forName: name, object: object, queue: .main) { _ in
             MainActor.assumeIsolated {
                 onReceive()
             }

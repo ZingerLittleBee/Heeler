@@ -125,18 +125,32 @@ struct DeviceKeyCertificateStoreTests {
         #expect(!expired.isRetryable)
         #expect(!TransportError.jumpHostFailed(expired).isRetryable)
         #expect(!expired.isServerFailure)
-        #expect(expired.presentation.summary == "The Device Key certificate expired")
+        #expect(expired.presentation.summary == "SSH certificate expired")
         #expect(expired.presentation.detail?.contains(DeviceKeyCertificate.formatTimestamp(expiredAt)) == true)
-        #expect(expired.presentation.recoverySuggestion?.contains("renewed OpenSSH certificate") == true)
+        #expect(expired.presentation.recoverySuggestion?.contains("SSH Identity") == true)
         #expect(TransportError.jumpHostFailed(expired).presentation == expired.presentation)
+
+        let namedExpired = TransportError.deviceCertificateExpired(expiredAt: expiredAt, profileName: "Home")
+        #expect(namedExpired.presentation.summary == "Home certificate expired")
 
         let notYet = TransportError.deviceCertificateNotYetValid(validAfter: validAfter)
         #expect(!notYet.isRetryable)
         #expect(!TransportError.jumpHostFailed(notYet).isRetryable)
         #expect(!notYet.isServerFailure)
-        #expect(notYet.presentation.summary == "The Device Key certificate is not valid yet")
+        #expect(notYet.presentation.summary == "SSH certificate is not valid yet")
         #expect(notYet.presentation.detail?.contains(DeviceKeyCertificate.formatTimestamp(validAfter)) == true)
         #expect(TransportError.jumpHostFailed(notYet).presentation == notYet.presentation)
+
+        let missing = TransportError.deviceCertificateMissing()
+        #expect(!missing.isRetryable)
+        #expect(!TransportError.jumpHostFailed(missing).isRetryable)
+        #expect(TransportError.jumpHostFailed(missing).presentation == missing.presentation)
+        #expect(TransportError.deviceCertificateMissing(profileName: "Home").presentation.summary == "Home certificate needed")
+
+        let corrupt = TransportError.deviceCertificateCorrupt()
+        #expect(!corrupt.isRetryable)
+        #expect(!TransportError.jumpHostFailed(corrupt).isRetryable)
+        #expect(TransportError.jumpHostFailed(corrupt).presentation == corrupt.presentation)
     }
 
     @Test func preflightSurfacesExpiredCertificateClearlyForDirectAndJumpHosts() {
@@ -145,16 +159,18 @@ struct DeviceKeyCertificateStoreTests {
 
         let direct = PreflightReport.failure(
             .deviceCertificateExpired(expiredAt: expiredAt), authMethod: .deviceKey)
+        #expect(direct.isCertificateFailure)
         if case .failed(let hint) = direct[.connection] {
             #expect(hint.contains("expired"))
             #expect(hint.contains(formatted))
-            #expect(hint.contains("Edit this Host"))
+            #expect(hint.contains("SSH Identity"))
         } else {
             Issue.record("Expected direct preflight connection failure for expired certificate")
         }
 
         let jump = PreflightReport.failure(
             .jumpHostFailed(.deviceCertificateExpired(expiredAt: expiredAt)), authMethod: .deviceKey)
+        #expect(jump.isCertificateFailure)
         if case .failed(let hint) = jump[.connection] {
             #expect(hint.contains("expired"))
             #expect(hint.contains("Jump Host"))
@@ -162,6 +178,10 @@ struct DeviceKeyCertificateStoreTests {
         } else {
             Issue.record("Expected jump host preflight connection failure for expired certificate")
         }
+
+        let unreachable = PreflightReport.failure(
+            .sshUnreachable(detail: "refused"), authMethod: .deviceKey)
+        #expect(!unreachable.isCertificateFailure)
     }
 
     @Test @MainActor func onboardingPreflightSurfacesExpiredCertificate() async throws {
@@ -189,7 +209,7 @@ struct DeviceKeyCertificateStoreTests {
         await store.runChecks()
 
         if case .failed(let hint) = store.report?[.connection] {
-            #expect(hint.contains("Device Key certificate expired"))
+            #expect(hint.contains("SSH certificate expired"))
         } else {
             Issue.record("Expected HostOnboardingStore to report expired Device Key certificate")
         }

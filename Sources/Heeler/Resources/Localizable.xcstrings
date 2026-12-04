@@ -51,6 +51,7 @@
     " · %@" : {
       "shouldTranslate" : false
     },
+    "!" : {},
     "\"%@\" is not a commit to start from." : {
       "localizations" : {
         "ja" : {
@@ -139,6 +140,8 @@
     "%@ (%@)" : {
       "shouldTranslate" : false
     },
+    "%@ Certificate Expired" : {},
+    "%@ Certificate Needed" : {},
     "%@ Check the network's settings." : {
       "comment" : "Overlay failure explanation. %@ is the overlay's own detail sentence, which may be English.",
       "localizations" : {
@@ -411,6 +414,52 @@
         }
       }
     },
+    "%@ certificate" : {},
+    "%@ certificate corrupted" : {},
+    "%@ certificate expired" : {},
+    "%@ certificate expired on %@, so the Jump Host could not be reached. Renew it in Settings › SSH Identity, or switch this Host back to Device Key." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ certificate expired on %2$@, so the Jump Host could not be reached. Renew it in Settings › SSH Identity, or switch this Host back to Device Key."
+          }
+        }
+      }
+    },
+    "%@ certificate expired on %@. Renew it in Settings › SSH Identity, or switch this Host back to Device Key." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ certificate expired on %2$@. Renew it in Settings › SSH Identity, or switch this Host back to Device Key."
+          }
+        }
+      }
+    },
+    "%@ certificate is invalid" : {},
+    "%@ certificate is not valid until %@, so the Jump Host could not be reached. Wait until then or manage certificates in Settings › SSH Identity." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ certificate is not valid until %2$@, so the Jump Host could not be reached. Wait until then or manage certificates in Settings › SSH Identity."
+          }
+        }
+      }
+    },
+    "%@ certificate is not valid until %@. Wait until then, check this device's clock, or manage certificates in Settings › SSH Identity." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ certificate is not valid until %2$@. Wait until then, check this device's clock, or manage certificates in Settings › SSH Identity."
+          }
+        }
+      }
+    },
+    "%@ certificate is not valid yet" : {},
+    "%@ certificate needed" : {},
     "%@ charges extra for recordings sent with Keywords." : {
       "localizations" : {
         "ja" : {
@@ -5553,6 +5602,29 @@
         }
       }
     },
+    "%lldd" : {},
+    "%lldd %lldh" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lldd %2$lldh"
+          }
+        }
+      }
+    },
+    "%lldh" : {},
+    "%lldh %lldm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lldh %2$lldm"
+          }
+        }
+      }
+    },
+    "%lldm" : {},
     "+%@ −%@ lines" : {
       "comment" : "Line counts added and removed",
       "localizations" : {
@@ -5780,6 +5852,7 @@
       }
     },
     "/%@ is not in the menu. Pick a command from the menu, or open the terminal to run it." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -6275,6 +6348,7 @@
         }
       }
     },
+    "64-character hex fingerprint" : {},
     "7 Days" : {
       "localizations" : {
         "ja" : {
@@ -6320,6 +6394,7 @@
         }
       }
     },
+    "< 1m" : {},
     "<1 ms" : {
       "localizations" : {
         "ja" : {
@@ -6345,6 +6420,7 @@
     "=" : {
       "shouldTranslate" : false
     },
+    "> 99y" : {},
     "@%@ has shown no recent progress" : {
       "localizations" : {
         "ja" : {
@@ -7728,6 +7804,7 @@
         }
       }
     },
+    "Active Certificate" : {},
     "Activity recorded" : {
       "localizations" : {
         "ja" : {
@@ -7907,6 +7984,8 @@
         }
       }
     },
+    "Add Certificate" : {},
+    "Add Certificate Profile" : {},
     "Add Custom Field" : {
       "localizations" : {
         "ja" : {
@@ -12474,6 +12553,8 @@
         }
       }
     },
+    "Authenticates with a short-lived SSH certificate from %@ using this Device Key." : {},
+    "Authenticates with an SSH certificate from %@ using this Device Key." : {},
     "Authentication" : {
       "localizations" : {
         "ja" : {
@@ -12585,6 +12666,7 @@
         }
       }
     },
+    "Automatic (e.g. alice, dev)" : {},
     "Automatic detects what you speak. Choose languages to help recognize mixed speech." : {
       "localizations" : {
         "ja" : {
@@ -13946,6 +14028,7 @@
         }
       }
     },
+    "CA URL" : {},
     "Cache read" : {
       "comment" : "Token type",
       "localizations" : {
@@ -14487,6 +14570,14 @@
         }
       }
     },
+    "Certificate Corrupted" : {},
+    "Certificate Expired" : {},
+    "Certificate Expiring Soon" : {},
+    "Certificate Not Valid Yet" : {},
+    "Certificate Profiles" : {},
+    "Certificate Renewal Failed" : {},
+    "Certificate Status" : {},
+    "Certificate request cancelled." : {},
     "Change the address in the Host's route." : {
       "localizations" : {
         "ja" : {
@@ -16748,6 +16839,7 @@
       }
     },
     "Clear these variables with tmux set-environment -gu or restart the Tmux server from your own terminal. Heeler does not restart it." : {},
+    "Clipboard is empty." : {},
     "Close" : {
       "localizations" : {
         "ja" : {
@@ -18158,6 +18250,7 @@
         }
       }
     },
+    "Command Mode" : {},
     "Commands" : {
       "localizations" : {
         "ja" : {
@@ -19466,6 +19559,8 @@
         }
       }
     },
+    "Copied Public Key" : {},
+    "Copied public key" : {},
     "Copies to the clipboard" : {
       "localizations" : {
         "ja" : {
@@ -20065,6 +20160,7 @@
         }
       }
     },
+    "Corrupted" : {},
     "Could Not Close" : {
       "localizations" : {
         "ja" : {
@@ -20176,6 +20272,7 @@
       }
     },
     "Could Not Turn On" : {},
+    "Could not build sign-in URL." : {},
     "Could not capture screenshot" : {},
     "Could not change the Accounts. Check the Host connection and try again." : {
       "localizations" : {
@@ -20331,6 +20428,7 @@
         }
       }
     },
+    "Could not load Device Key." : {},
     "Could not load this Host's credentials. (%@)" : {
       "comment" : "Preflight hint and plugin action failure; %@ is the error",
       "localizations" : {
@@ -20398,6 +20496,8 @@
         }
       }
     },
+    "Could not open the sign-in browser window. Try again." : {},
+    "Could not reach the Certificate Authority: %@" : {},
     "Could not reach the Host over SSH. Check the address and port. (%@)" : {
       "comment" : "Preflight hint; %@ is the SSH error detail",
       "localizations" : {
@@ -20553,6 +20653,7 @@
         }
       }
     },
+    "Could not read an OpenSSH user certificate from that text." : {},
     "Could not read more" : {
       "comment" : "In place of Show More under a GitHub list, after reading its next page failed.",
       "localizations" : {
@@ -20642,6 +20743,7 @@
         }
       }
     },
+    "Could not remove certificate from Keychain." : {},
     "Could not replace the Device Key" : {
       "localizations" : {
         "ja" : {
@@ -20708,6 +20810,7 @@
         }
       }
     },
+    "Could not save certificate to Keychain." : {},
     "Could not save the Host" : {
       "localizations" : {
         "ja" : {
@@ -22606,6 +22709,7 @@
         }
       }
     },
+    "Defaults to hostname" : {},
     "Delete" : {
       "localizations" : {
         "ja" : {
@@ -22672,6 +22776,7 @@
         }
       }
     },
+    "Delete Certificate Profile?" : {},
     "Delete Network" : {
       "localizations" : {
         "ja" : {
@@ -22694,6 +22799,8 @@
         }
       }
     },
+    "Delete Profile" : {},
+    "Delete Profile?" : {},
     "Delete Route" : {
       "localizations" : {
         "ja" : {
@@ -22716,6 +22823,7 @@
         }
       }
     },
+    "Delete “%@”" : {},
     "Deleted" : {
       "comment" : "A file a command deleted",
       "localizations" : {
@@ -25106,6 +25214,7 @@
       }
     },
     "Enter a number" : {},
+    "Enter a shell command to run." : {},
     "Enter a title." : {
       "localizations" : {
         "ja" : {
@@ -25150,6 +25259,7 @@
         }
       }
     },
+    "Enter a valid CA hostname or HTTPS URL (for example, ca.example.com). Plain HTTP is not allowed." : {},
     "Enter a valid HTTP or HTTPS URL." : {
       "localizations" : {
         "ja" : {
@@ -25172,6 +25282,7 @@
         }
       }
     },
+    "Enter a valid HTTPS CA URL (for example, https://ca.example.com)." : {},
     "Enter a variable name of letters, digits and underscores, such as AMP_HOME." : {
       "localizations" : {
         "ja" : {
@@ -26064,6 +26175,8 @@
         }
       }
     },
+    "Exit Command Mode" : {},
+    "Exit Command Mode to retry this message." : {},
     "Exit code %lld" : {
       "comment" : "Notice detail; %lld is the exit code of a background task",
       "localizations" : {
@@ -26266,6 +26379,10 @@
         }
       }
     },
+    "Expired %@ ago" : {},
+    "Expired %@." : {},
+    "Expired %@. Device Key connections will fail until you paste a renewed certificate or remove this one." : {},
+    "Expired Certificate" : {},
     "Expired · current usage unknown" : {
       "localizations" : {
         "ja" : {
@@ -26288,6 +26405,9 @@
         }
       }
     },
+    "Expires" : {},
+    "Expires in %@" : {},
+    "Expiring Soon" : {},
     "Explains why" : {
       "localizations" : {
         "ja" : {
@@ -27767,6 +27887,7 @@
         }
       }
     },
+    "For private-CA step-ca servers not trusted by iOS, paste the fingerprint from `step certificate fingerprint root_ca.crt`. Register `heeler://oidc-callback` if using OIDC." : {},
     "For services that take OpenAI's audio/transcriptions request. Language and other options can be set in Advanced Request Fields after entering the URL and model." : {
       "localizations" : {
         "ja" : {
@@ -28143,6 +28264,18 @@
         }
       }
     },
+    "Get Certificate" : {},
+    "Get a %@ certificate to connect to %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Get a %1$@ certificate to connect to %2$@."
+          }
+        }
+      }
+    },
+    "Get a certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {},
     "Get notified when an Agent is waiting for your input or finishes." : {
       "localizations" : {
         "ja" : {
@@ -31929,6 +32062,7 @@
         }
       }
     },
+    "Heeler discovers your CA's OIDC provisioner automatically and requests a short-lived SSH certificate." : {},
     "Heeler does not answer with Codex's Other yet." : {
       "localizations" : {
         "ja" : {
@@ -33596,6 +33730,7 @@
         }
       }
     },
+    "Herdr Core: Invalid DocumentData." : {},
     "Herdr Core: Invalid event notification." : {
       "localizations" : {
         "ja" : {
@@ -33618,6 +33753,7 @@
         }
       }
     },
+    "Herdr Core: Invalid event payload." : {},
     "Herdr Core: Invalid subscription snapshot." : {
       "localizations" : {
         "ja" : {
@@ -36000,6 +36136,7 @@
         }
       }
     },
+    "Hosts continue using your Device Key unless you assign them a Certificate Profile in Host detail or Edit Host." : {},
     "Hosts on %@ stay disconnected until you sign in again." : {
       "localizations" : {
         "ja" : {
@@ -36157,6 +36294,13 @@
     "IBM Plex Mono" : {
       "shouldTranslate" : false
     },
+    "ID token audience mismatch." : {},
+    "ID token is already expired." : {},
+    "ID token is missing expiration." : {},
+    "ID token is not valid yet." : {},
+    "ID token issuer mismatch." : {},
+    "ID token nonce mismatch." : {},
+    "ID: %@" : {},
     "IDE context" : {
       "localizations" : {
         "ja" : {
@@ -36201,6 +36345,15 @@
         }
       }
     },
+    "Identity provider URL must use HTTPS." : {},
+    "Identity provider did not return an authorization code." : {},
+    "Identity provider discovery returned HTTP %lld." : {},
+    "Identity provider endpoints must use HTTPS." : {},
+    "Identity provider issuer does not match discovery URL." : {},
+    "Identity provider returned a malformed ID token." : {},
+    "Identity provider returned an error." : {},
+    "Identity provider returned an unreadable configuration." : {},
+    "Identity provider token URL must use HTTPS." : {},
     "Idle" : {
       "comment" : "Agent status",
       "localizations" : {
@@ -37439,6 +37592,7 @@
         }
       }
     },
+    "Installing the Host Helper" : {},
     "Instructions dictated to a coding agent" : {
       "localizations" : {
         "ja" : {
@@ -37621,6 +37775,7 @@
         }
       }
     },
+    "Invalid identity provider authorization URL." : {},
     "Invalid input" : {
       "comment" : "Tool output when Grok Build reports only the failure's tag",
       "localizations" : {
@@ -38469,6 +38624,7 @@
         }
       }
     },
+    "Key ID" : {},
     "Key Updates" : {
       "localizations" : {
         "ja" : {
@@ -40686,6 +40842,8 @@
         }
       }
     },
+    "Manual" : {},
+    "Manual Certificate" : {},
     "Matches names and addresses." : {
       "localizations" : {
         "ja" : {
@@ -42740,6 +42898,9 @@
     "Night Owl" : {
       "shouldTranslate" : false
     },
+    "No %@ certificate is stored yet, so the Jump Host could not be reached. Get a certificate in Settings › SSH Identity." : {},
+    "No %@ certificate is stored yet. Get a certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {},
+    "No Active Certificate" : {},
     "No Agent Selected" : {
       "localizations" : {
         "ja" : {
@@ -42967,6 +43128,8 @@
         }
       }
     },
+    "No Certificate" : {},
+    "No Certificate — Tap to Paste" : {},
     "No Commits Yet" : {},
     "No Conversations Found" : {
       "localizations" : {
@@ -43432,6 +43595,7 @@
         }
       }
     },
+    "No OIDC provisioner was found on this Certificate Authority." : {},
     "No Peers Yet" : {
       "localizations" : {
         "ja" : {
@@ -43523,6 +43687,10 @@
       }
     },
     "No Rex server socket was found" : {},
+    "No SSH certificate is stored for this Host" : {},
+    "No SSH certificate is stored for this profile." : {},
+    "No SSH certificate is stored yet, so the Jump Host could not be reached. Get a certificate in Settings › SSH Identity." : {},
+    "No SSH certificate is stored yet. Get a certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {},
     "No Skills" : {
       "localizations" : {
         "ja" : {
@@ -44030,6 +44198,7 @@
         }
       }
     },
+    "No expiration" : {},
     "No fields" : {
       "localizations" : {
         "ja" : {
@@ -44565,6 +44734,7 @@
         }
       }
     },
+    "No sign-in callback received." : {},
     "No skills found for this agent." : {
       "localizations" : {
         "ja" : {
@@ -45121,6 +45291,7 @@
         }
       }
     },
+    "Not Yet Valid" : {},
     "Not a Codex dialog." : {
       "localizations" : {
         "ja" : {
@@ -46452,6 +46623,7 @@
         }
       }
     },
+    "OIDC Redirect URI" : {},
     "OK" : {
       "localizations" : {
         "ja" : {
@@ -47131,6 +47303,7 @@
         }
       }
     },
+    "Only Ed25519 OpenSSH user certificates (ssh-ed25519-cert-v01@openssh.com) are supported." : {},
     "Only Tailscale networks have a sign-in to sign out of" : {
       "localizations" : {
         "ja" : {
@@ -48642,6 +48815,8 @@
         }
       }
     },
+    "OpenSSH Certificate" : {},
+    "OpenSSH certificate line" : {},
     "Opened by %@" : {
       "comment" : "Who opened a pull request or an issue, read in the GitHub list.",
       "localizations" : {
@@ -49099,6 +49274,7 @@
       }
     },
     "Opens the Agent that already has this conversation open" : {},
+    "Opens the certificate paste sheet." : {},
     "Opens the folder" : {
       "localizations" : {
         "ja" : {
@@ -49593,6 +49769,7 @@
         }
       }
     },
+    "Or Enter Manually" : {},
     "Other Folder…" : {
       "localizations" : {
         "ja" : {
@@ -50714,6 +50891,8 @@
         }
       }
     },
+    "Paste Certificate" : {},
+    "Paste Certificate Manually" : {},
     "Paste Image" : {
       "localizations" : {
         "ja" : {
@@ -50758,6 +50937,7 @@
         }
       }
     },
+    "Paste Renewed Certificate" : {},
     "Paste a new address when the server's key changes. Hosts on this tunnel keep their routes." : {
       "localizations" : {
         "ja" : {
@@ -50780,6 +50960,9 @@
         }
       }
     },
+    "Paste an OpenSSH user certificate line (ssh-ed25519-cert-v01@openssh.com …) signed for this Device Key." : {},
+    "Paste an OpenSSH user certificate signed for this Device Key." : {},
+    "Paste from Clipboard" : {},
     "Pastes the clipboard into the Agent" : {
       "localizations" : {
         "ja" : {
@@ -52652,6 +52835,8 @@
         }
       }
     },
+    "Principals" : {},
+    "Principals: %@" : {},
     "Privacy" : {
       "localizations" : {
         "ja" : {
@@ -52696,6 +52881,7 @@
         }
       }
     },
+    "Private Sign-In Session" : {},
     "Process facts" : {
       "comment" : "Name of a feature that is unavailable, shown under \"This feature is unavailable on the Host\".",
       "localizations" : {
@@ -52719,6 +52905,7 @@
         }
       }
     },
+    "Profile Name" : {},
     "Program" : {
       "localizations" : {
         "ja" : {
@@ -52873,6 +53060,9 @@
         }
       }
     },
+    "Provisioner (optional)" : {},
+    "Provisioner “%@” is not a supported OIDC provisioner." : {},
+    "Provisioner “%@” was not found on this Certificate Authority." : {},
     "Pull Requests" : {
       "localizations" : {
         "ja" : {
@@ -55276,6 +55466,7 @@
         }
       }
     },
+    "Remove OpenSSH Certificate" : {},
     "Remove Saved Chat" : {
       "localizations" : {
         "ja" : {
@@ -55832,6 +56023,21 @@
         }
       }
     },
+    "Renew %@ certificate" : {},
+    "Renew Certificate" : {},
+    "Renew or replace the certificate in Settings › SSH Identity." : {},
+    "Renew the certificate in Settings › SSH Identity, or switch this Host back to Device Key." : {},
+    "Renew your %@ certificate to reconnect to %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Renew your %1$@ certificate to reconnect to %2$@."
+          }
+        }
+      }
+    },
+    "Renewing Certificate…" : {},
     "Repair" : {
       "comment" : "Host Helper action button: repairs the Host Helper.",
       "localizations" : {
@@ -55921,6 +56127,7 @@
         }
       }
     },
+    "Replace OpenSSH Certificate" : {},
     "Replace Planet File…" : {
       "localizations" : {
         "ja" : {
@@ -56295,6 +56502,7 @@
         }
       }
     },
+    "Requesting Certificate…" : {},
     "Require Encryption" : {
       "localizations" : {
         "ja" : {
@@ -57464,6 +57672,9 @@
         }
       }
     },
+    "Root CA SHA-256 Fingerprint (optional)" : {},
+    "Root CA fingerprint must be 64 hexadecimal characters (colons and spaces are ignored)." : {},
+    "Root CA fingerprint must be a 64-character SHA-256 hex string." : {},
     "Root node ID" : {
       "localizations" : {
         "ja" : {
@@ -57832,6 +58043,7 @@
         }
       }
     },
+    "Run Command" : {},
     "Run EasyTier on your Mac with network name %@ and the same secret. It appears here, ready to add as a Host." : {
       "localizations" : {
         "ja" : {
@@ -57854,6 +58066,7 @@
         }
       }
     },
+    "Run shell command…" : {},
     "Run the Agent in a clean checkout instead of the one above." : {
       "localizations" : {
         "ja" : {
@@ -58119,6 +58332,7 @@
         }
       }
     },
+    "Runs the shell command in the Agent's terminal" : {},
     "SFTP failed with status %llu." : {
       "localizations" : {
         "ja" : {
@@ -58208,6 +58422,19 @@
         }
       }
     },
+    "SSH Certificate" : {},
+    "SSH Certificate, %@" : {},
+    "SSH Certificate, %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "SSH Certificate, %1$@, %2$@"
+          }
+        }
+      }
+    },
+    "SSH Certificates" : {},
     "SSH Host" : {
       "localizations" : {
         "zh-Hans" : {
@@ -58218,6 +58445,8 @@
         }
       }
     },
+    "SSH Identity" : {},
+    "SSH Principal(s) (optional)" : {},
     "SSH TCP forwarding is disabled" : {
       "localizations" : {
         "ja" : {
@@ -58262,6 +58491,13 @@
         }
       }
     },
+    "SSH certificate" : {},
+    "SSH certificate expired" : {},
+    "SSH certificate expired on %@, so the Jump Host could not be reached. Renew it in Settings › SSH Identity, or switch this Host back to Device Key." : {},
+    "SSH certificate expired on %@. Renew it in Settings › SSH Identity, or switch this Host back to Device Key." : {},
+    "SSH certificate is not valid until %@, so the Jump Host could not be reached. Wait until then or manage certificates in Settings › SSH Identity." : {},
+    "SSH certificate is not valid until %@. Wait until then, check this device's clock, or manage certificates in Settings › SSH Identity." : {},
+    "SSH certificate is not valid yet" : {},
     "SSH connection" : {
       "localizations" : {
         "ja" : {
@@ -59547,7 +59783,6 @@
         }
       }
     },
-    "Send commands from the Antigravity terminal." : {},
     "Send to Agent" : {
       "localizations" : {
         "ja" : {
@@ -59659,7 +59894,6 @@
         }
       }
     },
-    "Sends the command as typed, though Chat's menu doesn't offer it" : {},
     "Sends the message even though Heeler couldn't confirm the input box is clear" : {},
     "Sends this key directly to the Agent" : {
       "localizations" : {
@@ -60369,6 +60603,8 @@
         }
       }
     },
+    "Shell commands can run only while the Agent is idle." : {},
+    "Shell commands must be a single line." : {},
     "Shell panes on your Hosts appear here, grouped by Workspace." : {
       "localizations" : {
         "ja" : {
@@ -62096,6 +62332,7 @@
         }
       }
     },
+    "Sign in to %@ to request a short-lived SSH certificate." : {},
     "Sign in to Devin in this terminal, then return to Chat." : {},
     "Sign in to Factory in this terminal. Chat will check for the session after sign-in." : {},
     "Sign in to add this device to the tailnet again." : {
@@ -62208,6 +62445,8 @@
         }
       }
     },
+    "Sign-in failed: %@" : {},
+    "Sign-in state mismatch. Try again." : {},
     "Signal %@" : {
       "comment" : "Notice detail; %@ is the signal that ended a background task",
       "localizations" : {
@@ -62297,6 +62536,7 @@
         }
       }
     },
+    "Signs in to renew the certificate." : {},
     "Signs this device in without the browser. Heeler keeps it in the Keychain." : {
       "localizations" : {
         "ja" : {
@@ -64423,6 +64663,8 @@
         }
       }
     },
+    "Stored certificate could not be read." : {},
+    "Stored in Keychain. The private key never leaves this device. Add this line to ~/.ssh/authorized_keys on Linux/macOS, or C:\\ProgramData\\ssh\\administrators_authorized_keys for an administrator account on Windows." : {},
     "Stuck" : {
       "localizations" : {
         "ja" : {
@@ -64890,6 +65132,7 @@
         }
       }
     },
+    "Switch to Command Mode to retry this shell command." : {},
     "Switch to This Conversation" : {},
     "Switch to another conversation in this directory" : {},
     "Switch to another recent conversation" : {},
@@ -66571,6 +66814,8 @@
         }
       }
     },
+    "The Agent became busy before entering shell mode, so nothing was run." : {},
+    "The Agent became busy before the shell command was submitted. Check the terminal." : {},
     "The Agent could not generate or save the title." : {
       "localizations" : {
         "ja" : {
@@ -66615,6 +66860,7 @@
         }
       }
     },
+    "The Agent did not enter shell mode, so nothing was run. Check the terminal." : {},
     "The Agent ended before the message was submitted, so nothing was submitted." : {
       "localizations" : {
         "ja" : {
@@ -67173,6 +67419,7 @@
         }
       }
     },
+    "The Agent started asking something before the shell command was submitted. Check the terminal." : {},
     "The Agent starts in a new tab here, next to the one you opened this from." : {
       "localizations" : {
         "ja" : {
@@ -67473,6 +67720,20 @@
         }
       }
     },
+    "The CA's root certificate did not match the configured SHA-256 fingerprint." : {},
+    "The Certificate Authority rejected the request (HTTP %lld)." : {},
+    "The Certificate Authority rejected the request (HTTP %lld): %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The Certificate Authority rejected the request (HTTP %1$lld): %2$@"
+          }
+        }
+      }
+    },
+    "The Certificate Authority returned an unexpected response (HTTP %lld)." : {},
+    "The Certificate Authority returned an unexpected response." : {},
     "The Checkout's path contains a line break, which Changes can't read." : {
       "localizations" : {
         "ja" : {
@@ -71294,6 +71555,7 @@
         }
       }
     },
+    "The certificate returned by the CA did not match this Device Key." : {},
     "The change failed unexpectedly. (%@)" : {
       "localizations" : {
         "ja" : {
@@ -74891,6 +75153,8 @@
         }
       }
     },
+    "The shell command did not appear in the terminal's shell prompt, so Enter was not pressed. Check the terminal." : {},
+    "The shell command was cancelled." : {},
     "The skill file is gone or unreadable on the Host." : {
       "localizations" : {
         "ja" : {
@@ -75179,6 +75443,13 @@
         }
       }
     },
+    "The stored %@ certificate does not match this Device Key or is corrupted. Renew or replace it in Settings › SSH Identity." : {},
+    "The stored %@ certificate is invalid, so the Jump Host could not be reached. Renew or replace it in Settings › SSH Identity." : {},
+    "The stored SSH certificate does not match this Device Key or is corrupted. Renew or replace it in Settings › SSH Identity." : {},
+    "The stored SSH certificate is invalid" : {},
+    "The stored SSH certificate is invalid, so the Jump Host could not be reached. Renew or replace it in Settings › SSH Identity." : {},
+    "The stored certificate could not be read. Request or paste a new certificate." : {},
+    "The stored certificate for this profile will be deleted and any Hosts assigned to it will return to your Device Key." : {},
     "The switch command may still be in the Agent's input box. Check the terminal." : {},
     "The switch was cancelled." : {},
     "The tailcat address is missing" : {
@@ -77134,6 +77405,9 @@
         }
       }
     },
+    "This certificate expired on %@. Paste a renewed certificate." : {},
+    "This certificate profile was created by a newer version of Heeler." : {},
+    "This certificate was signed for a different public key, not this Device Key." : {},
     "This closes the pane on the Host and removes the agent everywhere. This can't be undone." : {
       "localizations" : {
         "ja" : {
@@ -77487,6 +77761,7 @@
         }
       }
     },
+    "This device does not trust the CA's HTTPS certificate. Add its SHA-256 Root CA fingerprint in Advanced settings, or install the root CA profile in iOS Settings." : {},
     "This device gets a new one when it next connects a ZeroTier network. An admin who authorized this one has to authorize the new one." : {
       "localizations" : {
         "ja" : {
@@ -78218,6 +78493,7 @@
         }
       }
     },
+    "This is a host certificate, not a user certificate." : {},
     "This is a shallow clone. Earlier commits aren't on the Host." : {},
     "This is no longer the same linked worktree. Nothing was removed." : {
       "localizations" : {
@@ -79654,6 +79930,7 @@
         }
       }
     },
+    "Token exchange failed (HTTP %lld)." : {},
     "Tokens" : {
       "localizations" : {
         "ja" : {
@@ -80830,6 +81107,7 @@
         }
       }
     },
+    "Unexpected sign-in callback URL." : {},
     "Unified" : {
       "comment" : "Diff layout",
       "localizations" : {
@@ -82159,6 +82437,7 @@
       }
     },
     "Uploading the Host Helper" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -83008,7 +83287,7 @@
         }
       }
     },
-    "Use the Antigravity terminal for commands." : {},
+    "Use short-lived OpenSSH user certificates from a step-ca server or an external CA instead of authorized_keys." : {},
     "Use the Tunnel's Address" : {
       "localizations" : {
         "ja" : {
@@ -83253,6 +83532,11 @@
         }
       }
     },
+    "Valid from %@" : {},
+    "Valid from %@." : {},
+    "Valid in %@" : {},
+    "Valid until %@" : {},
+    "Valid until %@." : {},
     "Value" : {
       "localizations" : {
         "ja" : {
@@ -83901,6 +84185,7 @@
         }
       }
     },
+    "Wait until the certificate becomes valid, check this device's clock, or manage certificates in Settings › SSH Identity." : {},
     "Wait until what Chat is typing into the Agent's terminal is done." : {},
     "Wait up to %@" : {
       "comment" : "Title of an Antigravity CLI tool row that waits: the longest wait, such as 30s"
@@ -86210,6 +86495,7 @@
         }
       }
     },
+    "ca.example.com" : {},
     "checks %@" : {
       "comment" : "How a pull request's checks stand, read in the GitHub list: checks 3 failing.",
       "localizations" : {
@@ -86280,6 +86566,8 @@
         }
       }
     },
+    "e.g. Work Vault CA" : {},
+    "e.g. alice, dev" : {},
     "e.g. reviewer" : {
       "localizations" : {
         "ja" : {
@@ -87400,6 +87688,7 @@
         }
       }
     },
+    "less than 1 minute" : {},
     "macOS / Linux" : {
       "localizations" : {
         "ja" : {
@@ -87558,6 +87847,7 @@
         }
       }
     },
+    "more than 99 years" : {},
     "no recent updates" : {
       "comment" : "A Background Work state in a spoken list",
       "localizations" : {
@@ -88059,6 +88349,7 @@
         }
       }
     },
+    "step-ca" : {},
     "stopped" : {
       "comment" : "A Background Work state in a spoken list",
       "localizations" : {

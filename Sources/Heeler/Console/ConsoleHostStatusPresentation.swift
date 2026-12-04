@@ -67,6 +67,8 @@ struct ConsoleHostStatusPresentation: Equatable, Identifiable {
     /// Connected but loading or out of sync, rather than without a
     /// connection at all.
     let isConnected: Bool
+    /// The Host's assigned SSH Certificate Profile ID, if any (`nil` = standard Device Key).
+    let certificateProfileID: String?
 
     var id: Host.ID { hostID }
     var isCritical: Bool { severity == .critical }
@@ -89,6 +91,7 @@ struct ConsoleHostStatusPresentation: Equatable, Identifiable {
         let name = group?.name ?? host.displayName
         hostName = name
         isConnected = if case .connected = status { true } else { false }
+        certificateProfileID = host.authMethod == .deviceKey ? host.certificateProfileID : nil
         let usesHerdrEndpoint = host.herdrEndpoint != nil
         // What follows a "studio: " prefix, where the message has one.
         var unprefixed: String?

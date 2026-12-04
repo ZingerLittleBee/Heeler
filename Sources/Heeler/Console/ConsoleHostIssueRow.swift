@@ -178,35 +178,78 @@ struct ConsoleHostIssuesSheet<Detail: View & SendableMetatype>: View {
     @ViewBuilder let detail: (Host.ID) -> Detail
 
     @State private var path: [Host.ID] = []
+    @State private var profileStore = SSHCertificateProfileStore.shared
+    @State private var certRenewal = SSHCertificateRenewalController()
     @Environment(\.dismiss) private var dismiss
+
+    private enum IssueCertificateState {
+        case expired(SSHCertificateProfile)
+        case missingOrCorrupt(SSHCertificateProfile)
+    }
+
+    private func actionableCertificateState(
+        for issue: ConsoleHostStatusPresentation
+    ) -> IssueCertificateState? {
+        let _ = profileStore.revision
+        guard let profileID = issue.certificateProfileID,
+              let profile = profileStore.profile(id: profileID)
+        else { return nil }
+        switch profileStore.cachedCertificateStatus(for: profile.id) {
+        case .valid(let cert):
+            switch cert.validity() {
+            case .valid, .notYetValid:
+                return nil
+            case .expired:
+                return .expired(profile)
+            }
+        case .missing, .corrupt:
+            return .missingOrCorrupt(profile)
+        }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
-            List(issues) { @Sendable issue in
-                MainActorContent {
-                    if explained.contains(issue.hostID) {
-                        NavigationLink(value: issue.hostID) { row(issue) }
-                    } else if issue.navigates {
-                        Button { onOpenHost(issue.serverID) } label: {
-                            HStack {
+            List {
+                Section {
+                    ForEach(issues) { @Sendable issue in
+                        MainActorContent {
+                            if let certState = actionableCertificateState(for: issue) {
+                                switch certState {
+                                case .expired(let profile):
+                                    expiredCertificateRow(issue, profile: profile, isExpired: true)
+                                case .missingOrCorrupt(let profile):
+                                    expiredCertificateRow(issue, profile: profile, isExpired: false)
+                                }
+                            } else if explained.contains(issue.hostID) {
+                                NavigationLink(value: issue.hostID) { row(issue) }
+                            } else if issue.navigates {
+                                Button { onOpenHost(issue.serverID) } label: {
+                                    HStack {
+                                        row(issue)
+                                        // Drawn as the list draws the pushing rows' own,
+                                        // so every row in the sheet discloses alike, and
+                                        // theirs sits this far in from the row's edge.
+                                        Image(systemName: "chevron.forward")
+                                            .font(.body.weight(.semibold))
+                                            .imageScale(.small)
+                                            .foregroundStyle(disclosureInk)
+                                            .padding(.trailing, 1.5)
+                                            .accessibilityHidden(true)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .hoverEffect(.highlight)
+                                .accessibilityHint("Opens this Host in the Hosts tab.")
+                            } else {
                                 row(issue)
-                                // Drawn as the list draws the pushing rows' own,
-                                // so every row in the sheet discloses alike, and
-                                // theirs sits this far in from the row's edge.
-                                Image(systemName: "chevron.forward")
-                                    .font(.body.weight(.semibold))
-                                    .imageScale(.small)
-                                    .foregroundStyle(disclosureInk)
-                                    .padding(.trailing, 1.5)
-                                    .accessibilityHidden(true)
                             }
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .hoverEffect(.highlight)
-                        .accessibilityHint("Opens this Host in the Hosts tab.")
-                    } else {
-                        row(issue)
+                    }
+                } footer: {
+                    if let error = certRenewal.errorMessage {
+                        Text(error)
+                            .foregroundStyle(.errorInk)
                     }
                 }
             }
@@ -224,12 +267,65 @@ struct ConsoleHostIssuesSheet<Detail: View & SendableMetatype>: View {
                 }
             }
             .navigationDestination(for: Host.ID.self) { detail($0) }
+            .sshCertificateRenewalSheets(controller: certRenewal)
         }
         .modifier(ConsoleStatusSheetPresentationModifier(presentation: sheetPresentation))
         // A Host that connects again has nothing left to explain.
         .onChange(of: explained) { _, explained in
             path.removeAll { !explained.contains($0) }
         }
+    }
+
+    private func expiredCertificateRow(
+        _ issue: ConsoleHostStatusPresentation,
+        profile: SSHCertificateProfile,
+        isExpired: Bool
+    ) -> some View {
+        let subtitle = isExpired
+            ? String(localized: "\(profile.displayName) certificate expired")
+            : String(localized: "\(profile.displayName) certificate needed")
+        let sourceID = "issue.\(issue.hostID.uuidString)"
+        let busy = certRenewal.renewingSourceID == sourceID
+        let renewAction = {
+            certRenewal.startRenewal(for: profile, sourceID: sourceID)
+        }
+        return HStack(spacing: ConsoleHostIssueList.iconGap) {
+            Button(action: renewAction) {
+                HStack(spacing: ConsoleHostIssueList.iconGap) {
+                    HostStatusGlyph(tone: issue.tone)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(issue.hostName)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Color.primary)
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 2)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .disabled(certRenewal.isRenewing)
+
+            SSHCertificateRenewDiscButton(
+                isBusy: busy,
+                accessibilityLabelText: String(localized: "Renew \(profile.displayName) certificate"),
+                action: renewAction
+            )
+            .fixedSize()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(issue.hostName), \(subtitle)")
+        .accessibilityHint(
+            profile.kind == .manual
+                ? String(localized: "Opens the certificate paste sheet.")
+                : String(localized: "Signs in to renew the certificate.")
+        )
     }
 
     /// The ink of the list's own disclosure chevrons, measured against

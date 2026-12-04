@@ -14,8 +14,23 @@ struct ConsoleOfflineHostsEmptyView: View {
     }
 
     private var canRetry: Bool {
-        onRetry != nil && issues.contains {
-            $0.condition == .cannotConnect || $0.condition == .reconnecting
+        guard onRetry != nil else { return false }
+        let profileStore = SSHCertificateProfileStore.shared
+        let _ = profileStore.revision
+        return issues.contains { issue in
+            guard issue.condition == .cannotConnect || issue.condition == .reconnecting else { return false }
+            if let profileID = issue.certificateProfileID,
+               profileStore.profile(id: profileID) != nil
+            {
+                switch profileStore.cachedCertificateStatus(for: profileID) {
+                case .valid(let cert):
+                    if case .expired = cert.validity() { return false }
+                    return true
+                case .missing, .corrupt:
+                    return false
+                }
+            }
+            return true
         }
     }
 

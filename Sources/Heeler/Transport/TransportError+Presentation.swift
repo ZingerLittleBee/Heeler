@@ -81,18 +81,34 @@ extension TransportError {
                 detail: nil,
                 recoverySuggestion:
                     String(localized: "Replace it and install the new public key on the Host."))
-        case .deviceCertificateExpired(let expiredAt):
+        case .deviceCertificateExpired(let expiredAt, let profileName):
             TransportErrorPresentation(
-                summary: String(localized: "The Device Key certificate expired"),
-                detail: String(localized: "Expired \(DeviceKeyCertificate.formatTimestamp(expiredAt))."),
+                summary: profileName.map { String(localized: "\($0) certificate expired") }
+                    ?? String(localized: "SSH certificate expired"),
+                detail: String(localized: "Valid until \(DeviceKeyCertificate.formatTimestamp(expiredAt))."),
                 recoverySuggestion:
-                    String(localized: "Paste a renewed OpenSSH certificate in Authentication settings, or remove the expired certificate to use the raw Device Key."))
-        case .deviceCertificateNotYetValid(let validAfter):
+                    String(localized: "Renew the certificate in Settings › SSH Identity, or switch this Host back to Device Key."))
+        case .deviceCertificateNotYetValid(let validAfter, let profileName):
             TransportErrorPresentation(
-                summary: String(localized: "The Device Key certificate is not valid yet"),
+                summary: profileName.map { String(localized: "\($0) certificate is not valid yet") }
+                    ?? String(localized: "SSH certificate is not valid yet"),
                 detail: String(localized: "Valid from \(DeviceKeyCertificate.formatTimestamp(validAfter))."),
                 recoverySuggestion:
-                    String(localized: "Wait until the certificate becomes valid, check this device's clock, or remove the certificate to use the raw Device Key."))
+                    String(localized: "Wait until the certificate becomes valid, check this device's clock, or manage certificates in Settings › SSH Identity."))
+        case .deviceCertificateMissing(let profileName):
+            TransportErrorPresentation(
+                summary: profileName.map { String(localized: "\($0) certificate needed") }
+                    ?? String(localized: "No SSH certificate is stored for this Host"),
+                detail: nil,
+                recoverySuggestion:
+                    String(localized: "Get a certificate in Settings › SSH Identity, or switch this Host back to Device Key."))
+        case .deviceCertificateCorrupt(let profileName):
+            TransportErrorPresentation(
+                summary: profileName.map { String(localized: "\($0) certificate is invalid") }
+                    ?? String(localized: "The stored SSH certificate is invalid"),
+                detail: nil,
+                recoverySuggestion:
+                    String(localized: "Renew or replace the certificate in Settings › SSH Identity."))
         case .rsaKeyCorrupt:
             TransportErrorPresentation(
                 summary: String(localized: "The RSA Key is corrupted"),
@@ -470,6 +486,11 @@ extension TransportError {
     private static func noRouteReachedPresentation(
         _ failures: [RouteFailure]
     ) -> TransportErrorPresentation {
+        if !failures.isEmpty, failures.allSatisfy({ $0.error.isDeviceCertificateFailure }),
+           let first = failures.first
+        {
+            return first.error.presentation
+        }
         let detail = failures.map { "\($0.route): \($0.error.presentation.summary)" }
             .joined(separator: "; ")
         if let changed = failures.first(where: \.isHostKeySecurityFailure) {
@@ -602,7 +623,7 @@ extension TransportError {
                 summary: String(localized: "The Jump Host connection dropped"),
                 detail: Self.displayedChannelDetail(detail),
                 recoverySuggestion: nil)
-        case .deviceKeyCorrupt, .deviceCertificateExpired, .deviceCertificateNotYetValid, .rsaKeyCorrupt:
+        case .deviceKeyCorrupt, .deviceCertificateExpired, .deviceCertificateNotYetValid, .deviceCertificateMissing, .deviceCertificateCorrupt, .rsaKeyCorrupt:
             underlying.presentation
         case .rsaSignatureUnsupported:
             TransportErrorPresentation(

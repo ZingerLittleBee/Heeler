@@ -23,7 +23,7 @@ extension TransportError {
             true
         case .sshUnreachable, .jumpHostFailed, .overlayFailed, .noRouteReached,
             .tcpForwardingUnavailable, .authenticationFailed, .deviceKeyCorrupt,
-            .deviceCertificateExpired, .deviceCertificateNotYetValid, .rsaKeyCorrupt,
+            .deviceCertificateExpired, .deviceCertificateNotYetValid, .deviceCertificateMissing, .deviceCertificateCorrupt, .rsaKeyCorrupt,
             .rsaSignatureUnsupported, .hostKeyRejected, .hostKeyMismatch, .timedOut, .cancelled,
             .channelFailed:
             false

@@ -254,6 +254,9 @@ final class NewHostWizard {
             didSave = true
             member = recordID
         }
+        if existing != nil, draft.authMethod == .deviceKey, let chosenProfileID = draft.certificateProfileID {
+            try? catalog.setCertificateProfileID(chosenProfileID, forHostOf: member)
+        }
         guard let scan else { return member }
         discoveries.note(scan, on: connection, shown: true)
         for server in scan.servers where checked.contains(server.key) {
@@ -275,6 +278,8 @@ final class NewHostWizard {
     /// is forgotten with it.
     func close() async {
         scanner.cancel()
-        if !didSave { await knownHosts.forgetHost(recordID) }
+        if !didSave {
+            await knownHosts.forgetHost(recordID)
+        }
     }
 }
