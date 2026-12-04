@@ -566,6 +566,14 @@ final class HostConsoleProjection: ConsoleHostProjection {
         return ANSIScreenDecoder.decode(read.text)
     }
 
+    func readTerminalScreen(_ paneID: String) async throws -> ANSIScreen {
+        let read = try await session.withTransport { transport in
+            try await transport.readPane(
+                PaneReadParams(paneID: paneID, source: .visible, format: .ansi, stripANSI: false))
+        }
+        return ANSIScreenDecoder.decode(read.text)
+    }
+
     /// Presses keys in the Agent's program (`agent.send_keys`).
     func sendAgentKeys(_ keys: [String], to paneID: String) async throws {
         try await session.withTransportOnce { transport in

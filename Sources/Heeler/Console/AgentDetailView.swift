@@ -759,8 +759,6 @@ struct AgentDetailView: View {
         switch departure {
         case .switched(let id):
             onSwitch(id)
-        case .drawer(let target, _):
-            workspaceDrawer?.onSelect(target)
         }
     }
 
@@ -768,7 +766,8 @@ struct AgentDetailView: View {
     /// while the Workspace has nothing to switch to.
     private var workspaceDrawer: WorkspaceTerminalDrawer? {
         guard let onSelectTerminal else { return nil }
-        let terminals = console.terminals(on: agent.hostID, workspaceID: agent.agent.workspaceID)
+        let hostID = agent.hostID
+        let terminals = console.terminals(on: hostID, workspaceID: agent.agent.workspaceID)
         guard !terminals.isEmpty else { return nil }
         return WorkspaceTerminalDrawer(
             terminals: terminals,
@@ -787,7 +786,13 @@ struct AgentDetailView: View {
             onNewTerminal: agent.shellTerminalCreationRequest == nil
                 || !console.capabilities(for: agent.hostID).startsTerminals
                 ? nil : { createWorkspaceTerminal(fresh: true) },
-            isCreatingTerminal: isResolvingTerminal)
+            isCreatingTerminal: isResolvingTerminal,
+            readScreen: { [console] paneID in try await console.readTerminalScreen(paneID, on: hostID) },
+            agentStatus: { [console] target in console.agentStatus(of: target) },
+            opensOnChat: { target in
+                guard let agentID = target.agentID else { return false }
+                return agentID == agent.id ? effectiveSurface == .chat : opensOnChat(agentID)
+            })
     }
 
     private var workspaceShells: [ConsoleTerminal] {

@@ -1626,6 +1626,22 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         try await chatTyping(at: paneID).readScreen()
     }
 
+    func readTerminalScreen(_ paneID: String) async throws -> ANSIScreen {
+        let sleep = chatTypingClock.sleep
+        let viewer = try await AsyncDeadline.run(for: HerdrCoreComposerSend.stepTimeout, sleep: sleep) {
+            try await self.openChatViewer(at: paneID, as: .observe)
+        }
+        defer { Task { await viewer.end() } }
+        return try await AsyncDeadline.run(for: HerdrCoreComposerSend.stepTimeout, sleep: sleep) {
+            var paint = HerdrCoreFirstPaint()
+            for try await output in viewer.output {
+                viewer.outputConsumed(output.count)
+                if let screen = paint.receive(output) { return screen }
+            }
+            throw TransportError.cancelled
+        }
+    }
+
     func sendAgentKeys(_ keys: [String], to paneID: String) async throws {
         try await chatTyping(at: paneID).press(keys)
     }

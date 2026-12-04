@@ -128,6 +128,7 @@ jobs:
             -xcconfig "$RUNNER_TEMP/signing/signing.xcconfig" \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
             DEBUG_INFORMATION_FORMAT=dwarf-with-dsym \
+            SWIFT_OPTIMIZATION_LEVEL=-Osize \
             HEELER_SOURCE_REVISION="$(git rev-parse HEAD)" \
             archive
 

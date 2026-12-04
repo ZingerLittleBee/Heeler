@@ -344,12 +344,17 @@ actor RexHostSession {
     func withConnection<Value: Sendable>(
         _ operation: @Sendable (RexConnection) async throws -> Value
     ) async throws -> Value {
+        let connection = try activeConnection()
+        return try await operation(connection)
+    }
+
+    @inline(never)
+    private func activeConnection() throws -> RexConnection {
         guard phase == .active, let transport, let link, let liveServer, !transportSuspect else {
             throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
         }
-        return try await operation(
-            RexConnection(
-                transport: transport, control: link, generation: currentConnectionGeneration, server: liveServer))
+        return RexConnection(
+            transport: transport, control: link, generation: currentConnectionGeneration, server: liveServer)
     }
 
     private func activate() {

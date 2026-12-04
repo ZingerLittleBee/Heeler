@@ -24,6 +24,7 @@ final class FileDiffStore {
 
     private(set) var file: ChangedFile
     let checkout: CheckoutLocation
+    let revisions: CommitRevisions?
     private(set) var phase: Phase = .loading
     @ObservationIgnored private(set) var preparedDocument: FileDiffPreparedDocument?
     private(set) var isRefreshing = false
@@ -57,12 +58,13 @@ final class FileDiffStore {
     @ObservationIgnored private var offersSideBySide = DiffLayoutSettings.shared.offersSideBySide
 
     init(
-        file: ChangedFile, checkout: CheckoutLocation,
+        file: ChangedFile, checkout: CheckoutLocation, revisions: CommitRevisions? = nil,
         read: @escaping @Sendable (FilePatchRequest) async throws -> FilePatch,
         now: @escaping @MainActor () -> Date = { Date() }
     ) {
         self.file = file
         self.checkout = checkout
+        self.revisions = revisions
         self.read = read
         self.now = now
         self.latestListFile = file
@@ -139,7 +141,8 @@ final class FileDiffStore {
         let listedFile = latestListFile
         let requestedFile = listedFile ?? file
         guard activeRead == nil, !Task.isCancelled,
-            let request = FilePatchRequest(file: requestedFile, checkout: checkout, limit: limit)
+            let request = FilePatchRequest(
+                file: requestedFile, checkout: checkout, limit: limit, revisions: revisions)
         else { return }
         let id = UUID()
         readID = id

@@ -119,6 +119,16 @@ MEMBER_NAME_OVERRIDES = {
     "protocol": "protocolVersion",
 }
 
+RELEASE_ENCODABLE_TYPES = {
+    "AgentSessionInfo",
+}
+
+RELEASE_EQUATABLE_TYPES = {
+    "AgentSessionInfo",
+    "PaneInfo",
+    "PaneProcessInfoProcess",
+}
+
 # snake_case segments spelled as acronyms in Swift member names.
 ACRONYMS = {"id": "ID", "ansi": "ANSI", "url": "URL"}
 
@@ -263,13 +273,14 @@ class Field:
         self.swift_type = resolved.spelling + ("?" if self.optional else "")
 
 
-def emit_struct(name: str, doc: str, fields: list[Field]) -> str:
+def emit_struct(name: str, doc: str, fields: list[Field], conformances: list[str]) -> str:
+    conformance_list = ", ".join(conformances)
     lines = [f"/// {doc}"]
     if not fields:
-        lines.append(f"struct {name}: Codable, Equatable, Sendable {{}}")
+        lines.append(f"struct {name}: {conformance_list} {{}}")
         return "\n".join(lines)
 
-    lines.append(f"struct {name}: Codable, Equatable, Sendable {{")
+    lines.append(f"struct {name}: {conformance_list} {{")
     for field in fields:
         lines.append(f"    let {field.name}: {field.swift_type}")
 
@@ -307,13 +318,14 @@ def emit_struct(name: str, doc: str, fields: list[Field]) -> str:
     return "\n".join(lines)
 
 
-def emit_string_wrapper(name: str, doc: str, values: list[str]) -> str:
+def emit_string_wrapper(name: str, doc: str, values: list[str], conformances: list[str]) -> str:
+    conformance_list = ", ".join(conformances)
     lines = [
         f"/// {doc}",
         "///",
         "/// Closed set in the source schema, but herdr's API has no stability",
         "/// guarantee — unknown raw values decode intact instead of failing.",
-        f"struct {name}: RawRepresentable, Codable, Hashable, Sendable {{",
+        f"struct {name}: {conformance_list} {{",
         "    let rawValue: String",
         "",
         "    init(rawValue: String) {",
@@ -325,6 +337,76 @@ def emit_string_wrapper(name: str, doc: str, values: list[str]) -> str:
         lines.append(f'    static let {member_name(value)} = {name}(rawValue: "{value}")')
     lines.append("}")
     return "\n".join(lines)
+
+
+def transitive_closure(roots: set[str], defs: dict) -> set[str]:
+    seen: set[str] = set()
+    pending = set(roots)
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        definition = defs.get(name)
+        if definition is None:
+            continue
+        if definition.get("type") == "object":
+            referenced: set[str] = set()
+            object_fields(definition, name, referenced)
+            pending |= referenced - seen
+    return seen
+
+
+def struct_conformances(
+    name: str,
+    encodable_types: set[str],
+    decodable_types: set[str],
+    release_equatable: set[str],
+) -> tuple[list[str], list[str]]:
+    can_encode = name in encodable_types
+    can_decode = name in decodable_types
+    is_equatable = name in release_equatable
+    release: list[str] = []
+    debug_missing: list[str] = []
+    if can_encode and can_decode:
+        release.append("Codable")
+    elif can_encode:
+        release.append("Encodable")
+        debug_missing.append("Decodable")
+    elif can_decode:
+        release.append("Decodable")
+        debug_missing.append("Encodable")
+    else:
+        release.append("Codable")
+    if is_equatable:
+        release.append("Equatable")
+    else:
+        debug_missing.append("Equatable")
+    release.append("Sendable")
+    return release, debug_missing
+
+
+def string_wrapper_conformances(
+    name: str,
+    encodable_types: set[str],
+    decodable_types: set[str],
+) -> tuple[list[str], list[str]]:
+    can_encode = name in encodable_types
+    can_decode = name in decodable_types
+    release = ["RawRepresentable"]
+    debug_missing: list[str] = []
+    if can_encode and can_decode:
+        release.append("Codable")
+    elif can_encode:
+        release.append("Encodable")
+        debug_missing.append("Decodable")
+    elif can_decode:
+        release.append("Decodable")
+        debug_missing.append("Encodable")
+    else:
+        release.append("Codable")
+    release.extend(["Hashable", "Sendable"])
+    return release, debug_missing
 
 
 def object_fields(definition: dict, context: str, needed: set[str], skip: set[str] = frozenset()) -> list[Field]:
@@ -357,23 +439,42 @@ def generate(schema: dict) -> str:
     if missing:
         fail(f"result tags not in schema: {missing}")
 
+    request_roots = {
+        method_params[method]
+        for method in METHODS
+        if method_params[method] not in EXCLUDED_PARAMS_DEFS
+    } | RELEASE_ENCODABLE_TYPES
+    encodable_types = transitive_closure(request_roots, defs)
+
+    response_wrappers: set[str] = set()
+    response_roots: set[str] = set()
+    for tag in RESULT_TAGS:
+        wrapper_name = pascal_case(tag) + "Response"
+        response_wrappers.add(wrapper_name)
+        object_fields(result_variants[tag], wrapper_name, response_roots, skip={"type"})
+    decodable_types = response_wrappers | transitive_closure(response_roots, defs)
+    release_equatable = transitive_closure(RELEASE_EQUATABLE_TYPES, defs)
+
     needed: set[str] = set()
     emitted: dict[str, str] = {}
+    debug_extensions: dict[str, list[str]] = {}
 
-    # Result payload wrappers, named from their tag.
     for tag in RESULT_TAGS:
         name = pascal_case(tag) + "Response"
         doc = f'The `"type":"{tag}"` result payload of herdr\'s success_response schema.'
         fields = object_fields(result_variants[tag], name, needed, skip={"type"})
-        emitted[name] = emit_struct(name, doc, fields)
+        release_conf, debug_conf = struct_conformances(
+            name, encodable_types, decodable_types, release_equatable
+        )
+        emitted[name] = emit_struct(name, doc, fields, release_conf)
+        if debug_conf:
+            debug_extensions[name] = debug_conf
 
-    # Params for the wanted methods.
     for method in METHODS:
         def_name = method_params[method]
         if def_name not in EXCLUDED_PARAMS_DEFS:
             needed.add(def_name)
 
-    # Transitive closure over $defs.
     pending = set(needed)
     while pending:
         name = pending.pop()
@@ -386,13 +487,23 @@ def generate(schema: dict) -> str:
         if definition.get("enum") is not None:
             if definition.get("type") != "string":
                 fail(f"$defs/{name}: only string enums are handled")
-            emitted[name] = emit_string_wrapper(name, doc, definition["enum"])
+            release_conf, debug_conf = string_wrapper_conformances(
+                name, encodable_types, decodable_types
+            )
+            emitted[name] = emit_string_wrapper(name, doc, definition["enum"], release_conf)
+            if debug_conf:
+                debug_extensions[name] = debug_conf
             continue
         if definition.get("type") != "object":
             fail(f"$defs/{name}: unhandled top-level shape")
         before = set(needed)
         fields = object_fields(definition, name, needed)
-        emitted[name] = emit_struct(name, doc, fields)
+        release_conf, debug_conf = struct_conformances(
+            name, encodable_types, decodable_types, release_equatable
+        )
+        emitted[name] = emit_struct(name, doc, fields, release_conf)
+        if debug_conf:
+            debug_extensions[name] = debug_conf
         pending |= needed - before
 
     header = "\n".join(
@@ -413,6 +524,12 @@ def generate(schema: dict) -> str:
         ]
     )
     body = "\n\n".join(emitted[name] for name in sorted(emitted))
+    if debug_extensions:
+        debug_lines = ["#if DEBUG"]
+        for name in sorted(debug_extensions):
+            debug_lines.append(f"extension {name}: {', '.join(debug_extensions[name])} {{}}")
+        debug_lines.append("#endif")
+        body = f"{body}\n\n" + "\n".join(debug_lines)
     return f"{header}\n\n{body}\n"
 
 

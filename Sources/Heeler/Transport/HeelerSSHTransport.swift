@@ -1160,10 +1160,11 @@ actor HeelerSSHTransport: Transport {
         }
     }
 
-    private func runOnSessionFileClient<Value: Sendable>(
+    @inline(never)
+    private func runOnSessionFileClient(
         recordingIDInto box: AcquiredSessionFileClientID,
-        _ operation: @escaping @Sendable (SSHSFTPClient) async throws -> Value
-    ) async throws -> Value {
+        _ operation: @escaping @Sendable (SSHSFTPClient) async throws -> ErasedSendable
+    ) async throws -> ErasedSendable {
         let (id, client) = try await acquireSessionFileClient(recordingInto: box)
         do {
             let value = try await operation(client)
@@ -1324,6 +1325,17 @@ actor HeelerSSHTransport: Transport {
         path: String,
         _ operation: @escaping @Sendable (SSHSFTPClient, String) async throws -> Value
     ) async throws -> Value {
+        let erased = try await withHostFileClientErased(path: path) { client, resolvedPath in
+            ErasedSendable(try await operation(client, resolvedPath))
+        }
+        return try erased.unwrap(as: Value.self)
+    }
+
+    @inline(never)
+    private func withHostFileClientErased(
+        path: String,
+        _ operation: @escaping @Sendable (SSHSFTPClient, String) async throws -> ErasedSendable
+    ) async throws -> ErasedSendable {
         if !RemoteFilePath.isAcceptable(path) {
             guard readsChatFilesOnWindows, RemoteHostPath.isWindowsAbsolute(path) else {
                 throw TransportError.invalidDirectoryPath(path: path)
@@ -1343,7 +1355,7 @@ actor HeelerSSHTransport: Transport {
         }
         let acquiredClientID = AcquiredSessionFileClientID()
         do {
-            return try await AsyncDeadline.run(for: requestTimeout) {
+            return try await AsyncDeadline.runErased(for: requestTimeout) {
                 try await self.runOnSessionFileClient(recordingIDInto: acquiredClientID) { client in
                     try await operation(client, resolvedPath)
                 }
@@ -3248,6 +3260,16 @@ actor HeelerSSHTransport: Transport {
     private func withColdStartWake<T: Sendable>(
         _ operation: @escaping @Sendable () async throws -> T
     ) async throws -> T {
+        let erased = try await withColdStartWakeErased {
+            ErasedSendable(try await operation())
+        }
+        return try erased.unwrap(as: T.self)
+    }
+
+    @inline(never)
+    private func withColdStartWakeErased(
+        _ operation: @escaping @Sendable () async throws -> ErasedSendable
+    ) async throws -> ErasedSendable {
         do {
             return try await operation()
         } catch TransportError.streamLocalOpenFailed(let path) {
@@ -3258,11 +3280,6 @@ actor HeelerSSHTransport: Transport {
             } catch TransportError.timedOut {
                 throw TransportError.timedOut
             } catch {
-                // The wake is a recovery attempt, not a diagnostic: its exit
-                // status is evidence about the wake command, not about the
-                // socket. A Host can run herdr from a login shell while `herdr`
-                // is absent from the non-interactive PATH, so a failed wake
-                // says nothing new — the original classification stands.
                 throw TransportError.streamLocalOpenFailed(path: path)
             }
             return try await operation()
@@ -3486,6 +3503,19 @@ actor HeelerSSHTransport: Transport {
         let result = try await runGitScript(GitProbe.patchScript(request, nonce: nonce))
         return try GitProbe.parsePatch(
             stdout: result.stdout, stderr: result.stderr, nonce: nonce, request: request)
+    }
+
+    func readCommitLog(_ request: CommitLogRequest) async throws -> CommitLogPage {
+        let nonce = GitProbe.makeNonce()
+        let result = try await runGitScript(GitProbe.logScript(request, nonce: nonce))
+        return try GitProbe.parseLog(
+            stdout: result.stdout, stderr: result.stderr, nonce: nonce, request: request)
+    }
+
+    func readCommit(_ request: CommitDetailRequest) async throws -> CommitDetail {
+        let nonce = GitProbe.makeNonce()
+        let result = try await runGitScript(GitProbe.commitScript(request, nonce: nonce))
+        return try GitProbe.parseCommit(stdout: result.stdout, stderr: result.stderr, nonce: nonce)
     }
 
     /// One script, one bounded exec, however many directories it was given.
@@ -3732,8 +3762,19 @@ actor HeelerSSHTransport: Transport {
         timeout: Duration? = nil,
         _ operation: @escaping @Sendable () async throws -> T
     ) async throws -> T {
+        let erased = try await withRequestDeadlineErased(timeout: timeout) {
+            ErasedSendable(try await operation())
+        }
+        return try erased.unwrap(as: T.self)
+    }
+
+    @inline(never)
+    private func withRequestDeadlineErased(
+        timeout: Duration?,
+        _ operation: @escaping @Sendable () async throws -> ErasedSendable
+    ) async throws -> ErasedSendable {
         do {
-            return try await AsyncDeadline.run(
+            return try await AsyncDeadline.runErased(
                 for: timeout ?? requestTimeout,
                 operation: operation)
         } catch AsyncDeadlineError.timedOut {

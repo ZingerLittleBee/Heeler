@@ -31,7 +31,7 @@ IOS_WATCH_DEBOUNCE ?= 1s
 DEVICE ?= $(shell python3 scripts/find-ios-device.py iPhone)
 DEVICE_IPAD ?= $(shell python3 scripts/find-ios-device.py iPad)
 
-.PHONY: help generate resolve build test test-app test-ipad test-ci-app test-ci-package test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-notes testflight-beta
+.PHONY: help generate resolve build test test-app test-ipad test-ci-app test-ci-package test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-notes testflight-beta
 
 # Command-line DERIVED overrides remain supported for either platform.
 test-app test-directory-browser-ui sim build-sim sim-id: DERIVED = $(DERIVED_SIMULATOR)
@@ -135,7 +135,10 @@ check-agent-docs: ## Check navigation links and unique ADR numbers
 check-test-membership: ## Check that the committed project compiles every app test source
 	python3 scripts/check-test-target-membership.py
 
-test-tools: check-agent-docs check-test-membership ## Test agent tooling, or run the named TOOL_TESTS sequentially
+check-invariants: ## Check Swift safety, layer boundaries, exact pins, and target membership
+	python3 scripts/check-swift-invariants.py
+
+test-tools: check-agent-docs check-test-membership check-invariants ## Test agent tooling, or run the named TOOL_TESTS sequentially
 	python3 scripts/run-tool-tests.py
 
 # An owner's check on a real box: see docs/guides/herdr-core-testing.md.
@@ -180,7 +183,7 @@ watch-ios-device: ## Watch iOS code and install to a connected iPhone/iPad
 		--watch Packages/HeelerSSH/NativeSupport \
 		--watch Packages/HeelerSSH/Package.swift \
 		--watch project.yml \
-		--exts swift,h,modulemap,yml,plist,xcprivacy,entitlements,resolved,json,png,ttf \
+		--exts swift,h,modulemap,yml,plist,xcprivacy,entitlements,resolved,json,png,webp,ttf \
 		--debounce "$(IOS_WATCH_DEBOUNCE)" \
 		--on-busy-update queue \
 		-- make install DEVICE="$(DEVICE)"
@@ -218,7 +221,8 @@ archive: generate ## Archive locally for inspection (no distribution upload)
 	@# empty unless HEAD is pushed and only the build number is uncommitted.
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release \
 		-destination 'generic/platform=iOS' -archivePath $(ARCHIVE) \
-		-allowProvisioningUpdates HEELER_SOURCE_REVISION=$$(scripts/source-revision.sh) archive
+		-allowProvisioningUpdates SWIFT_OPTIMIZATION_LEVEL=-Osize \
+		HEELER_SOURCE_REVISION=$$(scripts/source-revision.sh) archive
 
 # Options are make variables, not flags: make eats `--dry-run` as its own -n and
 # rejects unknown long options, so a flag would never reach the recipe.

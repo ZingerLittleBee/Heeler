@@ -1,10 +1,8 @@
 import SwiftUI
 
 /// Workspace navigation docked to the terminal's trailing edge: a slim handle
-/// that costs the output neither width nor height, and expands in place into
-/// a panel listing the Workspace's terminals. The rail and strip it replaced
-/// both took space from the output the user came to read; a system menu hid
-/// the list behind a popup that never felt attached to the edge.
+/// that costs the output neither width nor height. The rail and strip it
+/// replaced both took space from the output the user came to read.
 ///
 /// The handle rests where the user last left it: a long press lifts it and
 /// the drag that follows slides it along the edge (``EdgeDockLift``).
@@ -13,19 +11,16 @@ struct WorkspaceTerminalDrawer: View {
     let selectedPaneID: String
     let edgeDock: EdgeDockSettings
     var palette: TerminalThemePalette = .system
-    /// `var` so a host can wrap it: Agent detail and the Shell Terminal
-    /// capture the keyboard state before a route leaves their screen.
-    var onSelect: (ConsoleTerminal) -> Void
+    let onSelect: (ConsoleTerminal) -> Void
     /// Opens a fresh shell tab in the Workspace; nil hides the New Terminal
     /// button (no launch directory to open it in).
     var onNewTerminal: (() -> Void)? = nil
     /// A creation in flight: the button shows progress and takes no hit.
     var isCreatingTerminal = false
-    /// Set while a header menu opens the panel in place of the handle.
-    var headerExpansion: Binding<Bool>?
-    /// Where the panel's top edge sits, in global space, while a header
-    /// opens it: just below the header.
-    var headerPanelTop: CGFloat = 0
+    let readScreen: @MainActor @Sendable (String) async throws -> ANSIScreen
+    let agentStatus: @MainActor (ConsoleTerminal) -> AgentStatus?
+    let opensOnChat: @MainActor (ConsoleTerminal) -> Bool
+    var onOpen: () -> Void = {}
     /// The vertical spans of the other controls on the same edge, in this
     /// drawer's space. The resting handle steps around them.
     var clearedSpans: [ClosedRange<CGFloat>] = []
@@ -41,46 +36,19 @@ struct WorkspaceTerminalDrawer: View {
     /// A saved fraction does not round-trip a top exactly; a handle this
     /// close to a span's edge counts as clear of it.
     private static let overlapTolerance: CGFloat = 0.5
-    static let panelWidth: CGFloat = 248
-    static let rowHeight: CGFloat = 44
-    static let headerHeight: CGFloat = 36
-    static let footerHeight: CGFloat = 44
-    static let visibleRowLimit = 6
-    private static let rowSpacing: CGFloat = 2
-    private static let panelBottomInset: CGFloat = 6
     /// One accessibility nudge moves the handle by its own height.
     private static let nudge: CGFloat = 68
 
-    @State private var isExpanded = false
     @State private var isLifted = false
     @State private var liftTravel: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .subheadline) private var scaledPanelWidth: CGFloat = WorkspaceTerminalDrawer.panelWidth
-    @ScaledMetric(relativeTo: .subheadline) private var scaledRowHeight: CGFloat = WorkspaceTerminalDrawer.rowHeight
-    @ScaledMetric(relativeTo: .footnote) private var scaledHeaderHeight: CGFloat = 44
-    @ScaledMetric(relativeTo: .subheadline) private var scaledFooterHeight: CGFloat = WorkspaceTerminalDrawer.footerHeight
 
     /// Tab order, then Pane order within the Tab: the same order the Console's
     /// Terminals list shows for this Workspace.
-    var orderedTerminals: [ConsoleTerminal] {
-        Self.ordered(terminals)
-    }
-
     static func ordered(_ terminals: [ConsoleTerminal]) -> [ConsoleTerminal] {
         terminals.sorted {
             ($0.tabPosition ?? Int.max, $0.snapshotOrder)
                 < ($1.tabPosition ?? Int.max, $1.snapshotOrder)
         }
-    }
-
-    /// The panel's height for `count` terminals: header, up to six rows, the
-    /// bottom inset, and the New Terminal footer when one is offered. Pure so
-    /// placement and the rendered frame agree.
-    static func panelHeight(count: Int, hasFooter: Bool = false) -> CGFloat {
-        let rows = min(max(count, 1), visibleRowLimit)
-        return headerHeight + CGFloat(rows) * rowHeight
-            + CGFloat(rows - 1) * rowSpacing + panelBottomInset
-            + (hasFooter ? footerHeight : 0)
     }
 
     /// Where the handle's top edge sits inside `height`: where it rests from
@@ -133,13 +101,6 @@ struct WorkspaceTerminalDrawer: View {
         return top / travel
     }
 
-    /// The open panel centres on the handle it grew from, held inside the
-    /// terminal so no row lands off screen.
-    static func panelTop(handleTop: CGFloat, panelHeight: CGFloat, height: CGFloat) -> CGFloat {
-        let centred = handleTop + handleSize.height / 2 - panelHeight / 2
-        return min(max(centred, 0), max(0, height - panelHeight))
-    }
-
     /// Keeps the resting handle clear of the other controls on the same edge.
     func clearing(_ spans: [ClosedRange<CGFloat>]) -> Self {
         var copy = self
@@ -147,17 +108,10 @@ struct WorkspaceTerminalDrawer: View {
         return copy
     }
 
-    /// Hands the panel to a header menu: the handle steps aside, and the
-    /// panel drops from the top instead of growing out of the edge.
-    func openedFromHeader(_ isExpanded: Binding<Bool>, panelTop: CGFloat) -> Self {
+    func opening(_ action: @escaping () -> Void) -> Self {
         var copy = self
-        copy.headerExpansion = isExpanded
-        copy.headerPanelTop = panelTop
+        copy.onOpen = action
         return copy
-    }
-
-    private var expanded: Bool {
-        headerExpansion?.wrappedValue ?? isExpanded
     }
 
     /// The surface's own theme colours, like every other floating control.
@@ -173,54 +127,11 @@ struct WorkspaceTerminalDrawer: View {
             let handleTop = Self.handleTop(
                 fraction: edgeDock.fraction(for: .workspaceDrawer),
                 liftTravel: liftTravel, height: height, clearing: clearedSpans)
-            ZStack(alignment: .topTrailing) {
-                if expanded {
-                    // A tap anywhere else closes the panel instead of reaching
-                    // the terminal underneath it.
-                    Color.clear
-                        .contentShape(.rect)
-                        .onTapGesture { setExpanded(false) }
-                        .accessibilityHidden(true)
-                    let rows = min(max(terminals.count, 1), Self.visibleRowLimit)
-                    let headerHeight = max(44, scaledHeaderHeight)
-                    let rowHeight = max(Self.rowHeight, scaledRowHeight)
-                    let footerHeight = max(Self.footerHeight, scaledFooterHeight)
-                    let desiredHeight = headerHeight + CGFloat(rows) * rowHeight
-                        + CGFloat(rows - 1) * Self.rowSpacing + Self.panelBottomInset
-                        + (onNewTerminal != nil ? footerHeight : 0)
-                    let panelHeight = min(desiredHeight, max(0, height - 8))
-                    let panelWidth = min(max(Self.panelWidth, scaledPanelWidth), max(Self.panelWidth, geometry.size.width - 24))
-                    let top = headerExpansion == nil
-                        ? Self.panelTop(
-                            handleTop: handleTop, panelHeight: panelHeight, height: height)
-                        : min(
-                            max(headerPanelTop - geometry.frame(in: .global).minY, 0),
-                            max(0, height - panelHeight))
-                    panel(width: panelWidth, height: panelHeight, headerHeight: headerHeight, footerHeight: footerHeight)
-                        .offset(y: top)
-                        .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
-                } else if headerExpansion == nil {
-                    handle(top: handleTop, height: height)
-                        .offset(y: handleTop)
-                        .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            handle(top: handleTop, height: height)
+                .offset(y: handleTop)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         }
         .foregroundStyle(palette.foreground)
-        .onChange(of: selectedPaneID) { _, _ in
-            if expanded { setExpanded(false) }
-        }
-    }
-
-    private func setExpanded(_ expanded: Bool) {
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
-            if let headerExpansion {
-                headerExpansion.wrappedValue = expanded
-            } else {
-                isExpanded = expanded
-            }
-        }
     }
 
     private func dock(handleTop top: CGFloat, height: CGFloat) {
@@ -238,7 +149,7 @@ struct WorkspaceTerminalDrawer: View {
             .contentShape(.rect)
             .onTapGesture {
                 guard !isLifted else { return }
-                setExpanded(true)
+                onOpen()
             }
             .edgeDockLift(
                 isLifted: $isLifted,
@@ -256,7 +167,7 @@ struct WorkspaceTerminalDrawer: View {
                 terminals.count == 1
                     ? String(localized: "1 terminal") : String(localized: "\(terminals.count) terminals"))
             .accessibilityHint("Shows the terminals in this Workspace")
-            .accessibilityAction { setExpanded(true) }
+            .accessibilityAction { onOpen() }
             .accessibilityAction(named: "Move up") {
                 dock(handleTop: Self.nudged(
                     from: top, by: -Self.nudge, height: height, clearing: clearedSpans), height: height)
@@ -267,51 +178,6 @@ struct WorkspaceTerminalDrawer: View {
             }
     }
 
-    private func panel(width: CGFloat, height: CGFloat, headerHeight: CGFloat, footerHeight: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Text("Workspace")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(palette.foreground.opacity(0.7))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Button {
-                    setExpanded(false)
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Hide Workspace terminals")
-            }
-            .padding(.leading, 14)
-            .padding(.trailing, 2)
-            .frame(minHeight: headerHeight)
-            ScrollView(.vertical) {
-                VStack(spacing: Self.rowSpacing) {
-                    ForEach(orderedTerminals) { @Sendable item in
-                        MainActorContent { row(item) }
-                    }
-                }
-                .padding(.horizontal, 6)
-                .padding(.bottom, Self.panelBottomInset)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            if let onNewTerminal {
-                newTerminalFooter(onNewTerminal, minHeight: footerHeight)
-            }
-        }
-        .frame(width: width, height: height)
-        .background {
-            TerminalEdgeTabBackground(
-                palette: palette, fillOpacity: TerminalEdgeTabBackground.panelFillOpacity)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Workspace terminals")
-    }
-
     /// A row's name and the Tab beside it. Shells are named as the
     /// Terminals list names them (`TerminalRowPresentation`), so one shell
     /// reads alike one tap apart; the Tab is left out when the name already
@@ -320,97 +186,6 @@ struct WorkspaceTerminalDrawer: View {
         guard !terminal.isAgent else { return (terminal.displayTitle, terminal.displayTabTitle) }
         let row = TerminalRowPresentation(terminal: terminal)
         return (row.title, row.tab)
-    }
-
-    private func row(_ item: ConsoleTerminal) -> some View {
-        let selected = item.paneID == selectedPaneID
-        let name = Self.rowName(for: item)
-        return Button {
-            // Collapse first: a retained Agent surface survives the switch
-            // and would otherwise come back with the panel still open.
-            setExpanded(false)
-            if !selected {
-                onSelect(item)
-            }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: item.isAgent ? "sparkles" : "terminal")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 18)
-                    .accessibilityHidden(true)
-                Text(name.title)
-                    .font(.subheadline)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 4)
-                if let tab = name.tab {
-                    Text(tab)
-                        .font(.caption)
-                        .foregroundStyle(palette.foreground.opacity(0.6))
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .frame(minHeight: Self.rowHeight)
-            .background(
-                palette.foreground.opacity(selected ? 0.16 : 0),
-                in: .rect(cornerRadius: 9))
-            .contentShape(.rect(cornerRadius: 9))
-        }
-        .buttonStyle(.plain)
-        .hoverEffect(.highlight)
-        .accessibilityLabel(
-            item.isAgent
-                ? String(localized: "Agent, \(name.title)") : String(localized: "Terminal, \(name.title)"))
-        .accessibilityValue(name.tab ?? "")
-        .accessibilityHint(selected ? "" : item.displayCwd)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-
-    private func newTerminalFooter(_ onNewTerminal: @escaping () -> Void, minHeight: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(palette.foreground.opacity(0.14))
-                .frame(height: 1)
-                .padding(.horizontal, 10)
-            Button {
-                setExpanded(false)
-                onNewTerminal()
-            } label: {
-                HStack(spacing: 10) {
-                    Group {
-                        if isCreatingTerminal {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(palette.foreground)
-                        } else {
-                            Image(systemName: "plus")
-                                .font(.system(size: 13, weight: .semibold))
-                        }
-                    }
-                    .frame(width: 18)
-                    .accessibilityHidden(true)
-                    Text("New Terminal")
-                        .font(.subheadline)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, minHeight: minHeight)
-                .contentShape(.rect(cornerRadius: 9))
-            }
-            .buttonStyle(.plain)
-            .hoverEffect(.highlight)
-            .disabled(isCreatingTerminal)
-            .padding(.horizontal, 6)
-            .accessibilityLabel("New Terminal")
-            .accessibilityHint("Opens a new shell tab in this Workspace")
-        }
-        .padding(.bottom, Self.panelBottomInset)
-        .padding(.top, -Self.panelBottomInset)
     }
 
     /// The handle's surface, squared off on the edge it is docked to.

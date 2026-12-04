@@ -8,6 +8,8 @@ struct ChangesView: View {
     let store: ChangesStore
     /// A pull shows the system's own indicator; the bar's is for the rest.
     @State private var isPulling = false
+    @State private var segment: ChangesSegment = .changes
+    @State private var historyShown = false
     /// Try Again's read. Like the first read's `.task`, it ends when Changes
     /// leave the screen rather than running on for a store nobody shows.
     @State private var retry: Task<Void, Never>?
@@ -15,7 +17,7 @@ struct ChangesView: View {
     @Environment(\.fileDiffTheme) private var fileDiffTheme
 
     var body: some View {
-        list
+        content
             // A read resolving another Checkout replaces the whole view,
             // scroll position included; a refresh of the same one keeps it.
             .id(store.checkout)
@@ -36,6 +38,11 @@ struct ChangesView: View {
                     .modifier(ChangesScreenAppearance(presence: presence))
                     .wearsTheme(fileDiffTheme ?? .system)
             }
+            .navigationDestination(item: commitRoute) { route in
+                CommitDetailView(store: route.store, changes: store)
+                    .task { await store.followAgentStatus() }
+                    .modifier(ChangesScreenAppearance(presence: presence))
+            }
             .task { await store.appear() }
             .task { await store.followAgentStatus() }
             .onDisappear { retry?.cancel() }
@@ -43,6 +50,16 @@ struct ChangesView: View {
             .navigationTitle("Changes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if store.checkout != nil {
+                    ToolbarItem(placement: .principal) {
+                        Picker("Show", selection: $segment) {
+                            Text("Changes").tag(ChangesSegment.changes)
+                            Text("History").tag(ChangesSegment.history)
+                        }
+                        .pickerStyle(.segmented)
+                        .fixedSize()
+                    }
+                }
                 if store.isRefreshing, !isPulling {
                     ToolbarItem(placement: .topBarTrailing) {
                         ProgressView()
@@ -51,6 +68,43 @@ struct ChangesView: View {
                 }
             }
             .toolbar(.visible, for: .navigationBar)
+            .onChange(of: segment) { _, segment in
+                guard segment == .history else { return }
+                historyShown = true
+                store.history.activate()
+            }
+    }
+
+    private var showsHistory: Bool {
+        guard segment == .history, case .loaded = store.phase else { return false }
+        return true
+    }
+
+    private var content: some View {
+        ZStack {
+            list
+                .opacity(showsHistory ? 0 : 1)
+                .allowsHitTesting(!showsHistory)
+                .accessibilityHidden(showsHistory)
+            if historyShown, case .loaded(let changes) = store.phase {
+                CommitHistoryList(
+                    store: store, changes: changes, isPulling: $isPulling,
+                    openLatestCommit: { openLatestCommit(changes) })
+                    .opacity(showsHistory ? 1 : 0)
+                    .allowsHitTesting(showsHistory)
+                    .accessibilityHidden(!showsHistory)
+            }
+        }
+    }
+
+    private var commitRoute: Binding<ChangesRoute<CommitDetailStore>?> {
+        Binding(
+            get: { store.history.opened.map(ChangesRoute.init) },
+            set: { if $0 == nil { store.history.closeOpened() } })
+    }
+
+    private func openLatestCommit(_ changes: CheckoutChanges) {
+        store.history.openLatest(of: changes)
     }
 
     /// The system's Back from a diff closes it.
@@ -69,12 +123,17 @@ struct ChangesView: View {
                     }
                 }
                 Section {
-                    ChangesHeader(changes: changes, freshness: store.freshness)
+                    ChangesHeader(
+                        changes: changes, freshness: store.freshness,
+                        openLatestCommit: { openLatestCommit(changes) })
                 }
                 if changes.isClean {
                     Section {
                         Text(ChangesStore.cleanMessage)
                             .foregroundStyle(.secondary)
+                        if !changes.head.isUnborn {
+                            Button("Show History") { segment = .history }
+                        }
                     }
                 } else {
                     ForEach(changes.listedSections) { @Sendable section in
@@ -142,13 +201,19 @@ struct ChangesView: View {
     }
 }
 
+enum ChangesSegment: Hashable {
+    case changes
+    case history
+}
+
 /// The Checkout by name, with its line totals, its branch and how far it
 /// has moved from its upstream, and the latest commit, in three lines; the
 /// groups below count the files. One VoiceOver element whose summary names
 /// the Checkout, its path included, and never an Agent.
-private struct ChangesHeader: View {
+struct ChangesHeader: View {
     let changes: CheckoutChanges
     let freshness: ChangesFreshness?
+    var openLatestCommit: (() -> Void)? = nil
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -169,16 +234,14 @@ private struct ChangesHeader: View {
                 }
                 ChangesBranchRow(head: changes.head)
                 if let latest = changes.head.latestCommit {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        ChangesHeaderIcon(systemName: "smallcircle.circle")
-                        Text(latest.subject)
-                            .lineLimit(1)
-                        Text(verbatim: "· " + latest.age(relativeTo: context.date, locale: locale))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .fixedSize()
+                    if let openLatestCommit, changes.head.commit != nil {
+                        Button(action: openLatestCommit) {
+                            latestCommitLine(latest, now: context.date, opens: true)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        latestCommitLine(latest, now: context.date, opens: false)
                     }
-                    .font(.subheadline)
                 }
                 if changes.head.isUnborn {
                     Text("No commits yet")
@@ -199,7 +262,33 @@ private struct ChangesHeader: View {
                     changes.accessibilitySummary(relativeTo: context.date, locale: locale),
                     freshness?.accessibilitySummary(relativeTo: context.date, locale: locale),
                 ].compactMap { $0 }.joinedAsSentences())
+            .accessibilityActions {
+                if let openLatestCommit, changes.head.commit != nil, changes.head.latestCommit != nil {
+                    Button("Open Latest Commit", action: openLatestCommit)
+                }
+            }
         }
+    }
+
+    private func latestCommitLine(_ latest: LatestCommit, now: Date, opens: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            ChangesHeaderIcon(systemName: "smallcircle.circle")
+            Text(latest.subject)
+                .lineLimit(1)
+            Text(verbatim: "· " + latest.age(relativeTo: now, locale: locale))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+            if opens {
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .font(.subheadline)
+        .contentShape(.rect)
     }
 
     private var name: some View {
@@ -366,7 +455,7 @@ extension EnvironmentValues {
     @Entry var fileDiffTheme: ThemeColors? = nil
 }
 
-private struct ChangesScreenAppearance: ViewModifier {
+struct ChangesScreenAppearance: ViewModifier {
     let presence: ChangesScreenPresence?
 
     func body(content: Content) -> some View {
@@ -377,7 +466,7 @@ private struct ChangesScreenAppearance: ViewModifier {
 }
 
 /// An open diff's title: the file's name, with its directory beneath.
-private struct FileDiffTitle: View {
+struct FileDiffTitle: View {
     let path: String
 
     var body: some View {

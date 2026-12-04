@@ -88,8 +88,8 @@ struct AgentChatSurfaceView: View {
     @State private var agyModels: [AgyModelCatalog.Choice] = []
     private var codexModelCatalog: CodexModelCatalog { chat?.codexModelCatalog ?? .fallback }
     @State private var permissionErrorMessage: String?
-    /// The Workspace drawer's panel, while the back header's menu owns it.
-    @State private var isHeaderDrawerOpen = false
+    @State private var isShowingTerminalOverview = false
+    @State private var terminalOverviewCarriesKeyboard = false
     /// The Background Work strip's height over the staging bar; zero while
     /// it lists nothing.
     @State private var backgroundWorkHeight: CGFloat = 0
@@ -237,6 +237,7 @@ struct AgentChatSurfaceView: View {
                 || isChoosingConversation
                 || conversationSwitch != nil
                 || previewedFile != nil
+                || isShowingTerminalOverview
                 || permissionErrorMessage != nil,
             isOnStage: { @MainActor in isOnStage() },
             toggleInputMode: nil,
@@ -303,6 +304,10 @@ struct AgentChatSurfaceView: View {
         .fullScreenCover(item: $previewedFile) { preview in
             filePreview(preview)
         }
+        .workspaceTerminalOverview(
+            isPresented: $isShowingTerminalOverview, drawer: workspaceDrawer,
+            screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
+            onPick: pickFromTerminalOverview)
         .alert("Couldn't Change Setting", isPresented: Binding(
             get: { permissionErrorMessage != nil },
             set: { if !$0 { permissionErrorMessage = nil } })
@@ -336,6 +341,7 @@ struct AgentChatSurfaceView: View {
             chat?.hide(viewerID)
             composer.voice.composerDidLeaveScreen()
             switchTask?.cancel()
+            composer.setCommandMode(false)
             answerSwitch(false)
             cancelCheckAgain()
             stageExit = nil
@@ -424,13 +430,21 @@ struct AgentChatSurfaceView: View {
             if isSwitching { whatsNew?.chatResumeTipDidFinish() }
         }
         .onChange(of: showsBlockedCard) { _, isReplaced in
-            if isReplaced { composer.voice.cancel() }
+            if isReplaced {
+                composer.voice.cancel()
+                composer.setCommandMode(false)
+            }
             guard isReplaced, composerKeyboardPresentation == .tools else { return }
             prepareComposerKeyboardPresentation(.hidden)
             composerKeyboardPresentation = .hidden
         }
+        .onChange(of: supportsCommandMode) { _, supported in
+            if !supported, composer.isCommandMode {
+                composer.setCommandMode(false)
+            }
+        }
         .onChange(of: composer.draft.hasPrefix("/"), initial: true) { _, opensMenu in
-            guard opensMenu, let skills else { return }
+            guard opensMenu, !composer.isCommandMode, let skills else { return }
             Task { await skills.loadIfNeeded() }
         }
         .onChange(of: skillNames, initial: true) { _, names in
@@ -472,6 +486,12 @@ struct AgentChatSurfaceView: View {
         !console.capabilities(for: agent.hostID).readOnlyChatPrograms.contains(program)
     }
 
+    private var supportsCommandMode: Bool {
+        (program == .agy || program == .claude || program == .codex)
+            && !console.isSavedChat(agent.id)
+            && showsChatInput
+    }
+
     private var chatSurface: some View {
         conversation
         .overlay(alignment: .bottom) { floatingTimelineControls }
@@ -484,17 +504,8 @@ struct AgentChatSurfaceView: View {
             }
         }
         .overlay {
-            if let workspaceDrawer {
-                let drawer = keyboardCarryingDrawer(workspaceDrawer).palette(themePalette)
-                // The back header's menu stands in for the edge handle
-                // while the header is out; folded, the handle comes back.
-                if isBackHeaderExpanded {
-                    drawer.openedFromHeader(
-                        $isHeaderDrawerOpen,
-                        panelTop: backHeaderTop + AgentDetailHeader.controlSize + 8)
-                } else {
-                    drawer
-                }
+            if let workspaceDrawer, !isBackHeaderExpanded {
+                workspaceDrawer.opening(openTerminalOverview).palette(themePalette)
             }
         }
         // Above the staging bar, which stays next to the Composer it feeds.
@@ -586,9 +597,7 @@ struct AgentChatSurfaceView: View {
             .padding(.horizontal, 12)
             .padding(.top, backHeaderTop)
             .onChange(of: isBackHeaderExpanded) { _, expanded in
-                if !expanded {
-                    isHeaderDrawerOpen = false
-                } else if (sessionSettings?.model ?? "").isEmpty {
+                if expanded, (sessionSettings?.model ?? "").isEmpty {
                     Task { await readSessionSettingsFromScreen() }
                 }
             }
@@ -1186,16 +1195,12 @@ struct AgentChatSurfaceView: View {
 
     /// What every Skills entry here reads: nil hides them, the `/` menu's included.
     private var skills: SkillsPaneStore? {
-        !isCheckedAntigravity && console.capabilities(for: agent.hostID).readsProjects ? skillsStore : nil
+        console.capabilities(for: agent.hostID).readsProjects ? skillsStore : nil
     }
 
     /// The `/` menu: the Host's skills once loaded, plus `/compact`.
     private var commands: [ChatCommand] {
         let agentIsIdle = ChatAgentActivity(agent.agent.status) == .idle
-        guard !isCheckedAntigravity else {
-            return offersConversationSwitch
-                ? [ChatCommandMenu.conversationSwitch(agentIsIdle: agentIsIdle, program: program)] : []
-        }
         return ChatCommandMenu.commands(
             skills: skills?.skills ?? [],
             agentIsIdle: agentIsIdle,
@@ -1219,42 +1224,43 @@ struct AgentChatSurfaceView: View {
     }
 
     private var sendPolicy: ComposerDeliveryPolicy {
-        var policy = ComposerDeliveryPolicy.chat(
-            rules: sendRules, activity: agentActivity, readScreen: readAgentScreen, droidTarget: chat?.droidScreen.droidTarget,
-            displayedDroidTarget: { [chat] in chat?.displayedDroidTarget }, confirmSession: confirmSession,
-            heldSession: heldSession, sendConcern: sendConcern, willReadScreen: registerSends,
-            conversation: conversationStamp)
-        policy.sessionWrite = chat?.composerWriteCheck(for: composer)
-        if let chat, chat.tracksConversationDraft, !program.pinsComposerToSession {
-            policy.shownDraftOwner = { chat.composerSessionID }
-        }
-        if isCheckedAntigravity {
-            policy.restrictAntigravityToMessages()
-        }
-        if offersConversationSwitch {
-            let switchRules = sendRules
-            policy.opensPicker = { draft in
-                guard case .command(let command, let arguments) = switchRules.read(draft),
-                    command.kind == .conversationSwitch
-                else { return false }
-                conversationSwitch = ChatSwitchRequest(query: arguments)
-                return true
+        var policy: ComposerDeliveryPolicy
+        if composer.isCommandMode, supportsCommandMode {
+            policy = shellCommandPolicy
+        } else {
+            policy = ComposerDeliveryPolicy.chat(
+                rules: sendRules, activity: agentActivity, readScreen: readAgentScreen, droidTarget: chat?.droidScreen.droidTarget,
+                displayedDroidTarget: { [chat] in chat?.displayedDroidTarget }, confirmSession: confirmSession,
+                heldSession: heldSession, sendConcern: sendConcern, willReadScreen: registerSends,
+                conversation: conversationStamp)
+            policy.sessionWrite = chat?.composerWriteCheck(for: composer)
+            if let chat, chat.tracksConversationDraft, !program.pinsComposerToSession {
+                policy.shownDraftOwner = { chat.composerSessionID }
+            }
+            if offersConversationSwitch {
+                let switchRules = sendRules
+                policy.opensPicker = { draft in
+                    guard case .command(let command, let arguments) = switchRules.read(draft),
+                        command.kind == .conversationSwitch
+                    else { return false }
+                    conversationSwitch = ChatSwitchRequest(query: arguments)
+                    return true
+                }
+            }
+            if program == .amp {
+                let connection = chat?.ampConnection
+                let displayed = chat?.displayedAmpBinding
+                policy.submitChat = { id, text in
+                    guard let connection else { return .refused(.inputNotReady(AmpChatProblem.changed.explanation)) }
+                    return await connection.send(id: id, text: text, target: displayed)
+                }
+                policy.verify = nil
+                let hasFiles = !composer.imageAttachments.isEmpty
+                policy.prependingPreflight { _ in
+                    hasFiles ? .inputNotReady(String(localized: "Send attachments from the Amp terminal.")) : nil
+                }
             }
         }
-        if program == .amp {
-            let connection = chat?.ampConnection
-            let displayed = chat?.displayedAmpBinding
-            policy.submitChat = { id, text in
-                guard let connection else { return .refused(.inputNotReady(AmpChatProblem.changed.explanation)) }
-                return await connection.send(id: id, text: text, target: displayed)
-            }
-            policy.verify = nil
-            let hasFiles = !composer.imageAttachments.isEmpty
-            policy.prependingPreflight { _ in
-                hasFiles ? .inputNotReady(String(localized: "Send attachments from the Amp terminal.")) : nil
-            }
-        }
-        // A status-line switch types into the same input line.
         let isSwitching = { isSwitchingSetting }
         let settle = settleUnansweredSwitch
         let session = session
@@ -1273,10 +1279,74 @@ struct AgentChatSurfaceView: View {
                             localized: "The Agent is switching a setting. Try again in a moment.",
                             comment: "Chat status when input is refused because the Agent is switching a setting."))
             }
-            // Stop's follow-through types there too (agy's `/tasks`).
             if let hold = session.heldSend() { return hold }
             if let reason = await settle() { return .inputNotReady(reason) }
             return nil
+        }
+        return policy
+    }
+
+    private var shellCommandPolicy: ComposerDeliveryPolicy {
+        let program = program
+        let activity = agentActivity
+        let readScreen = readAgentScreen
+        let confirmSession = confirmSession
+        let heldSession = heldSession
+        let sendConcern = sendConcern
+        let willReadScreen = registerSends
+        let isCheckedAgy = isCheckedAntigravity
+        let writeCheck = chat?.composerWriteCheck(for: composer)
+        let verifying = writeCheck.map { ComposerWriteVerification(session: $0, droid: nil) }
+        let fallbackIO = chat?.screenIO ?? .unavailable
+        let io = console.shellCommandScreenIO(
+            for: agent, fallback: fallbackIO, keepingTo: session.corePin, verifying: verifying)
+        let conversation = conversationStamp
+        let runPreflight: @MainActor (String) async -> ComposerRefusal? = { text in
+            let reported = activity()
+            if reported == .blocked { return .agentBlocked }
+            if reported != .idle {
+                return .inputNotReady(String(localized: "Shell commands can run only while the Agent is idle."))
+            }
+            if isCheckedAgy, writeCheck == nil {
+                return .inputNotReady(AgentChatStore.rexReadOnlyConversation)
+            }
+            if let reason = heldSession?() { return .inputNotReady(reason) }
+            if let confirmSession, let reason = await confirmSession() { return .inputNotReady(reason) }
+            willReadScreen()
+            let screen: ANSIScreen
+            do {
+                screen = try await readScreen()
+            } catch {
+                if let error = error as? TransportError {
+                    return .inputNotReady(
+                        String(localized: "Heeler couldn't check the Agent's input box. \(error.presentation.explanation)"))
+                }
+                return .inputNotReady(String(localized: "Heeler couldn't check the Agent's input box."))
+            }
+            switch PreSendGate.check(screen, program: program, activity: activity()) {
+            case .send:
+                let outgoing = "!\(ChatShellCommandSender.outgoingText(text))"
+                return sendConcern(outgoing, screen).map { .inputNotReady($0) }
+            case .holdBlocked:
+                return .agentBlocked
+            case .hold(let state):
+                return .inputNotReady(state.holdReason(for: program))
+            }
+        }
+        var policy = ComposerDeliveryPolicy(
+            route: .chat,
+            insertsIntoAttachWhenBlocked: false,
+            outgoingText: { ChatShellCommandSender.outgoingText($0) },
+            validate: { ChatShellCommandSender.validate($0) },
+            preflight: runPreflight,
+            verify: nil)
+        policy.conversation = conversation
+        policy.sessionWrite = writeCheck
+        if let chat, chat.tracksConversationDraft, !program.pinsComposerToSession {
+            policy.shownDraftOwner = { chat.composerSessionID }
+        }
+        policy.submitChat = { _, command in
+            await ChatShellCommandSender.send(command, program: program, io: io, activity: activity)
         }
         return policy
     }
@@ -1414,7 +1484,9 @@ struct AgentChatSurfaceView: View {
             keyboardPresentation: composerKeyboardPresentation,
             focusRequest: chat?.blocked.composerFocusRequest ?? 0,
             keyboardDismissRequest: composerKeyboardDismissRequest,
-            keyboardIsLeaving: keyboardIsLeaving)
+            keyboardIsLeaving: keyboardIsLeaving,
+            supportsCommandMode: supportsCommandMode,
+            isCommandMode: composer.isCommandMode)
     }
 
     private var composerStatus: AgentStatus {
@@ -1457,7 +1529,7 @@ struct AgentChatSurfaceView: View {
             keyboardPresentation: $composerKeyboardPresentation,
             prepareKeyboardPresentation: prepareComposerKeyboardPresentation,
             sendPolicy: sendPolicy,
-            commandMenu: commands,
+            commandMenu: composer.isCommandMode ? nil : commands,
             openAgentTerminal: { showAgentTerminal() },
             inputReplacement: blockedCard,
             focusRequest: chat?.blocked.composerFocusRequest ?? 0,
@@ -1465,7 +1537,8 @@ struct AgentChatSurfaceView: View {
             collapsesWithoutKeyboard: true,
             keyboardIsLeaving: keyboardIsLeaving,
             floatsOverConversation: true,
-            interrupt: stopInterrupt)
+            interrupt: stopInterrupt,
+            supportsCommandMode: supportsCommandMode)
         .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
         .frame(maxWidth: .infinity)
     }
@@ -2421,6 +2494,7 @@ struct AgentChatSurfaceView: View {
     /// The terminal takes over in place with the keyboard as Chat leaves it.
     private func showAgentTerminal() {
         cancelCheckAgain()
+        composer.setCommandMode(false)
         if keyboardIsUp { keyboardHandoff.arm(for: agent.id, mode: .text) }
         selectSurface(.terminal)
     }
@@ -2433,32 +2507,36 @@ struct AgentChatSurfaceView: View {
         onSwitch(id)
     }
 
-    private func armShellTerminalKeyboardHandoffIfKeyboardIsUp() {
-        if keyboardIsUp {
+    private func armShellTerminalKeyboardHandoff(_ carriesKeyboard: Bool) {
+        if carriesKeyboard {
             keyboardHandoff.armShellTerminal()
         } else {
             keyboardHandoff.cancelShellTerminal()
         }
     }
 
-    private func keyboardCarryingDrawer(_ drawer: WorkspaceTerminalDrawer) -> WorkspaceTerminalDrawer {
-        var carrying = drawer
-        let onSelect = drawer.onSelect
-        carrying.onSelect = { target in
+    private func openTerminalOverview() {
+        terminalOverviewCarriesKeyboard = keyboardIsUp
+        composerKeyboardDismissRequest += 1
+        isShowingTerminalOverview = true
+    }
+
+    private func pickFromTerminalOverview(_ pick: TerminalOverviewPick) {
+        guard let workspaceDrawer else { return }
+        let carriesKeyboard = terminalOverviewCarriesKeyboard
+        switch pick {
+        case .terminal(let target):
             if let agentID = target.agentID {
-                if agentID != agent.id, keyboardIsUp { keyboardHandoff.arm(for: agentID, mode: .text) }
+                if carriesKeyboard, agentID != agent.id { keyboardHandoff.arm(for: agentID, mode: .text) }
             } else {
-                armShellTerminalKeyboardHandoffIfKeyboardIsUp()
+                armShellTerminalKeyboardHandoff(carriesKeyboard)
             }
-            onSelect(target)
+            workspaceDrawer.onSelect(target)
+        case .newTerminal:
+            guard let onNewTerminal = workspaceDrawer.onNewTerminal else { return }
+            armShellTerminalKeyboardHandoff(carriesKeyboard)
+            onNewTerminal()
         }
-        if let onNewTerminal = drawer.onNewTerminal {
-            carrying.onNewTerminal = {
-                armShellTerminalKeyboardHandoffIfKeyboardIsUp()
-                onNewTerminal()
-            }
-        }
-        return carrying
     }
 
     // MARK: Chrome
@@ -2496,10 +2574,7 @@ struct AgentChatSurfaceView: View {
                 id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle",
                 showsInRow: true
             ) {
-                withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
-                    isBackHeaderExpanded = true
-                    isHeaderDrawerOpen.toggle()
-                }
+                openTerminalOverview()
             })
         }
         if let showChanges {
@@ -2686,6 +2761,8 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var focusRequest: Int
     var keyboardDismissRequest: Int
     var keyboardIsLeaving: Bool
+    var supportsCommandMode: Bool
+    var isCommandMode: Bool
 }
 
 private struct ChatFloatingTimelineControlsOverlay: View {

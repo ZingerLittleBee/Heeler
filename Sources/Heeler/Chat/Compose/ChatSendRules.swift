@@ -272,13 +272,6 @@ struct ChatSendRules: Sendable {
         case refused(ComposerRefusal)
     }
 
-    static func isLeadingSlashCommand(_ text: String) -> Bool {
-        let trimmed = removingInvisibles(text).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix("/") else { return false }
-        let name = trimmed.dropFirst().prefix { !$0.isWhitespace }
-        return !name.contains("/")
-    }
-
     func validate(_ draft: String) -> ComposerRefusal? {
         if case .refused(let refusal) = read(draft) { return refusal }
         return nil
@@ -332,7 +325,7 @@ struct ChatSendRules: Sendable {
         if name.contains("/") { return .text }
         if program == .amp { return .refused(.unsafeText(String(localized: "Run Amp commands in the terminal."))) }
         guard let command = ChatCommandMenu.command(named: name, in: commands) else {
-            return .refused(.unknownCommand(name))
+            return .text
         }
         guard command.isEnabled else {
             return .refused(.commandAwaitsIdle(name))
