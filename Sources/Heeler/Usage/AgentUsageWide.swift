@@ -191,8 +191,9 @@ struct AgentUsageLimitsStrip: View {
                 Button("Details", action: showDetails)
             }
             if !isLoading, let cards = Self.accountCards(activeEntries) {
+                let refreshing = activeEntries.first?.reading.isRefreshingLimits ?? false
                 AgentUsageTwoColumns(items: cards) { card in
-                    readingCard(card)
+                    readingCard(card, isRefreshing: refreshing)
                 }
             } else if activeEntries.isEmpty {
                 Button(action: showDetails) {
@@ -250,7 +251,7 @@ struct AgentUsageLimitsStrip: View {
                     Divider()
                     HStack(alignment: .top, spacing: 12) {
                         name(reading)
-                        readingContent(reading)
+                        readingContent(reading, isRefreshing: entry.reading.isRefreshingLimits)
                     }
                 }
             } else {
@@ -311,7 +312,7 @@ struct AgentUsageLimitsStrip: View {
 
     /// One program's or one Account's card, for a Host with several
     /// Accounts; the cards in a row share its height.
-    private func readingCard(_ reading: AgentUsageLimitsCard) -> some View {
+    private func readingCard(_ reading: AgentUsageLimitsCard, isRefreshing: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if case .limits(_, let program, let account, let limits) = reading {
                 AgentUsageProgramTitle(program: program, account: account, plan: limits.plan)
@@ -319,7 +320,7 @@ struct AgentUsageLimitsStrip: View {
                 AgentUsageProgramTitle(program: reading.program, account: reading.account)
             }
             Divider()
-            readingContent(reading)
+            readingContent(reading, isRefreshing: isRefreshing)
         }
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -328,10 +329,12 @@ struct AgentUsageLimitsStrip: View {
     }
 
     @ViewBuilder
-    private func readingContent(_ reading: AgentUsageLimitsCard) -> some View {
+    private func readingContent(_ reading: AgentUsageLimitsCard, isRefreshing: Bool) -> some View {
         switch reading {
         case .limits(_, let program, _, let limits):
-            AgentUsageLimitsView(program: program, limits: limits, showsTitle: false, style: .columns)
+            AgentUsageLimitsView(
+                program: program, limits: limits, showsTitle: false, style: .columns,
+                isRefreshing: isRefreshing)
         case .unread(_, _, _, let reason):
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -427,17 +430,18 @@ struct AgentUsageLimitsPage: View {
         if case .limits(_, let program, _, _) = card, card.isOff {
             AgentUsageLimitsOffLink(program: program, hostID: entry.id, isCard: true)
         } else {
-            readingCard(card)
+            readingCard(card, isRefreshing: entry.reading.isRefreshingLimits)
         }
     }
 
-    private func readingCard(_ card: AgentUsageLimitsCard) -> some View {
+    private func readingCard(_ card: AgentUsageLimitsCard, isRefreshing: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 12) {
                 switch card {
                 case .limits(_, let program, let account, let limits):
                     AgentUsageProgramTitle(program: program, account: account, plan: limits.plan)
-                    AgentUsageLimitsView(program: program, limits: limits, showsTitle: false)
+                    AgentUsageLimitsView(
+                        program: program, limits: limits, showsTitle: false, isRefreshing: isRefreshing)
                 case .unread(_, let program, let account, let reason):
                     AgentUsageUncountedAccount(program: program, account: account, reason: reason)
                 }
