@@ -1953,7 +1953,8 @@ actor ChatConversationEngine {
         let headLimit = UInt64(adapter.limits.headLength)
         let readChunk = adapter.limits.readChunk
         let anchorRange: (start: UInt64, end: UInt64)?
-        if let candidate = canConfirmUnchangedCache(for: path), candidate.cached.coverageEnd > headLimit {
+        let candidate = canConfirmUnchangedCache(for: path)
+        if let candidate, candidate.cached.coverageEnd > headLimit {
             anchorRange = (
                 candidate.cached.coverageEnd - UInt64(candidate.savedAnchor.count),
                 candidate.cached.coverageEnd
@@ -1962,6 +1963,45 @@ actor ChatConversationEngine {
             anchorRange = nil
         }
         let files = self.files
+        if let readHeadAndTail = files.readHeadAndTail {
+            let tailBytes = anchorRange != nil ? (candidate?.savedAnchor.count ?? 0) : 0
+            let expectedSize = anchorRange?.end
+            let lookup: RemoteFileHeadAndTailResult
+            do {
+                lookup = try await readHeadAndTail(
+                    path,
+                    adapter.limits.headLength,
+                    tailBytes,
+                    expectedSize)
+            } catch TransportError.hostFileUnreadable {
+                return nil
+            }
+            switch lookup {
+            case .missing:
+                return nil
+            case .found(let result):
+                guard ClaudeTranscriptLocator.isUsable(result.status) else { return nil }
+                guard TranscriptFollower.sameConversation(
+                    cached.head, result.head, identity: adapter.identity)
+                else { return nil }
+                if reference.program == .claude,
+                    ClaudeTranscriptLocator.headVerdict(result.head, sessionID: reference.sessionID) == false
+                {
+                    return nil
+                }
+                let anchor: Data?
+                if let expectedSize, tailBytes > 0, result.status.size == expectedSize {
+                    anchor = result.tail
+                } else {
+                    anchor = nil
+                }
+                return FastLocatedFile(
+                    path: path, status: result.status, head: result.head,
+                    anchor: anchor, anchorEnd: anchor != nil ? expectedSize : nil)
+            case .unsupported:
+                break
+            }
+        }
         async let statusTask = Self.statusOptional(files: files, path: path)
         async let headTask = Self.readOptional(files: files, path: path, from: 0, to: headLimit, chunk: readChunk)
         async let anchorTask = Self.readOptionalAnchor(files: files, path: path, range: anchorRange, chunk: readChunk)
@@ -1993,29 +2033,59 @@ actor ChatConversationEngine {
 
         let headLimit = UInt64(adapter.limits.headLength)
         let readChunk = adapter.limits.readChunk
-        let status: RemoteFileStatus?
-        let head: Data?
+        var status: RemoteFileStatus?
+        var head: Data?
         var resolvedAnchor = preloadedAnchorEnd == cached.coverageEnd ? preloadedAnchor : nil
 
         if preloadedStatus == nil, preloadedHead == nil {
             let files = self.files
-            let anchorRange: (start: UInt64, end: UInt64)? =
-                cached.coverageEnd > headLimit
-                ? (cached.coverageEnd - UInt64(savedAnchor.count), cached.coverageEnd)
-                : nil
-            async let statusTask = files.status(path)
-            async let headTask = files.read(path: path, from: 0, to: headLimit, chunk: readChunk)
-            async let anchorTask = Self.readOptionalAnchor(files: files, path: path, range: anchorRange, chunk: readChunk)
-            status = try await statusTask
-            guard let status, let size = status.size, size == cached.coverageEnd else { return false }
-            head = try await headTask
-            guard let head,
-                TranscriptFollower.sameConversation(cached.head, head, identity: adapter.identity)
-            else { return false }
-            if UInt64(head.count) == size {
-                resolvedAnchor = Data(head.suffix(savedAnchor.count))
-            } else if anchorRange != nil {
-                resolvedAnchor = try await anchorTask
+            var usedFastPath = false
+            if let readHeadAndTail = files.readHeadAndTail {
+                let tailBytes = cached.coverageEnd > headLimit ? savedAnchor.count : 0
+                switch try await readHeadAndTail(
+                    path,
+                    adapter.limits.headLength,
+                    tailBytes,
+                    cached.coverageEnd)
+                {
+                case .missing:
+                    return false
+                case .found(let result):
+                    guard let size = result.status.size, size == cached.coverageEnd else { return false }
+                    guard TranscriptFollower.sameConversation(
+                        cached.head, result.head, identity: adapter.identity)
+                    else { return false }
+                    status = result.status
+                    head = result.head
+                    if UInt64(result.head.count) == size {
+                        resolvedAnchor = Data(result.head.suffix(savedAnchor.count))
+                    } else if tailBytes > 0 {
+                        resolvedAnchor = result.tail
+                    }
+                    usedFastPath = true
+                case .unsupported:
+                    break
+                }
+            }
+            if !usedFastPath {
+                let anchorRange: (start: UInt64, end: UInt64)? =
+                    cached.coverageEnd > headLimit
+                    ? (cached.coverageEnd - UInt64(savedAnchor.count), cached.coverageEnd)
+                    : nil
+                async let statusTask = files.status(path)
+                async let headTask = files.read(path: path, from: 0, to: headLimit, chunk: readChunk)
+                async let anchorTask = Self.readOptionalAnchor(files: files, path: path, range: anchorRange, chunk: readChunk)
+                status = try await statusTask
+                guard let status, let size = status.size, size == cached.coverageEnd else { return false }
+                head = try await headTask
+                guard let head,
+                    TranscriptFollower.sameConversation(cached.head, head, identity: adapter.identity)
+                else { return false }
+                if UInt64(head.count) == size {
+                    resolvedAnchor = Data(head.suffix(savedAnchor.count))
+                } else if anchorRange != nil {
+                    resolvedAnchor = try await anchorTask
+                }
             }
         } else {
             if let preloadedStatus {

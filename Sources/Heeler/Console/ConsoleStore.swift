@@ -2014,6 +2014,14 @@ final class ConsoleStore {
             }
             return try await scan(request)
         }
+        files.readHeadAndTail = { [weak self] path, headBytes, tailBytes, expectedSize in
+            try Task.checkCancellation()
+            guard let self else { throw TransportError.cancelled }
+            guard let readHeadAndTail = try await liveChatHostFiles(for: hostID).readHeadAndTail else {
+                return .unsupported
+            }
+            return try await readHeadAndTail(path, headBytes, tailBytes, expectedSize)
+        }
         return files
     }
 

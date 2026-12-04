@@ -1284,6 +1284,23 @@ actor HeelerSSHTransport: Transport {
         }
     }
 
+    func readHostFileHeadAndTailResult(
+        path: String,
+        headBytes: Int,
+        tailBytes: Int,
+        expectedSize: UInt64?
+    ) async throws -> RemoteFileHeadAndTailResult {
+        if let result = try await readHostFileHeadAndTail(
+            path: path,
+            headBytes: headBytes,
+            tailBytes: tailBytes,
+            expectedSize: expectedSize)
+        {
+            return .found(result)
+        }
+        return .missing
+    }
+
     func fileStatus(atPath path: String) async throws -> RemoteFileStatus? {
         let timeout = requestTimeout
         return try await withHostFileClient(path: path) { client, resolvedPath in

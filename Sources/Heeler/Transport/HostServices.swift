@@ -63,6 +63,32 @@ protocol HostWorktreeAccess: Sendable {
     func runGitCommand(_ command: GitCommand) async throws -> GitCommandResult
 }
 
+enum RemoteFileHeadAndTailResult: Sendable, Equatable {
+    case found(RemoteFileHeadAndTail)
+    case missing
+    case unsupported
+}
+
+protocol HostFileHeadAndTailReading: Sendable {
+    func readHostFileHeadAndTailResult(
+        path: String,
+        headBytes: Int,
+        tailBytes: Int,
+        expectedSize: UInt64?
+    ) async throws -> RemoteFileHeadAndTailResult
+}
+
+extension HostFileHeadAndTailReading {
+    func readHostFileHeadAndTailResult(
+        path: String,
+        headBytes: Int,
+        tailBytes: Int,
+        expectedSize: UInt64?
+    ) async throws -> RemoteFileHeadAndTailResult {
+        .unsupported
+    }
+}
+
 protocol HarnessConfigFileAccess: Sendable {
     func readHostFileRange(_ range: RemoteFileRange) async throws -> RemoteFileSlice
     func replaceHostTextFile(path: String, expected: Data?, contents: Data?) async throws
@@ -74,7 +100,7 @@ protocol HarnessConfigFileAccess: Sendable {
 /// `Transport` refines this for Herdr TUI; herdr-core code depends on it
 /// without going through `Transport` (ADR 0032). Its gh runs are
 /// `GitHubHostCLI`'s (ADR 0065).
-protocol HostServices: HarnessConfigFileAccess, OpenCodeReading, HostProjectReading, HostWorktreeAccess, GitHubHostCLI, DroidChatHookHost, DroidForegroundReading, DevinChatReading, AmpChatHost {
+protocol HostServices: HarnessConfigFileAccess, HostFileHeadAndTailReading, OpenCodeReading, HostProjectReading, HostWorktreeAccess, GitHubHostCLI, DroidChatHookHost, DroidForegroundReading, DevinChatReading, AmpChatHost {
     /// Stages one normalized app-owned image in private Host temporary
     /// storage. Concrete transports own destination selection, restrictive
     /// permissions, partial-file handling, and atomic completion (ADR 0006).
