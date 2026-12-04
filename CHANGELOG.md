@@ -52,7 +52,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
-- Preserve cached **Usage Limits** across refreshes instead of overwriting them with mid-refresh snapshots, and show a loading state (**Reading…** with a spinner) instead of **Unavailable** while unread or expired limits are refreshing. (PR #TBD)
+- Preserve cached **Usage Limits** across refreshes instead of overwriting them with mid-refresh snapshots, and show a loading state (**Reading…** with a spinner) instead of **Unavailable** while unread or expired limits are refreshing. (PR #1017)
 - Read where an Agent is now in **Changes** after its shell moves to another directory with `cd` on a Herdr TUI Host: opening Changes, pulling to refresh or **Try Again** checks the Agent's directory, where Changes kept reading the old one until Heeler restarted. (PR #1004)
 - Stop a renamed file's diff from saying twice where it was renamed from. (PR #1004)
 - Keep a long file name readable in **Changes**: its folder is left out when there's no room for it, where it shrank to a single letter. (PR #1004)
