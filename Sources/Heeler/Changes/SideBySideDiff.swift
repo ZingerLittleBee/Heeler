@@ -14,7 +14,7 @@ struct SideBySideRow: Sendable, Equatable, Identifiable {
         case let (left?, right?) where left.id == right.id:
             left.accessibilityLabel
         case let (left?, right?):
-            left.accessibilityLabel.asSentence + " " + right.accessibilityLabel
+            [left.accessibilityLabel.asSentence, right.accessibilityLabel].joinedAsSentences()
         case let (left?, nil):
             left.accessibilityLabel
         case let (nil, right?):

@@ -56,7 +56,8 @@ actor GitExecGate {
             try await withCheckedThrowingContinuation {
                 (continuation: CheckedContinuation<Void, any Error>) in
                 let wasPending = pendingIDs.remove(id) != nil
-                if Task.isCancelled || cancelledIDs.remove(id) != nil || !wasPending {
+                let wasCancelled = cancelledIDs.remove(id) != nil
+                if Task.isCancelled || wasCancelled || !wasPending {
                     continuation.resume(throwing: CancellationError())
                 } else if !occupied {
                     occupied = true

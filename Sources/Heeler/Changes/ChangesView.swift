@@ -195,10 +195,10 @@ private struct ChangesHeader: View {
             .padding(.vertical, 2)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
-                changes.accessibilitySummary(relativeTo: context.date, locale: locale)
-                    + (freshness.map {
-                        " " + $0.accessibilitySummary(relativeTo: context.date, locale: locale)
-                    } ?? ""))
+                [
+                    changes.accessibilitySummary(relativeTo: context.date, locale: locale),
+                    freshness?.accessibilitySummary(relativeTo: context.date, locale: locale),
+                ].compactMap { $0 }.joinedAsSentences())
         }
     }
 

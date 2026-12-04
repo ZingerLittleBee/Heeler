@@ -281,7 +281,7 @@ private struct PatchFileBuilder {
         return DiffFile(
             id: id, oldPath: oldPath.map { String(decoding: $0, as: UTF8.self) },
             newPath: newPath.map { String(decoding: $0, as: UTF8.self) },
-            summary: notes.isEmpty ? nil : notes.joined(separator: " "),
+            summary: notes.isEmpty ? nil : notes.joinedAsSentences(),
             isBinary: isBinary, hunks: hunks)
     }
 }
