@@ -659,7 +659,7 @@ final class ConsoleStore {
             isActive = false
             networkPausedHostIDs.removeAll()
             foregroundResumingHostIDs.removeAll()
-            clearAllRecoveryGrace()
+            pauseRecoveryGraceForSuspend()
             resumeAllForegroundChatLoadWaiters()
             coreHostMemory.flush()
             for refresh in widgetUsageRefreshes.values { refresh.task.cancel() }
@@ -839,6 +839,7 @@ final class ConsoleStore {
     func cancelHostConnection(_ id: Host.ID) async {
         networkPausedHostIDs.remove(id)
         foregroundResumingHostIDs.remove(id)
+        clearRecoveryGrace(for: id)
         await projections[id]?.cancelConnecting()
     }
 
@@ -4065,16 +4066,12 @@ final class ConsoleStore {
         }
     }
 
-    private func clearAllRecoveryGrace() {
+    private func pauseRecoveryGraceForSuspend() {
         for task in recoveryGraceTasks.values {
             task.cancel()
         }
         recoveryGraceTasks.removeAll()
         recoveryGraceExpiredHosts.removeAll()
-        retainedLiveAgentsByHost.removeAll()
-        if !recoveryGraceHostIDs.isEmpty {
-            recoveryGraceHostIDs.removeAll()
-        }
     }
 
     private func isRecoveringHost(_ projection: any ConsoleHostProjection) -> Bool {
@@ -4085,7 +4082,7 @@ final class ConsoleStore {
         case .connected:
             return projection.isAwaitingSnapshot
         case .suspended:
-            return networkPausedHostIDs.contains(hostID) || foregroundResumingHostIDs.contains(hostID)
+            return !isActive || networkPausedHostIDs.contains(hostID) || foregroundResumingHostIDs.contains(hostID)
         case .failed, .ended, nil:
             return false
         }
@@ -4125,7 +4122,10 @@ final class ConsoleStore {
                     continue
                 }
                 if !recoveryGraceExpiredHosts.contains(hostID) {
-                    if weakNetworkGracePeriod <= .zero {
+                    if !isActive {
+                        recoveryGraceTasks.removeValue(forKey: hostID)?.cancel()
+                        nextGraceHosts.insert(hostID)
+                    } else if weakNetworkGracePeriod <= .zero {
                         recoveryGraceExpiredHosts.insert(hostID)
                     } else {
                         nextGraceHosts.insert(hostID)
