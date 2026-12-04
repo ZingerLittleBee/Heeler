@@ -168,7 +168,7 @@ struct AgentUsageScope: Equatable {
     }
 
     var isShowingCachedData: Bool {
-        !included.isEmpty && included.contains(\.isShowingCachedData)
+        !included.isEmpty && included.contains(where: \.isShowingCachedData)
     }
 
     var timeZones: [String] {
