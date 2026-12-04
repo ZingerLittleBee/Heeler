@@ -4158,7 +4158,6 @@ final class ConsoleStore {
         var inGraceAgents: [ConsoleAgent] = []
         var recoveringSavedPairs: [(agent: ConsoleAgent, readiness: HostReadiness)] = []
         var offlineSavedPairs: [(agent: ConsoleAgent, readiness: HostReadiness)] = []
-        var retainedBuckets: [ConsoleAgent.ID: Int] = [:]
         for projection in projections.values {
             let hostID = projection.host.id
             if isWithinRecoveryGrace(for: hostID), let retained = retainedLiveAgentsByHost[hostID] {
@@ -4173,14 +4172,17 @@ final class ConsoleStore {
                 .map { pendingTitleRenames.applying(to: $0) }
             guard !saved.isEmpty else { continue }
             let hostReadiness = readiness(of: projection.host)
-            let pairs = saved.map { ($0, hostReadiness) }
             if isRecoveringHost(projection), let retained = retainedLiveAgentsByHost[hostID], !retained.isEmpty {
-                for row in retained {
-                    retainedBuckets[row.id] = row.agent.status.consoleSortBucket
+                let retainedStatusByID = Dictionary(uniqueKeysWithValues: retained.map { ($0.id, $0.agent.status) })
+                let preserved = saved.map { entry -> ConsoleAgent in
+                    guard let status = retainedStatusByID[entry.id] else { return entry }
+                    var copy = entry
+                    copy.agent.status = status
+                    return copy
                 }
-                recoveringSavedPairs.append(contentsOf: pairs)
+                recoveringSavedPairs.append(contentsOf: preserved.map { ($0, hostReadiness) })
             } else {
-                offlineSavedPairs.append(contentsOf: pairs)
+                offlineSavedPairs.append(contentsOf: saved.map { ($0, hostReadiness) })
             }
         }
         let allSavedPairs = recoveringSavedPairs + offlineSavedPairs
@@ -4192,10 +4194,7 @@ final class ConsoleStore {
         } else {
             let serverOrder = catalogServerOrder()
             let anchoredUnsorted = agents + inGraceAgents + recoveringSavedPairs.map(\.agent)
-            let anchored = anchoredUnsorted.consoleSorted(
-                serverOrder: serverOrder,
-                statusBuckets: retainedBuckets
-            ) { [pins] in
+            let anchored = anchoredUnsorted.consoleSorted(serverOrder: serverOrder) { [pins] in
                 pins.pinRank(hostID: $0.id.hostID, paneID: $0.id.paneID)
             }
             let offline = offlineSavedPairs.map(\.agent).consoleSorted(serverOrder: serverOrder) { [pins] in
