@@ -13,7 +13,7 @@ FEATURES
 • One Agent Console across all your Hosts, updated live
 • Live terminal rendered by libghostty, with native scrollback and touch scrolling
 • Chat for Claude Code, Codex, Antigravity CLI, Pi, Oh My Pi, Grok Build, OpenCode, Amp, Droid and Devin CLI, with buttons for Blocked prompts
-• Resume: pick up a Claude Code, Codex or Antigravity CLI conversation saved on a Host, or switch a running Agent to another one from Chat
+• Resume: pick up a conversation that any of those Agents saved on a Host, or switch a running Agent to another one from Chat
 • Composer with the full iOS keyboard, Agent control keys and Agent Skills
 • Voice Input on the device from iOS 26, or with your own OpenAI, DeepInfra, ElevenLabs, SiliconFlow or compatible speech service
 • Changes: every uncommitted file in the Agent's checkout
@@ -23,7 +23,7 @@ FEATURES
 • Shell Terminals for every Workspace, with iOS Password AutoFill for password prompts
 • Photos and files staged onto the Host, with their paths in your draft
 • New Agent with Worktrees, Accounts and Launch Presets
-• Usage: Claude Code, Codex and Antigravity CLI Usage Limits and up to 30 days of Token Usage, with widgets
+• Usage: Claude Code, Codex and Antigravity CLI Usage Limits and up to 30 days of Token Usage, with each day's cost by project and widgets
 • End-to-end encrypted notifications when an Agent is Blocked or Done, and a Live Activity that tracks your Agents
 • Pairing by scanning a code, with an on-device Ed25519 key
 • SSH Jump Hosts, several routes per Host, and Tailscale, ZeroTier or EasyTier built in

@@ -26,6 +26,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Tap a Snippet in the **Snippets** sheet to insert it into the active input and close the sheet, and touch and hold a Snippet for **Edit** and **Delete**. Tapping a row while **Edit** mode is active still opens its editor. (PR #994)
 - Price `gpt-6-astra-healthcare`, `gpt-6.1-sol-healthcare`, `gpt-6.2-astra-healthcare` and `gpt-6.2-sol-healthcare` in Token Usage, and use the current, higher rates for `gemini-4-argon`, `gemini-4-carbon`, `gpt-5.6`, `gpt-5.6-sol` and `gpt-daybreak-blue-latest`. `claude-opus-4-8` Fast mode, which Anthropic removed, is no longer priced (price table 2026-12-03, in plugin 0.11.0 and Host Helper 0.5.17). (PR #984)
 - Find **New Agent**, **Rename Agent**, **Rename Workspace**, **Worktree Details** and **Close Agent** under **Agent** in the **More** menu at the top of an Agent's detail, so **Chat** offers them without bringing up the keyboard. The Composer's own **More** button is gone: its **Skills** and **Snippets** are in the Composer's **+** menu, and **Terminals** in the top **More** menu takes the place of **Open Terminal**. **Terminals**, **Changes** and **Files** sit side by side at the top of that menu, so it fits without scrolling.
 - Show the Terminals and Agents lists waiting for a Host to connect, reconnect or list what it runs as the link from your iPhone or iPad to the Host that an Agent detail shows, with no buttons under it and no search field above it, where they showed a spinner with **Show Host Issues** and **Retry**. Tap the Host's status in the corner to see what went wrong or retry. (PR #968)
@@ -38,6 +39,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Stop multiline Snippets from truncating with "…" right after the first line break in the **Snippets** sheet and tools keyboard; untitled Snippets now wrap across up to three lines in the sheet and two in the keyboard pane. (PR #994)
 - Stop the **Agents** list from flipping running Agents to **Saved** and jumping them to the bottom during weak-network drops or background suspension; recovering Hosts now hold their rows in place for 15 seconds, keep each Agent's last status and order if reconnecting takes longer, and refresh automatically once the connection returns. (PR #995)
 - Show Claude Code's Usage Limits for a Mac reached as a Herdr Core, tmux or Rex Host. They said they needed your own login on the Mac, even while you were logged in there. Needs the updated Host Helper (0.5.18), and someone logged in at the Mac's desktop. (PR #993)
 - Stop the **Terminals** list from briefly flashing **Connection Paused** when returning to the app after background suspension, or flashing **No Terminals** while a newly added Host or another Server on the same Host is still connecting; it now stays on the Host connecting state until terminals arrive or every Server settles. (PR #992)
