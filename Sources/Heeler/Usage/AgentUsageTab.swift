@@ -11,8 +11,11 @@ struct AgentUsageTabView: View {
     var body: some View {
         NavigationStack {
             AgentUsageDashboard(
-                entries: entries, scopeHostID: $scopeHostID, metric: $metric, limitsRequested: $limitsRequested)
-                .navigationTitle("Usage")
+                entries: entries,
+                scopeHostID: $scopeHostID,
+                metric: $metric,
+                limitsRequested: $limitsRequested,
+                usesInlineHeader: true)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         AgentUsageScopeMenu(entries: entries, scopeHostID: $scopeHostID)
