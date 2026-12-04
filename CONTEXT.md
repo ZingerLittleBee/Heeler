@@ -335,6 +335,13 @@ same Checkout shows the same Changes, never "what this Agent changed". Viewing
 Changes never modifies the Checkout.
 _Avoid_: diff, source control, Agent's changes, project changes
 
+**Commit History**:
+The commits reachable from a Checkout's HEAD, newest first, as read from the
+Host and shown beside its Changes. Heeler lists at most the latest 500. A
+commit opens to its message and the files it changed against its first
+parent. Reading Commit History never modifies the Checkout.
+_Avoid_: log, timeline, Agent's commits
+
 **Files**:
 A read-only look at the folders and files on an Agent's Host, opened from
 Agent detail and starting in the Agent's directory. It belongs to the Host, as

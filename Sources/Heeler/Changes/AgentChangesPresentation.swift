@@ -108,6 +108,7 @@ final class AgentChangesPresentation {
 
     private func leaveShown() {
         guard let shown = store else { return }
+        shown.history.closeOpened()
         store = nil
         handBack(shown)
     }
@@ -167,6 +168,14 @@ extension ConsoleStore {
             listUntrackedDirectory: { [weak self] request in
                 guard let self else { throw TransportError.cancelled }
                 return try await self.listUntrackedDirectory(request, on: hostID)
+            },
+            readCommitLog: { [weak self] request in
+                guard let self else { throw TransportError.cancelled }
+                return try await self.readCommitLog(request, on: hostID)
+            },
+            readCommit: { [weak self] request in
+                guard let self else { throw TransportError.cancelled }
+                return try await self.readCommit(request, on: hostID)
             },
             gate: gitExecGate(for: hostID),
             agentStatus: { [weak self] in

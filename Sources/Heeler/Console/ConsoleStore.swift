@@ -1237,6 +1237,22 @@ final class ConsoleStore {
         }
     }
 
+    func readCommitLog(
+        _ request: CommitLogRequest, on hostID: Host.ID
+    ) async throws -> CommitLogPage {
+        try await projection(for: hostID).withProjectReads { services in
+            try await services.readCommitLog(request)
+        }
+    }
+
+    func readCommit(
+        _ request: CommitDetailRequest, on hostID: Host.ID
+    ) async throws -> CommitDetail {
+        try await projection(for: hostID).withProjectReads { services in
+            try await services.readCommit(request)
+        }
+    }
+
     /// Composer's one-shot delivery source. Prompts borrow the Host's current
     /// Console connection rather than dialing a parallel connection or holding
     /// an RPC open for Agent completion.
