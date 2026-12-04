@@ -409,10 +409,11 @@ private struct ChatPendingBubble: View {
         VStack(alignment: .trailing, spacing: 4) {
             if echo.text.hasPrefix("!"), echo.text.count > 1 {
                 let command = String(echo.text.dropFirst()).trimmingCharacters(in: .whitespaces)
+                let spoken = "! \(command)"
                 ChatCommandBubble(
                     prefix: "!",
                     command: command,
-                    accessibilityText: String(localized: "You: ! \(command)"))
+                    accessibilityText: String(localized: "You: \(spoken)"))
                     .opacity(echo.state == .sending ? 0.6 : 1)
             } else {
                 ChatBubble {
