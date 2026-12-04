@@ -1060,16 +1060,24 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
         guard let index = layout.index(of: id) else { return }
         pendingScrollTarget = id
         if index < max(0, orderedIDs.count - 1) {
+            if latch.isUserScrolling, !collectionView.isTracking {
+                latch.userScrollEnded(isAtEnd: false)
+            }
             latch.disclosureSettled(isAtEnd: false)
         } else {
             latch.reset()
         }
+        releaseHoldIfBack()
+        guard let targetIndex = layout.index(of: id) else {
+            pendingScrollTarget = nil
+            return
+        }
         collectionView.layoutIfNeeded()
-        let targetY = centeredOffsetY(forIndex: index)
+        let targetY = centeredOffsetY(forIndex: targetIndex)
         collectionView.setContentOffset(CGPoint(x: 0, y: targetY), animated: animated)
         if !animated {
             collectionView.layoutIfNeeded()
-            let refinedY = centeredOffsetY(forIndex: index)
+            let refinedY = centeredOffsetY(forIndex: targetIndex)
             if abs(collectionView.contentOffset.y - refinedY) >= 1 {
                 collectionView.setContentOffset(CGPoint(x: 0, y: refinedY), animated: false)
             }
@@ -1197,6 +1205,7 @@ final class ChatSwarmListController<ItemID: Hashable & Sendable, Payload: Sendab
     }
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        guard scrollView.contentOffset.y > collectionView.minOffsetY + 0.5 else { return false }
         pendingScrollTarget = nil
         disclosureAnchor = nil
         latch.userScrollBegan()
