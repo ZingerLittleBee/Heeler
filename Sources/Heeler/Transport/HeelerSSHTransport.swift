@@ -3494,7 +3494,7 @@ actor HeelerSSHTransport: Transport {
         }
         return try await withRequestDeadline {
             try await self.environment.value {
-                if let seededEnvironment = self.seededEnvironment {
+                if let seededEnvironment = await self.seededEnvironment {
                     return seededEnvironment
                 }
                 if self.connection.serverIdentification?.contains("Windows") != true {
