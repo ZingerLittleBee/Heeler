@@ -1,4 +1,49 @@
 import Foundation
+import os
+
+enum PackedResourceArchive {
+    static func unpack(_ compressed: Data) -> [String: Data]? {
+        guard let raw = try? (compressed as NSData).decompressed(using: .lzma) as Data else {
+            return nil
+        }
+        return raw.withUnsafeBytes { buffer -> [String: Data]? in
+            let count = buffer.count
+            var offset = 0
+            var table: [String: Data] = [:]
+
+            func readLength() -> Int? {
+                guard offset + 4 <= count else { return nil }
+                let value = (UInt32(buffer[offset]) << 24)
+                    | (UInt32(buffer[offset + 1]) << 16)
+                    | (UInt32(buffer[offset + 2]) << 8)
+                    | UInt32(buffer[offset + 3])
+                offset += 4
+                return Int(value)
+            }
+
+            while offset < count {
+                guard let nameLength = readLength(), nameLength <= count - offset else {
+                    return nil
+                }
+                guard let name = String(bytes: buffer[offset..<(offset + nameLength)], encoding: .utf8) else {
+                    return nil
+                }
+                offset += nameLength
+                guard let dataLength = readLength(), dataLength <= count - offset else {
+                    return nil
+                }
+                let dataStart = offset
+                offset += dataLength
+                if let base = buffer.baseAddress {
+                    table[name] = Data(bytes: base.advanced(by: dataStart), count: dataLength)
+                } else {
+                    table[name] = Data()
+                }
+            }
+            return table
+        }
+    }
+}
 
 /// One redistribution notice the app ships: the component it covers, the
 /// licence identity, and that licence's verbatim text.
@@ -99,6 +144,10 @@ enum LicenseNoticeCatalog {
     static let noticesSubdirectory = "Notices"
     static let inventoryResourceName = "inventory"
     static let inventoryExtension = "json"
+    static let noticesArchiveResourceName = "notices"
+    static let noticesArchiveExtension = "lzma"
+
+    private static let archiveCache = OSAllocatedUnfairLock<[URL: [String: Data]]>(initialState: [:])
 
     /// Decode the audited inventory from `bundle`. Fails if the resource is
     /// missing, unreadable, or not a well-formed inventory document.
@@ -146,25 +195,7 @@ enum LicenseNoticeCatalog {
         in bundle: Bundle
     ) throws -> LicenseNotice {
         let fileName = entry.notice
-        let resourceName = (fileName as NSString).deletingPathExtension
-        let ext = (fileName as NSString).pathExtension
-        guard
-            let url = bundle.url(
-                forResource: resourceName,
-                withExtension: ext.isEmpty ? nil : ext,
-                subdirectory: noticesSubdirectory)
-        else {
-            throw LicenseNoticeCatalogError.noticeMissing(
-                componentID: entry.id, fileName: fileName)
-        }
-
-        let data: Data
-        do {
-            data = try Data(contentsOf: url)
-        } catch {
-            throw LicenseNoticeCatalogError.noticeMissing(
-                componentID: entry.id, fileName: fileName)
-        }
+        let data = try noticeData(for: entry, in: bundle)
 
         guard let text = String(data: data, encoding: .utf8) else {
             throw LicenseNoticeCatalogError.noticeNotUTF8(
@@ -182,6 +213,61 @@ enum LicenseNoticeCatalog {
             version: entry.version,
             source: entry.source,
             text: text)
+    }
+
+    private static func noticeData(
+        for entry: LicenseInventory.Entry,
+        in bundle: Bundle
+    ) throws -> Data {
+        let fileName = entry.notice
+        if let archiveURL = bundle.url(
+            forResource: noticesArchiveResourceName,
+            withExtension: noticesArchiveExtension,
+            subdirectory: noticesSubdirectory)
+        {
+            guard let archive = loadArchive(at: archiveURL), let data = archive[fileName] else {
+                throw LicenseNoticeCatalogError.noticeMissing(
+                    componentID: entry.id, fileName: fileName)
+            }
+            return data
+        }
+
+        let resourceName = (fileName as NSString).deletingPathExtension
+        let ext = (fileName as NSString).pathExtension
+        guard
+            let url = bundle.url(
+                forResource: resourceName,
+                withExtension: ext.isEmpty ? nil : ext,
+                subdirectory: noticesSubdirectory)
+        else {
+            throw LicenseNoticeCatalogError.noticeMissing(
+                componentID: entry.id, fileName: fileName)
+        }
+
+        do {
+            return try Data(contentsOf: url)
+        } catch {
+            throw LicenseNoticeCatalogError.noticeMissing(
+                componentID: entry.id, fileName: fileName)
+        }
+    }
+
+    private static func loadArchive(at url: URL) -> [String: Data]? {
+        if let cached = archiveCache.withLock({ $0[url] }) {
+            return cached
+        }
+        guard let compressed = try? Data(contentsOf: url),
+            let unpacked = PackedResourceArchive.unpack(compressed)
+        else {
+            return nil
+        }
+        return archiveCache.withLock { cache in
+            if let existing = cache[url] {
+                return existing
+            }
+            cache[url] = unpacked
+            return unpacked
+        }
     }
 
     // MARK: - Decoding

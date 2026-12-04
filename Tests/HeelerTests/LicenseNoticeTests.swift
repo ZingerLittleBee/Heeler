@@ -752,7 +752,7 @@ struct TerminalFontNoticeRelocationTests {
         #expect(families.contains("IBM Plex Mono"))
     }
 
-    @Test func fontFaceResourcesRemainAtTheBundleRoot() {
+    @Test func fontFaceResourcesRemainAtTheBundleRoot() throws {
         // Registration looks up faces by bare resource name with no
         // subdirectory. Licence files moved under Notices/; the faces must not
         // have followed them.
@@ -763,16 +763,9 @@ struct TerminalFontNoticeRelocationTests {
             #expect(Bundle.main.url(forResource: face, withExtension: "ttf") != nil)
         }
 
-        #expect(
-            Bundle.main.url(
-                forResource: "IBMPlexMono-OFL-1.1",
-                withExtension: "txt",
-                subdirectory: LicenseNoticeCatalog.noticesSubdirectory) != nil)
-        #expect(
-            Bundle.main.url(
-                forResource: "JetBrainsMono-OFL-1.1",
-                withExtension: "txt",
-                subdirectory: LicenseNoticeCatalog.noticesSubdirectory) != nil)
+        let noticeIDs = Set(try LicenseNoticeCatalog.bundledNotices().map(\.id))
+        #expect(noticeIDs.contains("IBMPlexMono"))
+        #expect(noticeIDs.contains("JetBrainsMono"))
     }
 }
 
