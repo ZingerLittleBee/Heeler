@@ -317,9 +317,7 @@ actor RexTerminalAttach {
     /// The last take or give back, which the next one waits for, so they
     /// never overlap and go out in the order they were asked.
     private var ownershipTail: Task<Void, Never>?
-    /// The take still out or waiting, which stopping lets go of.
-    private var pendingTake: Task<TerminalSizeTake, Never>?
-    /// The give back stopping started, which every stop waits for.
+    private var pendingTakes: [UUID: Task<TerminalSizeTake, Never>] = [:]
     private var finalGiveBack: Task<Void, Never>?
     /// A take of this client's is out, so whether an owner change heard
     /// meanwhile came before or after it is not known yet.
@@ -512,9 +510,10 @@ actor RexTerminalAttach {
             closeTask?.cancel()
             signalTask?.cancel()
             reports.finish()
-            // A take still out is let go of; whether it may have arrived
-            // decides whether there is anything to give back.
-            pendingTake?.cancel()
+            for take in pendingTakes.values {
+                take.cancel()
+            }
+            pendingTakes.removeAll()
             openingFit?.cancel()
             finalGiveBack = enqueueGiveBack()
         }
@@ -767,14 +766,20 @@ actor RexTerminalAttach {
     }
 
     private func enqueueTake(automatic: Bool) -> Task<TerminalSizeTake, Never> {
+        let id = UUID()
         let previous = ownershipTail
         let operation = Task { () -> TerminalSizeTake in
+            defer { self.finishPendingTake(id) }
             await previous?.value
             return await self.performTake(automatic: automatic)
         }
-        pendingTake = operation
+        pendingTakes[id] = operation
         ownershipTail = Task { _ = await operation.value }
         return operation
+    }
+
+    private func finishPendingTake(_ id: UUID) {
+        pendingTakes.removeValue(forKey: id)
     }
 
     /// The view stopped showing the terminal: a size it took is given back
