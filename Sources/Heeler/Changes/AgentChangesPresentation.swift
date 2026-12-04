@@ -131,9 +131,15 @@ extension AgentChangesPresentation {
         console: ConsoleStore
     ) -> AgentChangesPresentation {
         AgentChangesPresentation(row: (console.rowChanges, agentID)) { [console] fixedDirectory in
-            console.makeChangesStore(
+            let store = console.makeChangesStore(
                 agentID: agentID, hostID: hostID, fixedDirectory: fixedDirectory,
                 openingDirectory: openingDirectory)
+            if fixedDirectory == nil {
+                store.refreshAgentDirectory = { [weak console] in
+                    await console?.refreshTerminalInventory(on: hostID)
+                }
+            }
+            return store
         }
     }
 }
