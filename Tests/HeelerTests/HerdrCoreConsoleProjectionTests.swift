@@ -537,7 +537,7 @@ extension HeelerPluginUnavailableError: Equatable {}
 
     @Test func aListOffersNewOnEveryKindOfHost() {
         for listsTerminals in [false, true] {
-            #expect([Host]().offersNewItem(listsTerminals: listsTerminals, capabilities: \.capabilities))
+            #expect([HeelerCore.Host]().offersNewItem(listsTerminals: listsTerminals, capabilities: \.capabilities))
             #expect([tui].offersNewItem(listsTerminals: listsTerminals, capabilities: \.capabilities))
             #expect([core, tui].offersNewItem(listsTerminals: listsTerminals, capabilities: \.capabilities))
             #expect([core].offersNewItem(listsTerminals: listsTerminals, capabilities: \.capabilities))

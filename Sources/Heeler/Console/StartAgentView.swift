@@ -566,7 +566,7 @@ struct StartHostPickers: View {
             Picker("Server", selection: $selectedServerID) {
                 ForEach(servers) { @Sendable server in
                     Text(LaunchHostChoice.serverLabel(for: server))
-                        .tag(Host.ID?.some(server.id))
+                        .tag(Optional<Host.ID>.some(server.id))
                 }
             }
         }

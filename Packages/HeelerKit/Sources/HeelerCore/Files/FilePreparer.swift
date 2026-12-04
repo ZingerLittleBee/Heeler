@@ -288,10 +288,15 @@ package enum FileInbox {
     }
 
     private static func ensureDirectory(_ directory: URL, fileManager: FileManager) throws {
+        #if os(iOS)
+        let attributes: [FileAttributeKey: Any]? = [.protectionKey: FileProtectionType.complete]
+        #else
+        let attributes: [FileAttributeKey: Any]? = nil
+        #endif
         try fileManager.createDirectory(
             at: directory,
             withIntermediateDirectories: true,
-            attributes: [.protectionKey: FileProtectionType.complete])
+            attributes: attributes)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         var mutableDirectory = directory
@@ -299,9 +304,11 @@ package enum FileInbox {
     }
 
     private static func protectFile(_ url: URL, fileManager: FileManager) throws {
+        #if os(iOS)
         try fileManager.setAttributes(
             [.protectionKey: FileProtectionType.complete],
             ofItemAtPath: url.path)
+        #endif
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         var mutableURL = url
@@ -380,9 +387,11 @@ package actor FilePreparer: FilePreparing {
             guard size.int64Value <= maximumByteCount else {
                 throw FilePreparationError.sourceTooLarge
             }
+            #if os(iOS)
             try fileManager.setAttributes(
                 [.protectionKey: FileProtectionType.complete],
                 ofItemAtPath: destinationURL.path)
+            #endif
             var resourceValues = URLResourceValues()
             resourceValues.isExcludedFromBackup = true
             var mutableURL = destinationURL
@@ -431,10 +440,15 @@ package actor FilePreparer: FilePreparing {
         _ directory: URL,
         fileManager: FileManager
     ) throws {
+        #if os(iOS)
+        let attributes: [FileAttributeKey: Any]? = [.protectionKey: FileProtectionType.complete]
+        #else
+        let attributes: [FileAttributeKey: Any]? = nil
+        #endif
         try fileManager.createDirectory(
             at: directory,
             withIntermediateDirectories: true,
-            attributes: [.protectionKey: FileProtectionType.complete])
+            attributes: attributes)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         var mutableDirectory = directory

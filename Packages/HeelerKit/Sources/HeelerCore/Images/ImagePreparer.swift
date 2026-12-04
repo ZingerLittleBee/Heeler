@@ -218,10 +218,15 @@ package actor ImagePreparer: ImagePreparing {
     }
 
     private static func ensureDirectory(_ directory: URL, fileManager: FileManager) throws {
+        #if os(iOS)
+        let attributes: [FileAttributeKey: Any]? = [.protectionKey: FileProtectionType.complete]
+        #else
+        let attributes: [FileAttributeKey: Any]? = nil
+        #endif
         try fileManager.createDirectory(
             at: directory,
             withIntermediateDirectories: true,
-            attributes: [.protectionKey: FileProtectionType.complete])
+            attributes: attributes)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         var mutableDirectory = directory
@@ -235,9 +240,11 @@ package actor ImagePreparer: ImagePreparing {
     ) throws {
         do {
             try data.write(to: url, options: .atomic)
+            #if os(iOS)
             try fileManager.setAttributes(
                 [.protectionKey: FileProtectionType.complete],
                 ofItemAtPath: url.path)
+            #endif
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
             var mutableURL = url

@@ -2172,7 +2172,7 @@ struct AgentTerminalView: View {
     }
 
     static func displayTitle(for agent: ConsoleAgent) -> String {
-        agent.agent.title.isEmpty ? agent.agent.displayName : agent.agent.title
+        AgentTerminalDisplayTitle.title(for: agent)
     }
 }
 

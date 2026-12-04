@@ -46,7 +46,6 @@ ALLOWED_UI_HOSTING_TEST_FILES = frozenset({
 TARGET_SOURCE_DIRS: dict[str, tuple[str, ...]] = {
     "Heeler": (
         "Sources/Heeler",
-        "Sources/HeelerActivityCore",
         "Sources/HeelerUsageCore",
     ),
     "HeelerNotificationService": (
@@ -54,7 +53,6 @@ TARGET_SOURCE_DIRS: dict[str, tuple[str, ...]] = {
     ),
     "HeelerWidgets": (
         "Sources/HeelerWidgets",
-        "Sources/HeelerActivityCore",
         "Sources/HeelerUsageCore",
     ),
 }

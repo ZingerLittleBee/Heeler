@@ -10,6 +10,8 @@ struct HeelerApp: App {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
     init() {
+        OverlayRouteDefaults.register(OverlayNetworkRuntime.shared)
+        GitHubStore.registerClearLayoutCache { GitHubBodyView.clearLayoutCache() }
         guard !Self.isRunningTests else { return }
         PerfTrace.startIfEnabled()
         Task.detached(priority: .background) {

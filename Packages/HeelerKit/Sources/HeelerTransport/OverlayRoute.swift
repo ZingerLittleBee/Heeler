@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 package struct OverlayStream: Sendable {
     package let descriptor: Int32
@@ -22,6 +23,32 @@ package struct OverlayRoute: Sendable {
     ) {
         self.networkName = networkName
         self.dial = dial
+    }
+}
+
+package protocol OverlayRouteResolver: Sendable {
+    func route(for networkID: UUID) -> OverlayRoute
+}
+
+package enum OverlayRouteDefaults {
+    private static let resolver = Mutex<(any OverlayRouteResolver)?>(nil)
+
+    package static func register(_ value: any OverlayRouteResolver) {
+        resolver.withLock { $0 = value }
+    }
+
+    package static func current() -> any OverlayRouteResolver {
+        resolver.withLock { $0 } ?? UnconfiguredOverlayRouteResolver()
+    }
+}
+
+private struct UnconfiguredOverlayRouteResolver: OverlayRouteResolver {
+    func route(for networkID: UUID) -> OverlayRoute {
+        OverlayRoute(networkName: String(localized: "Overlay network")) { _, _, _ in
+            throw TransportError.overlayFailed(
+                network: String(localized: "Overlay network"),
+                reason: .notConfigured)
+        }
     }
 }
 

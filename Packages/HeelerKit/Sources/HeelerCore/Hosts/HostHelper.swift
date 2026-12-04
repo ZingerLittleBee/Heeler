@@ -97,7 +97,35 @@ package struct HostHelperBundle: Sendable, Equatable {
         if let archiveURL = bundle.url(forResource: resourceName, withExtension: archiveExtension) {
             loaded = try loadArchive(at: archiveURL)
         } else {
-            guard let root = bundle.url(forResource: resourceName, withExtension: nil) else {
+            let resolvedRoot: URL?
+            if let bundleRoot = bundle.url(forResource: resourceName, withExtension: nil) {
+                resolvedRoot = bundleRoot
+            } else {
+                #if os(macOS)
+                if bundle === Bundle.main {
+                    let candidate = URL(fileURLWithPath: #filePath)
+                        .deletingLastPathComponent()
+                        .deletingLastPathComponent()
+                        .deletingLastPathComponent()
+                        .deletingLastPathComponent()
+                        .deletingLastPathComponent()
+                        .deletingLastPathComponent()
+                        .appendingPathComponent("plugin/helper", isDirectory: true)
+                    if FileManager.default.fileExists(
+                        atPath: candidate.appendingPathComponent(HostHelperScript.manifestFileName).path)
+                    {
+                        resolvedRoot = candidate
+                    } else {
+                        resolvedRoot = nil
+                    }
+                } else {
+                    resolvedRoot = nil
+                }
+                #else
+                resolvedRoot = nil
+                #endif
+            }
+            guard let root = resolvedRoot else {
                 throw LoadError.missing
             }
             let manifestData: Data

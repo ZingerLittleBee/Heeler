@@ -147,6 +147,23 @@ extension SSHTransportSettings {
         host: HeelerCore.Host,
         credentials: SSHCredentials,
         hostKeyPolicy: HostKeyPolicy,
+        overlays: any OverlayRouteResolver = OverlayRouteDefaults.current(),
+        routeLeases: HostRouteLeases = .shared,
+        sftpRefusals: HostSFTPRefusals = .shared
+    ) {
+        self.init(
+            host: host,
+            credentials: credentials,
+            hostKeyPolicy: hostKeyPolicy,
+            overlayRoute: { overlays.route(for: $0) },
+            routeLeases: routeLeases,
+            sftpRefusals: sftpRefusals)
+    }
+
+    package init(
+        host: HeelerCore.Host,
+        credentials: SSHCredentials,
+        hostKeyPolicy: HostKeyPolicy,
         overlayRoute: (UUID) -> OverlayRoute,
         routeLeases: HostRouteLeases = .shared,
         sftpRefusals: HostSFTPRefusals = .shared

@@ -80,7 +80,7 @@ struct AgentChangesPresentationTests {
                 ])
     }
     @Test func insertingClosesChangesAndHandsTheReferenceBackExactlyOnce() async throws {
-        let read = try ChangesStoreTests.read(GitProbeRecordings.subdir)
+        let read = try ChangesStoreFixture.read(GitProbeRecordings.subdir)
         let presentation = AgentChangesPresentation {
             ChangesStore(directory: { "/home/dev/src/app/pkg" }) { _ in read }
         }
@@ -101,7 +101,7 @@ struct AgentChangesPresentationTests {
     }
 
     @Test func worktreeInsertionsStayAbsoluteAndAnOrdinaryBackInsertsNothing() async throws {
-        let read = try ChangesStoreTests.read(GitProbeRecordings.subdir)
+        let read = try ChangesStoreFixture.read(GitProbeRecordings.subdir)
         let presentation = AgentChangesPresentation(makeStoreIn: { directory in
             ChangesStore(directory: { directory }) { _ in read }
         })

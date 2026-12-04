@@ -128,10 +128,10 @@ struct BlockedCardStoreTests {
     }
 
     @Test func aRexQuestionFormChecksItsRecordedCallBeforeEveryPageAndField() async throws {
-        let tui = FakeQuestionTUI(.codex, QuestionFormTests.codexQuestions)
+        let tui = FakeQuestionTUI(.codex, QuestionFormFixtures.codexQuestions)
         let io = BlockedScreenIO(readScreen: { await tui.read() }, sendKeys: { await tui.send($0) }, paste: { await tui.paste($0) })
         let store = BlockedCardStore(program: .codex, io: io, clock: ManualClock().clock)
-        let original = QuestionFormTests.codexRequest
+        let original = QuestionFormFixtures.codexRequest
         var replacement = original
         replacement.callID = "call_next"
         replacement.entryID = ChatEntryID("call_next")

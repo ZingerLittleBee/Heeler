@@ -55,9 +55,6 @@ targets:
           # Bundled as a folder reference below so notice files stay under
           # Notices/ in the app bundle rather than flattening to the root.
           - Resources/Notices
-      # Live Activity attributes + details envelope (shared with HeelerWidgets).
-      - Sources/HeelerActivityCore
-      # Usage formats and the widgets' snapshot (shared with HeelerWidgets).
       - Sources/HeelerUsageCore
       # Widget views double-included so Xcode can host their #Preview gallery
       # in the app target (plain previews are unsupported inside app-extension
@@ -174,6 +171,8 @@ targets:
         product: HeelerChatCore
       - package: HeelerKit
         product: HeelerTransport
+      - package: HeelerKit
+        product: HeelerDomain
       - package: HeelerSSH
       - package: HeelerOverlay
       - package: GhosttyTerminal
@@ -234,7 +233,6 @@ targets:
     platform: iOS
     sources:
       - Sources/HeelerWidgets
-      - Sources/HeelerActivityCore
       - Sources/HeelerUsageCore
       - Sources/Heeler/Console/AgentStatusPalette.swift
     entitlements:
@@ -283,6 +281,7 @@ targets:
       - path: Packages/HeelerKit/Tests/HeelerCoreTestSupport
       - path: Packages/HeelerKit/Tests/HeelerChatCoreTestSupport
       - path: Packages/HeelerKit/Tests/HeelerTransportTestSupport
+      - path: Packages/HeelerKit/Tests/HeelerDomainTestSupport
       # Shared Pairing Code vectors (ADR 0007): the same file the Node plugin
       # tests consume, bundled so the Swift tests cannot drift from it.
       - path: plugin/test-vectors/pairing-code-v1.json
@@ -359,6 +358,8 @@ targets:
         product: HeelerChatCore
       - package: HeelerKit
         product: HeelerTransport
+      - package: HeelerKit
+        product: HeelerDomain
       - package: HeelerSSH
       - package: HeelerOverlay
       - package: GhosttyTerminal
@@ -385,6 +386,8 @@ targets:
         product: HeelerChatCore
       - package: HeelerKit
         product: HeelerTransport
+      - package: HeelerKit
+        product: HeelerDomain
       - package: HeelerSSH
       # Rex terminal streams are compared through Heeler's own emulator.
       - package: GhosttyTerminal

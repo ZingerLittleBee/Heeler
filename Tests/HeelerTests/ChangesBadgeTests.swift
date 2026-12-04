@@ -18,7 +18,7 @@ struct ChangesBadgeTests {
             String(decoding: GitProbeRecordings.tracking.stdout, as: UTF8.self)
                 .replacingOccurrences(of: "3\t1\tapp.txt", with: "\(added)\t\(removed)\tapp.txt")
                 .utf8)
-        return try ChangesStoreTests.read((stdout, GitProbeRecordings.tracking.stderr))
+        return try ChangesStoreFixture.read((stdout, GitProbeRecordings.tracking.stderr))
     }
 
     private static func badge(_ changes: CheckoutChanges) -> ChangesBadge? {
@@ -43,7 +43,7 @@ struct ChangesBadgeTests {
     }
 
     @Test func hidesWhenNothingIsReadCleanOrFailed() throws {
-        let clean = try ChangesStoreTests.read(GitProbeRecordings.clean).changes
+        let clean = try ChangesStoreFixture.read(GitProbeRecordings.clean).changes
         #expect(clean.isClean)
         let phases: [ChangesStore.Phase] = [
             .loading, .loaded(clean), .notAGitWorkingTree, .failed("fatal: broken"), .gitMissing,
@@ -764,7 +764,7 @@ struct AgentRowChangesTests {
     @Test func worktreeChangesOfAnotherCheckoutLeaveTheRowReading() async throws {
         let rowRead = try ChangesBadgeTests.read(added: 12, removed: 7)
         let exited = try ChangesBadgeTests.read(added: 2, removed: 0)
-        let elsewhere = try ChangesStoreTests.read(GitProbeRecordings.worktree)
+        let elsewhere = try ChangesStoreFixture.read(GitProbeRecordings.worktree)
         let reads = DirectoryReads([
             Self.trackingDirectory: [rowRead, exited],
             Self.otherCheckoutDirectory: [elsewhere],
@@ -802,8 +802,8 @@ struct AgentRowChangesTests {
     /// neither stand in for the row nor hand it their read.
     @Test func worktreeChangesAroundANestedRepositoryLeaveTheRowItsOwn() async throws {
         let nested = Self.trackingDirectory + "/vendor/lib"
-        let rowRead = try ChangesStoreTests.read(GitProbeRecordings.worktree)
-        let exited = try ChangesStoreTests.read(GitProbeRecordings.worktree)
+        let rowRead = try ChangesStoreFixture.read(GitProbeRecordings.worktree)
+        let exited = try ChangesStoreFixture.read(GitProbeRecordings.worktree)
         let around = try ChangesBadgeTests.read(added: 10, removed: 0)
         #expect(rowRead.changes.checkout != around.changes.checkout)
         let reads = DirectoryReads([
@@ -851,7 +851,7 @@ struct AgentRowChangesTests {
         let rowRead = try ChangesBadgeTests.read(added: 12, removed: 7)
         let opened = try ChangesBadgeTests.read(added: 15, removed: 9)
         let exited = try ChangesBadgeTests.read(added: 2, removed: 0)
-        let moved = try ChangesStoreTests.read(GitProbeRecordings.worktree)
+        let moved = try ChangesStoreFixture.read(GitProbeRecordings.worktree)
         #expect(moved.changes.checkout.topLevel == Data(Self.otherCheckoutDirectory.utf8))
         let reads = DirectoryReads([
             Self.trackingDirectory: [rowRead, opened, exited],
@@ -900,7 +900,7 @@ struct AgentRowChangesTests {
         let rowRead = try ChangesBadgeTests.read(added: 12, removed: 7)
         let opened = try ChangesBadgeTests.read(added: 15, removed: 9)
         let exited = try ChangesBadgeTests.read(added: 2, removed: 0)
-        let moved = try ChangesStoreTests.read(GitProbeRecordings.worktree)
+        let moved = try ChangesStoreFixture.read(GitProbeRecordings.worktree)
         let reads = DirectoryReads([
             Self.trackingDirectory: [rowRead, opened, exited],
             Self.otherCheckoutDirectory: [moved],

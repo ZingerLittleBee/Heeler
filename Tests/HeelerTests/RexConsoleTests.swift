@@ -1022,9 +1022,9 @@ struct RexConsoleTests {
     /// A Rex terminal opens through the Console's runner: it paints and goes
     /// live, and takes input from that first paint (ADRs 0051 and 0052).
     @Test func aRexTerminalOpensAndTakesInput() async throws {
-        let rig = RexTerminalAttachTests.Rig()
+        let rig = RexTerminalAttachRig()
         let server = await rig.server()
-        await server.answer(RexTerminalInputTests.write, with: .result(["bytes_written": 3]))
+        await server.answer(RexTerminalAttachRig.write, with: .result(["bytes_written": 3]))
         let host = await rig.host([.server(server)])
         let console = store(rexConnect: { socket, previous in
             try await RexSSHTransport.connect(over: host, socket: socket, resuming: previous, options: .testing)
@@ -1059,7 +1059,7 @@ struct RexConsoleTests {
     /// nothing dials again. Another socket is another Host.
     @Test func aSocketNotedForTheFirstTimeKeepsTheConnection() async throws {
         let rex = rex
-        let rig = RexTerminalAttachTests.Rig()
+        let rig = RexTerminalAttachRig()
         let server = await rig.server()
         let socket = try #require(rex.rexSocket)
         let host = ScriptedRexHost(

@@ -83,11 +83,11 @@ struct ChangesStoreLineCountsTests {
 
     @Test func aRefreshReplacesCountsWithoutChangingRowIdentity() async throws {
         let transport = ScriptedTransport()
-        let first = try ChangesStoreTests.read(GitProbeRecordings.tracking)
+        let first = try ChangesStoreFixture.read(GitProbeRecordings.tracking)
         // Script a subsequent read of the same paths with different counts.
         let updated = Data(String(decoding: GitProbeRecordings.tracking.stdout, as: UTF8.self)
             .replacingOccurrences(of: "3\t1\tapp.txt", with: "5\t2\tapp.txt").utf8)
-        let second = try ChangesStoreTests.read((updated, GitProbeRecordings.tracking.stderr))
+        let second = try ChangesStoreFixture.read((updated, GitProbeRecordings.tracking.stderr))
         await transport.scriptChangesReads([.success(first), .success(second)])
         let store = Self.store(transport)
         await store.appear()
@@ -106,7 +106,7 @@ struct ChangesStoreLineCountsTests {
     }
 
     @Test func countsProvideDisplayAndVoiceOverTextForTheTooLargeDiffSeam() throws {
-        let changes = try ChangesStoreTests.read(GitProbeRecordings.rewrittenRename).changes
+        let changes = try ChangesStoreFixture.read(GitProbeRecordings.rewrittenRename).changes
         let file = try #require(changes.files.first)
         #expect(file.lineCounts?.summary == "+41 −20 lines")
         #expect(file.lineCounts?.accessibilityLabel == "41 lines added, 20 lines removed")
@@ -118,7 +118,7 @@ struct ChangesStoreLineCountsTests {
 
     private func load(_ recording: (stdout: Data, stderr: Data)) async throws -> CheckoutChanges {
         let transport = ScriptedTransport()
-        await transport.scriptChangesReads([.success(try ChangesStoreTests.read(recording))])
+        await transport.scriptChangesReads([.success(try ChangesStoreFixture.read(recording))])
         let store = Self.store(transport)
         await store.appear()
         guard case .loaded(let changes) = store.phase else {

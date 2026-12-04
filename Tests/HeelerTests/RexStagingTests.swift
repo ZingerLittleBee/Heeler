@@ -451,7 +451,7 @@ struct RexStagingTests {
         let connection = ScriptedRexHost(
             control: [.server(server)], data: [.server(FakeRexServer(), welcome: nil)], admission: admission,
             processes: { _ in [:] })
-        let dialer = RexHostSessionTests.Dialer([connection])
+        let dialer = RexHostSessionDialer([connection])
         let session = RexHostSession(
             storedSocket: Self.rex.rexSocket, connect: { try await dialer.dial($0, $1) },
             reconnectPolicy: ReconnectPolicy(initialDelay: .milliseconds(10), multiplier: 1, maxDelay: .milliseconds(10)))

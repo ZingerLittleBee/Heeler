@@ -1,6 +1,8 @@
 import Foundation
 import HeelerOverlay
 
+extension OverlayNetworkRuntime: OverlayRouteResolver {}
+
 extension OverlayStream {
     init(_ stream: OverlayDialedStream) {
         self.init(descriptor: stream.descriptor, release: stream.release)
@@ -26,24 +28,5 @@ extension TransportError {
         case .invalidDestination(let detail):
             self = .overlayFailed(network: network, reason: .invalidDestination(detail))
         }
-    }
-}
-
-extension SSHTransportSettings {
-    init(
-        host: Host,
-        credentials: SSHCredentials,
-        hostKeyPolicy: HostKeyPolicy,
-        overlays: OverlayNetworkRuntime = .shared,
-        routeLeases: HostRouteLeases = .shared,
-        sftpRefusals: HostSFTPRefusals = .shared
-    ) {
-        self.init(
-            host: host,
-            credentials: credentials,
-            hostKeyPolicy: hostKeyPolicy,
-            overlayRoute: { overlays.route(for: $0) },
-            routeLeases: routeLeases,
-            sftpRefusals: sftpRefusals)
     }
 }

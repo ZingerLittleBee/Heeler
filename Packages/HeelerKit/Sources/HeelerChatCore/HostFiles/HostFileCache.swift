@@ -67,7 +67,13 @@ package actor HostFileCache: DeviceCache {
     private static let versionDirectory = "v1"
     private static let downloadsDirectory = "Downloads"
     private static let openersFile = "openers.json"
+    #if os(iOS)
     private static let protection = FileProtectionType.completeUnlessOpen
+    private static let writeOptions: Data.WritingOptions = [.atomic, .completeFileProtectionUnlessOpen]
+    #else
+    private static let protection = FileProtectionType.none
+    private static let writeOptions: Data.WritingOptions = [.atomic]
+    #endif
 
     private let root: URL
     private let policy: Policy
@@ -191,7 +197,7 @@ package actor HostFileCache: DeviceCache {
             let download = try? newDownload(named: name)
         else { return nil }
         do {
-            try data.write(to: download, options: [.atomic, .completeFileProtectionUnlessOpen])
+            try data.write(to: download, options: Self.writeOptions)
         } catch {
             Self.logFailure("write", error)
             discard(download)
@@ -392,7 +398,7 @@ package actor HostFileCache: DeviceCache {
         }
         do {
             let data = try JSONEncoder().encode(paths.mapValues { $0.sorted() })
-            try data.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
+            try data.write(to: url, options: Self.writeOptions)
         } catch {
             Self.logFailure("write openers", error)
         }

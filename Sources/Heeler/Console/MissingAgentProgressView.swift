@@ -105,12 +105,6 @@ struct MissingAgentProgressView: View {
     }
 }
 
-enum HostLink: Hashable {
-    case opening
-    case broken
-    case open
-}
-
 struct HostLinkStatus: View {
     let link: HostLink
     let hostName: String?

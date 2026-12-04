@@ -9,7 +9,38 @@ import Testing
 /// control client in a session of Heeler's own, and the Pane reaches the
 /// terminal as a first paint and then its own output. The watched Pane is
 /// `tail -f` of a file on the Host, so a test prints into it by appending.
-extension TmuxTransportE2ETests {
+@Suite("tmux real SSH attach", .enabled(if: RealSSHFixture.gate(TmuxSSHFixture.isConfigured),
+    "requires scripts/fixtures/tmux-ssh.py"), E2ESuiteScope())
+struct TmuxAttachE2ETests {
+    @MainActor
+    private func console(
+        over fixture: TmuxSSHFixture, on defaults: UserDefaults
+    ) throws -> (ConsoleStore, Host) {
+        let pace = Duration.milliseconds(200)
+        let host = Host(
+            address: fixture.configuration.host, port: Int(fixture.configuration.port),
+            username: fixture.configuration.username, serverKind: .tmux, sessionName: fixture.socketName,
+            tmuxPaths: try fixture.paths())
+        let store = ConsoleStore(
+            pins: PinnedAgentsStore(defaults: defaults),
+            makeSession: { _, subscriptions in
+                EventsSession(
+                    subscriptions: subscriptions,
+                    connect: { throw TransportError.sshUnreachable(detail: "not a Herdr TUI Host") },
+                    keepalive: nil)
+            },
+            makeTmuxSession: { host in
+                TmuxHostSession(
+                    storedPaths: host.storedTmuxPaths,
+                    connect: { paths in
+                        try await fixture.connectTmux(storedPaths: paths)
+                    },
+                    reconnectPolicy: ReconnectPolicy(initialDelay: pace, multiplier: 1, maxDelay: pace),
+                    keepalive: KeepalivePolicy(interval: pace))
+            },
+            coreHostMemory: HerdrCoreHostMemory(defaults: defaults))
+        return (store, host)
+    }
     /// A Pane following a new file, started by `words`, which name where it
     /// goes. Its program is given as words of their own, so tmux runs it
     /// without the account's shell.
