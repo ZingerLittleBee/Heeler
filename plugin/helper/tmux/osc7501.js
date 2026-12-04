@@ -8,7 +8,7 @@ const DCS_PREFIX = Buffer.from("\x1bPtmux;", "ascii");
 const MAX_PAYLOAD_BYTES = 16 * 1024;
 const MAX_DCS_BYTES = 64 * 1024;
 const VALID_STATES = new Set(["idle", "working", "blocked", "done", "error", "clear"]);
-const TOKEN_PATTERN = /^[\x21-\x7e]+$/;
+const TOKEN_PATTERN = /^[\x21\x22\x24-\x2b\x2d-\x7c\x7e]+$/;
 const BASE64_PATTERN = /^[A-Za-z0-9+/=_-]+$/;
 
 function parseOsc7501Payload(bytes) {

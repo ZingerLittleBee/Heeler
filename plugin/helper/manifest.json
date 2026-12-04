@@ -243,7 +243,7 @@
     },
     {
       "path": "tmux/osc7501.js",
-      "sha256": "e0f6fd597e1ca8d76a2d2ee2f5455f9bb92b7fb183297af4e55f4fc45525a004"
+      "sha256": "269c7d18628a98cbade1f73e0779665b482c0f9f0b259ca08c5e9f5a454e6005"
     },
     {
       "path": "tmux/pipe-pane-worker.js",
