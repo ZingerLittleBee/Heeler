@@ -143,6 +143,7 @@ final class GitHubSendStore {
     private(set) var state = State.choosing
 
     @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var checkoutReadToken = 0
     @ObservationIgnored private let readCheckouts: ([String]) async -> [String: GitHubCheckout]
     @ObservationIgnored private let deliver: (String, ConsoleAgent.ID) async throws -> Void
 
@@ -172,12 +173,17 @@ final class GitHubSendStore {
     /// Reads the directories not read yet. The Agents show unmarked until
     /// it answers, and stay so if it does not.
     func readCheckouts(of directories: [String]) async {
-        let unread = directories.filter { checkouts[$0] == nil }
+        var seen: Set<String> = []
+        let unread = directories.filter { checkouts[$0] == nil && seen.insert($0).inserted }
         guard !unread.isEmpty else { return }
+        checkoutReadToken += 1
+        let token = checkoutReadToken
         isReadingCheckouts = true
         let found = await readCheckouts(unread)
         checkouts.merge(found) { _, new in new }
-        isReadingCheckouts = false
+        if checkoutReadToken == token {
+            isReadingCheckouts = false
+        }
     }
 
     func send(_ message: String, to id: ConsoleAgent.ID) async {

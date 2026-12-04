@@ -43,7 +43,7 @@ final class GitHubMediaLoader {
     static let shared = GitHubMediaLoader()
 
     /// What GitHub accepts as an upload is smaller.
-    static let maximumBytes = 20 << 20
+    nonisolated static let maximumBytes = 20 << 20
 
     private let images = NSCache<NSString, Box<GitHubLoadedImage>>()
     private let bodies = NSCache<NSString, NSData>()
@@ -53,7 +53,7 @@ final class GitHubMediaLoader {
     private var available = 4
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
-    private static let session: URLSession = {
+    private nonisolated static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
@@ -141,10 +141,31 @@ final class GitHubMediaLoader {
         return poster
     }
 
-    private static func fetch(_ url: URL) async throws -> (Data, Int) {
+    private nonisolated static func fetch(_ url: URL) async throws -> (Data, Int) {
         do {
-            let (data, response) = try await session.data(from: url)
-            return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+            let (bytes, response) = try await session.bytes(from: url)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard (200..<300).contains(status) else {
+                return (Data(), status)
+            }
+            if response.expectedContentLength > Int64(maximumBytes) {
+                throw GitHubMediaFailure.tooLarge
+            }
+            var data = Data()
+            if response.expectedContentLength > 0 {
+                data.reserveCapacity(min(Int(response.expectedContentLength), 256 << 10))
+            }
+            for try await byte in bytes {
+                guard data.count < maximumBytes else {
+                    throw GitHubMediaFailure.tooLarge
+                }
+                data.append(byte)
+            }
+            return (data, status)
+        } catch let failure as GitHubMediaFailure {
+            throw failure
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             throw GitHubMediaFailure.unavailable
         }
