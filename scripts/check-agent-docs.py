@@ -149,7 +149,8 @@ def anchors(text: str) -> set[str]:
 
 
 def navigation_sources(root: Path) -> list[Path]:
-    return [root / "CLAUDE.md", root / "CONTRIBUTING.md", *sorted({
+    roots = [path for path in (root / "CLAUDE.md", root / "CONTRIBUTING.md") if path.exists()]
+    return [*roots, *sorted({
         *root.glob("docs/agents/**/*.md"), *root.glob("docs/adr/**/*.md"),
     })]
 

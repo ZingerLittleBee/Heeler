@@ -439,8 +439,8 @@ enum OMPDialogParser {
     /// (indent 3 inside the box's 1-space padding).
     private static func isHTMLBarLine(_ line: OMPPanel.Line) -> Bool {
         guard line.indent == 3, line.text.hasPrefix("│") else { return false }
-        let after = line.text.dropFirst()
-        return after.isEmpty || ScreenRow.isBlank(after.first!)
+        guard let first = line.text.dropFirst().first else { return true }
+        return ScreenRow.isBlank(first)
     }
 
     /// Whether `line` starts an open HTML form radio/checkbox option row.
