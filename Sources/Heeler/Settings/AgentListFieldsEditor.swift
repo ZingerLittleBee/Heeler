@@ -240,6 +240,14 @@ final class AgentListFieldsEditor {
         }
         if case .filled = state {
             save()
+            if isEditing {
+                if !wasEditing {
+                    discardKeepingError()
+                } else {
+                    syncStates[hostID] = nil
+                }
+                return
+            }
         } else if !wasEditing {
             cancel()
         }

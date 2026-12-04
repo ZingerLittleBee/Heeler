@@ -319,9 +319,12 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             if status != .connected { invalidateInventory() }
             publish()
         case .snapshot(let snapshot, let coreID):
-            // Pins go first: a crash in between still finds another core next time.
             if let known = memory.coreID(for: host.id), known != coreID {
                 pins.removePins(hostID: host.id)
+                lastKnownAgentsByPane = [:]
+                shownAgents = []
+                droppedPicks = [:]
+                droppedLaunchHints = [:]
                 chatTypings = [:]
             }
             memory.noteCore(coreID, for: host.id)
@@ -1621,6 +1624,22 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
 
     func readAgentScreen(_ paneID: String) async throws -> ANSIScreen {
         try await chatTyping(at: paneID).readScreen()
+    }
+
+    func readTerminalScreen(_ paneID: String) async throws -> ANSIScreen {
+        let sleep = chatTypingClock.sleep
+        let viewer = try await AsyncDeadline.run(for: HerdrCoreComposerSend.stepTimeout, sleep: sleep) {
+            try await self.openChatViewer(at: paneID, as: .observe)
+        }
+        defer { Task { await viewer.end() } }
+        return try await AsyncDeadline.run(for: HerdrCoreComposerSend.stepTimeout, sleep: sleep) {
+            var paint = HerdrCoreFirstPaint()
+            for try await output in viewer.output {
+                viewer.outputConsumed(output.count)
+                if let screen = paint.receive(output) { return screen }
+            }
+            throw TransportError.cancelled
+        }
     }
 
     func sendAgentKeys(_ keys: [String], to paneID: String) async throws {

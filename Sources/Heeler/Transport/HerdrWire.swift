@@ -12,7 +12,12 @@ enum HerdrWire {
 
     /// Encodes a single request line with a params payload.
     static func requestLine<P: Encodable>(id: String, method: String, params: P) throws -> String {
-        let request = Request(id: id, method: method, params: params)
+        try encodeRequestLine(id: id, method: method, params: params)
+    }
+
+    @inline(never)
+    private static func encodeRequestLine(id: String, method: String, params: any Encodable) throws -> String {
+        let request = EncodedRequest(id: id, method: method, params: params)
         let data: Data
         do {
             data = try JSONEncoder().encode(request)
@@ -57,33 +62,64 @@ enum HerdrWire {
     static func decodeResult<R: Decodable>(
         _ type: R.Type, fromResponseLine data: Data, requestID: String
     ) throws -> R {
-        let lineData = Data(data.prefix(while: { $0 != 0x0A }))
+        let lineData = firstLineData(from: data)
         let envelope: ResponseEnvelope<R>
         do {
             envelope = try JSONDecoder().decode(ResponseEnvelope<R>.self, from: lineData)
         } catch {
-            let preview = String(decoding: lineData.prefix(200), as: UTF8.self)
-            throw TransportError.malformedResponse(String(localized: "undecodable response line: \(preview)"))
+            throw undecodableResponseError(lineData: lineData)
         }
-        // Errors are attributable to the connection's sole in-flight request
-        // even when id correlation is off (empty id, subscribe probe ids).
-        if let error = envelope.error {
-            throw error
-        }
-        guard envelope.id == requestID else {
-            throw TransportError.malformedResponse(
-                String(localized: "response id \(envelope.id ?? "<none>") does not match request id \(requestID)"))
-        }
+        try validateResponseHeader(id: envelope.id, error: envelope.error, requestID: requestID)
         guard let result = envelope.result else {
-            throw TransportError.malformedResponse(String(localized: "response has neither result nor error"))
+            throw missingResultError()
         }
         return result
     }
 
-    private struct Request<P: Encodable>: Encodable {
+    @inline(never)
+    private static func firstLineData(from data: Data) -> Data {
+        Data(data.prefix(while: { $0 != 0x0A }))
+    }
+
+    @inline(never)
+    private static func undecodableResponseError(lineData: Data) -> TransportError {
+        let preview = String(decoding: lineData.prefix(200), as: UTF8.self)
+        return TransportError.malformedResponse(String(localized: "undecodable response line: \(preview)"))
+    }
+
+    @inline(never)
+    private static func validateResponseHeader(
+        id: String?, error: HerdrAPIError?, requestID: String
+    ) throws {
+        if let error {
+            throw error
+        }
+        guard id == requestID else {
+            throw TransportError.malformedResponse(
+                String(localized: "response id \(id ?? "<none>") does not match request id \(requestID)"))
+        }
+    }
+
+    @inline(never)
+    private static func missingResultError() -> TransportError {
+        TransportError.malformedResponse(String(localized: "response has neither result nor error"))
+    }
+
+    private struct EncodedRequest: Encodable {
         let id: String
         let method: String
-        let params: P
+        let params: any Encodable
+
+        private enum CodingKeys: String, CodingKey {
+            case id, method, params
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(method, forKey: .method)
+            try container.encode(params, forKey: .params)
+        }
     }
 
     /// The empty `params` object herdr expects on parameterless methods.

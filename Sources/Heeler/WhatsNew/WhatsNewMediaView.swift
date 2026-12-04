@@ -41,11 +41,17 @@ struct WhatsNewMediaView: View {
         return Bundle.main.url(forResource: name, withExtension: "mp4")
     }
 
+    private var posterImage: UIImage? {
+        Bundle.main.url(forResource: media.posterName, withExtension: "webp")
+            .flatMap { UIImage(contentsOfFile: $0.path) }
+            ?? UIImage(named: media.posterName)
+    }
+
     private func artwork(playing url: URL?) -> some View {
         Color(.secondarySystemBackground)
             .aspectRatio(Self.aspectRatio, contentMode: .fit)
             .overlay {
-                if let poster = UIImage(named: media.posterName) {
+                if let poster = posterImage {
                     Image(uiImage: poster)
                         .resizable()
                         .scaledToFill()

@@ -201,23 +201,99 @@ private struct ChatCandidatePreviewView: View {
 }
 
 struct ChatPreviewTimeline: View {
+    private struct CachedBlocks: Equatable {
+        let text: String
+        let blocks: [ChatMarkdownBlock]
+    }
+
+    private struct PendingEntry: Sendable {
+        let id: ChatEntryID
+        let text: String
+    }
+
+    private struct ParsedEntry: Sendable {
+        let id: ChatEntryID
+        let text: String
+        let blocks: [ChatMarkdownBlock]
+    }
+
     let entries: [ChatEntry]
+
+    @State private var parsedBlocks: [ChatEntryID: CachedBlocks] = [:]
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 ForEach(entries) { entry in
-                    PreviewRow(entry: entry)
+                    PreviewRow(entry: entry, cachedBlocks: cachedBlocks(for: entry))
                 }
             }
             .padding()
         }
         .defaultScrollAnchor(.bottom)
+        .task(id: entries) {
+            await parseAssistantBlocks()
+        }
+    }
+
+    private func cachedBlocks(for entry: ChatEntry) -> [ChatMarkdownBlock]? {
+        guard case .assistant(let message) = entry.content,
+            let cached = parsedBlocks[entry.id],
+            cached.text == message.text
+        else { return nil }
+        return cached.blocks
+    }
+
+    private func parseAssistantBlocks() async {
+        let validIDs = Set(entries.map(\.id))
+        parsedBlocks = parsedBlocks.filter { validIDs.contains($0.key) }
+        var pending: [PendingEntry] = []
+        for entry in entries.reversed() {
+            guard case .assistant(let message) = entry.content else { continue }
+            if parsedBlocks[entry.id]?.text == message.text { continue }
+            pending.append(PendingEntry(id: entry.id, text: message.text))
+        }
+        guard !pending.isEmpty else { return }
+        let initialBatch = Array(pending.prefix(8))
+        let remaining = Array(pending.dropFirst(8))
+        let first = await Self.parseChunk(initialBatch)
+        guard !Task.isCancelled else { return }
+        for item in first {
+            parsedBlocks[item.id] = CachedBlocks(text: item.text, blocks: item.blocks)
+        }
+        guard !remaining.isEmpty else { return }
+        let rest = await Self.parseChunk(remaining)
+        guard !Task.isCancelled else { return }
+        for item in rest {
+            parsedBlocks[item.id] = CachedBlocks(text: item.text, blocks: item.blocks)
+        }
+    }
+
+    private static func parseChunk(_ items: [PendingEntry]) async -> [ParsedEntry] {
+        let task = Task.detached(priority: .userInitiated) {
+            var built: [ParsedEntry] = []
+            built.reserveCapacity(items.count)
+            for item in items {
+                if Task.isCancelled { break }
+                built.append(
+                    ParsedEntry(
+                        id: item.id,
+                        text: item.text,
+                        blocks: ChatMarkdown.blocks(from: item.text)))
+            }
+            return built
+        }
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 }
 
 private struct PreviewRow: View {
     let entry: ChatEntry
+    let cachedBlocks: [ChatMarkdownBlock]?
 
     var body: some View {
         switch entry.content {
@@ -228,7 +304,13 @@ private struct PreviewRow: View {
                 .background(.fill.secondary, in: .rect(cornerRadius: 12, style: .continuous))
                 .frame(maxWidth: .infinity, alignment: .trailing)
         case .assistant(let message):
-            ChatMarkdownView(blocks: ChatMarkdown.blocks(from: message.text))
+            if let cachedBlocks {
+                ChatMarkdownView(blocks: cachedBlocks)
+            } else {
+                Text(verbatim: message.text)
+                    .font(.body)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         default:
             EmptyView()
         }

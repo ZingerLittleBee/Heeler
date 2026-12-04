@@ -315,37 +315,45 @@ actor RexControlLink {
     /// `CancellationError`. A call that fails by its deadline or is
     /// cancelled leaves the link usable; a late answer to it is skipped.
     func call(_ method: String, deadline: Duration? = nil) async throws -> RexResponse {
-        try await call(method, payload: JSONValue?.none, deadline: deadline)
+        try await callErased(method, payload: nil, deadline: deadline)
     }
 
     func call<Payload: Encodable & Sendable>(_ method: String, payload: Payload?, deadline: Duration? = nil)
         async throws -> RexResponse
     {
+        try await callErased(method, payload: payload, deadline: deadline)
+    }
+
+    func call<Payload: Encodable & Sendable>(
+        _ method: String, payload: Payload?, waiting deadline: RexDeliveryDeadline
+    ) async throws -> RexResponse {
+        try await callErased(method, payload: payload, waiting: deadline)
+    }
+
+    func deliver<Payload: Encodable & Sendable>(_ method: String, payload: Payload?, deadline: RexDeliveryDeadline)
+        async -> RexDelivery
+    {
+        await deliverErased(method, payload: payload, deadline: deadline)
+    }
+
+    @inline(never)
+    private func callErased(_ method: String, payload: (any Encodable & Sendable)?, deadline: Duration?)
+        async throws -> RexResponse
+    {
         try await exchange(method, payload: payload, wait: .fromNow(deadline ?? options.requestDeadline)).outcome.get()
     }
 
-    /// Sends `method` as `call` does, but times its answer as `deliver` does:
-    /// from when it is written, failing with `deadlineExceeded` once the link
-    /// stays silent for `deadline.silence`, or after `deadline.limit` in all.
-    /// For a request whose answer may queue behind long messages on the
-    /// link, such as a terminal redraw's pages, while they keep arriving.
-    func call<Payload: Encodable & Sendable>(
-        _ method: String, payload: Payload?, waiting deadline: RexDeliveryDeadline
+    @inline(never)
+    private func callErased(
+        _ method: String, payload: (any Encodable & Sendable)?, waiting deadline: RexDeliveryDeadline
     ) async throws -> RexResponse {
         try await exchange(method, payload: payload, wait: .afterWriting(deadline)).outcome.get()
     }
 
-    /// Sends `method` with `payload` as `call` does, and says whether it was
-    /// answered, refused, never sent, or may have reached the server with no
-    /// answer. A request that left is never sent again here.
-    ///
-    /// The deadline counts from when the request is written. It passes after
-    /// `deadline.silence` with nothing at all arriving on the link, or after
-    /// `deadline.limit` in all, whichever comes first. Writing it is bounded
-    /// by the link's own write timeout, which ends the link.
-    func deliver<Payload: Encodable & Sendable>(_ method: String, payload: Payload?, deadline: RexDeliveryDeadline)
-        async -> RexDelivery
-    {
+    @inline(never)
+    private func deliverErased(
+        _ method: String, payload: (any Encodable & Sendable)?, deadline: RexDeliveryDeadline
+    ) async -> RexDelivery {
         let exchange = await exchange(method, payload: payload, wait: .afterWriting(deadline))
         switch exchange.outcome {
         case .success(let response): return .answered(response)
@@ -354,33 +362,34 @@ actor RexControlLink {
         }
     }
 
-    /// When a request's deadline starts, and what it counts.
     private enum Wait {
-        /// From now, whatever arrives: a `call` given a duration.
         case fromNow(Duration)
-        /// From when it is written, counting the link's silence: `deliver`'s,
-        /// and a `call` given a `RexDeliveryDeadline`.
         case afterWriting(RexDeliveryDeadline)
     }
 
-    /// One request and its outcome. `left` is true once the request was
-    /// written, or was being written when the link ended.
-    private func exchange<Payload: Encodable & Sendable>(
-        _ method: String, payload: Payload?, wait: Wait
+    @inline(never)
+    private func exchange(
+        _ method: String, payload: (any Encodable & Sendable)?, wait: Wait
     ) async -> (left: Bool, outcome: Result<RexResponse, any Error>) {
         if let ending { return (false, .failure(RexControlError.linkEnded(ending))) }
         if Task.isCancelled { return (false, .failure(CancellationError())) }
         nextRequest += 1
         let id = "h\(nextRequest)"
-        guard let text = Self.request(id: id, method: method, payload: payload) else {
+        let text = Self.request(id: id, method: method, payload: payload)
+        return await exchangeEncoded(method, id: id, text: text, wait: wait)
+    }
+
+    @inline(never)
+    private func exchangeEncoded(
+        _ method: String, id: String, text: String?, wait: Wait
+    ) async -> (left: Bool, outcome: Result<RexResponse, any Error>) {
+        guard let text else {
             return (false, .failure(RexControlError.requestUnencodable(method: method)))
         }
         let bytes = text.utf8.count
         guard bytes <= maxMessageBytes else {
             return (false, .failure(RexControlError.requestTooLarge(bytes: bytes, limit: maxMessageBytes)))
         }
-        // An answer can arrive while the request is still being written, so
-        // it is pending from now; a delivery's deadline is armed once it is out.
         var timer: Task<Void, Never>?
         if case .fromNow(let duration) = wait {
             timer = Task { [sleep] in
@@ -447,7 +456,7 @@ actor RexControlLink {
         }
     }
 
-    private static func request<Payload: Encodable>(id: String, method: String, payload: Payload?) -> String? {
+    private static func request(id: String, method: String, payload: (any Encodable)?) -> String? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         let request = RexRequestMessage(id: id, method: method, payload: payload)
@@ -552,10 +561,23 @@ actor RexControlLink {
     }
 }
 
-/// A request as sent: the payload is left out when there is none.
-private struct RexRequestMessage<Payload: Encodable>: Encodable {
+private struct RexRequestMessage: Encodable {
     let type = "request"
     let id: String
     let method: String
-    let payload: Payload?
+    let payload: (any Encodable)?
+
+    private enum CodingKeys: String, CodingKey {
+        case type, id, method, payload
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(type, forKey: .type)
+        try container.encode(id, forKey: .id)
+        try container.encode(method, forKey: .method)
+        if let payload {
+            try container.encode(payload, forKey: .payload)
+        }
+    }
 }

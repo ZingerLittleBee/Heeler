@@ -86,8 +86,9 @@ actor ZeroTierNetworkNode: OverlayNode {
             throw OverlayError.cancelled
         }
         if joined {
-            // A concurrent start joined first; keep one reference.
             await runtime.leave(configuration.networkID, moons: configuration.moons, planet: planet)
+            guard generation == self.generation else { throw OverlayError.cancelled }
+            return
         }
         joined = true
     }

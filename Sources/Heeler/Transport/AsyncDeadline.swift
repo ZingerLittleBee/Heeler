@@ -6,6 +6,25 @@ enum AsyncDeadlineError: Error, Equatable {
 
 /// Runs one asynchronous operation against a deadline, on the wall clock unless
 /// `sleep` says otherwise.
+struct ErasedSendable: Sendable {
+    let value: any Sendable
+
+    init(_ value: any Sendable) {
+        self.value = value
+    }
+
+    func unwrap<Value: Sendable>(as _: Value.Type = Value.self) throws -> Value {
+        guard let typed = value as? Value else {
+            throw ErasedSendableError.unexpectedResultType
+        }
+        return typed
+    }
+}
+
+private enum ErasedSendableError: Error {
+    case unexpectedResultType
+}
+
 enum AsyncDeadline {
     static func run<Value: Sendable>(
         for timeout: Duration,
@@ -14,9 +33,26 @@ enum AsyncDeadline {
         onCancel: @escaping @Sendable () async -> Void = {},
         operation: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
-        let resolution = AsyncDeadlineResolution<Value>()
+        let erased = try await runErased(
+            for: timeout,
+            sleep: sleep,
+            onTimeout: onTimeout,
+            onCancel: onCancel,
+            operation: { ErasedSendable(try await operation()) })
+        return try erased.unwrap(as: Value.self)
+    }
+
+    @inline(never)
+    static func runErased(
+        for timeout: Duration,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        onTimeout: @escaping @Sendable () async -> Void = {},
+        onCancel: @escaping @Sendable () async -> Void = {},
+        operation: @escaping @Sendable () async throws -> ErasedSendable
+    ) async throws -> ErasedSendable {
+        let resolution = AsyncDeadlineResolution()
         let operationTask = Task {
-            let result: Result<Value, any Error>
+            let result: Result<ErasedSendable, any Error>
             do {
                 result = .success(try await operation())
             } catch {
@@ -55,17 +91,11 @@ enum AsyncDeadline {
     }
 }
 
-/// A single-winner handoff for `AsyncDeadline`.
-///
-/// The operation and timer are deliberately unstructured: structured task
-/// groups cannot leave scope until a child finishes, which turns a deadline
-/// back into an unbounded wait when a stalled SSH operation does not return
-/// promptly on cancellation.
-private actor AsyncDeadlineResolution<Value: Sendable> {
-    private var result: Result<Value, any Error>?
-    private var waiter: CheckedContinuation<Value, any Error>?
+private actor AsyncDeadlineResolution {
+    private var result: Result<ErasedSendable, any Error>?
+    private var waiter: CheckedContinuation<ErasedSendable, any Error>?
 
-    func value() async throws -> Value {
+    func value() async throws -> ErasedSendable {
         if let result {
             return try result.get()
         }
@@ -73,7 +103,7 @@ private actor AsyncDeadlineResolution<Value: Sendable> {
     }
 
     @discardableResult
-    func resolve(with result: Result<Value, any Error>) -> Bool {
+    func resolve(with result: Result<ErasedSendable, any Error>) -> Bool {
         guard self.result == nil else { return false }
         self.result = result
         if let waiter {

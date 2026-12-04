@@ -567,10 +567,15 @@ final class BlockedCardStore {
         }
         defer { actingDroidCard = nil }
         if program == .droid, let command = shown.dialog.subject.command, let full = shown.request?.summary,
-           command != full, DroidDialog.elidedCommand(command, matches: full),
-           !(await checkDroidApprovalDetails(shown, command: full)) {
-            notice = String(localized: "Review the full command in this Droid terminal. Chat could not verify its approval details.")
-            return
+           command != full, DroidDialog.elidedCommand(command, matches: full) {
+            progress = .acting
+            notice = nil
+            guard await checkDroidApprovalDetails(shown, command: full) else {
+                finish(
+                    notice: String(
+                        localized: "Review the full command in this Droid terminal. Chat could not verify its approval details."))
+                return
+            }
         }
         var answered: BlockedCard?
         var answerKind: BlockedAnswerKind = .unknown

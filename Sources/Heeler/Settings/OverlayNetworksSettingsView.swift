@@ -65,6 +65,7 @@ struct OverlayNetworksSettingsView: View {
                 }
             }
         }
+        .readableColumnPage()
         .navigationTitle("Overlay Networks")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

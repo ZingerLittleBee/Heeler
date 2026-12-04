@@ -457,34 +457,29 @@ actor EventsSession {
         replaysOnReplacement: Bool,
         _ operation: @escaping @Sendable (any Transport) async throws -> Value
     ) async throws -> Value {
+        let erased = try await runOperationErased(replaysOnReplacement: replaysOnReplacement) { transport in
+            ErasedSendable(try await operation(transport))
+        }
+        return try erased.unwrap(as: Value.self)
+    }
+
+    @inline(never)
+    private func runOperationErased(
+        replaysOnReplacement: Bool,
+        _ operation: @escaping @Sendable (any Transport) async throws -> ErasedSendable
+    ) async throws -> ErasedSendable {
         let transport = try await awaitUsableTransport()
         do {
             let value = try await operation(transport)
             noteConnectionActivity()
             return value
         } catch {
-            // The operation may have reached the Host before its reply
-            // stalled, so a surviving connection is never a reason to replay it.
             if await connectionSurvives(error, on: transport) {
                 throw error
             }
-            // A degraded SSH link can sit installed-but-dead until the run
-            // loop's own traffic notices. A caller that hit it first does
-            // what the keepalive does — distrust the transport, let the run
-            // loop redial, and retry once on the replacement. Retrying only
-            // while this transport is still the installed one keeps a raced
-            // replacement from double-failing a caller, and server answers
-            // (API rejections) are never retried.
             guard Self.isTransportLinkFailure(error) else {
                 throw error
             }
-            // A replacement may already be in flight (currentTransport nil)
-            // or a fresher transport may have been installed since; either
-            // way the single retry rides whatever is current. It is also
-            // bounded: an operation that exhausts its own deadline on the
-            // replacement surfaces that cause instead of a second full
-            // wait, and a failing redial releases the waiter through the
-            // run loop's announce with its real cause.
             await distrust(transport)
             guard replaysOnReplacement else { throw error }
             let replacement = try await awaitUsableTransport()
@@ -539,9 +534,12 @@ actor EventsSession {
         setCheckingConnection(true)
         transportSuspect = true
         currentTransport = nil
-        guard let liveStream else { return }
-        resubscribeRequested = true
-        await liveStream.end()
+        let stream = liveStream
+        if stream != nil {
+            resubscribeRequested = true
+        }
+        await transport.abandon()
+        await stream?.end()
     }
 
     private func isSameTransport(

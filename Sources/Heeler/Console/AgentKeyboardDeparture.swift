@@ -1,9 +1,8 @@
 import SwiftUI
 
 /// A terminal screen leaving for an Agent's screen with its keyboard up: a
-/// Shell Terminal for an Agent its shell started or one picked in its
-/// Workspace drawer, and an Agent's terminal for another Agent from its
-/// switcher, its drawer or the new-agent sheet.
+/// Shell Terminal for an Agent its shell started, and an Agent's terminal for
+/// another Agent from its switcher or the new-agent sheet.
 ///
 /// An Agent that opens on its terminal takes the keyboard over through the
 /// handoff, as Back carries it. Chat may come up with nothing to type into (a
@@ -13,9 +12,8 @@ import SwiftUI
 /// once UIKit has finished hiding it: a hide still running as the screens
 /// change animates the arriving screen's input row, which can leave the
 /// window mid-animation, and UIKit never reports that animation ended (UI
-/// tests then wait on it until the screen is left). Chat's own switcher and
-/// drawer carry the keyboard from one Composer to another and do not come
-/// here.
+/// tests then wait on it until the screen is left). Chat's own switcher
+/// carries the keyboard from one Composer to another and does not come here.
 ///
 /// The screen leaving sets `awaitingHide` before it hides its keyboard, and
 /// only when UIKit animates the hide. The screen around it holds

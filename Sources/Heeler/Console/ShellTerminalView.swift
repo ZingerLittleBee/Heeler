@@ -59,15 +59,13 @@ struct ShellTerminalView: View {
     var keyboardInsetOverride: TerminalKeyboardInset? = nil
     let onBack: @MainActor () async -> Void
 
-    /// An Agent's screen this one leaves for: one its shell started, or an
-    /// Agent row picked in the Workspace drawer.
+    /// An Agent's screen this one leaves for: one its shell started.
     enum AgentDeparture: Equatable {
         case started(ConsoleAgent.ID)
-        case drawer(ConsoleTerminal, agentID: ConsoleAgent.ID)
 
         var agentID: ConsoleAgent.ID {
             switch self {
-            case .started(let id), .drawer(_, agentID: let id): id
+            case .started(let id): id
             }
         }
     }
@@ -104,8 +102,8 @@ struct ShellTerminalView: View {
     /// not Agent detail's input mode: hiding it here must not move every
     /// Agent back to the Composer. Off by default.
     @AppStorage(Self.shortcutRowDefaultsKey) private var isShortcutRowEnabled = false
-    /// The Workspace drawer's panel, while the back header's menu owns it.
-    @State private var isHeaderDrawerOpen = false
+    @State private var isShowingTerminalOverview = false
+    @State private var terminalOverviewKeyboard: TerminalKeyboardMode?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The window's own controls over this screen's top-leading corner, on
     /// a windowed iPad; see `onWindowControlsHeightChange`.
@@ -316,24 +314,15 @@ struct ShellTerminalView: View {
                 colorScheme: terminal.themes.selection(for: themeAppearance)
                     .chromeColorScheme(for: themeAppearance),
                 edge: sizeNoticeEdge, top: sizeNoticeTop - terminalTopInset,
-                bottom: sizeNoticeBottom, isHidden: isHeaderDrawerOpen))
+                bottom: sizeNoticeBottom))
             .overlay(alignment: .bottomTrailing) { passwordButton }
             .overlay { statusOverlay }
             // Above the status dialog, whose dim would take every touch
             // meant for the handle, when an ended terminal's next step is
             // often another of the Workspace's terminals.
             .overlay {
-                if let workspaceDrawer {
-                    let drawer = keyboardCarryingDrawer(workspaceDrawer).palette(themePalette)
-                    // The back header's menu stands in for the edge handle
-                    // while the header is out; folded, the handle comes back.
-                    if isBackHeaderExpanded {
-                        drawer.openedFromHeader(
-                            $isHeaderDrawerOpen,
-                            panelTop: backHeaderTop + AgentDetailHeader.controlSize + 8)
-                    } else {
-                        drawer
-                    }
+                if let workspaceDrawer, !isBackHeaderExpanded {
+                    workspaceDrawer.opening(openTerminalOverview).palette(themePalette)
                 }
             }
             // The input row and controls dock must stay above the edge
@@ -404,9 +393,6 @@ struct ShellTerminalView: View {
                         .chromeColorScheme(for: themeAppearance))
                 .padding(.horizontal, 12)
                 .padding(.top, backHeaderTop)
-                .onChange(of: isBackHeaderExpanded) { _, expanded in
-                    if !expanded { isHeaderDrawerOpen = false }
-                }
             }
             .onWindowControlsHeightChange { windowControlsHeight = $0 }
             .background {
@@ -485,9 +471,14 @@ struct ShellTerminalView: View {
             .modifier(ConsoleDetailPresentationRegistration(
                 agentID: agentID,
                 isPresenting: isConfirmingClose || store.pendingPaste != nil
-                    || store.pasteErrorMessage != nil || passwordRequest != nil))
+                    || store.pasteErrorMessage != nil || passwordRequest != nil || isShowingTerminalOverview))
+            .workspaceTerminalOverview(
+                isPresented: $isShowingTerminalOverview, drawer: workspaceDrawer,
+                screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
+                onPick: pickFromTerminalOverview)
             .onChange(of: activity.activationCount, initial: true) { _, _ in
                 store.didBecomeActive(
+                    activation: activity.activationCount,
                     afterPossibleSuspension: activity.lastAbsenceMayHaveSuspended)
             }
             // A recovered terminal is a fresh surface that starts in Text and
@@ -574,10 +565,7 @@ struct ShellTerminalView: View {
         var actions: [AgentDetailHeaderAction] = []
         if workspaceDrawer != nil {
             actions.append(AgentDetailHeaderAction(id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle") {
-                withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
-                    isBackHeaderExpanded = true
-                    isHeaderDrawerOpen.toggle()
-                }
+                openTerminalOverview()
             })
         }
         if let portPreview, portPreview.isOffered {
@@ -651,8 +639,7 @@ struct ShellTerminalView: View {
     }
 
     /// An Agent's screen takes this one over: one this shell started,
-    /// seconds after the Enter that started it, or an Agent row picked in
-    /// the Workspace drawer. Its terminal takes the keyboard over; Chat
+    /// seconds after the Enter that started it. Its terminal takes the keyboard over; Chat
     /// comes in once the keyboard has gone down, and the screen around this
     /// one brings it in (`AgentKeyboardDeparture`).
     private func leave(_ departure: AgentDeparture) {
@@ -677,8 +664,6 @@ struct ShellTerminalView: View {
         switch departure {
         case .started(let id):
             onAgentStarted?(id)
-        case .drawer(let target, _):
-            workspaceDrawer?.onSelect(target)
         }
     }
 
@@ -710,38 +695,43 @@ struct ShellTerminalView: View {
         keyboardHandoff.arm(for: id, mode: keyboardMode == .controls ? .controls : .text)
     }
 
-    private func armShellTerminalKeyboardHandoffIfKeyboardIsUp() {
+    private func armShellTerminalKeyboardHandoff(_ carriesKeyboard: Bool) {
         guard let keyboardHandoff else { return }
-        if isKeyboardUpForHandoff {
+        if carriesKeyboard {
             keyboardHandoff.armShellTerminal()
         } else {
             keyboardHandoff.cancelShellTerminal()
         }
     }
 
-    /// The drawer's routes replace this screen with an Agent or another
-    /// terminal; each captures the keyboard state before it leaves, and an
-    /// Agent leaves as a started one does (`leave(_:)`).
-    private func keyboardCarryingDrawer(_ drawer: WorkspaceTerminalDrawer) -> WorkspaceTerminalDrawer {
-        var carrying = drawer
-        let onSelect = drawer.onSelect
-        carrying.onSelect = { target in
+    private func openTerminalOverview() {
+        terminalOverviewKeyboard = isKeyboardUpForHandoff ? (keyboardMode == .controls ? .controls : .text) : nil
+        hideKeyboard()
+        isShowingTerminalOverview = true
+    }
+
+    private func pickFromTerminalOverview(_ pick: TerminalOverviewPick) {
+        guard let workspaceDrawer else { return }
+        let keyboard = terminalOverviewKeyboard
+        switch pick {
+        case .terminal(let target):
             if let agentID = target.agentID {
-                leave(.drawer(target, agentID: agentID))
-                return
+                if let keyboard, let keyboardHandoff {
+                    if chatDepartures?.opensOnChat(agentID) == true {
+                        keyboardHandoff.cancel(for: agentID)
+                    } else {
+                        keyboardHandoff.arm(for: agentID, mode: keyboard)
+                    }
+                }
+            } else {
+                armShellTerminalKeyboardHandoff(keyboard != nil)
             }
-            if target.paneID != store.identity.paneID {
-                armShellTerminalKeyboardHandoffIfKeyboardIsUp()
-            }
-            onSelect(target)
+            workspaceDrawer.onSelect(target)
+        case .newTerminal:
+            guard let onNewTerminal = workspaceDrawer.onNewTerminal else { return }
+            armShellTerminalKeyboardHandoff(keyboard != nil)
+            onNewTerminal()
         }
-        if let onNewTerminal = drawer.onNewTerminal {
-            carrying.onNewTerminal = {
-                armShellTerminalKeyboardHandoffIfKeyboardIsUp()
-                onNewTerminal()
-            }
-        }
-        return carrying
     }
 
     private var themePalette: TerminalThemePalette {

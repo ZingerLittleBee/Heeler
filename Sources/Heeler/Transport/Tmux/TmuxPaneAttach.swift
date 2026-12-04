@@ -46,7 +46,8 @@ actor TmuxPaneAttach {
     private var starting: CheckedContinuation<Void, any Error>?
     private var startResult: Result<Void, any Error>?
     private var pending = Data()
-    private var reader: CheckedContinuation<Data?, any Error>?
+    private var reader: (id: UInt64, continuation: CheckedContinuation<Data?, any Error>)?
+    private var nextReaderID: UInt64 = 0
     private var outcome: Result<Void, any Error>?
     private var isClosing = false
     private var typed = TmuxInputStream()
@@ -804,7 +805,7 @@ actor TmuxPaneAttach {
         guard outcome == nil, !bytes.isEmpty else { return }
         if let reader {
             self.reader = nil
-            reader.resume(returning: bytes)
+            reader.continuation.resume(returning: bytes)
         } else {
             pending.append(bytes)
         }
@@ -815,18 +816,41 @@ actor TmuxPaneAttach {
         outcome = result
         guard let reader else { return }
         self.reader = nil
-        if pending.isEmpty { reader.resume(with: result.map { nil }) }
+        if pending.isEmpty {
+            reader.continuation.resume(with: result.map { nil })
+        } else {
+            let bytes = pending
+            pending = Data()
+            reader.continuation.resume(returning: bytes)
+        }
     }
 
-    /// The next bytes for the terminal; nil once the Attach ended cleanly.
-    /// One reader at a time.
+    private func cancelReader(_ id: UInt64) {
+        guard let reader, reader.id == id else { return }
+        self.reader = nil
+        reader.continuation.resume(throwing: CancellationError())
+    }
+
     func read() async throws -> Data? {
+        try Task.checkCancellation()
         if !pending.isEmpty {
             defer { pending = Data() }
             return pending
         }
         if let outcome { return try outcome.map { nil }.get() }
         guard reader == nil else { throw CancellationError() }
-        return try await withCheckedThrowingContinuation { reader = $0 }
+        nextReaderID &+= 1
+        let id = nextReaderID
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data?, any Error>) in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else {
+                    reader = (id, continuation)
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelReader(id) }
+        }
     }
 }

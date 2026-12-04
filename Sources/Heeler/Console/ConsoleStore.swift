@@ -322,7 +322,8 @@ final class ConsoleStore {
     @ObservationIgnored private lazy var agyTitles = AgyAnnotationTitleStore(
         retryDelay: chatPrefetchRetryDelay
     ) { [weak self] in
-        self?.rebuild()
+        guard let self, !self.isRebuilding else { return }
+        self.rebuild()
     }
     @ObservationIgnored private let pendingTitleRenames: PendingAgentTitleRenameStore
     @ObservationIgnored private let unsentText: UnsentTextStore
@@ -528,25 +529,29 @@ final class ConsoleStore {
             networkPausedHostIDs.remove(id)
             foregroundResumingHostIDs.remove(id)
             clearRecoveryGrace(for: id)
-            dismissedLaunchNotices.removeHost(id)
-            followRecords.removeHost(id)
+            if incoming[id] == nil {
+                dismissedLaunchNotices.removeHost(id)
+                followRecords.removeHost(id)
+            }
             sidebarSnapshots.invalidate(id)
             pluginStatuses.invalidate(id)
             agyTitles.invalidateHost(id)
             cancelPendingTitleRenameWork(on: id)
             agentUsageStores.removeValue(forKey: id)?.invalidate()
+            hostAccountsStores.removeValue(forKey: id)
             widgetUsageRefreshes.removeValue(forKey: id)?.task.cancel()
             terminalSnapshotRevisions[id] = nil
             terminalTransportGenerations[id] = nil
             hostPlatforms[id] = nil
             hostPlatformGenerations[id] = nil
             gitHubDesktopRoutes[id] = nil
-            Task {
-                await terminalConnections.removeHost(id)
-                await agentTerminals.removeHost(id)
-            }
+            terminalConnections.beginRemoveHost(id)
+            agentTerminals.beginRemoveHost(id)
             projection.end()
             projections[id] = nil
+        }
+        for id in Array(hostAccountsStores.keys) where incoming[id] == nil {
+            hostAccountsStores.removeValue(forKey: id)
         }
         for host in hosts where projections[host.id] == nil {
             startProjection(for: host)
@@ -1271,6 +1276,15 @@ final class ConsoleStore {
         return try await projection(for: hostID).readAgentScreen(paneID)
     }
 
+    func readTerminalScreen(_ paneID: String, on hostID: Host.ID) async throws -> ANSIScreen {
+        try await projection(for: hostID).readTerminalScreen(paneID)
+    }
+
+    func agentStatus(of terminal: ConsoleTerminal) -> AgentStatus? {
+        guard let id = terminal.agentID else { return nil }
+        return agents.first { $0.id == id }?.agent.status
+    }
+
     /// Presses keys in the Agent's program (`agent.send_keys`): a Blocked
     /// card's answers and the Agent controls, never through the Attach PTY.
     func sendAgentKeys(
@@ -1372,6 +1386,23 @@ final class ConsoleStore {
             return .failed(String(localized: "The Host is not connected."))
         }
         return await sender.send(command, route: .chat, attach: nil, verifying: verifying)
+    }
+
+    func shellCommandScreenIO(
+        for agent: ConsoleAgent,
+        fallback: BlockedScreenIO,
+        keepingTo corePin: TerminalCorePin,
+        verifying: ComposerWriteVerification?
+    ) -> BlockedScreenIO {
+        guard let rex = projections[agent.hostID] as? RexConsoleProjection else {
+            return fallback
+        }
+        guard rex.admits(corePin), let typing = try? rex.chatTyping(at: agent.agent.paneID) else {
+            var unavailable = BlockedScreenIO.unavailable
+            unavailable.readScreen = { throw TransportError.rexServerGone }
+            return unavailable
+        }
+        return typing.shellCommandScreen(verifying: verifying)
     }
 
     /// Whether this Host keeps Program Status on its own tmux socket, so a
@@ -2847,6 +2878,7 @@ final class ConsoleStore {
             pendingTitleRenameCleanupTasks.removeValue(forKey: id)?.task.cancel()
         }
         pendingTitleRenameDeclinedKeys = pendingTitleRenameDeclinedKeys.filter { $0.key.hostID != hostID }
+        pendingTitleRenames.removeDispatched(on: hostID)
     }
 
     private func cancelAllPendingTitleRenameWork() {
@@ -2855,6 +2887,7 @@ final class ConsoleStore {
         for entry in pendingTitleRenameCleanupTasks.values { entry.task.cancel() }
         pendingTitleRenameCleanupTasks.removeAll()
         pendingTitleRenameDeclinedKeys.removeAll()
+        pendingTitleRenames.removeDispatched()
     }
 
     private func pruneStalePendingTitleRenames() {
@@ -3435,8 +3468,8 @@ final class ConsoleStore {
             return lhs.paneID < rhs.paneID
         }
         publishTerminals(nextTerminals)
+        reconcileAgyAnnotationTitles()
         pruneStalePendingTitleRenames()
-        // Ahead of the Agents: a detail must never find its Agent in neither.
         let nextDeparted = current.flatMap { $0.departedAgentsByPane.values }
             .map { applyingClientTitles(to: $0) }
             .sorted { ($0.hostID.uuidString, $0.agent.paneID) < ($1.hostID.uuidString, $1.agent.paneID) }
@@ -3448,7 +3481,6 @@ final class ConsoleStore {
         pruneUnsentText(scopedHostIDs: scopedHostIDs)
         publishAgentStatuses(scopedHostIDs: scopedHostIDs)
         reconcileChatPrefetches(targetProjections)
-        reconcileAgyAnnotationTitles()
         reconcilePendingTitleRenames()
         let liveAgents = Set(agents.map(\.id))
         let awaiting = hostsAwaitingSnapshot
@@ -5152,14 +5184,25 @@ extension ConsoleStore: NotificationTransportProvider {
         for hostID: Host.ID,
         _ operation: @escaping @Sendable (any HostNotificationFiles) async throws -> Value
     ) async throws -> Value {
+        let erased = try await withNotificationFilesErased(for: hostID) { files in
+            ErasedSendable(try await operation(files))
+        }
+        return try erased.unwrap(as: Value.self)
+    }
+
+    @inline(never)
+    private func withNotificationFilesErased(
+        for hostID: Host.ID,
+        _ operation: @escaping @Sendable (any HostNotificationFiles) async throws -> ErasedSendable
+    ) async throws -> ErasedSendable {
         if let host = coreHost(hostID) {
-            return try await withCoreConnection(host) { transport in
+            return try await withCoreConnectionErased(host) { transport in
                 try await operation(HostHelperFiles(host: transport.hostHelperHost, session: host.sessionName))
             }
         }
         if let host = tmuxHost(hostID) {
             let projectionPaths = (projections[hostID] as? TmuxConsoleProjection)?.host.storedTmuxPaths
-            return try await withTmuxConnection(host) { transport in
+            return try await withTmuxConnectionErased(host) { transport in
                 let paths = await transport.hostFacts().paths ?? projectionPaths ?? host.storedTmuxPaths
                 return try await operation(
                     HostHelperFiles(
@@ -5168,7 +5211,7 @@ extension ConsoleStore: NotificationTransportProvider {
             }
         }
         if let host = rexHost(hostID) {
-            return try await withRexHelperConnection(host) { helperHost, _, rexSocket in
+            return try await withRexHelperConnectionErased(host) { helperHost, _, rexSocket in
                 try await operation(HostHelperFiles(host: helperHost, rexSocket: rexSocket))
             }
         }
@@ -5292,10 +5335,15 @@ extension ConsoleStore: NotificationTransportProvider {
         let socket: RexSocket
     }
 
-    fileprivate func withRexHelperConnection<Value: Sendable>(
-        _ host: Host,
-        _ operation: @escaping @Sendable (any HostHelperHost, any HostServices, RexSocket?) async throws -> Value
-    ) async throws -> Value {
+    private struct ResolvedRexHelperLink: Sendable {
+        let helperHost: any HostHelperHost
+        let services: any HostServices
+        let socket: RexSocket?
+        let ephemeralTransport: (any HerdrCoreTransport)?
+    }
+
+    @inline(never)
+    private func resolveRexHelperLink(_ host: Host) async throws -> ResolvedRexHelperLink {
         let projection = projections[host.id] as? RexConsoleProjection
         let fallbackSocket = projection?.host.rexSocket ?? host.rexSocket
         if let session = projection?.session,
@@ -5308,61 +5356,110 @@ extension ConsoleStore: NotificationTransportProvider {
                     helperHost: helperHost, services: services, socket: connection.transport.socket)
             })) ?? nil
         {
-            return try await operation(live.helperHost, live.services, live.socket)
+            return ResolvedRexHelperLink(
+                helperHost: live.helperHost, services: live.services, socket: live.socket,
+                ephemeralTransport: nil)
         }
         let transport = try await connectCore(host)
+        return ResolvedRexHelperLink(
+            helperHost: transport.hostHelperHost, services: transport.hostServices,
+            socket: fallbackSocket, ephemeralTransport: transport)
+    }
+
+    fileprivate func withRexHelperConnection<Value: Sendable>(
+        _ host: Host,
+        _ operation: @escaping @Sendable (any HostHelperHost, any HostServices, RexSocket?) async throws -> Value
+    ) async throws -> Value {
+        let erased = try await withRexHelperConnectionErased(host) { helperHost, services, socket in
+            ErasedSendable(try await operation(helperHost, services, socket))
+        }
+        return try erased.unwrap(as: Value.self)
+    }
+
+    @inline(never)
+    private func withRexHelperConnectionErased(
+        _ host: Host,
+        _ operation: @escaping @Sendable (any HostHelperHost, any HostServices, RexSocket?) async throws -> ErasedSendable
+    ) async throws -> ErasedSendable {
+        let resolved = try await resolveRexHelperLink(host)
         do {
-            let value = try await operation(transport.hostHelperHost, transport.hostServices, fallbackSocket)
-            try? await transport.close()
+            let value = try await operation(resolved.helperHost, resolved.services, resolved.socket)
+            if let transport = resolved.ephemeralTransport { try? await transport.close() }
             return value
         } catch {
-            try? await transport.close()
+            if let transport = resolved.ephemeralTransport { try? await transport.close() }
             throw error
         }
     }
 
-    /// A core Host's connection for one operation: the Console's own while it
-    /// has one, else one dialed for the operation, since a Helper answers
-    /// whether or not a core runs.
+    @inline(never)
+    private func resolveCoreConnection(_ host: Host) async throws -> (transport: any HerdrCoreTransport, shouldClose: Bool) {
+        if let session = (projections[host.id] as? HerdrCoreConsoleProjection)?.session,
+            let live = try? await session.withTransport({ $0 }), await live.isConnected
+        {
+            return (live, false)
+        }
+        return (try await connectCore(host), true)
+    }
+
     fileprivate func withCoreConnection<Value: Sendable>(
         _ host: Host,
         _ operation: @escaping @Sendable (any HerdrCoreTransport) async throws -> Value
     ) async throws -> Value {
-        if let session = (projections[host.id] as? HerdrCoreConsoleProjection)?.session,
-            let live = try? await session.withTransport({ $0 }), await live.isConnected
-        {
-            return try await operation(live)
+        let erased = try await withCoreConnectionErased(host) { transport in
+            ErasedSendable(try await operation(transport))
         }
-        let transport = try await connectCore(host)
+        return try erased.unwrap(as: Value.self)
+    }
+
+    @inline(never)
+    private func withCoreConnectionErased(
+        _ host: Host,
+        _ operation: @escaping @Sendable (any HerdrCoreTransport) async throws -> ErasedSendable
+    ) async throws -> ErasedSendable {
+        let (transport, shouldClose) = try await resolveCoreConnection(host)
         do {
             let value = try await operation(transport)
-            try? await transport.close()
+            if shouldClose { try? await transport.close() }
             return value
         } catch {
-            try? await transport.close()
+            if shouldClose { try? await transport.close() }
             throw error
         }
     }
 
-    /// The tmux Hosts' equivalent: the Console's connection while it has one,
-    /// else one dialed for the operation, since a Helper answers whether or not
-    /// a tmux server runs.
+    @inline(never)
+    private func resolveTmuxConnection(_ host: Host) async throws -> (transport: any TmuxTransport, shouldClose: Bool) {
+        if let session = (projections[host.id] as? TmuxConsoleProjection)?.session,
+            let live = try? await session.withTransport({ $0 }), await live.isConnected
+        {
+            return (live, false)
+        }
+        return (try await connectTmux(host), true)
+    }
+
     fileprivate func withTmuxConnection<Value: Sendable>(
         _ host: Host,
         _ operation: @escaping @Sendable (any TmuxTransport) async throws -> Value
     ) async throws -> Value {
-        if let session = (projections[host.id] as? TmuxConsoleProjection)?.session,
-            let live = try? await session.withTransport({ $0 }), await live.isConnected
-        {
-            return try await operation(live)
+        let erased = try await withTmuxConnectionErased(host) { transport in
+            ErasedSendable(try await operation(transport))
         }
-        let transport = try await connectTmux(host)
+        return try erased.unwrap(as: Value.self)
+    }
+
+    @inline(never)
+    private func withTmuxConnectionErased(
+        _ host: Host,
+        _ operation: @escaping @Sendable (any TmuxTransport) async throws -> ErasedSendable
+    ) async throws -> ErasedSendable {
+        let (transport, shouldClose) = try await resolveTmuxConnection(host)
         do {
             let value = try await operation(transport)
-            try? await transport.close()
+            if shouldClose { try? await transport.close() }
             return value
         } catch {
-            try? await transport.close()
+            if shouldClose { try? await transport.close() }
             throw error
         }
     }

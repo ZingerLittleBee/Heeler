@@ -198,6 +198,7 @@ function createNotifier({
   }
 
   async function decide(key, memory, address) {
+    if (sessions.get(key) !== memory) return;
     const terminal = memory.terminals.get(address);
     const record = memory.inventory?.get(address);
     if (terminal === undefined || record === undefined) return;
@@ -209,12 +210,12 @@ function createNotifier({
       clearRetry(terminal);
       terminal.retryAttempts = 0;
     }
-    // During the send the connection can have ended or the Terminal gone.
-    if (!hasUnsent || memory.inventory === null || memory.terminals.get(address) !== terminal) return;
+    if (!hasUnsent || sessions.get(key) !== memory || memory.inventory === null || memory.terminals.get(address) !== terminal) return;
     if (terminal.retryTimer === null) retryLater(key, memory, address, terminal);
   }
 
   async function send(key, memory, address, terminal, record) {
+    const core = memory.core;
     const inspected = inspectItem(record, terminal.turns);
     // A send that failed waits for the next decision while what it said still holds.
     // What was notified is noted only once `deliver` returns: a report during the send
@@ -243,7 +244,7 @@ function createNotifier({
       const ended = terminal.turns.ended;
       if (inspected?.status === "idle" && ended !== null) {
         const stillDone = (device) =>
-          terminal.turns.isDoneFor(readSeenMark(directory, notificationKeyId(device.key), memory.core, address));
+          terminal.turns.isDoneFor(readSeenMark(directory, notificationKeyId(device.key), core, address));
         if (!sameMark(terminal.notifiedTurn, ended)) {
           terminal.unsentTurn = await deliver(key, address, inspected, "done", "done", stillDone);
           terminal.notifiedTurn = ended;
@@ -260,7 +261,9 @@ function createNotifier({
         }
       }
     }
-    remember(key, memory);
+    if (sessions.get(key) === memory && memory.core === core && memory.terminals.get(address) === terminal) {
+      remember(key, memory);
+    }
   }
 
   // One at a time per Terminal: the relay can take a while, and a decision made

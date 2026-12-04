@@ -91,7 +91,7 @@ struct DiffFile: Sendable, Equatable, Identifiable {
     var summaryBesideRename: String? { Self.summary(notes.filter { !$0.isRename }) }
 
     private static func summary(_ notes: [Note]) -> String? {
-        notes.isEmpty ? nil : notes.map(\.text).joined(separator: " ")
+        notes.isEmpty ? nil : notes.map(\.text).joinedAsSentences()
     }
 
     /// Unchanged lines between the previous hunk, or the file's start, and

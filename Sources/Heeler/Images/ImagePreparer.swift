@@ -290,8 +290,9 @@ actor ImagePreparer: ImagePreparing {
             throw ImagePreparationError.unableToProduceBoundedOutput
         }
         var candidate = image
-        while candidate.width >= minimumDimension, candidate.height >= minimumDimension {
+        while true {
             try Task.checkCancellation()
+            let currentByteCount: Int
             switch format {
             case .jpeg:
                 var smallestData: Data?
@@ -306,24 +307,23 @@ actor ImagePreparer: ImagePreparing {
                 guard let smallestData else {
                     throw ImagePreparationError.unableToProduceBoundedOutput
                 }
-                candidate = try scaledDown(
-                    candidate,
-                    currentByteCount: smallestData.count,
-                    maximumByteCount: maximumByteCount,
-                    preservesAlpha: false)
+                currentByteCount = smallestData.count
             case .png:
                 let data = try encode(candidate, format: format, quality: nil)
                 if data.count <= maximumByteCount {
                     return EncodedImage(image: candidate, data: data)
                 }
-                candidate = try scaledDown(
-                    candidate,
-                    currentByteCount: data.count,
-                    maximumByteCount: maximumByteCount,
-                    preservesAlpha: true)
+                currentByteCount = data.count
             }
+            guard candidate.width > minimumDimension || candidate.height > minimumDimension else {
+                throw ImagePreparationError.unableToProduceBoundedOutput
+            }
+            candidate = try scaledDown(
+                candidate,
+                currentByteCount: currentByteCount,
+                maximumByteCount: maximumByteCount,
+                preservesAlpha: format == .png)
         }
-        throw ImagePreparationError.unableToProduceBoundedOutput
     }
 
     private static func encode(
@@ -364,8 +364,10 @@ actor ImagePreparer: ImagePreparing {
     ) throws -> CGImage {
         let estimated = sqrt(Double(maximumByteCount) / Double(currentByteCount)) * 0.9
         let scale = min(0.8, max(0.25, estimated))
-        let width = max(minimumDimension, Int((Double(image.width) * scale).rounded(.down)))
-        let height = max(minimumDimension, Int((Double(image.height) * scale).rounded(.down)))
+        let minWidth = min(image.width, minimumDimension)
+        let minHeight = min(image.height, minimumDimension)
+        let width = max(minWidth, Int((Double(image.width) * scale).rounded(.down)))
+        let height = max(minHeight, Int((Double(image.height) * scale).rounded(.down)))
         guard width < image.width || height < image.height else {
             throw ImagePreparationError.unableToProduceBoundedOutput
         }

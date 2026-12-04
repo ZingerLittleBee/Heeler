@@ -447,8 +447,15 @@ class RexConnection {
     this.#resyncTimer = setTimeout(() => {
       this.#resyncTimer = null;
       this.#queueWork(async () => {
-        await this.#syncAll();
-        this.#publishUpdated();
+        try {
+          await this.#syncAll();
+          this.#publishUpdated();
+        } catch (error) {
+          if (this.#ended) return;
+          const reason = error instanceof Error ? error : new Error(String(error));
+          this.#end(reason);
+          this.#ws?.close(1011);
+        }
       });
     }, 200);
     this.#resyncTimer.unref?.();
@@ -511,10 +518,11 @@ class RexConnection {
     }
     const windows = view !== null ? parseViewWindows(view) : session.windows;
     const placedIDs = new Set(windows.flatMap((win) => win.blocks.map((block) => block.blockID)));
-    const listedTerminals = listing !== null ? parseListedTerminals(listing) : [];
-    const detached = listedTerminals
-      .filter((block) => (block.windowID === null || view === null) && !placedIDs.has(block.blockID))
-      .map((block) => ({ blockID: block.blockID, label: block.label }));
+    const detached = listing !== null
+      ? parseListedTerminals(listing)
+          .filter((block) => (block.windowID === null || view === null) && !placedIDs.has(block.blockID))
+          .map((block) => ({ blockID: block.blockID, label: block.label }))
+      : session.detached.filter((block) => !placedIDs.has(block.blockID));
 
     session.windows = windows;
     session.detached = detached;

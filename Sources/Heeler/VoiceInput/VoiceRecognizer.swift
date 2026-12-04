@@ -18,7 +18,7 @@ protocol VoiceBatchRecognizer: Sendable {
 
 /// Turns speech into text as it is heard.
 @MainActor
-protocol VoiceStreamRecognizer: AnyObject {
+protocol VoiceStreamRecognizer: AnyObject, Sendable {
     /// Gets ready to listen and returns where the recorder sends audio.
     /// `onText` gets everything heard so far each time it changes.
     func start(onText: @escaping @MainActor (VoiceHeard) -> Void) async throws -> VoiceAudioSink

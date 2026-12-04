@@ -37,6 +37,7 @@ struct VoiceInputLanguagesSection: View {
                             .accessibilityAddTraits(languages.contains(code) ? .isSelected : [])
                         }
                     }
+                    .readableColumnPage()
                     .navigationTitle("Languages")
                 } label: {
                     LabeledContent("Languages", value: languageSummary)
@@ -132,6 +133,7 @@ private struct VoiceInputCustomFieldEditor: View {
                 Text("For languages[], add zh and en as separate values. Enter numbers and booleans as text.")
             }
         }
+        .readableColumnPage()
         .navigationTitle("Request Field")
     }
 

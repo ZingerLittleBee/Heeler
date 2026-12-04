@@ -138,11 +138,10 @@ final class GitHubStore {
     @ObservationIgnored private var unsupported: Set<Host.ID> = []
     @ObservationIgnored private var loadedCaches: Set<Host.ID> = []
     @ObservationIgnored private var reads: [Host.ID: Task<Void, Never>] = [:]
-    /// Filtered reads, one per segment of a Host, with the filter each reads.
-    @ObservationIgnored private var resultsReads: [ResultsKey: (filter: GitHubListFilter, task: Task<Void, Never>)] = [:]
-    /// Which owners GitHub said are organizations, by lowercased login.
+    @ObservationIgnored private var resultsReads: [ResultsKey: (id: UUID, filter: GitHubListFilter, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var ownerKinds: [String: Bool] = [:]
     @ObservationIgnored private var detailReads: [DetailKey: Task<Result<DetailAnswer, GitHubReadFailure>, Never>] = [:]
+    @ObservationIgnored private var cacheWork: Task<Void, Never>?
     /// Bumped when the switch goes off, so a read already running keeps
     /// nothing it finds.
     @ObservationIgnored private var generation = 0
@@ -217,11 +216,15 @@ final class GitHubStore {
         }
         let retained = hostsOutOfSight?.union(catalogHosts.map(\.id))
         if isEnabled, retained != nil || !moves.isEmpty {
-            Task { [cache] in
+            enqueueCacheWork { cache in
+                var moved: [(to: Host.ID, list: GitHubList)] = []
                 for move in moves {
-                    if let list = await cache.load(move.from) { await cache.save(list, for: move.to) }
+                    if let list = await cache.load(move.from) { moved.append((move.to, list)) }
                 }
                 if let retained { await cache.retainHosts(retained) }
+                for entry in moved {
+                    await cache.save(entry.list, for: entry.to)
+                }
             }
         }
         refreshHosts()
@@ -417,7 +420,9 @@ final class GitHubStore {
             guard var saved = states[host.id]?.list else { return }
             saved[kind] = list
             states[host.id]?.list = saved
-            Task { [cache] in await cache.save(saved, for: host.id) }
+            let hostID = host.id
+            let snapshot = saved
+            enqueueCacheWork { await $0.save(snapshot, for: hostID) }
         } else if states[host.id]?.results[kind]?.filter == filter {
             states[host.id]?.results[kind]?.list = list
         }
@@ -438,13 +443,25 @@ final class GitHubStore {
         reports = []
         loadedCaches = []
         unsupported = []
-        Task { [cache] in await cache.removeAll() }
+        GitHubBodyView.clearLayoutCache()
+        enqueueCacheWork { await $0.removeAll() }
+    }
+
+    private func enqueueCacheWork(_ operation: @escaping @Sendable (any GitHubListCache) async -> Void) {
+        let previous = cacheWork
+        let cache = cache
+        cacheWork = Task {
+            await previous?.value
+            await operation(cache)
+        }
     }
 
     private func loadSavedLists() async {
+        let generation = generation
+        await cacheWork?.value
+        guard generation == self.generation else { return }
         for host in machines where !loadedCaches.contains(host.id) {
             loadedCaches.insert(host.id)
-            let generation = generation
             guard let list = await cache.load(host.id), generation == self.generation else { continue }
             if states[host.id]?.list == nil {
                 states[host.id, default: HostState()].list = list
@@ -481,7 +498,9 @@ final class GitHubStore {
             replaceNewerDetails(in: &list, on: host, since: started)
             state.list = list
             state.failure = nil
-            Task { [cache] in await cache.save(list, for: host.id) }
+            let hostID = host.id
+            let saved = list
+            enqueueCacheWork { await $0.save(saved, for: hostID) }
         case .failure(let failure):
             state.failure = failure
         }
@@ -514,13 +533,18 @@ final class GitHubStore {
             }
             running.task.cancel()
         }
-        let task = Task { await performResultsRead(kind, filter: filter, on: host) }
-        resultsReads[key] = (filter, task)
+        let readID = UUID()
+        let task = Task { await performResultsRead(kind, filter: filter, on: host, readID: readID) }
+        resultsReads[key] = (readID, filter, task)
         await task.value
-        if resultsReads[key]?.task == task { resultsReads[key] = nil }
+        if resultsReads[key]?.id == readID { resultsReads[key] = nil }
     }
 
-    private func performResultsRead(_ kind: GitHubItem.Kind, filter: GitHubListFilter, on host: GitHubHost) async {
+    private func performResultsRead(
+        _ kind: GitHubItem.Kind, filter: GitHubListFilter, on host: GitHubHost, readID: UUID
+    ) async {
+        let key = ResultsKey(host: host.id, kind: kind)
+        guard !Task.isCancelled, resultsReads[key]?.id == readID else { return }
         let generation = generation
         let started = now()
         var results = states[host.id]?.results[kind]
@@ -528,8 +552,8 @@ final class GitHubStore {
         results?.isReading = true
         states[host.id, default: HostState()].results[kind] = results
         let answer = await searchResults(kind, filter: filter, on: host)
-        // The switch went off, the Host went, or the filter changed on.
         guard generation == self.generation, machines.contains(where: { $0.id == host.id }), !Task.isCancelled,
+            resultsReads[key]?.id == readID,
             var landed = states[host.id]?.results[kind], landed.filter == filter
         else { return }
         landed.isReading = false
@@ -689,7 +713,9 @@ final class GitHubStore {
                 list.replace(detail.item)
                 if list != states[host.id]?.list {
                     states[host.id]?.list = list
-                    Task { [cache] in await cache.save(list, for: host.id) }
+                    let hostID = host.id
+                    let saved = list
+                    enqueueCacheWork { await $0.save(saved, for: hostID) }
                 }
             }
             for kind in states[host.id]?.results.keys.map(\.self) ?? [] {
@@ -812,25 +838,46 @@ final class GitHubStore {
     /// branch, for Send to Agent's marks. Empty when no Server answers in
     /// `checkoutReadLimit`: the marks are a help, never a wait.
     func readCheckouts(_ directories: [String], on host: GitHubHost) async -> [String: GitHubCheckout] {
-        guard isEnabled, !directories.isEmpty else { return [:] }
+        guard isEnabled, !Task.isCancelled else { return [:] }
+        let unique = GitHubCheckoutRead.uniqueDirectories(directories)
+        guard !unique.isEmpty else { return [:] }
         let nonce = GitProbe.makeNonce()
-        let script = GitHubCheckoutRead.script(for: directories, nonce: nonce)
-        let read = Task {
-            await onHost(host) { access, record in try await access.runGitHubSeamScript(script, on: record) }
-                .map { $0.value }
-        }
+        let script = GitHubCheckoutRead.script(for: unique, nonce: nonce)
         let first = FirstAnswer<Result<GitExecResult, GitHubReadFailure>>()
-        let result = await withCheckedContinuation { continuation in
-            first.continuation = continuation
-            Task { first.answer(await read.value) }
-            Task {
-                try? await Task.sleep(for: Self.checkoutReadLimit)
-                read.cancel()
+        let read = Task { [weak self] in
+            guard let self else {
+                first.answer(.failure(.offline))
+                return
+            }
+            let result = await self.onHost(host) { access, record in
+                try await access.runGitHubSeamScript(script, on: record)
+            }.map { $0.value }
+            first.answer(result)
+        }
+        let timeout = Task {
+            do {
+                try await Task.sleep(for: Self.checkoutReadLimit)
+            } catch {
+                return
+            }
+            read.cancel()
+            first.answer(.failure(.timedOut))
+        }
+        let result = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                first.install(continuation)
+            }
+        } onCancel: {
+            read.cancel()
+            timeout.cancel()
+            Task { @MainActor in
                 first.answer(.failure(.timedOut))
             }
         }
-        guard case .success(let output) = result else { return [:] }
-        return GitHubCheckoutRead.checkouts(in: output, directories: directories, nonce: nonce)
+        timeout.cancel()
+        read.cancel()
+        guard !Task.isCancelled, case .success(let output) = result else { return [:] }
+        return GitHubCheckoutRead.checkouts(in: output, directories: unique, nonce: nonce)
     }
 
     /// The commit a New Agent's Worktree for an item starts from, fetched in
@@ -926,9 +973,20 @@ enum GitHubCLIError: Error, Equatable {
 /// Resumes a continuation with whichever of several answers comes first.
 @MainActor
 private final class FirstAnswer<Value: Sendable> {
-    var continuation: CheckedContinuation<Value, Never>?
+    private var continuation: CheckedContinuation<Value, Never>?
+    private var resolved: Value?
+
+    func install(_ continuation: CheckedContinuation<Value, Never>) {
+        if let resolved {
+            continuation.resume(returning: resolved)
+            return
+        }
+        self.continuation = continuation
+    }
 
     func answer(_ value: Value) {
+        guard resolved == nil else { return }
+        resolved = value
         continuation?.resume(returning: value)
         continuation = nil
     }

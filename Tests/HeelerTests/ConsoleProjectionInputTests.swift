@@ -386,6 +386,9 @@ private final class ScriptedInputProjection: ConsoleHostProjection {
         screenReads += 1
         return InputScreen.row("host")
     }
+    func readTerminalScreen(_: String) async throws -> ANSIScreen {
+        InputScreen.row("host")
+    }
     func sendAgentKeys(_: [String], to _: String) async throws {}
     func pasteIntoAgent(_: String, paneID _: String) async throws {}
 

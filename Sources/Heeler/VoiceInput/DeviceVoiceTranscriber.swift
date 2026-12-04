@@ -112,10 +112,20 @@ final class DeviceVoiceTranscriber: VoiceStreamRecognizer {
         input?.finish()
         input = nil
         guard let analyzer, let results else { return "" }
-        self.analyzer = nil
-        self.results = nil
-        try await analyzer.finalizeAndFinishThroughEndOfInput()
-        return try await results.value
+        defer {
+            results.cancel()
+            if self.results == results {
+                self.results = nil
+                self.analyzer = nil
+            }
+        }
+        return try await withTaskCancellationHandler {
+            try await analyzer.finalizeAndFinishThroughEndOfInput()
+            return try await results.value
+        } onCancel: {
+            results.cancel()
+            Task { await analyzer.cancelAndFinishNow() }
+        }
     }
 
     func cancel() {

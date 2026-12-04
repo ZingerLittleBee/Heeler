@@ -115,6 +115,7 @@ actor FileGitHubListCache: GitHubListCache {
     }
 
     func removeAll() {
+        allowedHosts = nil
         removeFile(root)
     }
 

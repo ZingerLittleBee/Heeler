@@ -7,9 +7,8 @@ struct VoiceInputOnDeviceSection: View {
     @Binding var language: String
     @State private var languages: [String] = []
     @State private var status: VoiceInputModelStatus?
-    /// The model being fetched. The Language picker stays open meanwhile,
-    /// so the download shows, and reports back, only for its own language.
-    @State private var download: ModelDownload?
+    @State private var downloads: [String: Double] = [:]
+    @State private var downloadTasks: [String: Task<Void, Never>] = [:]
     @State private var downloadError: String?
 
     var body: some View {
@@ -40,6 +39,13 @@ struct VoiceInputOnDeviceSection: View {
             downloadError = nil
             status = await DeviceVoiceTranscriber.modelStatus(for: language)
         }
+        .onDisappear {
+            for task in downloadTasks.values {
+                task.cancel()
+            }
+            downloadTasks.removeAll()
+            downloads.removeAll()
+        }
     }
 
     /// The supported languages, and the chosen one even where it is not.
@@ -57,8 +63,8 @@ struct VoiceInputOnDeviceSection: View {
         case .unsupported:
             LabeledContent("Speech Model", value: String(localized: "Not available on this device"))
         case .notInstalled:
-            if let download, download.language == language {
-                ProgressView(value: download.progress) { Text("Downloading Speech Model…") }
+            if let progress = downloads[language] {
+                ProgressView(value: progress) { Text("Downloading Speech Model…") }
             } else {
                 Button("Download Speech Model", action: startDownload)
             }
@@ -67,20 +73,25 @@ struct VoiceInputOnDeviceSection: View {
 
     private func startDownload() {
         let language = language
-        download = ModelDownload(language: language, progress: 0)
+        guard downloadTasks[language] == nil else { return }
+        downloads[language] = 0
         downloadError = nil
-        Task {
+        downloadTasks[language] = Task {
             var failed = false
             do {
                 try await DeviceVoiceTranscriber.downloadModel(for: language) { progress in
-                    if download?.language == language { download?.progress = progress }
+                    guard downloads[language] != nil else { return }
+                    downloads[language] = progress
                 }
             } catch {
+                if Task.isCancelled { return }
                 failed = true
             }
-            if download?.language == language { download = nil }
+            guard !Task.isCancelled else { return }
+            downloads.removeValue(forKey: language)
+            downloadTasks.removeValue(forKey: language)
             let finished = await DeviceVoiceTranscriber.modelStatus(for: language)
-            guard self.language == language else { return }
+            guard !Task.isCancelled, self.language == language else { return }
             status = finished
             if failed { downloadError = String(localized: "The speech model could not be downloaded.") }
         }
@@ -89,10 +100,4 @@ struct VoiceInputOnDeviceSection: View {
     private static func name(of identifier: String) -> String {
         Locale.current.localizedString(forIdentifier: identifier) ?? identifier
     }
-}
-
-/// A speech model download in progress, from 0 to 1.
-private struct ModelDownload {
-    let language: String
-    var progress: Double
 }

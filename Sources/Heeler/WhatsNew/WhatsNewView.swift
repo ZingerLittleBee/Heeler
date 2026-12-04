@@ -134,6 +134,7 @@ struct WhatsNewDetailView: View {
     @Environment(\.whatsNewResume) private var resume
     @Environment(\.openURL) private var openURL
     @State private var isVisible = false
+    @ScaledMetric(relativeTo: .footnote) private var stepBadgeSize: CGFloat = 24
 
     private var action: WhatsNewAction? {
         switch highlight.action {
@@ -167,7 +168,8 @@ struct WhatsNewDetailView: View {
                             HStack(alignment: .top, spacing: 12) {
                                 Text(index + 1, format: .number)
                                     .font(.footnote.weight(.bold))
-                                    .frame(width: 24, height: 24)
+                                    .monospacedDigit()
+                                    .frame(width: stepBadgeSize, height: stepBadgeSize)
                                     .background(Color(.tertiarySystemFill), in: Circle())
                                 Text(step)
                                     .font(.subheadline)

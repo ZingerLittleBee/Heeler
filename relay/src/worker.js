@@ -132,24 +132,6 @@ function validatePush(body) {
   return { token, environment: env, envelope, collapse };
 }
 
-/**
- * Validate a Live Activity push request body. Envelope is accepted as a
- * non-empty string and never parsed; collapse must be absent.
- *
- * @param {unknown} body
- * @param {number} nowSeconds
- * @returns {{error: string} | {
- *   token: string,
- *   environment: "production"|"sandbox",
- *   event: "update"|"end",
- *   priority: 5|10,
- *   timestamp: number,
- *   staleDate: number|undefined,
- *   dismissalDate: number|undefined,
- *   counts: {working: number, blocked: number, done: number},
- *   envelope: string,
- * }}
- */
 function validateActivity(body, nowSeconds) {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return { error: "bad_json" };
@@ -194,6 +176,18 @@ function validateActivity(body, nowSeconds) {
   if ("collapse" in body) {
     return { error: "bad_collapse" };
   }
+  if (encoder.encode(envelope).byteLength > MAX_APNS_PAYLOAD_BYTES) {
+    return { error: "payload_too_large", status: 413 };
+  }
+  let parsedEnvelope;
+  try {
+    parsedEnvelope = JSON.parse(envelope);
+  } catch {
+    return { error: "bad_envelope" };
+  }
+  if (typeof parsedEnvelope !== "object" || parsedEnvelope === null || Array.isArray(parsedEnvelope)) {
+    return { error: "bad_envelope" };
+  }
   return {
     token,
     environment: env,
@@ -203,7 +197,7 @@ function validateActivity(body, nowSeconds) {
     staleDate: stale_date,
     dismissalDate: dismissal_date,
     counts: { working: counts.working, blocked: counts.blocked, done: counts.done },
-    envelope,
+    envelope: parsedEnvelope,
   };
 }
 
@@ -231,28 +225,29 @@ function validCounts(counts) {
 // outranks one that does not; equals rank by recency.
 const BLOCKED_RELEVANCE_TIER = 10_000_000_000;
 
-/**
- * Build the Live Activity APNs JSON body. The envelope string is embedded
- * as a JSON value without parsing so the relay never inspects ciphertext.
- */
 function buildLiveActivityApnsBody(activity) {
-  const countsJson = JSON.stringify(activity.counts);
-  let aps = `"timestamp":${activity.timestamp},"event":${JSON.stringify(activity.event)},"content-state":{"counts":${countsJson},"envelope":${activity.envelope}}`;
+  const aps = {
+    timestamp: activity.timestamp,
+    event: activity.event,
+    "content-state": {
+      counts: activity.counts,
+      envelope: activity.envelope,
+    },
+  };
   if (activity.event === "update") {
     const { blocked, working, done } = activity.counts;
-    const relevanceScore =
+    aps["relevance-score"] =
       blocked + working + done === 0
         ? 0
         : (blocked >= 1 ? BLOCKED_RELEVANCE_TIER : 0) + activity.timestamp;
-    aps += `,"relevance-score":${relevanceScore}`;
   }
   if (activity.staleDate !== undefined) {
-    aps += `,"stale-date":${activity.staleDate}`;
+    aps["stale-date"] = activity.staleDate;
   }
   if (activity.dismissalDate !== undefined) {
-    aps += `,"dismissal-date":${activity.dismissalDate}`;
+    aps["dismissal-date"] = activity.dismissalDate;
   }
-  return `{"aps":{${aps}}}`;
+  return JSON.stringify({ aps });
 }
 
 function rateLimited(verdict) {
@@ -323,7 +318,7 @@ export function createRelay() {
       ) {
         const activity = validateActivity(parsed, Math.floor(nowMs / 1000));
         if ("error" in activity) {
-          return json(400, { error: activity.error });
+          return json(activity.status ?? 400, { error: activity.error });
         }
         token = activity.token;
         environment = activity.environment;

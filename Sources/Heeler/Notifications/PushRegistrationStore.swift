@@ -105,9 +105,9 @@ final class PushRegistrationStore {
     /// Launch/foreground sync: re-register silently when permission already
     /// exists, otherwise just reflect where the user left the permission.
     func refresh() async {
-        if case .registered = state { return }
         switch await client.authorizationStatus() {
         case .authorized, .provisional, .ephemeral:
+            if case .registered = state { return }
             state = .waitingForToken
             client.registerForRemoteNotifications()
         case .denied:

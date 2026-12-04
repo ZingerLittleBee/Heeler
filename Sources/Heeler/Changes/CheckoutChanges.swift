@@ -345,7 +345,7 @@ extension CheckoutChanges {
         if head.isUnborn { sentences.append(String(localized: "No commits yet")) }
         if let upstream = head.upstream { sentences.append(upstream.accessibilitySummary) }
         sentences.append(totals.accessibilitySummary(statusTruncated: isStatusTruncated))
-        return sentences.map { "\($0)." }.joined(separator: " ")
+        return sentences.map(\.asSentence).joinedAsSentences()
     }
 }
 

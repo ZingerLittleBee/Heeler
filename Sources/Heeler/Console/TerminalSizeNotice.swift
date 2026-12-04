@@ -208,9 +208,6 @@ struct TerminalSizeNoticeOverlay: ViewModifier {
     let edge: VerticalEdge
     let top: CGFloat
     let bottom: CGFloat
-    /// Out of the way of what opens in the same place, such as the drawer
-    /// the back header's menu opens.
-    let isHidden: Bool
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -218,7 +215,7 @@ struct TerminalSizeNoticeOverlay: ViewModifier {
         content
             .overlay(alignment: edge == .top ? .top : .bottom) {
                 Group {
-                    if let notice = store.sizeNotice, !isHidden {
+                    if let notice = store.sizeNotice {
                         TerminalSizeNoticeView(
                             notice: notice, palette: palette,
                             onTake: { store.takeTerminalSize() },

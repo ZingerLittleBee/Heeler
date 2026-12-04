@@ -260,9 +260,6 @@ struct HostOnboardingView: View {
                 if !names.isEmpty {
                     LabeledContent("Native Chat", value: names.formatted(.list(type: .and)))
                 }
-                if capabilities.checksAntigravityChat {
-                    Text("Use the Antigravity terminal for commands.")
-                }
                 let readOnly = ChatProgram.allCases.filter(capabilities.readOnlyChatPrograms.contains)
                     .compactMap { SupportedAgentKind(rawValue: $0.rawValue)?.displayName }
                 if !readOnly.isEmpty {

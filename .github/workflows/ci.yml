@@ -70,10 +70,11 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Check docs, test membership, localizations, and wire-type codegen
+      - name: Check docs, invariants, test membership, localizations, and wire-type codegen
         run: |
           make check-agent-docs
           make check-test-membership
+          make check-invariants
           python3 scripts/check-localizations.py
           python3 scripts/generate-wire-types.py --check --schema scripts/herdr-schema.json
 

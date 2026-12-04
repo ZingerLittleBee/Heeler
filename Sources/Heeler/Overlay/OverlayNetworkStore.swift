@@ -416,7 +416,25 @@ final class OverlayNetworkStore {
         let resuming = signInResumeTask
         resuming?.cancel()
         signInResumeTask = nil
+        var cancelledAttempts: [Task<(any Error)?, Never>] = []
+        let activeAttempts = connectAttempts
+        connectAttempts.removeAll()
+        for (id, attempt) in activeAttempts {
+            attempt.cancel()
+            connecting.remove(id)
+            cancelledAttempts.append(attempt)
+        }
         await resuming?.value
+        let remainingAttempts = connectAttempts
+        connectAttempts.removeAll()
+        for (id, attempt) in remainingAttempts {
+            attempt.cancel()
+            connecting.remove(id)
+            cancelledAttempts.append(attempt)
+        }
+        for attempt in cancelledAttempts {
+            _ = await attempt.value
+        }
         await runtime.suspend()
     }
 

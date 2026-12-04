@@ -1570,6 +1570,18 @@ final class RexConsoleProjection: ConsoleHostProjection {
         try await chatTyping(at: paneID).readScreen()
     }
 
+    func readTerminalScreen(_ paneID: String) async throws -> ANSIScreen {
+        guard let address = RexPaneAddress(paneID: paneID) else { throw Self.unavailable }
+        do {
+            let requests = try await blockRequests(at: address, keepingTo: TerminalCorePin(joined: inventoryCore))
+            return try await RexChatScreen.read(on: requests).screen
+        } catch is RexScreenProblem {
+            throw TransportError.rexScreenUnreadable
+        } catch let error as RexControlError {
+            throw TransportError(rexControl: error)
+        }
+    }
+
     /// Keys checked against the Agent holding the terminal, on the control link.
     func sendAgentKeys(_ keys: [String], to paneID: String) async throws {
         try await chatTyping(at: paneID).press(keys)

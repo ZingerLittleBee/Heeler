@@ -251,24 +251,32 @@ function createActivityUpdater({
   }
 
   async function update(key, memory) {
-    if (memory.inventory === null) return;
+    if (sessions.get(key) !== memory || memory.inventory === null) return;
+    const core = memory.core;
+    const snapshot = {
+      core,
+      inventory: memory.inventory,
+      turns: new Map(memory.turns),
+      tokens: memory.tokens,
+    };
     const devices = readLiveActivityDevices(directory, registrationSession(key));
-    if (devices.length === 0 && Object.keys(memory.tokens).length === 0) return;
+    if (devices.length === 0 && Object.keys(snapshot.tokens).length === 0) return;
     const config = readNotificationConfig(directory);
     const tokens = {};
     const gone = new Set();
     for (const device of devices) {
+      if (sessions.get(key) !== memory || memory.core !== core) break;
       try {
-        const sent = await updateDevice(config, memory, device);
+        const sent = await updateDevice(config, snapshot, device);
         if (sent === null) gone.add(device.token);
         else tokens[device.token] = sent;
       } catch (error) {
         say(key, `could not update a Live Activity: ${error.message}`);
-        // Left as it was, so the next look tries again.
-        if (memory.tokens[device.token] !== undefined) tokens[device.token] = memory.tokens[device.token];
+        if (snapshot.tokens[device.token] !== undefined) tokens[device.token] = snapshot.tokens[device.token];
       }
     }
     if (gone.size > 0) pruneLiveActivityTokens(directory, gone);
+    if (sessions.get(key) !== memory || memory.core !== core) return;
     memory.tokens = tokens;
     remember(key, memory);
   }

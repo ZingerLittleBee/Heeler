@@ -1,4 +1,3 @@
-import GhosttyTheme
 import SwiftUI
 
 /// The Appearance pane inside the Keys keyboard: font, text size, and theme.
@@ -209,7 +208,7 @@ extension TerminalThemeOption {
             success: definition.palette[2].flatMap(Color.init(hex:)) ?? foreground)
     }
 
-    private func swatchDefinition(for colorScheme: ColorScheme) -> GhosttyThemeDefinition? {
+    private func swatchDefinition(for colorScheme: ColorScheme) -> TerminalThemeDefinition? {
         Self.definitions[catalogName(isDark: colorScheme == .dark)]
     }
 

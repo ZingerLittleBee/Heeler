@@ -279,13 +279,8 @@ actor OverlayNetworkRuntime {
     private func performDial(
         networkID: UUID, host: String, port: UInt16, timeout: Duration
     ) async throws -> OverlayDialedStream {
-        let published = try publishedNetwork(networkID)
-        if published.network.kind == .tailscale, isSignedOut(networkID) {
-            throw TransportError.overlayFailed(
-                network: published.network.displayName, reason: .signedOut)
-        }
         let deadline = ContinuousClock.now.advanced(by: timeout)
-        let entry = try await entry(for: networkID, until: deadline)
+        let entry = try await entry(for: networkID, until: deadline, rejectSignedOut: true)
         try checkCancellation()
         let use = beginUse(networkID)
         do {
@@ -557,9 +552,23 @@ actor OverlayNetworkRuntime {
     /// The revision is unchanged: the settings still apply. Throws
     /// `TransportError` when the server-side logout failed.
     func logout(networkID: UUID, timeout: Duration) async throws {
-        let (node, published) = try await logoutTarget(networkID)
-        // Registered as a retirement, so a dial meanwhile waits for the
-        // logout and then builds a fresh node on clean state.
+        let initial = try publishedNetwork(networkID)
+        guard initial.network.kind == .tailscale else {
+            throw TransportError.overlayFailed(
+                network: initial.network.displayName,
+                reason: .misconfigured(String(localized: "Only Tailscale networks have a sign-in to sign out of")))
+        }
+        let wasSignedOut = signedOut.contains(networkID)
+        signedOut.insert(networkID)
+        let node: any OverlayNode
+        let published: Published
+        do {
+            (node, published) = try await logoutTarget(networkID)
+        } catch {
+            if !wasSignedOut { signedOut.remove(networkID) }
+            throw error
+        }
+        signedOut.insert(networkID)
         nodes[networkID] = nil
         let previous = retirements[networkID]?.task
         let logout = Task { () -> (any Error)? in
@@ -652,10 +661,17 @@ actor OverlayNetworkRuntime {
     /// The network's node, built if needed. Waiting for a previous node to
     /// stop counts against `deadline`, like the dial or start it serves.
     private func entry(
-        for networkID: UUID, until deadline: ContinuousClock.Instant
+        for networkID: UUID,
+        until deadline: ContinuousClock.Instant,
+        rejectSignedOut: Bool = false
     ) async throws -> Entry {
         while true {
             let published = try publishedNetwork(networkID)
+            try checkCancellation()
+            if rejectSignedOut, published.network.kind == .tailscale, isSignedOut(networkID) {
+                throw TransportError.overlayFailed(
+                    network: published.network.displayName, reason: .signedOut)
+            }
             if let existing = nodes[networkID] {
                 if existing.published.revision == published.revision {
                     // A rename reuses the node; only copy the new name.

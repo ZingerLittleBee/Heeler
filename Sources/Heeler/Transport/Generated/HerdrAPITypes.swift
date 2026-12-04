@@ -12,7 +12,7 @@
 import Foundation
 
 /// The `"type":"agent_explain"` result payload of herdr's success_response schema.
-struct AgentExplainResponse: Codable, Equatable, Sendable {
+struct AgentExplainResponse: Decodable, Sendable {
     let explain: JSONValue
 
     init(explain: JSONValue) {
@@ -21,7 +21,7 @@ struct AgentExplainResponse: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/AgentInfo`.
-struct AgentInfo: Codable, Equatable, Sendable {
+struct AgentInfo: Decodable, Sendable {
     let agent: String?
     let agentSession: AgentSessionInfo?
     let agentStatus: AgentStatus
@@ -124,7 +124,7 @@ struct AgentInfo: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"agent_info"` result payload of herdr's success_response schema.
-struct AgentInfoResponse: Codable, Equatable, Sendable {
+struct AgentInfoResponse: Decodable, Sendable {
     let agent: AgentInfo
 
     init(agent: AgentInfo) {
@@ -133,7 +133,7 @@ struct AgentInfoResponse: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"agent_list"` result payload of herdr's success_response schema.
-struct AgentListResponse: Codable, Equatable, Sendable {
+struct AgentListResponse: Decodable, Sendable {
     let agents: [AgentInfo]
 
     init(agents: [AgentInfo]) {
@@ -142,7 +142,7 @@ struct AgentListResponse: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/AgentPromptParams`.
-struct AgentPromptParams: Codable, Equatable, Sendable {
+struct AgentPromptParams: Encodable, Sendable {
     let target: String
     let text: String
     let wait: AgentPromptWaitOptions?
@@ -155,7 +155,7 @@ struct AgentPromptParams: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/AgentPromptWaitOptions`.
-struct AgentPromptWaitOptions: Codable, Equatable, Sendable {
+struct AgentPromptWaitOptions: Encodable, Sendable {
     let timeoutMs: Int?
     let until: [AgentStatus]?
 
@@ -171,7 +171,7 @@ struct AgentPromptWaitOptions: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"agent_prompted"` result payload of herdr's success_response schema.
-struct AgentPromptedResponse: Codable, Equatable, Sendable {
+struct AgentPromptedResponse: Decodable, Sendable {
     let agent: AgentInfo
 
     init(agent: AgentInfo) {
@@ -180,7 +180,7 @@ struct AgentPromptedResponse: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/AgentReadParams`.
-struct AgentReadParams: Codable, Equatable, Sendable {
+struct AgentReadParams: Encodable, Sendable {
     let format: ReadFormat?
     let lines: Int?
     let source: ReadSource
@@ -211,7 +211,7 @@ struct AgentReadParams: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/AgentRenameParams`.
-struct AgentRenameParams: Codable, Equatable, Sendable {
+struct AgentRenameParams: Encodable, Sendable {
     let name: String?
     let target: String
 
@@ -222,7 +222,7 @@ struct AgentRenameParams: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/AgentSendKeysParams`.
-struct AgentSendKeysParams: Codable, Equatable, Sendable {
+struct AgentSendKeysParams: Encodable, Sendable {
     let keys: [String]
     let target: String
 
@@ -263,7 +263,7 @@ struct AgentSessionRefKind: RawRepresentable, Codable, Hashable, Sendable {
 }
 
 /// herdr schema `$defs/AgentStartParams`.
-struct AgentStartParams: Codable, Equatable, Sendable {
+struct AgentStartParams: Encodable, Sendable {
     let args: [String]?
     let kind: String
     let name: String
@@ -294,7 +294,7 @@ struct AgentStartParams: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"agent_started"` result payload of herdr's success_response schema.
-struct AgentStartedResponse: Codable, Equatable, Sendable {
+struct AgentStartedResponse: Decodable, Sendable {
     let agent: AgentInfo
     let argv: [String]
 
@@ -323,7 +323,7 @@ struct AgentStatus: RawRepresentable, Codable, Hashable, Sendable {
 }
 
 /// herdr schema `$defs/AgentTarget`.
-struct AgentTarget: Codable, Equatable, Sendable {
+struct AgentTarget: Encodable, Sendable {
     let target: String
 
     init(target: String) {
@@ -332,10 +332,10 @@ struct AgentTarget: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"ok"` result payload of herdr's success_response schema.
-struct OkResponse: Codable, Equatable, Sendable {}
+struct OkResponse: Decodable, Sendable {}
 
 /// herdr schema `$defs/PaneInfo`.
-struct PaneInfo: Codable, Equatable, Sendable {
+struct PaneInfo: Decodable, Equatable, Sendable {
     let agent: String?
     let agentSession: AgentSessionInfo?
     let agentStatus: AgentStatus
@@ -426,7 +426,7 @@ struct PaneInfo: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/PaneLayoutPane`.
-struct PaneLayoutPane: Codable, Equatable, Sendable {
+struct PaneLayoutPane: Decodable, Sendable {
     let focused: Bool
     let paneID: String
     let rect: PaneLayoutRect
@@ -445,7 +445,7 @@ struct PaneLayoutPane: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/PaneLayoutRect`.
-struct PaneLayoutRect: Codable, Equatable, Sendable {
+struct PaneLayoutRect: Decodable, Sendable {
     let height: Int
     let width: Int
     let x: Int
@@ -460,7 +460,7 @@ struct PaneLayoutRect: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/PaneLayoutSnapshot`.
-struct PaneLayoutSnapshot: Codable, Equatable, Sendable {
+struct PaneLayoutSnapshot: Decodable, Sendable {
     let area: PaneLayoutRect
     let focusedPaneID: String
     let panes: [PaneLayoutPane]
@@ -499,7 +499,7 @@ struct PaneLayoutSnapshot: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/PaneLayoutSplit`.
-struct PaneLayoutSplit: Codable, Equatable, Sendable {
+struct PaneLayoutSplit: Decodable, Sendable {
     let direction: SplitDirection
     let id: String
     let ratio: Double
@@ -514,7 +514,7 @@ struct PaneLayoutSplit: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/PaneProcessInfo`.
-struct PaneProcessInfo: Codable, Equatable, Sendable {
+struct PaneProcessInfo: Decodable, Sendable {
     let foregroundProcessGroupID: Int?
     let foregroundProcesses: [PaneProcessInfoProcess]?
     let paneID: String
@@ -545,7 +545,7 @@ struct PaneProcessInfo: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/PaneProcessInfoParams`.
-struct PaneProcessInfoParams: Codable, Equatable, Sendable {
+struct PaneProcessInfoParams: Encodable, Sendable {
     let paneID: String?
 
     init(paneID: String? = nil) {
@@ -558,7 +558,7 @@ struct PaneProcessInfoParams: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/PaneProcessInfoProcess`.
-struct PaneProcessInfoProcess: Codable, Equatable, Sendable {
+struct PaneProcessInfoProcess: Decodable, Equatable, Sendable {
     let argv: [String]?
     let argv0: String?
     let cmdline: String?
@@ -584,7 +584,7 @@ struct PaneProcessInfoProcess: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"pane_process_info"` result payload of herdr's success_response schema.
-struct PaneProcessInfoResponse: Codable, Equatable, Sendable {
+struct PaneProcessInfoResponse: Decodable, Sendable {
     let processInfo: PaneProcessInfo
 
     init(processInfo: PaneProcessInfo) {
@@ -597,7 +597,7 @@ struct PaneProcessInfoResponse: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/PaneReadParams`.
-struct PaneReadParams: Codable, Equatable, Sendable {
+struct PaneReadParams: Encodable, Sendable {
     let format: ReadFormat?
     let lines: Int?
     let paneID: String
@@ -628,7 +628,7 @@ struct PaneReadParams: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"pane_read"` result payload of herdr's success_response schema.
-struct PaneReadResponse: Codable, Equatable, Sendable {
+struct PaneReadResponse: Decodable, Sendable {
     let read: PaneReadResult
 
     init(read: PaneReadResult) {
@@ -637,7 +637,7 @@ struct PaneReadResponse: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/PaneReadResult`.
-struct PaneReadResult: Codable, Equatable, Sendable {
+struct PaneReadResult: Decodable, Sendable {
     let format: ReadFormat
     let paneID: String
     let revision: Int
@@ -680,7 +680,7 @@ struct PaneReadResult: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/PaneScrollInfo`.
-struct PaneScrollInfo: Codable, Equatable, Sendable {
+struct PaneScrollInfo: Decodable, Equatable, Sendable {
     let maxOffsetFromBottom: Int
     let offsetFromBottom: Int
     let viewportRows: Int
@@ -699,7 +699,7 @@ struct PaneScrollInfo: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/PaneSendInputParams`.
-struct PaneSendInputParams: Codable, Equatable, Sendable {
+struct PaneSendInputParams: Encodable, Sendable {
     let keys: [String]?
     let paneID: String
     let text: String?
@@ -718,7 +718,7 @@ struct PaneSendInputParams: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/PaneTarget`.
-struct PaneTarget: Codable, Equatable, Sendable {
+struct PaneTarget: Encodable, Sendable {
     let paneID: String
 
     init(paneID: String) {
@@ -731,7 +731,7 @@ struct PaneTarget: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/PluginListParams`.
-struct PluginListParams: Codable, Equatable, Sendable {
+struct PluginListParams: Encodable, Sendable {
     let pluginID: String?
 
     init(pluginID: String? = nil) {
@@ -744,7 +744,7 @@ struct PluginListParams: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/PluginSetEnabledParams`.
-struct PluginSetEnabledParams: Codable, Equatable, Sendable {
+struct PluginSetEnabledParams: Encodable, Sendable {
     let pluginID: String
 
     init(pluginID: String) {
@@ -757,7 +757,7 @@ struct PluginSetEnabledParams: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"pong"` result payload of herdr's success_response schema.
-struct PongResponse: Codable, Equatable, Sendable {
+struct PongResponse: Decodable, Sendable {
     let capabilities: ServerCapabilities?
     let protocolVersion: Int
     let version: String
@@ -808,7 +808,7 @@ struct ReadSource: RawRepresentable, Codable, Hashable, Sendable {
 }
 
 /// herdr schema `$defs/ServerCapabilities`.
-struct ServerCapabilities: Codable, Equatable, Sendable {
+struct ServerCapabilities: Decodable, Sendable {
     let detachedServerDaemon: Bool?
     let endpointProtocolGeneration: Int?
     let healthCheck: Bool?
@@ -843,7 +843,7 @@ struct ServerCapabilities: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/SessionSnapshot`.
-struct SessionSnapshot: Codable, Equatable, Sendable {
+struct SessionSnapshot: Decodable, Sendable {
     let agents: [AgentInfo]
     let focusedPaneID: String?
     let focusedTabID: String?
@@ -894,7 +894,7 @@ struct SessionSnapshot: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"session_snapshot"` result payload of herdr's success_response schema.
-struct SessionSnapshotResponse: Codable, Equatable, Sendable {
+struct SessionSnapshotResponse: Decodable, Sendable {
     let snapshot: SessionSnapshot
 
     init(snapshot: SessionSnapshot) {
@@ -906,7 +906,7 @@ struct SessionSnapshotResponse: Codable, Equatable, Sendable {
 ///
 /// Closed set in the source schema, but herdr's API has no stability
 /// guarantee — unknown raw values decode intact instead of failing.
-struct SplitDirection: RawRepresentable, Codable, Hashable, Sendable {
+struct SplitDirection: RawRepresentable, Decodable, Hashable, Sendable {
     let rawValue: String
 
     init(rawValue: String) {
@@ -918,10 +918,10 @@ struct SplitDirection: RawRepresentable, Codable, Hashable, Sendable {
 }
 
 /// The `"type":"subscription_started"` result payload of herdr's success_response schema.
-struct SubscriptionStartedResponse: Codable, Equatable, Sendable {}
+struct SubscriptionStartedResponse: Decodable, Sendable {}
 
 /// herdr schema `$defs/TabCreateParams`.
-struct TabCreateParams: Codable, Equatable, Sendable {
+struct TabCreateParams: Encodable, Sendable {
     let cwd: String?
     let env: [String: String]?
     let focus: Bool?
@@ -952,7 +952,7 @@ struct TabCreateParams: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"tab_created"` result payload of herdr's success_response schema.
-struct TabCreatedResponse: Codable, Equatable, Sendable {
+struct TabCreatedResponse: Decodable, Sendable {
     let rootPane: PaneInfo
     let tab: TabInfo
 
@@ -968,7 +968,7 @@ struct TabCreatedResponse: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/TabInfo`.
-struct TabInfo: Codable, Equatable, Sendable {
+struct TabInfo: Decodable, Sendable {
     let agentStatus: AgentStatus
     let focused: Bool
     let label: String
@@ -1007,7 +1007,7 @@ struct TabInfo: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"tab_info"` result payload of herdr's success_response schema.
-struct TabInfoResponse: Codable, Equatable, Sendable {
+struct TabInfoResponse: Decodable, Sendable {
     let tab: TabInfo
 
     init(tab: TabInfo) {
@@ -1016,7 +1016,7 @@ struct TabInfoResponse: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/TabRenameParams`.
-struct TabRenameParams: Codable, Equatable, Sendable {
+struct TabRenameParams: Encodable, Sendable {
     let label: String
     let tabID: String
 
@@ -1032,7 +1032,7 @@ struct TabRenameParams: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/TabTarget`.
-struct TabTarget: Codable, Equatable, Sendable {
+struct TabTarget: Encodable, Sendable {
     let tabID: String
 
     init(tabID: String) {
@@ -1045,7 +1045,7 @@ struct TabTarget: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/WorkspaceCloseParams`.
-struct WorkspaceCloseParams: Codable, Equatable, Sendable {
+struct WorkspaceCloseParams: Encodable, Sendable {
     let closeGroup: Bool?
     let workspaceID: String
 
@@ -1061,7 +1061,7 @@ struct WorkspaceCloseParams: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/WorkspaceCreateParams`.
-struct WorkspaceCreateParams: Codable, Equatable, Sendable {
+struct WorkspaceCreateParams: Encodable, Sendable {
     let cwd: String?
     let env: [String: String]?
     let focus: Bool?
@@ -1092,7 +1092,7 @@ struct WorkspaceCreateParams: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"workspace_created"` result payload of herdr's success_response schema.
-struct WorkspaceCreatedResponse: Codable, Equatable, Sendable {
+struct WorkspaceCreatedResponse: Decodable, Sendable {
     let rootPane: PaneInfo
     let tab: TabInfo
     let workspace: WorkspaceInfo
@@ -1111,7 +1111,7 @@ struct WorkspaceCreatedResponse: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/WorkspaceInfo`.
-struct WorkspaceInfo: Codable, Equatable, Sendable {
+struct WorkspaceInfo: Decodable, Sendable {
     let activeTabID: String
     let agentStatus: AgentStatus
     let focused: Bool
@@ -1162,7 +1162,7 @@ struct WorkspaceInfo: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"workspace_info"` result payload of herdr's success_response schema.
-struct WorkspaceInfoResponse: Codable, Equatable, Sendable {
+struct WorkspaceInfoResponse: Decodable, Sendable {
     let workspace: WorkspaceInfo
 
     init(workspace: WorkspaceInfo) {
@@ -1171,7 +1171,7 @@ struct WorkspaceInfoResponse: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/WorkspaceRenameParams`.
-struct WorkspaceRenameParams: Codable, Equatable, Sendable {
+struct WorkspaceRenameParams: Encodable, Sendable {
     let label: String
     let workspaceID: String
 
@@ -1187,7 +1187,7 @@ struct WorkspaceRenameParams: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/WorkspaceWorktreeInfo`.
-struct WorkspaceWorktreeInfo: Codable, Equatable, Sendable {
+struct WorkspaceWorktreeInfo: Decodable, Sendable {
     let checkoutPath: String
     let isLinkedWorktree: Bool
     let repoKey: String
@@ -1218,7 +1218,7 @@ struct WorkspaceWorktreeInfo: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/WorktreeCreateParams`.
-struct WorktreeCreateParams: Codable, Equatable, Sendable {
+struct WorktreeCreateParams: Encodable, Sendable {
     let base: String?
     let branch: String?
     let cwd: String?
@@ -1261,7 +1261,7 @@ struct WorktreeCreateParams: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"worktree_created"` result payload of herdr's success_response schema.
-struct WorktreeCreatedResponse: Codable, Equatable, Sendable {
+struct WorktreeCreatedResponse: Decodable, Sendable {
     let rootPane: PaneInfo
     let tab: TabInfo
     let workspace: WorkspaceInfo
@@ -1283,7 +1283,7 @@ struct WorktreeCreatedResponse: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/WorktreeInfo`.
-struct WorktreeInfo: Codable, Equatable, Sendable {
+struct WorktreeInfo: Decodable, Sendable {
     let branch: String?
     let isBare: Bool
     let isDetached: Bool
@@ -1326,7 +1326,7 @@ struct WorktreeInfo: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/WorktreeListParams`.
-struct WorktreeListParams: Codable, Equatable, Sendable {
+struct WorktreeListParams: Encodable, Sendable {
     let cwd: String?
     let trustRepository: Bool?
     let workspaceID: String?
@@ -1345,7 +1345,7 @@ struct WorktreeListParams: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"worktree_list"` result payload of herdr's success_response schema.
-struct WorktreeListResponse: Codable, Equatable, Sendable {
+struct WorktreeListResponse: Decodable, Sendable {
     let source: WorktreeSourceInfo
     let worktrees: [WorktreeInfo]
 
@@ -1356,7 +1356,7 @@ struct WorktreeListResponse: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/WorktreeRemoveParams`.
-struct WorktreeRemoveParams: Codable, Equatable, Sendable {
+struct WorktreeRemoveParams: Encodable, Sendable {
     let force: Bool?
     let trustRepository: Bool?
     let workspaceID: String
@@ -1375,7 +1375,7 @@ struct WorktreeRemoveParams: Codable, Equatable, Sendable {
 }
 
 /// The `"type":"worktree_removed"` result payload of herdr's success_response schema.
-struct WorktreeRemovedResponse: Codable, Equatable, Sendable {
+struct WorktreeRemovedResponse: Decodable, Sendable {
     let forced: Bool
     let path: String
     let workspaceID: String
@@ -1394,7 +1394,7 @@ struct WorktreeRemovedResponse: Codable, Equatable, Sendable {
 }
 
 /// herdr schema `$defs/WorktreeSourceInfo`.
-struct WorktreeSourceInfo: Codable, Equatable, Sendable {
+struct WorktreeSourceInfo: Decodable, Sendable {
     let repoKey: String
     let repoName: String
     let repoRoot: String
@@ -1423,3 +1423,64 @@ struct WorktreeSourceInfo: Codable, Equatable, Sendable {
         case sourceWorkspaceID = "source_workspace_id"
     }
 }
+
+#if DEBUG
+extension AgentExplainResponse: Encodable, Equatable {}
+extension AgentInfo: Encodable, Equatable {}
+extension AgentInfoResponse: Encodable, Equatable {}
+extension AgentListResponse: Encodable, Equatable {}
+extension AgentPromptParams: Decodable, Equatable {}
+extension AgentPromptWaitOptions: Decodable, Equatable {}
+extension AgentPromptedResponse: Encodable, Equatable {}
+extension AgentReadParams: Decodable, Equatable {}
+extension AgentRenameParams: Decodable, Equatable {}
+extension AgentSendKeysParams: Decodable, Equatable {}
+extension AgentStartParams: Decodable, Equatable {}
+extension AgentStartedResponse: Encodable, Equatable {}
+extension AgentTarget: Decodable, Equatable {}
+extension OkResponse: Encodable, Equatable {}
+extension PaneInfo: Encodable {}
+extension PaneLayoutPane: Encodable, Equatable {}
+extension PaneLayoutRect: Encodable, Equatable {}
+extension PaneLayoutSnapshot: Encodable, Equatable {}
+extension PaneLayoutSplit: Encodable, Equatable {}
+extension PaneProcessInfo: Encodable, Equatable {}
+extension PaneProcessInfoParams: Decodable, Equatable {}
+extension PaneProcessInfoProcess: Encodable {}
+extension PaneProcessInfoResponse: Encodable, Equatable {}
+extension PaneReadParams: Decodable, Equatable {}
+extension PaneReadResponse: Encodable, Equatable {}
+extension PaneReadResult: Encodable, Equatable {}
+extension PaneScrollInfo: Encodable {}
+extension PaneSendInputParams: Decodable, Equatable {}
+extension PaneTarget: Decodable, Equatable {}
+extension PluginListParams: Decodable, Equatable {}
+extension PluginSetEnabledParams: Decodable, Equatable {}
+extension PongResponse: Encodable, Equatable {}
+extension ServerCapabilities: Encodable, Equatable {}
+extension SessionSnapshot: Encodable, Equatable {}
+extension SessionSnapshotResponse: Encodable, Equatable {}
+extension SplitDirection: Encodable {}
+extension SubscriptionStartedResponse: Encodable, Equatable {}
+extension TabCreateParams: Decodable, Equatable {}
+extension TabCreatedResponse: Encodable, Equatable {}
+extension TabInfo: Encodable, Equatable {}
+extension TabInfoResponse: Encodable, Equatable {}
+extension TabRenameParams: Decodable, Equatable {}
+extension TabTarget: Decodable, Equatable {}
+extension WorkspaceCloseParams: Decodable, Equatable {}
+extension WorkspaceCreateParams: Decodable, Equatable {}
+extension WorkspaceCreatedResponse: Encodable, Equatable {}
+extension WorkspaceInfo: Encodable, Equatable {}
+extension WorkspaceInfoResponse: Encodable, Equatable {}
+extension WorkspaceRenameParams: Decodable, Equatable {}
+extension WorkspaceWorktreeInfo: Encodable, Equatable {}
+extension WorktreeCreateParams: Decodable, Equatable {}
+extension WorktreeCreatedResponse: Encodable, Equatable {}
+extension WorktreeInfo: Encodable, Equatable {}
+extension WorktreeListParams: Decodable, Equatable {}
+extension WorktreeListResponse: Encodable, Equatable {}
+extension WorktreeRemoveParams: Decodable, Equatable {}
+extension WorktreeRemovedResponse: Encodable, Equatable {}
+extension WorktreeSourceInfo: Encodable, Equatable {}
+#endif

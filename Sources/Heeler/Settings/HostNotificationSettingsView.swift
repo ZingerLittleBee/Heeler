@@ -31,9 +31,8 @@ struct HostNotificationSettings {
 
     var offersDetailedAlerts: Bool { host.serverKind == .herdrTUI }
 
-    /// A core or tmux Host's Helper as its Host page shows it, once a read has seen it.
     var helper: HostHelperPresentation? {
-        guard host.serverKind == .herdrCore || host.serverKind == .tmux else { return nil }
+        guard host.serverKind.usesHostHelper else { return nil }
         return preferences.helperPresentation(for: host.id)
     }
 

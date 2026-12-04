@@ -22,8 +22,8 @@ final class ChangesAutoRefresh {
     /// earlier cannot cancel or drop this store's pending follow-up.
     @ObservationIgnored var refreshRequestedSequence: UInt64 = 0
     @ObservationIgnored var statusTask: Task<Void, Never>?
-    /// Screens following the stream; see `followAgentStatus()`.
     @ObservationIgnored var followers = 0
+    @ObservationIgnored var followerContinuations: [UUID: CheckedContinuation<Void, Never>] = [:]
     @ObservationIgnored var statusID = UUID()
     @ObservationIgnored var debounce: Task<Void, Never>?
     @ObservationIgnored var debounceID = UUID()
@@ -41,6 +41,21 @@ final class ChangesAutoRefresh {
     deinit {
         statusTask?.cancel()
         debounce?.cancel()
+        for continuation in followerContinuations.values {
+            continuation.resume()
+        }
+    }
+
+    func resumeFollower(_ id: UUID) {
+        followerContinuations.removeValue(forKey: id)?.resume()
+    }
+
+    func resumeAllFollowers() {
+        let continuations = Array(followerContinuations.values)
+        followerContinuations.removeAll()
+        for continuation in continuations {
+            continuation.resume()
+        }
     }
 }
 
@@ -56,33 +71,45 @@ extension ChangesStore {
     func followAgentStatus() async {
         guard !Task.isCancelled else { return }
         startFollowingAgentStatus()
-        guard let task = autoRefresh.statusTask else { return }
+        guard autoRefresh.statusTask != nil else { return }
         let id = autoRefresh.statusID
+        let followerID = UUID()
+        let autoRefresh = autoRefresh
         autoRefresh.followers += 1
         defer {
             autoRefresh.followers -= 1
             if autoRefresh.followers == 0, autoRefresh.statusID == id { cancel() }
         }
-        // Ends with the stream or with this follower, leaving the stream to
-        // any other.
-        let (ended, finish) = AsyncStream<Never>.makeStream()
-        let watch = Task {
-            await task.value
-            finish.finish()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled || autoRefresh.statusID != id || autoRefresh.statusTask == nil {
+                    continuation.resume()
+                } else {
+                    autoRefresh.followerContinuations[followerID] = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak autoRefresh] in
+                autoRefresh?.resumeFollower(followerID)
+            }
         }
-        for await _ in ended {}
-        watch.cancel()
     }
 
-    /// Also start on appear so a store used without a hosted view consumes
-    /// the opening status. The loop never retains the store across an await.
     func startFollowingAgentStatus() {
         guard !Task.isCancelled else { return }
         if let task = autoRefresh.statusTask, !task.isCancelled { return }
-        autoRefresh.statusID = UUID()
+        autoRefresh.resumeAllFollowers()
+        let statusID = UUID()
+        autoRefresh.statusID = statusID
         autoRefresh.hasBaseline = false
         let stream = autoRefresh.agentStatus?() ?? AsyncStream { _ in }
         autoRefresh.statusTask = Task { [weak self] in
+            defer {
+                if let self, self.autoRefresh.statusID == statusID {
+                    self.autoRefresh.statusTask = nil
+                    self.autoRefresh.resumeAllFollowers()
+                }
+            }
             for await update in stream {
                 guard !Task.isCancelled else { return }
                 self?.receiveAgentStatus(update)
@@ -235,6 +262,7 @@ extension ChangesStore {
         autoRefresh.statusID = UUID()
         autoRefresh.statusTask?.cancel()
         autoRefresh.statusTask = nil
+        autoRefresh.resumeAllFollowers()
         dropPendingAutomaticRefresh()
         if activeRead != nil, !isReadDispatched { cancelRead() }
     }
@@ -245,6 +273,7 @@ extension ChangesStore {
         autoRefresh.statusID = UUID()
         autoRefresh.statusTask?.cancel()
         autoRefresh.statusTask = nil
+        autoRefresh.resumeAllFollowers()
         dropPendingAutomaticRefresh()
         cancelRead()
         fileDiff.close()

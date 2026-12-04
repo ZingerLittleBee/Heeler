@@ -86,32 +86,72 @@ final class PortPreviewRelay: Sendable {
     }
 
     private func open(_ port: UInt16) async throws {
-        let listener = try? await Self.listener(on: port, carrier: carrier)
-        let isKept = ports.withLock { ports in
+        let ended = Flag()
+        let listener = try? await Self.listener(on: port, carrier: carrier) { [weak self] listener in
+            ended.set()
+            self?.listenerEnded(listener, on: port)
+        }
+        let outcome: (isKept: Bool, isStopped: Bool, hasEnded: Bool) = ports.withLock { ports in
             ports.opening[port] = nil
-            guard let listener, !ports.isStopped else { return false }
+            let hasEnded = ended.value
+            guard let listener, !ports.isStopped, !hasEnded else {
+                return (false, ports.isStopped, hasEnded)
+            }
             ports.listening[port] = listener
-            return true
+            return (true, false, false)
         }
         guard let listener else { throw PortTaken(port: Int(port)) }
-        // Stopped while this one was starting: there is no page left to tell.
-        if !isKept { listener.cancel() }
+        if !outcome.isKept {
+            listener.cancel()
+            if !outcome.isStopped && outcome.hasEnded {
+                throw PortTaken(port: Int(port))
+            }
+        }
+    }
+
+    private func listenerEnded(_ listener: NWListener, on port: UInt16) {
+        ports.withLock { ports in
+            if ports.listening[port] === listener {
+                ports.listening[port] = nil
+            }
+        }
     }
 
     private static let queue = DispatchQueue(label: "dev.bybee.heeler.port-preview-relay")
 
-    private static func listener(on port: UInt16, carrier: Carrier) async throws -> NWListener {
+    private static func listener(
+        on port: UInt16,
+        carrier: Carrier,
+        onEnd: @escaping @Sendable (NWListener) -> Void
+    ) async throws -> NWListener {
         guard let localPort = NWEndpoint.Port(rawValue: port) else { throw PortTaken(port: Int(port)) }
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: localPort)
-        // A port this app let go of a moment ago is free to take again.
         parameters.allowLocalEndpointReuse = true
         let listener = try NWListener(using: parameters)
         listener.newConnectionHandler = { carrier.accept($0, port: port) }
         let (states, continuation) = AsyncStream.makeStream(of: NWListener.State.self)
-        listener.stateUpdateHandler = { state in
+        defer { continuation.finish() }
+        let hasBeenReady = Flag()
+        listener.stateUpdateHandler = { [weak listener] state in
             continuation.yield(state)
-            if case .cancelled = state { continuation.finish() }
+            switch state {
+            case .ready:
+                hasBeenReady.set()
+            case .failed:
+                if hasBeenReady.value, let listener {
+                    onEnd(listener)
+                    listener.cancel()
+                }
+                continuation.finish()
+            case .cancelled:
+                if hasBeenReady.value, let listener {
+                    onEnd(listener)
+                }
+                continuation.finish()
+            default:
+                break
+            }
         }
         listener.start(queue: queue)
         for await state in states {
@@ -225,12 +265,12 @@ final class PortPreviewRelay: Sendable {
             let upload = Task {
                 do {
                     while let data = try await client.receive() {
+                        guard !data.isEmpty else { continue }
                         try await stream.write(data)
                     }
-                } catch {}
-                // The web view is done with this connection, or the Host
-                // stopped taking it: either way no reply is worth waiting for.
-                await stream.close()
+                } catch {
+                    await stream.close()
+                }
             }
             var endedByFailure = false
             do {
@@ -297,5 +337,15 @@ private struct RelayClient: Sendable {
 
     func close() {
         connection.cancel()
+    }
+}
+
+private final class Flag: Sendable {
+    private let state = Mutex(false)
+
+    var value: Bool { state.withLock { $0 } }
+
+    func set() {
+        state.withLock { $0 = true }
     }
 }

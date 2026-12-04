@@ -344,12 +344,17 @@ actor RexHostSession {
     func withConnection<Value: Sendable>(
         _ operation: @Sendable (RexConnection) async throws -> Value
     ) async throws -> Value {
+        let connection = try activeConnection()
+        return try await operation(connection)
+    }
+
+    @inline(never)
+    private func activeConnection() throws -> RexConnection {
         guard phase == .active, let transport, let link, let liveServer, !transportSuspect else {
             throw TransportError.sshUnreachable(detail: String(localized: "The Host is not connected."))
         }
-        return try await operation(
-            RexConnection(
-                transport: transport, control: link, generation: currentConnectionGeneration, server: liveServer))
+        return RexConnection(
+            transport: transport, control: link, generation: currentConnectionGeneration, server: liveServer)
     }
 
     private func activate() {
@@ -1048,14 +1053,11 @@ actor RexHostSession {
                     String(localized: "Rex did not confirm moving the Tab. Check the list before trying again."))
             }
         } catch let error as RexControlError {
-            if let createdSessionID {
+            if let createdSessionID, Self.transferDefinitivelyFailed(error) {
                 await destroyEmptySession(createdSessionID, on: control)
             }
             throw TransportError(rexControl: error)
         } catch {
-            if let createdSessionID {
-                await destroyEmptySession(createdSessionID, on: control)
-            }
             throw error
         }
         if attachedSessions[targetSessionID] == epoch, !blockIDs.isEmpty {
@@ -1070,11 +1072,38 @@ actor RexHostSession {
         return targetSessionID
     }
 
+    private static func transferDefinitivelyFailed(_ error: RexControlError) -> Bool {
+        switch error {
+        case .server, .requestTooLarge, .requestUnencodable: true
+        case .upgradeRefused, .upgradeFailed, .welcomeTimedOut, .unsupportedVersion,
+            .deadlineExceeded, .unreadableResult, .linkEnded:
+            false
+        }
+    }
+
+    private static func hasNoEntries(_ value: JSONValue?) -> Bool {
+        guard let value else { return true }
+        switch value {
+        case .null: return true
+        case .array(let array): return array.isEmpty
+        default: return false
+        }
+    }
+
     private func destroyEmptySession(_ sessionID: String, on control: RexControlLink) async {
-        try? await attachSession(sessionID, on: control)
-        _ = try? await control.call(
-            RexControlProtocol.destroySessionMethod,
-            payload: RexControlProtocol.destroySessionPayload(sessionID: sessionID))
+        do {
+            try await attachSession(sessionID, on: control)
+            let target = JSONValue.object(["session_id": .string(sessionID)])
+            let view = try await control.call("session.view", payload: target).result(JSONValue.self)
+            guard Self.hasNoEntries(view["windows"]) else { return }
+            let blocks = try await control.call("session.list_blocks", payload: target).result(JSONValue.self)
+            guard case .array(let listedBlocks)? = blocks["blocks"], listedBlocks.isEmpty else { return }
+            _ = try? await control.call(
+                RexControlProtocol.destroySessionMethod,
+                payload: RexControlProtocol.destroySessionPayload(sessionID: sessionID))
+        } catch {
+            return
+        }
     }
 
     private func attachForSessionMutation(_ sessionID: String, on control: RexControlLink) async throws {

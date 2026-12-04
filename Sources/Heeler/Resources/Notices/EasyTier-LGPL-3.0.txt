@@ -20,6 +20,8 @@ rebuild CEasyTier from source:
     (SHA-256 efbb6003277fb3a835ed12537be8e719b3c41f97a638cf5dfdfdfbbbd87ed45b)
   - patches/easytier/0003-websocket-verify-server-certificates.patch
     (SHA-256 7d2d9822a1c411644cec3f393c7f07d17e43325217187ee6caad0ae7feb84fa5)
+  - patches/easytier/0004-minimal-outbound-features.patch
+    (SHA-256 359e53d1405da2ecef2986efca2e66fca26e3564517c821b4f30cba748c243b8)
 - heeler-easytier, its Cargo.lock, and the build scripts:
   native/easytier, scripts/build.sh, and scripts/lib/easytier.sh.
 
