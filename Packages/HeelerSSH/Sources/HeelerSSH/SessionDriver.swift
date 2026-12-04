@@ -6360,13 +6360,70 @@ actor SessionDriver {
         cancellable: Bool
     ) async throws {
         diagnosticStep = "session free"
-        let result = try await repeatUntilComplete(
-            deadline: deadline,
-            cancellable: cancellable
-        ) {
-            libssh2_session_free(session)
+        let owner = allocateTransportSendOwner()
+        while true {
+            do {
+                try await holdOwnedLoopTopForTestingIfNeeded(owner: owner)
+            } catch {
+                if transportSendOwner == owner {
+                    invalidateResources()
+                }
+                throw normalize(error)
+            }
+            let cancelled = cancellable && Task.isCancelled
+            let timedOut = ContinuousClock.now >= deadline
+            if cancelled || timedOut {
+                if timedOut && !cancelled { noteTimedOutOnce() }
+                if transportSendOwner == owner {
+                    invalidateResources()
+                }
+                if cancelled { throw SSHError.cancelled }
+                throw noteTimedOut()
+            }
+            do {
+                try await waitForTransportSendAdmission(
+                    owner: owner,
+                    deadline: deadline,
+                    cancellable: cancellable)
+            } catch {
+                if transportSendOwner == owner {
+                    invalidateResources()
+                }
+                throw error
+            }
+            let currentSession = try requireSession()
+            guard currentSession == session else {
+                throw SSHError.connectionInvalidated
+            }
+            let result = libssh2_session_free(session)
+            if result == 0 {
+                SSHDiagnosticOperation.current?.recordResult(0)
+                self.session = nil
+                if transportSendOwner == owner {
+                    clearTransportSendOwner()
+                }
+                return
+            }
+            let disposition = notePacketProducingResult(
+                result,
+                owner: owner,
+                session: session)
+            if result != LIBSSH2_ERROR_EAGAIN {
+                applyTransportSendOwnerDisposition(disposition)
+                throw mapSessionError(result)
+            }
+            do {
+                try await waitForSession(
+                    session,
+                    deadline: deadline,
+                    cancellable: cancellable)
+            } catch {
+                if transportSendOwner == owner {
+                    invalidateResources()
+                }
+                throw error
+            }
         }
-        guard result == 0 else { throw mapSessionError(result) }
     }
 
     private func checkProgress(deadline: ContinuousClock.Instant) throws {
