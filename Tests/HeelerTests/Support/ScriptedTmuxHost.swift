@@ -1528,6 +1528,11 @@ actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnection {
             return try await host.onOpenDial(id) { try await $0.runHostHelperScript(script) }
         }
 
+        func runHostHelperBinaryScript(_ script: HostHelperBinaryScript, input: Data) async throws -> GitExecResult {
+            try await requireConnected()
+            return try await host.onOpenDial(id) { try await $0.runHostHelperBinaryScript(script, input: input) }
+        }
+
         func readHostHelperFile(at path: String, privateDirectory: String) async throws -> Data? {
             try await requireConnected()
             return try await host.onOpenDial(id) {
@@ -2022,6 +2027,10 @@ actor ScriptedTmuxHost: TmuxHostConnection, ServerKindDetectionConnection {
 
     func runHostHelperScript(_ script: HostHelperScript) async throws -> GitExecResult {
         try await helper.runHostHelperScript(script)
+    }
+
+    func runHostHelperBinaryScript(_ script: HostHelperBinaryScript, input: Data) async throws -> GitExecResult {
+        try await helper.runHostHelperBinaryScript(script, input: input)
     }
 
     func readHostHelperFile(at path: String, privateDirectory: String) async throws -> Data? {

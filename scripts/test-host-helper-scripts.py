@@ -229,6 +229,7 @@ NODE = """#!/bin/sh
 case "$2" in
 process.versions.node) echo "${FAKE_NODE_VERSION:-22.1.0}" ;;
 process.execPath) echo /real/node/bin/node ;;
+*process.execPath*process.versions.node*) printf '/real/node/bin/node\\n%s\\n' "${FAKE_NODE_VERSION:-22.1.0}" ;;
 esac
 """
 
@@ -240,6 +241,7 @@ def node_stub(exec_path: str, version: str = "22.1.0") -> str:
 case "$2" in
 process.versions.node) echo {version} ;;
 process.execPath) echo '{exec_path}' ;;
+*process.execPath*process.versions.node*) printf '%s\\n%s\\n' '{exec_path}' '{version}' ;;
 esac
 """
 
