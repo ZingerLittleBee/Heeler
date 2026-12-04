@@ -2048,16 +2048,6 @@
         }
       }
     },
-    "%@ session %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ session %2$@"
-          }
-        }
-      }
-    },
     "%@ session version %lld" : {
       "comment" : "What Chat can't read, in “Chat can't read %@.”: a program name, then its transcript version",
       "localizations" : {
@@ -5508,6 +5498,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 分鐘"
+          }
+        }
+      }
+    },
+    "%lld/%lld steps" : {
+      "comment" : "Steps done out of all the steps in an Agent's checklist; the plural follows the second number",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld/%2$#@steps@"
+          },
+          "substitutions" : {
+            "steps" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg step"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg steps"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld/%2$lld ステップ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld/%2$lld 步"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld/%2$lld 步"
           }
         }
       }
@@ -10242,6 +10283,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所有背景 Agent 已停止"
+          }
+        }
+      }
+    },
+    "All done" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべて完了"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部完成"
           }
         }
       }
@@ -15482,7 +15545,6 @@
         }
       }
     },
-    "Checking conversation…" : {},
     "Checking notification status" : {
       "localizations" : {
         "ja" : {
@@ -16640,6 +16702,28 @@
     },
     "Clear its scrollback, then reattach." : {},
     "Clear selected day" : {},
+    "Clear steps" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステップをクリア"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除步骤"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除步驟"
+          }
+        }
+      }
+    },
     "Clear text" : {
       "comment" : "Accessibility label for the button that clears the rename text field.",
       "localizations" : {
@@ -19820,6 +19904,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "複製已移除的路徑"
+          }
+        }
+      }
+    },
+    "Copy Session ID" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セッション ID をコピー"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝会话 ID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製工作階段 ID"
           }
         }
       }
@@ -61542,6 +61648,28 @@
         }
       }
     },
+    "Shows all steps." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのステップを表示します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示所有步骤。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示所有步驟。"
+          }
+        }
+      }
+    },
     "Shows the Host's ports" : {
       "localizations" : {
         "ja" : {
@@ -63661,6 +63789,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "第 %1$lld 步，共 %2$lld 步，%3$@"
+          }
+        }
+      }
+    },
+    "Steps" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステップ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "步骤"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "步驟"
           }
         }
       }
@@ -81471,6 +81621,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需要更新"
+          }
+        }
+      }
+    },
+    "Update steps (%lld/%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Update steps (%1$lld/%2$lld)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステップを更新（%1$lld/%2$lld）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新步骤（%1$lld/%2$lld）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新步驟（%1$lld/%2$lld）"
           }
         }
       }

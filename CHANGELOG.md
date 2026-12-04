@@ -44,6 +44,11 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Read where an Agent is now in **Changes** after its shell moves to another directory with `cd` on a Herdr TUI Host: opening Changes, pulling to refresh or **Try Again** checks the Agent's directory, where Changes kept reading the old one until Heeler restarted. (PR #1004)
+- Stop a renamed file's diff from saying twice where it was renamed from. (PR #1004)
+- Keep a long file name readable in **Changes**: its folder is left out when there's no room for it, where it shrank to a single letter. (PR #1004)
+- Stay on the Agent when you open **Changes** again on an iPhone. Going back from Changes and opening them a second time closed the Agent and showed the **Agents** list. (PR #1004)
+- Show Antigravity CLI's step checklist in **Chat**, and **Copy Session ID** for Devin CLI and Droid, in Japanese and Chinese. (PR #1004)
 - Keep SSH, ZeroTier, tmux, and Rex connections reliable across reconnects, host key replacement, and window moves, fixing teardown crashes, stalled pane readers, and orphaned session cleanups. (PR #1002)
 - Fix reliability and accessibility across **Chat**, **Changes**, **Files**, **GitHub**, **Settings**, **Presets**, **Notifications**, **Voice Input**, and **Widgets**, including smoother conversation preview scrolling, safer downloads and preset deletion, accurate revoked notification and Rex Host Helper status, and VoiceOver labels in **Skills** and **Changes**. (PR #1002)
 - Stop multiline Snippets from truncating with "…" right after the first line break in the **Snippets** sheet and tools keyboard; untitled Snippets now wrap across up to three lines in the sheet and two in the keyboard pane. (PR #994)
