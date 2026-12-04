@@ -275,6 +275,9 @@ final class SystemVoiceRecorder: VoiceRecorder {
     private func systemEnded() {
         guard engine != nil else { return }
         onEnded?()
+        if engine != nil {
+            cancel()
+        }
     }
 
     private func end() {
