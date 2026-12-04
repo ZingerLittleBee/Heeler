@@ -678,7 +678,7 @@ struct AgentComposerView: View {
     }
 
     private var commandPrefixChip: some View {
-        Text("$")
+        Text("!")
             .font(.system(size: 13, weight: .semibold, design: .monospaced))
             .foregroundStyle(Color.accentColor)
             .padding(.horizontal, 6)
@@ -912,7 +912,7 @@ struct AgentComposerView: View {
                 store.toggleCommandMode()
             }
         } label: {
-            Image(systemName: "dollarsign")
+            Image(systemName: "exclamationmark")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(isActive ? Color.white : secondaryActionTint)
                 .frame(width: 32, height: 32)
