@@ -5,6 +5,12 @@ enum ChatStepsStyle {
     static let foldedDefaultsKey = "chat.steps-folded"
     static let maxInlineRows = 6
     static let hint = String(localized: "Shows all steps.")
+
+    static func count(of list: ChatStepList) -> String {
+        String(
+            localized: "\(list.completedCount)/\(list.steps.count) steps",
+            comment: "Steps done out of all the steps in an Agent's checklist; the plural follows the second number")
+    }
 }
 
 struct ChatStepsSection: View {
@@ -155,11 +161,7 @@ struct ChatStepsSection: View {
         .padding(.bottom, 8)
     }
 
-    private var countText: String {
-        totalCount == 1
-            ? String(localized: "\(completedCount)/\(totalCount) step")
-            : String(localized: "\(completedCount)/\(totalCount) steps")
-    }
+    private var countText: String { ChatStepsStyle.count(of: steps) }
 
     private var headerTitleColor: Color {
         if hasFailed, !hasInProgress {
@@ -333,12 +335,8 @@ struct ChatStepsSheet: View {
         NavigationStack {
             ScrollView {
                 if let stepList {
-                    let countTitle =
-                        stepList.steps.count == 1
-                        ? String(localized: "\(stepList.completedCount)/\(stepList.steps.count) step")
-                        : String(localized: "\(stepList.completedCount)/\(stepList.steps.count) steps")
                     VStack(alignment: .leading, spacing: 20) {
-                        ChatSheetSection(title: countTitle) {
+                        ChatSheetSection(title: ChatStepsStyle.count(of: stepList)) {
                             ForEach(Array(stepList.steps.enumerated()), id: \.offset) { index, step in
                                 HStack(alignment: .firstTextBaseline, spacing: ChatSheetStyle.glyphSpacing) {
                                     ChatStepStatusGlyph(status: step.status, size: .sheet)
