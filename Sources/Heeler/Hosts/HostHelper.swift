@@ -35,6 +35,7 @@ struct HostHelperManifest: Codable, Sendable, Equatable {
 /// The Helper's files as the app carries them, a folder resource of the bundle.
 struct HostHelperBundle: Sendable, Equatable {
     static let resourceName = "helper"
+    static let archiveExtension = "lzma"
 
     enum LoadError: Error, Equatable {
         case missing
@@ -52,6 +53,9 @@ struct HostHelperBundle: Sendable, Equatable {
     }
 
     static func load(from bundle: Bundle = .main) throws -> HostHelperBundle {
+        if let archiveURL = bundle.url(forResource: resourceName, withExtension: archiveExtension) {
+            return try loadArchive(at: archiveURL)
+        }
         guard let root = bundle.url(forResource: resourceName, withExtension: nil) else {
             throw LoadError.missing
         }
@@ -66,6 +70,27 @@ struct HostHelperBundle: Sendable, Equatable {
         var files: [String: Data] = [:]
         for file in manifest.files {
             guard let data = try? Data(contentsOf: root.appendingPathComponent(file.path)) else {
+                throw LoadError.unreadable(file.path)
+            }
+            files[file.path] = data
+        }
+        return HostHelperBundle(manifest: manifest, manifestData: manifestData, files: files)
+    }
+
+    private static func loadArchive(at url: URL) throws -> HostHelperBundle {
+        guard let compressed = try? Data(contentsOf: url),
+            let archive = PackedResourceArchive.unpack(compressed)
+        else {
+            throw LoadError.unreadable("\(resourceName).\(archiveExtension)")
+        }
+        guard let manifestData = archive[HostHelperScript.manifestFileName],
+            let manifest = try? JSONDecoder().decode(HostHelperManifest.self, from: manifestData)
+        else {
+            throw LoadError.unreadable(HostHelperScript.manifestFileName)
+        }
+        var files: [String: Data] = [:]
+        for file in manifest.files {
+            guard let data = archive[file.path] else {
                 throw LoadError.unreadable(file.path)
             }
             files[file.path] = data

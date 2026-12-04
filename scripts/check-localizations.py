@@ -34,6 +34,10 @@ LOCALIZABLE = RESOURCES / "Localizable.xcstrings"
 INFO_PLIST = RESOURCES / "InfoPlist.xcstrings"
 # The targets whose resources include Localizable.xcstrings (project.yml).
 CATALOG_TARGETS = ("Heeler", "HeelerWidgets", "HeelerNotificationService")
+EXTENSION_CATALOGS: dict[str, Path] = {
+    "HeelerNotificationService": Path("Sources/HeelerNotificationService/Resources/Localizable.xcstrings"),
+    "HeelerWidgets": Path("Sources/HeelerWidgets/Resources/Localizable.xcstrings"),
+}
 
 # Info.plist purpose strings, which iOS shows in its permission prompts.
 PERMISSION_PROMPT = re.compile(r"NS\w+UsageDescription")
@@ -130,6 +134,7 @@ def check(root: Path = ROOT, list_language: str | None = None, out=sys.stdout) -
     localizable, _ = load(root / LOCALIZABLE)
     info_plist, _ = load(root / INFO_PLIST)
     errors = specifier_errors(localizable, LOCALIZABLE.name) + specifier_errors(info_plist, INFO_PLIST.name)
+    errors += extension_catalog_errors(localizable, root)
 
     keys = translatable(localizable)
     stale = sum(1 for entry in localizable["strings"].values() if entry.get("extractionState") == "stale")
@@ -156,7 +161,35 @@ def check(root: Path = ROOT, list_language: str | None = None, out=sys.stdout) -
     return len(errors)
 
 
-def stringsdata(derived_data: Path) -> list[Path]:
+def extension_catalog_errors(main_catalog: dict, root: Path) -> list[str]:
+    errors = []
+    main_strings = main_catalog.get("strings", {})
+    for rel_path in EXTENSION_CATALOGS.values():
+        path = root / rel_path
+        target_dir = root / rel_path.parent.parent
+        if not path.exists() and not target_dir.exists():
+            continue
+        if not path.exists():
+            errors.append(f"{rel_path}: missing extension catalog; run --sync-extensions")
+            continue
+        ext_catalog, _ = load(path)
+        errors.extend(specifier_errors(ext_catalog, str(rel_path)))
+        if ext_catalog.get("sourceLanguage") != main_catalog.get("sourceLanguage"):
+            errors.append(f"{rel_path}: sourceLanguage differs from {LOCALIZABLE}")
+        if ext_catalog.get("version") != main_catalog.get("version"):
+            errors.append(f"{rel_path}: version differs from {LOCALIZABLE}")
+        ext_strings = ext_catalog.get("strings", {})
+        if not ext_strings:
+            errors.append(f"{rel_path}: has no strings")
+        for key, entry in sorted(ext_strings.items()):
+            if key not in main_strings:
+                errors.append(f"{rel_path}: key {key!r} is missing from {LOCALIZABLE}")
+            elif entry != main_strings[key]:
+                errors.append(f"{rel_path}: key {key!r} differs from {LOCALIZABLE}; run --sync-extensions")
+    return errors
+
+
+def stringsdata(derived_data: Path, targets: tuple[str, ...] = CATALOG_TARGETS) -> list[Path]:
     """The `.stringsdata` files a build left for the targets that compile the catalog.
 
     One outlives its source file in DerivedData, so a file whose source is gone
@@ -164,12 +197,58 @@ def stringsdata(derived_data: Path) -> list[Path]:
     """
     build = derived_data / "Build" / "Intermediates.noindex"
     found = []
-    for target in CATALOG_TARGETS:
-        for path in sorted(build.glob(f"*.build/*/{target}.build/**/*.stringsdata")):
+    for target in targets:
+        for path in sorted(build.glob(f"**/{target}.build/**/*.stringsdata")):
             source = json.loads(path.read_text(encoding="utf-8")).get("source", "")
             if source and Path(source).exists():
                 found.append(path)
     return found
+
+
+def stringsdata_keys(files: list[Path]) -> list[str]:
+    keys: set[str] = set()
+    for path in files:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for item in data.get("tables", {}).get("Localizable", []):
+            key = item.get("key")
+            if key is not None:
+                keys.add(key)
+    return sorted(keys)
+
+
+def sync_extensions(root: Path = ROOT, derived_data: Path | None = None, out=sys.stdout) -> int:
+    main_catalog, newline = load(root / LOCALIZABLE)
+    main_strings = main_catalog["strings"]
+    for target, rel_path in EXTENSION_CATALOGS.items():
+        path = root / rel_path
+        target_dir = root / rel_path.parent.parent
+        if not path.exists() and not target_dir.exists():
+            continue
+        if derived_data is not None:
+            target_files = stringsdata(derived_data, targets=(target,))
+            if not target_files:
+                print(f"error: no .stringsdata for {target} under {derived_data}; build the app first", file=out)
+                return 1
+            keys = stringsdata_keys(target_files)
+        else:
+            if not path.exists():
+                print(f"error: {rel_path} does not exist; pass a DerivedData path to generate it", file=out)
+                return 1
+            existing, _ = load(path)
+            keys = sorted(existing.get("strings", {}).keys())
+        missing = [key for key in keys if key not in main_strings]
+        if missing:
+            print(f"error: {rel_path}: keys missing from {LOCALIZABLE}: {missing}", file=out)
+            return 1
+        scoped = {
+            "sourceLanguage": main_catalog["sourceLanguage"],
+            "strings": {key: main_strings[key] for key in keys},
+            "version": main_catalog["version"],
+        }
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(dump(scoped, newline), encoding="utf-8")
+        print(f"{rel_path}: synced {len(keys)} keys", file=out)
+    return 0
 
 
 def sync(derived_data: Path, root: Path = ROOT, out=sys.stdout, run=subprocess.run) -> int:
@@ -216,6 +295,8 @@ def sync(derived_data: Path, root: Path = ROOT, out=sys.stdout, run=subprocess.r
         print(f"{len(keys)} {label}", file=out)
         for key in sorted(keys):
             print(f"  {key!r}", file=out)
+    if sync_extensions(root=root, derived_data=derived_data, out=out):
+        return 1
     return 0
 
 
@@ -224,9 +305,15 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--list", metavar="LANGUAGE", help="also list the language's untranslated keys")
     parser.add_argument("--sync", metavar="DERIVED_DATA", type=Path,
                         help="first sync Localizable.xcstrings with this DerivedData's last build")
+    parser.add_argument("--sync-extensions", nargs="?", const="", default=None, metavar="DERIVED_DATA",
+                        help="sync extension Localizable.xcstrings from the main catalog")
     arguments = parser.parse_args(argv)
     if arguments.sync is not None and sync(arguments.sync):
         return 1
+    if arguments.sync is None and arguments.sync_extensions is not None:
+        derived = Path(arguments.sync_extensions) if arguments.sync_extensions else None
+        if sync_extensions(derived_data=derived):
+            return 1
     return 1 if check(list_language=arguments.list) else 0
 
 
