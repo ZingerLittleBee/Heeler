@@ -275,11 +275,10 @@ final class AgentTerminalCache {
 
     func suspend() async {
         let hosts = Set(entries.keys.map(\.hostID)).union(teardowns.keys.map(\.hostID))
+        let tasks = hosts.map { beginRemoveHost($0) }
         await withTaskGroup(of: Void.self) { group in
-            for hostID in hosts {
-                group.addTask { @MainActor [self] in
-                    await self.removeHost(hostID)
-                }
+            for task in tasks {
+                group.addTask { await task.value }
             }
         }
     }

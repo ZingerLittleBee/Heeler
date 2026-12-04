@@ -366,8 +366,8 @@ enum TmuxInventoryLoop {
             var events: [Event] = []
             let base = buffer.startIndex
             var offset = base + bufferHead
-            let end = buffer.endIndex
-            while offset < end, let newline = buffer[offset..<end].firstIndex(of: UInt8(ascii: "\n")) {
+            let bufferEnd = buffer.endIndex
+            while offset < bufferEnd, let newline = buffer[offset..<bufferEnd].firstIndex(of: UInt8(ascii: "\n")) {
                 let line = buffer[offset..<newline]
                 let next = newline + 1
                 if line == begin {

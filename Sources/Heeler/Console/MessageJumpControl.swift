@@ -250,7 +250,8 @@ final class AgentMessageJumpWiring {
 
     init(
         policy: TerminalMessageJumpPolicy = .neighborAppearance,
-        maximumPromptIndent: Int = AttachUserMessageIndex.maximumPromptIndent
+        maximumPromptIndent: Int = AttachUserMessageIndex.maximumPromptIndent,
+        measuredRTT: @escaping @MainActor () -> Duration? = { nil }
     ) {
         let scrollControl = TerminalScrollControl()
         let messageIndex = AttachUserMessageIndex(maximumPromptIndent: maximumPromptIndent)
@@ -264,16 +265,21 @@ final class AgentMessageJumpWiring {
                     rows: rows)
             },
             visibleMessages: { messageIndex.visibleMessageKeys($0) },
-            viewportRows: { scrollControl.viewportRows })
+            viewportRows: { scrollControl.viewportRows },
+            measuredRTT: measuredRTT)
         scrollControl.onTouchScroll = { [weak self] towardOlderContent in
             self?.noteTouchScroll(towardOlderContent: towardOlderContent)
         }
     }
 
-    convenience init(profile: AgentMessageJumpProfile) {
+    convenience init(
+        profile: AgentMessageJumpProfile,
+        measuredRTT: @escaping @MainActor () -> Duration? = { nil }
+    ) {
         self.init(
             policy: profile.policy,
-            maximumPromptIndent: profile.maximumPromptIndent)
+            maximumPromptIndent: profile.maximumPromptIndent,
+            measuredRTT: measuredRTT)
     }
 
     /// Feeds the jump controller from `TerminalScreenView.onViewportTextChanged`.

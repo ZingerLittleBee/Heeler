@@ -354,14 +354,17 @@ final class TerminalConnectionPool {
 
     func suspend() async {
         let hostIDs = Set(entries.keys.map(\.hostID)).union(mutationTails.keys)
-        await withTaskGroup(of: Void.self) { group in
-            for hostID in hostIDs {
-                group.addTask { @MainActor [self] in
-                    await self.mutate(for: hostID) {
-                        let keys = self.entries.keys.filter { $0.hostID == hostID }
-                        await self.removeEntries(keys)
-                    }
+        let tasks = hostIDs.map { hostID in
+            Task { @MainActor in
+                await self.mutate(for: hostID) {
+                    let keys = self.entries.keys.filter { $0.hostID == hostID }
+                    await self.removeEntries(keys)
                 }
+            }
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for task in tasks {
+                group.addTask { await task.value }
             }
         }
     }
@@ -408,21 +411,24 @@ final class TerminalConnectionPool {
 
     func expireIdle() async {
         let hostIDs = Set(entries.keys.map(\.hostID))
-        await withTaskGroup(of: Void.self) { group in
-            for hostID in hostIDs {
-                group.addTask { @MainActor [self] in
-                    await self.mutate(for: hostID) {
-                        let cutoff = self.now().addingTimeInterval(-self.idleTimeout.timeInterval)
-                        let expired = self.entries.keys.filter { key in
-                            guard key.hostID == hostID,
-                                let entry = self.entries[key], entry.ownerID == nil,
-                                let idleSince = entry.idleSince, idleSince <= cutoff
-                            else { return false }
-                            return true
-                        }
-                        await self.removeEntries(expired)
+        let tasks = hostIDs.map { hostID in
+            Task { @MainActor in
+                await self.mutate(for: hostID) {
+                    let cutoff = self.now().addingTimeInterval(-self.idleTimeout.timeInterval)
+                    let expired = self.entries.keys.filter { key in
+                        guard key.hostID == hostID,
+                            let entry = self.entries[key], entry.ownerID == nil,
+                            let idleSince = entry.idleSince, idleSince <= cutoff
+                        else { return false }
+                        return true
                     }
+                    await self.removeEntries(expired)
                 }
+            }
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for task in tasks {
+                group.addTask { await task.value }
             }
         }
     }

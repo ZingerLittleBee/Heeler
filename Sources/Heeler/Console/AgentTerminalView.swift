@@ -397,7 +397,10 @@ struct AgentTerminalView: View {
         _skillsStore = State(initialValue: Self.makeSkillsStore(for: agent, console: console))
         _messageJump = State(
             initialValue: AgentMessageJumpWiring(
-                profile: .forAgentKind(agent.agent.kind)))
+                profile: .forAgentKind(agent.agent.kind),
+                measuredRTT: { [console, hostID = agent.hostID] in
+                    console.hostLatencies[hostID]
+                }))
     }
 
     /// What every Skills entry here reads: nil hides them, the Keys keyboard's
