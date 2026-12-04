@@ -61,11 +61,12 @@ struct AgentUsageDashboard: View {
     /// An iPad's detail column lays the page out in two columns when it
     /// has the width for them.
     var allowsColumns = false
+    var usesInlineHeader = false
 
     init(
         entries: [AgentUsageHostEntry], scopeHostID: Binding<Host.ID?>, metric: Binding<AgentUsageMetric>,
         showsLimits: Binding<Bool> = .constant(false), limitsRequested: Binding<Bool> = .constant(false),
-        allowsColumns: Bool = false
+        allowsColumns: Bool = false, usesInlineHeader: Bool = false
     ) {
         self.entries = entries
         _scopeHostID = scopeHostID
@@ -73,6 +74,7 @@ struct AgentUsageDashboard: View {
         _showsLimits = showsLimits
         _limitsRequested = limitsRequested
         self.allowsColumns = allowsColumns
+        self.usesInlineHeader = usesInlineHeader
     }
 
     private enum LayoutWidth: Equatable {
@@ -88,11 +90,14 @@ struct AgentUsageDashboard: View {
     @State private var accountsHostID: Host.ID?
     @State private var breakdown = AgentUsageBreakdown.Kind.models
     @State private var layoutWidth: LayoutWidth = .unmeasured
+    @State private var barBottom: CGFloat = 0
+    @State private var titleIsUnderBar = false
     @ScaledMetric(relativeTo: .largeTitle) private var heroFontSize: CGFloat = 40
     @ScaledMetric(relativeTo: .largeTitle) private var wideHeroFontSize: CGFloat = 56
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.usageConsole) private var usageConsole
 
     private var scopedEntries: [AgentUsageHostEntry] {
@@ -102,8 +107,27 @@ struct AgentUsageDashboard: View {
 
     var body: some View {
         let scope = AgentUsageScope(readings: scopedEntries.map(\.reading))
+        let subtitle = subtitleText(for: scope)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if usesInlineHeader {
+                    ScrollHeaderTitle(
+                        barBottom: barBottom,
+                        isUnderBar: $titleIsUnderBar,
+                        showsSubtitle: subtitle != nil
+                    ) {
+                        Text("Usage")
+                            .font(.largeTitle.bold())
+                            .accessibilityAddTraits(.isHeader)
+                    } subtitle: {
+                        if let subtitle {
+                            Text(subtitle)
+                                .monospacedDigit()
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
                 if isWide && showsLimits && !entries.isEmpty {
                     AgentUsageLimitsPage(entries: scopedEntries) {
                         showsLimits = false
@@ -119,6 +143,9 @@ struct AgentUsageDashboard: View {
             .frame(maxWidth: .infinity)
         }
         .background(Color(uiColor: .systemGroupedBackground))
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.frame(in: .global).minY
+        } action: { barBottom = $0 }
         .toolbar {
             if isWide {
                 ToolbarItem(placement: .topBarTrailing) { widePicker }
@@ -145,7 +172,10 @@ struct AgentUsageDashboard: View {
         } action: {
             layoutWidth = $0
         }
-        .modifier(AgentUsageSubtitle(scope: scope))
+        .modifier(AgentUsageTitleBar(
+            usesInlineHeader: usesInlineHeader,
+            subtitle: subtitle,
+            isUnderBar: titleIsUnderBar))
         .background {
             ForEach(entries) { entry in
                 ForEach(entry.servers) { server in
@@ -227,7 +257,14 @@ struct AgentUsageDashboard: View {
             }
         }
         .pickerStyle(.segmented)
-        .padding(.top, 8)
+        .padding(.top, usesInlineHeader ? 12 : 8)
+    }
+
+    private func subtitleText(for scope: AgentUsageScope) -> String? {
+        if scope.isInitialLoading { return String(localized: "Loading Usage…") }
+        if scope.isRefreshing { return String(localized: "Refreshing") }
+        let oldest = scope.included.compactMap { AgentUsageLimitsView.date($0.report.generatedAt) }.min()
+        return oldest.map { String(localized: "Updated \($0.formatted(date: .omitted, time: .shortened))") }
     }
 
     private var metricPicker: some View {
@@ -1423,20 +1460,32 @@ struct AgentUsageDaySelection: Identifiable, Equatable {
     var id: String { "day" }
 }
 
-private struct AgentUsageSubtitle: ViewModifier {
-    let scope: AgentUsageScope
-    @Environment(\.locale) private var locale
-
-    private var text: String? {
-        if scope.isInitialLoading { return String(localized: "Loading Usage…") }
-        if scope.isRefreshing { return String(localized: "Refreshing") }
-        let oldest = scope.included.compactMap { AgentUsageLimitsView.date($0.report.generatedAt) }.min()
-        return oldest.map { String(localized: "Updated \($0.formatted(date: .omitted, time: .shortened))") }
-    }
+private struct AgentUsageTitleBar: ViewModifier {
+    let usesInlineHeader: Bool
+    let subtitle: String?
+    let isUnderBar: Bool
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), let text {
-            content.navigationSubtitle(text)
+        if usesInlineHeader {
+            content
+                .navigationTitle("Usage")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(removing: isUnderBar ? nil : .title)
+                .modifier(AgentUsageNavigationSubtitle(text: isUnderBar ? subtitle : nil))
+                .background(BarTitleFade(isShown: isUnderBar))
+        } else {
+            content
+                .modifier(AgentUsageNavigationSubtitle(text: subtitle))
+        }
+    }
+}
+
+private struct AgentUsageNavigationSubtitle: ViewModifier {
+    let text: String?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.navigationSubtitle(text ?? "")
         } else {
             content
         }
