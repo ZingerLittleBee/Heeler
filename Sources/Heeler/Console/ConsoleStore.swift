@@ -746,6 +746,14 @@ final class ConsoleStore {
                 return
             }
             let resumedFromOffline = networkPausedHostIDs
+            let resumingSuspendedIDs = Set(
+                projections.values.compactMap { projection -> Host.ID? in
+                    guard projection.status == .suspended, resumedFromOffline.contains(projection.host.id) else {
+                        return nil
+                    }
+                    return projection.host.id
+                })
+            foregroundResumingHostIDs.formUnion(resumingSuspendedIDs)
             networkPausedHostIDs.removeAll()
             let active = projections.values.filter { projection in
                 switch projection.status {
@@ -4077,7 +4085,7 @@ final class ConsoleStore {
         case .connected:
             return projection.isAwaitingSnapshot
         case .suspended:
-            return networkPausedHostIDs.contains(hostID)
+            return networkPausedHostIDs.contains(hostID) || foregroundResumingHostIDs.contains(hostID)
         case .failed, .ended, nil:
             return false
         }
