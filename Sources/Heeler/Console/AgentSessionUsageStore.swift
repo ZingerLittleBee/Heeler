@@ -39,10 +39,8 @@ final class AgentSessionUsageStore {
     /// up in a single pass for every realistic file, and a file larger than
     /// this finishes catching up over the following refreshes.
     static let catchUpBytes = 16 * 1_024 * 1_024
-    /// One ranged read's size: small enough that folding a chunk stays
-    /// imperceptible on the main actor, large enough that catching up is not
-    /// thousands of round trips.
     static let chunkBytes = 512 * 1_024
+    static let weakChunkBytes = 64 * 1_024
 
     /// The file the offset below belongs to. Read activity never observes the
     /// store, so it is excluded from observation.
@@ -65,7 +63,8 @@ final class AgentSessionUsageStore {
     func refresh(
         path: String,
         read: (RemoteFileRange) async throws -> RemoteFileSlice,
-        resolveContextWindow: ((String) async throws -> Int?)? = nil
+        resolveContextWindow: ((String) async throws -> Int?)? = nil,
+        chunkBytes: Int = AgentSessionUsageStore.chunkBytes
     ) async {
         refreshGeneration &+= 1
         let generation = refreshGeneration
@@ -81,7 +80,7 @@ final class AgentSessionUsageStore {
         }
         await refreshConfigIfDue(sessionPath: path, generation: generation, read: read)
         guard generation == refreshGeneration, !Task.isCancelled else { return }
-        await follow(path: path, generation: generation, read: read)
+        await follow(path: path, generation: generation, chunkBytes: max(1, chunkBytes), read: read)
         guard generation == refreshGeneration, !Task.isCancelled else { return }
         if let selector = usage.modelSelector, let known = contextWindows[selector] {
             contextWindow = known
@@ -92,15 +91,15 @@ final class AgentSessionUsageStore {
         }
     }
 
-    /// Reads the appended tail and folds its complete lines.
     private func follow(
         path: String,
         generation: UInt64,
+        chunkBytes: Int,
         read: (RemoteFileRange) async throws -> RemoteFileSlice
     ) async {
         var budget = Self.catchUpBytes
         while budget > 0 {
-            let maxBytes = min(budget, Self.chunkBytes)
+            let maxBytes = min(budget, chunkBytes)
             let slice: RemoteFileSlice
             do {
                 slice = try await read(

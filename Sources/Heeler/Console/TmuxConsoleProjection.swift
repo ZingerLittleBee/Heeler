@@ -1444,7 +1444,83 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         if let current = inventoryCore, current != captured.instance.id {
             throw TransportError.tmuxServerGone
         }
-        return ANSIScreenDecoder.decode(captured.text)
+        let text = captured.text
+        return await Task.detached(priority: .userInitiated) {
+            ANSIScreenDecoder.decode(text)
+        }.value
+    }
+
+    func capturePaneScreens(_ paneIDs: [String]) async throws -> [String: ANSIScreen] {
+        guard !paneIDs.isEmpty else { return [:] }
+        if paneIDs.count == 1, let single = paneIDs.first {
+            return [single: try await capturePaneScreen(single)]
+        }
+        let paths = try runningPaths()
+        let boundary = "__HEELER_PANE_\(UUID().uuidString)__"
+        let missing = "__HEELER_MISSING_\(UUID().uuidString)__"
+        let quotedPanes = paneIDs.map(HerdrCoreLocator.quoted).joined(separator: " ")
+        let script = """
+            t=\(HerdrCoreLocator.quoted(paths.executable))
+            s=\(HerdrCoreLocator.quoted(paths.socket))
+            "$t" -N -S "$s" display-message -p '#{pid}:#{start_time}' || exit "$?"
+            for p in \(quotedPanes); do
+              printf '\\n%s:%s\\n' \(HerdrCoreLocator.quoted(boundary)) "$p"
+              "$t" -N -S "$s" capture-pane -e -p -t "$p" 2>/dev/null || printf '%s\\n' \(HerdrCoreLocator.quoted(missing))
+            done
+
+            """
+        let result = try await session.withTransport { transport in
+            try await transport.runTmuxScript(Data(script.utf8), throughLoginShell: false)
+        }
+        guard result.exitStatus == 0 else {
+            throw TransportError.tmuxServerGone
+        }
+        let expectedCore = inventoryCore
+        let stdout = result.stdout
+        let parsed = await Task.detached(priority: .userInitiated) { () -> (TmuxServerInstance?, [String: ANSIScreen]) in
+            let raw = String(decoding: stdout, as: UTF8.self)
+                .replacingOccurrences(of: "\r\n", with: "\n")
+            let headerEnd = raw.firstIndex(of: "\n") ?? raw.endIndex
+            let header = raw[..<headerEnd].trimmingCharacters(in: .whitespaces)
+            let headerParts = header.split(separator: ":", maxSplits: 1)
+            let instance: TmuxServerInstance?
+            if headerParts.count == 2,
+                let pid = Int(headerParts[0]), pid > 0,
+                let startTime = Int(headerParts[1]), startTime > 0
+            {
+                instance = TmuxServerInstance(pid: pid, startTime: startTime)
+            } else {
+                instance = nil
+            }
+            guard let instance else { return (nil, [:]) }
+            if let expectedCore, expectedCore != instance.id {
+                return (instance, [:])
+            }
+            let marker = "\n\(boundary):"
+            var screens: [String: ANSIScreen] = [:]
+            var cursor = headerEnd
+            while let markerRange = raw.range(of: marker, range: cursor..<raw.endIndex) {
+                let paneStart = markerRange.upperBound
+                guard let lineEnd = raw[paneStart...].firstIndex(of: "\n") else { break }
+                let paneID = String(raw[paneStart..<lineEnd])
+                let contentStart = raw.index(after: lineEnd)
+                let nextRange = raw.range(of: marker, range: contentStart..<raw.endIndex)
+                let contentEnd = nextRange?.lowerBound ?? raw.endIndex
+                let body = String(raw[contentStart..<contentEnd])
+                if body.trimmingCharacters(in: .whitespacesAndNewlines) != missing {
+                    screens[paneID] = ANSIScreenDecoder.decode(body)
+                }
+                cursor = nextRange?.lowerBound ?? raw.endIndex
+            }
+            return (instance, screens)
+        }.value
+        guard let instance = parsed.0 else {
+            throw TransportError.malformedResponse(String(localized: "Tmux: The Pane's screen could not be read."))
+        }
+        if let current = inventoryCore, current != instance.id {
+            throw TransportError.tmuxServerGone
+        }
+        return parsed.1
     }
 
     /// Opens Chat's own size-less Attach to `paneID` (ADR 0045). Never asks for a

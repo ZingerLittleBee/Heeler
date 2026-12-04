@@ -70,6 +70,7 @@ final class ConsoleStore {
     /// than a projection lookup so an open New Agent picker refreshes when a
     /// snapshot arrives or a workspace membership event resyncs the Host.
     private(set) var workspacesByHost: [Host.ID: [ConsoleWorkspace]] = [:]
+    private(set) var workspaceFallbackDirectories: [Host.ID: [String: String]] = [:]
     /// Successful or snapshot-reconciled removals keyed by the exact Agents
     /// that belonged to the validated worktree. This survives their rows
     /// disappearing so Agent detail can show a stable result.
@@ -239,6 +240,10 @@ final class ConsoleStore {
     /// Made on demand while a view reads them, so not observed: each store
     /// is observable itself.
     @ObservationIgnored private var agentUsageStores: [Host.ID: AgentUsageStore] = [:]
+    @ObservationIgnored private var sessionUsageStores: [ConsoleAgent.ID: AgentSessionUsageStore] = [:]
+    @ObservationIgnored private var sessionUsageOrder: [ConsoleAgent.ID] = []
+    private static let maximumSessionUsageStores = 16
+    @ObservationIgnored private var rebuildWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     /// Hosts that share a plugin config directory share its Account file,
     /// so every Host's Account changes take turns.
     @ObservationIgnored private let usageAccountFileGate = GitExecGate()
@@ -555,6 +560,8 @@ final class ConsoleStore {
             gitHubDesktopRoutes[id] = nil
             terminalConnections.beginRemoveHost(id)
             agentTerminals.beginRemoveHost(id)
+            sessionUsageStores = sessionUsageStores.filter { $0.key.hostID != id }
+            sessionUsageOrder.removeAll { $0.hostID == id }
             projection.end()
             projections[id] = nil
         }
@@ -718,6 +725,8 @@ final class ConsoleStore {
         skillsCache.removeAll()
         agyModelsCache.removeAll()
         accountDirectoriesCache.removeAll()
+        sessionUsageStores.removeAll()
+        sessionUsageOrder.removeAll()
         Task { @MainActor [weak self] in
             await self?.terminalBudget.evictAllIdle()
         }
@@ -1282,6 +1291,38 @@ final class ConsoleStore {
     ) async throws -> ANSIScreen {
         guard !hasLeftCore(corePin, on: hostID) else { throw leftCoreError(on: hostID) }
         return try await projection(for: hostID).readAgentScreen(paneID)
+    }
+
+    func sessionUsageStore(for agentID: ConsoleAgent.ID) -> AgentSessionUsageStore {
+        if let existing = sessionUsageStores[agentID] {
+            if let index = sessionUsageOrder.firstIndex(of: agentID) {
+                sessionUsageOrder.remove(at: index)
+            }
+            sessionUsageOrder.append(agentID)
+            return existing
+        }
+        let created = AgentSessionUsageStore()
+        if sessionUsageStores.count >= Self.maximumSessionUsageStores,
+            let oldest = sessionUsageOrder.first
+        {
+            sessionUsageOrder.removeFirst()
+            sessionUsageStores.removeValue(forKey: oldest)
+        }
+        sessionUsageStores[agentID] = created
+        sessionUsageOrder.append(agentID)
+        return created
+    }
+
+    func localTerminalScreen(_ paneID: String, on hostID: Host.ID) -> ANSIScreen? {
+        guard let text = agentTerminals.localViewportText(hostID: hostID, paneID: paneID)
+            ?? terminalConnections.localViewportText(hostID: hostID, paneID: paneID)
+        else { return nil }
+        return ANSIScreenDecoder.decode(text)
+    }
+
+    func readTerminalScreens(_ paneIDs: [String], on hostID: Host.ID) async -> [String: ANSIScreen]? {
+        guard let tmux = projections[hostID] as? TmuxConsoleProjection else { return nil }
+        return try? await tmux.capturePaneScreens(paneIDs)
     }
 
     func readTerminalScreen(_ paneID: String, on hostID: Host.ID) async throws -> ANSIScreen {
@@ -2386,7 +2427,16 @@ final class ConsoleStore {
     func shellTerminalStillExists(
         _ identity: ShellTerminalIdentity, on hostID: Host.ID
     ) async throws -> Bool {
-        try await projection(for: hostID).paneExists(identity.paneID)
+        if hostStatuses[hostID] == .connected,
+            !hostsAwaitingSnapshot.contains(hostID),
+            !hostsAwaitingFreshSnapshot.contains(hostID),
+            terminals.contains(where: {
+                $0.hostID == hostID && $0.paneID == identity.paneID && $0.terminalID == identity.terminalID
+            })
+        {
+            return true
+        }
+        return try await projection(for: hostID).paneExists(identity.paneID)
     }
 
     @discardableResult
@@ -2425,21 +2475,15 @@ final class ConsoleStore {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: timeout)
         while !hasStarted(id), programExit(of: id) == nil {
-            guard clock.now < deadline,
-                (try? await Task.sleep(for: .milliseconds(50))) != nil
-            else { return }
+            guard clock.now < deadline else { return }
+            guard await waitForNextRebuild(until: deadline) else { return }
         }
     }
 
-    /// Listed, and past the shell its launch runs the program through.
     private func hasStarted(_ id: ConsoleAgent.ID) -> Bool {
         agents.contains { $0.id == id } && projections[id.hostID]?.isStartingProgram(ofPane: id.paneID) != true
     }
 
-    /// Suspends until a shell created on `hostID` is in the terminal
-    /// inventory, or the timeout elapses; nil then. Creation already
-    /// refreshes the inventory, so this only covers a snapshot that lands
-    /// late, which would otherwise open a terminal with no row behind it.
     func waitForTerminal(
         _ identity: ShellTerminalIdentity, on hostID: Host.ID,
         timeout: Duration = .seconds(5)
@@ -2452,9 +2496,46 @@ final class ConsoleStore {
             }) {
                 return terminal
             }
-            guard clock.now < deadline,
-                (try? await Task.sleep(for: .milliseconds(50))) != nil
-            else { return nil }
+            guard clock.now < deadline else { return nil }
+            guard await waitForNextRebuild(until: deadline) else { return nil }
+        }
+    }
+
+    private func waitForNextRebuild(until deadline: ContinuousClock.Instant) async -> Bool {
+        guard !Task.isCancelled else { return false }
+        let id = UUID()
+        let timeoutTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(until: deadline, clock: .continuous)
+            } catch {
+                return
+            }
+            guard let self else { return }
+            self.rebuildWaiters.removeValue(forKey: id)?.resume()
+        }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                if Task.isCancelled {
+                    continuation.resume()
+                    return
+                }
+                rebuildWaiters[id] = continuation
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.rebuildWaiters.removeValue(forKey: id)?.resume()
+            }
+        }
+        timeoutTask.cancel()
+        return !Task.isCancelled
+    }
+
+    private func notifyRebuildWaiters() {
+        guard !rebuildWaiters.isEmpty else { return }
+        let waiters = rebuildWaiters
+        rebuildWaiters.removeAll(keepingCapacity: true)
+        for continuation in waiters.values {
+            continuation.resume()
         }
     }
 
@@ -3463,6 +3544,26 @@ final class ConsoleStore {
         if workspacesByHost != nextWorkspacesByHost {
             workspacesByHost = nextWorkspacesByHost
         }
+        var nextWorkspaceFallbacks: [Host.ID: [String: String]] = [:]
+        nextWorkspaceFallbacks.reserveCapacity(current.count)
+        for projection in current {
+            let host = projection.host
+            var dirs: [String: String] = [:]
+            for agent in projection.agentsByPane.values {
+                let workspaceID = agent.agent.workspaceID
+                guard dirs[workspaceID] == nil else { continue }
+                let cwd = agent.agent.cwd
+                if host.reportedDirectoryStartsTerminals(cwd) {
+                    dirs[workspaceID] = cwd
+                }
+            }
+            if !dirs.isEmpty {
+                nextWorkspaceFallbacks[host.id] = dirs
+            }
+        }
+        if workspaceFallbackDirectories != nextWorkspaceFallbacks {
+            workspaceFallbackDirectories = nextWorkspaceFallbacks
+        }
         let nextRemovedWorktreesByAgent = current.reduce(into: [:]) { result, projection in
             result.merge(projection.removedWorktreesByAgent) { _, latest in latest }
         }
@@ -3520,6 +3621,7 @@ final class ConsoleStore {
         let liveAgents = Set(agents.map(\.id))
         let awaiting = hostsAwaitingSnapshot
         rowChanges.retain { liveAgents.contains($0) || awaiting.contains($0.hostID) }
+        notifyRebuildWaiters()
     }
 
     private func publishTerminals(_ next: [ConsoleTerminal]) {

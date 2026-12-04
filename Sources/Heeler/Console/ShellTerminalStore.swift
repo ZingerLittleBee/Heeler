@@ -331,6 +331,14 @@ final class ShellTerminalStore {
     var canConfirmPaste: Bool { terminal.status == .live && input.canConfirmPaste }
     var pasteErrorMessage: String? { input.pasteErrorMessage }
 
+    var hasRenderedOutput: Bool { terminal.hasRenderedOutput }
+    var localViewportText: String? { terminal.latestViewportText }
+
+    func viewportTextDidChange(_ text: String) {
+        guard lifecycleState == .active else { return }
+        terminal.recordViewportText(text)
+    }
+
     func viewDidResize(cols: Int, rows: Int) {
         guard lifecycleState == .active, isOnStage() else { return }
         terminal.viewDidResize(cols: cols, rows: rows)
@@ -502,7 +510,14 @@ final class ShellTerminalStore {
             guard let self else { return }
             guard self.replacementID == replacementID else { return }
             let previous = self.terminal
-            await previous.stop(preservingPendingPaste: true)
+            if let acquired = previous.acquiredTransportGeneration,
+                let current = self.transportGeneration,
+                acquired != current
+            {
+                previous.stopDetached(preservingPendingPaste: true)
+            } else {
+                await previous.stop(preservingPendingPaste: true)
+            }
             guard self.replacementID == replacementID,
                 self.lifecycleState == .active,
                 self.isOnStage()

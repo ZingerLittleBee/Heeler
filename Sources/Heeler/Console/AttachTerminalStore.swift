@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Synchronization
 
 typealias TerminalSessionOperation =
     @MainActor @Sendable (TerminalAttachSession) async throws -> Void
@@ -320,70 +321,43 @@ final class AttachTerminalStore {
     /// different surface to SwiftUI.
     let surfaceID = TerminalSurfaceID()
 
-    private let target: TerminalAttachTarget
-    private let takeover: Bool
-    /// How the next attach joins a herdr-core Terminal.
-    private var nextViewer: TerminalViewerRole
-    /// Once output has reached this pipeline its surface holds the scrollback,
-    /// and a reattach asking for it again would repeat every line.
-    private var hasTakenOutput = false
-    /// Whether anyone is looking at this pipeline's surface. A hidden core
-    /// attach reports neither focus nor display facts.
+    @ObservationIgnored private let target: TerminalAttachTarget
+    @ObservationIgnored private let takeover: Bool
+    @ObservationIgnored private var nextViewer: TerminalViewerRole
+    @ObservationIgnored private var hasTakenOutput = false
+    var hasRenderedOutput: Bool { hasTakenOutput }
+    @ObservationIgnored private(set) var latestViewportText: String?
     private(set) var isViewed: Bool
-    private let input: TerminalInputController
-    private let observeOutput: @MainActor @Sendable (Data) -> Void
-    private let finishOutput: @MainActor @Sendable () -> Void
-    private let transportReady: @MainActor @Sendable (TerminalSurfaceID, UInt64) -> Void
-    private let runDidFinish: @MainActor @Sendable (TerminalSurfaceID) -> Void
-    /// Opens and owns exclusive Host terminal access for one complete run,
-    /// including explicit channel teardown.
-    private let runTerminal: TerminalSessionRunner
+    @ObservationIgnored private let input: TerminalInputController
+    @ObservationIgnored private let observeOutput: @MainActor @Sendable (Data) -> Void
+    @ObservationIgnored private let finishOutput: @MainActor @Sendable () -> Void
+    @ObservationIgnored private let transportReady: @MainActor @Sendable (TerminalSurfaceID, UInt64) -> Void
+    @ObservationIgnored private let runDidFinish: @MainActor @Sendable (TerminalSurfaceID) -> Void
+    @ObservationIgnored private let runTerminal: TerminalSessionRunner
 
-    private var cols: Int?
-    private var rows: Int?
+    @ObservationIgnored private var cols: Int?
+    @ObservationIgnored private var rows: Int?
     private(set) var transportGeneration: UInt64?
-    /// The Transport generation this pipeline actually acquired from its
-    /// runner. Unlike `transportGeneration`, this is never seeded from a
-    /// projection value before the terminal-ready seam has been crossed.
     private(set) var acquiredTransportGeneration: UInt64?
-    /// What the current attach attempt acquired, nil until its runner hands
-    /// it a Transport. Only a loss after acquisition is reattached.
-    private var attemptTransportGeneration: UInt64?
-    /// A reattach still waiting for a Transport, after a lost connection or a
-    /// kept restart, takes the Host's next one by itself. One that already holds
-    /// an older Transport never will, so its owner must replace it when the
-    /// generation moves on.
+    @ObservationIgnored private var attemptTransportGeneration: UInt64?
     var isAwaitingReattachTransport: Bool {
         (status == .reconnecting || status == .restarting) && attemptTransportGeneration == nil
     }
-    private var stopRequested = false
-    private var preservesPendingPasteOnStop = false
-    private var session: TerminalAttachSession?
-    private var inputGeneration: TerminalInputController.SessionGeneration?
-    private var sizeReportTask: Task<Void, Never>?
-    /// How long a size set elsewhere must hold before the notice shows, so a
-    /// size on its way, as on opening or rotating, says nothing.
-    private let settleSizeNotice: @Sendable () async throws -> Void
-    private var sizeNoticeTask: Task<Void, Never>?
-    /// The client whose size the user chose to keep: no notice for it until
-    /// another client takes the size, or the sizes agree.
-    private var keptSizeOwner: String?
-    /// Counts showings, so a take an earlier one made counts for nothing now.
-    private var showingNumber: UInt64 = 0
-    /// The attach opening now said it takes the size before its first output.
-    private var opensFitted = false
-    /// The session this showing took the size for on its own, or is taking
-    /// it for: once per showing and session.
-    private var fittedSession: TerminalAttachSession?
-    /// A take made on its own is out for the session: the notice waits for
-    /// it, so one that goes through leaves none.
-    private var isFitting = false
-    /// The screen's owner is replacing this store; see `willBeReplaced()`.
-    private var isBeingReplaced = false
-    /// How many times the session's reports said another client took the
-    /// size from this one.
-    private var takenAwaySeen = 0
-    private var runTask: Task<Void, Never>?
+    @ObservationIgnored private var stopRequested = false
+    @ObservationIgnored private var preservesPendingPasteOnStop = false
+    @ObservationIgnored private var session: TerminalAttachSession?
+    @ObservationIgnored private var inputGeneration: TerminalInputController.SessionGeneration?
+    @ObservationIgnored private var sizeReportTask: Task<Void, Never>?
+    @ObservationIgnored private let settleSizeNotice: @Sendable () async throws -> Void
+    @ObservationIgnored private var sizeNoticeTask: Task<Void, Never>?
+    @ObservationIgnored private var keptSizeOwner: String?
+    @ObservationIgnored private var showingNumber: UInt64 = 0
+    @ObservationIgnored private var opensFitted = false
+    @ObservationIgnored private var fittedSession: TerminalAttachSession?
+    @ObservationIgnored private var isFitting = false
+    @ObservationIgnored private var isBeingReplaced = false
+    @ObservationIgnored private var takenAwaySeen = 0
+    @ObservationIgnored private var runTask: Task<Void, Never>?
     #if DEBUG
     private(set) var restorationTrace = AttachRestorationTrace()
 
@@ -484,13 +458,17 @@ final class AttachTerminalStore {
     /// current session. Extended absences are recovered at the owner boundary
     /// instead, because this store cannot observe presentation and must not
     /// treat a byte handed to a sink object as proof that a frame was drawn.
+    func recordViewportText(_ text: String) {
+        latestViewportText = text
+    }
+
     func didBecomeActive() {
         guard status == .live, let session, let cols, let rows, cols > 1 else { return }
         if session.isCoreViewer {
             if isViewed { session.setPresence(.viewed(feed.displayFacts)) }
             return
         }
-        if session.sizeOwnership != nil {
+        if session.sizeOwnership != nil || session.tmuxSend != nil {
             return
         }
         session.resize(cols: cols - 1, rows: rows)
@@ -632,7 +610,7 @@ final class AttachTerminalStore {
         let number: UInt64
     }
 
-    private var fitNumber: UInt64 = 0
+    @ObservationIgnored private var fitNumber: UInt64 = 0
 
     private func beginFit(of session: TerminalAttachSession) -> Fit {
         fittedSession = session
@@ -792,6 +770,24 @@ final class AttachTerminalStore {
         status = .stopped
     }
 
+    func stopDetached(preservingPendingPaste: Bool = false) {
+        stopRequested = true
+        preservesPendingPasteOnStop = preservingPendingPaste
+        let activeSession = session
+        let activeTask = runTask
+        finishSession(inputGeneration)
+        activeTask?.cancel()
+        status = .stopped
+        if activeSession != nil || activeTask != nil {
+            Task.detached(priority: .utility) {
+                if let activeSession {
+                    await activeSession.end()
+                }
+                await activeTask?.value
+            }
+        }
+    }
+
     private func start() {
         status = .connecting
         runTask = Task { await self.run() }
@@ -814,6 +810,8 @@ final class AttachTerminalStore {
             runDidFinish(surfaceID)
         }
         var reattachesSinceLive = 0
+        var lastFailedGeneration: UInt64?
+        var sameGenerationRetries = 0
         while true {
             guard let cols, let rows else { return }
             attemptTransportGeneration = nil
@@ -821,15 +819,14 @@ final class AttachTerminalStore {
                 try await attach(cols: cols, rows: rows)
             } catch TmuxPaneFeed.End.moved {
                 guard !stopRequested else { return }
-                // The old viewer sized the old window. A fresh viewer follows
-                // the same server pin and Pane ID into its new window.
                 status = .connecting
                 nextViewer = .resumed
                 continue
             } catch TerminalProgramEnd.restarted {
                 guard !stopRequested else { return }
-                // A new program, so nothing here counts against the link.
                 reattachesSinceLive = 0
+                lastFailedGeneration = nil
+                sameGenerationRetries = 0
                 status = .restarting
                 nextViewer = .resumed
                 continue
@@ -839,14 +836,35 @@ final class AttachTerminalStore {
                 return
             } catch {
                 guard !stopRequested else { return }
-                if status == .live { reattachesSinceLive = 0 }
-                if attemptTransportGeneration != nil, Self.isConnectionLoss(error),
-                    reattachesSinceLive < Self.reattachLimit
-                {
-                    reattachesSinceLive += 1
-                    status = .reconnecting
-                    nextViewer = .resumed
-                    continue
+                if status == .live {
+                    reattachesSinceLive = 0
+                    lastFailedGeneration = nil
+                    sameGenerationRetries = 0
+                }
+                if let failedGeneration = attemptTransportGeneration, Self.isConnectionLoss(error) {
+                    if failedGeneration == lastFailedGeneration {
+                        if sameGenerationRetries < Self.sameGenerationReattachLimit {
+                            let retryIndex = sameGenerationRetries
+                            sameGenerationRetries += 1
+                            status = .reconnecting
+                            nextViewer = .resumed
+                            let backoff = Self.sameGenerationBackoff(for: retryIndex)
+                            do {
+                                try await Task.sleep(for: backoff)
+                            } catch {
+                                return
+                            }
+                            guard !stopRequested else { return }
+                            continue
+                        }
+                    } else if reattachesSinceLive < Self.reattachLimit {
+                        lastFailedGeneration = failedGeneration
+                        sameGenerationRetries = 0
+                        reattachesSinceLive += 1
+                        status = .reconnecting
+                        nextViewer = .resumed
+                        continue
+                    }
                 }
                 status = .ended(Self.message(for: error))
                 return
@@ -911,6 +929,13 @@ final class AttachTerminalStore {
     /// the loss itself and one more for a redial that lands on a link still
     /// recovering.
     private static let reattachLimit = 2
+    private static let sameGenerationReattachLimit = 2
+
+    private static func sameGenerationBackoff(for retryIndex: Int) -> Duration {
+        let baseMillis: Int = retryIndex == 0 ? 250 : 750
+        let jitterMillis = Int.random(in: 0...100)
+        return .milliseconds(baseMillis + jitterMillis)
+    }
 
     /// The connection under the session dropped or was replaced, as opposed
     /// to the remote attach ending or refusing: the Host's next Transport
@@ -989,13 +1014,11 @@ final class AttachTerminalStore {
             session.setPresence(.hidden)
         }
 
+        let (coalescedOutput, outputProducer) = CoalescedOutput.stream(from: session.output)
+        defer { outputProducer.cancel() }
+
         do {
-            for try await bytes in session.output {
-                // Live when the new PTY Attach produces output, not when the
-                // channel opens: the transport withholds the login shell's
-                // noise, so an open channel with no output yet is still
-                // connecting. This does not prove that a renderer presented
-                // the bytes on screen.
+            for try await bytes in coalescedOutput {
                 if status == .connecting || status == .reconnecting || status == .restarting {
                     inputGeneration = inputGeneration ?? beginInput()
                     status = .live
@@ -1056,9 +1079,139 @@ final class AttachTerminalStore {
             // (#431), and `herdrBinaryNotFound`.
             error.presentation.message
         default:
-            // A non-Transport error has no user-facing words of its own;
-            // interpolating it would show a debug description.
             String(localized: "The session failed.")
         }
+    }
+}
+
+private enum CoalescedOutput {
+    private static let maximumBatchBytes = 96 * 1_024
+    private static let burstThresholdBytes = 1_024
+    private static let burstWindow = Duration.milliseconds(5)
+
+    private struct Buffer: ~Copyable {
+        var chunks: [Data] = []
+        var totalBytes = 0
+        var finished = false
+        var failure: (any Error)?
+        var waiter: CheckedContinuation<Void, Never>?
+        var deliveredCount = 0
+        var lastDeliveredBytes = 0
+    }
+
+    private final class StateBox: Sendable {
+        let state = Mutex(Buffer())
+    }
+
+    static func stream(
+        from source: AsyncThrowingStream<Data, any Error>
+    ) -> (stream: AsyncThrowingStream<Data, any Error>, producer: Task<Void, Never>) {
+        let box = StateBox()
+        let producer = Task.detached(priority: .userInitiated) {
+            do {
+                for try await chunk in source {
+                    let waiter = box.state.withLock { buffer -> CheckedContinuation<Void, Never>? in
+                        buffer.chunks.append(chunk)
+                        buffer.totalBytes += chunk.count
+                        let pending = buffer.waiter
+                        buffer.waiter = nil
+                        return pending
+                    }
+                    waiter?.resume()
+                }
+                let waiter = box.state.withLock { buffer -> CheckedContinuation<Void, Never>? in
+                    buffer.finished = true
+                    let pending = buffer.waiter
+                    buffer.waiter = nil
+                    return pending
+                }
+                waiter?.resume()
+            } catch {
+                let waiter = box.state.withLock { buffer -> CheckedContinuation<Void, Never>? in
+                    buffer.failure = error
+                    buffer.finished = true
+                    let pending = buffer.waiter
+                    buffer.waiter = nil
+                    return pending
+                }
+                waiter?.resume()
+            }
+        }
+        let output = AsyncThrowingStream<Data, any Error> { continuation in
+            let consumer = Task.detached(priority: .userInitiated) {
+                while !Task.isCancelled {
+                    let needsWait = box.state.withLock { buffer in
+                        buffer.chunks.isEmpty && !buffer.finished
+                    }
+                    if needsWait {
+                        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+                            let parked = box.state.withLock { buffer -> Bool in
+                                guard buffer.chunks.isEmpty && !buffer.finished else { return false }
+                                buffer.waiter = waiter
+                                return true
+                            }
+                            if !parked { waiter.resume() }
+                        }
+                    }
+                    if Task.isCancelled { break }
+                    let shouldCoalesce = box.state.withLock { buffer -> Bool in
+                        buffer.deliveredCount > 0
+                            && buffer.lastDeliveredBytes >= Self.burstThresholdBytes
+                            && !buffer.finished
+                            && buffer.totalBytes < Self.maximumBatchBytes
+                    }
+                    if shouldCoalesce {
+                        try? await Task.sleep(for: Self.burstWindow)
+                    }
+                    let outcome = box.state.withLock { buffer -> (Data?, Bool, (any Error)?) in
+                        if !buffer.chunks.isEmpty {
+                            let batch: Data
+                            if buffer.chunks.count == 1 {
+                                batch = buffer.chunks[0]
+                            } else {
+                                var combined = Data()
+                                combined.reserveCapacity(buffer.totalBytes)
+                                for chunk in buffer.chunks {
+                                    combined.append(chunk)
+                                }
+                                batch = combined
+                            }
+                            buffer.chunks.removeAll(keepingCapacity: true)
+                            buffer.totalBytes = 0
+                            buffer.deliveredCount &+= 1
+                            buffer.lastDeliveredBytes = batch.count
+                            return (batch, false, nil)
+                        }
+                        if buffer.finished {
+                            return (nil, true, buffer.failure)
+                        }
+                        return (nil, false, nil)
+                    }
+                    if let batch = outcome.0 {
+                        continuation.yield(batch)
+                    } else if outcome.1 {
+                        if let failure = outcome.2 {
+                            continuation.finish(throwing: failure)
+                        } else {
+                            continuation.finish()
+                        }
+                        return
+                    }
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in
+                consumer.cancel()
+                producer.cancel()
+                let waiter = box.state.withLock { buffer -> CheckedContinuation<Void, Never>? in
+                    buffer.finished = true
+                    let pending = buffer.waiter
+                    buffer.waiter = nil
+                    return pending
+                }
+                waiter?.resume()
+            }
+        }
+        return (output, producer)
     }
 }

@@ -6,7 +6,6 @@ enum TerminalOverviewPick {
 }
 
 @MainActor
-@Observable
 final class TerminalPreviewStore {
     enum Preview {
         case loading
@@ -14,30 +13,101 @@ final class TerminalPreviewStore {
         case unavailable
     }
 
-    private(set) var previews: [String: Preview] = [:]
+    @MainActor
+    @Observable
+    final class Slot {
+        var preview: Preview = .loading
+    }
 
-    private static let concurrentReads = 3
-    private static let refreshInterval: Duration = .seconds(3)
+    private var slots: [String: Slot] = [:]
+    private var visiblePaneIDs: Set<String> = []
+
+    private static let normalConcurrentReads = 3
+    private static let weakConcurrentReads = 1
+    private static let normalRefreshInterval: Duration = .seconds(3)
+    private static let weakRefreshInterval: Duration = .seconds(12)
+    private static let weakLatencyThreshold: Duration = .milliseconds(150)
+    private static let initialFallbackLimit = 8
+
+    func slot(for paneID: String) -> Slot {
+        if let existing = slots[paneID] { return existing }
+        let created = Slot()
+        slots[paneID] = created
+        return created
+    }
 
     func preview(for paneID: String) -> Preview {
-        previews[paneID] ?? .loading
+        slot(for: paneID).preview
+    }
+
+    func cardDidAppear(_ paneID: String) {
+        visiblePaneIDs.insert(paneID)
+    }
+
+    func cardDidDisappear(_ paneID: String) {
+        visiblePaneIDs.remove(paneID)
     }
 
     func refresh(
-        _ paneIDs: [String], read: @escaping @MainActor @Sendable (String) async throws -> ANSIScreen
+        _ paneIDs: [String],
+        read: @escaping @MainActor @Sendable (String) async throws -> ANSIScreen,
+        localScreen: (@MainActor (String) -> ANSIScreen?)? = nil,
+        readBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil,
+        hostLatency: (@MainActor () -> Duration?)? = nil
     ) async {
         while !Task.isCancelled {
-            await readOnce(paneIDs, read: read)
-            try? await Task.sleep(for: Self.refreshInterval)
+            let isWeak = Self.isWeakLink(hostLatency?())
+            let targets = activeTargets(from: paneIDs)
+            await readOnce(
+                targets,
+                read: read,
+                localScreen: localScreen,
+                readBatch: readBatch,
+                concurrentReads: isWeak ? Self.weakConcurrentReads : Self.normalConcurrentReads)
+            let interval = isWeak ? Self.weakRefreshInterval : Self.normalRefreshInterval
+            try? await Task.sleep(for: interval)
         }
     }
 
+    private static func isWeakLink(_ latency: Duration?) -> Bool {
+        guard let latency else { return false }
+        return latency > weakLatencyThreshold
+    }
+
+    private func activeTargets(from paneIDs: [String]) -> [String] {
+        guard !visiblePaneIDs.isEmpty else {
+            return Array(paneIDs.prefix(Self.initialFallbackLimit))
+        }
+        return paneIDs.filter { visiblePaneIDs.contains($0) }
+    }
+
     private func readOnce(
-        _ paneIDs: [String], read: @escaping @MainActor @Sendable (String) async throws -> ANSIScreen
+        _ paneIDs: [String],
+        read: @escaping @MainActor @Sendable (String) async throws -> ANSIScreen,
+        localScreen: (@MainActor (String) -> ANSIScreen?)?,
+        readBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)?,
+        concurrentReads: Int
     ) async {
+        var remotePaneIDs: [String] = []
+        remotePaneIDs.reserveCapacity(paneIDs.count)
+        for paneID in paneIDs {
+            if let local = localScreen?(paneID) {
+                record(local, for: paneID)
+            } else {
+                remotePaneIDs.append(paneID)
+            }
+        }
+        guard !remotePaneIDs.isEmpty, !Task.isCancelled else { return }
+        if remotePaneIDs.count > 1, let readBatch, let batched = await readBatch(remotePaneIDs) {
+            guard !Task.isCancelled else { return }
+            for paneID in remotePaneIDs {
+                record(batched[paneID], for: paneID)
+            }
+            return
+        }
         await withTaskGroup(of: (String, ANSIScreen?).self) { group in
-            var remaining = paneIDs.makeIterator()
-            for _ in 0..<Self.concurrentReads {
+            var remaining = remotePaneIDs.makeIterator()
+            for _ in 0..<concurrentReads {
                 guard let paneID = remaining.next() else { break }
                 group.addTask { (paneID, try? await read(paneID)) }
             }
@@ -52,12 +122,13 @@ final class TerminalPreviewStore {
     }
 
     private func record(_ screen: ANSIScreen?, for paneID: String) {
+        let target = slot(for: paneID)
         if let screen {
-            previews[paneID] = .screen(screen)
-        } else if case .screen = previews[paneID] {
+            target.preview = .screen(screen)
+        } else if case .screen = target.preview {
             return
         } else {
-            previews[paneID] = .unavailable
+            target.preview = .unavailable
         }
     }
 }
@@ -71,6 +142,9 @@ struct WorkspaceTerminalOverview: View {
     let themeColors: ThemeColors
     var isCreatingTerminal = false
     let readScreen: @MainActor @Sendable (String) async throws -> ANSIScreen
+    var localScreen: (@MainActor (String) -> ANSIScreen?)? = nil
+    var readBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil
+    var hostLatency: (@MainActor () -> Duration?)? = nil
     let onSelect: (ConsoleTerminal) -> Void
     var onNewTerminal: (() -> Void)?
     let onClose: () -> Void
@@ -115,7 +189,12 @@ struct WorkspaceTerminalOverview: View {
         }
         .wearsTheme(themeColors)
         .task(id: ordered.map(\.paneID)) {
-            await previews.refresh(ordered.map(\.paneID), read: readScreen)
+            await previews.refresh(
+                ordered.map(\.paneID),
+                read: readScreen,
+                localScreen: localScreen,
+                readBatch: readBatch,
+                hostLatency: hostLatency)
         }
     }
 
@@ -132,6 +211,8 @@ struct WorkspaceTerminalOverview: View {
                         MainActorContent {
                             card(terminal, aspectRatio: aspectRatio)
                                 .id(terminal.paneID)
+                                .onAppear { previews.cardDidAppear(terminal.paneID) }
+                                .onDisappear { previews.cardDidDisappear(terminal.paneID) }
                         }
                     }
                 }
@@ -229,22 +310,10 @@ struct WorkspaceTerminalOverview: View {
         }
     }
 
-    @ViewBuilder
     private func thumbnail(for terminal: ConsoleTerminal) -> some View {
-        switch previews.preview(for: terminal.paneID) {
-        case .screen(let screen):
-            TerminalScreenThumbnail(screen: screen, colors: screenColors)
-        case .loading:
-            screenColors.background
-                .overlay { ProgressView().tint(screenColors.foreground.opacity(0.6)) }
-        case .unavailable:
-            screenColors.background
-                .overlay {
-                    Image(systemName: "eye.slash")
-                        .font(.title3)
-                        .foregroundStyle(screenColors.foreground.opacity(0.45))
-                }
-        }
+        TerminalOverviewThumbnailSlotView(
+            slot: previews.slot(for: terminal.paneID),
+            colors: screenColors)
     }
 
     private func caption(
@@ -325,10 +394,35 @@ struct WorkspaceTerminalOverview: View {
     }
 }
 
+private struct TerminalOverviewThumbnailSlotView: View {
+    let slot: TerminalPreviewStore.Slot
+    let colors: TerminalScreenColors
+
+    var body: some View {
+        switch slot.preview {
+        case .screen(let screen):
+            TerminalScreenThumbnail(screen: screen, colors: colors)
+        case .loading:
+            colors.background
+                .overlay { ProgressView().tint(colors.foreground.opacity(0.6)) }
+        case .unavailable:
+            colors.background
+                .overlay {
+                    Image(systemName: "eye.slash")
+                        .font(.title3)
+                        .foregroundStyle(colors.foreground.opacity(0.45))
+                }
+        }
+    }
+}
+
 struct WorkspaceTerminalOverviewCover: ViewModifier {
     @Binding var isPresented: Bool
     let drawer: WorkspaceTerminalDrawer?
-    let screenColors: TerminalScreenColors
+    let screenColors: () -> TerminalScreenColors
+    var localScreen: (@MainActor (String) -> ANSIScreen?)? = nil
+    var readBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil
+    var hostLatency: (@MainActor () -> Duration?)? = nil
     let onPick: (TerminalOverviewPick) -> Void
 
     @Environment(\.themeColors) private var themeColors
@@ -342,10 +436,13 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
                     selectedPaneID: drawer.selectedPaneID,
                     agentStatus: drawer.agentStatus,
                     opensOnChat: drawer.opensOnChat,
-                    screenColors: screenColors,
+                    screenColors: screenColors(),
                     themeColors: themeColors,
                     isCreatingTerminal: drawer.isCreatingTerminal,
                     readScreen: drawer.readScreen,
+                    localScreen: localScreen,
+                    readBatch: readBatch,
+                    hostLatency: hostLatency,
                     onSelect: { target in
                         if target.paneID != drawer.selectedPaneID { pick = .terminal(target) }
                         isPresented = false
@@ -370,10 +467,29 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
 
 extension View {
     func workspaceTerminalOverview(
+        isPresented: Binding<Bool>,
+        drawer: WorkspaceTerminalDrawer?,
+        screenColors: @escaping () -> TerminalScreenColors,
+        localScreen: (@MainActor (String) -> ANSIScreen?)? = nil,
+        readBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil,
+        hostLatency: (@MainActor () -> Duration?)? = nil,
+        onPick: @escaping (TerminalOverviewPick) -> Void
+    ) -> some View {
+        modifier(WorkspaceTerminalOverviewCover(
+            isPresented: isPresented,
+            drawer: drawer,
+            screenColors: screenColors,
+            localScreen: localScreen,
+            readBatch: readBatch,
+            hostLatency: hostLatency,
+            onPick: onPick))
+    }
+
+    func workspaceTerminalOverview(
         isPresented: Binding<Bool>, drawer: WorkspaceTerminalDrawer?, screenColors: TerminalScreenColors,
         onPick: @escaping (TerminalOverviewPick) -> Void
     ) -> some View {
         modifier(WorkspaceTerminalOverviewCover(
-            isPresented: isPresented, drawer: drawer, screenColors: screenColors, onPick: onPick))
+            isPresented: isPresented, drawer: drawer, screenColors: { screenColors }, onPick: onPick))
     }
 }

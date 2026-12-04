@@ -1,7 +1,8 @@
 import SwiftUI
+import Synchronization
 import UIKit
 
-struct TerminalScreenColors {
+struct TerminalScreenColors: Equatable, Hashable, Sendable {
     let background: Color
     let foreground: Color
     private let ansi: [Int: Color]
@@ -46,18 +47,40 @@ struct TerminalScreenColors {
     ]
 }
 
-extension TerminalThemeOption {
-    func screenColors(for colorScheme: ColorScheme) -> TerminalScreenColors {
-        let themePalette = palette(for: colorScheme)
-        let definition = Self.definitions[catalogName(isDark: colorScheme == .dark)]
+private final class TerminalScreenColorsCache: Sendable {
+    struct Key: Hashable, Sendable {
+        let option: TerminalThemeOption
+        let isDark: Bool
+    }
+
+    static let shared = TerminalScreenColorsCache()
+    private let storage = Mutex<[Key: TerminalScreenColors]>([:])
+
+    func colors(for option: TerminalThemeOption, colorScheme: ColorScheme) -> TerminalScreenColors {
+        let isDark = colorScheme == .dark
+        let key = Key(option: option, isDark: isDark)
+        if let cached = storage.withLock({ $0[key] }) {
+            return cached
+        }
+        let themePalette = option.palette(for: colorScheme)
+        let definition = TerminalThemeOption.definition(named: option.catalogName(isDark: isDark))
         var ansi: [Int: Color] = [:]
+        ansi.reserveCapacity(16)
         for index in 0..<16 {
             if let hex = definition?.palette[index], let color = Color(hex: hex) {
                 ansi[index] = color
             }
         }
-        return TerminalScreenColors(
+        let built = TerminalScreenColors(
             background: themePalette.background, foreground: themePalette.foreground, ansi: ansi)
+        storage.withLock { $0[key] = built }
+        return built
+    }
+}
+
+extension TerminalThemeOption {
+    func screenColors(for colorScheme: ColorScheme) -> TerminalScreenColors {
+        TerminalScreenColorsCache.shared.colors(for: self, colorScheme: colorScheme)
     }
 }
 
@@ -109,8 +132,14 @@ struct TerminalScreenThumbnail: View {
     }
 
     static func text(for screen: ANSIScreen, colors: TerminalScreenColors, fitting: Int) -> AttributedString {
+        ThumbnailTextCache.text(for: screen, colors: colors, fitting: fitting)
+    }
+
+    fileprivate static func buildText(
+        for rows: [ScreenRow], colors: TerminalScreenColors
+    ) -> AttributedString {
         var text = AttributedString()
-        for (offset, row) in shownRows(screen.rows, fitting: fitting).enumerated() {
+        for (offset, row) in rows.enumerated() {
             if offset > 0 { text.append(AttributedString("\n")) }
             var column = 0
             for run in row.runs {
@@ -142,5 +171,36 @@ struct TerminalScreenThumbnail: View {
             piece.font = .system(size: fontSize, weight: .bold, design: .monospaced)
         }
         return piece
+    }
+}
+
+@MainActor
+private enum ThumbnailTextCache {
+    struct Key: Hashable {
+        let rows: [ScreenRow]
+        let colors: TerminalScreenColors
+        let fitting: Int
+    }
+
+    private static var entries: [Key: AttributedString] = [:]
+    private static var order: [Key] = []
+    private static let limit = 64
+
+    static func text(
+        for screen: ANSIScreen, colors: TerminalScreenColors, fitting: Int
+    ) -> AttributedString {
+        let shown = Array(TerminalScreenThumbnail.shownRows(screen.rows, fitting: fitting))
+        let key = Key(rows: shown, colors: colors, fitting: fitting)
+        if let cached = entries[key] {
+            return cached
+        }
+        let built = TerminalScreenThumbnail.buildText(for: shown, colors: colors)
+        if entries.count >= limit, let oldest = order.first {
+            order.removeFirst()
+            entries.removeValue(forKey: oldest)
+        }
+        entries[key] = built
+        order.append(key)
+        return built
     }
 }
