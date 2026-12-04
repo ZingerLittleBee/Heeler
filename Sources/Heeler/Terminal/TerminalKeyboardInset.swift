@@ -64,6 +64,8 @@ final class TerminalKeyboardInset {
     private(set) var isSkippingKeyboardRide = false
     @ObservationIgnored private var keyboardRideSkipTask: Task<Void, Never>?
     private static let toolsDockExitDuration = Duration.milliseconds(800)
+    private static let activationSettleDelay = Duration.milliseconds(250)
+    @ObservationIgnored private var activationSettleTask: Task<Void, Never>?
     static let dismissalConfirmationDelay = Duration.milliseconds(350)
     @ObservationIgnored private var dismissalConfirmationTask: Task<Void, Never>?
     /// Whether a will-hide is still waiting on ``dismissalConfirmationDelay``.
@@ -162,28 +164,43 @@ final class TerminalKeyboardInset {
         measureWindowKeyboardOverride = measureWindowKeyboard
         self.sleep = sleep
         self.handoffSleep = handoffSleep
-        for name: Notification.Name in [
-            UIResponder.keyboardWillShowNotification,
-            UIResponder.keyboardWillChangeFrameNotification,
-        ] {
-            let token = notificationCenter.addObserver(
-                forName: name, object: nil, queue: .main
-            ) { [weak self] notification in
-                let endFrame = notification.userInfo?[
-                    UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
-                let animates = Self.keyboardAnimates(notification.userInfo)
-                MainActor.assumeIsolated {
-                    self?.keyboardWillPresent(endFrame: endFrame, animates: animates)
-                }
-            }
-            observerTokens.append(KeyboardNotificationObserver(center: notificationCenter, token: token))
-        }
+        observerTokens.append(
+            KeyboardNotificationObserver(
+                center: notificationCenter,
+                token: notificationCenter.addObserver(
+                    forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main
+                ) { [weak self] notification in
+                    guard Self.keyboardIsLocal(notification.userInfo) else { return }
+                    let endFrame = notification.userInfo?[
+                        UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+                    let animates = Self.keyboardAnimates(notification.userInfo)
+                    MainActor.assumeIsolated {
+                        self?.keyboardWillPresent(
+                            endFrame: endFrame, animates: animates, dismissesZeroHeight: false)
+                    }
+                }))
+        observerTokens.append(
+            KeyboardNotificationObserver(
+                center: notificationCenter,
+                token: notificationCenter.addObserver(
+                    forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main
+                ) { [weak self] notification in
+                    guard Self.keyboardIsLocal(notification.userInfo) else { return }
+                    let endFrame = notification.userInfo?[
+                        UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+                    let animates = Self.keyboardAnimates(notification.userInfo)
+                    MainActor.assumeIsolated {
+                        self?.keyboardWillPresent(
+                            endFrame: endFrame, animates: animates, dismissesZeroHeight: true)
+                    }
+                }))
         observerTokens.append(
             KeyboardNotificationObserver(
                 center: notificationCenter,
                 token: notificationCenter.addObserver(
                     forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main
                 ) { [weak self] notification in
+                    guard Self.keyboardIsLocal(notification.userInfo) else { return }
                     let animates = Self.keyboardAnimates(notification.userInfo)
                     MainActor.assumeIsolated {
                         self?.keyboardWillDismiss(animates: animates)
@@ -194,9 +211,34 @@ final class TerminalKeyboardInset {
                 center: notificationCenter,
                 token: notificationCenter.addObserver(
                     forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main
-                ) { [weak self] _ in
+                ) { [weak self] notification in
+                    guard Self.keyboardIsLocal(notification.userInfo) else { return }
                     MainActor.assumeIsolated {
                         self?.keyboardDidShow()
+                    }
+                }))
+        observerTokens.append(
+            KeyboardNotificationObserver(
+                center: notificationCenter,
+                token: notificationCenter.addObserver(
+                    forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main
+                ) { [weak self] notification in
+                    guard Self.keyboardIsLocal(notification.userInfo) else { return }
+                    MainActor.assumeIsolated {
+                        self?.keyboardDidHide()
+                    }
+                }))
+        observerTokens.append(
+            KeyboardNotificationObserver(
+                center: notificationCenter,
+                token: notificationCenter.addObserver(
+                    forName: UIResponder.keyboardDidChangeFrameNotification, object: nil, queue: .main
+                ) { [weak self] notification in
+                    guard Self.keyboardIsLocal(notification.userInfo) else { return }
+                    let endFrame = notification.userInfo?[
+                        UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+                    MainActor.assumeIsolated {
+                        self?.keyboardDidChangeFrame(endFrame: endFrame)
                     }
                 }))
         observerTokens.append(
@@ -217,6 +259,7 @@ final class TerminalKeyboardInset {
         dismissalConfirmationTask?.cancel()
         keyboardRideSkipTask?.cancel()
         responderHandoffFallbackTask?.cancel()
+        activationSettleTask?.cancel()
     }
 
     /// Measures against the window the terminal is mounted in, which its view
@@ -272,13 +315,29 @@ final class TerminalKeyboardInset {
         (userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? TimeInterval) != 0
     }
 
-    private func keyboardWillPresent(endFrame: CGRect?, animates: Bool) {
+    private nonisolated static func keyboardIsLocal(_ userInfo: [AnyHashable: Any]?) -> Bool {
+        (userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool) ?? true
+    }
+
+    private func keyboardWillPresent(
+        endFrame: CGRect?, animates: Bool, dismissesZeroHeight: Bool
+    ) {
         guard !isHoldingHandoffHeight else { return }
         guard capturesPresentedHeight else { return }
         guard let endFrame, let height = measure(endFrame) else { return }
         guard height > 0 else {
-            missedPresentationFrame = endFrame.height > 0
+            if dismissesZeroHeight {
+                if self.height > 0 || keyboardRideTarget > 0 {
+                    keyboardWillDismiss(animates: animates)
+                }
+            } else {
+                missedPresentationFrame = endFrame.height > 0
+            }
             return
+        }
+        if !dismissesZeroHeight {
+            activationSettleTask?.cancel()
+            activationSettleTask = nil
         }
         missedPresentationFrame = false
         dismissalConfirmationTask?.cancel()
@@ -327,23 +386,67 @@ final class TerminalKeyboardInset {
         settleDismissal(measuredHeight: measuredHeight)
     }
 
-    /// A scene coming back to the foreground hears keyboard frames before it
-    /// is active (see `windowOwnsKeyboard`), and those are not always the
-    /// keyboard it settles on. Back from the Notification Center, an iPhone
-    /// showed Chat's Composer raised 59 pt and held open as if a keyboard were
-    /// leaving, with no keyboard on screen and no later frame to settle the
-    /// inset. Once the scene is active, the window's keyboard layout guide
-    /// has settled; where it shows no keyboard, a height still standing is
-    /// dismissed as a will-hide would. A keyboard the guide does show is left
-    /// to the frames, which stay authoritative.
+    private func keyboardDidHide() {
+        guard !isHoldingHandoffHeight, capturesPresentedHeight else { return }
+        guard height > 0 || keyboardRideTarget > 0 else { return }
+        guard isWindowKeyboardHidden() else { return }
+        keyboardWillDismiss(animates: false)
+    }
+
+    private func keyboardDidChangeFrame(endFrame: CGRect?) {
+        guard !isHoldingHandoffHeight, capturesPresentedHeight else { return }
+        guard height > 0 || keyboardRideTarget > 0 else { return }
+        guard let endFrame, let measuredFrame = measure(endFrame), measuredFrame == 0 else { return }
+        guard isWindowKeyboardHidden() else { return }
+        keyboardWillDismiss(animates: false)
+    }
+
+    private func isWindowKeyboardHidden() -> Bool {
+        if let measureWindowKeyboardOverride {
+            return measureWindowKeyboardOverride() == 0
+        }
+        guard let window else { return true }
+        return Self.layoutGuideHeight(
+            in: window,
+            contentBottomInset: Self.contentBottomInset(of: contentAnchor, in: window),
+            updatesLayout: true) == 0
+    }
+
     private func sceneDidActivate(_ scene: ObjectIdentifier?) {
         if let windowScene = window?.windowScene, scene != ObjectIdentifier(windowScene) {
             return
         }
+        reconcileActivatedScene()
+        activationSettleTask?.cancel()
+        let sleep = sleep
+        activationSettleTask = Task { @MainActor [weak self] in
+            await Task.yield()
+            guard !Task.isCancelled, self != nil else { return }
+            self?.reconcileActivatedScene()
+            try? await sleep(Self.activationSettleDelay)
+            guard !Task.isCancelled, let self else { return }
+            self.reconcileActivatedScene()
+            self.activationSettleTask = nil
+        }
+    }
+
+    private func reconcileActivatedScene() {
         guard !isHoldingHandoffHeight, height > 0 || keyboardRideTarget > 0,
-              measureWindowKeyboard() == 0
+              measureActivatedWindowKeyboard() == 0
         else { return }
         keyboardWillDismiss(animates: true)
+    }
+
+    private func measureActivatedWindowKeyboard() -> CGFloat? {
+        if let measureWindowKeyboardOverride {
+            return measureWindowKeyboardOverride()
+        }
+        guard let window else { return nil }
+        return Self.layoutGuideHeight(
+            in: window,
+            contentBottomInset: Self.contentBottomInset(of: contentAnchor, in: window),
+            acceptsSceneKeyWindow: true,
+            updatesLayout: true)
     }
 
     /// Adopts a keyboard that is already on screen when this inset's screen
@@ -726,14 +829,17 @@ final class TerminalKeyboardInset {
     /// `coveredHeight(of:in:contentBottomInset:)`. The guide rests on the
     /// bottom safe area while no keyboard is docked, which measures zero.
     static func layoutGuideHeight(
-        in window: UIWindow, contentBottomInset: CGFloat? = nil
+        in window: UIWindow,
+        contentBottomInset: CGFloat? = nil,
+        acceptsSceneKeyWindow: Bool = false,
+        updatesLayout: Bool = false
     ) -> CGFloat? {
         guard let scene = window.windowScene,
             windowOwnsKeyboard(
-                isKeyWindow: window.isKeyWindow,
+                isKeyWindow: window.isKeyWindow || (acceptsSceneKeyWindow && scene.keyWindow === window),
                 isSceneKeyWindow: scene.keyWindow === window,
                 activationState: scene.activationState),
-            let guideFrame = keyboardLayoutGuideFrame(in: window)
+            let guideFrame = keyboardLayoutGuideFrame(in: window, updatesLayout: updatesLayout)
         else { return nil }
         let frame = window.bounds.intersection(guideFrame)
         let includesBottomSafeArea = abs(frame.maxY - window.bounds.maxY) <= 1
@@ -770,8 +876,14 @@ final class TerminalKeyboardInset {
     /// `keyboardLayoutGuide` is never laid out, and its `layoutFrame` stayed
     /// `.zero` on the iPad under a visible keyboard while the root hosting
     /// view's guide reported `(0, 973, 1032, 403)`.
-    static func keyboardLayoutGuideFrame(in window: UIWindow) -> CGRect? {
+    static func keyboardLayoutGuideFrame(
+        in window: UIWindow,
+        updatesLayout: Bool = false
+    ) -> CGRect? {
         guard let rootView = window.rootViewController?.view else { return nil }
+        if updatesLayout {
+            rootView.layoutIfNeeded()
+        }
         return rootView.convert(rootView.keyboardLayoutGuide.layoutFrame, to: window)
     }
 

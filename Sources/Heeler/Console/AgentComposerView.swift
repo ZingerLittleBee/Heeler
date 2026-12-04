@@ -424,9 +424,8 @@ struct AgentComposerView: View {
         .onAppear {
             defer { isOpening = false }
             guard inheritsKeyboardHandoff else { return }
-            // A handoff carries the keyboard up from the screen before. With
-            // none, a hardware keyboard still opens the Agent ready to type.
             let inherits = switcher.selectedID.map { keyboardHandoff.consume($0) } ?? false
+            guard inputReplacement == nil, liveVoiceRecorder == nil else { return }
             guard inherits || opensFocusedOnHardwareKeyboard else { return }
             setKeyboardPresentation(.system)
             isInputFocused = true
@@ -1786,6 +1785,7 @@ final class AgentComposerUITextView: UITextView {
 
     private lazy var suppressedSoftKeyboard = TerminalSuppressedSoftKeyboardView()
     private var keyboardPresentation: AgentComposerKeyboardPresentation = .hidden
+    private var needsInputViewReload = false
     var onKeyboardHandoffSettled: ((UUID) -> Void)?
     private var activeKeyboardHandoffID: UUID?
     private var isRequestingKeyboardHandoff = false
@@ -1916,6 +1916,7 @@ final class AgentComposerUITextView: UITextView {
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
         if resigned {
+            needsInputViewReload = false
             sendingReturnPresses.removeAll()
             consumedEscapePresses.removeAll()
         }
@@ -2230,15 +2231,22 @@ final class AgentComposerUITextView: UITextView {
         keyboardPresentation = presentation
         let previousInputView = inputView
         switch presentation {
-        case .hidden, .tools:
+        case .tools:
             inputView = suppressedSoftKeyboard
-        case .system:
+        case .hidden, .system:
             inputView = nil
         }
-        guard isFirstResponder, inputView !== previousInputView else { return }
-        // On iPad the tools dock resigns instead (see `toolsDockReleasesFocus`);
-        // reloading here would flash the suppressed keyboard's toolbar first.
-        if presentation == .tools, Self.toolsDockReleasesFocus { return }
+        guard isFirstResponder else {
+            needsInputViewReload = false
+            return
+        }
+        let inputViewChanged = inputView !== previousInputView
+        guard inputViewChanged || needsInputViewReload else { return }
+        if presentation == .hidden || (presentation == .tools && Self.toolsDockReleasesFocus) {
+            needsInputViewReload = true
+            return
+        }
+        needsInputViewReload = false
         UIView.performWithoutAnimation {
             reloadInputViews()
         }

@@ -50,6 +50,8 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep **Chat**'s Composer resting at the bottom of the screen when no keyboard is shown by ignoring non-local keyboard notifications, settling zero-height and completed keyboard frame/hide transitions, re-checking keyboard geometry after scene activation, and avoiding an extra input-view reload while dismissing the Composer keyboard.
+- Stop switching from a focused **Chat** session to a **Blocked** session via the bottom switcher from leaving the keyboard grabber, tools, and dismiss buttons visible with no keyboard on screen.
 - Read where an Agent is now in **Changes** after its shell moves to another directory with `cd` on a Herdr TUI Host: opening Changes, pulling to refresh or **Try Again** checks the Agent's directory, where Changes kept reading the old one until Heeler restarted. (PR #1004)
 - Stop a renamed file's diff from saying twice where it was renamed from. (PR #1004)
 - Keep a long file name readable in **Changes**: its folder is left out when there's no room for it, where it shrank to a single letter. (PR #1004)
