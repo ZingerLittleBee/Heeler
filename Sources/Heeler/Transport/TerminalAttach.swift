@@ -955,6 +955,7 @@ final class TerminalAttachInputQueue: Sendable {
     }
 
     func pump(
+        coalesceKeystrokes: Bool = false,
         write: (Data) async throws -> Void,
         resize: (Int, Int) async throws -> Void
     ) async throws {
@@ -963,11 +964,8 @@ final class TerminalAttachInputQueue: Sendable {
             guard !Task.isCancelled else { return }
             switch payload {
             case .input(.keystrokes(let data)):
-                let hasAcknowledgement = state.withLock { $0.inFlightAcknowledgement != nil }
                 let bytesToWrite: Data
-                if hasAcknowledgement {
-                    bytesToWrite = data
-                } else {
+                if coalesceKeystrokes, state.withLock({ $0.inFlightAcknowledgement == nil }) {
                     let extra = takeQueuedKeystrokes()
                     if extra.isEmpty {
                         bytesToWrite = data
@@ -979,6 +977,8 @@ final class TerminalAttachInputQueue: Sendable {
                         }
                         bytesToWrite = combined
                     }
+                } else {
+                    bytesToWrite = data
                 }
                 do {
                     try await write(bytesToWrite)

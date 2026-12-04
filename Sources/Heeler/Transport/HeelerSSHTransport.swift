@@ -4572,6 +4572,7 @@ actor HeelerSSHTransport: Transport {
             group.addTask {
                 do {
                     try await input.pump(
+                        coalesceKeystrokes: true,
                         write: { data in
                             try await channel.write(data, timeout: requestTimeout)
                         },
