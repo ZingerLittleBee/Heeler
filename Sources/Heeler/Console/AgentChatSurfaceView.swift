@@ -383,7 +383,9 @@ struct AgentChatSurfaceView: View {
                 revision: feed.revision,
                 history: feed.history,
                 outputs: feed.outputs,
-                rawEntries: transcript?.entries ?? [])
+                shellCommands: feed.shellCommands,
+                rawEntries: transcript?.entries ?? [],
+                rawTurns: transcript?.turns ?? [])
             activeTimeline.updateIfNeeded(
                 conversation: feed.generation,
                 input: ChatTimelineInput(
@@ -391,7 +393,7 @@ struct AgentChatSurfaceView: View {
                     pending: feed.pending,
                     older: feed.older,
                     entriesRevision: resolved.entriesRevision),
-                turns: transcript?.turns ?? [], precedingTurnEnd: transcript?.precedingTurnEnd, signals: feed.signals,
+                turns: resolved.turns, precedingTurnEnd: transcript?.precedingTurnEnd, signals: feed.signals,
                 isReady: feed.isReady)
         }
         .onChange(of: sentMessages, initial: true) { previous, messages in
@@ -936,7 +938,8 @@ struct AgentChatSurfaceView: View {
     private var bannerContent: [Banner] {
         let lines = ChatBannerLine.lines(
             hostStatus: console.hostStatuses[agent.hostID], conversation: chat?.conversation,
-            hasPendingEchoes: !pendingEchoes.isEmpty, launchNotice: chat?.visibleLaunchNotice,
+            hasPendingEchoes: !pendingEchoes.isEmpty || !(chat?.shellCommands.isEmpty ?? true),
+            launchNotice: chat?.visibleLaunchNotice,
             departure: chatDeparture
         )
         var banners = lines.map { line in
@@ -1026,7 +1029,8 @@ struct AgentChatSurfaceView: View {
 
     private var livePresentation: ChatSurfacePresentation {
         ChatSurfacePresentation(
-            conversation: chat?.conversation, hasPendingEchoes: !pendingEchoes.isEmpty,
+            conversation: chat?.conversation,
+            hasPendingEchoes: !pendingEchoes.isEmpty || !(chat?.shellCommands.isEmpty ?? true),
             isHostConnected: isHostConnected, checkingLaunch: chat?.isCheckingLaunch ?? false,
             departure: chatDeparture)
     }
@@ -1097,7 +1101,7 @@ struct AgentChatSurfaceView: View {
         var history: BlockedHistory
         /// Output expanded rows read again.
         var outputs: ChatToolOutputs
-        /// What decides whether a turn runs or folds.
+        var shellCommands: ChatShellCommandHistory
         var signals: ChatTurnSignals
         var isReady: Bool
     }
@@ -1108,16 +1112,13 @@ struct AgentChatSurfaceView: View {
         guard let chat else {
             return TimelineFeed(
                 generation: 0, revision: 0, older: .reachedStart, pending: [], history: BlockedHistory(),
-                outputs: ChatToolOutputs(), signals: ChatTurnSignals(), isReady: false)
+                outputs: ChatToolOutputs(), shellCommands: ChatShellCommandHistory(),
+                signals: ChatTurnSignals(), isReady: false)
         }
         let conversation = chat.conversation
         let pending = pendingEchoes
-        var isReady = !conversation.transcript.entries.isEmpty || !pending.isEmpty
+        var isReady = !conversation.transcript.entries.isEmpty || !pending.isEmpty || !chat.shellCommands.isEmpty
         if case .locating = conversation.phase {} else { isReady = true }
-        // Work that has shown no sign of itself for hours keeps no turn open.
-        // Use the Host's underlying foreground activity so a completed or
-        // earlier interrupted turn does not sprout a foreground Working timer
-        // while Background Work promotes the Console row.
         let signals = ChatTurnSignals(
             activity: ChatAgentActivity(chat.agent.status),
             isBackgroundWorkRunning: chat.isBackgroundWorkRunningForTurns,
@@ -1127,6 +1128,7 @@ struct AgentChatSurfaceView: View {
         return TimelineFeed(
             generation: chat.conversationGeneration, revision: conversation.revision,
             older: conversation.older, pending: pending, history: chat.blocked.history, outputs: chat.outputs,
+            shellCommands: chat.shellCommands,
             signals: signals, isReady: isReady)
     }
 
@@ -1306,6 +1308,7 @@ struct AgentChatSurfaceView: View {
         let io = console.shellCommandScreenIO(
             for: agent, fallback: fallbackIO, keepingTo: session.corePin, verifying: verifying)
         let conversation = conversationStamp
+        let baseline = ShellCommandBaseline()
         let runPreflight: @MainActor (String) async -> ComposerRefusal? = { text in
             let reported = activity()
             if reported == .blocked { return .agentBlocked }
@@ -1327,6 +1330,9 @@ struct AgentChatSurfaceView: View {
                         String(localized: "Heeler couldn't check the Agent's input box. \(error.presentation.explanation)"))
                 }
                 return .inputNotReady(String(localized: "Heeler couldn't check the Agent's input box."))
+            }
+            if program == .agy {
+                baseline.count = AgyScreen(screen).trailingShellCommands.count
             }
             switch PreSendGate.check(screen, program: program, activity: activity()) {
             case .send:
@@ -1350,8 +1356,17 @@ struct AgentChatSurfaceView: View {
         if let chat, chat.tracksConversationDraft, !program.pinsComposerToSession {
             policy.shownDraftOwner = { chat.composerSessionID }
         }
+        let chatStore = chat
         policy.submitChat = { _, command in
-            await ChatShellCommandSender.send(command, program: program, io: io, activity: activity)
+            let outcome = await ChatShellCommandSender.send(command, program: program, io: io, activity: activity)
+            if outcome == .submitted, program == .agy, let chatStore {
+                let clean = ChatShellCommandSender.outgoingText(command)
+                let recordID = chatStore.recordSentShellCommand(clean)
+                followRequest += 1
+                chatStore.pollShellCommandOutput(
+                    id: recordID, baselineCount: baseline.count, readScreen: readScreen)
+            }
+            return outcome
         }
         return policy
     }
@@ -1905,6 +1920,7 @@ struct AgentChatSurfaceView: View {
                 let screen = try? await readAgentScreen()
                 guard !Task.isCancelled, !isSwitchingSetting, isOnStage() else { return }
                 if let screen {
+                    chat?.updateShellCommands(from: screen)
                     let agy = AgyScreen(screen)
                     if let welcome = agy.welcomeModel {
                         welcomeModel = welcome.model
@@ -2681,16 +2697,23 @@ private final class ChatFloatingControlsState {
 /// across `timelineFeed` updates so signal-only or pending-echo-only ticks skip
 /// O(N) entry marking and O(N) `ChatTimelineInput` equality on `@MainActor`.
 @MainActor
+private final class ShellCommandBaseline {
+    var count = 0
+}
+
+@MainActor
 private final class ChatTimelineEntriesMemo {
     private struct Key: Equatable {
         var generation: Int
         var revision: Int
         var history: BlockedHistory
         var outputs: ChatToolOutputs
+        var shellCommands: ChatShellCommandHistory
     }
 
     private var lastKey: Key?
     private var lastEntries: [ChatEntry] = []
+    private var lastTurns: [ChatTurn] = []
     private var entriesRevision = 0
 
     func resolve(
@@ -2698,17 +2721,23 @@ private final class ChatTimelineEntriesMemo {
         revision: Int,
         history: BlockedHistory,
         outputs: ChatToolOutputs,
-        rawEntries: [ChatEntry]
-    ) -> (entries: [ChatEntry], entriesRevision: Int) {
-        let key = Key(generation: generation, revision: revision, history: history, outputs: outputs)
-        if lastKey == key, lastEntries.count == rawEntries.count {
-            return (lastEntries, entriesRevision)
+        shellCommands: ChatShellCommandHistory,
+        rawEntries: [ChatEntry],
+        rawTurns: [ChatTurn]
+    ) -> (entries: [ChatEntry], turns: [ChatTurn], entriesRevision: Int) {
+        let key = Key(
+            generation: generation, revision: revision, history: history,
+            outputs: outputs, shellCommands: shellCommands)
+        if lastKey == key, lastEntries.count == rawEntries.count + shellCommands.records.count {
+            return (lastEntries, lastTurns, entriesRevision)
         }
         entriesRevision &+= 1
         let marked = outputs.marking(history.marking(rawEntries))
+        let merged = shellCommands.merging(into: marked, turns: rawTurns)
         lastKey = key
-        lastEntries = marked
-        return (marked, entriesRevision)
+        lastEntries = merged.entries
+        lastTurns = merged.turns
+        return (merged.entries, merged.turns, entriesRevision)
     }
 }
 
