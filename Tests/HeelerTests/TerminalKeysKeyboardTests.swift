@@ -220,7 +220,10 @@ struct KeyboardRideTests {
         let inset = TerminalKeyboardInset(notificationCenter: center, measure: { _ in 336 })
         Self.post(UIResponder.keyboardWillShowNotification, on: center)
         #expect(inset.keyboardRideCoverage == 0)
-        try await Task.sleep(for: .seconds(1))
+        var budget = PollBudget(.seconds(2))
+        while inset.keyboardRideCoverage != 336, budget.hasTimeLeft {
+            try await budget.nextPoll()
+        }
         #expect(inset.keyboardRideCoverage == 336)
     }
 

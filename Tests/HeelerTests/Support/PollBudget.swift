@@ -13,6 +13,7 @@ struct PollBudget {
     private let maxGap: Duration
     private var spent = Duration.zero
     private var lastPoll = ContinuousClock.now
+    private var attempts = 0
 
     init(_ timeout: Duration, maxGap: Duration = .seconds(1)) {
         self.timeout = timeout
@@ -21,11 +22,25 @@ struct PollBudget {
 
     var hasTimeLeft: Bool { spent < timeout }
 
-    /// Charges the time since the previous charge, or since the budget
-    /// started, up to `maxGap`.
     mutating func charge() {
         let now = ContinuousClock.now
         spent += min(lastPoll.duration(to: now), maxGap)
         lastPoll = now
+    }
+
+    mutating func nextPoll() async throws {
+        attempts += 1
+        if attempts <= 4 {
+            await Task.yield()
+        } else {
+            let interval: Duration = switch attempts {
+            case 5...10: .milliseconds(2)
+            case 11...25: .milliseconds(5)
+            case 26...50: .milliseconds(15)
+            default: .milliseconds(30)
+            }
+            try await Task.sleep(for: interval)
+        }
+        charge()
     }
 }

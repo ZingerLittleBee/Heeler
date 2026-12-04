@@ -184,9 +184,10 @@ struct HerdrCoreProgramChatTests {
             _ what: String, _ condition: @MainActor () -> Bool,
             sourceLocation: SourceLocation = #_sourceLocation
         ) async throws {
-            for _ in 0..<500 {
+            var budget = PollBudget(.seconds(5))
+            while budget.hasTimeLeft {
                 if condition() { return }
-                try await Task.sleep(for: .milliseconds(10))
+                try await budget.nextPoll()
             }
             Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
         }

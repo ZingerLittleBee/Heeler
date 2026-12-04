@@ -104,9 +104,10 @@ struct HerdrCoreDoneTests {
         _ what: String, _ condition: @MainActor () -> Bool,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
-        for _ in 0..<500 {
+        var budget = PollBudget(.seconds(5))
+        while budget.hasTimeLeft {
             if condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
+            try await budget.nextPoll()
         }
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
     }
@@ -252,8 +253,8 @@ struct HerdrCoreDoneTests {
         let log = Self.subscribeResult([Self.claude("t1", state: "working")])
         let here = ScriptedCoreTransport(subscribeResults: [log])
         let there = ScriptedCoreTransport(subscribeResults: [log])
-        let thisDevice = try await store(here, memory: HerdrCoreHostMemory(defaults: try suite()))
-        let otherDevice = try await store(there, memory: HerdrCoreHostMemory(defaults: try suite()))
+        let thisDevice = try await store(here, memory: HerdrCoreHostMemory())
+        let otherDevice = try await store(there, memory: HerdrCoreHostMemory())
         defer {
             thisDevice.setHosts([])
             otherDevice.setHosts([])

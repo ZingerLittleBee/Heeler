@@ -53,8 +53,7 @@ struct HerdrCoreWindowsStagingTests {
                         },
                         keepalive: nil)
                 },
-                coreHostMemory: HerdrCoreHostMemory(
-                    defaults: UserDefaults(suiteName: "core-windows-staging-\(UUID().uuidString)") ?? .standard))
+                coreHostMemory: HerdrCoreHostMemory())
             console.setHosts([host])
             await console.resume()
             try await HerdrCoreWindowsStagingTests.until("the Agent") { [console] in !console.agents.isEmpty }
@@ -77,8 +76,7 @@ struct HerdrCoreWindowsStagingTests {
         var budget = PollBudget(.seconds(10))
         while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
-            budget.charge()
+            try await budget.nextPoll()
         }
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
     }
@@ -87,6 +85,16 @@ struct HerdrCoreWindowsStagingTests {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("core-windows-staging-\(UUID().uuidString).\(fileExtension)")
         try contents.write(to: url)
+        return url
+    }
+
+    private static func sparseTemporaryFile(byteCount: Int, extension fileExtension: String = "txt") throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("core-windows-staging-\(UUID().uuidString).\(fileExtension)")
+        try #require(FileManager.default.createFile(atPath: url.path, contents: nil))
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: UInt64(byteCount))
+        try handle.close()
         return url
     }
 
@@ -188,7 +196,7 @@ struct HerdrCoreWindowsStagingTests {
         let fixture = try await Fixture()
         let session = try fixture.session
         session.composer.replaceDraft(with: "keep this")
-        let url = try Self.temporaryFile(contents: Data(count: 9 * Self.mebibyte))
+        let url = try Self.sparseTemporaryFile(byteCount: 9 * Self.mebibyte)
         defer { try? FileManager.default.removeItem(at: url) }
 
         try #require(session.staging.begin(.file(url)) != nil)
@@ -239,7 +247,7 @@ struct HerdrCoreWindowsStagingTests {
         let fixture = try await Fixture()
         let session = try fixture.session
         session.composer.replaceDraft(with: "keep this")
-        let url = try Self.temporaryFile(contents: Data(count: 9 * Self.mebibyte), extension: "jpg")
+        let url = try Self.sparseTemporaryFile(byteCount: 9 * Self.mebibyte, extension: "jpg")
         defer { try? FileManager.default.removeItem(at: url) }
         let prepared = PreparedImage(
             fileURL: url, format: .jpeg, pixelWidth: 4096, pixelHeight: 4096, byteCount: Int64(9 * Self.mebibyte))

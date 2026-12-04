@@ -366,15 +366,14 @@ struct ConsoleStoreTests {
         return (defaults, { defaults.removePersistentDomain(forName: suiteName) })
     }
 
-    /// Polls until `condition` holds, yielding so the store's tasks progress.
     private func waitUntil(
         _ comment: Comment, timeout: Duration = .seconds(5),
         condition: () async -> Bool
     ) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
             if await condition() { break }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
         #expect(await condition(), comment)
     }
@@ -3422,7 +3421,10 @@ struct ConsoleStoreTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil("both linked-worktree Agents should arrive") {
-            store.agents.count == 2
+            guard store.agents.count == 2 else { return false }
+            guard let subscriptions = await transport.capturedSubscriptions.last else { return false }
+            return subscriptions.contains(.pane(.agentStatusChanged, paneID: "w1:p1"))
+                && subscriptions.contains(.pane(.agentStatusChanged, paneID: "w2:p1"))
         }
         let first = try #require(store.agents.first { $0.agent.workspaceID == "w1" })
         let checkout = try #require(first.repositoryCheckout)
@@ -3521,7 +3523,9 @@ struct ConsoleStoreTests {
         store.setHosts([host])
         await store.resume()
         try await waitUntil("the original linked-worktree Agent should arrive") {
-            store.agents.first?.isLinkedWorktree == true
+            guard store.agents.first?.isLinkedWorktree == true else { return false }
+            return await transport.capturedSubscriptions.last?.contains(
+                .pane(.agentStatusChanged, paneID: "w1:p1")) == true
         }
         let agent = try #require(store.agents.first)
         let request = WorktreeRemovalRequest(

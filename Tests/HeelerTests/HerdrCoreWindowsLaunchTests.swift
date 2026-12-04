@@ -78,8 +78,7 @@ struct HerdrCoreWindowsLaunchTests {
                             return scripted.transport()
                         }, keepalive: nil)
                 },
-                coreHostMemory: HerdrCoreHostMemory(
-                    defaults: UserDefaults(suiteName: "core-windows-launch-\(UUID().uuidString)") ?? .standard))
+                coreHostMemory: HerdrCoreHostMemory())
             store.setHosts([host])
             await store.resume()
             try await until("the first snapshot") { !self.store.hostsAwaitingSnapshot.contains(host.id) }
@@ -95,8 +94,7 @@ struct HerdrCoreWindowsLaunchTests {
             var budget = PollBudget(.seconds(5))
             while budget.hasTimeLeft {
                 if await condition() { return }
-                try await Task.sleep(for: .milliseconds(10))
-                budget.charge()
+                try await budget.nextPoll()
             }
             Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
         }
@@ -393,10 +391,7 @@ struct HerdrCoreWindowsLaunchTests {
     /// The Terminals tab's card takes its New Terminal from the same directory.
     @Test func aWorkspaceCardsNewTerminalStartsInItsWindowsDirectory() async throws {
         let fixture = try await Fixture(host: host)
-        let list = TerminalListPresentationStore(
-            defaults: UserDefaults(suiteName: "windows-list-\(UUID())") ?? .standard)
-
-        let projection = list.projection(hosts: [host], console: fixture.store)
+        let projection = TerminalListProjection(hosts: [host], console: fixture.store)
 
         let card = try #require(projection.workspaces().first { $0.workspaceID == fixture.derived })
         #expect(card.directory == Self.derivedDirectory)

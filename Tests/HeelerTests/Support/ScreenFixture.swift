@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 @testable import Heeler
 
@@ -240,8 +241,15 @@ enum ScreenFixture {
         try ChatFixture.text(path(stem))
     }
 
+    private static let screenCache = Mutex<[String: ANSIScreen]>([:])
+
     static func screen(_ stem: String) throws -> ANSIScreen {
-        ANSIScreenDecoder.decode(try text(stem))
+        if let cached = screenCache.withLock({ $0[stem] }) {
+            return cached
+        }
+        let decoded = ANSIScreenDecoder.decode(try text(stem))
+        screenCache.withLock { $0[stem] = decoded }
+        return decoded
     }
 
     /// The program that drew a capture.
@@ -269,7 +277,7 @@ enum ScreenFixture {
     /// agy-200 shows.
     static func underExitedAgy(_ stem: String, colorless: Bool) throws -> ANSIScreen {
         let text = try self.text(stem)
-        let columns = ANSIScreenDecoder.decode(text).columns
+        let columns = try self.screen(stem).columns
         let rule = String(repeating: "─", count: columns)
         let grey = "\(SGR.reset)\u{1B}[38;5;8m"
         let box =

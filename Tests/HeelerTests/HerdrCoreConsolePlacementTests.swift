@@ -123,17 +123,16 @@ struct HerdrCoreConsolePlacementTests {
         _ what: String, _ condition: @MainActor () async -> Bool,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
-        for _ in 0..<500 {
+        var budget = PollBudget(.seconds(5))
+        while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
+            try await budget.nextPoll()
         }
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
     }
 
-    /// Each card's title and its rows' addresses, as the Terminals tab lists them.
     private func cards(_ store: ConsoleStore) -> [String] {
-        TerminalListPresentationStore(defaults: UserDefaults(suiteName: "core-\(UUID())") ?? .standard)
-            .projection(hosts: [host], console: store).workspaces()
+        TerminalListProjection(hosts: [host], console: store).workspaces()
             .map { "\($0.title): \($0.terminals.map(\.paneID).joined(separator: " "))" }
     }
 
@@ -215,6 +214,7 @@ struct HerdrCoreConsolePlacementTests {
         #expect(store.hostsAwaitingSnapshot.contains(host.id))
         #expect(store.terminals.isEmpty)
 
+        await clock.untilParked(1)
         try await waitUntil("the deadline") {
             clock.advance(.seconds(10))
             return !store.hostsAwaitingSnapshot.contains(host.id)

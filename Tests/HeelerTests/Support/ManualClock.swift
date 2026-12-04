@@ -108,8 +108,7 @@ final class ManualClock: @unchecked Sendable {
         var budget = PollBudget(timeout)
         while !isParked(for: duration) {
             guard budget.hasTimeLeft else { return false }
-            try? await Task.sleep(for: .milliseconds(1))
-            budget.charge()
+            try? await budget.nextPoll()
         }
         return true
     }

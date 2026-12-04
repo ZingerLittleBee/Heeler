@@ -1215,9 +1215,7 @@ struct BlockedCardStoreTests {
                 previous?.makeKeyAndVisible()
             }
 
-            /// Elements by label; a field holding text, by `value: <text>`.
-            func elements() async throws -> [String: CGRect] {
-                try await Task.sleep(for: .milliseconds(300))
+            private func snapshot() -> [String: CGRect] {
                 window.layoutIfNeeded()
                 var found: [String: CGRect] = [:]
                 func visit(_ element: NSObject) {
@@ -1234,6 +1232,22 @@ struct BlockedCardStoreTests {
                 }
                 visit(window)
                 return found
+            }
+
+            func elements(waitingFor requiredKeys: [String] = []) async throws -> [String: CGRect] {
+                var budget = PollBudget(.seconds(2))
+                var latest = snapshot()
+                while budget.hasTimeLeft {
+                    let ready = requiredKeys.isEmpty
+                        ? !latest.isEmpty
+                        : requiredKeys.allSatisfy { latest[$0] != nil }
+                    if ready {
+                        return latest
+                    }
+                    try await budget.nextPoll()
+                    latest = snapshot()
+                }
+                return latest
             }
         }
 
@@ -1258,7 +1272,8 @@ struct BlockedCardStoreTests {
 
             let rendered = try Rendered(store)
             defer { rendered.close() }
-            let frames = try await rendered.elements()
+            let frames = try await rendered.elements(
+                waitingFor: ["Submit", "Stop cancels the question and ends Oh My Pi's turn.", "Stop"])
             // The field's button, under the field.
             let submit = try #require(frames["Submit"])
             let hint = try #require(frames["Stop cancels the question and ends Oh My Pi's turn."])
@@ -1280,7 +1295,8 @@ struct BlockedCardStoreTests {
 
             let rendered = try Rendered(store)
             defer { rendered.close() }
-            let closed = try await rendered.elements()
+            let closed = try await rendered.elements(
+                waitingFor: ["Audit logs", "Edit Note for Audit logs", "Add Note for Auth & SSO", "Add Note for Webhooks"])
             let audit = try #require(closed["Audit logs"])
             let edit = try #require(closed["Edit Note for Audit logs"])
             let add = try #require(closed["Add Note for Auth & SSO"])
@@ -1294,7 +1310,7 @@ struct BlockedCardStoreTests {
             // The opened note brings its saved text into the card's field.
             await pane.show(try ScreenFixture.screen("omp-49-html-form-note-e-checkbox-edit-open"))
             await store.refresh()
-            let open = try await rendered.elements()
+            let open = try await rendered.elements(waitingFor: ["value: audit draft", "Save Note", "Keep"])
             #expect(open["value: audit draft"] != nil)
             #expect(open["Save Note"] != nil)
             #expect(open["Keep"] != nil)

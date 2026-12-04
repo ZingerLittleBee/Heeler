@@ -82,7 +82,7 @@ struct HerdrCoreCloseTests {
                     keepalive: nil)
             },
             makeCoreSession: { _ in HerdrCoreHostSession(connect: { transport }, keepalive: nil) },
-            coreHostMemory: HerdrCoreHostMemory(defaults: defaults))
+            coreHostMemory: HerdrCoreHostMemory())
         return (store, transport)
     }
 
@@ -90,9 +90,10 @@ struct HerdrCoreCloseTests {
         _ what: String, _ condition: @MainActor () -> Bool,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
-        for _ in 0..<500 {
+        var budget = PollBudget(.seconds(5))
+        while budget.hasTimeLeft {
             if condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
+            try await budget.nextPoll()
         }
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
     }
@@ -692,7 +693,7 @@ struct HerdrCoreCloseTests {
             Self.event(
                 sequence: 2, type: "finished", terminal: "t1",
                 data: .object(["reason": .string("exited"), "exit_code": .number(9)])))
-        try await waitUntil("its end") { store.programExit(of: id) != nil }
+        try await waitUntil("its end") { store.programExit(of: id) != nil && store.agents.isEmpty }
 
         #expect(store.agentEndedMessage(of: id, keepingTo: pin) == TerminalStatusPresentation.coreGoneMessage)
         #expect(
@@ -718,7 +719,7 @@ struct HerdrCoreCloseTests {
             Self.event(
                 sequence: 2, type: "finished", terminal: "t1",
                 data: .object(["reason": .string("exited"), "exit_code": .number(9)])))
-        try await waitUntil("its end") { store.programExit(of: id) != nil }
+        try await waitUntil("its end") { store.programExit(of: id) != nil && store.agents.isEmpty }
 
         #expect(redraws.withLock { $0 } > 0)
         #expect(store.agentEndedMessage(of: id, keepingTo: pin) == "Its program exited with code 9, so it will not come back.")

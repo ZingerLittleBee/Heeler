@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 @testable import Heeler
 
@@ -15,10 +16,20 @@ enum ChatFixture {
         var description: String { "Chat fixture \(path) is missing" }
     }
 
+    private static let urlCache = Mutex<[String: URL]>([:])
+    private static let dataCache = Mutex<[String: Data]>([:])
+    private static let textCache = Mutex<[String: String]>([:])
+    private static let linesCache = Mutex<[String: [ChatLine]]>([:])
+    private static let fileNamesCache = Mutex<[String: [String]]>([:])
+
     static func url(_ relativePath: String) throws -> URL {
+        if let cached = urlCache.withLock({ $0[relativePath] }) {
+            return cached
+        }
         for root in roots {
             let url = root.appending(path: relativePath)
             if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
+                urlCache.withLock { $0[relativePath] = url }
                 return url
             }
         }
@@ -26,22 +37,41 @@ enum ChatFixture {
     }
 
     static func data(_ relativePath: String) throws -> Data {
-        try Data(contentsOf: url(relativePath))
+        if let cached = dataCache.withLock({ $0[relativePath] }) {
+            return cached
+        }
+        let loaded = try Data(contentsOf: url(relativePath))
+        dataCache.withLock { $0[relativePath] = loaded }
+        return loaded
     }
 
     static func text(_ relativePath: String) throws -> String {
-        String(decoding: try data(relativePath), as: UTF8.self)
+        if let cached = textCache.withLock({ $0[relativePath] }) {
+            return cached
+        }
+        let loaded = String(decoding: try data(relativePath), as: UTF8.self)
+        textCache.withLock { $0[relativePath] = loaded }
+        return loaded
     }
 
-    /// The sorted names of the files in a fixture directory.
     static func fileNames(in relativeDirectory: String) throws -> [String] {
-        try FileManager.default.contentsOfDirectory(atPath: url(relativeDirectory).path(percentEncoded: false))
-            .sorted()
+        if let cached = fileNamesCache.withLock({ $0[relativeDirectory] }) {
+            return cached
+        }
+        let names = try FileManager.default.contentsOfDirectory(
+            atPath: url(relativeDirectory).path(percentEncoded: false)
+        ).sorted()
+        fileNamesCache.withLock { $0[relativeDirectory] = names }
+        return names
     }
 
-    /// The fixture's complete lines with their true offsets.
     static func lines(_ relativePath: String) throws -> [ChatLine] {
-        JSONLLineFramer.lines(in: try data(relativePath))
+        if let cached = linesCache.withLock({ $0[relativePath] }) {
+            return cached
+        }
+        let framed = JSONLLineFramer.lines(in: try data(relativePath))
+        linesCache.withLock { $0[relativePath] = framed }
+        return framed
     }
 
     /// Splits `data` at the given offsets, as a series of reads would.

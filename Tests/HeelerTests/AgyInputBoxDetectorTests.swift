@@ -265,10 +265,10 @@ struct AgyInputBoxDetectorTests {
     /// there takes the selected answer.
     @Test(arguments: dialogs)
     func aDialogHoldsWhateverHerdrReports(stem: String) throws {
-        let screen = try ScreenFixture.screen(stem)
+        let state = try Self.detect(stem)
 
         for activity in [ChatAgentActivity.idle, .working, .unknown] {
-            #expect(PreSendGate.check(screen, program: .agy, activity: activity) == .hold(.dialog(title: nil)))
+            #expect(PreSendGate.check(state, activity: activity) == .hold(.dialog(title: nil)))
         }
     }
 
@@ -611,8 +611,10 @@ struct AgyInputBoxDetectorTests {
         let recolored = ScreenFixture.recolored(screen)
         let agy = AgyScreen(screen)
         let twin = AgyScreen(recolored)
+        let state = Self.detect(screen)
+        let twinState = Self.detect(recolored)
 
-        #expect(Self.detect(recolored) == Self.detect(screen))
+        #expect(twinState == state)
         #expect(twin.composer == agy.composer)
         #expect(twin.footerHint == agy.footerHint)
         #expect(twin.footerModel == agy.footerModel)
@@ -625,8 +627,8 @@ struct AgyInputBoxDetectorTests {
         #expect(twin.showsDialog == agy.showsDialog)
         for activity in [ChatAgentActivity.idle, .working, .unknown] {
             #expect(
-                PreSendGate.check(recolored, program: .agy, activity: activity)
-                    == PreSendGate.check(screen, program: .agy, activity: activity))
+                PreSendGate.check(twinState, activity: activity)
+                    == PreSendGate.check(state, activity: activity))
         }
     }
 

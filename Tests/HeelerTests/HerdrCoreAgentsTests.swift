@@ -103,9 +103,10 @@ struct HerdrCoreAgentsTests {
         _ what: String, _ condition: @MainActor () -> Bool,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
-        for _ in 0..<500 {
+        var budget = PollBudget(.seconds(5))
+        while budget.hasTimeLeft {
             if condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
+            try await budget.nextPoll()
         }
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
     }
@@ -115,8 +116,7 @@ struct HerdrCoreAgentsTests {
     }
 
     private func shells(_ store: ConsoleStore) -> [String] {
-        TerminalListPresentationStore(defaults: UserDefaults(suiteName: "core-\(UUID())") ?? .standard)
-            .projection(hosts: [host], console: store).workspaces()
+        TerminalListProjection(hosts: [host], console: store).workspaces()
             .flatMap { $0.terminals.map(\.paneID) }
     }
 

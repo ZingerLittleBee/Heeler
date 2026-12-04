@@ -74,9 +74,10 @@ struct HerdrCoreChatTypingTests {
         _ what: String, _ condition: @MainActor () async -> Bool,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
-        for _ in 0..<1000 {
+        var budget = PollBudget(.seconds(10))
+        while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
     }
@@ -115,8 +116,7 @@ struct HerdrCoreChatTypingTests {
                         },
                         keepalive: nil)
                 },
-                coreHostMemory: HerdrCoreHostMemory(
-                    defaults: UserDefaults(suiteName: "core-chat-typing-\(UUID().uuidString)") ?? .standard),
+                coreHostMemory: HerdrCoreHostMemory(),
                 coreSendClock: BlockedCardClock(now: clock.clock.now, sleep: clock.parkedSleep(for:)))
             self.console = console
             console.setHosts([host])
@@ -505,7 +505,7 @@ struct HerdrCoreChatTypingTests {
 
         let screen = try await fixture.console.readAgentScreen("t1", on: fixture.host.id)
 
-        let original = ANSIScreenDecoder.decode(try ScreenFixture.text(Self.dialogScreen))
+        let original = try ScreenFixture.screen(Self.dialogScreen)
         #expect(screen.rows.map(\.trimmedText) == original.rows.map(\.trimmedText))
         let read = try #require(await fixture.reads.first)
         #expect(read.params["display"] == nil)

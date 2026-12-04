@@ -253,7 +253,7 @@ actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConnection {
     private var paintsViewers = true
     private var runReply: JSONValue?
     private var unansweredRuns: [(socket: FakeCoreSocket, id: String)] = []
-    private var templateList: JSONValue?
+    private var templateList: JSONValue? = .object(["templates": .array([])])
     private var isHoldingAttachReplies = false
     private var heldAttachReplies:
         [(socket: FakeCoreSocket, id: String, result: JSONValue, channel: UInt32, isObserving: Bool)] = []

@@ -225,34 +225,40 @@ struct AgentUsageStoreTests {
     }
 
     @Test func refreshingReportsAreQueriedAgainAfterThreeSecondsAndThenStop() async throws {
-        let (store, transport) = await readyStore()
+        let sleeper = ChangesManualSleeper()
+        let (store, transport) = await readyStore(sleep: { try await sleeper.sleep($0) })
         let partial = try AgentUsageFixture.report(refreshing: true)
         let complete = try AgentUsageFixture.report(refreshing: false)
         await transport.setAgentUsage(.success(partial))
-        let started = ContinuousClock.now
         let refresh = Task { await store.refresh(timeZone: "Asia/Kathmandu") }
-        while await transport.agentUsageReads == 0 { await Task.yield() }
+        while await sleeper.durations.isEmpty { await Task.yield() }
+        #expect(await sleeper.durations == [.seconds(3)])
+        #expect(await transport.agentUsageReads == 1)
         await transport.setAgentUsage(.success(complete))
+        await sleeper.fireAll()
         await refresh.value
-        #expect(started.duration(to: .now) >= .seconds(3))
+        #expect(await sleeper.durations == [.seconds(3)])
         #expect(await transport.agentUsageReads == 2)
         #expect(store.state == .available(complete))
         #expect(!store.isLoading)
-        try await Task.sleep(for: .milliseconds(50))
+        await Task.yield()
         #expect(await transport.agentUsageReads == 2)
     }
 
     @Test func cancellingAVisibleRefreshStopsPollingWithoutDiscardingItsLastSnapshot() async throws {
-        let (store, transport) = await readyStore()
+        let sleeper = ChangesManualSleeper()
+        let (store, transport) = await readyStore(sleep: { try await sleeper.sleep($0) })
         let partial = try AgentUsageFixture.tokenReport(refreshing: true)
         await transport.setAgentUsage(.success(partial))
         let refresh = Task { await store.refresh() }
-        while store.state != .available(partial) { await Task.yield() }
+        while await sleeper.durations.isEmpty { await Task.yield() }
+        #expect(store.state == .available(partial))
         refresh.cancel()
         await refresh.value
         #expect(store.state == .available(partial))
         #expect(!store.isLoading)
-        try await Task.sleep(for: .milliseconds(3_100))
+        await sleeper.fireAll()
+        await Task.yield()
         #expect(await transport.agentUsageReads == 1)
     }
 
@@ -462,12 +468,15 @@ struct AgentUsageStoreTests {
         #expect(await transport.agentUsageReads == 0)
     }
 
-    private func readyStore() async -> (AgentUsageStore, ScriptedTransport) {
+    private func readyStore(
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) async -> (AgentUsageStore, ScriptedTransport) {
         let hostID = UUID()
         let transport = ScriptedTransport()
         await transport.setHeelerPlugin(.success(.init(pluginRoot: "/plugins/heeler", version: "0.7.0")))
         return (AgentUsageStore(hostID: hostID,
-            transports: ScriptedTransportProvider(transports: [hostID: transport])), transport)
+            transports: ScriptedTransportProvider(transports: [hostID: transport]),
+            sleep: sleep), transport)
     }
 
 }

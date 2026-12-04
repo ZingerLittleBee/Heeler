@@ -542,9 +542,9 @@ struct HostHelperOnboardingTests {
     }
 
     private func waitUntilRunning(_ store: HostOnboardingStore) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while store.phase != .running, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
+        var budget = PollBudget(.seconds(5))
+        while store.phase != .running, budget.hasTimeLeft {
+            try await budget.nextPoll()
         }
         try #require(store.phase == .running)
     }
@@ -589,8 +589,7 @@ struct HostHelperOnboardingTests {
     private func waitUntilFinished(_ store: HostOnboardingStore) async throws {
         var budget = PollBudget(.seconds(5))
         while store.phase != .finished, budget.hasTimeLeft {
-            try await Task.sleep(for: .milliseconds(5))
-            budget.charge()
+            try await budget.nextPoll()
         }
         #expect(store.phase == .finished)
     }

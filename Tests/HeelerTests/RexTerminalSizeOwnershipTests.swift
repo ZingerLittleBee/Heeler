@@ -133,9 +133,10 @@ struct RexTerminalSizeOwnershipTests {
     private func waitUntil(
         _ what: String, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () async -> Bool
     ) async throws {
-        for _ in 0..<400 {
+        var budget = PollBudget(.seconds(4))
+        while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
+            try await budget.nextPoll()
         }
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
     }
@@ -198,7 +199,8 @@ struct RexTerminalSizeOwnershipTests {
         store.sceneDidBecomeActive()
         try await waitUntil("the take on screen") { await ownership(control) == [Self.take] }
         try await waitUntil("the view's grid as owner") {
-            await requests(control, Self.resize).last?.payload?["args"] == ["columns": 80, "rows": 24]
+            guard store.sizeReport?.owner == Self.thisClient else { return false }
+            return await requests(control, Self.resize).last?.payload?["args"] == ["columns": 80, "rows": 24]
         }
         #expect(store.sizeReport?.owner == Self.thisClient)
         await store.stop()
