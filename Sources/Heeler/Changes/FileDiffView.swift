@@ -409,6 +409,8 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
         let detail = isWholePatch
             ? file.detail
             : ([kind.title] + [file.staging?.title].compactMap(\.self)).joined(separator: " · ")
+        let summary = isWholePatch && file.originalPath != nil
+            ? diffFile.summaryBesideRename : diffFile.summary
         let counts: LineCounts? =
             if diffFile.isBinary { nil }
             else if isWholePatch, let lineCounts = file.lineCounts { lineCounts }
@@ -416,7 +418,7 @@ private struct FileDiffDocumentView<Footer: View & SendableMetatype>: View {
             else { diffFile.lineCounts }
         return FileDiffFileBar(
             path: diffFile.newPath ?? diffFile.oldPath ?? String(localized: "File"), kind: kind, detail: detail,
-            summary: diffFile.summary ?? (diffFile.isBinary ? String(localized: "Binary file.") : nil),
+            summary: summary ?? (diffFile.isBinary ? String(localized: "Binary file.") : nil),
             lineCounts: counts, showsPath: !isWholePatch)
     }
 

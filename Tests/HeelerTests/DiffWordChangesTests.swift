@@ -112,7 +112,7 @@ struct DiffHeaderModelTests {
 
     @Test func aFileCountsTheLinesItsReadHolds() {
         let file = DiffFile(
-            id: 0, oldPath: "a", newPath: "a", summary: nil, isBinary: false,
+            id: 0, oldPath: "a", newPath: "a", notes: [], isBinary: false,
             hunks: [
                 DiffHunk(
                     id: 0, oldStart: 1, oldCount: 2, newStart: 1, newCount: 3, section: "",
@@ -141,7 +141,7 @@ struct DiffHeaderModelTests {
 
     private static func file(hunks: [(oldStart: Int, oldCount: Int)]) -> DiffFile {
         DiffFile(
-            id: 0, oldPath: "a", newPath: "a", summary: nil, isBinary: false,
+            id: 0, oldPath: "a", newPath: "a", notes: [], isBinary: false,
             hunks: hunks.enumerated().map { index, hunk in
                 DiffHunk(
                     id: index, oldStart: hunk.oldStart, oldCount: hunk.oldCount,

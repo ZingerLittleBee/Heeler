@@ -57,12 +57,42 @@ struct FilePatch: Sendable, Equatable {
 }
 
 struct DiffFile: Sendable, Equatable, Identifiable {
+    enum Note: Sendable, Equatable {
+        case binary
+        case renamed(from: String, to: String)
+        case modeChanged(from: String, to: String)
+        case newEmpty
+        case deletedEmpty
+
+        var text: String {
+            switch self {
+            case .binary: String(localized: "Binary file.")
+            case .renamed(let old, let new): String(localized: "Renamed from \(old) to \(new).")
+            case .modeChanged(let old, let new): String(localized: "File mode changed from \(old) to \(new).")
+            case .newEmpty: String(localized: "New empty file.")
+            case .deletedEmpty: String(localized: "Deleted empty file.")
+            }
+        }
+
+        var isRename: Bool {
+            if case .renamed = self { true } else { false }
+        }
+    }
+
     let id: Int
     let oldPath: String?
     let newPath: String?
-    let summary: String?
+    let notes: [Note]
     let isBinary: Bool
     let hunks: [DiffHunk]
+
+    var summary: String? { Self.summary(notes) }
+
+    var summaryBesideRename: String? { Self.summary(notes.filter { !$0.isRename }) }
+
+    private static func summary(_ notes: [Note]) -> String? {
+        notes.isEmpty ? nil : notes.map(\.text).joinedAsSentences()
+    }
 
     /// Unchanged lines between the previous hunk, or the file's start, and
     /// the hunk at `index`, from the hunk headers; nil when there are none.

@@ -409,6 +409,7 @@ private struct ConsoleAgentDetailHost: View {
     let onSwitch: (ConsoleAgent.ID) -> Void
     let onClosed: () -> Void
     let onSelectTerminal: (ConsoleTerminal) -> Void
+    let onChangesDidClose: () -> Void
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -448,8 +449,9 @@ private struct ConsoleAgentDetailHost: View {
                 onShowsChanges: { shows in
                     if shows {
                         ui.agentShowingChanges = id
-                    } else if ui.agentShowingChanges == id {
-                        ui.agentShowingChanges = nil
+                    } else {
+                        if ui.agentShowingChanges == id { ui.agentShowingChanges = nil }
+                        onChangesDidClose()
                     }
                 },
                 onShowsChat: { shows in
@@ -967,7 +969,8 @@ extension ConsoleView {
                     shellRoute: shellRoute(over: id),
                     onSwitch: { selectAgent($0) },
                     onClosed: { clearSelection() },
-                    onSelectTerminal: { selectTerminal($0) })
+                    onSelectTerminal: { selectTerminal($0) },
+                    onChangesDidClose: { changesDidClose(in: tab) })
             } else {
                 let presentation = MissingAgentPresentation(
                     agentID: id, console: console, hosts: hosts)

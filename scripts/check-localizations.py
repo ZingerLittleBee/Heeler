@@ -43,6 +43,7 @@ EXTENSION_CATALOGS: dict[str, Path] = {
 PERMISSION_PROMPT = re.compile(r"NS\w+UsageDescription")
 SPECIFIER = re.compile(
     r"%(?:(\d+)\$)?[-+0#']*\d*(?:\.\d+)?(hh|h|ll|l|q|z|t|j)?([@dDiuUxXoOfFeEgGaAcCsSp])")
+SUBSTITUTION = re.compile(r"%(?:(\d+)\$)?#@(\w+)@")
 
 
 def load(path: Path) -> tuple[dict, bool]:
@@ -76,21 +77,37 @@ def specifiers_match(source: str, value: str) -> bool:
 
 
 def leaves(localization: dict, path: str = "") -> list[tuple[str, dict]]:
-    """Every string unit of one language's localization, through any variations."""
+    """Every string unit of one language's localization, through any variations and substitutions."""
     found = []
     if "stringUnit" in localization:
         found.append((path, localization["stringUnit"]))
     for kind, cases in localization.get("variations", {}).items():
         for case, nested in cases.items():
             found += leaves(nested, f"{path}/{kind}.{case}")
+    for name, substitution in localization.get("substitutions", {}).items():
+        found += leaves(substitution, f"{path}/substitutions.{name}")
     return found
+
+
+def with_substitutions(text: str, localization: dict) -> str:
+    substitutions = localization.get("substitutions", {})
+
+    def specifier(match: re.Match) -> str:
+        substitution = substitutions.get(match.group(2))
+        if substitution is None or "formatSpecifier" not in substitution:
+            return match.group(0)
+        position = f"{match.group(1)}$" if match.group(1) else ""
+        return f"%{position}{substitution['formatSpecifier']}"
+
+    return SUBSTITUTION.sub(specifier, text)
 
 
 def source_text(key: str, entry: dict, source_language: str) -> str:
     """What the key says in the source language: its own value, or the key itself."""
-    units = dict(leaves(entry.get("localizations", {}).get(source_language, {})))
+    localization = entry.get("localizations", {}).get(source_language, {})
+    units = dict(leaves(localization))
     unit = units.get("") or units.get("/plural.other") or next(iter(units.values()), None)
-    return unit.get("value", key) if unit else key
+    return with_substitutions(unit.get("value", key), localization) if unit else key
 
 
 def translatable(catalog: dict) -> dict[str, dict]:
@@ -119,7 +136,9 @@ def specifier_errors(catalog: dict, name: str) -> list[str]:
             if language == source_language:
                 continue
             for path, unit in leaves(localization):
-                value = unit.get("value", "")
+                if "/substitutions." in path:
+                    continue
+                value = with_substitutions(unit.get("value", ""), localization)
                 # A plural case may name its count in words ("once"); every
                 # other case formats the source's arguments.
                 if path.startswith("/plural.") and not specifiers(value):

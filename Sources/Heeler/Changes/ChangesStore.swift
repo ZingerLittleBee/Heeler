@@ -132,6 +132,7 @@ final class ChangesStore {
     @ObservationIgnored var insertReference: (@MainActor (String) -> Void)?
     @ObservationIgnored var copyToPasteboard: (@MainActor (String) -> Void)?
     @ObservationIgnored var referencesFollowAgentDirectory = true
+    @ObservationIgnored var refreshAgentDirectory: (@MainActor () async -> Void)?
 
     /// `directory` is asked on every read, so an Agent that moved to another
     /// Checkout is read where it is now.
@@ -197,6 +198,11 @@ final class ChangesStore {
 
     /// Reads the Checkout again, keeping the current document on screen.
     func refresh() async {
+        await refresh(automatic: false)
+        guard let refreshAgentDirectory, !Task.isCancelled else { return }
+        let readFrom = lastDirectory
+        await refreshAgentDirectory()
+        guard !Task.isCancelled, let current = directory(), current != readFrom else { return }
         await refresh(automatic: false)
     }
 
