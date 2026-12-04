@@ -231,13 +231,31 @@ final class AgentTerminalCache {
         release(entry, ownerID: ownerID, keepingKeyboard: keepingKeyboard)
     }
 
-    func removeHost(_ hostID: Host.ID) async {
+    @discardableResult
+    func beginRemoveHost(_ hostID: Host.ID) -> Task<Void, Never> {
         let identities = Set(entries.keys).union(teardowns.keys).filter { $0.hostID == hostID }
-        for id in identities {
-            if let entry = entries[id] { await evict(entry).value }
-            await teardowns[id]?.value
-            teardowns[id] = nil
+        let tasks: [(ConsoleAgent.ID, Task<Void, Never>)] = identities.compactMap { id in
+            if let entry = entries[id] {
+                return (id, evict(entry))
+            }
+            if let existing = teardowns[id] {
+                return (id, existing)
+            }
+            return nil
         }
+        return Task { @MainActor [weak self] in
+            for (id, task) in tasks {
+                await task.value
+                guard let self else { continue }
+                if self.teardowns[id] == task {
+                    self.teardowns[id] = nil
+                }
+            }
+        }
+    }
+
+    func removeHost(_ hostID: Host.ID) async {
+        await beginRemoveHost(hostID).value
     }
 
     func suspend() async {

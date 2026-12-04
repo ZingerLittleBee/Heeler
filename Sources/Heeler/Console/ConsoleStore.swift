@@ -322,7 +322,8 @@ final class ConsoleStore {
     @ObservationIgnored private lazy var agyTitles = AgyAnnotationTitleStore(
         retryDelay: chatPrefetchRetryDelay
     ) { [weak self] in
-        self?.rebuild()
+        guard let self, !self.isRebuilding else { return }
+        self.rebuild()
     }
     @ObservationIgnored private let pendingTitleRenames: PendingAgentTitleRenameStore
     @ObservationIgnored private let unsentText: UnsentTextStore
@@ -528,25 +529,29 @@ final class ConsoleStore {
             networkPausedHostIDs.remove(id)
             foregroundResumingHostIDs.remove(id)
             clearRecoveryGrace(for: id)
-            dismissedLaunchNotices.removeHost(id)
-            followRecords.removeHost(id)
+            if incoming[id] == nil {
+                dismissedLaunchNotices.removeHost(id)
+                followRecords.removeHost(id)
+            }
             sidebarSnapshots.invalidate(id)
             pluginStatuses.invalidate(id)
             agyTitles.invalidateHost(id)
             cancelPendingTitleRenameWork(on: id)
             agentUsageStores.removeValue(forKey: id)?.invalidate()
+            hostAccountsStores.removeValue(forKey: id)
             widgetUsageRefreshes.removeValue(forKey: id)?.task.cancel()
             terminalSnapshotRevisions[id] = nil
             terminalTransportGenerations[id] = nil
             hostPlatforms[id] = nil
             hostPlatformGenerations[id] = nil
             gitHubDesktopRoutes[id] = nil
-            Task {
-                await terminalConnections.removeHost(id)
-                await agentTerminals.removeHost(id)
-            }
+            terminalConnections.beginRemoveHost(id)
+            agentTerminals.beginRemoveHost(id)
             projection.end()
             projections[id] = nil
+        }
+        for id in Array(hostAccountsStores.keys) where incoming[id] == nil {
+            hostAccountsStores.removeValue(forKey: id)
         }
         for host in hosts where projections[host.id] == nil {
             startProjection(for: host)
@@ -2831,6 +2836,7 @@ final class ConsoleStore {
             pendingTitleRenameCleanupTasks.removeValue(forKey: id)?.task.cancel()
         }
         pendingTitleRenameDeclinedKeys = pendingTitleRenameDeclinedKeys.filter { $0.key.hostID != hostID }
+        pendingTitleRenames.removeDispatched(on: hostID)
     }
 
     private func cancelAllPendingTitleRenameWork() {
@@ -2839,6 +2845,7 @@ final class ConsoleStore {
         for entry in pendingTitleRenameCleanupTasks.values { entry.task.cancel() }
         pendingTitleRenameCleanupTasks.removeAll()
         pendingTitleRenameDeclinedKeys.removeAll()
+        pendingTitleRenames.removeDispatched()
     }
 
     private func pruneStalePendingTitleRenames() {
@@ -3419,8 +3426,8 @@ final class ConsoleStore {
             return lhs.paneID < rhs.paneID
         }
         publishTerminals(nextTerminals)
+        reconcileAgyAnnotationTitles()
         pruneStalePendingTitleRenames()
-        // Ahead of the Agents: a detail must never find its Agent in neither.
         let nextDeparted = current.flatMap { $0.departedAgentsByPane.values }
             .map { applyingClientTitles(to: $0) }
             .sorted { ($0.hostID.uuidString, $0.agent.paneID) < ($1.hostID.uuidString, $1.agent.paneID) }
@@ -3432,7 +3439,6 @@ final class ConsoleStore {
         pruneUnsentText(scopedHostIDs: scopedHostIDs)
         publishAgentStatuses(scopedHostIDs: scopedHostIDs)
         reconcileChatPrefetches(targetProjections)
-        reconcileAgyAnnotationTitles()
         reconcilePendingTitleRenames()
         let liveAgents = Set(agents.map(\.id))
         let awaiting = hostsAwaitingSnapshot

@@ -80,6 +80,7 @@ final class TerminalConnectionPool {
     @ObservationIgnored private let budget: TerminalRetentionBudget
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private var mutationTail: Task<Void, Never>?
+    @ObservationIgnored private var hostEpochs: [Host.ID: UInt64] = [:]
 
     init(
         idleTimeout: Duration = .seconds(300),
@@ -112,10 +113,14 @@ final class TerminalConnectionPool {
         runTerminal: @escaping TerminalSessionRunner
     ) async throws -> Entry {
         let selectionID = UUID()
+        let hostEpoch = hostEpochs[hostID, default: 0]
         let previous = mutationTail
         let task = Task { @MainActor [self] in
             await previous?.value
             try Task.checkCancellation()
+            guard hostEpochs[hostID, default: 0] == hostEpoch else {
+                throw CancellationError()
+            }
             let key = Key(hostID: hostID, identity: identity)
             if let entry = entries[key],
                 entry.isOverAndLeft
@@ -123,6 +128,9 @@ final class TerminalConnectionPool {
             {
                 await removeEntry(key)
                 try Task.checkCancellation()
+                guard hostEpochs[hostID, default: 0] == hostEpoch else {
+                    throw CancellationError()
+                }
             }
             if let entry = entries[key] {
                 guard mayClaim(entry, ownerID: ownerID, sceneID: sceneID) else {
@@ -139,6 +147,9 @@ final class TerminalConnectionPool {
                 guard let candidate else { throw Failure.allConnectionsVisible }
                 await removeEntry(candidate.key)
                 try Task.checkCancellation()
+                guard hostEpochs[hostID, default: 0] == hostEpoch else {
+                    throw CancellationError()
+                }
             }
             let lifetime = Lifetime()
             let store = ShellTerminalStore(
@@ -151,19 +162,31 @@ final class TerminalConnectionPool {
                 store: store, lifetime: lifetime, ownerID: ownerID, selectionID: selectionID,
                 corePin: corePin, retainsWhenHidden: retainsWhenHidden, isPresented: isPresented)
             entry.ownerSceneID = sceneID
-            entries[key] = entry
             do {
                 try await budget.admit(
                     key: budgetKey(key), ownerID: entry.retentionID,
                     isVisible: { [weak entry] in entry?.isVisible ?? false },
                     onEvict: { [weak self, weak entry] in
-                        guard let self, let entry, self.entries[key] === entry else { return }
-                        await self.removeEntry(key)
+                        guard let self, let entry else { return }
+                        if self.entries[key] === entry {
+                            await self.removeEntry(key)
+                        } else {
+                            entry.lifetime.retained = false
+                        }
                     })
                 try Task.checkCancellation()
+                guard entry.lifetime.retained, hostEpochs[hostID, default: 0] == hostEpoch else {
+                    throw CancellationError()
+                }
+                entries[key] = entry
                 return entry
             } catch {
-                await removeEntry(key)
+                entry.expiry?.cancel()
+                entry.lifetime.retained = false
+                entry.isPresented = nil
+                await entry.store.leave().value
+                entry.surfaceRetention.clear()
+                budget.remove(key: budgetKey(key), ownerID: entry.retentionID)
                 throw error
             }
         }
@@ -296,12 +319,29 @@ final class TerminalConnectionPool {
         await mutate { await self.removeEntry(Key(hostID: hostID, identity: identity)) }
     }
 
-    func removeHost(_ hostID: Host.ID) async {
-        await mutate {
-            for key in self.entries.keys.filter({ $0.hostID == hostID }) {
-                await self.removeEntry(key)
+    @discardableResult
+    func beginRemoveHost(_ hostID: Host.ID) -> Task<Void, Never> {
+        hostEpochs[hostID, default: 0] &+= 1
+        let detached: [(Key, Entry, Task<Void, Never>)] = entries.keys
+            .filter { $0.hostID == hostID }
+            .compactMap { key in
+                guard let entry = entries.removeValue(forKey: key) else { return nil }
+                entry.expiry?.cancel()
+                entry.lifetime.retained = false
+                entry.isPresented = nil
+                return (key, entry, entry.store.leave())
+            }
+        return enqueueMutation {
+            for (key, entry, leaving) in detached {
+                await leaving.value
+                entry.surfaceRetention.clear()
+                self.budget.remove(key: self.budgetKey(key), ownerID: entry.retentionID)
             }
         }
+    }
+
+    func removeHost(_ hostID: Host.ID) async {
+        await beginRemoveHost(hostID).value
     }
 
     func suspend() async {

@@ -183,6 +183,7 @@ final class AgentComposerStore: ComposerDraftOperations {
         } else if draft.isEmpty, imageAttachments.isEmpty, let kept = parkedDrafts.removeValue(forKey: session) {
             replaceDraft(with: kept.text)
             draftSelection = kept.selection
+            imageAttachments = kept.attachments
         }
         draftOwner = session
     }
