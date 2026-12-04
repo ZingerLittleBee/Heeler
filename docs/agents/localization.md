@@ -13,7 +13,10 @@ literal is decided in
 2. Word it so a translator needs only the catalog:
    - A count is an argument of the key (`"\(files) files"`). English's
      singular goes in that key's `en` plural variation (`one`: `%lld file`)
-     rather than an `n == 1` branch in code.
+     rather than an `n == 1` branch in code. A plural variation follows the
+     key's first number; when the counted number comes later, as the total in
+     `"\(done)/\(total) steps"`, English gets a substitution for that argument
+     instead (`%1$lld/%2$#@steps@`, `argNum` 2, with `one`: `%arg step`).
    - Close a sentence with `asSentence`, test for a closing mark with
      `endsSentence`, join short phrases with `joinedAsPhrases()`, and set
      whole sentences side by side with `joinedAsSentences()`, which leaves
@@ -54,7 +57,8 @@ Edit only catalog values: `localizations.<language>.stringUnit`, with
   value.
 - Keep leading and trailing whitespace; such a value sits beside other text.
 - A language with plural forms gives a count key `variations.plural` in its own
-  localization; one without them uses a single `stringUnit`.
+  localization, or `substitutions` where English uses them; one without them
+  uses a single `stringUnit`.
 - Leave `shouldTranslate: false` keys alone. They are matched against what
   other programs print.
 - Permission prompts (`NS…UsageDescription` in `InfoPlist.xcstrings`) are
