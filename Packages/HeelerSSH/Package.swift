@@ -6,6 +6,7 @@ let package = Package(
     name: "HeelerSSH",
     platforms: [
         .iOS(.v18),
+        .macOS(.v15),
     ],
     products: [
         .library(name: "HeelerSSH", targets: ["HeelerSSH"]),
