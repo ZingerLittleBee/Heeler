@@ -51,7 +51,7 @@ struct FileDiffView: View {
         }
         .background(Color(uiColor: surface.background))
         .safeAreaInset(edge: .bottom) {
-            if case .loaded = store.phase, let readAt = store.readAt {
+            if case .loaded = store.phase, store.revisions == nil, let readAt = store.readAt {
                 FileDiffListChangeNotice(
                     change: store.listChange, readAt: readAt, isRefreshing: store.isRefreshing
                 ) {
