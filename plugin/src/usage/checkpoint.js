@@ -1,116 +1,290 @@
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, fstatSync, fsyncSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, truncateSync, writeSync } from "node:fs";
+import { closeSync, fstatSync, fsyncSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, truncateSync, writeFileSync, writeSync } from "node:fs";
 import { basename, join } from "node:path";
 import { writeJSON, DAY } from "./cache.js";
-import { changeBucket } from "./buckets.js";
+import { bucketKey, changeBucket } from "./buckets.js";
 import { pricingFingerprint } from "./pricing.js";
 
-/**
- * The layout of the cache files. Version 2 records each file's first
- * timestamp; version 3 drops the alias lines a counted record implies.
- */
 export const CHECKPOINT_VERSION = 3;
-/**
- * Bump whenever a change to parsing, deduplication or attribution changes what
- * a Transcript counts: every cache built under another version rebuilds once.
- * Version 2 recovers rollout tails appended before Codex compressed them;
- * version 3 leaves unknown Codex service tiers unpriced; version 4 attributes
- * Claude Code records to Accounts; version 5 isolates Codex fork parents by Account;
- * version 6 adds Antigravity CLI Transcripts.
- */
 export const SCANNER_VERSION = 6;
 const CHUNK = 1 << 20;
 
 const digest = text => createHash("sha256").update(text).digest("hex");
 
-/** True when a snapshot's checkpoint was written by this format, scanner and price table. */
 export function checkpointCurrent(checkpoint) {
   return checkpoint?.version === CHECKPOINT_VERSION && checkpoint.scannerVersion === SCANNER_VERSION
     && checkpoint.pricingFingerprint === pricingFingerprint;
 }
 
-/** A worker killed mid-write leaves its temporary files behind; only the lock holder writes these. */
 export function removeAbandonedTemporaries(directory) {
   for (const name of readdirSync(directory)) {
     if (/^(?:keys\.log|files\.json|buckets\.json|limits\.json)\..+\.tmp$/.test(name)) rmSync(join(directory, name), { force: true });
   }
 }
 
-/** Complete lines of the first `length` bytes, read in large chunks; null for a torn prefix. */
-function* logLines(path, length, onChunk) {
+function readFirstLine(path) {
   const fd = openSync(path, "r");
   try {
-    const buffer = Buffer.allocUnsafe(CHUNK);
-    let carry = Buffer.alloc(0);
-    let position = 0;
-    while (position < length) {
-      onChunk();
-      const read = readSync(fd, buffer, 0, Math.min(CHUNK, length - position), position);
-      if (read <= 0) { yield null; return; }
-      position += read;
-      const data = carry.length ? Buffer.concat([carry, buffer.subarray(0, read)]) : buffer.subarray(0, read);
-      let from = 0;
-      let newline;
-      while ((newline = data.indexOf(10, from)) >= 0) {
-        try { yield JSON.parse(data.toString("utf8", from, newline)); } catch { yield null; }
-        from = newline + 1;
-      }
-      carry = Buffer.from(data.subarray(from));
-    }
-    if (carry.length) yield null;
-  } finally { closeSync(fd); }
+    const buffer = Buffer.allocUnsafe(4096);
+    const read = readSync(fd, buffer, 0, buffer.length, 0);
+    if (read <= 0) return null;
+    const newline = buffer.indexOf(10, 0);
+    if (newline < 0 || newline >= read) return null;
+    return JSON.parse(buffer.toString("utf8", 0, newline));
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
+  }
 }
 
-/**
- * A committed snapshot binds offsets to exactly one prefix of the contribution
- * log. Keys older than 31 days leave the totals at once; the log itself is
- * rewritten (`prune`) only once a whole UTC day of it has expired.
- */
-export async function loadCheckpoint(directory, snapshot, heartbeat) {
+export function loadCheckpointMeta(directory, snapshot) {
   const checkpoint = snapshot?.checkpoint;
   if (!checkpointCurrent(checkpoint)) return null;
   try {
     const filesText = readFileSync(join(directory, "files.json"), "utf8");
+    const filesHash = digest(filesText);
     const logPath = join(directory, "keys.log");
-    if (digest(filesText) !== checkpoint.filesHash || !Number.isSafeInteger(checkpoint.keyBytes)
-        || statSync(logPath).size < checkpoint.keyBytes) return null;
+    if (filesHash !== checkpoint.filesHash || !Number.isSafeInteger(checkpoint.keyBytes)) return null;
+    const logStat = statSync(logPath);
+    if (!logStat.isFile() || logStat.size < checkpoint.keyBytes) return null;
+    const header = readFirstLine(logPath);
+    if (!header?.generation || header.generation !== checkpoint.generation) return null;
+    const earliestLogAt = checkpoint.earliestLogAt === null || Number.isFinite(checkpoint.earliestLogAt)
+      ? checkpoint.earliestLogAt : undefined;
+    return {
+      files: JSON.parse(filesText),
+      filesHash,
+      generation: checkpoint.generation,
+      keyBytes: checkpoint.keyBytes,
+      logSize: logStat.size,
+      earliestLogAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function truncateCheckpointLog(directory, keyBytes, logSize) {
+  if (logSize > keyBytes) truncateSync(join(directory, "keys.log"), keyBytes);
+}
+
+export function hydrateBucketsFromSnapshot(snapshot) {
+  const buckets = new Map();
+  for (let i = 0; i < snapshot.buckets.length; i++) {
+    const bucket = snapshot.buckets[i];
+    buckets.set(bucketKey(bucket), { ...bucket, tokens: { ...bucket.tokens } });
+  }
+  return buckets;
+}
+
+export function loadSelectiveCheckpointLog(directory, meta, snapshot, targetKeys, targetGroups, heartbeat) {
+  try {
+    const logPath = join(directory, "keys.log");
+    const watchedKeySet = new Set(targetKeys);
+    const watchedGroupSet = new Set(targetGroups);
+    const needles = [];
+    const needleSet = new Set();
+    const addNeedle = value => {
+      const encoded = JSON.stringify(value);
+      if (needleSet.has(encoded)) return;
+      needleSet.add(encoded);
+      needles.push(Buffer.from(encoded));
+    };
+    for (const key of watchedKeySet) addNeedle(key);
+    for (const group of watchedGroupSet) addNeedle(group);
+
     const keys = new Map();
     const groups = new Map();
     const alias = (group, key) => {
-      const peers = groups.get(group) || new Set();
-      peers.add(key); groups.set(group, peers);
+      let peers = groups.get(group);
+      if (peers === undefined) {
+        peers = new Set();
+        groups.set(group, peers);
+      }
+      peers.add(key);
+    };
+
+    const matchesAny = buf => {
+      for (let i = 0; i < needles.length; i++) {
+        if (buf.indexOf(needles[i]) >= 0) return true;
+      }
+      return false;
+    };
+
+    if (needles.length > 0 && meta.keyBytes > 0) {
+      const fd = openSync(logPath, "r");
+      try {
+        const buffer = Buffer.allocUnsafe(2 << 20);
+        let carry = null;
+        let position = 0;
+        const length = meta.keyBytes;
+        while (position < length) {
+          heartbeat();
+          const read = readSync(fd, buffer, 0, Math.min(buffer.length, length - position), position);
+          if (read <= 0) return null;
+          position += read;
+          const data = carry !== null ? Buffer.concat([carry, buffer.subarray(0, read)]) : buffer.subarray(0, read);
+          if (!matchesAny(data)) {
+            const lastNl = data.lastIndexOf(10);
+            carry = lastNl < 0 ? Buffer.from(data) : (lastNl + 1 < data.length ? Buffer.from(data.subarray(lastNl + 1)) : null);
+            continue;
+          }
+          let from = 0;
+          let newline;
+          while ((newline = data.indexOf(10, from)) >= 0) {
+            const slice = data.subarray(from, newline);
+            if (matchesAny(slice)) {
+              let line;
+              try { line = JSON.parse(slice.toString("utf8")); } catch { return null; }
+              if (!line) return null;
+              if (line.alias && watchedGroupSet.has(line.alias.group)) {
+                alias(line.alias.group, line.alias.key);
+                if (!watchedKeySet.has(line.alias.key)) {
+                  watchedKeySet.add(line.alias.key);
+                  addNeedle(line.alias.key);
+                }
+              }
+              if (line.replaces) {
+                for (let i = 0; i < line.replaces.length; i++) keys.delete(line.replaces[i]);
+              }
+              if (line.key && (watchedKeySet.has(line.key) || (typeof line.group === "string" && watchedGroupSet.has(line.group)))) {
+                if (line.replaces !== undefined) delete line.replaces;
+                keys.set(line.key, line);
+                if (!watchedKeySet.has(line.key)) {
+                  watchedKeySet.add(line.key);
+                  addNeedle(line.key);
+                }
+                if (typeof line.group === "string" && watchedGroupSet.has(line.group)) alias(line.group, line.key);
+              }
+            }
+            from = newline + 1;
+          }
+          carry = from < data.length ? Buffer.from(data.subarray(from)) : null;
+        }
+        if (carry !== null) return null;
+      } finally {
+        closeSync(fd);
+      }
+    }
+    truncateCheckpointLog(directory, meta.keyBytes, meta.logSize);
+    for (const [group, peers] of groups) {
+      for (const key of peers) if (!keys.has(key)) peers.delete(key);
+      if (!peers.size) groups.delete(group);
+    }
+    return {
+      files: meta.files,
+      keys,
+      groups,
+      buckets: hydrateBucketsFromSnapshot(snapshot),
+      generation: meta.generation,
+      prune: false,
+      earliestLogAt: meta.earliestLogAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function loadCheckpointLog(directory, meta, snapshot, heartbeat, now = Date.now()) {
+  try {
+    const logPath = join(directory, "keys.log");
+    const keys = new Map();
+    const groups = new Map();
+    const alias = (group, key) => {
+      let peers = groups.get(group);
+      if (peers === undefined) {
+        peers = new Set();
+        groups.set(group, peers);
+      }
+      peers.add(key);
     };
     let generation;
     let prune = false;
-    const cutoff = Date.now() - 31 * DAY;
+    let earliestLogAt = null;
+    const cutoff = now - 31 * DAY;
     const expiredDays = Math.floor(cutoff / DAY) * DAY;
-    for (const line of logLines(logPath, checkpoint.keyBytes, heartbeat)) {
-      if (!line) return null;
-      if (line.generation) { if (generation) return null; generation = line.generation; continue; }
-      if (line.alias) alias(line.alias.group, line.alias.key);
-      for (const key of line.replaces || []) keys.delete(key);
-      if (line.key) {
-        const { replaces, ...record } = line;
-        keys.set(line.key, record);
-        // A counted Claude record is its own alias.
-        if (typeof line.group === "string") alias(line.group, line.key);
-        prune ||= line.timestamp < expiredDays;
+    const fd = openSync(logPath, "r");
+    try {
+      const buffer = Buffer.allocUnsafe(CHUNK);
+      let carry = null;
+      let position = 0;
+      const length = meta.keyBytes;
+      while (position < length) {
+        heartbeat();
+        const read = readSync(fd, buffer, 0, Math.min(CHUNK, length - position), position);
+        if (read <= 0) return null;
+        position += read;
+        const data = carry !== null ? Buffer.concat([carry, buffer.subarray(0, read)]) : buffer.subarray(0, read);
+        let from = 0;
+        let newline;
+        while ((newline = data.indexOf(10, from)) >= 0) {
+          let line;
+          try { line = JSON.parse(data.toString("utf8", from, newline)); } catch { return null; }
+          if (!line) return null;
+          if (line.generation) {
+            if (generation) return null;
+            generation = line.generation;
+          } else {
+            if (line.alias) alias(line.alias.group, line.alias.key);
+            if (line.replaces) {
+              for (let i = 0; i < line.replaces.length; i++) keys.delete(line.replaces[i]);
+            }
+            if (line.key) {
+              if (line.replaces !== undefined) delete line.replaces;
+              keys.set(line.key, line);
+              if (typeof line.group === "string") alias(line.group, line.key);
+              if (Number.isFinite(line.timestamp)) {
+                if (earliestLogAt === null || line.timestamp < earliestLogAt) earliestLogAt = line.timestamp;
+                if (line.timestamp < expiredDays) prune = true;
+              }
+            }
+          }
+          from = newline + 1;
+        }
+        carry = from < data.length ? Buffer.from(data.subarray(from)) : null;
+      }
+      if (carry !== null) return null;
+    } finally {
+      closeSync(fd);
+    }
+    if (generation !== meta.generation) return null;
+    truncateSync(logPath, meta.keyBytes);
+    let expiredAny = false;
+    let earliestLiveAt = null;
+    for (const [key, value] of keys) {
+      if (value.timestamp < cutoff) {
+        keys.delete(key);
+        expiredAny = true;
+      } else if (Number.isFinite(value.timestamp) && (earliestLiveAt === null || value.timestamp < earliestLiveAt)) {
+        earliestLiveAt = value.timestamp;
       }
     }
-    if (generation !== checkpoint.generation) return null;
-    // A killed worker may have appended contributions without committing offsets.
-    truncateSync(logPath, checkpoint.keyBytes);
-    const buckets = new Map();
-    for (const [key, value] of keys) {
-      if (value.timestamp < cutoff) keys.delete(key);
-      else changeBucket(buckets, value, 1);
+    let buckets;
+    if (!expiredAny && !snapshot?.rebuilding && snapshot?.breakdownsVersion === 1 && Array.isArray(snapshot.buckets)) {
+      buckets = new Map();
+      for (let i = 0; i < snapshot.buckets.length; i++) {
+        const bucket = snapshot.buckets[i];
+        buckets.set(bucketKey(bucket), { ...bucket, tokens: { ...bucket.tokens } });
+      }
+    } else {
+      buckets = new Map();
+      for (const value of keys.values()) changeBucket(buckets, value, 1);
     }
     for (const [group, peers] of groups) {
       for (const key of peers) if (!keys.has(key)) peers.delete(key);
       if (!peers.size) groups.delete(group);
     }
-    return { files: JSON.parse(filesText), keys, groups, buckets, generation, prune };
-  } catch { return null; }
+    return { files: meta.files, keys, groups, buckets, generation, prune, earliestLogAt, earliestLiveAt };
+  } catch {
+    return null;
+  }
+}
+
+export async function loadCheckpoint(directory, snapshot, heartbeat) {
+  const meta = loadCheckpointMeta(directory, snapshot);
+  if (!meta) return null;
+  return loadCheckpointLog(directory, meta, snapshot, heartbeat);
 }
 
 function writeAll(fd, text) {
@@ -118,11 +292,6 @@ function writeAll(fd, text) {
   for (let done = 0; done < buffer.length;) done += writeSync(fd, buffer, done, buffer.length - done);
 }
 
-/**
- * Appends through one descriptor in buffered chunks. A crash loses only
- * buffered lines, which no checkpoint covers yet: `bytes` flushes before it
- * reports the length a checkpoint commits.
- */
 class ContributionLog {
   constructor(fd, generation) { this.fd = fd; this.generation = generation; this.chunks = []; this.length = 0; }
   append(record) {
@@ -142,17 +311,10 @@ class ContributionLog {
   close() { closeSync(this.fd); }
 }
 
-/** Continue the log a checkpoint was loaded from; it was already truncated to that checkpoint. */
 export function openLog(directory, generation) {
   return new ContributionLog(openSync(join(directory, "keys.log"), "a"), generation);
 }
 
-/**
- * Write a new generation holding the live keys into a temporary file and
- * rename it into place, so the old log stays intact until the new one is
- * complete. Until a snapshot commits the new generation, the old checkpoint no
- * longer matches the log and the next run rebuilds.
- */
 export function startLog(directory, keys = new Map(), groups = new Map()) {
   const path = join(directory, "keys.log");
   const generation = randomUUID();
@@ -160,37 +322,57 @@ export function startLog(directory, keys = new Map(), groups = new Map()) {
   const log = new ContributionLog(openSync(temporary, "ax", 0o600), generation);
   try {
     log.append({ generation });
-    for (const value of keys.values()) { const { replaces, ...record } = value; log.append(record); }
+    for (const value of keys.values()) {
+      if (value.replaces !== undefined) {
+        const { replaces, ...record } = value;
+        log.append(record);
+      } else {
+        log.append(value);
+      }
+    }
     for (const [group, peers] of groups) for (const key of peers) if (keys.get(key)?.group !== group) log.append({ alias: { group, key } });
     log.flush();
     fsyncSync(log.fd);
     renameSync(temporary, path);
     return log;
   } catch (error) {
-    try { log.close(); } catch { /* The write error is the one to report. */ }
+    try { log.close(); } catch {}
     rmSync(temporary, { force: true });
     throw error;
   }
 }
 
-export function saveCheckpoint(directory, files, log, snapshot) {
-  // Flush first: the committed length must cover every contribution behind these offsets.
-  const keyBytes = log.bytes();
-  writeJSON(join(directory, "files.json"), files);
-  const filesText = readFileSync(join(directory, "files.json"), "utf8");
-  writeJSON(join(directory, "buckets.json"), { ...snapshot, checkpoint: {
-    version: CHECKPOINT_VERSION, scannerVersion: SCANNER_VERSION, pricingFingerprint, generation: log.generation, filesHash: digest(filesText), keyBytes,
-  } });
+function writeTextAtomic(path, text) {
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temporary, text, { mode: 0o600, flag: "wx" });
+    renameSync(temporary, path);
+  } finally { rmSync(temporary, { force: true }); }
 }
 
-/**
- * Match paths before inodes so moves retain their parser identity and response
- * keys. Archiving keeps the base name; a freed inode reused by another file
- * does not, so an identity claim also requires the same logical base name.
- * A state belongs to its Account: a path listed under another one is a new
- * file there. A state the listing could not see (`unlisted`) is kept rather
- * than deleted.
- */
+export function saveCheckpoint(directory, files, log, snapshot, options = {}) {
+  const keyBytes = log ? log.bytes() : options.keyBytes;
+  const generation = log ? log.generation : options.generation;
+  let filesHash;
+  if (typeof options.reuseFilesHash === "string") {
+    filesHash = options.reuseFilesHash;
+  } else {
+    const filesText = JSON.stringify(files) + "\n";
+    writeTextAtomic(join(directory, "files.json"), filesText);
+    filesHash = digest(filesText);
+  }
+  const checkpoint = {
+    version: CHECKPOINT_VERSION,
+    scannerVersion: SCANNER_VERSION,
+    pricingFingerprint,
+    generation,
+    filesHash,
+    keyBytes,
+    ...(options.earliestLogAt !== undefined ? { earliestLogAt: options.earliestLogAt } : {}),
+  };
+  writeJSON(join(directory, "buckets.json"), { ...snapshot, checkpoint });
+}
+
 export function matchFiles(files, previous, now, unlisted = () => false) {
   const states = {};
   const claimed = new Set();
@@ -200,12 +382,14 @@ export function matchFiles(files, previous, now, unlisted = () => false) {
   const identity = (file, path) => JSON.stringify([file.program, file.account ?? null, file.dev, file.ino, basename(path)]);
   for (const [path, state] of Object.entries(previous)) {
     if (currentPaths.has(path)) continue;
-    const candidates = byIdentity.get(identity(state, path)) || [];
+    const key = identity(state, path);
+    const candidates = byIdentity.get(key) || [];
     candidates.push(path);
-    byIdentity.set(identity(state, path), candidates);
+    byIdentity.set(key, candidates);
   }
   let rebuild = false;
-  for (const file of files) {
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
     const path = file.logicalPath || file.path;
     const oldPath = currentPaths.has(path) ? path
       : byIdentity.get(identity(file, path))?.find(candidate => !claimed.has(candidate));
@@ -219,12 +403,10 @@ export function matchFiles(files, previous, now, unlisted = () => false) {
     } else if (!sameIdentity || file.size < old.size || file.mtimeMs < old.mtimeMs
         || (file.mtimeMs !== old.mtimeMs && file.size === old.size)
         || (file.compressed && file.size !== old.size)) rebuild = true;
-    states[path] = { ...old, dev: file.dev, ino: file.ino, size: file.size, mtimeMs: file.mtimeMs, compressed: Boolean(file.compressed),
-      // Codex copies the source mtime when it compresses, so an unchanged mtime
-      // means nothing was appended since the last read. A copy coarser than a
-      // millisecond only costs one read from the saved offset.
-      finished: old.finished && (representationChanged
-        ? file.compressed && Math.abs(file.mtimeMs - old.mtimeMs) < 1 : file.size === old.size) };
+    const nextCompressed = Boolean(file.compressed);
+    const finished = old.finished && (representationChanged
+      ? file.compressed && Math.abs(file.mtimeMs - old.mtimeMs) < 1 : file.size === old.size);
+    states[path] = { ...old, dev: file.dev, ino: file.ino, size: file.size, mtimeMs: file.mtimeMs, compressed: nextCompressed, finished };
   }
   for (const [path, state] of Object.entries(previous)) {
     if (claimed.has(path)) continue;
@@ -232,4 +414,24 @@ export function matchFiles(files, previous, now, unlisted = () => false) {
     else if (state.mtimeMs >= now - 30 * DAY) rebuild = true;
   }
   return { states, rebuild };
+}
+
+export function fileStatesEqual(previous, next) {
+  const prevKeys = Object.keys(previous);
+  const nextKeys = Object.keys(next);
+  if (prevKeys.length !== nextKeys.length) return false;
+  for (let i = 0; i < prevKeys.length; i++) {
+    const key = prevKeys[i];
+    if (!Object.hasOwn(next, key)) return false;
+    const old = previous[key];
+    const cur = next[key];
+    if (old === cur) continue;
+    if (old.program !== cur.program || old.account !== cur.account
+        || old.dev !== cur.dev || old.ino !== cur.ino || old.size !== cur.size
+        || old.mtimeMs !== cur.mtimeMs || old.compressed !== cur.compressed
+        || old.finished !== cur.finished || old.offset !== cur.offset) {
+      return false;
+    }
+  }
+  return true;
 }

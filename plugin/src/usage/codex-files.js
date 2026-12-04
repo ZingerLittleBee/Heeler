@@ -1,21 +1,21 @@
-import { access, readdir, realpath, stat } from "node:fs/promises";
-import { constants, createReadStream } from "node:fs";
+import { access, stat } from "node:fs/promises";
+import { constants, createReadStream, readdirSync, realpathSync, statSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { basename, delimiter, join, resolve } from "node:path";
 import zlib from "node:zlib";
-import { jsonLines } from "./json-lines.js";
+import { forEachJsonLine, jsonLines } from "./json-lines.js";
+
+const READ_CHUNK = 1 << 20;
+const B_TOK_CNT = Buffer.from('"token_count"');
+const B_TOK_REC = Buffer.from('"token_usage_record"');
+const B_TURN = Buffer.from('"turn_context"');
+const B_SET = Buffer.from('"thread_settings_applied"');
+const B_INTER = Buffer.from('"inter_agent_communication');
 
 export class ArchiveUnavailableError extends Error {
   constructor() { super("No zstd decoder is available."); this.name = "ArchiveUnavailableError"; }
 }
 
-/**
- * One physical representation per rollout, with the live plain file preferred.
- * An entry that cannot be listed is skipped and its logical path returned in
- * `unreadable`; only a Codex home, `sessions/` or `archived_sessions/` that
- * cannot be listed sets `rootFailed`. `older` tells whether a rollout older
- * than the window exists.
- */
 export async function codexFiles(roots, cutoff) {
   const selected = new Map();
   const seenRoots = new Set();
@@ -24,24 +24,25 @@ export async function codexFiles(roots, cutoff) {
   const skip = (path, root) => { if (root) rootFailed = true; else unreadable.push(path); };
   for (const root of roots) {
     let actual;
-    try { actual = await realpath(root); }
+    try { actual = realpathSync(root); }
     catch (error) { if (error.code !== "ENOENT") rootFailed = true; continue; }
     if (seenRoots.has(actual)) continue;
     seenRoots.add(actual);
-    async function visit(directory, archived, root) {
+    function visit(directory, archived, rootFlag) {
       let entries;
-      try { entries = await readdir(directory, { withFileTypes: true }); }
-      catch (error) { if (error.code !== "ENOENT") skip(directory, root); return; }
-      for (const entry of entries) {
+      try { entries = readdirSync(directory, { withFileTypes: true }); }
+      catch (error) { if (error.code !== "ENOENT") skip(directory, rootFlag); return; }
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
         const path = join(directory, entry.name);
-        if (entry.isDirectory()) { await visit(path, archived, false); continue; }
+        if (entry.isDirectory()) { visit(path, archived, false); continue; }
         if (!entry.isFile() || !/^rollout-.+\.jsonl(?:\.zst)?$/.test(entry.name)) continue;
         const compressed = path.endsWith(".zst");
         const logicalPath = compressed ? path.slice(0, -4) : path;
         let metadata;
-        try { metadata = await stat(path); }
+        try { metadata = statSync(path); }
         catch (error) { if (error.code !== "ENOENT") skip(logicalPath, false); continue; }
-        const key = JSON.stringify([actual, basename(logicalPath)]);
+        const key = `${actual}\0${basename(logicalPath)}`;
         const priority = Number(!archived) * 2 + Number(!compressed);
         const previous = selected.get(key);
         if (!previous || priority > previous.priority) {
@@ -50,20 +51,22 @@ export async function codexFiles(roots, cutoff) {
         }
       }
     }
-    await visit(join(actual, "sessions"), false, true);
-    await visit(join(actual, "archived_sessions"), true, true);
+    visit(join(actual, "sessions"), false, true);
+    visit(join(actual, "archived_sessions"), true, true);
   }
-  const files = [...selected.values()].filter(file => file.mtimeMs >= cutoff)
-    .sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path))
-    .map(({ priority, ...file }) => file);
-  return { files, unreadable, rootFailed, older: [...selected.values()].some(file => file.mtimeMs < cutoff) };
+  const files = [];
+  let older = false;
+  for (const entry of selected.values()) {
+    if (entry.mtimeMs < cutoff) older = true;
+    else {
+      const { priority, ...file } = entry;
+      files.push(file);
+    }
+  }
+  files.sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path));
+  return { files, unreadable, rootFailed, older };
 }
 
-/**
- * Walks zstd frame and block headers (RFC 8878) over the compressed bytes.
- * Node's decoder ends quietly on a truncated archive; an archive is complete
- * only when its last frame, block payloads and checksum are all present.
- */
 export class ZstdFrames {
   #skip = 0;
   #want = 4;
@@ -111,14 +114,12 @@ export class ZstdFrames {
       const single = (descriptor >> 5) & 1;
       if (descriptor & 0b1000) { this.#invalid = true; return; }
       this.#checksum = Boolean(descriptor & 0b100);
-      // Window descriptor, dictionary id and frame content size precede the blocks.
       this.#skip = (single ? 0 : 1) + [0, 1, 2, 4][descriptor & 3] + [single, 2, 4, 8][descriptor >> 6];
       this.#step = "block"; this.#want = 3;
     } else {
       const block = header[0] | (header[1] << 8) | (header[2] << 16);
       const type = (block >> 1) & 3;
       if (type === 3) { this.#invalid = true; return; }
-      // An RLE block stores one byte whatever its regenerated size.
       this.#skip = type === 1 ? 1 : block >>> 3;
       if (block & 1) {
         if (this.#checksum) this.#skip += 4;
@@ -129,8 +130,22 @@ export class ZstdFrames {
   }
 }
 
-/** Offsets count complete decompressed bytes, including malformed lines. */
-export async function* codexLines(file, runtime, onChunk = () => {}, start = 0) {
+export function codexLineFilter(state) {
+  return slice => {
+    if (!Number.isFinite(state.firstAt) || !state.carry.threadId || !state.carry.leadingClosed) return true;
+    return slice.indexOf(B_TOK_CNT) >= 0
+      || slice.indexOf(B_TOK_REC) >= 0
+      || slice.indexOf(B_TURN) >= 0
+      || slice.indexOf(B_SET) >= 0
+      || slice.indexOf(B_INTER) >= 0;
+  };
+}
+
+export function codexTokenCountFilter() {
+  return slice => slice.indexOf(B_TOK_CNT) >= 0;
+}
+
+async function openCodexInput(file, runtime, start, highWaterMark) {
   let source;
   let input;
   let child;
@@ -147,7 +162,7 @@ export async function* codexLines(file, runtime, onChunk = () => {}, start = 0) 
     });
     input = child.stdout;
   } else {
-    source = createReadStream(file.path, { start: file.compressed ? 0 : start });
+    source = createReadStream(file.path, { start: file.compressed ? 0 : start, highWaterMark });
     input = file.compressed ? source.pipe(zlib.createZstdDecompress()) : source;
     if (input !== source) {
       frames = new ZstdFrames();
@@ -155,20 +170,55 @@ export async function* codexLines(file, runtime, onChunk = () => {}, start = 0) 
       source.on("error", error => input.destroy(error));
     }
   }
+  return { source, input, child, childResult, frames };
+}
+
+async function closeCodexInput({ source, input, child, childResult }) {
+  input.destroy();
+  source?.destroy();
+  if (child) {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await childResult;
+  }
+}
+
+export async function* codexLines(file, runtime, onChunk = () => {}, start = 0) {
+  const handle = await openCodexInput(file, runtime, start, READ_CHUNK);
   try {
-    yield* jsonLines(input, start, file.compressed ? start : 0, onChunk);
-    if (childResult) {
-      const result = await childResult;
+    yield* jsonLines(handle.input, start, file.compressed ? start : 0, onChunk);
+    if (handle.childResult) {
+      const result = await handle.childResult;
       if (result.error || result.code !== 0) throw new Error("Could not decompress the Codex archive.");
     }
-    if (frames && !frames.complete) throw new Error("The Codex archive is truncated.");
+    if (handle.frames && !handle.frames.complete) throw new Error("The Codex archive is truncated.");
   } finally {
-    input.destroy();
-    source?.destroy();
-    if (child) {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-      await childResult;
+    await closeCodexInput(handle);
+  }
+}
+
+export async function forEachCodexLine(file, runtime, { start = 0, onChunk = () => {}, shouldParse = null, onLine, onSkipped = null }) {
+  const handle = await openCodexInput(file, runtime, start, READ_CHUNK);
+  try {
+    await forEachJsonLine(handle.input, { start, skip: file.compressed ? start : 0, onChunk, shouldParse, onLine, onSkipped });
+    if (handle.childResult) {
+      const result = await handle.childResult;
+      if (result.error || result.code !== 0) throw new Error("Could not decompress the Codex archive.");
     }
+    if (handle.frames && !handle.frames.complete) throw new Error("The Codex archive is truncated.");
+  } finally {
+    await closeCodexInput(handle);
+  }
+}
+
+export async function readCodexFirstLine(file, runtime, onChunk = () => {}) {
+  const handle = await openCodexInput(file, runtime, 0, 16384);
+  try {
+    for await (const { line } of jsonLines(handle.input, 0, 0, onChunk)) {
+      return line;
+    }
+    return null;
+  } finally {
+    await closeCodexInput(handle);
   }
 }
 
@@ -180,7 +230,7 @@ async function externalZstd(path) {
       if (!(await stat(candidate)).isFile()) continue;
       await access(candidate, constants.X_OK);
       return candidate;
-    } catch { /* Try the next executable on the recorded PATH. */ }
+    } catch {}
   }
   return null;
 }

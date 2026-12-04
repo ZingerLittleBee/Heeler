@@ -78,7 +78,7 @@ final class AgentUsageStore {
     }
 
     private actor ResolvedPluginCache {
-        private static let ttl: Duration = .seconds(60)
+        private static let ttl: Duration = .seconds(900)
         private var cached: (plugin: ResolvedPlugin, resolvedAt: ContinuousClock.Instant)?
 
         func current() -> ResolvedPlugin? {
@@ -91,34 +91,33 @@ final class AgentUsageStore {
         }
     }
 
-    /// What a visible surface keys its refresh task on: the request it
-    /// carries, and a generation the store advances to restart polling.
+    private struct RefreshParams: Equatable {
+        let timeZone: String
+        let claudeLimits: Bool
+        let codexLimits: Bool
+        let agyLimits: Bool
+    }
+
     struct RefreshKey: Hashable {
         let limits: AgentUsageLimitsChoice
         let generation: Int
     }
 
-    /// The re-query cadence while the plugin's worker is refreshing.
     nonisolated static let pollInterval: Duration = .seconds(3)
-    /// A shown report's failed refreshes are retried with a backoff that
-    /// doubles from `pollInterval` up to this interval.
+    nonisolated static let adaptivePollIntervals: [Duration] = [
+        .milliseconds(250), .milliseconds(500), .seconds(1), .seconds(2), .seconds(3),
+    ]
     nonisolated static let maximumRetryInterval: Duration = .seconds(30)
 
     private var snapshotState: State = .idle
-    /// Whether the shown report's query asked for Claude Code limits.
     private var snapshotIncludesClaudeLimits = false
-    /// Whether the shown report's query asked for Codex limits.
     private var snapshotIncludesCodexLimits = true
-    /// Whether the shown report's query asked for Antigravity limits.
     private var snapshotIncludesAgyLimits = true
     var state: State {
         guard case .available(var report) = snapshotState else { return snapshotState }
         if !limits.claude {
             report = report.hidingClaudeLimits()
         } else if !snapshotIncludesClaudeLimits {
-            // The toggle turned on after this report: its "off" reading is no
-            // longer this device's choice while the re-query is underway, and
-            // a failed re-query must not leave it reading.
             report = refreshFailure == nil ? report.readingClaudeLimits() : report.failedClaudeLimits()
         }
         if !limits.codex {
@@ -133,24 +132,16 @@ final class AgentUsageStore {
         }
         return .available(report)
     }
-    /// A refresh is running: a read is in flight or polling continues.
     private(set) var isLoading = false
-    /// Why the last refresh failed while the earlier report stays shown.
+    private(set) var isShowingCachedData = false
     private(set) var refreshFailure: String?
-    /// When the state was last read from the Host.
     private(set) var readAt: Date?
-    /// When the shown figures were read on the Host, which a refreshing
-    /// report puts before `readAt`.
     var figuresReadAt: Date? {
         guard let readAt, case .available(let report) = snapshotState else { return readAt }
         return report.figuresDate(readAt: readAt)
     }
-    /// The plugin release behind the shown state, when its read learned it.
     private(set) var pluginVersion: PluginVersion?
-    /// Called after the state or a Usage Limits choice changes, so the
-    /// widgets' snapshot can follow.
     @ObservationIgnored var didChange: (@MainActor () -> Void)?
-    /// Advanced when visible surfaces should start polling again.
     private(set) var refreshGeneration = 0
     var limits: AgentUsageLimitsChoice {
         didSet {
@@ -164,21 +155,43 @@ final class AgentUsageStore {
         RefreshKey(limits: limits, generation: refreshGeneration)
     }
 
-    /// Whether a failed refresh is retried without another pull.
+    var hasReport: Bool {
+        if case .available = snapshotState { true } else { false }
+    }
+
+    var isInitialLoading: Bool {
+        switch snapshotState {
+        case .loading: true
+        case .idle: isLoading
+        case .available(let report): report.isAwaitingInitialScan && refreshFailure == nil
+        default: false
+        }
+    }
+
+    var isRefreshingInBackground: Bool {
+        guard case .available(let report) = snapshotState, !report.isAwaitingInitialScan, refreshFailure == nil else {
+            return false
+        }
+        return isLoading || report.refreshing == true
+    }
+
     var isRetryingRefresh: Bool { refreshFailure != nil && pollingInterval != nil }
 
+    @ObservationIgnored private let hostID: Host.ID
     @ObservationIgnored private let read: @MainActor (String, Bool, Bool, Bool) async throws -> Reading
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    @ObservationIgnored private let pollSchedule: [Duration]
+    @ObservationIgnored private let diskCache: AgentUsageDiskCache?
     @ObservationIgnored private var request: UUID?
+    @ObservationIgnored private var activeParams: RefreshParams?
     @ObservationIgnored private var lastRead: ContinuousClock.Instant?
     @ObservationIgnored private var consecutiveFailures = 0
     @ObservationIgnored private var consecutiveWaits = 0
+    @ObservationIgnored private var consecutiveRefreshingReads = 0
     @ObservationIgnored private var pendingPause: Task<Void, any Error>?
     @ObservationIgnored private var readWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
-    /// Reads started so far; each read is numbered by it.
     @ObservationIgnored private var readsStarted = 0
-    /// For each Account file change still to be shown, the reads started
-    /// when it was written: any later read shows it.
+    @ObservationIgnored private var readsCompleted = 0
     @ObservationIgnored private var accountChangeWrites: [UUID: Int] = [:]
     @ObservationIgnored var onInvalidateCache: (@MainActor () -> Void)?
 
@@ -197,20 +210,18 @@ final class AgentUsageStore {
                         await pluginCache.store(plugin)
                     })
             }
-        }, limits: limits, sleep: sleep)
+        }, limits: limits, sleep: sleep, pollSchedule: [Self.pollInterval], diskCache: nil)
         onInvalidateCache = {
             Task { await pluginCache.store(nil) }
         }
     }
 
-    /// A store whose reads learn no plugin version: whether the plugin has
-    /// Accounts follows the shown report.
     convenience init(hostID: Host.ID, limits: AgentUsageLimitsChoice = AgentUsageLimitsChoice(),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         read: @escaping @MainActor (String, Bool) async throws -> State) {
         self.init(hostID: hostID, reader: Reader { timeZone, claudeLimits, _, _ in
             Reading(state: try await read(timeZone, claudeLimits), pluginVersion: nil)
-        }, limits: limits, sleep: sleep)
+        }, limits: limits, sleep: sleep, pollSchedule: [Self.pollInterval], diskCache: nil)
     }
 
     convenience init(hostID: Host.ID, limits: AgentUsageLimitsChoice = AgentUsageLimitsChoice(),
@@ -218,12 +229,9 @@ final class AgentUsageStore {
         readWithAgy: @escaping @MainActor (String, Bool, Bool) async throws -> State) {
         self.init(hostID: hostID, reader: Reader { timeZone, claudeLimits, _, agyLimits in
             Reading(state: try await readWithAgy(timeZone, claudeLimits, agyLimits), pluginVersion: nil)
-        }, limits: limits, sleep: sleep)
+        }, limits: limits, sleep: sleep, pollSchedule: [Self.pollInterval], diskCache: nil)
     }
 
-    /// How a store reads its Host: the time zone and whether to ask for
-    /// Claude Code, Codex, and Antigravity limits in, a reading out. Not a bare
-    /// closure, so a trailing closure always means the read-only `read:`.
     struct Reader {
         let read: @MainActor (String, Bool, Bool, Bool) async throws -> Reading
 
@@ -244,26 +252,48 @@ final class AgentUsageStore {
         }
     }
 
-    /// Console uses weak captures here so its retained stores cannot keep it alive.
     init(hostID: Host.ID, reader: Reader, limits: AgentUsageLimitsChoice = AgentUsageLimitsChoice(),
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        pollSchedule: [Duration] = AgentUsageStore.adaptivePollIntervals,
+        diskCache: AgentUsageDiskCache? = AgentUsageDiskCache.defaultIfEnabled) {
+        self.hostID = hostID
         read = reader.read
         self.sleep = sleep
+        self.pollSchedule = pollSchedule
+        self.diskCache = diskCache
         self.limits = limits
+        if let cached = diskCache?.loadReport(for: hostID) {
+            snapshotState = .available(cached.report.withoutRefreshing())
+            snapshotIncludesClaudeLimits = cached.includesClaudeLimits
+            snapshotIncludesCodexLimits = cached.includesCodexLimits
+            snapshotIncludesAgyLimits = cached.includesAgyLimits
+            readAt = cached.readAt
+            pluginVersion = cached.pluginVersion.flatMap(PluginVersion.init)
+            isShowingCachedData = true
+        }
     }
 
-    /// Reads, then keeps reading while the plugin's worker is refreshing or
-    /// a failed refresh of a shown report is retried. A newer refresh
-    /// supersedes this one; cancelling the caller stops it.
     func refresh(timeZone: String = TimeZone.current.identifier) async {
         let claudeLimits = limits.claude
         let codexLimits = limits.codex
         let agyLimits = limits.agy
         guard !Task.isCancelled else { return }
-        let id = beginRefresh()
+        let params = RefreshParams(
+            timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits, agyLimits: agyLimits)
+        if request != nil, activeParams == params {
+            let initialCompleted = readsCompleted
+            while request != nil && activeParams == params && !Task.isCancelled {
+                await waitForNextRead()
+            }
+            guard !Task.isCancelled else { return }
+            if readsCompleted > initialCompleted && snapshotState != .idle && snapshotState != .loading
+                && pollingInterval == nil
+            {
+                return
+            }
+        }
+        let id = beginRefresh(params: params)
         defer { finishRefresh(id) }
-        // A restarted loop keeps the polling cadence instead of reading
-        // again right after the read that restarted it.
         if refreshFailure == nil, let interval = pollingInterval, let lastRead {
             let remaining = interval - lastRead.duration(to: .now)
             if remaining > .zero { await pause(for: remaining) }
@@ -278,10 +308,6 @@ final class AgentUsageStore {
         }
     }
 
-    /// Pull to refresh ends after one read; the inline Refreshing state
-    /// covers the rest of the worker's run. A running refresh reads at once
-    /// and keeps polling. Otherwise this pull reads, and a refreshing answer
-    /// restarts the visible surfaces' polling.
     func pullToRefresh(timeZone: String = TimeZone.current.identifier) async {
         if request != nil {
             pendingPause?.cancel()
@@ -292,7 +318,9 @@ final class AgentUsageStore {
         let codexLimits = limits.codex
         let agyLimits = limits.agy
         guard !Task.isCancelled else { return }
-        let id = beginRefresh()
+        let params = RefreshParams(
+            timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits, agyLimits: agyLimits)
+        let id = beginRefresh(params: params)
         defer { finishRefresh(id) }
         guard await readOnce(
             id: id, timeZone: timeZone, claudeLimits: claudeLimits,
@@ -303,6 +331,7 @@ final class AgentUsageStore {
 
     func connectionBecameUsable() {
         onInvalidateCache?()
+        diskCache?.savePlugin(nil, for: hostID)
         let failed: Bool
         if case .failed = snapshotState { failed = true } else { failed = refreshFailure != nil }
         guard failed else { return }
@@ -316,17 +345,20 @@ final class AgentUsageStore {
 
     func invalidate() {
         onInvalidateCache?()
+        diskCache?.removeAll(for: hostID)
         accountChangeWrites = [:]
         endRefresh()
         snapshotState = .idle
         snapshotIncludesClaudeLimits = false
         snapshotIncludesCodexLimits = true
         snapshotIncludesAgyLimits = true
+        isShowingCachedData = false
         refreshFailure = nil
         readAt = nil
         pluginVersion = nil
         consecutiveFailures = 0
         consecutiveWaits = 0
+        consecutiveRefreshingReads = 0
         didChange?()
     }
 
@@ -346,31 +378,39 @@ final class AgentUsageStore {
         cachedPlugin: ResolvedPlugin? = nil,
         onPluginResolved: (@Sendable (ResolvedPlugin?) async -> Void)? = nil
     ) async throws -> Reading {
-        if let cachedPlugin {
+        let context = AgentUsageActiveCache.context
+        let effectiveCachedPlugin = cachedPlugin ?? context.flatMap { $0.cache.loadPlugin(for: $0.hostID) }
+        if let effectiveCachedPlugin {
             let effectiveAgyLimits =
-                HeelerPluginFeature.antigravityUsage.isSupported(by: cachedPlugin.version) ? agyLimits : true
+                HeelerPluginFeature.antigravityUsage.isSupported(by: effectiveCachedPlugin.version) ? agyLimits : true
             do {
                 let report = try await transport.readAgentUsage(
                     timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
-                    agyLimits: effectiveAgyLimits, pluginRoot: cachedPlugin.pluginRoot)
+                    agyLimits: effectiveAgyLimits, pluginRoot: effectiveCachedPlugin.pluginRoot)
+                if cachedPlugin == nil {
+                    await onPluginResolved?(effectiveCachedPlugin)
+                }
                 let state: State = report.runtime == "missing" ? .runtimeMissing : .available(report)
-                return Reading(state: state, pluginVersion: cachedPlugin.version)
+                return Reading(state: state, pluginVersion: effectiveCachedPlugin.version)
             } catch is CancellationError {
                 throw CancellationError()
             } catch TransportError.cancelled {
                 throw TransportError.cancelled
             } catch {
                 await onPluginResolved?(nil)
+                if let context { context.cache.savePlugin(nil, for: context.hostID) }
                 guard Self.state(for: error) == .failed(pluginFailureMessage) else { throw error }
             }
         }
         guard let plugin = try await transport.readHeelerPlugin() else {
             await onPluginResolved?(nil)
+            if let context { context.cache.savePlugin(nil, for: context.hostID) }
             return Reading(
                 state: .requirement(String(localized: "Usage needs the Heeler plugin 0.7.0 or newer on this Host.")), pluginVersion: nil)
         }
         guard let version = plugin.parsedVersion else {
             await onPluginResolved?(nil)
+            if let context { context.cache.savePlugin(nil, for: context.hostID) }
             return Reading(
                 state: .requirement(String(localized: "Could not verify the plugin version. Usage needs plugin 0.7.0 or newer.")),
                 pluginVersion: nil)
@@ -378,12 +418,16 @@ final class AgentUsageStore {
         let state: State
         if !HeelerPluginFeature.usage.isSupported(by: version) {
             await onPluginResolved?(nil)
+            if let context { context.cache.savePlugin(nil, for: context.hostID) }
             state = .requirement(HeelerPluginFeature.usage.requirementNote(installed: version))
         } else if !plugin.isEnabled {
             await onPluginResolved?(nil)
+            if let context { context.cache.savePlugin(nil, for: context.hostID) }
             state = .requirement(String(localized: "Enable the Heeler plugin on this Host to read Usage."))
         } else if let pluginRoot = plugin.pluginRoot {
-            await onPluginResolved?(ResolvedPlugin(version: version, pluginRoot: pluginRoot))
+            let resolved = ResolvedPlugin(version: version, pluginRoot: pluginRoot)
+            await onPluginResolved?(resolved)
+            if let context { context.cache.savePlugin(resolved, for: context.hostID) }
             let effectiveAgyLimits =
                 HeelerPluginFeature.antigravityUsage.isSupported(by: version) ? agyLimits : true
             let report = try await transport.readAgentUsage(
@@ -392,6 +436,7 @@ final class AgentUsageStore {
             state = report.runtime == "missing" ? .runtimeMissing : .available(report)
         } else {
             await onPluginResolved?(nil)
+            if let context { context.cache.savePlugin(nil, for: context.hostID) }
             state = .requirement(String(localized:
                 "Herdr did not report where the Heeler plugin is installed. Update Herdr on this Host to read Usage."))
         }
@@ -479,9 +524,6 @@ final class AgentUsageStore {
     nonisolated static let timeoutMessage =
         String(localized: "The Host took too long to report Usage. Try again in a moment.")
 
-    /// Polling continues while the shown report is refreshing; a failed
-    /// refresh backs off. A Helper that has yet to reach a core is read again
-    /// too, backing off, since no core may be running. nil stops polling.
     private var pollingInterval: Duration? {
         if snapshotState == .hostHelper(.waitingForCore)
             || snapshotState == .hostHelper(.waitingForTmux)
@@ -491,14 +533,19 @@ final class AgentUsageStore {
             return min(Self.pollInterval * (1 << doublings), Self.maximumRetryInterval)
         }
         guard case .available(let report) = snapshotState, report.refreshing == true else { return nil }
-        guard refreshFailure != nil else { return Self.pollInterval }
+        guard refreshFailure != nil else {
+            guard !pollSchedule.isEmpty else { return Self.pollInterval }
+            let index = min(max(consecutiveRefreshingReads - 1, 0), pollSchedule.count - 1)
+            return pollSchedule[index]
+        }
         let doublings = min(max(consecutiveFailures - 1, 0), 4)
         return min(Self.pollInterval * (1 << doublings), Self.maximumRetryInterval)
     }
 
-    private func beginRefresh() -> UUID {
+    private func beginRefresh(params: RefreshParams? = nil) -> UUID {
         let id = UUID()
         request = id
+        activeParams = params
         isLoading = true
         if snapshotState == .idle { snapshotState = .loading }
         return id
@@ -507,28 +554,32 @@ final class AgentUsageStore {
     private func finishRefresh(_ id: UUID) {
         guard request == id else { return }
         request = nil
+        activeParams = nil
         isLoading = false
         resumeReadWaiters()
     }
 
     private func endRefresh() {
         request = nil
+        activeParams = nil
         isLoading = false
         lastRead = nil
+        consecutiveRefreshingReads = 0
         pendingPause?.cancel()
         resumeReadWaiters()
     }
 
-    /// One read, applied unless a newer request or the caller's cancellation
-    /// superseded it. false stops the caller's loop.
     private func readOnce(
         id: UUID, timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool
     ) async -> Bool {
         readsStarted += 1
         let number = readsStarted
         let reading: Reading
+        let cacheContext = diskCache.map { AgentUsageActiveCache.Context(hostID: hostID, cache: $0) }
         do {
-            reading = try await read(timeZone, claudeLimits, codexLimits, agyLimits)
+            reading = try await AgentUsageActiveCache.$context.withValue(cacheContext) {
+                try await read(timeZone, claudeLimits, codexLimits, agyLimits)
+            }
         } catch {
             reading = Reading(state: Self.state(for: error), pluginVersion: nil)
         }
@@ -538,28 +589,51 @@ final class AgentUsageStore {
             if snapshotState == .loading { snapshotState = .idle }
             return false
         }
+        readsCompleted += 1
         lastRead = .now
         if case .failed(let message) = next, case .available = snapshotState {
-            // A transient failure must not discard the report on screen.
             refreshFailure = message
             consecutiveFailures += 1
         } else {
+            let now = Date.now
             snapshotState = next
             snapshotIncludesClaudeLimits = claudeLimits
             snapshotIncludesCodexLimits = codexLimits
             snapshotIncludesAgyLimits = agyLimits
+            isShowingCachedData = false
             pluginVersion = reading.pluginVersion
             refreshFailure = nil
-            readAt = .now
+            readAt = now
             consecutiveFailures = 0
             consecutiveWaits =
                 (next == .hostHelper(.waitingForCore)
                     || next == .hostHelper(.waitingForTmux)
                     || next == .hostHelper(.waitingForRex))
                 ? consecutiveWaits + 1 : 0
+            if case .available(let report) = next {
+                consecutiveRefreshingReads = report.refreshing == true ? consecutiveRefreshingReads + 1 : 0
+                if !report.isAwaitingInitialScan {
+                    diskCache?.saveReport(
+                        AgentUsageDiskCache.CachedReport(
+                            version: AgentUsageDiskCache.currentVersion,
+                            report: report.withoutRefreshing(),
+                            readAt: now,
+                            pluginVersion: reading.pluginVersion.map(String.init(describing:)),
+                            includesClaudeLimits: claudeLimits,
+                            includesCodexLimits: codexLimits,
+                            includesAgyLimits: agyLimits),
+                        for: hostID)
+                }
+            } else {
+                consecutiveRefreshingReads = 0
+                switch next {
+                case .requirement, .unsupportedPlatform, .hostHelper, .runtimeMissing, .updateRequired:
+                    diskCache?.removeReport(for: hostID)
+                case .idle, .loading, .available, .failed:
+                    break
+                }
+            }
         }
-        // This read shows the Account changes written before it started; a
-        // failed one ends their wait all the same.
         for (change, readsBefore) in accountChangeWrites where readsBefore < number {
             accountChangeWrites[change] = nil
         }
@@ -658,5 +732,217 @@ extension AgentUsageStore {
             codexLimits: codexLimits, agyLimits: agyLimits)
         else { return }
         if pollingInterval != nil { refreshGeneration += 1 }
+    }
+}
+
+private enum AgentUsageActiveCache {
+    struct Context: Sendable {
+        let hostID: Host.ID
+        let cache: AgentUsageDiskCache
+    }
+
+    @TaskLocal static var context: Context?
+}
+
+final class AgentUsageDiskCache: Sendable {
+    static let currentVersion = 1
+    private static let maxReportAge: TimeInterval = 7 * 86_400
+    private static let maxPluginAge: TimeInterval = 86_400
+
+    struct CachedReport: Codable, Sendable {
+        let version: Int
+        let report: AgentUsageReport
+        let readAt: Date
+        let pluginVersion: String?
+        let includesClaudeLimits: Bool
+        let includesCodexLimits: Bool
+        let includesAgyLimits: Bool
+    }
+
+    struct CachedPlugin: Codable, Sendable {
+        let version: String
+        let pluginRoot: String
+        let resolvedAt: Date
+    }
+
+    private struct State: Sendable {
+        var reports: [Host.ID: CachedReport] = [:]
+        var plugins: [Host.ID: CachedPlugin] = [:]
+        var loadedReports: Set<Host.ID> = []
+        var loadedPlugins: Set<Host.ID> = []
+        var sequence: UInt64 = 0
+    }
+
+    private actor Writer {
+        enum Operation: Sendable {
+            case writeReport(CachedReport)
+            case writePlugin(CachedPlugin)
+            case remove
+        }
+
+        private var appliedSequence: [URL: UInt64] = [:]
+
+        func apply(_ operation: Operation, at url: URL, sequence: UInt64) {
+            guard sequence > (appliedSequence[url] ?? 0) else { return }
+            appliedSequence[url] = sequence
+            switch operation {
+            case .writeReport(let entry):
+                write(entry, to: url)
+            case .writePlugin(let entry):
+                write(entry, to: url)
+            case .remove:
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+
+        private func write<T: Encodable>(_ value: T, to url: URL) {
+            guard let data = try? JSONEncoder().encode(value) else { return }
+            let parent = url.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+            do {
+                try data.write(to: url, options: [.atomic])
+                var target = url
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try? target.setResourceValues(values)
+            } catch {}
+        }
+    }
+
+    private static let shared = AgentUsageDiskCache()
+
+    static var defaultIfEnabled: AgentUsageDiskCache? {
+        let env = ProcessInfo.processInfo.environment
+        if NSClassFromString("XCTestCase") != nil
+            || env["XCTestConfigurationFilePath"] != nil
+            || env["XCTestBundlePath"] != nil
+            || ProcessInfo.processInfo.arguments.contains("--demo-screenshots")
+        {
+            return nil
+        }
+        return shared
+    }
+
+    private let directory: URL?
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let writer = Writer()
+
+    init(directory: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("HeelerUsageCache", isDirectory: true))
+    {
+        self.directory = directory
+    }
+
+    func loadReport(for hostID: Host.ID) -> CachedReport? {
+        let memory: (loaded: Bool, entry: CachedReport?) = state.withLock { state in
+            (state.loadedReports.contains(hostID), state.reports[hostID])
+        }
+        let candidate: CachedReport?
+        if memory.loaded {
+            candidate = memory.entry
+        } else {
+            let decoded: CachedReport? = reportURL(for: hostID).flatMap { url in
+                guard let data = try? Data(contentsOf: url) else { return nil }
+                return try? JSONDecoder().decode(CachedReport.self, from: data)
+            }
+            state.withLock { state in
+                state.loadedReports.insert(hostID)
+                if state.reports[hostID] == nil {
+                    state.reports[hostID] = decoded
+                }
+            }
+            candidate = state.withLock { $0.reports[hostID] }
+        }
+        guard let entry = candidate,
+            entry.version == Self.currentVersion,
+            Date.now.timeIntervalSince(entry.readAt) <= Self.maxReportAge
+        else { return nil }
+        return entry
+    }
+
+    func saveReport(_ entry: CachedReport, for hostID: Host.ID) {
+        let sequence: UInt64 = state.withLock { state in
+            state.loadedReports.insert(hostID)
+            state.reports[hostID] = entry
+            state.sequence &+= 1
+            return state.sequence
+        }
+        guard let url = reportURL(for: hostID) else { return }
+        let writer = self.writer
+        Task.detached(priority: .utility) {
+            await writer.apply(.writeReport(entry), at: url, sequence: sequence)
+        }
+    }
+
+    func removeReport(for hostID: Host.ID) {
+        let sequence: UInt64 = state.withLock { state in
+            state.loadedReports.insert(hostID)
+            state.reports.removeValue(forKey: hostID)
+            state.sequence &+= 1
+            return state.sequence
+        }
+        guard let url = reportURL(for: hostID) else { return }
+        let writer = self.writer
+        Task.detached(priority: .utility) {
+            await writer.apply(.remove, at: url, sequence: sequence)
+        }
+    }
+
+    func loadPlugin(for hostID: Host.ID) -> AgentUsageStore.ResolvedPlugin? {
+        let memory: (loaded: Bool, entry: CachedPlugin?) = state.withLock { state in
+            (state.loadedPlugins.contains(hostID), state.plugins[hostID])
+        }
+        let candidate: CachedPlugin?
+        if memory.loaded {
+            candidate = memory.entry
+        } else {
+            let decoded: CachedPlugin? = pluginURL(for: hostID).flatMap { url in
+                guard let data = try? Data(contentsOf: url) else { return nil }
+                return try? JSONDecoder().decode(CachedPlugin.self, from: data)
+            }
+            state.withLock { state in
+                state.loadedPlugins.insert(hostID)
+                if state.plugins[hostID] == nil {
+                    state.plugins[hostID] = decoded
+                }
+            }
+            candidate = state.withLock { $0.plugins[hostID] }
+        }
+        guard let entry = candidate,
+            Date.now.timeIntervalSince(entry.resolvedAt) <= Self.maxPluginAge,
+            let version = PluginVersion(entry.version)
+        else { return nil }
+        return AgentUsageStore.ResolvedPlugin(version: version, pluginRoot: entry.pluginRoot)
+    }
+
+    func savePlugin(_ plugin: AgentUsageStore.ResolvedPlugin?, for hostID: Host.ID) {
+        let entry = plugin.map {
+            CachedPlugin(version: String(describing: $0.version), pluginRoot: $0.pluginRoot, resolvedAt: .now)
+        }
+        let sequence: UInt64 = state.withLock { state in
+            state.loadedPlugins.insert(hostID)
+            state.plugins[hostID] = entry
+            state.sequence &+= 1
+            return state.sequence
+        }
+        guard let url = pluginURL(for: hostID) else { return }
+        let writer = self.writer
+        let operation: Writer.Operation = entry.map { .writePlugin($0) } ?? .remove
+        Task.detached(priority: .utility) {
+            await writer.apply(operation, at: url, sequence: sequence)
+        }
+    }
+
+    func removeAll(for hostID: Host.ID) {
+        removeReport(for: hostID)
+        savePlugin(nil, for: hostID)
+    }
+
+    private func reportURL(for hostID: Host.ID) -> URL? {
+        directory?.appendingPathComponent("report-\(hostID.uuidString).json")
+    }
+
+    private func pluginURL(for hostID: Host.ID) -> URL? {
+        directory?.appendingPathComponent("plugin-\(hostID.uuidString).json")
     }
 }

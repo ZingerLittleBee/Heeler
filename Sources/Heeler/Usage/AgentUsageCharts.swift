@@ -28,15 +28,18 @@ struct AgentUsageDailyChart: View {
     }
 
     private var points: [Point] {
+        let parsedDates: [(day: String, date: Date)] = dates.compactMap { day in
+            AgentUsageCalendarDay.date(day).map { (day, $0) }
+        }
         var base: [String: Double] = [:]
+        base.reserveCapacity(parsedDates.count)
         return scope.programs.reversed().flatMap { program in
-            dates.compactMap { day -> Point? in
-                guard let date = AgentUsageCalendarDay.date(day) else { return nil }
-                let value = program.daily.first { $0.date == day }.map { metric.value(of: $0.summary) } ?? 0
-                let start = base[day] ?? 0
-                base[day] = start + value
+            parsedDates.map { entry in
+                let value = program.dailyEntry(for: entry.day).map { metric.value(of: $0.summary) } ?? 0
+                let start = base[entry.day] ?? 0
+                base[entry.day] = start + value
                 return Point(
-                    program: program.program, name: program.displayName, date: date,
+                    program: program.program, name: program.displayName, date: entry.date,
                     start: start, end: start + value)
             }
         }
@@ -63,16 +66,16 @@ struct AgentUsageDailyChart: View {
     }
 
     private var legend: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) {
-                legendPrograms
-                Spacer(minLength: 8)
-                legendHint
-            }
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
+            ZStack(alignment: .leading) {
+                HStack(spacing: 6) {
+                    Circle().frame(width: 8, height: 8)
+                    Text(verbatim: "Claude Code")
+                }
+                .hidden()
                 HStack(spacing: 14) { legendPrograms }
-                legendHint
             }
+            legendHint
         }
         .font(.footnote)
         .lineLimit(1)
@@ -93,7 +96,12 @@ struct AgentUsageDailyChart: View {
     }
 
     private var chart: some View {
-        Chart {
+        let points = self.points
+        let axisDates = self.axisDates
+        let selectedDate = self.selectedDate
+        let programNames = self.programNames
+        let programColors = self.programColors
+        return Chart {
             ForEach(points) { point in
                 AreaMark(
                     x: .value("Day", point.date, unit: .day),
@@ -124,8 +132,6 @@ struct AgentUsageDailyChart: View {
                 RuleMark(x: .value("Day", selectedDate, unit: .day))
                     .foregroundStyle(Color.secondary.opacity(0.6))
                     .lineStyle(StrokeStyle(lineWidth: 1))
-                    // Above the plot while the chart is held; a pinned day
-                    // reads beside its rule, inside the plot.
                     .annotation(
                         position: pinsSelection ? .leading : .top, alignment: .top, spacing: pinsSelection ? 8 : 4,
                         overflowResolution: .init(x: .fit(to: .chart), y: pinsSelection ? .fit(to: .chart) : .disabled)
@@ -139,7 +145,6 @@ struct AgentUsageDailyChart: View {
         .modifier(AgentUsageChartSelection(selection: selectionBinding, pins: pinsSelection))
         .chartXAxis {
             AxisMarks(values: axisDates) { value in
-                // The ends stay inside the plot's width.
                 AxisValueLabel(anchor: value.index == axisDates.count - 1 ? .topTrailing
                     : value.index == 0 ? .topLeading : .top) {
                     if let date = value.as(Date.self) { Text(axisText(date)) }
@@ -191,9 +196,110 @@ struct AgentUsageDailyChart: View {
         }
     }
 
-    static func day(of date: Date) -> String {
+    nonisolated static func day(of date: Date) -> String {
         let parts = Calendar.gmt.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+}
+
+struct AgentUsageDailyChartPlaceholder: View {
+    var pinsSelection = false
+
+    private static let sampleHeights: [CGFloat] = [
+        0.18, 0.34, 0.28, 0.22, 0.42, 0.25, 0.31, 0.20, 0.48, 0.36, 0.24, 0.29,
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !pinsSelection {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 14) {
+                        legendItem("Claude Code")
+                        legendItem("Codex")
+                        legendItem("Antigravity")
+                    }
+                    .redacted(reason: .placeholder)
+                    .agentUsageShimmer()
+                    Text("Hold to read a day")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.footnote)
+                .lineLimit(1)
+            }
+            plotPlaceholder
+                .frame(height: pinsSelection ? 230 : 150)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func legendItem(_ name: String) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(Color.primary.opacity(0.18)).frame(width: 8, height: 8)
+            Text(verbatim: name)
+        }
+    }
+
+    private var plotPlaceholder: some View {
+        VStack(spacing: 6) {
+            HStack(alignment: .bottom, spacing: 8) {
+                GeometryReader { proxy in
+                    ZStack(alignment: .bottom) {
+                        VStack(spacing: 0) {
+                            gridLine
+                            Spacer()
+                            gridLine
+                            Spacer()
+                            gridLine
+                        }
+                        bars(height: proxy.size.height)
+                            .overlay { AgentUsageShimmerSweep() }
+                            .mask { bars(height: proxy.size.height) }
+                    }
+                }
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(verbatim: "US$0,000")
+                    Spacer()
+                    Text(verbatim: "US$0,000")
+                    Spacer()
+                    Text(verbatim: "US$0")
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .redacted(reason: .placeholder)
+                .agentUsageShimmer()
+            }
+            HStack {
+                Text(verbatim: "00 Nov")
+                Spacer()
+                Text(verbatim: "00 Nov")
+                Spacer()
+                Text(verbatim: "00 Nov")
+                Spacer()
+                Text(verbatim: "00 Dec")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .padding(.trailing, 54)
+            .redacted(reason: .placeholder)
+            .agentUsageShimmer()
+        }
+    }
+
+    private func bars(height: CGFloat) -> some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            ForEach(Array(Self.sampleHeights.enumerated()), id: \.offset) { _, ratio in
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Color.primary.opacity(0.09))
+                    .frame(height: max(height * ratio, 8))
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private var gridLine: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.08))
+            .frame(height: 0.5)
     }
 }
 
@@ -247,7 +353,7 @@ struct AgentUsageDayReadout: View {
             .foregroundStyle(.secondary)
             ForEach(scope.programs) { program in
                 row(program.displayName,
-                    summary: program.daily.first { $0.date == day }?.summary) {
+                    summary: program.dailyEntry(for: day)?.summary) {
                     Circle().fill(AgentUsageStyle.color(for: program.program)).frame(width: 7, height: 7)
                 }
             }
@@ -303,22 +409,28 @@ struct AgentUsageDayReadout: View {
 /// The last 30 days as a month grid from the locale's first weekday,
 /// tinted by each day's figure. Days before the earliest coverage are
 /// hatched; tapping a day selects it.
-struct AgentUsageCalendar: View {
+struct AgentUsageCalendar: View, Equatable {
     let values: [String: Double]
-    /// The newest reported day.
     let today: String
     let coveredFrom: String?
-    /// The ringed day: the Day sheet's, or the day an iPad's chart and
-    /// calendar share.
     var selected: String? = nil
-    /// Whether the legend explains the ring.
     var showsSelection = false
-    /// Days before the chosen range are dimmed.
     var rangeStart: String? = nil
+    var isLoading = false
     let select: (String) -> Void
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
     @Environment(\.colorScheme) private var colorScheme
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.values == rhs.values
+            && lhs.today == rhs.today
+            && lhs.coveredFrom == rhs.coveredFrom
+            && lhs.selected == rhs.selected
+            && lhs.showsSelection == rhs.showsSelection
+            && lhs.rangeStart == rhs.rangeStart
+            && lhs.isLoading == rhs.isLoading
+    }
 
     private struct Cell: Identifiable {
         let day: String
@@ -352,46 +464,78 @@ struct AgentUsageCalendar: View {
                     }
                 }
             }
+            .overlay {
+                if isLoading {
+                    AgentUsageShimmerSweep()
+                }
+            }
+            .clipped()
             legend(showsUncovered: cells.contains(where: \.isUncovered))
         }
     }
 
+    @ViewBuilder
     private func cellView(_ cell: Cell) -> some View {
-        let fill = cell.level.map(Self.ramp) ?? .clear
-        let isDark = (cell.level ?? 0) >= 3
-        return Button {
-            select(cell.day)
-        } label: {
+        if isLoading {
             Text(cell.number)
                 .font(.footnote.monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .foregroundStyle(isDark ? Color(uiColor: .systemBackground)
-                    : cell.isFuture || cell.isUncovered ? Color(uiColor: .tertiaryLabel) : .primary)
+                .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                .opacity(cell.isFuture || cell.isUncovered ? 0.5 : 0)
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(cell.isUncovered ? Color.clear : fill)
+                        .fill(cell.isUncovered || cell.isFuture ? Color.clear : Color.primary.opacity(0.08))
                         .overlay {
                             if cell.isUncovered { Hatch().clipShape(.rect(cornerRadius: 8, style: .continuous)) }
                         }
                 }
                 .overlay {
-                    if cell.isSelected {
+                    if cell.isToday {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color.primary, lineWidth: 2)
-                    } else if cell.isToday {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color.accentColor, lineWidth: 2)
+                            .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 2)
                     }
                 }
                 .opacity(cell.isOutsideRange ? 0.35 : 1)
+                .accessibilityHidden(true)
+        } else {
+            let fill = cell.level.map(Self.ramp) ?? .clear
+            let isDark = (cell.level ?? 0) >= 3
+            Button {
+                select(cell.day)
+            } label: {
+                Text(cell.number)
+                    .font(.footnote.monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .foregroundStyle(isDark ? Color(uiColor: .systemBackground)
+                        : cell.isFuture || cell.isUncovered ? Color(uiColor: .tertiaryLabel) : .primary)
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .background {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(cell.isUncovered ? Color.clear : fill)
+                            .overlay {
+                                if cell.isUncovered { Hatch().clipShape(.rect(cornerRadius: 8, style: .continuous)) }
+                            }
+                    }
+                    .overlay {
+                        if cell.isSelected {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.primary, lineWidth: 2)
+                        } else if cell.isToday {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.accentColor, lineWidth: 2)
+                        }
+                    }
+                    .opacity(cell.isOutsideRange ? 0.35 : 1)
+            }
+            .buttonStyle(.plain)
+            .disabled(cell.isFuture || cell.isUncovered)
+            .accessibilityLabel(AgentUsageCalendarDay.text(cell.day, locale: locale, calendar: calendar,
+                includesYear: false))
+            .accessibilityAddTraits(cell.isSelected ? .isSelected : [])
         }
-        .buttonStyle(.plain)
-        .disabled(cell.isFuture || cell.isUncovered)
-        .accessibilityLabel(AgentUsageCalendarDay.text(cell.day, locale: locale, calendar: calendar,
-            includesYear: false))
-        .accessibilityAddTraits(cell.isSelected ? .isSelected : [])
     }
 
     private func legend(showsUncovered: Bool) -> some View {

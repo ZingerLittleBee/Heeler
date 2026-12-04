@@ -1,15 +1,28 @@
 import { createReadStream } from "node:fs";
 import { readdir, realpath, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
-import { jsonLines } from "./json-lines.js";
+import { forEachJsonLine, jsonLines } from "./json-lines.js";
 
-/**
- * Transcripts in the window. An entry that cannot be listed is skipped and its
- * path returned in `unreadable`, and so is a `projects/` root while another
- * root can be listed; `rootFailed` means no existing root could be. `older`
- * tells whether a Transcript older than the window exists, which means the
- * Host kept records from before it.
- */
+const READ_CHUNK = 1 << 20;
+const LIST_CONCURRENCY = 64;
+const B_USAGE = Buffer.from('"usage"');
+const B_TYPE_ASST = Buffer.from('"type":"assistant"');
+const B_ASST = Buffer.from('"assistant"');
+const B_TYPE = Buffer.from('"type"');
+const B_CWD = Buffer.from('"cwd"');
+
+async function runBounded(items, limit, fn) {
+  if (items.length === 0) return;
+  let index = 0;
+  const count = Math.min(limit, items.length);
+  await Promise.all(Array.from({ length: count }, async () => {
+    while (index < items.length) {
+      const current = index++;
+      await fn(items[current]);
+    }
+  }));
+}
+
 export async function claudeFiles(roots, cutoff) {
   const files = [];
   const unreadable = [];
@@ -19,44 +32,65 @@ export async function claudeFiles(roots, cutoff) {
   const seenDirectories = new Set();
   const seenFiles = new Set();
   const skip = (path, root) => (root ? failedRoots : unreadable).push(path);
-  async function visit(path, root) {
-    let actual;
+  async function visit(path, root, resolved = false) {
+    let actual = path;
     let entries;
     try {
-      actual = await realpath(path);
+      if (!resolved) actual = await realpath(path);
       if (seenDirectories.has(actual)) return;
       seenDirectories.add(actual);
       entries = await readdir(actual, { withFileTypes: true });
     } catch (error) { if (error.code !== "ENOENT") skip(actual || path, root); return; }
     if (root) listedRoot = true;
-    for (const entry of entries) {
-      const child = join(actual, entry.name);
-      if (entry.isDirectory()) await visit(child, false);
-      else if (entry.isFile() && entry.name.endsWith(".jsonl")) {
-        let metadata;
-        try { metadata = await stat(child); }
-        catch (error) { if (error.code !== "ENOENT") skip(child, false); continue; }
-        if (metadata.mtimeMs < cutoff) older = true;
-        if (metadata.mtimeMs < cutoff || seenFiles.has(child)) continue;
-        seenFiles.add(child);
-        files.push({ path: child, ...metadata });
-      }
+    const subdirs = [];
+    const jsonlFiles = [];
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (entry.isDirectory()) subdirs.push(join(actual, entry.name));
+      else if (entry.isFile() && entry.name.endsWith(".jsonl")) jsonlFiles.push(join(actual, entry.name));
     }
+    await runBounded(jsonlFiles, LIST_CONCURRENCY, async child => {
+      let metadata;
+      try { metadata = await stat(child); }
+      catch (error) { if (error.code !== "ENOENT") skip(child, false); return; }
+      if (metadata.mtimeMs < cutoff) { older = true; return; }
+      if (seenFiles.has(child)) return;
+      seenFiles.add(child);
+      files.push({ path: child, dev: metadata.dev, ino: metadata.ino, size: metadata.size, mtimeMs: metadata.mtimeMs });
+    });
+    await runBounded(subdirs, LIST_CONCURRENCY, child => visit(child, false, true));
   }
-  for (const root of roots) await visit(join(root, "projects"), true);
+  await Promise.all(roots.map(root => visit(join(root, "projects"), true, false)));
   const rootFailed = failedRoots.length > 0 && !listedRoot;
   if (!rootFailed) unreadable.push(...failedRoots);
   return { files: files.sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path)), unreadable, rootFailed, older };
 }
+
 export async function* transcriptEntries(path, onChunk = () => {}, start = 0) {
-  yield* jsonLines(createReadStream(path, { start }), start, 0, onChunk);
+  yield* jsonLines(createReadStream(path, { start, highWaterMark: READ_CHUNK }), start, 0, onChunk);
 }
+
+export function claudeLineFilter(state) {
+  return slice => {
+    if (!Number.isFinite(state.firstAt)) return true;
+    if (slice.indexOf(B_USAGE) >= 0 && (slice.indexOf(B_TYPE_ASST) >= 0 || (slice.indexOf(B_ASST) >= 0 && slice.indexOf(B_TYPE) >= 0))) return true;
+    if (!state.carry.directory && slice.indexOf(B_CWD) >= 0) return true;
+    if (slice.length <= 4096 && slice.indexOf(B_CWD) >= 0) return true;
+    return false;
+  };
+}
+
+export async function forEachTranscriptEntry(path, { start = 0, onChunk = () => {}, shouldParse = null, onLine, onSkipped = null }) {
+  const stream = createReadStream(path, { start, highWaterMark: READ_CHUNK });
+  try {
+    await forEachJsonLine(stream, { start, skip: 0, onChunk, shouldParse, onLine, onSkipped });
+  } finally {
+    stream.destroy();
+  }
+}
+
 const count = value => Number.isFinite(value) && value >= 0 ? value : 0;
-/**
- * One record's contribution to its Account. Keys and groups carry the
- * Account, so deduplication runs within one Account: copies of a Transcript in
- * two Accounts count in each, as they would on their own.
- */
+
 export function claudeContribution(line, path, account, cutoff, sessionDirectory) {
   if (line?.type !== "assistant" || !line.message?.usage || line.message.model === "<synthetic>" || typeof line.message.id !== "string") return null;
   const timestamp = typeof line.timestamp === "string" ? Date.parse(line.timestamp) : NaN;

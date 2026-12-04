@@ -114,12 +114,12 @@ enum AgentUsageProbe {
         let beginBytes = Data("__HEELER_USAGE_BEGIN_\(nonce)\n".utf8)
         let endBytes = Data("\n__HEELER_USAGE_END_\(nonce):".utf8)
         guard let begin = stdout.range(of: beginBytes),
-            let end = stdout.range(of: endBytes, in: begin.upperBound..<stdout.endIndex),
+            let end = stdout.range(of: endBytes, options: .backwards, in: begin.upperBound..<stdout.endIndex),
             let statusEnd = stdout[end.upperBound...].firstIndex(of: 10),
             String(decoding: stdout[end.upperBound..<statusEnd], as: UTF8.self) == "0"
         else {
             throw TransportError.malformedResponse(String(localized: "The Host did not finish its Usage response."))
         }
-        return Data(stdout[begin.upperBound..<end.lowerBound])
+        return stdout[begin.upperBound..<end.lowerBound]
     }
 }

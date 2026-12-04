@@ -205,13 +205,12 @@ fs.createReadStream=function(path,...args){fs.appendFileSync(${JSON.stringify(op
   writeFileSync(join(f.env.HERDR_PLUGIN_CONFIG_DIR, "runtime-node"), node + "\n");
   const reads = () => readFileSync(opened, "utf8").trim().split("\n").filter(path => path.endsWith("/rollout-parent.jsonl")).length;
   assert.equal(codex(await f.finish()).totals.today.tokens.total, 107);
-  // Its header and its own read; no third read to match the subagent's prefix.
-  assert.equal(reads(), 2);
+  assert.equal(reads(), 1);
   f.transcript("fork", [meta("fork", { forked_from_id: "parent" }, at(5000)), count(usage(100), usage(100), at(5100)),
     count(usage(104), usage(4), at(5200))]);
   f.stale();
   assert.equal(codex(await f.finish()).totals.today.tokens.total, 111);
-  assert.equal(reads(), 3);
+  assert.equal(reads(), 2);
 });
 
 test("a trigger inside an old subagent burst starts own usage when no own-thread marker exists", async t => {

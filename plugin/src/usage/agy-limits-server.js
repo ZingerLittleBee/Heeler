@@ -14,7 +14,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
  * runs in its own session so macOS lets Antigravity CLI read its login keychain
  * item. Null when herdr cannot invoke the action or `agy` cannot read limits.
  */
-export async function readAgyLimitsInServer(runtime, directory, version, { socketPath, wait = () => sleep(100) }) {
+export async function readAgyLimitsInServer(runtime, directory, version, { socketPath, wait = () => sleep(25) }) {
   if (typeof runtime.herdr !== "string" || !runtime.herdr.startsWith("/")
       || !agyExecutable(runtime) || !Array.isArray(version) || agyAtOrBefore(version)) return null;
   const token = randomUUID();
@@ -25,7 +25,7 @@ export async function readAgyLimitsInServer(runtime, directory, version, { socke
       timeout: 5_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024,
     }, error => resolve(!error)));
   if (!invoked) { rmSync(join(directory, AGY_REQUEST), { force: true }); return null; }
-  for (let attempt = 0; attempt < 250; attempt++) {
+  for (let attempt = 0; attempt < 1000; attempt++) {
     const answer = readJSON(join(directory, AGY_READING));
     if (answer?.token === token && typeof answer.reading?.state === "string") return answer.reading;
     await wait();
