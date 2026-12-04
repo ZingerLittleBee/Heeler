@@ -5,7 +5,7 @@ import { setPriority } from "node:os";
 import { readUsageRuntime } from "./runtime-record.js";
 import { cacheDirectory, readJSON, writeJSON, releaseWorker, activeLock, recordFailure, clearFailures, RETENTION } from "./cache.js";
 import { claudeFiles, claudeContribution, claudeLineFilter, forEachTranscriptEntry } from "./claude-scanner.js";
-import { loadCheckpointMeta, loadCheckpointLog, loadSelectiveCheckpointLog, hydrateBucketsFromSnapshot, truncateCheckpointLog, startLog, openLog, saveCheckpoint, matchFiles, removeAbandonedTemporaries } from "./checkpoint.js";
+import { loadCheckpointMeta, loadCheckpointLog, loadSelectiveCheckpointLog, hydrateBucketsFromSnapshot, truncateCheckpointLog, startLog, openLog, saveCheckpoint, matchFiles, fileStatesEqual, removeAbandonedTemporaries } from "./checkpoint.js";
 import { changeBucket } from "./buckets.js";
 import { priceContribution, pricingVersion } from "./pricing.js";
 import { codexFiles, codexLineFilter, codexTokenCountFilter, forEachCodexLine, readCodexFirstLine, ArchiveUnavailableError } from "./codex-files.js";
@@ -200,7 +200,7 @@ export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgy
     const hasExpiredLogs = meta?.earliestLogAt === undefined
       || (meta.earliestLogAt !== null && meta.earliestLogAt < cutoff);
     const canAvoidFullLog = !needsRebuild && !hasLeavingFiles && !previousCountedLeft
-      && !needsBreakdownsMigration && !hasExpiredLogs
+      && !needsBreakdownsMigration && !hasExpiredLogs && !previousSnapshot?.rebuilding
       && Array.isArray(previousSnapshot?.buckets);
 
     const startDueLimits = () => {
@@ -307,10 +307,10 @@ export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgy
       }
     };
 
-    const buildProgress = (complete, final, bucketList, fileStates) => {
+    const buildProgress = (complete, final, bucketList, fileStates, isRebuilding = needsRebuild) => {
       const scan = final ? { complete, coveredThrough: new Date(now).toISOString(), generatedAt: new Date().toISOString(),
         countedAccounts: [...counted], countedCodexAccounts: [...codexCounted], countedAgyAccounts: [...agyCounted] }
-        : { complete: !needsRebuild && previousSnapshot?.complete === true, coveredThrough: previousSnapshot?.coveredThrough ?? null,
+        : { complete: !isRebuilding && previousSnapshot?.complete === true, coveredThrough: previousSnapshot?.coveredThrough ?? null,
           generatedAt: previousSnapshot?.generatedAt ?? new Date().toISOString(), countedAccounts: previousSnapshot?.countedAccounts,
           countedCodexAccounts: previousSnapshot?.countedCodexAccounts, countedAgyAccounts: previousSnapshot?.countedAgyAccounts };
       return {
@@ -352,7 +352,7 @@ export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgy
       cacheWrite(() => saveCheckpoint(directory, fileStates, null, { ...progress, rebuilding: false }, {
         keyBytes: meta.keyBytes,
         generation: meta.generation,
-        reuseFilesHash: match.filesChanged ? undefined : meta.filesHash,
+        reuseFilesHash: fileStatesEqual(previousFilesAll, fileStates) ? meta.filesHash : undefined,
         earliestLogAt: meta.earliestLogAt,
       }));
       clearFailures(directory);
@@ -594,7 +594,7 @@ export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgy
     let lastSnapshot = performance.now();
     const snapshot = (complete, final = false) => {
       heartbeat();
-      const progress = buildProgress(complete, final, [...buckets.values()], fileStates);
+      const progress = buildProgress(complete, final, [...buckets.values()], fileStates, rebuilding);
       const scanComplete = progress.complete;
       cacheWrite(() => saveCheckpoint(directory, fileStates, log, preserveSnapshot && !scanComplete
         ? { ...previousSnapshot, complete: false, rebuilding: true, limitsVersion: 1, claudeCandidates, codexCandidates, agyCandidates,

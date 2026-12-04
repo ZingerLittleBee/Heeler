@@ -261,7 +261,7 @@ export async function loadCheckpointLog(directory, meta, snapshot, heartbeat, no
       }
     }
     let buckets;
-    if (!expiredAny && snapshot?.breakdownsVersion === 1 && Array.isArray(snapshot.buckets)) {
+    if (!expiredAny && !snapshot?.rebuilding && snapshot?.breakdownsVersion === 1 && Array.isArray(snapshot.buckets)) {
       buckets = new Map();
       for (let i = 0; i < snapshot.buckets.length; i++) {
         const bucket = snapshot.buckets[i];
@@ -388,13 +388,12 @@ export function matchFiles(files, previous, now, unlisted = () => false) {
     byIdentity.set(key, candidates);
   }
   let rebuild = false;
-  let filesChanged = false;
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
     const path = file.logicalPath || file.path;
     const oldPath = currentPaths.has(path) ? path
       : byIdentity.get(identity(file, path))?.find(candidate => !claimed.has(candidate));
-    if (!oldPath) { filesChanged = true; continue; }
+    if (!oldPath) continue;
     claimed.add(oldPath);
     const old = previous[oldPath];
     const sameIdentity = old.dev === file.dev && old.ino === file.ino;
@@ -407,19 +406,32 @@ export function matchFiles(files, previous, now, unlisted = () => false) {
     const nextCompressed = Boolean(file.compressed);
     const finished = old.finished && (representationChanged
       ? file.compressed && Math.abs(file.mtimeMs - old.mtimeMs) < 1 : file.size === old.size);
-    if (oldPath !== path || old.dev !== file.dev || old.ino !== file.ino || old.size !== file.size
-        || old.mtimeMs !== file.mtimeMs || Boolean(old.compressed) !== nextCompressed || old.finished !== finished) {
-      filesChanged = true;
-    }
     states[path] = { ...old, dev: file.dev, ino: file.ino, size: file.size, mtimeMs: file.mtimeMs, compressed: nextCompressed, finished };
   }
   for (const [path, state] of Object.entries(previous)) {
     if (claimed.has(path)) continue;
     if (unlisted(path, state)) states[path] = state;
-    else {
-      filesChanged = true;
-      if (state.mtimeMs >= now - 30 * DAY) rebuild = true;
+    else if (state.mtimeMs >= now - 30 * DAY) rebuild = true;
+  }
+  return { states, rebuild };
+}
+
+export function fileStatesEqual(previous, next) {
+  const prevKeys = Object.keys(previous);
+  const nextKeys = Object.keys(next);
+  if (prevKeys.length !== nextKeys.length) return false;
+  for (let i = 0; i < prevKeys.length; i++) {
+    const key = prevKeys[i];
+    if (!Object.hasOwn(next, key)) return false;
+    const old = previous[key];
+    const cur = next[key];
+    if (old === cur) continue;
+    if (old.program !== cur.program || old.account !== cur.account
+        || old.dev !== cur.dev || old.ino !== cur.ino || old.size !== cur.size
+        || old.mtimeMs !== cur.mtimeMs || old.compressed !== cur.compressed
+        || old.finished !== cur.finished || old.offset !== cur.offset) {
+      return false;
     }
   }
-  return { states, rebuild, filesChanged };
+  return true;
 }

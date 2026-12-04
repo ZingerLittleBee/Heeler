@@ -167,7 +167,7 @@
     },
     {
       "path": "shared/usage/checkpoint.js",
-      "sha256": "56d7c29f0ad998d71ac481c2f2fbf6504d0963c7ce53f664bbd9d878a22af069"
+      "sha256": "7bc7aae1e77cca831f4fdbf16723a4412a389b00cb27c57738a0341800cc3002"
     },
     {
       "path": "shared/usage/claude-limits.js",
@@ -231,7 +231,7 @@
     },
     {
       "path": "shared/usage/worker.js",
-      "sha256": "d204ea97eeec02346d2cf3052747780ecbdc0a0cd80fb2af7b8770ea471a26b3"
+      "sha256": "f9c8b77ddb2ce1e13bf97c45d203e608347bedddefe028a4892e6b9400005314"
     },
     {
       "path": "tmux/client.js",
