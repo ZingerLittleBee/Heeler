@@ -107,6 +107,9 @@ final class HostUpdatesStore {
     // MARK: Reading
 
     var snapshot: HostUpdatesSnapshot {
+        if plugins.isEmpty, helpers.isEmpty, run == .idle {
+            return HostUpdatesSnapshot(groups: [], run: .idle)
+        }
         let groups = HostMachine.grouped(hosts()).compactMap { machine -> HostUpdatesSnapshot.Group? in
             let items = baseItems(of: machine).map { overlaid($0) }
             return items.isEmpty ? nil : HostUpdatesSnapshot.Group(id: machine.id, name: machine.name, items: items)
@@ -124,12 +127,13 @@ final class HostUpdatesStore {
     }
 
     private func helperItem(of machine: HostMachine) -> HostUpdateItem? {
+        guard let reading = helpers[machine.id], reading.unsupportedPlatform == nil else { return nil }
         let records = machine.servers.filter(\.serverKind.usesHostHelper)
         guard let record = records.first(where: { isReachable($0.id) }) ?? records.first else { return nil }
         var kinds: [String] = []
         for kind in records.map(\.serverKind.displayName) where !kinds.contains(kind) { kinds.append(kind) }
         return HostUpdateItem.helper(
-            helpers[machine.id], on: machine.id, through: record, scope: kinds.joined(separator: ", "))
+            reading, on: machine.id, through: record, scope: kinds.joined(separator: ", "))
     }
 
     /// An update's mark holds only while the reading under it still fits:

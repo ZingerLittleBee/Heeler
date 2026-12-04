@@ -58,11 +58,13 @@ struct ConsoleSplitVisibilityState {
 
     var showsAgentsAction: Bool { isSidebarVisible != true }
 
-    mutating func update(from presentation: ConsoleSplitPresentation) {
-        guard presentation.hasUsableSize, presentation != appliedPresentation else { return }
+    @discardableResult
+    mutating func update(from presentation: ConsoleSplitPresentation) -> Bool {
+        guard presentation.hasUsableSize, presentation != appliedPresentation else { return false }
         reportedSidebarVisibility = nil
         appliedPresentation = presentation
         visibility = userVisibility ?? presentation.defaultVisibility
+        return true
     }
 
     mutating func systemDidChangeVisibility(

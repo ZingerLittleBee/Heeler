@@ -52,7 +52,24 @@ struct ConsoleHostsTabView: View {
         horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
     }
 
+    private var isMounted: Bool {
+        onDone != nil || ui.isHostsTabSelected || ui.visitedTabs.contains(.hosts)
+    }
+
     var body: some View {
+        if isMounted {
+            mountedBody
+                .id(onDone == nil ? ui.hostsTabGeneration : 0)
+        } else {
+            Color.clear
+                .onAppear {
+                    ui.visitedTabs.insert(.hosts)
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var mountedBody: some View {
         let origin: HostListOrigin? =
             onDone == nil
             ? ui.hostsTabRequest?.origin.map { origin in
@@ -103,21 +120,33 @@ struct ConsoleSettingsTabView: View {
     var onDone: (@MainActor () -> Void)? = nil
     var isPushed = false
 
+    private var isMounted: Bool {
+        onDone != nil || isPushed || ui.isSettingsTabSelected || ui.visitedTabs.contains(.settings)
+    }
+
     var body: some View {
-        SettingsView(
-            terminal: deps.terminal,
-            appearance: deps.appearance,
-            pushRegistration: deps.pushRegistration,
-            notificationPreferences: deps.notificationPreferences,
-            relaySettings: deps.relaySettings,
-            liveActivities: deps.liveActivities,
-            console: deps.console,
-            hosts: deps.hosts.integratedHosts,
-            rowLayoutHosts: deps.hosts.rowLayoutHosts,
-            onHostAdded: { onOpenHostFromSettings($0, false) },
-            openHostHelper: { onOpenHostFromSettings($0, true) },
-            onDone: onDone,
-            isPushed: isPushed)
+        if isMounted {
+            SettingsView(
+                terminal: deps.terminal,
+                appearance: deps.appearance,
+                pushRegistration: deps.pushRegistration,
+                notificationPreferences: deps.notificationPreferences,
+                relaySettings: deps.relaySettings,
+                liveActivities: deps.liveActivities,
+                console: deps.console,
+                hosts: deps.hosts.integratedHosts,
+                rowLayoutHosts: deps.hosts.rowLayoutHosts,
+                onHostAdded: { onOpenHostFromSettings($0, false) },
+                openHostHelper: { onOpenHostFromSettings($0, true) },
+                onDone: onDone,
+                isPushed: isPushed)
+                .id(onDone == nil && !isPushed ? ui.settingsTabGeneration : 0)
+        } else {
+            Color.clear
+                .onAppear {
+                    ui.visitedTabs.insert(.settings)
+                }
+        }
     }
 }
 
@@ -179,7 +208,23 @@ struct ConsoleGitHubTabView: View {
             })
     }
 
+    private var isMounted: Bool {
+        ui.isGitHubTabSelected || ui.visitedTabs.contains(.github)
+    }
+
     var body: some View {
+        if isMounted {
+            mountedBody
+        } else {
+            Color.clear
+                .onAppear {
+                    ui.visitedTabs.insert(.github)
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var mountedBody: some View {
         if usesSidebarNavigation {
             let shown = shownSelection
             NavigationSplitView {
@@ -256,12 +301,23 @@ struct ConsoleUsageTabView: View {
             set: { ui.usageScopeHostID = $0 })
     }
 
+    private var isMounted: Bool {
+        ui.isUsageTabSelected || ui.visitedTabs.contains(.usage)
+    }
+
     var body: some View {
-        content
-            .environment(\.hostAccounts, HostAccountsProvider { [console = deps.console] in
-                console.hostAccountsStore(for: $0)
-            })
-            .environment(\.usageConsole, deps.console)
+        if isMounted {
+            content
+                .environment(\.hostAccounts, HostAccountsProvider { [console = deps.console] in
+                    console.hostAccountsStore(for: $0)
+                })
+                .environment(\.usageConsole, deps.console)
+        } else {
+            Color.clear
+                .onAppear {
+                    ui.visitedTabs.insert(.usage)
+                }
+        }
     }
 
     @ViewBuilder
@@ -347,12 +403,14 @@ private struct ConsoleAgentDetailHost: View {
     let ui: ConsoleViewState
     let tab: ConsoleTab
     let currentTab: ConsoleTab
-    let detailBuilderPass: Int
+    let makeDetailBuilderPass: (ScenePhase) -> Int
     let sceneRouting: AgentSceneRouting?
     let shellRoute: Binding<WorkspaceTerminalRoute?>
     let onSwitch: (ConsoleAgent.ID) -> Void
     let onClosed: () -> Void
     let onSelectTerminal: (ConsoleTerminal) -> Void
+
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let id = agent.id
@@ -361,7 +419,7 @@ private struct ConsoleAgentDetailHost: View {
         let session = ui.detailCores.session(for: agent, console: deps.console)
         KeyedContent(
             key: ConsoleAgentDetailKey(
-                pass: detailBuilderPass, tab: tab, agent: agent, hosts: consoleHosts,
+                pass: makeDetailBuilderPass(scenePhase), tab: tab, agent: agent, hosts: consoleHosts,
                 repeatLandings: repeatLandings, session: ObjectIdentifier(session),
                 opening: ui.detailOpening)
         ) {
@@ -581,20 +639,7 @@ extension ConsoleView {
             }
             .navigationSplitViewStyle(.automatic)
             .environment(\.detailCrossfade, detailCrossfade)
-            .onChange(of: presentation, initial: true) { _, presentation in
-                guard scenePhase != .background else { return }
-                splitVisibilities[tab, default: ConsoleSplitVisibilityState()]
-                    .update(from: presentation)
-            }
-            .onChange(of: scenePhase) { _, phase in
-                guard phase != .background else { return }
-                splitVisibilities[tab, default: ConsoleSplitVisibilityState()]
-                    .update(from: presentation)
-            }
-            .onChange(of: tab) { _, tab in
-                splitVisibilities[tab, default: ConsoleSplitVisibilityState()]
-                    .update(from: presentation)
-            }
+            .modifier(ConsoleSplitVisibilitySync(ui: ui, tab: tab, presentation: presentation))
         }
         .ignoresSafeArea(.container, edges: horizontalSizeClass == .regular ? .top : [])
         .background {
@@ -917,7 +962,7 @@ extension ConsoleView {
                     ui: ui,
                     tab: tab,
                     currentTab: currentTab,
-                    detailBuilderPass: detailBuilderPass,
+                    makeDetailBuilderPass: { detailBuilderPass(scenePhase: $0) },
                     sceneRouting: sceneRouting,
                     shellRoute: shellRoute(over: id),
                     onSwitch: { selectAgent($0) },
@@ -1014,6 +1059,37 @@ extension ConsoleView {
                         .accessibilityIdentifier("console.agentGone.backToAgents")
                 }
             }
+        }
+    }
+}
+
+private struct ConsoleSplitVisibilitySync: ViewModifier {
+    let ui: ConsoleViewState
+    let tab: ConsoleTab
+    let presentation: ConsoleSplitPresentation
+
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                ui.isInBackground = phase == .background
+                guard phase != .background else { return }
+                sync(tab: tab, presentation: presentation)
+            }
+            .onChange(of: presentation, initial: true) { _, presentation in
+                guard scenePhase != .background else { return }
+                sync(tab: tab, presentation: presentation)
+            }
+            .onChange(of: tab) { _, tab in
+                sync(tab: tab, presentation: presentation)
+            }
+    }
+
+    private func sync(tab: ConsoleTab, presentation: ConsoleSplitPresentation) {
+        var state = ui.splitVisibilities[tab] ?? ConsoleSplitVisibilityState()
+        if state.update(from: presentation) {
+            ui.splitVisibilities[tab] = state
         }
     }
 }

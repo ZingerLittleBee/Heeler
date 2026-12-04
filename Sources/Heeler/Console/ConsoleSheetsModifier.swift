@@ -109,6 +109,81 @@ struct ConsoleBannerOverlay: View {
     }
 }
 
+struct ConsoleDeferredAuxiliaryHost: View {
+    let deps: ConsoleDependencies
+    let ui: ConsoleViewState
+    let usesSidebarNavigation: Bool
+    let currentTab: () -> ConsoleTab
+    let shownListTab: () -> ConsoleTab
+    let settingsUnderHosts: () -> Bool
+    let isPresentingOverConsole: @MainActor () -> Bool
+    let onPickFromList: (ConsoleSelection?) -> Void
+    let onRouterPathChanged: ([ConsoleAgent.ID], [ConsoleAgent.ID]) -> Void
+    let onRepeatLandings: () -> Void
+    let onUsesSidebarChanged: (Bool) -> Void
+    let onSelectTab: (ConsoleTab) -> Void
+    let onSelectAgent: (ConsoleAgent.ID) -> Void
+    let onOpenStartedAgent: (ConsoleAgent.ID) -> Void
+    let onOpenStartedTerminal: (ConsoleTerminal) -> Void
+    let onFollowMovedAgent: (MovePaneRequest, String) -> Void
+    let onOpenUsage: (Host.ID) -> Void
+    let onOpenHostFromSettings: (Host.ID, Bool) -> Void
+    let onPresentHosts: (Host.ID?, Bool) -> Void
+    let onReconnectHost: @MainActor @Sendable (Host.ID) async -> Void
+    let onReconnectMachine: @MainActor @Sendable (HostMachine) async -> Void
+    let onRetryConnection: @MainActor @Sendable (Host.ID) async -> Void
+    let onStopConnecting: @MainActor @Sendable (Host.ID) async -> Void
+    let onLeaveUsage: () -> Void
+    let onLeaveGitHub: () -> Void
+    let onMoveSettings: (Bool) -> Void
+    let onCloseAgent: (ConsoleAgent) -> Void
+    let onRemoveSavedChat: (ConsoleAgent) -> Void
+    let onWhatsNewAction: @MainActor (WhatsNewAction) -> Void
+
+    var body: some View {
+        if ui.didMountAuxiliaryHosts
+            || ui.hasActiveAuxiliaryPresentation(router: deps.notificationRouter, console: deps.console)
+        {
+            ConsoleAuxiliaryHosts(
+                deps: deps,
+                ui: ui,
+                usesSidebarNavigation: usesSidebarNavigation,
+                currentTab: currentTab(),
+                shownListTab: shownListTab(),
+                settingsUnderHosts: settingsUnderHosts(),
+                isPresentingOverConsole: isPresentingOverConsole,
+                onPickFromList: onPickFromList,
+                onRouterPathChanged: onRouterPathChanged,
+                onRepeatLandings: onRepeatLandings,
+                onUsesSidebarChanged: onUsesSidebarChanged,
+                onSelectTab: onSelectTab,
+                onSelectAgent: onSelectAgent,
+                onOpenStartedAgent: onOpenStartedAgent,
+                onOpenStartedTerminal: onOpenStartedTerminal,
+                onFollowMovedAgent: onFollowMovedAgent,
+                onOpenUsage: onOpenUsage,
+                onOpenHostFromSettings: onOpenHostFromSettings,
+                onPresentHosts: onPresentHosts,
+                onReconnectHost: onReconnectHost,
+                onReconnectMachine: onReconnectMachine,
+                onRetryConnection: onRetryConnection,
+                onStopConnecting: onStopConnecting,
+                onLeaveUsage: onLeaveUsage,
+                onLeaveGitHub: onLeaveGitHub,
+                onMoveSettings: onMoveSettings,
+                onCloseAgent: onCloseAgent,
+                onRemoveSavedChat: onRemoveSavedChat,
+                onWhatsNewAction: onWhatsNewAction)
+        } else {
+            Color.clear
+                .task {
+                    await Task.yield()
+                    ui.didMountAuxiliaryHosts = true
+                }
+        }
+    }
+}
+
 struct ConsoleAuxiliaryHosts: View {
     let deps: ConsoleDependencies
     let ui: ConsoleViewState
@@ -658,7 +733,7 @@ private struct ConsoleNavigationObservers: View {
     var body: some View {
         ZStack {
             Color.clear
-                .onChange(of: ui.listPick) {
+                .onChange(of: ui.listPick, initial: true) {
                     guard let pick = ui.listPick else { return }
                     onPickFromList(pick.selection)
                     if ui.listPick == pick { ui.listPick = nil }
@@ -867,6 +942,14 @@ extension ConsoleViewState {
             || startAgentRequest != nil || isResumingConversation || isStartingTerminal
             || connectionDetailRequest != nil
             || isShowingHostIssues || isShowingHostsSheet || isShowingSettingsSheet
+    }
+
+    func hasActiveAuxiliaryPresentation(
+        router: AgentNotificationRouter, console: ConsoleStore
+    ) -> Bool {
+        isConsoleSheetUp || tabRename != nil || gitHubWriteRequest != nil
+            || pendingTabClose != nil || pendingSavedChatRemoval != nil || tabCloseError != nil
+            || !console.outcomeNotices.isEmpty || listPick != nil || !router.path.isEmpty
     }
 }
 

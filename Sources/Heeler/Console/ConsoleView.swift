@@ -79,7 +79,10 @@ final class ConsoleViewState {
     var splitVisibilities: [ConsoleTab: ConsoleSplitVisibilityState] = [:]
     var listPick: ConsoleListPick? = nil
     var hasVisitedTerminals = false
+    var didMountAuxiliaryHosts = false
+    var visitedTabs: Set<ConsoleTab> = []
 
+    @ObservationIgnored var isInBackground = false
     @ObservationIgnored var initialListTab: ConsoleTab? = nil
     @ObservationIgnored var lastPresentedSheetKind: ConsoleActiveSheet.Kind? = nil
     @ObservationIgnored private var _terminalPresentation: TerminalListPresentationStore?
@@ -118,7 +121,6 @@ struct ConsoleView: View {
     @AppStorage("console.last-list-tab") var lastListTab: ConsoleTab = .agents
     @FocusState var focusedSearch: ConsoleTab?
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
-    @Environment(\.scenePhase) var scenePhase
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.themeAppearance) var themeAppearance
     @Environment(\.themeColors) var themeColors
@@ -432,7 +434,7 @@ struct ConsoleView: View {
                 hasSceneRouting: sceneRouting != nil))
     }
 
-    var detailBuilderPass: Int {
+    func detailBuilderPass(scenePhase: ScenePhase) -> Int {
         passTracker.detailPass(
             for: ConsoleDetailBuilderStamp(
                 console: ObjectIdentifier(console),
@@ -456,20 +458,20 @@ struct ConsoleView: View {
     var body: some View {
         let _ = PerfTrace.count("ConsoleView.body")
         tabViewContent
-            .modifier(ConsoleStatusBarModifier(scheme: terminalStatusBarColorScheme))
+            .modifier(ConsoleStatusBarHost(scheme: { terminalStatusBarColorScheme }))
             .overlay(alignment: .top) {
                 ConsoleBannerOverlay(bannerStore: bannerStore) { target, requiresKnownAgent in
                     openNotificationTarget(target, requiresKnownAgent: requiresKnownAgent)
                 }
             }
             .background {
-                ConsoleAuxiliaryHosts(
+                ConsoleDeferredAuxiliaryHost(
                     deps: deps,
                     ui: ui,
                     usesSidebarNavigation: usesSidebarNavigation,
-                    currentTab: currentTab,
-                    shownListTab: shownListTab,
-                    settingsUnderHosts: settingsUnderHosts,
+                    currentTab: { currentTab },
+                    shownListTab: { shownListTab },
+                    settingsUnderHosts: { settingsUnderHosts },
                     isPresentingOverConsole: { isPresentingOverConsole },
                     onPickFromList: { pickFromList($0) },
                     onRouterPathChanged: { old, path in handleRouterPathChanged(old: old, path: path) },
@@ -512,7 +514,7 @@ struct ConsoleView: View {
             }
             .environment(\.consoleCommandRegistry, commandRegistry)
             .environment(\.whatsNewResume, WhatsNewResumeAction { resumeFromWhatsNew() })
-            .focusedSceneValue(\.consoleCommandTarget, commandTarget)
+            .modifier(ConsoleCommandTargetHost(makeTarget: { commandTarget }))
     }
 
     var hostUpdatesBadge: Text? {
@@ -526,11 +528,19 @@ struct ConsoleView: View {
     private var tabViewContent: some View {
         TabView(selection: tabViewSelection) {
             Tab(ConsoleTab.agents.title, systemImage: "sparkles", value: ConsoleTab.agents) {
-                splitView(for: usesSidebarNavigation ? shownListTab : .agents)
+                ConsoleListTabHost(
+                    tab: .agents,
+                    ui: ui,
+                    isActive: { usesSidebarNavigation ? currentTab.isList : currentTab == .agents },
+                    content: { splitView(for: usesSidebarNavigation ? shownListTab : .agents) })
             }
             Tab(value: ConsoleTab.terminals) {
                 if !usesSidebarNavigation {
-                    splitView(for: .terminals)
+                    ConsoleListTabHost(
+                        tab: .terminals,
+                        ui: ui,
+                        isActive: { currentTab == .terminals },
+                        content: { splitView(for: .terminals) })
                 } else {
                     Color.clear.toolbarVisibility(.hidden, for: .tabBar)
                 }
@@ -568,7 +578,6 @@ struct ConsoleView: View {
                     onOpenHostFromSettings: { openHostFromSettings($0, opensHostHelper: $1) },
                     onReconnectHost: { await reconnectHost($0) },
                     onReconnectMachine: { await reconnectMachine($0) })
-                .id(hostsTabGeneration)
             }
             .badge(usesSidebarNavigation ? nil : hostUpdatesBadge)
             Tab(value: ConsoleTab.settings) {
@@ -576,7 +585,6 @@ struct ConsoleView: View {
                     deps: deps,
                     ui: ui,
                     onOpenHostFromSettings: { openHostFromSettings($0, opensHostHelper: $1) })
-                .id(settingsTabGeneration)
             } label: {
                 Label(ConsoleTab.settings.title, systemImage: "gearshape")
                     .environment(\.symbolVariants, .none)
@@ -642,6 +650,7 @@ struct ConsoleView: View {
                 }
                 let leavingList = shownListTab
                 if tab != currentTab { focusedSearch = nil }
+                ui.visitedTabs.insert(tab)
                 isHostsTabSelected = tab == .hosts
                 isSettingsTabSelected = tab == .settings
                 isUsageTabSelected = tab == .usage
@@ -821,7 +830,7 @@ struct ConsoleView: View {
         Binding(
             get: { splitVisibility(for: tab).visibility },
             set: {
-                guard scenePhase != .background else { return }
+                guard !ui.isInBackground else { return }
                 splitVisibilities[tab, default: ConsoleSplitVisibilityState()]
                     .systemDidChangeVisibility($0, presentation: presentation)
             })
@@ -1126,4 +1135,38 @@ struct ConsoleView: View {
 struct ConsoleListPick: Equatable {
     let id = UUID()
     let selection: ConsoleSelection?
+}
+
+private struct ConsoleStatusBarHost: ViewModifier {
+    let scheme: () -> ColorScheme?
+
+    func body(content: Content) -> some View {
+        content.modifier(ConsoleStatusBarModifier(scheme: scheme()))
+    }
+}
+
+private struct ConsoleCommandTargetHost: ViewModifier {
+    let makeTarget: () -> ConsoleCommandTarget
+
+    func body(content: Content) -> some View {
+        content.focusedSceneValue(\.consoleCommandTarget, makeTarget())
+    }
+}
+
+private struct ConsoleListTabHost<Content: View>: View {
+    let tab: ConsoleTab
+    let ui: ConsoleViewState
+    let isActive: () -> Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if isActive() || ui.visitedTabs.contains(tab) {
+            content()
+        } else {
+            Color.clear
+                .onAppear {
+                    ui.visitedTabs.insert(tab)
+                }
+        }
+    }
 }
