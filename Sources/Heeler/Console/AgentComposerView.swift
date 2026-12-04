@@ -329,6 +329,7 @@ struct AgentComposerView: View {
     @State private var isDropTargeted = false
     @Environment(\.themeColors) private var themeColors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var keyboardPull: CGFloat = 0
 
     private var isToolsKeyboardPresented: Bool {
@@ -646,15 +647,26 @@ struct AgentComposerView: View {
                         onComposingChange: { store.setEditorComposing($0) },
                         onPasteImage: (actions.canBegin && !store.isCommandMode) ? actions.pasteImage : nil)
                     if store.draft.isEmpty {
+                        let _ = dynamicTypeSize
                         Text(
                             store.isCommandMode
                                 ? String(localized: "Run shell command…")
                                 : String(localized: "Message Agent")
                         )
-                        .font(store.isCommandMode ? .system(.subheadline, design: .monospaced) : .body)
+                        .font(
+                            store.isCommandMode
+                                ? Font(AgentComposerUITextView.typographyMetrics(for: .current).monoFont)
+                                : .body
+                        )
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
-                        .padding(.top, 8)
+                        .contentTransition(.identity)
+                        .padding(
+                            .top,
+                            AgentComposerUITextView.verticalTextInset(
+                                isMonospaced: store.isCommandMode,
+                                traits: .current)
+                        )
                         .allowsHitTesting(false)
                     }
                 }
@@ -1678,8 +1690,14 @@ private struct AgentComposerTextEditor: UIViewRepresentable {
         guard let width = proposal.width else { return nil }
         let span = PerfTrace.begin("chat.composer.size")
         defer { PerfTrace.end(span) }
-        let measured = uiView.draftSize(fitting: width)
         let minimumHeight = uiView.bodySingleLineHeight
+        if uiView.text.isEmpty {
+            if uiView.isScrollEnabled {
+                uiView.isScrollEnabled = false
+            }
+            return CGSize(width: width, height: minimumHeight)
+        }
+        let measured = uiView.draftSize(fitting: width)
         let maximumHeight = max(
             minimumHeight,
             uiView.draftLineHeight * CGFloat(lineLimit)
@@ -1947,7 +1965,7 @@ final class AgentComposerUITextView: UITextView {
         installTypographyTraitObserver()
     }
 
-    private struct TypographyMetrics {
+    struct TypographyMetrics {
         let bodyFont: UIFont
         let monoFont: UIFont
         let scale: CGFloat
@@ -1959,29 +1977,11 @@ final class AgentComposerUITextView: UITextView {
 
     private static var cachedTypography: TypographyMetrics?
 
-    private static func measuredLineHeight(for font: UIFont, scale: CGFloat) -> CGFloat {
-        func pitch(_ sample: String) -> CGFloat {
-            func height(_ text: String) -> CGFloat {
-                NSAttributedString(string: text, attributes: [.font: font]).boundingRect(
-                    with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude),
-                    options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil
-                ).height
-            }
-            return height(sample + "\n" + sample) - height(sample)
-        }
-        return (max(font.lineHeight, pitch("Ag"), pitch("中")) * scale).rounded(.up) / scale
+    static func verticalTextInset(isMonospaced: Bool, traits: UITraitCollection) -> CGFloat {
+        8 + (isMonospaced ? typographyMetrics(for: traits).monoVerticalExtraInset : 0)
     }
 
-    private func installTypographyTraitObserver() {
-        registerForTraitChanges([
-            UITraitPreferredContentSizeCategory.self,
-            UITraitDisplayScale.self,
-        ]) { (self: Self, _: UITraitCollection) in
-            self.applyTypography()
-        }
-    }
-
-    private func typographyMetrics() -> TypographyMetrics {
+    static func typographyMetrics(for traitCollection: UITraitCollection) -> TypographyMetrics {
         let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection)
         let scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 2
         if let cached = Self.cachedTypography, cached.bodyFont == body, cached.scale == scale {
@@ -2019,6 +2019,32 @@ final class AgentComposerUITextView: UITextView {
         return metrics
     }
 
+    private static func measuredLineHeight(for font: UIFont, scale: CGFloat) -> CGFloat {
+        func pitch(_ sample: String) -> CGFloat {
+            func height(_ text: String) -> CGFloat {
+                NSAttributedString(string: text, attributes: [.font: font]).boundingRect(
+                    with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil
+                ).height
+            }
+            return height(sample + "\n" + sample) - height(sample)
+        }
+        return (max(font.lineHeight, pitch("Ag"), pitch("中")) * scale).rounded(.up) / scale
+    }
+
+    private func installTypographyTraitObserver() {
+        registerForTraitChanges([
+            UITraitPreferredContentSizeCategory.self,
+            UITraitDisplayScale.self,
+        ]) { (self: Self, _: UITraitCollection) in
+            self.applyTypography()
+        }
+    }
+
+    private func typographyMetrics() -> TypographyMetrics {
+        Self.typographyMetrics(for: traitCollection)
+    }
+
     var bodySingleLineHeight: CGFloat {
         typographyMetrics().bodySingleLineHeight
     }
@@ -2044,6 +2070,12 @@ final class AgentComposerUITextView: UITextView {
         var changed = false
         if font != targetFont {
             font = targetFont
+            changed = true
+        }
+        if (typingAttributes[.font] as? UIFont) != targetFont {
+            var attrs = typingAttributes
+            attrs[.font] = targetFont
+            typingAttributes = attrs
             changed = true
         }
         if textContainerInset != targetInset {
