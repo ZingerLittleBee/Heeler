@@ -143,6 +143,7 @@ final class GitHubStore {
     @ObservationIgnored private var detailReads: [DetailKey: Task<Result<DetailAnswer, GitHubReadFailure>, Never>] = [:]
     @ObservationIgnored private var cacheWork: Task<Void, Never>?
     @ObservationIgnored private var backgroundCacheLoad: Task<Void, Never>?
+    @ObservationIgnored private var cacheLoads: [Host.ID: (id: UUID, task: Task<Void, Never>)] = [:]
     /// Bumped when the switch goes off, so a read already running keeps
     /// nothing it finds.
     @ObservationIgnored private var generation = 0
@@ -206,6 +207,10 @@ final class GitHubStore {
             detailReads[key] = nil
         }
         loadedCaches.formIntersection(ids)
+        for (id, load) in cacheLoads where !ids.contains(id) {
+            load.task.cancel()
+            cacheLoads[id] = nil
+        }
         unsupported.formIntersection(ids)
         for (id, task) in reads where !ids.contains(id) {
             task.cancel()
@@ -432,6 +437,8 @@ final class GitHubStore {
         generation += 1
         backgroundCacheLoad?.cancel()
         backgroundCacheLoad = nil
+        for load in cacheLoads.values { load.task.cancel() }
+        cacheLoads = [:]
         for task in reads.values { task.cancel() }
         for read in resultsReads.values { read.task.cancel() }
         for task in detailReads.values { task.cancel() }
@@ -458,13 +465,30 @@ final class GitHubStore {
 
     private func loadSavedList(for hostID: Host.ID) async {
         guard !loadedCaches.contains(hostID) else { return }
+        if let running = cacheLoads[hostID] {
+            await running.task.value
+            return
+        }
         let generation = generation
-        await cacheWork?.value
-        guard generation == self.generation, !loadedCaches.contains(hostID) else { return }
-        loadedCaches.insert(hostID)
-        guard let list = await cache.load(hostID), generation == self.generation else { return }
-        if states[hostID]?.list == nil {
-            states[hostID, default: HostState()].list = list
+        let cache = cache
+        let cacheWork = cacheWork
+        let loadID = UUID()
+        let task = Task<Void, Never> { @MainActor [weak self] in
+            await cacheWork?.value
+            guard !Task.isCancelled, let self, generation == self.generation,
+                !self.loadedCaches.contains(hostID)
+            else { return }
+            let list = await cache.load(hostID)
+            guard !Task.isCancelled, generation == self.generation else { return }
+            self.loadedCaches.insert(hostID)
+            if let list, self.states[hostID]?.list == nil {
+                self.states[hostID, default: HostState()].list = list
+            }
+        }
+        cacheLoads[hostID] = (loadID, task)
+        await task.value
+        if cacheLoads[hostID]?.id == loadID {
+            cacheLoads[hostID] = nil
         }
     }
 

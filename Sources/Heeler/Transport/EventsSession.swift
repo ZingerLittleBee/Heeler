@@ -264,7 +264,6 @@ actor EventsSession {
     /// connection, no backoff, no `.reconnecting` — instead of treating the
     /// graceful stream end as a failure.
     private var resubscribeRequested = false
-    private var resubscribingTransportGeneration: UInt64?
     private var liveStream: HerdrEventStream?
     /// Identifies the current activation so a cancelled connection attempt
     /// cannot install itself after a later resume has already started.
@@ -729,7 +728,6 @@ actor EventsSession {
                     throw failure
                 }
             } catch {
-                resubscribingTransportGeneration = nil
                 guard activationIsCurrent(generation) else { break }
                 let failure = pendingKeepaliveFailure ?? Self.transportFailure(error)
                 pendingKeepaliveFailure = nil
@@ -754,23 +752,17 @@ actor EventsSession {
                 continue
             }
             if !activationIsCurrent(generation) {
-                resubscribingTransportGeneration = nil
                 await stream.end()
                 break
             }
             if transportSuspect || currentTransport == nil {
-                resubscribingTransportGeneration = nil
                 await stream.end()
                 continue
             }
             liveStream = stream
             attempt = 0
             pendingKeepaliveFailure = nil
-            let suppressConnected = resubscribingTransportGeneration == transportGeneration
-            resubscribingTransportGeneration = nil
-            if !suppressConnected {
-                yieldUpdate(.status(.connected))
-            }
+            yieldUpdate(.status(.connected))
             startKeepalive(stream: stream)
 
             var streamFailure: TransportError?
@@ -804,11 +796,9 @@ actor EventsSession {
             if resubscribeRequested {
                 resubscribeRequested = false
                 if pendingKeepaliveFailure == nil {
-                    resubscribingTransportGeneration = transportGeneration
                     continue
                 }
             }
-            resubscribingTransportGeneration = nil
             let failure =
                 pendingKeepaliveFailure ?? streamFailure
                 ?? .channelFailed(detail: String(localized: "events stream ended unexpectedly"))
@@ -996,7 +986,6 @@ actor EventsSession {
         skipNextReconnectDelay = false
         pendingKeepaliveFailure = nil
         resubscribeRequested = false
-        resubscribingTransportGeneration = nil
         lastConnectionActivity = nil
         terminalTransportFailure = nil
         dropSnapshotSubscriptions()

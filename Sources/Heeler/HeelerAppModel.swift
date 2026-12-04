@@ -116,15 +116,24 @@ final class HeelerAppModel {
             ceremony: NotificationRegistrationCeremony(gate: registrationGate), rexBannerDefaults: .standard)
         self.notificationPreferences = notificationPreferences
         notificationPreferences.followSeenMarks(of: console)
+        var hostUpdatesWork = HostUpdatesStore.Work.app(
+            console: console,
+            helperDidChange: { [weak console, weak notificationPreferences] in
+                console?.invalidateHostIntegrationCaches()
+                Task { await notificationPreferences?.refresh() }
+            })
+        let baseUpdatePlugin = hostUpdatesWork.updatePlugin
+        hostUpdatesWork.updatePlugin = { [weak console] host in
+            let outcome = await baseUpdatePlugin(host)
+            await MainActor.run {
+                console?.invalidateHostIntegrationCaches(for: host.id)
+            }
+            return outcome
+        }
         let hostUpdates = HostUpdatesStore(
             hosts: { [weak hostStore] in hostStore?.hosts ?? [] },
             isReachable: { [weak console] in console?.canReachNotificationFiles($0) == true },
-            work: .app(
-                console: console,
-                helperDidChange: { [weak console, weak notificationPreferences] in
-                    console?.invalidateHostIntegrationCaches()
-                    Task { await notificationPreferences?.refresh() }
-                }))
+            work: hostUpdatesWork)
         self.hostUpdates = hostUpdates
         notificationPreferences.onHostHelperRead = { [weak hostUpdates] id, reading in
             hostUpdates?.noteHelper(reading, for: id)
@@ -143,7 +152,10 @@ final class HeelerAppModel {
             },
             coreKernel: { [weak console] in console?.hostCoreKernels[$0] },
             noteTmuxPaths: { [weak hostStore] id, paths in try? hostStore?.noteTmuxPaths(paths, for: id) },
-            notePlugin: { [weak hostUpdates] id, status in hostUpdates?.notePlugin(status, for: id) },
+            notePlugin: { [weak console, weak hostUpdates] id, status in
+                console?.invalidateHostIntegrationCaches(for: id)
+                hostUpdates?.notePlugin(status, for: id)
+            },
             noteRexSocket: { [weak hostStore] id, socket in try? hostStore?.noteRexSocket(socket, for: id) })
         // The in-app foreground banner (#77): presented-Agent suppression
         // reads the key window's Agent at fire time; the preference gate

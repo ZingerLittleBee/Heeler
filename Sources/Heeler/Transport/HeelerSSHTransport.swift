@@ -451,23 +451,10 @@ actor HeelerSSHTransport: Transport {
     private let notificationConfigDirectory = SharedAsyncOperation<String>(cachesSuccess: true)
     private let cachedHostHelperLayout = SharedAsyncOperation<HostHelperLayout>(cachesSuccess: true)
     private var seededEnvironment: RemoteHostEnvironment?
-    private struct CachedHeelerPlugin {
-        let installation: HeelerPluginInstallation?
-        let expiresAt: ContinuousClock.Instant
-    }
-    private var cachedHeelerPlugin: CachedHeelerPlugin?
     private var heelerPluginFetchTask: Task<HeelerPluginInstallation?, any Error>?
     private var heelerPluginCacheGeneration: UInt64 = 0
-    private struct CachedHostHelperProbe {
-        let nonce: String
-        let result: GitExecResult
-        let expiresAt: ContinuousClock.Instant
-    }
-    private var cachedHostHelperProbe: CachedHostHelperProbe?
     private var hostHelperProbeTask: (nonce: String, task: Task<GitExecResult, any Error>)?
     private var hostHelperProbeCacheGeneration: UInt64 = 0
-    private static let heelerPluginCacheTTL: Duration = .seconds(15)
-    private static let hostHelperProbeCacheTTL: Duration = .seconds(10)
     private let wake = SharedAsyncOperation<Void>(cachesSuccess: false)
     private var connected = true
 
@@ -2320,17 +2307,8 @@ actor HeelerSSHTransport: Transport {
     }
 
     private func resolveNotificationConfigDirectory() async throws -> String {
-        let pluginID: String
-        if pluginListCommand == SSHTransportSettings.defaultPluginListCommand,
-            let cached = validCachedHeelerPlugin(),
-            let installation = cached,
-            installation.isEnabled
-        {
-            pluginID = installation.pluginID
-        } else {
-            let listOutput = try await runNotificationPluginProbe(command: pluginListCommand)
-            pluginID = try installedNotificationPluginID(in: listOutput)
-        }
+        let listOutput = try await runNotificationPluginProbe(command: pluginListCommand)
+        let pluginID = try installedNotificationPluginID(in: listOutput)
         var configDirCommand = notificationConfigDirCommand
         if herdrLauncher != nil {
             // The launcher's paths follow the body's single token and may
@@ -2375,16 +2353,8 @@ actor HeelerSSHTransport: Transport {
         return pluginID
     }
 
-    private func validCachedHeelerPlugin() -> HeelerPluginInstallation?? {
-        guard let cached = cachedHeelerPlugin, ContinuousClock.now < cached.expiresAt else {
-            return nil
-        }
-        return .some(cached.installation)
-    }
-
     private func invalidateHeelerPluginCache() {
         heelerPluginCacheGeneration &+= 1
-        cachedHeelerPlugin = nil
         heelerPluginFetchTask = nil
     }
 
@@ -2394,9 +2364,6 @@ actor HeelerSSHTransport: Transport {
 
     func readHeelerPlugin(forceRefresh: Bool) async throws -> HeelerPluginInstallation? {
         try await requirePOSIXHost(feature: String(localized: "The Heeler plugin"))
-        if !forceRefresh, let cached = validCachedHeelerPlugin() {
-            return cached
-        }
         if !forceRefresh, let inFlight = heelerPluginFetchTask {
             return try await inFlight.value
         }
@@ -2413,13 +2380,8 @@ actor HeelerSSHTransport: Transport {
         }
         do {
             let installation = try await task.value
-            if heelerPluginCacheGeneration == generation {
-                cachedHeelerPlugin = CachedHeelerPlugin(
-                    installation: installation,
-                    expiresAt: ContinuousClock.now.advanced(by: Self.heelerPluginCacheTTL))
-                if !forceRefresh {
-                    heelerPluginFetchTask = nil
-                }
+            if !forceRefresh, heelerPluginCacheGeneration == generation {
+                heelerPluginFetchTask = nil
             }
             return installation
         } catch {
@@ -4810,7 +4772,6 @@ extension HeelerSSHTransport: HostHelperHost {
 
     private func invalidateHostHelperProbeCache() {
         hostHelperProbeCacheGeneration &+= 1
-        cachedHostHelperProbe = nil
         hostHelperProbeTask = nil
     }
 
@@ -4848,10 +4809,6 @@ extension HeelerSSHTransport: HostHelperHost {
                 Data(script.text.utf8), feature: String(localized: "Usage"), deadline: .seconds(10), remoteSeconds: 8,
                 timeoutMarkerPrefix: "__HEELER_USAGE_TIMEOUT_", timedOut: .hostFileTimedOut)
         case .probe:
-            if let cached = cachedHostHelperProbe, ContinuousClock.now < cached.expiresAt {
-                return Self.reframeHostHelperProbe(
-                    cached.result, from: cached.nonce, to: script.nonce)
-            }
             if let inFlight = hostHelperProbeTask {
                 let result = try await inFlight.task.value
                 return Self.reframeHostHelperProbe(
@@ -4870,12 +4827,6 @@ extension HeelerSSHTransport: HostHelperHost {
                 let result = try await task.value
                 if hostHelperProbeCacheGeneration == generation {
                     hostHelperProbeTask = nil
-                    if result.exitStatus == 0 {
-                        cachedHostHelperProbe = CachedHostHelperProbe(
-                            nonce: probeNonce,
-                            result: result,
-                            expiresAt: ContinuousClock.now.advanced(by: Self.hostHelperProbeCacheTTL))
-                    }
                 }
                 return result
             } catch {

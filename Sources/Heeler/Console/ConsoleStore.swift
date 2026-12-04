@@ -4004,31 +4004,45 @@ final class ConsoleStore {
         }
     }
 
+    private func isWidgetUsageStale(for hostID: AgentUsageHost.ID) -> Bool {
+        guard let usageWidgets,
+            let group = AgentUsageHost.grouped(usageCatalog).first(where: { $0.id == hostID })
+        else { return false }
+        let readAt = group.records.compactMap { agentUsageStores[$0.id]?.figuresReadAt }.max()
+        return usageWidgets.isStale(hostID, readAt: readAt)
+    }
+
     private func refreshStaleWidgetUsage() {
         guard let usageWidgets, isActive, isUsageEnabled else { return }
-        let recordIDs = AgentUsageHost.grouped(usageCatalog).flatMap { host -> [Host.ID] in
+        let staleGroups = AgentUsageHost.grouped(usageCatalog).compactMap { host -> (hostID: AgentUsageHost.ID, records: [Host.ID])? in
             let readAt = host.records.compactMap { agentUsageStores[$0.id]?.figuresReadAt }.max()
-            guard usageWidgets.isStale(host.id, readAt: readAt) else { return [] }
-            return host.records.map(\.id).filter { id in
+            guard usageWidgets.isStale(host.id, readAt: readAt) else { return nil }
+            let records = host.records.map(\.id).filter { id in
                 canReadUsageForWidgets(id) && widgetUsageRefreshes[id] == nil
                     && agentUsageStores[id]?.isLoading != true
             }
+            return records.isEmpty ? nil : (host.id, records)
         }
-        for id in recordIDs {
-            let refresh = UUID()
-            let task = Task { [weak self] in
-                defer {
-                    if self?.widgetUsageRefreshes[id]?.id == refresh { self?.widgetUsageRefreshes[id] = nil }
+        for group in staleGroups {
+            for id in group.records {
+                let refresh = UUID()
+                let task = Task { [weak self] in
+                    defer {
+                        if self?.widgetUsageRefreshes[id]?.id == refresh { self?.widgetUsageRefreshes[id] = nil }
+                    }
+                    guard await usageWidgets.widgetsInstalled(), !Task.isCancelled, let self,
+                        canReadUsageForWidgets(id),
+                        isWidgetUsageStale(for: group.hostID)
+                    else { return }
+                    await yieldToForegroundChatLoad(on: id)
+                    try? await Task.sleep(for: Self.widgetUsageGraceDelay)
+                    guard !Task.isCancelled, isActive, canReadUsageForWidgets(id),
+                        isWidgetUsageStale(for: group.hostID)
+                    else { return }
+                    await agentUsageStore(for: id).refresh()
                 }
-                guard await usageWidgets.widgetsInstalled(), !Task.isCancelled, let self,
-                    canReadUsageForWidgets(id)
-                else { return }
-                await yieldToForegroundChatLoad(on: id)
-                try? await Task.sleep(for: Self.widgetUsageGraceDelay)
-                guard !Task.isCancelled, isActive, canReadUsageForWidgets(id) else { return }
-                await agentUsageStore(for: id).refresh()
+                widgetUsageRefreshes[id] = (refresh, task)
             }
-            widgetUsageRefreshes[id] = (refresh, task)
         }
     }
 

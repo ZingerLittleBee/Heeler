@@ -244,6 +244,9 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             await session.revalidate(timeout: timeout)
             guard let self, !Task.isCancelled, !self.hasEnded, self.revalidationID == id else { return }
             self.revalidationTask = nil
+            if self.herdrAppRename, self.status == .connected, !self.shownAgents.isEmpty {
+                Task { [weak self] in await self?.checkDesktopApp() }
+            }
         }
     }
 
@@ -404,7 +407,6 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         if !shownAgents.isEmpty { reportSeenMarks(ifChangedFrom: marksBefore) }
         transportGeneration = max(transportGeneration, session.currentConnectionGeneration)
         sidebarRevision &+= 1
-        isAwaitingSnapshot = false
         readDocument()
         rebuildRows()
         publish()
@@ -806,9 +808,13 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             readDocument()
             guard isAwaitingSnapshot else { return }
         }
+        let wasAwaitingSnapshot = isAwaitingSnapshot
         isAwaitingSnapshot = false
         rebuildRows()
         publish()
+        if wasAwaitingSnapshot, herdrAppRename, status == .connected, !shownAgents.isEmpty {
+            Task { await checkDesktopApp() }
+        }
     }
 
     // MARK: Naming through the desktop app

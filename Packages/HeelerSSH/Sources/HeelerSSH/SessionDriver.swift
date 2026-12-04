@@ -1814,7 +1814,7 @@ actor SessionDriver {
                 if tailBytes > 0, let size = status.size, expectedSize == nil || expectedSize == size {
                     let wantTail = min(UInt64(tailBytes), size)
                     if size <= UInt64(head.count) {
-                        tail = Data(head.suffix(Int(wantTail)))
+                        tail = Data(head.prefix(Int(size)).suffix(Int(wantTail)))
                     } else if wantTail > 0 {
                         let tailStart = size - wantTail
                         let tailLimit = Int(wantTail)

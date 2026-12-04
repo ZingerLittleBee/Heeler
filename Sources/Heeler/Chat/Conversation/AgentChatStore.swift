@@ -702,6 +702,7 @@ final class AgentChatStore {
     @ObservationIgnored private var postOpenSaveTask: Task<Void, Never>?
     @ObservationIgnored private var postOpenSecondaryTask: Task<Void, Never>?
     @ObservationIgnored private var postOpenSecondaryToken: UUID?
+    @ObservationIgnored private var postOpenSecondaryNeedsRefresh = false
     @ObservationIgnored private var postOpenParallelRefreshTask: Task<ParallelRefreshResult, Never>?
     @ObservationIgnored private var sleeper: Task<Void, Never>?
     @ObservationIgnored private var wakeRequested = false
@@ -1687,7 +1688,6 @@ final class AgentChatStore {
         guard engine != nil, !isAwaitingSession, agentRefreshFailure == nil, evidenceReason == nil else {
             return false
         }
-        if case .following = conversation.phase { return true }
         let current = now()
         if let lastAgentRefresh, current.timeIntervalSince(lastAgentRefresh) < 2 {
             return true
@@ -1699,6 +1699,13 @@ final class AgentChatStore {
     }
 
     private func performStep(deferSecondaryAfterInitialOpen: Bool = false) async {
+        if postOpenSecondaryTask != nil {
+            let restoreRefresh = postOpenSecondaryNeedsRefresh
+            cancelPostOpenSecondary()
+            if restoreRefresh {
+                needsAgentRefresh = true
+            }
+        }
         let runningVisible = isVisible
         if runningVisible {
             isPerformingVisibleStep = true
@@ -1717,6 +1724,9 @@ final class AgentChatStore {
         defer {
             if !handedOffParallelRefresh {
                 parallelRefresh?.task.cancel()
+                if parallelRefresh != nil || shouldDeferAgentRefresh {
+                    needsAgentRefresh = true
+                }
             }
             if runningVisible { isPerformingVisibleStep = false }
             if isRetrying, retries == retryRequests, !Task.isCancelled { isRetrying = false }
@@ -1744,6 +1754,7 @@ final class AgentChatStore {
             && agentRefreshFailure == nil
             && !hasUnresolvedAgySession
             && canOpenOrPollImmediately
+            && (olderRequest == nil || pollsBeforeNextOlderPage)
         if canBypassBlockingAgentRefresh {
             if needsAgentRefresh || sessionRecheckIsDue {
                 if hasFreshBindingForShow {
@@ -1877,16 +1888,12 @@ final class AgentChatStore {
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
         judgePickGuard()
         guard engine === self.engine, !isAwaitingSession else { return }
-        if postOpenSecondaryTask == nil {
-            await runSecondaryBackgroundWorkScans(
-                engine: engine, snapshot: snapshot, polled: polled, opened: opened)
-            guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
-            refreshBackgroundWork()
-            guard !Task.isCancelled else { return }
-            if !backingOff, launchCheckIsDue { await checkLaunch() }
-        } else {
-            refreshBackgroundWork()
-        }
+        await runSecondaryBackgroundWorkScans(
+            engine: engine, snapshot: snapshot, polled: polled, opened: opened)
+        guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
+        refreshBackgroundWork()
+        guard !Task.isCancelled else { return }
+        if !backingOff, launchCheckIsDue { await checkLaunch() }
     }
 
     private func runSecondaryBackgroundWorkScans(
@@ -1957,6 +1964,7 @@ final class AgentChatStore {
     ) {
         cancelPostOpenSecondary()
         postOpenParallelRefreshTask = parallelRefresh?.task
+        postOpenSecondaryNeedsRefresh = parallelRefresh != nil || shouldDeferAgentRefresh
         let token = UUID()
         postOpenSecondaryToken = token
         postOpenSecondaryTask = Task { @MainActor [weak self] in
@@ -1968,14 +1976,21 @@ final class AgentChatStore {
                 if self.postOpenSecondaryToken == token {
                     self.postOpenSecondaryToken = nil
                     self.postOpenSecondaryTask = nil
+                    self.postOpenSecondaryNeedsRefresh = false
                     self.postOpenParallelRefreshTask = nil
                 }
             }
+            guard await self.acquireStepGate() else { return }
+            defer { self.releaseStepGate() }
+            guard !Task.isCancelled, self.postOpenSecondaryToken == token,
+                !self.hasEnded, !self.isSuspended
+            else { return }
             if let parallelRefresh {
                 let result = await parallelRefresh.task.value
                 guard !Task.isCancelled, self.postOpenSecondaryToken == token,
                     !self.hasEnded, !self.isSuspended
                 else { return }
+                self.postOpenSecondaryNeedsRefresh = false
                 let previousEngine = self.engine
                 await self.applyParallelAgentRefresh(revision: parallelRefresh.revision, result: result)
                 if self.engine !== previousEngine {
@@ -1984,6 +1999,7 @@ final class AgentChatStore {
                 }
                 guard !Task.isCancelled, self.postOpenSecondaryToken == token else { return }
             } else if shouldDeferAgentRefresh {
+                self.postOpenSecondaryNeedsRefresh = false
                 let previousEngine = self.engine
                 if let fresh = await self.refreshAgent() {
                     if self.engine !== previousEngine {
@@ -2019,6 +2035,7 @@ final class AgentChatStore {
         postOpenSecondaryToken = nil
         postOpenSecondaryTask?.cancel()
         postOpenSecondaryTask = nil
+        postOpenSecondaryNeedsRefresh = false
         postOpenParallelRefreshTask?.cancel()
         postOpenParallelRefreshTask = nil
     }
