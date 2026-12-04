@@ -28,6 +28,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Widen the keyboard-dismissal grabber along the top edge of the **Composer** card so it is easier to see and pull down.
 - Match the **Usage** tab's header spacing and scroll-to-inline bar transition to the **GitHub** tab, so its status subtitle (such as **Refreshing** or **Updated**) sits cleanly below the **Usage** title and crossfades into the navigation bar on scroll. (PR #1012)
 - Show a zero-jitter shimmer loading state in **Usage** before data arrives across compact and wide layouts, and speed up **Usage** loading by roughly 10x with parallel multi-core transcript scanning, byte-level prefiltering, selective checkpoint reads, stale-while-revalidate disk caching, persistent plugin resolution, adaptive refresh polling, and lighter SwiftUI chart and calendar rendering. (PR #1010)
 - Speed up **Host Helper** installation, updates, and health checks on Linux and macOS Hosts by streaming a pre-compressed `helper.zlib` bundle in a single SSH command, reusing active Host SSH connections, confirming LaunchAgent startup through a readiness marker instead of waiting on a second poll, and scoping post-install refreshes to the updated Host. (PR #1009)
