@@ -116,6 +116,18 @@ packages:
         self.assertEqual(len(violations), 1)
         self.assertEqual(violations[0].rule, "no-ui-hosting-in-unit-tests")
 
+    def test_plugin_helper_shared_sync_and_activity_layering_and_symlinks_and_changelog(self) -> None:
+        self.write("plugin/src/activity-state.js", 'import { x } from "./activity-envelope.js";\n')
+        self.write("plugin/helper/shared/activity-state.js", "export const y = 1;\n")
+        (self.root / "plugin" / "node_modules").symlink_to(self.root.parent)
+        self.write("CHANGELOG.md", "## [Unreleased]\n- ok (PR #TBD)\n\n## [1.0.0]\n- bad (PR #TBD)\n")
+        violations = CHECKER.check_repository(self.root)
+        rules = [v.rule for v in violations]
+        self.assertIn("plugin-helper-shared-sync", rules)
+        self.assertIn("activity-state-layering", rules)
+        self.assertIn("no-external-symlinks", rules)
+        self.assertIn("changelog-released-placeholders", rules)
+
     def test_cli_on_real_repo_passes(self) -> None:
         result = subprocess.run(
             [sys.executable, str(SCRIPT)],

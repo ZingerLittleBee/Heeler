@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import re
 import sys
@@ -399,6 +400,100 @@ def check_no_ui_hosting_in_unit_tests(root: Path) -> list[Violation]:
     return violations
 
 
+def check_plugin_helper_shared_sync(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    shared_root = root / "plugin" / "helper" / "shared"
+    src_root = root / "plugin" / "src"
+    if not shared_root.is_dir() or not src_root.is_dir():
+        return violations
+    for shared_file in sorted(shared_root.rglob("*.js")):
+        rel = shared_file.relative_to(shared_root)
+        src_file = src_root / rel
+        if not src_file.is_file():
+            violations.append(
+                Violation(
+                    "plugin-helper-shared-sync",
+                    shared_file,
+                    1,
+                    f"missing plugin/src mirror for plugin/helper/shared/{rel.as_posix()}",
+                )
+            )
+        elif shared_file.read_bytes() != src_file.read_bytes():
+            violations.append(
+                Violation(
+                    "plugin-helper-shared-sync",
+                    shared_file,
+                    1,
+                    f"plugin/helper/shared/{rel.as_posix()} diverged from plugin/src/{rel.as_posix()}",
+                )
+            )
+    return violations
+
+
+def check_activity_state_layering(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    for rel in ("plugin/src/activity-state.js", "plugin/helper/shared/activity-state.js"):
+        path = root / rel
+        if not path.is_file():
+            continue
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        for match in re.finditer(r"^\s*import\b[^\n]*activity-envelope\.js", raw, re.MULTILINE):
+            lineno = raw.count("\n", 0, match.start()) + 1
+            violations.append(
+                Violation(
+                    "activity-state-layering",
+                    path,
+                    lineno,
+                    "activity-state.js must not import activity-envelope.js; put shared text helpers in display-text.js",
+                )
+            )
+    return violations
+
+
+def check_no_external_symlinks(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    skip_dirs = {".git", "build", ".ci", ".build", "DerivedData"}
+    for current, dirs, files in os.walk(root):
+        current_path = Path(current)
+        dirs[:] = [d for d in dirs if d not in skip_dirs]
+        for name in [*dirs, *files]:
+            candidate = current_path / name
+            if not candidate.is_symlink():
+                continue
+            target = candidate.resolve()
+            if not target.is_relative_to(root):
+                violations.append(
+                    Violation(
+                        "no-external-symlinks",
+                        candidate,
+                        1,
+                        f"symlink escapes repository root: {candidate.readlink()}",
+                    )
+                )
+    return violations
+
+
+def check_changelog_released_placeholders(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    changelog = root / "CHANGELOG.md"
+    if not changelog.is_file():
+        return violations
+    in_released = False
+    for lineno, line in enumerate(changelog.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        if re.match(r"^##\s+\[(?!Unreleased\])", line):
+            in_released = True
+        if in_released and re.search(r"\bPR\s*#TBD\b|#TBD\b", line):
+            violations.append(
+                Violation(
+                    "changelog-released-placeholders",
+                    changelog,
+                    lineno,
+                    "released CHANGELOG section must not contain unresolved #TBD placeholder",
+                )
+            )
+    return violations
+
+
 def check_repository(root: Path) -> list[Violation]:
     root = root.resolve()
     violations: list[Violation] = []
@@ -409,6 +504,10 @@ def check_repository(root: Path) -> list[Violation]:
     violations.extend(check_swift6_strict_concurrency(root))
     violations.extend(check_project_source_membership(root))
     violations.extend(check_no_ui_hosting_in_unit_tests(root))
+    violations.extend(check_plugin_helper_shared_sync(root))
+    violations.extend(check_activity_state_layering(root))
+    violations.extend(check_no_external_symlinks(root))
+    violations.extend(check_changelog_released_placeholders(root))
     return violations
 
 
