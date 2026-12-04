@@ -36,7 +36,8 @@ struct AgentsAndAccountsSettingsView: View {
                     .buttonStyle(.plain)
                 }
                 .onDelete { offsets in
-                    for index in offsets { presets.delete(presets.presets[index].id) }
+                    let ids = offsets.compactMap { presets.presets.indices.contains($0) ? presets.presets[$0].id : nil }
+                    ids.forEach(presets.delete)
                 }
                 .onMove { presets.move(fromOffsets: $0, toOffset: $1) }
                 Button("New Preset", systemImage: "plus") { editing = Editing(preset: nil) }
