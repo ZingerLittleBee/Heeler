@@ -54,7 +54,7 @@ class LifecycleContracts(unittest.TestCase):
         self.assertIn("ContinuousClock.now.advanced(by: timeout)", source)
 
     def test_starvation_recovers_at_the_timeout_boundary_without_changing_deadlines(self):
-        source = read("Tests/HeelerTests/WeakNetworkE2ETests.swift")
+        source = read("Packages/HeelerKit/Tests/HeelerTransportE2ETests/WeakNetworkE2ETests.swift")
         method = block(source, "starvedLinkTimesOutAndRecovers")
         self.assertIn("settings.requestTimeout = .seconds(4)", method)
         self.assertIn("await transport.runNextStreamLocalTimeoutHookForTesting", method)

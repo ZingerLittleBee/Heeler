@@ -33,7 +33,7 @@ RESOURCES = Path("Sources/Heeler/Resources")
 LOCALIZABLE = RESOURCES / "Localizable.xcstrings"
 INFO_PLIST = RESOURCES / "InfoPlist.xcstrings"
 # The targets whose resources include Localizable.xcstrings (project.yml).
-CATALOG_TARGETS = ("Heeler", "HeelerWidgets", "HeelerNotificationService", "HeelerCore", "HeelerChatCore")
+CATALOG_TARGETS = ("Heeler", "HeelerWidgets", "HeelerNotificationService", "HeelerCore", "HeelerChatCore", "HeelerTransport")
 EXTENSION_CATALOGS: dict[str, Path] = {
     "HeelerNotificationService": Path("Sources/HeelerNotificationService/Resources/Localizable.xcstrings"),
     "HeelerWidgets": Path("Sources/HeelerWidgets/Resources/Localizable.xcstrings"),

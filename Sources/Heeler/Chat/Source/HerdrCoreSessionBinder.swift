@@ -1,39 +1,5 @@
 import Foundation
 
-/// A `heeler.*` label naming a session (ADR 0034). It is a hint: anything may
-/// write a label, and one outlives the process that wrote it, so it counts only
-/// for the process it names, by pid and process start.
-struct HerdrCoreSessionHint: Equatable, Sendable {
-    /// What a program's own extension or plugin writes. The labels hold this JSON.
-    /// `heeler.launch-session` is none of them: it holds the id alone, written
-    /// before any process exists (ADR 0034).
-    static let sessionLabel = "heeler.session"
-    /// A conversation the user confirmed from candidates.
-    static let pickLabel = "heeler.chat"
-
-    let session: String
-    /// The session's file, in the label the Pi and Oh My Pi extension writes.
-    let file: String?
-    let pid: Int
-    let start: String
-
-    init?(label: String) {
-        guard let fields = try? JSONDecoder().decode(Fields.self, from: Data(label.utf8)), let start = fields.start
-        else { return nil }
-        session = fields.session
-        file = fields.file
-        pid = fields.pid
-        self.start = start
-    }
-
-    private struct Fields: Decodable {
-        let session: String
-        let file: String?
-        let pid: Int
-        let start: String?
-    }
-}
-
 /// Which machine a core Host is, where its binder and Chat read differently: from the
 /// kernel its locator printed, nil or any other reading as neither.
 enum HerdrCoreHostSystem: Equatable, Sendable {

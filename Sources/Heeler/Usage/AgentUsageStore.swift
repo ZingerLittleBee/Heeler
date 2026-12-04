@@ -2,35 +2,7 @@ import Foundation
 import Observation
 import os
 
-/// What a herdr-core Host's Usage is waiting for (ADR 0033). Thrown by a read,
-/// and held in `AgentUsageStore.State`.
-enum AgentUsageHostHelperNeed: Error, Equatable, Sendable {
-    case notInstalled
-    /// A Helper from before it served Usage.
-    case outdated
-    /// The Helper holds no record of this session's core yet.
-    case waitingForCore
-    case waitingForTmux
-    case waitingForRex
-    case nodeGone
-    case notOnWindows
-
-    var message: String {
-        switch self {
-        case .notInstalled: String(localized: "Usage needs the Host Helper. See this Host's details.")
-        case .outdated: String(localized: "Usage needs a newer Host Helper. Update it from this Host's details.")
-        case .waitingForCore:
-            String(localized: "The Host Helper has not reached this session's core yet. Start the core if it is not running.")
-        case .waitingForTmux:
-            String(localized: "The Host Helper has not reached this Tmux server yet. Start Tmux if it is not running.")
-        case .waitingForRex:
-            String(localized: "The Host Helper has not reached Rex yet. Start Rex if it is not running.")
-        case .nodeGone:
-            String(localized: "The Node.js the Host Helper was set up with has gone from this Host. Repair it from this Host's details.")
-        case .notOnWindows: String(localized: "Usage comes with the Host Helper, which is not available on native Windows yet.")
-        }
-    }
-
+extension AgentUsageHostHelperNeed {
     var exclusion: AgentUsageExclusion {
         switch self {
         case .notInstalled: .needsHostHelper

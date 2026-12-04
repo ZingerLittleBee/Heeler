@@ -6,7 +6,14 @@ import Testing
 /// Changes over a cellular-like link (#395): the calibration of the git
 /// deadline and the Host-side caps, and an overrun that must stay a Changes
 /// failure rather than become a link failure.
-extension WeakNetworkE2ETests {
+@Suite(
+    "Weak network Changes e2e",
+    .enabled(
+        if: RealSSHFixture.gate(HeelerSSHTransportBehaviorEnvironment.current != nil),
+        "requires the disposable impairment proxy fixture"),
+    .serialized,
+    E2ESuiteScope())
+struct WeakNetworkChangesE2ETests {
     /// A Checkout whose status overflows the status cap, and one file whose
     /// patch overflows the Load More cap, read over loopback for reference and
     /// then over the cellular-like profile, directly and behind the Jump Host.
@@ -153,7 +160,7 @@ extension WeakNetworkE2ETests {
             let elapsed = started.duration(to: .now)
             #expect(store.phase == .timedOut)
             #expect(elapsed >= deadline && elapsed < deadline + .seconds(5), "timed out after \(elapsed)")
-            print("[changes-field] overrun deadline=\(deadline) timed-out-after=\(ChangesFieldCheckout.milliseconds(elapsed))")
+            print("[changes-field] overrun deadline=\(deadline) timed-out-after=\(ChangesFieldMeasurement.milliseconds(elapsed))")
 
             let drainDeadline = ContinuousClock.now + .seconds(15)
             var openExecs: Int? = 1
@@ -260,8 +267,8 @@ extension WeakNetworkE2ETests {
             "\(route.label): the Host's own run of the Changes script took \(changes.host)")
         print(
             "[changes-field] route=\(route.label) read=changes"
-                + " elapsed=\(ChangesFieldCheckout.milliseconds(changes.elapsed))"
-                + " host=\(ChangesFieldCheckout.milliseconds(changes.host))"
+                + " elapsed=\(ChangesFieldMeasurement.milliseconds(changes.elapsed))"
+                + " host=\(ChangesFieldMeasurement.milliseconds(changes.host))"
                 + " wire-bytes=\(isImpaired ? String(changesWire) : "-")"
                 + " files=\(read.changes.files.count)")
 
@@ -293,8 +300,8 @@ extension WeakNetworkE2ETests {
         }
         print(
             "[changes-field] route=\(route.label) read=patch-extended"
-                + " elapsed=\(ChangesFieldCheckout.milliseconds(patchRead.elapsed))"
-                + " host=\(ChangesFieldCheckout.milliseconds(patchRead.host))"
+                + " elapsed=\(ChangesFieldMeasurement.milliseconds(patchRead.elapsed))"
+                + " host=\(ChangesFieldMeasurement.milliseconds(patchRead.host))"
                 + " wire-bytes=\(isImpaired ? String(patchWire) : "-")"
                 + " lines=\(patch.files.flatMap(\.hunks).flatMap(\.lines).count)")
     }
@@ -321,7 +328,7 @@ extension WeakNetworkE2ETests {
                 printf '\\n%s%s,%s\\n' '\(hostTimeMarker)' "$__heeler_field_t0" "$__heeler_field_t1" >&2
 
                 """.utf8)
-        let (result, elapsed) = try await ChangesFieldCheckout.timed {
+        let (result, elapsed) = try await ChangesFieldMeasurement.timed {
             try await transport.runGitScript(timed)
         }
         let marker = try #require(

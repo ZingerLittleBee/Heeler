@@ -1768,7 +1768,7 @@ struct OverlayTransportRouteTests {
                 releases.append(0)
                 return releases.count - 1
             }
-            return OverlayDialedStream(descriptor: descriptors[0]) {
+            return OverlayStream(descriptor: descriptors[0]) {
                 releases.withLock { $0[index] += 1 }
             }
         }

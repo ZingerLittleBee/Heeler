@@ -31,6 +31,8 @@ package final class ManualClock: @unchecked Sendable {
     private var parked: [ParkedSleep] = []
     private var parkWatchers: [ParkWatcher] = []
 
+    package init() {}
+
     package var sleeps: [Duration] { lock.withLock { recorded } }
 
     /// Moves time on and wakes every parked sleep it passed, earliest

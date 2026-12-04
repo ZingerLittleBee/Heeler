@@ -80,7 +80,7 @@ struct SSHSourcePolicyTests {
     /// inside CryptoKit. Nothing serializes the private half towards SSH.
     @Test("the transport signs through CryptoKit rather than exporting a key")
     func transportPassesOnlyPublicKeyAndSigner() throws {
-        let adapter = try Self.read("Sources/Heeler/Transport/HeelerSSHTransport.swift")
+        let adapter = try Self.read("Packages/HeelerKit/Sources/HeelerTransport/HeelerSSHTransport.swift")
 
         #expect(adapter.contains("publicKeyBlob"))
         #expect(!adapter.contains("privateKey.rawRepresentation"))

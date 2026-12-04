@@ -11,6 +11,10 @@ let package = Package(
     products: [
         .library(name: "HeelerCore", targets: ["HeelerCore"]),
         .library(name: "HeelerChatCore", targets: ["HeelerChatCore"]),
+        .library(name: "HeelerTransport", targets: ["HeelerTransport"]),
+    ],
+    dependencies: [
+        .package(path: "../HeelerSSH"),
     ],
     targets: [
         .target(
@@ -22,6 +26,17 @@ let package = Package(
         .target(
             name: "HeelerChatCore",
             dependencies: ["HeelerCore"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .target(
+            name: "HeelerTransport",
+            dependencies: [
+                "HeelerCore",
+                "HeelerChatCore",
+                .product(name: "HeelerSSH", package: "HeelerSSH"),
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]
@@ -42,6 +57,21 @@ let package = Package(
                 .swiftLanguageMode(.v6),
             ]
         ),
+        .target(
+            name: "HeelerTransportTestSupport",
+            dependencies: [
+                "HeelerCore",
+                "HeelerChatCore",
+                "HeelerTransport",
+                "HeelerCoreTestSupport",
+                "HeelerChatCoreTestSupport",
+                .product(name: "HeelerSSH", package: "HeelerSSH"),
+            ],
+            path: "Tests/HeelerTransportTestSupport",
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
         .testTarget(
             name: "HeelerCoreTests",
             dependencies: ["HeelerCore", "HeelerCoreTestSupport"],
@@ -52,6 +82,36 @@ let package = Package(
         .testTarget(
             name: "HeelerChatCoreTests",
             dependencies: ["HeelerCore", "HeelerChatCore", "HeelerCoreTestSupport", "HeelerChatCoreTestSupport"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
+            name: "HeelerTransportTests",
+            dependencies: [
+                "HeelerCore",
+                "HeelerChatCore",
+                "HeelerTransport",
+                "HeelerCoreTestSupport",
+                "HeelerChatCoreTestSupport",
+                "HeelerTransportTestSupport",
+                .product(name: "HeelerSSH", package: "HeelerSSH"),
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
+            name: "HeelerTransportE2ETests",
+            dependencies: [
+                "HeelerCore",
+                "HeelerChatCore",
+                "HeelerTransport",
+                "HeelerCoreTestSupport",
+                "HeelerChatCoreTestSupport",
+                "HeelerTransportTestSupport",
+                .product(name: "HeelerSSH", package: "HeelerSSH"),
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]

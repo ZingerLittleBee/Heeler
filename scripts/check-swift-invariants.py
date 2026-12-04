@@ -24,6 +24,7 @@ SWIFT_TOKEN_RE = re.compile(
 HEELER_SSH_IMPORT_RE = re.compile(r"^\s*(?:@\w+\s+)*import\s+HeelerSSH\b", re.MULTILINE)
 ALLOWED_HEELER_SSH_PREFIXES = (
     "Sources/Heeler/Transport/",
+    "Packages/HeelerKit/Sources/HeelerTransport/",
 )
 ALLOWED_HEELER_SSH_FILES = frozenset({
     "Sources/Heeler/Pairing/SSHPairingConnector.swift",
