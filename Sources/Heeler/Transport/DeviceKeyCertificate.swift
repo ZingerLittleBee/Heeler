@@ -23,6 +23,9 @@ struct DeviceKeyCertificate: Sendable, Equatable {
     private static let userCertType: UInt32 = 1
     private static let maxExpiringSoonLead: TimeInterval = 24 * 60 * 60
     private static let defaultExpiringSoonLead: TimeInterval = 60 * 60
+    private static let maxWireBlobBytes = 65_536
+    private static let maxPrincipals = 256
+    private static let maxDisplaySeconds: Double = 365.0 * 99.0 * 86_400.0
 
     let wireBlob: Data
     let publicKeyRaw: Data
@@ -49,6 +52,9 @@ struct DeviceKeyCertificate: Sendable, Equatable {
     }
 
     init(wireBlob: Data, matching deviceKey: DeviceKey? = nil) throws {
+        guard wireBlob.count <= Self.maxWireBlobBytes else {
+            throw DeviceKeyCertificateError.invalidFormat
+        }
         var reader = WireReader(wireBlob)
         let certTypeName = try reader.readUTF8String()
         guard certTypeName == Self.algorithm else {
@@ -68,19 +74,38 @@ struct DeviceKeyCertificate: Sendable, Equatable {
             throw DeviceKeyCertificateError.notUserCertificate(certType)
         }
         let keyID = try reader.readUTF8String()
+        guard !keyID.utf8.contains(0) else {
+            throw DeviceKeyCertificateError.invalidFormat
+        }
         let principalsBlob = try reader.readString()
         var principalsReader = WireReader(principalsBlob)
         var principals: [String] = []
         while !principalsReader.isAtEnd {
-            principals.append(try principalsReader.readUTF8String())
+            guard principals.count < Self.maxPrincipals else {
+                throw DeviceKeyCertificateError.invalidFormat
+            }
+            let principal = try principalsReader.readUTF8String()
+            guard !principal.utf8.contains(0) else {
+                throw DeviceKeyCertificateError.invalidFormat
+            }
+            principals.append(principal)
         }
         let validAfter = try reader.readUInt64()
         let validBefore = try reader.readUInt64()
+        guard validAfter <= validBefore else {
+            throw DeviceKeyCertificateError.invalidFormat
+        }
         _ = try reader.readString()  // critical options
         _ = try reader.readString()  // extensions
-        _ = try reader.readString()  // reserved
-        _ = try reader.readString()  // signature key (CA public key)
-        _ = try reader.readString()  // signature
+        let reserved = try reader.readString()
+        guard reserved.isEmpty else {
+            throw DeviceKeyCertificateError.invalidFormat
+        }
+        let signatureKey = try reader.readString()
+        let signature = try reader.readString()
+        guard !signatureKey.isEmpty, !signature.isEmpty else {
+            throw DeviceKeyCertificateError.invalidFormat
+        }
         guard reader.isAtEnd else {
             throw DeviceKeyCertificateError.trailingData
         }
@@ -145,7 +170,13 @@ struct DeviceKeyCertificate: Sendable, Equatable {
 
     /// Concise relative countdown/elapsed label (e.g. "5h 12m", "45m", "< 1m").
     static func formatDuration(seconds rawSeconds: TimeInterval) -> String {
-        let seconds = max(0, Int(rawSeconds.rounded(.down)))
+        guard rawSeconds.isFinite, rawSeconds > 0 else {
+            return String(localized: "< 1m")
+        }
+        if rawSeconds >= Self.maxDisplaySeconds {
+            return String(localized: "> 99y")
+        }
+        let seconds = Int(rawSeconds.rounded(.down))
         if seconds < 60 {
             return String(localized: "< 1m")
         }

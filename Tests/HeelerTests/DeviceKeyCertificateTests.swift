@@ -175,6 +175,67 @@ struct DeviceKeyCertificateTests {
         #expect(longCert.isExpiringSoon(at: Date(timeIntervalSince1970: TimeInterval(longEnd - 12 * 3_600))))
     }
 
+    @Test func extremeTimestampsDoNotOverflow() throws {
+        let key = DeviceKey(privateKey: Curve25519.Signing.PrivateKey())
+        let raw = key.privateKey.publicKey.rawRepresentation
+        let now = Date(timeIntervalSince1970: 1_767_225_600)
+
+        let farFutureCert = try DeviceKeyCertificate(
+            wireBlob: makeCertificateBlob(
+                publicKeyRaw: raw,
+                validAfter: 0,
+                validBefore: UInt64.max - 1),
+            matching: key)
+        #expect(farFutureCert.validity(at: now) == .valid)
+        #expect(farFutureCert.expirySummary(at: now).contains("> 99y"))
+
+        let notYetValidFarFuture = try DeviceKeyCertificate(
+            wireBlob: makeCertificateBlob(
+                publicKeyRaw: raw,
+                validAfter: UInt64.max,
+                validBefore: UInt64.max),
+            matching: key)
+        #expect(notYetValidFarFuture.expirySummary(at: now).contains("> 99y"))
+        #expect(DeviceKeyCertificate.formatDuration(seconds: .infinity) == "< 1m")
+        #expect(DeviceKeyCertificate.formatDuration(seconds: .nan) == "< 1m")
+        #expect(DeviceKeyCertificate.formatDuration(seconds: -50) == "< 1m")
+    }
+
+    @Test func rejectsMalformedHardeningCases() throws {
+        let key = DeviceKey(privateKey: Curve25519.Signing.PrivateKey())
+        let raw = key.privateKey.publicKey.rawRepresentation
+
+        #expect(throws: DeviceKeyCertificateError.invalidFormat) {
+            _ = try DeviceKeyCertificate(
+                wireBlob: makeCertificateBlob(publicKeyRaw: raw, validAfter: 2_000, validBefore: 1_000),
+                matching: key)
+        }
+
+        #expect(throws: DeviceKeyCertificateError.invalidFormat) {
+            _ = try DeviceKeyCertificate(
+                wireBlob: makeCertificateBlob(publicKeyRaw: raw, keyID: "bad\0id"),
+                matching: key)
+        }
+
+        #expect(throws: DeviceKeyCertificateError.invalidFormat) {
+            _ = try DeviceKeyCertificate(
+                wireBlob: makeCertificateBlob(publicKeyRaw: raw, principals: ["ok", "bad\0user"]),
+                matching: key)
+        }
+
+        let tooMany = (0..<257).map { "u\($0)" }
+        #expect(throws: DeviceKeyCertificateError.invalidFormat) {
+            _ = try DeviceKeyCertificate(
+                wireBlob: makeCertificateBlob(publicKeyRaw: raw, principals: tooMany),
+                matching: key)
+        }
+
+        let oversized = Data(repeating: 0x00, count: 65_537)
+        #expect(throws: DeviceKeyCertificateError.invalidFormat) {
+            _ = try DeviceKeyCertificate(wireBlob: oversized, matching: key)
+        }
+    }
+
     @Test func formatsDurationsAndExpirySummaries() throws {
         #expect(DeviceKeyCertificate.formatDuration(seconds: 30) == "< 1m")
         #expect(DeviceKeyCertificate.formatDuration(seconds: 45 * 60) == "45m")

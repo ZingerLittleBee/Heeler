@@ -449,8 +449,7 @@ device_key_seed="$("$fixture_python" "$repo_root/scripts/fixtures/openssh-ed2551
 cp "$fixture_dir/device_key.pub" "$fixture_dir/authorized_keys"
 ssh-keygen -q -t ed25519 -N '' -C heeler-ci-user-ca -f "$fixture_dir/user_ca"
 ssh-keygen -q -s "$fixture_dir/user_ca" -I heeler-ci-cert -n "$fixture_username" -V -1m:+1h "$fixture_dir/device_key.pub"
-user_certificate="$(tr -d '
-' < "$fixture_dir/device_key-cert.pub")"
+user_certificate="$(tr -d '\r\n' < "$fixture_dir/device_key-cert.pub")"
 
 /usr/bin/openssl genrsa -out "$fixture_dir/rsa_key.pem" 3072 >/dev/null 2>&1
 chmod 600 "$fixture_dir/rsa_key.pem"
