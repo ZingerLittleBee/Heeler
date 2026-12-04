@@ -48977,6 +48977,29 @@
         }
       }
     },
+    "Opens in Chat" : {
+      "comment" : "VoiceOver value of an Agent in the Terminals grid whose detail opens on Chat.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットで開きます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在对话中打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在對話中開啟"
+          }
+        }
+      }
+    },
     "Opens in a preview" : {
       "localizations" : {
         "ja" : {

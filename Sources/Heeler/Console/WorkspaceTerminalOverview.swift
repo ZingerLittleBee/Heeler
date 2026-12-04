@@ -66,6 +66,7 @@ struct WorkspaceTerminalOverview: View {
     let terminals: [ConsoleTerminal]
     let selectedPaneID: String
     let agentStatus: @MainActor (ConsoleTerminal) -> AgentStatus?
+    let opensOnChat: @MainActor (ConsoleTerminal) -> Bool
     let screenColors: TerminalScreenColors
     let themeColors: ThemeColors
     var isCreatingTerminal = false
@@ -175,6 +176,7 @@ struct WorkspaceTerminalOverview: View {
         let isSelected = terminal.paneID == selectedPaneID
         let name = WorkspaceTerminalDrawer.rowName(for: terminal)
         let status = agentStatus(terminal)
+        let marksChat = terminal.isAgent && opensOnChat(terminal)
         return Button {
             onSelect(terminal)
         } label: {
@@ -182,6 +184,9 @@ struct WorkspaceTerminalOverview: View {
                 thumbnail(for: terminal)
                     .frame(maxWidth: .infinity)
                     .aspectRatio(aspectRatio, contentMode: .fit)
+                    .overlay(alignment: .topTrailing) {
+                        if marksChat { chatMark }
+                    }
                     .clipShape(.rect(cornerRadius: Self.cornerRadius, style: .continuous))
                     .overlay { outline(isSelected: isSelected) }
                     .hoverEffect(.lift)
@@ -194,8 +199,22 @@ struct WorkspaceTerminalOverview: View {
         .accessibilityLabel(
             terminal.isAgent
                 ? String(localized: "Agent, \(name.title)") : String(localized: "Terminal, \(name.title)"))
-        .accessibilityValue(spokenValue(for: terminal, tab: name.tab, status: status))
+        .accessibilityValue(spokenValue(for: terminal, tab: name.tab, status: status, opensOnChat: marksChat))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var chatMark: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "text.bubble")
+            Text("Chat")
+        }
+        .font(.caption2.weight(.semibold))
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(.regularMaterial, in: .capsule)
+        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1) }
+        .padding(6)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -284,9 +303,16 @@ struct WorkspaceTerminalOverview: View {
         }
     }
 
-    private func spokenValue(for terminal: ConsoleTerminal, tab: String?, status: AgentStatus?) -> String {
+    private func spokenValue(
+        for terminal: ConsoleTerminal, tab: String?, status: AgentStatus?, opensOnChat: Bool
+    ) -> String {
         if terminal.isAgent {
-            return status?.displayTitle ?? ""
+            let chat = opensOnChat
+                ? String(
+                    localized: "Opens in Chat",
+                    comment: "VoiceOver value of an Agent in the Terminals grid whose detail opens on Chat.")
+                : nil
+            return [status?.displayTitle, chat].compactMap { $0 }.joined(separator: ", ")
         }
         let path = terminal.displayCwd.isEmpty ? String(localized: "Path unavailable") : terminal.displayCwd
         let tab = tab ?? terminal.displayTabTitle
@@ -315,6 +341,7 @@ struct WorkspaceTerminalOverviewCover: ViewModifier {
                     terminals: drawer.terminals,
                     selectedPaneID: drawer.selectedPaneID,
                     agentStatus: drawer.agentStatus,
+                    opensOnChat: drawer.opensOnChat,
                     screenColors: screenColors,
                     themeColors: themeColors,
                     isCreatingTerminal: drawer.isCreatingTerminal,

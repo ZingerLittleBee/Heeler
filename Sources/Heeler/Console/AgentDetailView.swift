@@ -788,7 +788,11 @@ struct AgentDetailView: View {
                 ? nil : { createWorkspaceTerminal(fresh: true) },
             isCreatingTerminal: isResolvingTerminal,
             readScreen: { [console] paneID in try await console.readTerminalScreen(paneID, on: hostID) },
-            agentStatus: { [console] target in console.agentStatus(of: target) })
+            agentStatus: { [console] target in console.agentStatus(of: target) },
+            opensOnChat: { target in
+                guard let agentID = target.agentID else { return false }
+                return agentID == agent.id ? effectiveSurface == .chat : opensOnChat(agentID)
+            })
     }
 
     private var workspaceShells: [ConsoleTerminal] {
