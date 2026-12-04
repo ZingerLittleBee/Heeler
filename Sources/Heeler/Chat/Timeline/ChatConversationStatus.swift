@@ -535,7 +535,6 @@ enum ChatSurfacePresentation: Equatable {
 
 /// One line over Chat's conversation, before the view adds its action.
 enum ChatBannerLine: Equatable, Identifiable {
-    case connecting(showingSavedMessages: Bool)
     case notConnected(showingSavedMessages: Bool)
     case readFailure(TransportError)
     case readTimedOut(showingSavedMessages: Bool)
@@ -546,7 +545,7 @@ enum ChatBannerLine: Equatable, Identifiable {
     var id: String {
         switch self {
         case .departure: "departure"
-        case .connecting, .notConnected: "host"
+        case .notConnected: "host"
         case .readFailure, .readTimedOut: "read"
         case .unavailable: "unavailable"
         case .launch: "launch"
@@ -563,7 +562,7 @@ enum ChatBannerLine: Equatable, Identifiable {
         let showingSaved = conversation?.transcript.entries.isEmpty == false
         switch hostStatus {
         case .connected?: break
-        case .connecting?, .reconnecting?: return [.connecting(showingSavedMessages: showingSaved)]
+        case .connecting?, .reconnecting?: return []
         default: return [.notConnected(showingSavedMessages: showingSaved)]
         }
         guard let conversation else { return [] }
@@ -605,12 +604,6 @@ enum ChatBannerLine: Equatable, Identifiable {
 
     var text: String {
         switch self {
-        // A Host that accepts the connection and never answers keeps this
-        // line up, so it says the rows below are the saved ones.
-        case .connecting(let showingSavedMessages):
-            showingSavedMessages
-                ? String(localized: "Connecting to the Host… Showing saved messages.")
-                : String(localized: "Connecting to the Host…")
         case .notConnected(let showingSavedMessages):
             showingSavedMessages
                 ? String(localized: "Not connected. Showing saved messages.")
@@ -638,7 +631,6 @@ enum ChatBannerLine: Equatable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .connecting: "wifi"
         case .notConnected: "wifi.slash"
         case .readFailure: "exclamationmark.triangle"
         case .readTimedOut: ChatReadTimeoutView.systemImage
@@ -650,7 +642,6 @@ enum ChatBannerLine: Equatable, Identifiable {
 
     var showsProgress: Bool {
         switch self {
-        case .connecting: true
         case .unavailable(let reason, _): reason.isWaiting
         case .departure(let departure): departure == .restarting
         case .notConnected, .readFailure, .readTimedOut, .launch: false

@@ -937,7 +937,7 @@ struct AgentChatSurfaceView: View {
             var banner = Banner(
                 id: line.id, systemImage: line.systemImage, text: line.text, showsProgress: line.showsProgress)
             switch line {
-            case .connecting, .notConnected:
+            case .notConnected:
                 break
             case .readFailure:
                 banner.actionTitle = String(localized: "Retry")

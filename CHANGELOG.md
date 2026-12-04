@@ -26,6 +26,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Hide the **Connecting to the Host…** banner below the **Chat** header while a Host is connecting or reconnecting, since the header title already shows the reconnecting spinner and status. (PR #996)
 - Tap a Snippet in the **Snippets** sheet to insert it into the active input and close the sheet, and touch and hold a Snippet for **Edit** and **Delete**. Tapping a row while **Edit** mode is active still opens its editor. (PR #994)
 - Price `gpt-6-astra-healthcare`, `gpt-6.1-sol-healthcare`, `gpt-6.2-astra-healthcare` and `gpt-6.2-sol-healthcare` in Token Usage, and use the current, higher rates for `gemini-4-argon`, `gemini-4-carbon`, `gpt-5.6`, `gpt-5.6-sol` and `gpt-daybreak-blue-latest`. `claude-opus-4-8` Fast mode, which Anthropic removed, is no longer priced (price table 2026-12-03, in plugin 0.11.0 and Host Helper 0.5.17). (PR #984)
 - Find **New Agent**, **Rename Agent**, **Rename Workspace**, **Worktree Details** and **Close Agent** under **Agent** in the **More** menu at the top of an Agent's detail, so **Chat** offers them without bringing up the keyboard. The Composer's own **More** button is gone: its **Skills** and **Snippets** are in the Composer's **+** menu, and **Terminals** in the top **More** menu takes the place of **Open Terminal**. **Terminals**, **Changes** and **Files** sit side by side at the top of that menu, so it fits without scrolling.

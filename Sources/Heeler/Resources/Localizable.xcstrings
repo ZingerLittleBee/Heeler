@@ -18714,50 +18714,6 @@
         }
       }
     },
-    "Connecting to the Host…" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストに接続中…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在连接主机…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在連線到主機…"
-          }
-        }
-      }
-    },
-    "Connecting to the Host… Showing saved messages." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストに接続中… 保存済みのメッセージを表示しています。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在连接主机… 当前显示已保存的消息。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在連線到主機…顯示已儲存的訊息。"
-          }
-        }
-      }
-    },
     "Connecting…" : {
       "localizations" : {
         "ja" : {
