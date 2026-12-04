@@ -74,11 +74,19 @@ struct WorkspaceTerminalOverview: View {
     var onNewTerminal: (() -> Void)?
     let onClose: () -> Void
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var previews = TerminalPreviewStore()
-    @ScaledMetric(relativeTo: .footnote) private var minimumColumnWidth: CGFloat = 150
+    @ScaledMetric(relativeTo: .footnote) private var compactColumnWidth: CGFloat = 150
+    @ScaledMetric(relativeTo: .footnote) private var regularColumnWidth: CGFloat = 220
+    @ScaledMetric(relativeTo: .footnote) private var landscapeColumnWidth: CGFloat = 230
 
-    static let thumbnailAspectRatio: CGFloat = 172.0 / 226.0
+    private static let portraitAspectRatio: CGFloat = 172.0 / 226.0
+    private static let landscapeAspectRatio: CGFloat = 4.0 / 3.0
     private static let cornerRadius: CGFloat = 16
+
+    private var isRegular: Bool {
+        horizontalSizeClass == .regular
+    }
 
     private var ordered: [ConsoleTerminal] {
         WorkspaceTerminalDrawer.ordered(terminals)
@@ -95,25 +103,8 @@ struct WorkspaceTerminalOverview: View {
     var body: some View {
         let ordered = ordered
         NavigationStack {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVGrid(
-                        columns: [GridItem(
-                            .adaptive(minimum: minimumColumnWidth, maximum: 280), spacing: 14, alignment: .top)],
-                        spacing: 22
-                    ) {
-                        ForEach(ordered) { @Sendable terminal in
-                            MainActorContent {
-                                card(terminal)
-                                    .id(terminal.paneID)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 24)
-                }
-                .onAppear { proxy.scrollTo(selectedPaneID, anchor: .center) }
+            GeometryReader { geometry in
+                grid(ordered, isLandscape: geometry.size.width > geometry.size.height)
             }
             .background(themeColors.background.ignoresSafeArea())
             .navigationTitle("Terminals")
@@ -124,6 +115,30 @@ struct WorkspaceTerminalOverview: View {
         .wearsTheme(themeColors)
         .task(id: ordered.map(\.paneID)) {
             await previews.refresh(ordered.map(\.paneID), read: readScreen)
+        }
+    }
+
+    private func grid(_ ordered: [ConsoleTerminal], isLandscape: Bool) -> some View {
+        let columnWidth = isLandscape ? landscapeColumnWidth : isRegular ? regularColumnWidth : compactColumnWidth
+        let aspectRatio = isLandscape ? Self.landscapeAspectRatio : Self.portraitAspectRatio
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: columnWidth), spacing: isRegular ? 20 : 14, alignment: .top)],
+                    spacing: isRegular ? 28 : 22
+                ) {
+                    ForEach(ordered) { @Sendable terminal in
+                        MainActorContent {
+                            card(terminal, aspectRatio: aspectRatio)
+                                .id(terminal.paneID)
+                        }
+                    }
+                }
+                .padding(.horizontal, isRegular ? 20 : 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+            }
+            .onAppear { proxy.scrollTo(selectedPaneID, anchor: .center) }
         }
     }
 
@@ -156,7 +171,7 @@ struct WorkspaceTerminalOverview: View {
         }
     }
 
-    private func card(_ terminal: ConsoleTerminal) -> some View {
+    private func card(_ terminal: ConsoleTerminal, aspectRatio: CGFloat) -> some View {
         let isSelected = terminal.paneID == selectedPaneID
         let name = WorkspaceTerminalDrawer.rowName(for: terminal)
         let status = agentStatus(terminal)
@@ -166,7 +181,7 @@ struct WorkspaceTerminalOverview: View {
             VStack(alignment: .leading, spacing: 9) {
                 thumbnail(for: terminal)
                     .frame(maxWidth: .infinity)
-                    .aspectRatio(Self.thumbnailAspectRatio, contentMode: .fit)
+                    .aspectRatio(aspectRatio, contentMode: .fit)
                     .clipShape(.rect(cornerRadius: Self.cornerRadius, style: .continuous))
                     .overlay { outline(isSelected: isSelected) }
                     .hoverEffect(.lift)
