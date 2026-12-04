@@ -17,6 +17,12 @@ settings:
     SWIFT_EMIT_LOC_STRINGS: "YES"
     DEVELOPMENT_TEAM: 9VM4RM39R3
     CODE_SIGN_STYLE: Automatic
+  configs:
+    Release:
+      SWIFT_OPTIMIZATION_LEVEL: "-Osize"
+      LLVM_LTO: YES_THIN
+      SWIFT_LTO: YES_THIN
+      SWIFT_REFLECTION_METADATA_LEVEL: without-names
 
 packages:
   # Repository-local package owning the libssh2/OpenSSL implementation and
@@ -60,16 +66,6 @@ targets:
       - Sources/HeelerWidgets/AgentLiveActivityWidget.swift
       - Sources/HeelerWidgets/AgentActivityDecryptor.swift
       - Sources/HeelerWidgets/Usage/UsageWidgetViews.swift
-      # Audited third-party notices + inventory.json (#161). Folder reference
-      # preserves the Notices/ subdirectory the catalogue resolves against.
-      - path: Sources/Heeler/Resources/Notices
-        type: folder
-        buildPhase: resources
-      # The Host Helper the app installs on a herdr-core Host (ADR 0033). A
-      # folder reference keeps its tree whole; its manifest names every file.
-      - path: plugin/helper
-        type: folder
-        buildPhase: resources
       # Heeler's Claude Code hook script, placed on a tmux Host apart from the
       # Helper (ADR 0046).
       - path: plugin/claude-code
@@ -175,10 +171,12 @@ targets:
       - package: HeelerSSH
       - package: HeelerOverlay
       - package: GhosttyTerminal
-      - package: GhosttyTerminal
-        product: GhosttyTheme
       - target: HeelerNotificationService
       - target: HeelerWidgets
+    postBuildScripts:
+      - name: Pack Bundled Resources
+        script: python3 "${SRCROOT}/scripts/pack-bundled-resources.py" "${SRCROOT}" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+        basedOnDependencyAnalysis: false
 
   # Decrypts Agent Notifications before display (ADR 0008, #71). A thin
   # shell: the logic lives in HeelerNotificationCore, tested from the app
@@ -190,10 +188,6 @@ targets:
     sources:
       - Sources/HeelerNotificationService
       - Sources/HeelerNotificationCore
-      # The extension renders notification copy from HeelerNotificationCore,
-      # and an extension only localizes against the resources inside its own
-      # bundle.
-      - Sources/Heeler/Resources/Localizable.xcstrings
       - Sources/Heeler/Support/Base64URL.swift
       - Sources/Heeler/Transport/SecretStore.swift
       # For AgentStatus; Foundation-only by construction (JSONValue is the
@@ -238,10 +232,6 @@ targets:
     platform: iOS
     sources:
       - Sources/HeelerWidgets
-      # The app's String Catalog, compiled into this extension's bundle too:
-      # the widgets and the Live Activity render their text here, and an
-      # extension only localizes against the resources inside its own bundle.
-      - Sources/Heeler/Resources/Localizable.xcstrings
       - Sources/HeelerActivityCore
       - Sources/HeelerNotificationCore
       # Usage formats and the snapshot the app writes for the Usage widgets.

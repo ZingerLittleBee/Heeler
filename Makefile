@@ -180,7 +180,7 @@ watch-ios-device: ## Watch iOS code and install to a connected iPhone/iPad
 		--watch Packages/HeelerSSH/NativeSupport \
 		--watch Packages/HeelerSSH/Package.swift \
 		--watch project.yml \
-		--exts swift,h,modulemap,yml,plist,xcprivacy,entitlements,resolved,json,png,ttf \
+		--exts swift,h,modulemap,yml,plist,xcprivacy,entitlements,resolved,json,png,webp,ttf \
 		--debounce "$(IOS_WATCH_DEBOUNCE)" \
 		--on-busy-update queue \
 		-- make install DEVICE="$(DEVICE)"
@@ -218,7 +218,8 @@ archive: generate ## Archive locally for inspection (no distribution upload)
 	@# empty unless HEAD is pushed and only the build number is uncommitted.
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release \
 		-destination 'generic/platform=iOS' -archivePath $(ARCHIVE) \
-		-allowProvisioningUpdates HEELER_SOURCE_REVISION=$$(scripts/source-revision.sh) archive
+		-allowProvisioningUpdates SWIFT_OPTIMIZATION_LEVEL=-Osize \
+		HEELER_SOURCE_REVISION=$$(scripts/source-revision.sh) archive
 
 # Options are make variables, not flags: make eats `--dry-run` as its own -n and
 # rejects unknown long options, so a flag would never reach the recipe.
