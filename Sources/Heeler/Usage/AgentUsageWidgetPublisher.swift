@@ -27,19 +27,27 @@ final class AgentUsageWidgetPublisher {
 
     private actor Writer {
         private let store: UsageWidgetSnapshotStore
+        private var latestSequence: UInt64 = 0
         private var pending: UsageWidgetSnapshot?
-        private var isRunning = false
+        private var drainTask: Task<Void, Never>?
 
         init(store: UsageWidgetSnapshotStore) {
             self.store = store
         }
 
-        func enqueue(_ snapshot: UsageWidgetSnapshot) {
+        func enqueue(_ snapshot: UsageWidgetSnapshot, sequence: UInt64) {
+            guard sequence > latestSequence else { return }
+            latestSequence = sequence
             pending = snapshot
-            guard !isRunning else { return }
-            isRunning = true
-            Task.detached(priority: .utility) {
+            guard drainTask == nil else { return }
+            drainTask = Task.detached(priority: .utility) {
                 await self.drain()
+            }
+        }
+
+        func flush() async {
+            while let task = drainTask {
+                await task.value
             }
         }
 
@@ -50,7 +58,7 @@ final class AgentUsageWidgetPublisher {
                 WidgetCenter.shared.reloadTimelines(ofKind: UsageWidgetSnapshotStore.usageKind)
                 WidgetCenter.shared.reloadTimelines(ofKind: UsageWidgetSnapshotStore.limitsKind)
             }
-            isRunning = false
+            drainTask = nil
         }
     }
 
@@ -62,7 +70,9 @@ final class AgentUsageWidgetPublisher {
     private var hasLoaded = false
     private var published: UsageWidgetSnapshot?
     private var loadTask: Task<UsageWidgetSnapshot?, Never>?
-    private var pendingPublish: PendingPublish?
+    private var pendingPublishes: [PendingPublish] = []
+    private var nextWriteSequence: UInt64 = 0
+    private var lastEnqueueTask: Task<Void, Never>?
 
     convenience init() {
         self.init(
@@ -137,6 +147,21 @@ final class AgentUsageWidgetPublisher {
         commit(makeUsageOffSnapshot(hosts: records))
     }
 
+    func flush() async {
+        guard asyncIO else { return }
+        if !hasLoaded, loadTask != nil || !pendingPublishes.isEmpty {
+            await ensureLoadedAsync()
+        }
+        while true {
+            let targetSequence = nextWriteSequence
+            await lastEnqueueTask?.value
+            await writer?.flush()
+            if nextWriteSequence == targetSequence {
+                break
+            }
+        }
+    }
+
     private func makeUpdatingSnapshot(
         _ readings: [AgentUsageWidgetReading], updating records: [Host], previous: UsageWidgetSnapshot?, now: Date
     ) -> UsageWidgetSnapshot {
@@ -168,7 +193,12 @@ final class AgentUsageWidgetPublisher {
     }
 
     private func deferPublish(_ pending: PendingPublish) {
-        pendingPublish = pending
+        switch pending {
+        case .all, .usageOff:
+            pendingPublishes = [pending]
+        case .updating:
+            pendingPublishes.append(pending)
+        }
         startAsyncLoadIfNeeded()
     }
 
@@ -206,15 +236,22 @@ final class AgentUsageWidgetPublisher {
         published = loaded
         hasLoaded = true
         loadTask = nil
-        guard let pending = pendingPublish else { return }
-        pendingPublish = nil
-        switch pending {
-        case .all(let readings, let now):
-            commit(UsageWidgetSnapshot(readings: readings, previous: published, now: now))
-        case .updating(let readings, let records, let now):
-            commit(makeUpdatingSnapshot(readings, updating: records, previous: published, now: now))
-        case .usageOff(let records):
-            commit(makeUsageOffSnapshot(hosts: records))
+        let pending = pendingPublishes
+        pendingPublishes.removeAll()
+        guard !pending.isEmpty else { return }
+        var next = published
+        for item in pending {
+            switch item {
+            case .all(let readings, let now):
+                next = UsageWidgetSnapshot(readings: readings, previous: next, now: now)
+            case .updating(let readings, let records, let now):
+                next = makeUpdatingSnapshot(readings, updating: records, previous: next, now: now)
+            case .usageOff(let records):
+                next = makeUsageOffSnapshot(hosts: records)
+            }
+        }
+        if let next {
+            commit(next)
         }
     }
 
@@ -223,8 +260,10 @@ final class AgentUsageWidgetPublisher {
         guard next != current else { return }
         published = next
         if asyncIO, let writer {
-            Task.detached(priority: .utility) {
-                await writer.enqueue(next)
+            nextWriteSequence &+= 1
+            let sequence = nextWriteSequence
+            lastEnqueueTask = Task.detached(priority: .utility) {
+                await writer.enqueue(next, sequence: sequence)
             }
             return
         }

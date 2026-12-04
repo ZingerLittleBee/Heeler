@@ -201,7 +201,7 @@ final class HostLiveActivityCoordinator {
         settleTasks[hostID] = nil
         pendingDesired[hostID] = nil
         lastAgentDigests[hostID] = nil
-        guard didStart else { return }
+        guard didStart, !isBootstrapping else { return }
         if enabled {
             apply(hostID)
         } else {

@@ -148,7 +148,7 @@ struct ConsoleDeferredAuxiliaryHost: View {
                 deps: deps,
                 ui: ui,
                 usesSidebarNavigation: usesSidebarNavigation,
-                currentTab: currentTab(),
+                currentTab: currentTab,
                 shownListTab: shownListTab(),
                 settingsUnderHosts: settingsUnderHosts(),
                 isPresentingOverConsole: isPresentingOverConsole,
@@ -174,6 +174,11 @@ struct ConsoleDeferredAuxiliaryHost: View {
                 onCloseAgent: onCloseAgent,
                 onRemoveSavedChat: onRemoveSavedChat,
                 onWhatsNewAction: onWhatsNewAction)
+            .onAppear {
+                if !ui.didMountAuxiliaryHosts {
+                    ui.didMountAuxiliaryHosts = true
+                }
+            }
         } else {
             Color.clear
                 .task {
@@ -188,7 +193,7 @@ struct ConsoleAuxiliaryHosts: View {
     let deps: ConsoleDependencies
     let ui: ConsoleViewState
     let usesSidebarNavigation: Bool
-    let currentTab: ConsoleTab
+    let currentTab: () -> ConsoleTab
     let shownListTab: ConsoleTab
     let settingsUnderHosts: Bool
     let isPresentingOverConsole: @MainActor () -> Bool
@@ -273,7 +278,7 @@ struct ConsoleAuxiliaryHosts: View {
 private struct ConsoleSheetHost: View {
     let deps: ConsoleDependencies
     let ui: ConsoleViewState
-    let currentTab: ConsoleTab
+    let currentTab: () -> ConsoleTab
     let shownListTab: ConsoleTab
     let onSelectTab: (ConsoleTab) -> Void
     let onSelectAgent: (ConsoleAgent.ID) -> Void
@@ -380,7 +385,7 @@ private struct ConsoleSheetHost: View {
     private func showNextGitHubWriteReport() {
         Task { @MainActor in
             let isSheetUp = ui.isConsoleSheetUp
-            guard currentTab == .github, !isSheetUp, ui.gitHubWriteRequest == nil,
+            guard currentTab() == .github, !isSheetUp, ui.gitHubWriteRequest == nil,
                 let report = deps.console.gitHub.takeReport()
             else { return }
             ui.gitHubWriteRequest = GitHubWriteSheetRequest(
@@ -393,7 +398,7 @@ private struct ConsoleSheetDestinationView: View {
     let sheet: ConsoleActiveSheet
     let deps: ConsoleDependencies
     let ui: ConsoleViewState
-    let currentTab: ConsoleTab
+    let currentTab: () -> ConsoleTab
     let shownListTab: ConsoleTab
     let onSelectTab: (ConsoleTab) -> Void
     let onSelectAgent: (ConsoleAgent.ID) -> Void
@@ -580,7 +585,7 @@ private struct ConsoleSheetDestinationView: View {
         let filteredAgentIssues = ConsoleView.filteredHostIssues(
             hosts: deps.hosts, console: deps.console, hostFilter: filter)
         let sheetIssues =
-            shownListTab == .terminals && currentTab == .terminals
+            shownListTab == .terminals && currentTab() == .terminals
             ? ui.terminalPresentation.projection(hosts: deps.hosts.consoleHosts, console: deps.console)
                 .issues(filteredHostIDs: filter)
             : filteredAgentIssues
@@ -709,7 +714,7 @@ private struct ConsoleNavigationObservers: View {
     let deps: ConsoleDependencies
     let ui: ConsoleViewState
     let usesSidebarNavigation: Bool
-    let currentTab: ConsoleTab
+    let currentTab: () -> ConsoleTab
     let onPickFromList: (ConsoleSelection?) -> Void
     let onRouterPathChanged: ([ConsoleAgent.ID], [ConsoleAgent.ID]) -> Void
     let onRepeatLandings: () -> Void
@@ -738,10 +743,11 @@ private struct ConsoleNavigationObservers: View {
                     onPickFromList(pick.selection)
                     if ui.listPick == pick { ui.listPick = nil }
                 }
-                .onChange(of: deps.notificationRouter.path) { old, path in
-                    onRouterPathChanged(old, path)
+                .onChange(of: deps.notificationRouter.path, initial: true) { old, path in
+                    onRouterPathChanged(old == path ? [] : old, path)
                 }
-                .onChange(of: deps.notificationRouter.repeatLandings) {
+                .onChange(of: deps.notificationRouter.repeatLandings, initial: true) { _, landings in
+                    guard landings > 0 else { return }
                     onRepeatLandings()
                 }
                 .onChange(of: ui.isHostsTabSelected) { _, isSelected in
@@ -789,10 +795,10 @@ private struct ConsoleNavigationObservers: View {
 private struct ConsoleGitHubWriteWatcher: View {
     let store: GitHubStore
     let ui: ConsoleViewState
-    let currentTab: ConsoleTab
+    let currentTab: () -> ConsoleTab
 
     private var mayShowResult: Bool {
-        currentTab == .github && !ui.isConsoleSheetUp
+        currentTab() == .github && !ui.isConsoleSheetUp
     }
 
     var body: some View {
@@ -896,7 +902,7 @@ private struct ConsoleWhatsNewHost: View {
     let ui: ConsoleViewState
     let notificationRouter: AgentNotificationRouter
     let usesSidebarNavigation: Bool
-    let currentTab: ConsoleTab
+    let currentTab: () -> ConsoleTab
     let isPresentingOverConsole: @MainActor () -> Bool
     let onAction: @MainActor (WhatsNewAction) -> Void
 
@@ -917,7 +923,7 @@ private struct ConsoleWhatsNewHost: View {
     }
 
     private var isEligible: Bool {
-        hostUpdates?.isPromptDue != true && currentTab.isList
+        hostUpdates?.isPromptDue != true && currentTab().isList
             && (usesSidebarNavigation || (notificationRouter.path.isEmpty && ui.selectedTerminal == nil))
     }
 
@@ -950,6 +956,7 @@ extension ConsoleViewState {
         isConsoleSheetUp || tabRename != nil || gitHubWriteRequest != nil
             || pendingTabClose != nil || pendingSavedChatRemoval != nil || tabCloseError != nil
             || !console.outcomeNotices.isEmpty || listPick != nil || !router.path.isEmpty
+            || router.repeatLandings > 0
     }
 }
 

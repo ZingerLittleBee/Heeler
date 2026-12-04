@@ -6,6 +6,7 @@ final class LiveActivityHostPublisher {
         private let store: LiveActivityHostSnapshotStore
         private var hasLoaded = false
         private var published: LiveActivityHostSnapshot?
+        private var latestSequence: UInt64 = 0
         private var pending: LiveActivityHostSnapshot?
         private var isRunning = false
 
@@ -13,7 +14,9 @@ final class LiveActivityHostPublisher {
             self.store = store
         }
 
-        func enqueue(_ snapshot: LiveActivityHostSnapshot) {
+        func enqueue(_ snapshot: LiveActivityHostSnapshot, sequence: UInt64) {
+            guard sequence > latestSequence else { return }
+            latestSequence = sequence
             pending = snapshot
             guard !isRunning else { return }
             isRunning = true
@@ -42,6 +45,7 @@ final class LiveActivityHostPublisher {
     private let worker: Worker?
     private lazy var published: LiveActivityHostSnapshot? = store.read()
     private var lastSubmitted: LiveActivityHostSnapshot?
+    private var nextWriteSequence: UInt64 = 0
 
     convenience init() {
         self.init(store: LiveActivityHostSnapshotStore(), asyncIO: true)
@@ -64,8 +68,10 @@ final class LiveActivityHostPublisher {
         if asyncIO, let worker {
             guard snapshot != lastSubmitted else { return }
             lastSubmitted = snapshot
+            nextWriteSequence &+= 1
+            let sequence = nextWriteSequence
             Task.detached(priority: .utility) {
-                await worker.enqueue(snapshot)
+                await worker.enqueue(snapshot, sequence: sequence)
             }
             return
         }

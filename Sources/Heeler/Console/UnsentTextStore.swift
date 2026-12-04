@@ -81,10 +81,7 @@ final class UnsentTextStore {
     }
 
     var hostIDs: Set<Host.ID> {
-        guard isLoaded else {
-            if file != nil { startBackgroundLoadIfNeeded() }
-            return []
-        }
+        guard load() else { return [] }
         return Set(entries.keys.map(\.agent.hostID))
     }
 

@@ -402,7 +402,7 @@ private struct ConsoleAgentDetailHost: View {
     let deps: ConsoleDependencies
     let ui: ConsoleViewState
     let tab: ConsoleTab
-    let currentTab: ConsoleTab
+    let currentTab: () -> ConsoleTab
     let makeDetailBuilderPass: (ScenePhase) -> Int
     let sceneRouting: AgentSceneRouting?
     let shellRoute: Binding<WorkspaceTerminalRoute?>
@@ -434,10 +434,10 @@ private struct ConsoleAgentDetailHost: View {
                 keyboardHandoff: ui.keyboardHandoff,
                 keyboardInset: ui.keyboardInset,
                 stage: AgentDetailStage(
-                    isVisible: { [notificationRouter = deps.notificationRouter, console = deps.console] in
+                    isVisible: { [notificationRouter = deps.notificationRouter, console = deps.console, currentTab] in
                         notificationRouter.path.last == id
                             && console.detailAgent(for: id) != nil
-                            && currentTab == tab
+                            && currentTab() == tab
                     },
                     hostID: id.hostID,
                     console: deps.console,
@@ -474,7 +474,7 @@ private struct ConsoleTerminalDetailHost: View {
     let deps: ConsoleDependencies
     let ui: ConsoleViewState
     let tab: ConsoleTab
-    let currentTab: ConsoleTab
+    let currentTab: () -> ConsoleTab
     let onSelectAgent: (ConsoleAgent.ID) -> Void
     let onSelectTerminal: (ConsoleTerminal) -> Void
     let onBack: () -> Void
@@ -489,10 +489,10 @@ private struct ConsoleTerminalDetailHost: View {
             activity: deps.activity,
             onSelectAgent: onSelectAgent,
             onSelectTerminal: onSelectTerminal,
-            isSelected: {
+            isSelected: { [ui, deps, currentTab] in
                 ui.selectedTerminal?.id == selectedTerminal.id
                     && deps.notificationRouter.path.isEmpty
-                    && currentTab == tab
+                    && currentTab() == tab
             },
             keyboardHandoff: ui.keyboardHandoff,
             agentSurface: deps.detailSurface,
@@ -961,7 +961,7 @@ extension ConsoleView {
                     deps: deps,
                     ui: ui,
                     tab: tab,
-                    currentTab: currentTab,
+                    currentTab: { currentTab },
                     makeDetailBuilderPass: { detailBuilderPass(scenePhase: $0) },
                     sceneRouting: sceneRouting,
                     shellRoute: shellRoute(over: id),
@@ -980,7 +980,7 @@ extension ConsoleView {
                 deps: deps,
                 ui: ui,
                 tab: tab,
-                currentTab: currentTab,
+                currentTab: { currentTab },
                 onSelectAgent: { selectAgent($0) },
                 onSelectTerminal: { openTerminal($0, from: tab) },
                 onBack: { clearSelection() })

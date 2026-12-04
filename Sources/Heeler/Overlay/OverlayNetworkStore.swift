@@ -172,6 +172,7 @@ final class OverlayNetworkStore {
     @ObservationIgnored private var revisions: [OverlayNetwork.ID: Int] = [:]
     @ObservationIgnored private var secretRevisions: [OverlayNetwork.ID: Int] = [:]
     @ObservationIgnored private var deferredReconcileTask: Task<Void, Never>?
+    @ObservationIgnored private var zeroTierIdentityGeneration: UInt64 = 0
 
     convenience init() {
         self.init(
@@ -321,6 +322,7 @@ final class OverlayNetworkStore {
         // network; it goes only with the last of them.
         if removed.kind == .zerotier, !networks.contains(where: { $0.kind == .zerotier }) {
             try secrets.removeSecret(account: OverlaySecretAccount.zeroTierIdentity)
+            zeroTierIdentityGeneration &+= 1
             zeroTierIdentityNodeID = nil
             zeroTierIdentityDeferred = false
         }
@@ -641,11 +643,15 @@ final class OverlayNetworkStore {
     /// so its node ID can be authorized up front. On failure the node
     /// mints one on first connect, as before.
     func prepareZeroTierIdentity() async {
+        zeroTierIdentityGeneration &+= 1
+        let generation = zeroTierIdentityGeneration
         do {
             let identity = try await runtime.ensureZeroTierIdentity()
+            guard zeroTierIdentityGeneration == generation else { return }
             zeroTierIdentityNodeID = identity.flatMap(ZeroTierIdentity.nodeID(of:))
             zeroTierIdentityDeferred = zeroTierIdentityNodeID == nil
         } catch {
+            guard zeroTierIdentityGeneration == generation else { return }
             zeroTierIdentityNodeID = nil
             zeroTierIdentityDeferred = true
         }
@@ -663,6 +669,7 @@ final class OverlayNetworkStore {
     func removeUnusedZeroTierIdentity() throws {
         guard hasUnusedZeroTierIdentity else { return }
         try secrets.removeSecret(account: OverlaySecretAccount.zeroTierIdentity)
+        zeroTierIdentityGeneration &+= 1
         zeroTierIdentityNodeID = nil
         zeroTierIdentityDeferred = false
     }
@@ -719,6 +726,8 @@ final class OverlayNetworkStore {
                 let network = OverlayNetwork(
                     id: networks[index].id, name: networks[index].name,
                     settings: .zerotier(networkID: networkID, moons: moons, planet: planet))
+                cancelConnect(network.id)
+                revisions[network.id, default: 0] += 1
                 networks[index] = network
                 if let entryIndex = entries.firstIndex(where: { $0.knownNetwork?.id == network.id }) {
                     entries[entryIndex] = .known(network)
@@ -739,6 +748,7 @@ final class OverlayNetworkStore {
     private func startDeferredZeroTierSetup() {
         let runtime = self.runtime
         let secrets = self.secrets
+        let generation = zeroTierIdentityGeneration
         Task { [weak self] in
             let (planet, nodeID) = await Task.detached(priority: .utility) {
                 let planet = runtime.legacyZeroTierPlanet()
@@ -750,7 +760,7 @@ final class OverlayNetworkStore {
             if let planet {
                 self.applyLegacyZeroTierPlanet(planet)
             }
-            if self.zeroTierIdentityNodeID == nil, let nodeID {
+            if self.zeroTierIdentityGeneration == generation, self.zeroTierIdentityNodeID == nil, let nodeID {
                 self.zeroTierIdentityNodeID = nodeID
                 self.zeroTierIdentityDeferred = false
             }
@@ -770,11 +780,12 @@ final class OverlayNetworkStore {
     private func refreshZeroTierDeviceStateAsync() async {
         guard zeroTierIdentityNodeID == nil else { return }
         let secrets = self.secrets
+        let generation = zeroTierIdentityGeneration
         let nodeID = await Task.detached(priority: .utility) {
             let identity = (try? secrets.read(account: OverlaySecretAccount.zeroTierIdentity)) ?? nil
             return identity.flatMap(ZeroTierIdentity.nodeID(of:))
         }.value
-        if zeroTierIdentityNodeID == nil, let nodeID {
+        if zeroTierIdentityGeneration == generation, zeroTierIdentityNodeID == nil, let nodeID {
             zeroTierIdentityNodeID = nodeID
             zeroTierIdentityDeferred = false
         }
