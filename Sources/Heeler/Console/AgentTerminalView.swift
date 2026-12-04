@@ -652,6 +652,7 @@ struct AgentTerminalView: View {
             session: session,
             skills: skills,
             onInsertSkill: { composer.insertIntoDraft($0.insertionText) },
+            onInsertSnippet: { insertToolsText($0.body) },
             onSwitchAgent: { switchToAgent($0) },
             onDismissCloseFailure: { attach.close.dismissFailure() }))
         .sheet(isPresented: $isShowingWorktree, onDismiss: {
