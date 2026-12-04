@@ -558,7 +558,7 @@ struct PaneProcessInfoParams: Encodable, Sendable {
 }
 
 /// herdr schema `$defs/PaneProcessInfoProcess`.
-struct PaneProcessInfoProcess: Decodable, Sendable {
+struct PaneProcessInfoProcess: Decodable, Equatable, Sendable {
     let argv: [String]?
     let argv0: String?
     let cmdline: String?
@@ -1446,7 +1446,7 @@ extension PaneLayoutSnapshot: Encodable, Equatable {}
 extension PaneLayoutSplit: Encodable, Equatable {}
 extension PaneProcessInfo: Encodable, Equatable {}
 extension PaneProcessInfoParams: Decodable, Equatable {}
-extension PaneProcessInfoProcess: Encodable, Equatable {}
+extension PaneProcessInfoProcess: Encodable {}
 extension PaneProcessInfoResponse: Encodable, Equatable {}
 extension PaneReadParams: Decodable, Equatable {}
 extension PaneReadResponse: Encodable, Equatable {}

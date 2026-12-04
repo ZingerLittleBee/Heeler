@@ -126,6 +126,7 @@ RELEASE_ENCODABLE_TYPES = {
 RELEASE_EQUATABLE_TYPES = {
     "AgentSessionInfo",
     "PaneInfo",
+    "PaneProcessInfoProcess",
 }
 
 # snake_case segments spelled as acronyms in Swift member names.
