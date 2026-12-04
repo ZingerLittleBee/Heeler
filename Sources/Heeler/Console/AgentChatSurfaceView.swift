@@ -256,6 +256,7 @@ struct AgentChatSurfaceView: View {
             session: session,
             skills: skills,
             onInsertSkill: { composer.insertIntoDraft($0.chatInsertionText) },
+            onInsertSnippet: { composer.insertIntoDraft($0.body) },
             onSwitchAgent: { switchToAgent($0) },
             onDismissCloseFailure: { closer.dismissFailure() }))
         .sheet(isPresented: $isShowingBackgroundWork) {
@@ -936,7 +937,7 @@ struct AgentChatSurfaceView: View {
             var banner = Banner(
                 id: line.id, systemImage: line.systemImage, text: line.text, showsProgress: line.showsProgress)
             switch line {
-            case .connecting, .notConnected:
+            case .notConnected:
                 break
             case .readFailure:
                 banner.actionTitle = String(localized: "Retry")
