@@ -1,5 +1,5 @@
 {
-  "version": "0.5.17",
+  "version": "0.5.18",
   "files": [
     {
       "path": "core/agent-rule.js",
@@ -227,7 +227,7 @@
     },
     {
       "path": "shared/usage/worker.js",
-      "sha256": "8d99fc8482e726ac2a085f5febbb72329a3d2fb664fc32a39bbce276992e6f03"
+      "sha256": "4f23099fb2b07dcb125a2a5cf8cf8fe13dcf1afc4928fd6a6ae1dc7cc86d2e27"
     },
     {
       "path": "tmux/client.js",
@@ -274,8 +274,8 @@
       "sha256": "aedf934871a23be7a5bf6d3ab5eaa169f58551996f7e491b806a1ba6a5f3ffa1"
     },
     {
-      "path": "usage-agy-reader.js",
-      "sha256": "70105a7e43b4d48d165224aeb8020e40b389652f1851d0d5be75e23e6f62f916"
+      "path": "usage-limits-reader.js",
+      "sha256": "1bde2f208c9d016d407d4d27b97ccc406df5dc8fd27fb8784b5c37d854e67bed"
     },
     {
       "path": "usage-query.js",
@@ -283,19 +283,19 @@
     },
     {
       "path": "usage-worker.js",
-      "sha256": "7ca26937b999fa29b4ecece05b02d73e133a4d98fbab36357468c3b6483ca8bb"
+      "sha256": "d353d843f79ac972e4c0104d12c8c30c4b28ff828781c5adb15fa333e43aee01"
     },
     {
       "path": "usage/account-agent.js",
       "sha256": "4b1defe1528103f7ed884b778bbbe282529391b09d91dba62204aa17baaae26e"
     },
     {
-      "path": "usage/agy-limits-desktop.js",
-      "sha256": "7f2fd01a371f0e77781feb63d28ca5f4c1f56bb7cb323e4bfd383810b621541f"
-    },
-    {
       "path": "usage/layout.js",
       "sha256": "911c0625d08348c6ec063197ff09e2f005567a6e316ca80c64cd807b89e6e730"
+    },
+    {
+      "path": "usage/limits-desktop.js",
+      "sha256": "4a7a17e369c5b824d4cc7a89cd436e5fd5b99306cc5ecd980efa7e6e91896c5d"
     },
     {
       "path": "usage/recorder.js",
@@ -307,7 +307,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "eef1fdf0ff8b8c05abe6f524c9f07a2af35a7e5b625d648a27ab922b1f876d65"
+      "sha256": "22cebb4dffc1d456b85857effe6875f8c5ab3cf09136bc4fb4d48e2dba076b46"
     }
   ]
 }

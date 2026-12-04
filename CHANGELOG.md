@@ -38,6 +38,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Show Claude Code's Usage Limits for a Mac reached as a Herdr Core, tmux or Rex Host. They said they needed your own login on the Mac, even while you were logged in there. Needs the updated Host Helper (0.5.18), and someone logged in at the Mac's desktop. (PR #TBD)
 - Stop the **Terminals** list from briefly flashing **Connection Paused** when returning to the app after background suspension, or flashing **No Terminals** while a newly added Host or another Server on the same Host is still connecting; it now stays on the Host connecting state until terminals arrive or every Server settles. (PR #992)
 - Keep **Chat** open for every Chat-supported Agent when **Chat** is chosen, even while a Host is still connecting or slow to answer, when a conversation cannot be identified (including Antigravity CLI on a Rex Host), or after a core restarts. **Chat** now shows the matching status screen with **Retry Now** / **Check Again** and **Show Agent Terminal** instead of falling back to the terminal or getting stuck on **Looking for the conversation…**. (PR #990)
 - Show an Agent's terminal when its detail opens on the terminal and switches to **Chat** and back before the terminal appears, such as a new Antigravity CLI Agent while Heeler looks for its conversation. It stayed on **Connecting…** until you left the Agent and came back. (PR #990)
