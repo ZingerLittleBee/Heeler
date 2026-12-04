@@ -166,7 +166,8 @@ def check_profile(target: Target, profile: dict, cert_sha1: str) -> None:
 
 def install(directory: Path) -> None:
     check_project()
-    directory.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory.chmod(0o700)
     cert_sha1 = env("DISTRIBUTION_CERT_SHA1").strip().upper().replace(":", "")
 
     profiles: dict[str, dict] = {}
@@ -181,9 +182,12 @@ def install(directory: Path) -> None:
     keychain = directory / KEYCHAIN_NAME
     password = secrets.token_urlsafe(32)
     p12 = directory / "distribution.p12"
-    p12.write_bytes(b64env("DISTRIBUTION_P12_BASE64"))
-    p12.chmod(0o600)
+    p12_bytes = b64env("DISTRIBUTION_P12_BASE64")
+    p12.unlink(missing_ok=True)
+    p12_fd = os.open(p12, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
+        with os.fdopen(p12_fd, "wb") as handle:
+            handle.write(p12_bytes)
         run("security", "create-keychain", "-p", password, str(keychain))
         run("security", "set-keychain-settings", "-lut", "21600", str(keychain))
         run("security", "unlock-keychain", "-p", password, str(keychain))
