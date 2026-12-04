@@ -386,7 +386,7 @@ struct DroidChatTests {
         #expect(!DroidInputBox.read(screen("", footer: "> 1. Trust this folder\nEnter to confirm")).allowsSendAnyway)
         #expect(!DroidInputBox.read(ANSIScreenDecoder.decode("Trust this folder?\n> 1. Trust this folder")).isSendable)
         let busy = screen("Enter to steer · Ctrl+Enter to queue", above: "⠇ Thinking...  (Press ESC to stop)")
-        #expect(DroidInputBox.read(busy) == .disabled(DroidInputBox.working))
+        #expect(DroidInputBox.read(busy) == .empty(placeholder: "Enter to steer · Ctrl+Enter to queue"))
         #expect(DroidInputBox.stop(.init(screen: busy, activity: .working)) == .press)
         #expect(DroidInputBox.stop(.init(screen: screen(""), activity: .working)) != .press)
     }
