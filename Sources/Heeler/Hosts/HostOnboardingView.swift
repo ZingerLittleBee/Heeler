@@ -86,7 +86,8 @@ struct HostOnboardingView: View {
             harnessEdits: dependencies.harnessEdits,
             noteTmuxPaths: dependencies.noteTmuxPaths,
             notePlugin: dependencies.notePlugin,
-            noteRexSocket: dependencies.noteRexSocket)
+            noteRexSocket: dependencies.noteRexSocket,
+            borrowHostHelperConnection: dependencies.borrowHostHelperConnection)
     }
 
     /// The page with its sheets, outside `page`'s modifier chain, which

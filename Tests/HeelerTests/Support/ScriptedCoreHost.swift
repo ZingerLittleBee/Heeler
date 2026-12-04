@@ -1102,6 +1102,10 @@ actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConnection {
         try await helper.runHostHelperScript(script)
     }
 
+    func runHostHelperBinaryScript(_ script: HostHelperBinaryScript, input: Data) async throws -> GitExecResult {
+        try await helper.runHostHelperBinaryScript(script, input: input)
+    }
+
     func readHostHelperFile(at path: String, privateDirectory: String) async throws -> Data? {
         try await helper.readHostHelperFile(at: path, privateDirectory: privateDirectory)
     }

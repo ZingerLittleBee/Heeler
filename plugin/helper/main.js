@@ -1,7 +1,8 @@
 // The Host Helper's entry point: Heeler's background service on a herdr-core
 // or tmux Host (ADRs 0033 and 0046). The user service keeps this process running.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { combineListeners, followRegisteredSessions } from "./core/follower.js";
@@ -53,7 +54,37 @@ followRexServer({
   ),
 });
 
-// A stop asked for is a clean exit, so the service's result stays success.
+const readyPath = join(directory, "ready.json");
+
+const writeReady = () => {
+  const tempPath = join(directory, `ready.json.tmp-${process.pid}-${Date.now()}`);
+  try {
+    writeFileSync(
+      tempPath,
+      `${JSON.stringify({ pid: process.pid, version, startedAt: Date.now() })}\n`,
+      { mode: 0o600 },
+    );
+    renameSync(tempPath, readyPath);
+  } catch {
+    try {
+      unlinkSync(tempPath);
+    } catch {}
+  }
+};
+
+const clearReady = () => {
+  try {
+    const current = JSON.parse(readFileSync(readyPath, "utf8"));
+    if (current?.pid === process.pid) unlinkSync(readyPath);
+  } catch {}
+};
+
+const readyTimer = setImmediate(writeReady);
+
 for (const signal of ["SIGTERM", "SIGINT"]) {
-  process.on(signal, () => process.exit(0));
+  process.on(signal, () => {
+    clearImmediate(readyTimer);
+    clearReady();
+    process.exit(0);
+  });
 }

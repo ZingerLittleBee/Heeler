@@ -382,6 +382,345 @@ actor ScriptedHelperHost: HostHelperHost {
         return GitExecResult(stdout: Data(framed.utf8), stderr: Data(stderr.utf8), exitStatus: status)
     }
 
+    func runHostHelperBinaryScript(_ script: HostHelperBinaryScript, input: Data) async throws -> GitExecResult {
+        scripts.append(script.command)
+        journal.append("fastInstall")
+        if linkDown { throw Self.droppedLink }
+        func frame(_ lines: [String], _ status: Int32 = 0, _ stderr: String = "") -> GitExecResult {
+            let framed = (["\(script.nonce) begin"] + lines + ["\(script.nonce) end"]).joined(separator: "\n") + "\n"
+            return GitExecResult(stdout: Data(framed.utf8), stderr: Data(stderr.utf8), exitStatus: status)
+        }
+        guard kernel == "Darwin" || kernel == "Linux" else {
+            return frame(["fast-error unsupported-platform \(kernel)"], 0, "")
+        }
+        if kernel == "Linux", !hasSystemd {
+            return frame(["fast-error no-systemd"], 0, "")
+        }
+        let nodePath: String
+        switch node {
+        case .found(let path):
+            nodePath = path
+        case .tooOld(let version):
+            return frame(["fast-error node-old \(version)"], 0, "")
+        case .missing:
+            return frame(["fast-error node-missing"], 0, "")
+        }
+        guard input.count >= 4 else {
+            return frame(["fast-error step staging truncated header"], 0, "")
+        }
+        let headerLength = Int(
+            (UInt32(input[input.startIndex]) << 24)
+                | (UInt32(input[input.startIndex + 1]) << 16)
+                | (UInt32(input[input.startIndex + 2]) << 8)
+                | UInt32(input[input.startIndex + 3]))
+        guard input.count >= 4 + headerLength else {
+            return frame(["fast-error step staging truncated payload"], 0, "")
+        }
+        let headerStart = input.index(input.startIndex, offsetBy: 4)
+        let headerEnd = input.index(headerStart, offsetBy: headerLength)
+        guard let header = try? JSONDecoder().decode(HostHelperFastInstallHeader.self, from: input[headerStart..<headerEnd]),
+            let entries = PackedResourceArchive.unpackZlib(Data(input[headerEnd...])),
+            let bundledVersion = PluginVersion(header.bundledVersion),
+            let bundledManifestData = entries[HostHelperScript.manifestFileName],
+            let bundledManifest = try? JSONDecoder().decode(HostHelperManifest.self, from: bundledManifestData),
+            let extensionBytes = entries[HostHelperScript.extensionPath]
+        else {
+            return frame(["fast-error step staging corrupt archive"], 0, "")
+        }
+
+        let directory = helperDirectory
+        let appDir = "\(directory)/app"
+        let recordFile = "\(directory)/\(HostHelperScript.recordFileName)"
+        let readyFile = "\(directory)/ready.json"
+        let logFile = "\(directory)/\(HostHelperLaunchAgent.logFileName)"
+        let appExisted = folders[appDir] != nil || files.keys.contains { $0.hasPrefix(appDir + "/") }
+        let previousRecord = files[recordFile].flatMap { try? JSONDecoder().decode(HostHelperInstallRecord.self, from: $0.contents) }
+        if let existingManifestData = files["\(appDir)/\(HostHelperScript.manifestFileName)"]?.contents,
+            let existingManifest = try? JSONDecoder().decode(HostHelperManifest.self, from: existingManifestData),
+            let installedVersion = PluginVersion(existingManifest.version),
+            installedVersion > bundledVersion
+        {
+            return frame(["fast-error newer \(existingManifest.version)"], 0, "")
+        }
+
+        var replacesHelper = true
+        if let existingManifestData = files["\(appDir)/\(HostHelperScript.manifestFileName)"]?.contents,
+            let existingManifest = try? JSONDecoder().decode(HostHelperManifest.self, from: existingManifestData),
+            let installedVersion = PluginVersion(existingManifest.version),
+            installedVersion == bundledVersion,
+            bundledManifest.matches(hashMap(root: appDir))
+        {
+            replacesHelper = false
+        }
+
+        let extensionFolders = extensionFolderPaths(home: homeDirectory)
+        let extensionFiles = extensionFolders.map { "\($0)/\(HostHelperScript.extensionFileName)" }
+        let tmuxPathsFile: String? = if let socketName = header.tmuxSocketName, header.tmuxPathsJSON != nil {
+            "\(directory)/tmux/\(socketName)/paths.json"
+        } else {
+            nil
+        }
+        let rexSocketFile: String? = header.rexSocketJSON != nil ? "\(directory)/rex/socket.json" : nil
+
+        let serviceDir = isMac
+            ? "\(homeDirectory)/Library/LaunchAgents"
+            : "\(homeDirectory)/.config/systemd/user/default.target.wants"
+        var deepestTargets = [directory, serviceDir] + extensionFolders
+        if let tmuxPathsFile { deepestTargets.append((tmuxPathsFile as NSString).deletingLastPathComponent) }
+        if let rexSocketFile { deepestTargets.append((rexSocketFile as NSString).deletingLastPathComponent) }
+        var chain: [String] = []
+        var seenChain: Set<String> = []
+        for target in deepestTargets {
+            var current = ""
+            for component in target.split(separator: "/") {
+                current += "/\(component)"
+                if seenChain.insert(current).inserted {
+                    chain.append(current)
+                }
+            }
+        }
+
+        func takeBack(_ dirs: [String]) {
+            let ordered = dirs.sorted { first, second in
+                let d1 = first.split(separator: "/").count
+                let d2 = second.split(separator: "/").count
+                return d1 == d2 ? first < second : d1 > d2
+            }
+            for dir in ordered where isEmpty(dir) {
+                folders[dir] = nil
+            }
+        }
+
+        var createdFolders: [String] = []
+        for dir in chain where folders[dir] == nil {
+            if let folderRefusal, folderRefusal.folder == dir {
+                takeBack(createdFolders)
+                return frame(["fast-error step folders \(folderRefusal.message)"], 0, "")
+            }
+            folders[dir] = 0o700
+            createdFolders.append(dir)
+        }
+        folders[directory] = 0o700
+
+        let serviceFiles = isMac ? [launchAgentPath] : [unitPath, unitLinkPath]
+        let outsideFiles = serviceFiles + extensionFiles
+        let outsideCreated = createdFolders.filter { $0 != directory && !$0.hasPrefix(directory + "/") }
+        let mergedRecord = HostHelperInstallRecord(
+            files: Array(Set((previousRecord?.files ?? []) + outsideFiles)).sorted(),
+            folders: Array(Set((previousRecord?.folders ?? []) + outsideCreated)).sorted(),
+            launchAgentLabel: isMac ? HostHelperLaunchAgent.label : previousRecord?.launchAgentLabel)
+        guard let recordData = try? JSONEncoder().encode(mergedRecord) else {
+            takeBack(createdFolders)
+            return frame(["fast-error step record encode failed"], 0, "")
+        }
+        if failUploadsNamed == HostHelperScript.recordFileName {
+            takeBack(createdFolders)
+            let detail = Self.errorDetail(uploadError)
+            return frame([detail.isEmpty ? "fast-error step record" : "fast-error step record \(detail)"], 0, "")
+        }
+        writes.append((recordFile, directory))
+        journal.append("write \(recordFile)")
+        files[recordFile] = File(contents: recordData, mode: 0o600)
+
+        func rollbackFirstInstall() {
+            if previousRecord == nil && !appExisted {
+                takeBack(createdFolders.filter { $0.hasPrefix(directory + "/") })
+                let tmuxFolder = "\(directory)/tmux"
+                let hasRemaining = (Array(files.keys) + Array(folders.keys)).contains {
+                    $0.hasPrefix(directory + "/") && $0 != recordFile && $0 != tmuxFolder && !$0.hasPrefix(tmuxFolder + "/")
+                }
+                if !hasRemaining && folders[appDir] == nil {
+                    files[recordFile] = nil
+                    takeBack(createdFolders + [directory])
+                }
+            }
+        }
+
+        let isLoaded = isMac ? agentLoaded : files[unitPath] != nil
+        var stoppedAlready = false
+
+        if replacesHelper {
+            for path in Array(files.keys) + Array(folders.keys)
+            where path.hasPrefix("\(directory)/staging-") || path.hasPrefix("\(directory)/app.old-") {
+                files[path] = nil
+                folders[path] = nil
+            }
+            let stagingDir = "\(directory)/staging-\(header.nonce)"
+            folders[stagingDir] = 0o700
+            for rel in entries.keys.sorted() {
+                guard let data = entries[rel] else { continue }
+                let dest = "\(stagingDir)/\(rel)"
+                var current = stagingDir
+                for component in ((rel as NSString).deletingLastPathComponent).split(separator: "/") {
+                    current += "/\(component)"
+                    folders[current] = 0o700
+                }
+                let name = (rel as NSString).lastPathComponent
+                if name == dropsLinkAtUploadNamed {
+                    files["\(dest)\(HostHelperScript.temporarySuffix)0f1e2d3c"] = File(contents: Data(), mode: 0o600)
+                    linkDown = true
+                    throw HostHelperError.stepFailed(
+                        step: String(localized: "Installing the Host Helper"),
+                        detail: "The incomplete temporary file could not be removed safely.")
+                }
+                if name == failUploadsNamed {
+                    removeTree(stagingDir)
+                    rollbackFirstInstall()
+                    let detail = Self.errorDetail(uploadError)
+                    return frame([detail.isEmpty ? "fast-error step staging" : "fast-error step staging \(detail)"], 0, "")
+                }
+                writes.append((dest, nil))
+                journal.append("write \(dest)")
+                files[dest] = File(
+                    contents: name == corruptUploadNamed ? Data("corrupt".utf8) : data,
+                    mode: 0o600)
+            }
+            journal.append("hashTree")
+            let stagedHashes = hashMap(root: stagingDir)
+            if !bundledManifest.matches(stagedHashes) {
+                removeTree(stagingDir)
+                rollbackFirstInstall()
+                return frame(["fast-error verification-failed"], 0, "")
+            }
+            if isLoaded {
+                if isMac {
+                    journal.append("launchctl bootout \(Self.macService)")
+                    let bo = applyLaunchctl(["bootout", Self.macService])
+                    if !HostHelperLaunchAgent.bootoutDone.contains(bo.status) {
+                        removeTree(stagingDir)
+                        rollbackFirstInstall()
+                        return frame(["fast-error step stop \(bo.stderr)"], 0, "")
+                    }
+                    stoppedAlready = true
+                } else {
+                    journal.append("systemctl stop \(HostHelperScript.unitName)")
+                    if let failure = systemctlFailure {
+                        removeTree(stagingDir)
+                        rollbackFirstInstall()
+                        return frame(["fast-error step stop \(failure)"], 0, "")
+                    }
+                    applySystemctl(["stop", HostHelperScript.unitName])
+                }
+            }
+            journal.append("promote")
+            removeTree(appDir)
+            move(stagingDir, to: appDir)
+        }
+
+        if let tmuxPathsFile, let tmuxJSON = header.tmuxPathsJSON {
+            let folder = (tmuxPathsFile as NSString).deletingLastPathComponent
+            folders[folder] = 0o700
+            let data = Data(tmuxJSON.utf8)
+            if files[tmuxPathsFile]?.contents != data {
+                writes.append((tmuxPathsFile, folder))
+                journal.append("write \(tmuxPathsFile)")
+                files[tmuxPathsFile] = File(contents: data, mode: 0o600)
+            }
+        }
+        if let rexSocketFile, let rexJSON = header.rexSocketJSON {
+            let folder = (rexSocketFile as NSString).deletingLastPathComponent
+            folders[folder] = 0o700
+            let data = Data(rexJSON.utf8)
+            if files[rexSocketFile]?.contents != data {
+                writes.append((rexSocketFile, folder))
+                journal.append("write \(rexSocketFile)")
+                files[rexSocketFile] = File(contents: data, mode: 0o600)
+            }
+        }
+        for extFile in extensionFiles {
+            if files[extFile]?.contents != extensionBytes {
+                writes.append((extFile, nil))
+                journal.append("write \(extFile)")
+                files[extFile] = File(contents: extensionBytes, mode: 0o600)
+            }
+        }
+        files[readyFile] = nil
+
+        if isMac {
+            if !stoppedAlready && isLoaded {
+                journal.append("launchctl bootout \(Self.macService)")
+                _ = applyLaunchctl(["bootout", Self.macService])
+                stoppedAlready = true
+            }
+            writes.append((logFile, directory))
+            journal.append("write \(logFile)")
+            files[logFile] = File(contents: Data(), mode: 0o600)
+            if failUploadsNamed == HostHelperLaunchAgent.fileName {
+                let detail = Self.errorDetail(uploadError)
+                return frame([detail.isEmpty ? "fast-error step plist" : "fast-error step plist \(detail)"], 0, "")
+            }
+            guard let plistData = try? HostHelperLaunchAgent.propertyList(
+                nodePath: nodePath, mainPath: "\(appDir)/main.js", logPath: logFile)
+            else {
+                return frame(["fast-error step plist encode failed"], 0, "")
+            }
+            if files[launchAgentPath]?.contents != plistData {
+                writes.append((launchAgentPath, nil))
+                journal.append("write \(launchAgentPath)")
+                files[launchAgentPath] = File(contents: plistData, mode: 0o600)
+            }
+            journal.append("launchctl bootstrap \(Self.macDomain) \(launchAgentPath)")
+            let bs = applyLaunchctl(["bootstrap", Self.macDomain, launchAgentPath])
+            if bs.status != 0 {
+                return frame(["fast-error bootstrap \(bs.status) \(bs.stderr)"], 0, "")
+            }
+            let ready = agentLoaded && launchctlPrints.isEmpty
+            return frame(probeLines(includeLaunchdReady: ready, ignoreHashToolMissing: true), 0, "")
+        } else {
+            if failUploadsNamed == HostHelperScript.unitName {
+                let detail = Self.errorDetail(uploadError)
+                return frame([detail.isEmpty ? "fast-error step unit" : "fast-error step unit \(detail)"], 0, "")
+            }
+            let unitData = Data(HostHelperUnit.text(nodePath: nodePath, mainPath: "\(appDir)/main.js").utf8)
+            let unitChanged = files[unitPath]?.contents != unitData
+            if unitChanged {
+                writes.append((unitPath, nil))
+                journal.append("write \(unitPath)")
+                files[unitPath] = File(contents: unitData, mode: 0o600)
+            }
+            if unitChanged || !isLoaded {
+                journal.append("systemctl daemon-reload")
+                if let failure = systemctlFailure {
+                    return frame(["fast-error step reload \(failure)"], 0, "")
+                }
+                applySystemctl(["daemon-reload"])
+            }
+            journal.append("systemctl reset-failed \(HostHelperScript.unitName)")
+            applySystemctl(["reset-failed", HostHelperScript.unitName])
+            if files[unitLinkPath] == nil {
+                journal.append("systemctl enable \(HostHelperScript.unitName)")
+                if let failure = systemctlFailure {
+                    return frame(["fast-error step enable \(failure)"], 0, "")
+                }
+                applySystemctl(["enable", HostHelperScript.unitName])
+            }
+            journal.append("systemctl restart \(HostHelperScript.unitName)")
+            if let failure = systemctlFailure {
+                return frame(["fast-error step start \(failure)"], 0, "")
+            }
+            applySystemctl(["restart", HostHelperScript.unitName])
+            return frame(probeLines(includeLaunchdReady: false, ignoreHashToolMissing: true), 0, "")
+        }
+    }
+
+    private func hashMap(root: String) -> [String: String] {
+        var result: [String: String] = [:]
+        for path in files.keys where path.hasPrefix(root + "/") && path != "\(root)/manifest.json" {
+            guard let file = files[path] else { continue }
+            let sum = SHA256.hash(data: file.contents).map { String(format: "%02x", $0) }.joined()
+            result[String(path.dropFirst(root.count + 1))] = sum
+        }
+        return result
+    }
+
+    private static func errorDetail(_ error: any Error) -> String {
+        switch error {
+        case NotificationRegistrationError.writeFailed(let detail): detail
+        case let error as TransportError: error.presentation.message
+        default: ""
+        }
+    }
+
     private func isStoppedByBootout(_ step: HostHelperScript.Step) -> Bool {
         switch step {
         case .launchctl(let arguments): arguments.first == "bootout" && !agentLoaded
@@ -600,15 +939,24 @@ actor ScriptedHelperHost: HostHelperHost {
         return ("\(Self.macService) = {\n\tstate = running\n\truns = 1\n\tpid = \(agentPid)\n\tlast exit code = (never exited)\n}", 0)
     }
 
-    /// What `extensions/extension-folders.js` prints, whose own tests are Node's.
-    private func extensionFoldersLine(home: String) -> String {
+    private func extensionFolderPaths(home: String) -> [String] {
         let profiles = "\(home)/.omp/profiles"
         let names = folders.keys
             .filter { ($0 as NSString).deletingLastPathComponent == profiles }
             .map { ($0 as NSString).lastPathComponent }
+            .filter { name in
+                name != "default" && !name.hasSuffix(".") && name.count <= 64
+                    && name.first.map { $0.isASCII && ($0.isLowercase || $0.isNumber) } == true
+                    && name.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "." || $0 == "_" || $0 == "-") }
+            }
             .sorted()
-        let paths = ["\(home)/.pi/agent/extensions", "\(home)/.omp/agent/extensions"]
+        return ["\(home)/.pi/agent/extensions", "\(home)/.omp/agent/extensions"]
             + names.map { "\(profiles)/\($0)/agent/extensions" }
+    }
+
+    /// What `extensions/extension-folders.js` prints, whose own tests are Node's.
+    private func extensionFoldersLine(home: String) -> String {
+        let paths = extensionFolderPaths(home: home)
         let entries = paths.map { path in
             let installed = files["\(path)/\(HostHelperScript.extensionFileName)"] != nil
             return "{\"path\":\"\(path)\",\"installed\":\(installed)}"
@@ -621,8 +969,8 @@ actor ScriptedHelperHost: HostHelperHost {
         return ["home \(homeDirectory)", "data \(homeDirectory)/\(data)", "config \(homeDirectory)/.config"]
     }
 
-    private func hashLines(root: String) -> [String] {
-        if hashToolMissing { return ["hash-tool-missing"] }
+    private func hashLines(root: String, ignoreHashToolMissing: Bool = false) -> [String] {
+        if hashToolMissing && !ignoreHashToolMissing { return ["hash-tool-missing"] }
         return files.keys.filter { $0.hasPrefix(root + "/") && $0 != "\(root)/manifest.json" }.sorted().compactMap { path in
             guard let file = files[path] else { return nil }
             let sum = SHA256.hash(data: file.contents).map { String(format: "%02x", $0) }.joined()
@@ -630,7 +978,7 @@ actor ScriptedHelperHost: HostHelperHost {
         }
     }
 
-    private func probeLines() -> [String] {
+    private func probeLines(includeLaunchdReady: Bool = false, ignoreHashToolMissing: Bool = false) -> [String] {
         var lines = ["kernel \(kernel)", "user me"] + locationLines()
         switch node {
         case .found(let path): lines.append("node \(path)")
@@ -643,6 +991,7 @@ actor ScriptedHelperHost: HostHelperHost {
             let read = printAnswer()
             lines.append("launchd-exit \(read.status)")
             lines += Self.ownFields(ofPrint: read.text).map { "launchd \($0)" }
+            if includeLaunchdReady { lines.append("launchd-ready 1") }
         } else if !hasSystemd {
             lines += ["linger \(lingerOn ? "yes" : "no")", "no-systemd"]
         } else if !userManagerReachable {
@@ -658,6 +1007,12 @@ actor ScriptedHelperHost: HostHelperHost {
         if serviceNodeGone { lines.append("helper-node-gone") }
         let directory = helperDirectory
         if let record = files["\(directory)/installed.json"] { lines.append("record \(Self.hex(record.contents))") }
+        if let ready = files["\(directory)/ready.json"] {
+            let text = String(decoding: ready.contents, as: UTF8.self)
+                .replacingOccurrences(of: "\r", with: "")
+                .replacingOccurrences(of: "\n", with: "")
+            lines.append("ready \(text)")
+        }
         let prefixes = Self.leftoverPrefixes(in: directory)
         if (Array(files.keys) + Array(folders.keys)).contains(where: { path in prefixes.contains { path.hasPrefix($0) } }) {
             lines.append(HostHelperScript.leftoverLine)
@@ -666,7 +1021,13 @@ actor ScriptedHelperHost: HostHelperHost {
         if folders[app] != nil {
             lines.append("app-present")
             if let manifest = files["\(app)/manifest.json"] { lines.append("manifest \(Self.hex(manifest.contents))") }
-            lines += hashLines(root: app)
+            lines += hashLines(root: app, ignoreHashToolMissing: ignoreHashToolMissing)
+        }
+        if extensionFoldersFailure == nil {
+            for folder in extensionFolderPaths(home: homeDirectory) {
+                let installed = files["\(folder)/\(HostHelperScript.extensionFileName)"] != nil ? "1" : "0"
+                lines.append("ext \(installed) \(folder)")
+            }
         }
         return lines
     }

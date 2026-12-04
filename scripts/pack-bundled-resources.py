@@ -6,10 +6,11 @@ import lzma
 import shutil
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 
-def pack_entries(entries: list[tuple[str, bytes]]) -> bytes:
+def pack_entries_raw(entries: list[tuple[str, bytes]]) -> bytes:
     ordered = sorted(entries, key=lambda item: item[0])
     seen: set[str] = set()
     payload = bytearray()
@@ -22,7 +23,17 @@ def pack_entries(entries: list[tuple[str, bytes]]) -> bytes:
         payload.extend(name_bytes)
         payload.extend(struct.pack(">I", len(data)))
         payload.extend(data)
-    return lzma.compress(bytes(payload), format=lzma.FORMAT_XZ, preset=9)
+    return bytes(payload)
+
+
+def pack_entries(entries: list[tuple[str, bytes]]) -> bytes:
+    return lzma.compress(pack_entries_raw(entries), format=lzma.FORMAT_XZ, preset=9)
+
+
+def pack_entries_zlib(entries: list[tuple[str, bytes]]) -> bytes:
+    compressor = zlib.compressobj(level=9, method=zlib.DEFLATED, wbits=-15)
+    raw = pack_entries_raw(entries)
+    return compressor.compress(raw) + compressor.flush()
 
 
 def write_if_changed(path: Path, data: bytes) -> None:
@@ -56,13 +67,16 @@ def pack_helper(srcroot: Path, dest: Path) -> None:
         shutil.rmtree(stale_dir)
     elif stale_dir.exists():
         stale_dir.unlink()
+    stale_lzma = dest / "helper.lzma"
+    if stale_lzma.exists():
+        stale_lzma.unlink()
     manifest_bytes = (src_helper / "manifest.json").read_bytes()
     manifest = json.loads(manifest_bytes.decode("utf-8"))
     entries: list[tuple[str, bytes]] = [("manifest.json", manifest_bytes)]
     for item in manifest["files"]:
         rel = item["path"]
         entries.append((rel, (src_helper / rel).read_bytes()))
-    write_if_changed(dest / "helper.lzma", pack_entries(entries))
+    write_if_changed(dest / "helper.zlib", pack_entries_zlib(entries))
 
 
 def main(argv: list[str]) -> int:

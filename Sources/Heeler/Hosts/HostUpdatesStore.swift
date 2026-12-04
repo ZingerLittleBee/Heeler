@@ -35,6 +35,7 @@ final class HostUpdatesStore {
             HelperOutcome()
         }
         var sleep: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+        var updateHelperWithReading: (@MainActor @Sendable (Host, _ repairing: Bool, _ current: HostHelperReading?) async -> HelperOutcome)? = nil
     }
 
     /// How long the prompt waits for the first Hosts to connect and be read,
@@ -167,6 +168,23 @@ final class HostUpdatesStore {
 
     func helpersDidChange() {
         Task { await read(hosts().filter { $0.serverKind.usesHostHelper && isReachable($0.id) }) }
+    }
+
+    func helperDidChange(on machine: HostMachine.ID, reading: HostHelperReading?) {
+        if let reading {
+            guard hosts().contains(where: { HostMachine.Connection($0) == machine && $0.serverKind.usesHostHelper }) else {
+                return
+            }
+            helpers[machine] = reading
+            helperNotedAt[machine] = .now
+            if readsInFlight == 0 { wakePromptWaiter() }
+            return
+        }
+        Task {
+            await read(hosts().filter {
+                HostMachine.Connection($0) == machine && $0.serverKind.usesHostHelper && isReachable($0.id)
+            })
+        }
     }
 
     func notePlugin(_ status: HeelerPluginStatus, for id: Host.ID) {
@@ -339,14 +357,23 @@ final class HostUpdatesStore {
                 failure: outcome.failure.map { HostUpdateFailure(message: $0.message, detail: $0.detail) },
                 isUncertain: outcome.isUncertain, wasRead: wasRead)
         case .helper:
-            let outcome = await work.updateHelper(record, job.repairing)
-            if let reading = outcome.readBack { helpers[machine] = reading }
+            let outcome =
+                if let updateWithReading = work.updateHelperWithReading {
+                    await updateWithReading(record, job.repairing, helpers[machine])
+                } else {
+                    await work.updateHelper(record, job.repairing)
+                }
+            if let reading = outcome.readBack {
+                helpers[machine] = reading
+                helperNotedAt[machine] = .now
+            }
             var wasRead = true
             if outcome.isUncertain {
                 progress[job.id] = .readingBack
                 await work.sleep(Self.readBackDelay)
                 if let reading = await work.readHelper(record.id) {
                     helpers[machine] = reading
+                    helperNotedAt[machine] = .now
                 } else {
                     wasRead = false
                 }
@@ -511,17 +538,32 @@ final class HostUpdatesStore {
 }
 
 extension HostUpdatesStore.Work {
-    /// The app's: reads borrow the Console's connection to the Server, and
-    /// each update dials for itself with the catalog's credentials, declining
-    /// a key that still needs trusting. `helperDidChange` runs after a Helper
-    /// update has been read back, for what else follows the Helper.
     @MainActor
     static func app(
         console: ConsoleStore,
         dialing: HostOnboardingDependencies = HostOnboardingDependencies(),
-        helperDidChange: @escaping @MainActor @Sendable () -> Void = {}
+        helperDidChange: @escaping @MainActor @Sendable (HostMachine.ID, HostHelperReading?) -> Void = { _, _ in }
     ) -> Self {
-        Self(
+        let runHelperUpdate: @MainActor @Sendable (Host, Bool, HostHelperReading?) async -> HostUpdatesStore.HelperOutcome = { [weak console] host, repairing, current in
+            let machine = HostMachine.Connection(host)
+            let store = HostHelperStore.dialing(
+                host,
+                dependencies: dialing,
+                borrowConnection: { [weak console] in
+                    await console?.liveHostHelperConnection(for: machine, preferring: host.id)
+                })
+            let updated = await store.updateInstalled(repairing: repairing, over: current)
+            helperDidChange(machine, updated)
+            switch store.reading {
+            case .read(let reading):
+                return HostUpdatesStore.HelperOutcome(readBack: reading, failure: store.failure)
+            case .checking:
+                return HostUpdatesStore.HelperOutcome(failure: store.failure)
+            case .unavailable(let message):
+                return HostUpdatesStore.HelperOutcome(failure: store.failure ?? message, isUncertain: true)
+            }
+        }
+        return Self(
             readPlugin: { [weak console] id in
                 guard let console else { return .unavailable }
                 do {
@@ -543,28 +585,20 @@ extension HostUpdatesStore.Work {
                 ).update()
             },
             updateHelper: { host, repairing in
-                let store = HostHelperStore.dialing(host, dependencies: dialing)
-                await store.updateInstalled(repairing: repairing)
-                helperDidChange()
-                switch store.reading {
-                case .read(let reading):
-                    return HostUpdatesStore.HelperOutcome(readBack: reading, failure: store.failure)
-                case .checking:
-                    // It never reached the Host.
-                    return HostUpdatesStore.HelperOutcome(failure: store.failure)
-                case .unavailable(let message):
-                    return HostUpdatesStore.HelperOutcome(failure: store.failure ?? message, isUncertain: true)
-                }
+                await runHelperUpdate(host, repairing, nil)
+            },
+            updateHelperWithReading: { host, repairing, current in
+                await runHelperUpdate(host, repairing, current)
             })
     }
 }
 
 extension HostHelperStore {
-    /// A Helper's store for an action with no Server's page behind it: it
-    /// dials `host` as that page would once its checks had settled the Host
-    /// key, so a key that still needs trusting is declined.
     static func dialing(
-        _ host: Host, dependencies: HostOnboardingDependencies, overlays: OverlayNetworkRuntime = .shared
+        _ host: Host,
+        dependencies: HostOnboardingDependencies,
+        overlays: OverlayNetworkRuntime = .shared,
+        borrowConnection: @escaping @Sendable () async -> (any HostHelperConnection)? = { nil }
     ) -> HostHelperStore {
         let connector = dependencies.connector
         let knownHosts = dependencies.knownHosts
@@ -580,6 +614,7 @@ extension HostHelperStore {
                 }
                 return try await connector.connectCore(settings: settings)
             },
+            borrowConnection: borrowConnection,
             tmuxPaths: { host.storedTmuxPaths },
             rexSocket: { host.rexSocket })
     }

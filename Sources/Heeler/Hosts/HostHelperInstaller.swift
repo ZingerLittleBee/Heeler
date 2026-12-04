@@ -7,35 +7,18 @@ protocol HostHelperHost: Sendable {
 
     func hostHelperLayout(nonce: @escaping @Sendable () -> String) async throws -> HostHelperLayout
 
-    /// Runs one step's script in one bounded exec.
     func runHostHelperScript(_ script: HostHelperScript) async throws -> GitExecResult
 
-    /// Reads one file of the Helper's over SFTP, keeping it and its private
-    /// directory private to the user; nil when the file does not exist.
+    func runHostHelperBinaryScript(_ script: HostHelperBinaryScript, input: Data) async throws -> GitExecResult
+
     func readHostHelperFile(at path: String, privateDirectory: String) async throws -> Data?
 
-    /// Writes one file over SFTP: a 0600 temporary file renamed into place.
-    /// With a `privateDirectory`, that directory is made 0700 first; the unit's
-    /// folder is not Heeler's to change, so it passes none.
     func replaceHostHelperFile(_ contents: Data, at path: String, privateDirectory: String?) async throws
-
-    func writeHostHelperStagingFiles(
-        _ files: [(relativePath: String, contents: Data)],
-        into stagingDirectory: String
-    ) async throws
 }
 
 extension HostHelperHost {
-    func writeHostHelperStagingFiles(
-        _ files: [(relativePath: String, contents: Data)],
-        into stagingDirectory: String
-    ) async throws {
-        for file in files {
-            try await replaceHostHelperFile(
-                file.contents,
-                at: "\(stagingDirectory)/\(file.relativePath)",
-                privateDirectory: nil)
-        }
+    func runHostHelperBinaryScript(_ script: HostHelperBinaryScript, input: Data) async throws -> GitExecResult {
+        throw HostHelperError.unsupportedPlatform
     }
 }
 
@@ -206,114 +189,82 @@ struct HostHelperInstaller: Sendable {
         return HostHelperHealth(launchctlPrint: lines.joined(separator: "\n"), exitStatus: result.exitStatus)
     }
 
-    /// One read that changes nothing on the Host.
     func read() async throws -> HostHelperReading {
         if try await host.hostPlatform() == .nativeWindows {
             return HostHelperReading(probe: nil)
         }
         let script = HostHelperScript(.probe, nonce: nonce())
         let result = try await host.runHostHelperScript(script)
-        var probe: HostHelperProbe
+        let probe: HostHelperProbe
         do {
             probe = try HostHelperProbe(stdout: result.stdout, nonce: script.nonce)
         } catch {
             throw HostHelperError.unreadableHost
         }
-        probe.extensionFolders = await extensionFolders(probe)
         return HostHelperReading(probe: probe)
     }
 
-    /// Asks only a Host that could take an install. Not being able to say
-    /// stands in the way of an install, which then says so, but not of a read
-    /// or a removal.
-    private func extensionFolders(_ probe: HostHelperProbe) async -> [HostHelperProbe.ExtensionFolder]? {
-        guard HostHelperReading(probe: probe).unsupportedPlatform == nil, case .found(let node) = probe.node,
-            let lister = (try? bundle())?.files[HostHelperScript.extensionFoldersPath]
-        else { return nil }
-        let script = HostHelperScript(
-            .listExtensionFolders(
-                node: node, lister: String(decoding: lister, as: UTF8.self), home: probe.locations.home),
-            nonce: nonce())
-        guard let result = try? await host.runHostHelperScript(script), result.exitStatus == 0 else { return nil }
-        return try? HostHelperProbe.parseExtensionFolders(stdout: result.stdout, nonce: script.nonce)
-    }
-
-    /// Puts a Helper in place if the Host needs one, then sets up its service
-    /// with the Node.js the Host has now, and returns what the Host then reads.
     func install(
-        over reading: HostHelperReading, bundle: HostHelperBundle, tmuxPaths: TmuxPaths? = nil,
+        over reading: HostHelperReading? = nil, bundle: HostHelperBundle, tmuxPaths: TmuxPaths? = nil,
         rexSocket: RexSocket? = nil
     ) async throws -> HostHelperReading {
-        let plan = try HostHelperInstallPlan(
-            reading: reading, bundle: bundle, tmuxPaths: tmuxPaths, rexSocket: rexSocket)
-        let layout = plan.layout
-        guard let extensionText = bundle.files[HostHelperScript.extensionPath] else {
+        if let reading {
+            if case .newer(let version) = reading.integrity {
+                throw HostHelperError.newerInstalled(version: version)
+            }
+            if reading.unsupportedPlatform != nil {
+                throw HostHelperError.unsupportedPlatform
+            }
+        } else if try await host.hostPlatform() == .nativeWindows {
+            throw HostHelperError.unsupportedPlatform
+        }
+        guard bundle.files[HostHelperScript.extensionPath] != nil else {
             throw HostHelperError.bundleUnavailable
         }
-        let created = try await makeFolders(plan)
-
-        // Written first, so a failure below leaves removal knowing about them.
-        // Until it is, nothing else does, so a failure here takes them back.
-        let previous = Self.record(of: reading)
-        var record = (previous ?? HostHelperInstallRecord(files: [], folders: []))
-            // The Helper directory goes as a whole, at the end of a removal,
-            // while stored tmux paths under `tmux/` stay for Claude Code's hooks.
-            .merged(
-                files: plan.outsideFiles,
-                folders: created.filter { $0 != layout.directory && !$0.hasPrefix("\(layout.directory)/") })
-        if layout.manager == .launchd { record.launchAgentLabel = HostHelperLaunchAgent.label }
+        let archive = try bundle.encodedCompressedArchive()
+        let installNonce = nonce()
+        let tmuxSocketName = tmuxPaths.map { ($0.socket as NSString).lastPathComponent }
+        let tmuxPathsJSON = tmuxPaths.map { String(decoding: TmuxClaudeCodeHooks.storedPaths($0), as: UTF8.self) }
+        let rexSocketJSON = rexSocket
+            .flatMap { $0.isWindowsPipe ? nil : HostHelperScript.storedRexSocket($0) }
+            .map { String(decoding: $0, as: UTF8.self) }
+        let header = HostHelperFastInstallHeader(
+            nonce: installNonce,
+            bundledVersion: bundle.manifest.version,
+            hintNodePath: reading?.nodePath,
+            tmuxSocketName: tmuxSocketName,
+            tmuxPathsJSON: tmuxPathsJSON,
+            rexSocketJSON: rexSocketJSON)
+        let input = try HostHelperBinaryScript.fastInstallInput(header: header, compressedArchive: archive)
+        let script = HostHelperBinaryScript.fastInstall(nonce: installNonce, hintNodePath: reading?.nodePath)
+        let result = try await host.runHostHelperBinaryScript(script, input: input)
+        let lines: [String]
         do {
-            try await write(
-                try Self.encoded(record), to: layout.record, in: layout.directory, step: String(localized: "Writing the install record"))
+            lines = try HostHelperProbe.framedLines(stdout: result.stdout, nonce: script.nonce)
         } catch {
-            await takeBack(created)
-            throw error
-        }
-
-        if plan.replacesHelper {
-            do {
-                try await placeHelper(bundle, plan: plan, over: reading)
-            } catch {
-                // Nothing outside the Helper directory is written yet, so a first
-                // install takes back all it made, its record too. A link that has
-                // gone cannot, and the next read does it instead.
-                if previous == nil, reading.integrity == .absent {
-                    await takeBack(created.filter { $0.hasPrefix("\(layout.directory)/") })
-                    await tidy(layout, record: record, quietMinutes: nil)
-                }
-                throw error
+            if result.exitStatus != 0 {
+                throw HostHelperError.stepFailed(
+                    step: String(localized: "Installing the Host Helper"), detail: Self.detail(of: result))
             }
+            throw HostHelperError.unreadableHost
         }
-        if let tmuxPaths = plan.tmuxPaths, let tmuxPathsFile = plan.tmuxPathsFile {
-            let folder = (tmuxPathsFile as NSString).deletingLastPathComponent
-            try await write(
-                TmuxClaudeCodeHooks.storedPaths(tmuxPaths), to: tmuxPathsFile, in: folder,
-                step: String(localized: "Writing the stored Tmux paths"))
+        if let errorLine = lines.first(where: { $0.hasPrefix("fast-error ") }) {
+            throw Self.fastInstallError(from: String(errorLine.dropFirst("fast-error ".count)))
         }
-        if let rexSocket = plan.rexSocket, let rexSocketFile = plan.rexSocketFile,
-            let contents = HostHelperScript.storedRexSocket(rexSocket)
-        {
-            let folder = (rexSocketFile as NSString).deletingLastPathComponent
-            try await write(
-                contents, to: rexSocketFile, in: folder,
-                step: String(localized: "Writing the stored Rex socket path"))
+        guard result.exitStatus == 0 else {
+            throw HostHelperError.stepFailed(
+                step: String(localized: "Installing the Host Helper"), detail: Self.detail(of: result))
         }
-        for file in plan.extensionFiles {
-            try await write(extensionText, to: file, in: nil, step: String(localized: "Placing the Pi and Oh My Pi extensions"))
+        let probe: HostHelperProbe
+        do {
+            probe = try HostHelperProbe(stdout: result.stdout, nonce: script.nonce)
+        } catch {
+            throw HostHelperError.unreadableHost
         }
-        switch layout.manager {
-        case .systemd:
-            try await write(Data(plan.unitText.utf8), to: layout.unit, in: nil, step: String(localized: "Writing the service unit"))
-            try await startService()
-        case .launchd:
-            try await startLaunchAgent(plan)
-        }
-
-        let after = try await read()
-        if plan.replacesHelper, after.probe.map({ bundle.manifest.matches($0.hashes) }) != true {
+        guard bundle.manifest.matches(probe.hashes) else {
             throw HostHelperError.verificationFailed
         }
-        return after
+        return HostHelperReading(probe: probe)
     }
 
     /// Writes `paths` into an already-installed Helper directory so a Helper set up
@@ -407,30 +358,6 @@ struct HostHelperInstaller: Sendable {
         }
     }
 
-    /// Every folder this run created, parents first. A failure takes back those
-    /// it got to, since no record names them yet.
-    private func makeFolders(_ plan: HostHelperInstallPlan) async throws -> [String] {
-        let script = HostHelperScript(
-            .makeFolders(plan.folderChain, privateFolder: plan.layout.directory), nonce: nonce())
-        let result = try await host.runHostHelperScript(script)
-        let lines = try? HostHelperProbe.framedLines(stdout: result.stdout, nonce: script.nonce)
-        let created = (lines ?? [])
-            .filter { $0.hasPrefix("created ") }
-            .map { String($0.dropFirst("created ".count)) }
-        guard result.exitStatus == 0 else {
-            await takeBack(created)
-            throw HostHelperError.stepFailed(step: String(localized: "Creating the folders"), detail: Self.detail(of: result))
-        }
-        guard lines != nil else { throw HostHelperError.unreadableHost }
-        return created
-    }
-
-    /// Clears what an install that stopped partway left, which until now stayed
-    /// until the next install: its staging, half-written files, and with no Helper
-    /// in place the record and the folders it made, as `HostHelperScript` words it.
-    /// With `quietMinutes`, leaves all of it while any of it is recent, as another
-    /// install's still running would be. Returns what the step said, nil when the
-    /// Host could not say.
     @discardableResult
     private func tidy(
         _ layout: HostHelperLayout, record: HostHelperInstallRecord?, quietMinutes: Int?
@@ -450,106 +377,6 @@ struct HostHelperInstaller: Sendable {
         reading.probe?.record.flatMap { try? JSONDecoder().decode(HostHelperInstallRecord.self, from: $0) }
     }
 
-    /// Only ever removes what is still empty. A connection that has gone cannot
-    /// do even that, and the install's failure is what the user needs to read.
-    private func takeBack(_ folders: [String]) async {
-        guard !folders.isEmpty else { return }
-        _ = try? await run(.removeEmptyFolders(folders.sorted(by: Self.deepestFirst)))
-    }
-
-    /// Uploads into a staging directory, checks the manifest there, stops what is
-    /// running and renames into place, so a Host never runs a half-written Helper.
-    private func placeHelper(
-        _ bundle: HostHelperBundle, plan: HostHelperInstallPlan, over reading: HostHelperReading
-    ) async throws {
-        let layout = plan.layout
-        let staging = "\(layout.directory)/\(HostHelperScript.stagingPrefix)\(nonce())"
-        try await check(
-            .prepareStaging(
-                directory: layout.directory, staging: staging,
-                folders: bundle.folders.map { "\(staging)/\($0)" }),
-            step: String(localized: "Preparing the upload"))
-        do {
-            var files: [(relativePath: String, contents: Data)] = []
-            files.reserveCapacity(bundle.manifest.files.count + 1)
-            for file in bundle.manifest.files {
-                guard let contents = bundle.files[file.path] else { throw HostHelperError.bundleUnavailable }
-                files.append((relativePath: file.path, contents: contents))
-            }
-            files.append((relativePath: HostHelperScript.manifestFileName, contents: bundle.manifestData))
-            try await writeStagingFiles(
-                files, into: staging, step: String(localized: "Uploading the Host Helper"))
-            let script = HostHelperScript(.hashTree(root: staging), nonce: nonce())
-            let result = try await host.runHostHelperScript(script)
-            let hashes: [String: String]?
-            do {
-                hashes = try HostHelperProbe.parseHashes(stdout: result.stdout, nonce: script.nonce)
-            } catch {
-                throw HostHelperError.unreadableHost
-            }
-            guard let hashes else { throw HostHelperError.noHashTool }
-            guard bundle.manifest.matches(hashes) else { throw HostHelperError.verificationFailed }
-            try await stopRunningCopy(plan, over: reading)
-        } catch {
-            _ = try? await run(.removeTree(staging))
-            throw error
-        }
-        try await check(.promote(staging: staging, app: layout.app), step: String(localized: "Putting the Host Helper in place"))
-    }
-
-    /// A process goes on running the code it loaded, and the next read would call
-    /// the new files on disk its version. Stopped before they land, whatever cuts
-    /// this install short leaves a state with a way out: launchd holding no agent
-    /// loads the new code at the next read, and a stopped unit offers Repair.
-    private func stopRunningCopy(_ plan: HostHelperInstallPlan, over reading: HostHelperReading) async throws {
-        guard reading.probe?.health?.isLoaded == true else { return }
-        switch plan.layout.manager {
-        case .systemd:
-            try await systemctl(["stop", HostHelperScript.unitName], step: String(localized: "Stopping the service"))
-        case .launchd:
-            try await checkBootOut(.launchctl(["bootout", HostHelperLaunchAgent.service(uid: plan.uid)]))
-        }
-    }
-
-    private func startService() async throws {
-        try await systemctl(["daemon-reload"], step: String(localized: "Reloading systemd"))
-        // A unit that failed for good refuses to start until this clears it.
-        _ = try await run(.systemctl(["reset-failed", HostHelperScript.unitName]))
-        try await systemctl(["enable", HostHelperScript.unitName], step: String(localized: "Enabling the service"))
-        try await systemctl(["restart", HostHelperScript.unitName], step: String(localized: "Starting the service"))
-    }
-
-    /// The property list with the Node.js the Host has now, and an empty log
-    /// that is private from the start and stays so as launchd appends to it.
-    /// `bootout` then `bootstrap`, and never `kickstart`, which blocked for minutes
-    /// in the VM when the agent could not run (ADR 0033). The `bootout` has nothing
-    /// to stop on a first install, and whatever else keeps a copy loaded shows in
-    /// the `bootstrap`'s answer.
-    private func startLaunchAgent(_ plan: HostHelperInstallPlan) async throws {
-        let layout = plan.layout
-        try await write(Data(), to: layout.log, in: layout.directory, step: String(localized: "Creating the log"))
-        let list: Data
-        do {
-            list = try plan.launchAgentPropertyList()
-        } catch {
-            throw HostHelperError.stepFailed(step: String(localized: "Writing the property list"), detail: "\(error)")
-        }
-        try await write(list, to: layout.launchAgent, in: nil, step: String(localized: "Writing the property list"))
-        _ = try await run(.launchctl(["bootout", HostHelperLaunchAgent.service(uid: plan.uid)]))
-        let result = try await run(
-            .launchctl(["bootstrap", HostHelperLaunchAgent.domain(uid: plan.uid), layout.launchAgent]))
-        guard result.exitStatus == 0 else {
-            var detail = Self.detail(of: result)
-            if result.exitStatus == Self.bootstrapRefused {
-                detail += String(localized: " launchd answers this for more than one cause, such as another copy already loaded.")
-            }
-            throw HostHelperError.stepFailed(step: String(localized: "Starting the service"), detail: detail)
-        }
-    }
-
-    /// A LaunchAgent already gone is what this asked for. Other answers stop before
-    /// anything is replaced or deleted, since launchd would go on restarting an
-    /// agent whose files have gone.
     private func checkBootOut(_ step: HostHelperScript.Step) async throws {
         let result = try await run(step)
         guard HostHelperLaunchAgent.bootoutDone.contains(result.exitStatus) else {
@@ -557,8 +384,59 @@ struct HostHelperInstaller: Sendable {
         }
     }
 
-    /// `launchctl bootstrap`'s "Input/output error", which has several causes.
     private static let bootstrapRefused: Int32 = 5
+
+    private static func fastInstallError(from text: String) -> HostHelperError {
+        let (kind, rest) = splitFirstWord(text)
+        switch kind {
+        case "unsupported-platform", "no-systemd":
+            return .unsupportedPlatform
+        case "node-missing", "node-old":
+            return .nodeMissing
+        case "newer":
+            if let version = PluginVersion(rest) {
+                return .newerInstalled(version: version)
+            }
+            return .unreadableHost
+        case "verification-failed":
+            return .verificationFailed
+        case "bootstrap":
+            let (codeText, detail) = splitFirstWord(rest)
+            var message = detail
+            if Int32(codeText) == bootstrapRefused {
+                message += String(localized: " launchd answers this for more than one cause, such as another copy already loaded.")
+            }
+            return .stepFailed(step: String(localized: "Starting the service"), detail: message)
+        case "step":
+            let (stepKey, detail) = splitFirstWord(rest)
+            let stepTitle: String
+            switch stepKey {
+            case "folders": stepTitle = String(localized: "Creating the folders")
+            case "record": stepTitle = String(localized: "Writing the install record")
+            case "staging": stepTitle = String(localized: "Preparing the upload")
+            case "stop": stepTitle = String(localized: "Stopping the service")
+            case "promote": stepTitle = String(localized: "Putting the Host Helper in place")
+            case "tmux": stepTitle = String(localized: "Writing the stored Tmux paths")
+            case "rex": stepTitle = String(localized: "Writing the stored Rex socket path")
+            case "extensions": stepTitle = String(localized: "Placing the Pi and Oh My Pi extensions")
+            case "unit": stepTitle = String(localized: "Writing the service unit")
+            case "log": stepTitle = String(localized: "Creating the log")
+            case "plist": stepTitle = String(localized: "Writing the property list")
+            case "reload": stepTitle = String(localized: "Reloading systemd")
+            case "enable": stepTitle = String(localized: "Enabling the service")
+            case "start": stepTitle = String(localized: "Starting the service")
+            default: stepTitle = String(localized: "Installing the Host Helper")
+            }
+            return .stepFailed(step: stepTitle, detail: detail)
+        default:
+            return .stepFailed(step: String(localized: "Installing the Host Helper"), detail: text)
+        }
+    }
+
+    private static func splitFirstWord(_ text: String) -> (String, String) {
+        guard let space = text.firstIndex(of: " ") else { return (text, "") }
+        return (String(text[..<space]), String(text[text.index(after: space)...]))
+    }
 
     private func systemctl(_ arguments: [String], step: String) async throws {
         try await check(.systemctl(arguments), step: step)
@@ -583,26 +461,6 @@ struct HostHelperInstaller: Sendable {
         } catch {
             throw HostHelperError.stepFailed(step: step, detail: Self.detail(of: error))
         }
-    }
-
-    private func writeStagingFiles(
-        _ files: [(relativePath: String, contents: Data)],
-        into stagingDirectory: String,
-        step: String
-    ) async throws {
-        do {
-            try await host.writeHostHelperStagingFiles(files, into: stagingDirectory)
-        } catch let error as HostHelperError {
-            throw error
-        } catch {
-            throw HostHelperError.stepFailed(step: step, detail: Self.detail(of: error))
-        }
-    }
-
-    private static func encoded(_ record: HostHelperInstallRecord) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(record) + Data([0x0A])
     }
 
     private static func detail(of result: GitExecResult) -> String {

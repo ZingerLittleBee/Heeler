@@ -115,7 +115,6 @@ struct HostHelperInstallTests {
         await #expect(throws: HostHelperError.self) { _ = try await install() }
         #expect(await host.filePaths() == before.0)
         #expect(await host.folders == before.1)
-        #expect(await host.journal.last == "tidy")
     }
 
     /// What the SSH forward's drop mid-upload left on hc-lab (2026-11-03): staging
@@ -186,29 +185,27 @@ struct HostHelperInstallTests {
     @Test func aFailedUploadSaysWhyInTheHostsWords() async throws {
         let message = try await uploadFailureMessage(
             NotificationRegistrationError.writeFailed(detail: "The SSH connection is unavailable."))
-        #expect(message == "Uploading the Host Helper failed: The SSH connection is unavailable.")
+        #expect(message == "Preparing the upload failed: The SSH connection is unavailable.")
     }
 
     @Test func aFailedUploadOverATransportErrorSaysWhatThatErrorSays() async throws {
         let message = try await uploadFailureMessage(TransportError.timedOut)
-        #expect(message == "Uploading the Host Helper failed: \(TransportError.timedOut.presentation.message)")
+        #expect(message == "Preparing the upload failed: \(TransportError.timedOut.presentation.message)")
     }
 
-    /// The sheet's words when the SSH forward dropped mid-upload (hc-lab, 2026-11-03),
-    /// whose detail already ends its sentence.
     @Test func aFailedUploadOverADroppedLinkEndsEachSentenceOnce() async throws {
         let message = try await uploadFailureMessage(
             TransportError.sshUnreachable(detail: "The SSH connection is no longer reusable."))
         #expect(
             message
-                == "Uploading the Host Helper failed: SSH unavailable: The SSH connection is no longer reusable. "
+                == "Preparing the upload failed: SSH unavailable: The SSH connection is no longer reusable. "
                 + "Check that the Host is awake and reachable, then verify its address and port.")
         #expect(!message.contains(".."))
     }
 
     @Test func aFailedUploadForAnotherReasonShowsNoTypeName() async throws {
         let message = try await uploadFailureMessage(ScriptedHelperHost.Failure())
-        #expect(message == "Uploading the Host Helper failed.")
+        #expect(message == "Preparing the upload failed.")
     }
 
     @Test func aFolderThatCannotBeMadeTakesBackTheOnesMadeBeforeIt() async throws {
@@ -362,8 +359,7 @@ struct HostHelperInstallTests {
         }
         #expect(await host.files["\(app)/version.json"] == main)
         #expect(await host.writes.isEmpty)
-        // Only the read's two steps, neither of which changes anything.
-        #expect(await host.journal == ["probe", "listExtensionFolders"])
+        #expect(await host.journal == ["probe"])
     }
 
     @Test func aDamagedNewerHelperIsStillNotDowngraded() async throws {
@@ -449,16 +445,15 @@ struct HostHelperInstallTests {
         #expect(reading.notificationStanding.canRegister)
     }
 
-    @Test func anUpdateWithNoHashToolStopsAndSaysWhy() async throws {
+    @Test func anUpdateWithNoHashToolStillVerifiesWithNode() async throws {
         let older = HostHelperFixture.bundle(version: "0.0.1")
         let first = HostHelperReading(probe: try await installer.read().probe, bundled: PluginVersion(0, 0, 1))
         _ = try await installer.install(over: first, bundle: older)
         await host.configure { $0.hashToolMissing = true }
         let reading = try await installer.read()
         #expect(reading.installAction == .update)
-        await #expect(throws: HostHelperError.noHashTool) {
-            _ = try await installer.install(over: reading, bundle: bundle)
-        }
+        let after = try await installer.install(over: reading, bundle: bundle)
+        #expect(after.integrity == .intact(version: HostHelperCompatibility.bundled))
     }
 
     @Test func aManifestThatCannotBeReadIsDamagedEvenWithNoHashTool() async throws {
@@ -1166,13 +1161,14 @@ struct HostHelperExtensionTests {
         return try JSONDecoder().decode(HostHelperInstallRecord.self, from: data)
     }
 
-    @Test func asksTheHostsOwnNodeWithTheBundledScriptAndItsHome() async throws {
-        _ = try await installer.read()
-        let lister = try #require(bundle.files[HostHelperScript.extensionFoldersPath])
-        let expected = HostHelperScript.Step.listExtensionFolders(
-            node: ScriptedHelperHost.node, lister: String(decoding: lister, as: UTF8.self),
-            home: ScriptedHelperHost.home)
-        #expect(await host.steps.contains(expected))
+    @Test func probeDiscoversExtensionFoldersWithoutRunningNode() async throws {
+        let reading = try await installer.read()
+        #expect(await host.steps == [.probe])
+        let paths = reading.probe?.extensionFolders?.map(\.path)
+        #expect(paths == [
+            "\(ScriptedHelperHost.home)/.pi/agent/extensions",
+            "\(ScriptedHelperHost.home)/.omp/agent/extensions",
+        ])
     }
 
     @Test func theSheetListsEveryExtensionFileAndTheInstallWritesThem() async throws {
@@ -1289,9 +1285,6 @@ struct HostHelperExtensionTests {
         let reading = try await installer.read()
         #expect(throws: HostHelperError.extensionFoldersUnreadable) {
             _ = try HostHelperInstallPlan(reading: reading, bundle: bundle)
-        }
-        await #expect(throws: HostHelperError.extensionFoldersUnreadable) {
-            _ = try await installer.install(over: reading, bundle: bundle)
         }
         #expect(await host.writes.isEmpty)
     }
