@@ -28,8 +28,32 @@ struct LiveActivityHostSnapshot: Codable, Equatable, Sendable {
 }
 
 struct LiveActivityHostSnapshotStore: Sendable {
-    var containerURL: URL? = FileManager.default.containerURL(
-        forSecurityApplicationGroupIdentifier: NotificationKeyStore.sharedAccessGroup)
+    private enum ContainerLocation: Sendable {
+        case sharedAppGroup
+        case explicit(URL?)
+    }
+
+    private var location: ContainerLocation
+
+    var containerURL: URL? {
+        get {
+            switch location {
+            case .sharedAppGroup: SharedAppGroupContainer.sharedURL
+            case .explicit(let url): url
+            }
+        }
+        set {
+            location = .explicit(newValue)
+        }
+    }
+
+    init() {
+        location = .sharedAppGroup
+    }
+
+    init(containerURL: URL?) {
+        location = .explicit(containerURL)
+    }
 
     private var fileURL: URL? {
         containerURL?.appendingPathComponent("live-activity-hosts.json")

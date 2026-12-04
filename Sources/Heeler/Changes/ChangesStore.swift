@@ -52,6 +52,7 @@ final class ChangesStore {
     }
 
     static let cleanMessage = String(localized: "No uncommitted changes")
+    static let freshSeedAge: TimeInterval = 5
 
     private(set) var phase: Phase = .loading
     /// A read is running while content from an earlier read stays on screen.
@@ -173,13 +174,25 @@ final class ChangesStore {
             readPatch: GitExecGate.wrapping(gate, priority: .interactive, operation: readPatch))
     }
 
-    /// Reads once per store; returning to the view reads nothing new once a
-    /// read has completed. A document seeded from the list's read stays on
-    /// screen while this first read runs.
+    var isFreshForSeed: Bool {
+        guard !timedOutKeepingContent,
+            case .loaded = phase,
+            let readAt,
+            !autoRefresh.readWasWhileWorking,
+            autoRefresh.status != .working
+        else { return false }
+        let age = now().timeIntervalSince(readAt)
+        return age >= 0 && age < Self.freshSeedAge
+    }
+
     func appear() async {
         startFollowingAgentStatus()
         await applyBufferedOpeningStatus()
         guard !hasRead else { return }
+        if isFreshForSeed, readDirectory == directory() {
+            hasRead = true
+            return
+        }
         await refresh()
     }
 
@@ -411,9 +424,6 @@ final class ChangesStore {
         }
     }
 
-    /// Opening Changes starts from the list row's latest read of the same
-    /// directory, so the list shows at once while `appear()` reads again. A
-    /// read that timed out keeping older content is not a starting point.
     func seed(from other: ChangesStore) {
         guard phase == .loading, activeRead == nil, !other.timedOutKeepingContent,
             case .loaded(let changes) = other.phase, let otherReadAt = other.readAt,
@@ -423,6 +433,7 @@ final class ChangesStore {
         readDirectory = otherDirectory
         directoryPrefix = other.directoryPrefix
         readAt = otherReadAt
+        readDispatchedSequence = other.readDispatchedSequence
         autoRefresh.readWasWhileWorking = other.autoRefresh.readWasWhileWorking
         history.noteChanges(changes)
     }

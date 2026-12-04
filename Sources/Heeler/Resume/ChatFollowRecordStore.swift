@@ -40,40 +40,69 @@ final class ChatFollowRecordStore {
 
     private nonisolated(unsafe) let defaults: UserDefaults?
     let now: () -> Date
+    private var isLoaded = false
+    private var pendingRetainedHosts: Set<Host.ID>?
     private var records: [ConsoleAgent.ID: ChatFollowRecord] = [:]
     private var unlisted: Set<ConsoleAgent.ID> = []
 
     init(defaults: UserDefaults? = nil, now: @escaping () -> Date = { Date() }) {
         self.defaults = defaults
         self.now = now
-        guard let defaults, let data = defaults.data(forKey: Self.defaultsKey),
-            let decoded = try? JSONDecoder().decode([ChatFollowRecord].self, from: data)
-        else { return }
-        let current = now()
-        for record in decoded where !record.isExpired(at: current) {
-            if let kept = records[record.agentID], kept.recordedAt >= record.recordedAt { continue }
-            records[record.agentID] = record
-        }
-        if records.count != decoded.count { persist() }
     }
 
-    var isEmpty: Bool { records.isEmpty }
+    private func ensureLoaded() {
+        guard !isLoaded else { return }
+        isLoaded = true
+        var needsPersist = false
+        if let defaults, let data = defaults.data(forKey: Self.defaultsKey),
+            let decoded = try? JSONDecoder().decode([ChatFollowRecord].self, from: data)
+        {
+            let current = now()
+            for record in decoded where !record.isExpired(at: current) {
+                if let kept = records[record.agentID], kept.recordedAt >= record.recordedAt { continue }
+                records[record.agentID] = record
+            }
+            if records.count != decoded.count { needsPersist = true }
+        }
+        if let retainedHosts = pendingRetainedHosts {
+            pendingRetainedHosts = nil
+            if records.keys.contains(where: { !retainedHosts.contains($0.hostID) }) {
+                records = records.filter { retainedHosts.contains($0.key.hostID) }
+                needsPersist = true
+            }
+        }
+        if needsPersist { persist() }
+    }
+
+    var isEmpty: Bool {
+        if !isLoaded, defaults?.object(forKey: Self.defaultsKey) == nil {
+            isLoaded = true
+            pendingRetainedHosts = nil
+            return true
+        }
+        ensureLoaded()
+        return records.isEmpty
+    }
 
     func hasRecords(on hostID: Host.ID) -> Bool {
-        records.keys.contains { $0.hostID == hostID }
+        ensureLoaded()
+        return records.keys.contains { $0.hostID == hostID }
     }
 
     func record(for id: ConsoleAgent.ID) -> ChatFollowRecord? {
+        ensureLoaded()
         guard let record = records[id], !record.isExpired(at: now()) else { return nil }
         return record
     }
 
     func records(on hostID: Host.ID) -> [ChatFollowRecord] {
+        ensureLoaded()
         let current = now()
         return records.values.filter { $0.hostID == hostID && !$0.isExpired(at: current) }
     }
 
     func save(_ record: ChatFollowRecord, listed: Bool) {
+        ensureLoaded()
         if let kept = records[record.agentID], kept.recordedAt > record.recordedAt { return }
         records[record.agentID] = record
         if listed { unlisted.remove(record.agentID) } else { unlisted.insert(record.agentID) }
@@ -87,6 +116,7 @@ final class ChatFollowRecordStore {
     }
 
     func remove(_ id: ConsoleAgent.ID) {
+        ensureLoaded()
         unlisted.remove(id)
         guard records.removeValue(forKey: id) != nil else { return }
         persist()
@@ -100,6 +130,10 @@ final class ChatFollowRecordStore {
     }
 
     func retainHosts(_ hostIDs: Set<Host.ID>) {
+        guard isLoaded else {
+            pendingRetainedHosts = hostIDs
+            return
+        }
         guard records.keys.contains(where: { !hostIDs.contains($0.hostID) }) else { return }
         records = records.filter { hostIDs.contains($0.key.hostID) }
         unlisted = unlisted.filter { hostIDs.contains($0.hostID) }
@@ -107,6 +141,7 @@ final class ChatFollowRecordStore {
     }
 
     func retain(on hostID: Host.ID, agents: [String: Agent]) {
+        ensureLoaded()
         let current = now()
         var changed = false
         for (id, record) in records where id.hostID == hostID {

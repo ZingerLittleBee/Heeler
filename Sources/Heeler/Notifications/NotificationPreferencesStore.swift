@@ -110,9 +110,10 @@ final class NotificationPreferencesStore {
     /// empty/default setting — leaves each Host's `notify.json` untouched (#76).
     private let relayBaseURL: @MainActor () -> URL?
     private let ceremony: NotificationRegistrationCeremony
-    /// Fires after a registration write the Host confirmed, so Live
-    /// Activity writes that failed for want of an entry can retry.
     @ObservationIgnored var onRegistered: (@MainActor (Host.ID) -> Void)?
+    @ObservationIgnored var onHostHelperRead: (@MainActor (Host.ID, HostHelperReading) -> Void)?
+    @ObservationIgnored private var activeRefreshTokens: [Host.ID: APNSDeviceToken] = [:]
+    @ObservationIgnored private var settledRefreshTokens: [Host.ID: APNSDeviceToken] = [:]
 
     init(
         transports: any NotificationTransportProvider,
@@ -148,6 +149,8 @@ final class NotificationPreferencesStore {
         settledBeforeReRead = settledBeforeReRead.filter { unchanged.contains($0.key) }
         operations = operations.filter { unchanged.contains($0.key) }
         pendingSeenMarks = pendingSeenMarks.filter { unchanged.contains($0.key) }
+        activeRefreshTokens = activeRefreshTokens.filter { unchanged.contains($0.key) }
+        settledRefreshTokens = settledRefreshTokens.filter { unchanged.contains($0.key) }
     }
 
     private func isCurrent(_ operation: UUID, for host: Host) -> Bool {
@@ -226,7 +229,6 @@ final class NotificationPreferencesStore {
         await refresh(hosts.map(\.id))
     }
 
-    /// Re-reads only these Hosts', as their connections change.
     func refresh(_ hostIDs: some Collection<Host.ID>) async {
         let ids = Set(hostIDs)
         await withTaskGroup { group in
@@ -234,6 +236,25 @@ final class NotificationPreferencesStore {
                 group.addTask { await self.load(host) }
             }
         }
+    }
+
+    func refreshForDeviceToken(_ hostIDs: some Collection<Host.ID>) async {
+        guard let token = deviceToken() else {
+            await refresh(hostIDs)
+            return
+        }
+        let ids = Set(hostIDs).filter { id in
+            if states[id] == .loading, activeRefreshTokens[id] == token { return false }
+            if settledRefreshTokens[id] == token {
+                switch states[id] {
+                case .idle, .updating: return false
+                case .loading, .unavailable, .failed, nil: return true
+                }
+            }
+            return true
+        }
+        guard !ids.isEmpty else { return }
+        await refresh(ids)
     }
 
     /// What Settings shows for a Host: its state, or while it is read again what
@@ -352,11 +373,10 @@ final class NotificationPreferencesStore {
         markUnregistered(hostID)
     }
 
-    /// Settles a confirmed state on unregistered; one still loading or
-    /// updating is left for its own read or write to settle.
     private func markUnregistered(_ hostID: Host.ID) {
         settingsDuringReRead[hostID] = nil
         settledBeforeReRead[hostID] = nil
+        settledRefreshTokens[hostID] = nil
         guard confirmedSettings(for: hostID) != nil else { return }
         states[hostID] = .idle(
             HostSettings(isRegistered: false, notify: NotificationTriggerPreferences()))
@@ -366,12 +386,14 @@ final class NotificationPreferencesStore {
         guard hosts.contains(host) else { return }
         if case .updating = states[host.id] { return }
         guard let token = deviceToken() else {
+            settledRefreshTokens[host.id] = nil
             states[host.id] = .unavailable(
                 message: String(localized: "Waiting for push registration on this device."))
             return
         }
         let operation = UUID()
         operations[host.id] = operation
+        activeRefreshTokens[host.id] = token
         if states[host.id] != .loading {
             settingsDuringReRead[host.id] =
                 host.serverKind.usesHostHelper
@@ -379,16 +401,22 @@ final class NotificationPreferencesStore {
             settledBeforeReRead[host.id] = states[host.id]
         }
         states[host.id] = .loading
-        defer { writeSeenMarks(for: host.id) }
+        defer {
+            if operations[host.id] == operation {
+                activeRefreshTokens[host.id] = nil
+            }
+            writeSeenMarks(for: host.id)
+        }
         do {
             let read = try await readRegistration(for: host)
             guard isCurrent(operation, for: host) else { return }
+            if let helperReading = read.helperReading {
+                onHostHelperRead?(host.id, helperReading)
+            }
             var file = try NotificationRegistrationFile.decode(read.registration)
             helperRequirements[host.id] = read.standing?.requirement
             helperDrivesLiveActivity[host.id] = read.standing?.drivesLiveActivity
             helperPresentations[host.id] = read.helper
-            // Only an entry carrying this Host's Notification Key is its own;
-            // another Host of the same remote user shares this file (#412).
             let owner = try ceremony.registrationOwner(for: host, deviceToken: token)
             let heldKeys = try? ceremony.keys.allRecords().map(\.key)
             if file.tidied(for: owner, deviceToken: token.hex, heldKeys: heldKeys).file != file {
@@ -396,35 +424,36 @@ final class NotificationPreferencesStore {
                 guard isCurrent(operation, for: host) else { return }
             }
             let preferences = owner.flatMap { file.preferences(for: $0) }
-            // A Helper that can take no registration still lets this device leave.
             if let standing = read.standing, !standing.canRegister, preferences == nil {
+                settledRefreshTokens[host.id] = token
                 states[host.id] = .unavailable(message: standing.requirement ?? "")
                 return
             }
+            settledRefreshTokens[host.id] = token
             states[host.id] = .idle(
                 HostSettings(
                     isRegistered: preferences != nil,
                     notify: preferences ?? NotificationTriggerPreferences()))
         } catch {
             guard isCurrent(operation, for: host) else { return }
+            settledRefreshTokens[host.id] = nil
             helperDrivesLiveActivity[host.id] = nil
             helperPresentations[host.id] = nil
             states[host.id] = .unavailable(message: Self.message(for: error))
         }
     }
 
-    /// The Host's registration file, and on a core Host what its Helper stands
-    /// as, over one connection. A Host with nothing of the Helper's has no
-    /// directory to read a file from.
     private func readRegistration(for host: Host) async throws -> RegistrationRead {
         try await transports.withNotificationFiles(for: host.id) { files in
             guard let reading = try await files.readHostHelper() else {
                 return RegistrationRead(
-                    registration: try await files.readNotificationRegistration(), standing: nil, helper: nil)
+                    registration: try await files.readNotificationRegistration(), standing: nil, helper: nil,
+                    helperReading: nil)
             }
             return RegistrationRead(
                 registration: reading.offersRemoval ? try await files.readNotificationRegistration() : nil,
-                standing: reading.notificationStanding(for: host.serverKind), helper: reading.presentation)
+                standing: reading.notificationStanding(for: host.serverKind), helper: reading.presentation,
+                helperReading: reading)
         }
     }
 
@@ -664,12 +693,11 @@ final class NotificationPreferencesStore {
     }
 }
 
-/// One read of a Host's notification state.
 private struct RegistrationRead: Sendable {
     let registration: Data?
-    /// Nil on a Host whose notifications come from the plugin.
     let standing: HostHelperNotificationStanding?
     let helper: HostHelperPresentation?
+    let helperReading: HostHelperReading?
 }
 
 private struct PendingSeenMarks: Sendable {

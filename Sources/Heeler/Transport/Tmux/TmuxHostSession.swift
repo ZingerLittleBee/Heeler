@@ -422,6 +422,19 @@ actor TmuxHostSession {
                 let askTimeout = pendingRevalidateTimeout
                 pendingRevalidateTimeout = nil
                 let started = ContinuousClock.now
+                if liveServer == nil, askTimeout == nil, storedPaths.withLock({ $0 != nil }),
+                    let bootstrap = try? await transport.bootstrapStoredInventory()
+                {
+                    if let kernel = await transport.hostFacts().kernel {
+                        kernelBox.withLock { $0 = kernel }
+                    }
+                    guard activationIsCurrent(generation) else { break }
+                    attempt = 0
+                    announce(bootstrap.server, latency: started.duration(to: .now), routeID: transport.routeID)
+                    followInventory(on: transport, generation: generation, bootstrapped: bootstrap)
+                    try await waitForNextAsk()
+                    continue
+                }
                 let (asked, boundedByRevalidation) = await ask(transport, timeout: askTimeout)
                 if boundedByRevalidation, case .failure(.timedOut) = asked {
                     skipNextReconnectDelay = true
@@ -558,9 +571,11 @@ actor TmuxHostSession {
 
     // MARK: Inventory
 
-    /// Starts the loop unless one runs. A loop that cannot start is tried
-    /// again at the next ask.
-    private func followInventory(on transport: any TmuxTransport, generation: UInt64) {
+    private func followInventory(
+        on transport: any TmuxTransport,
+        generation: UInt64,
+        bootstrapped: TmuxInventoryBootstrap? = nil
+    ) {
         guard inventoryTask == nil else { return }
         inventoryRun &+= 1
         let run = inventoryRun
@@ -569,7 +584,16 @@ actor TmuxHostSession {
             let started = ContinuousClock.now
             var listed = false
             do {
-                eventsLoop: for try await event in try await transport.inventory() {
+                let events: AsyncThrowingStream<TmuxInventoryLoop.Event, any Error>
+                if let bootstrapped {
+                    guard await self?.noteInventory(bootstrapped.initialInventory, run: run, generation: generation) == true
+                    else { return }
+                    listed = true
+                    events = bootstrapped.events
+                } else {
+                    events = try await transport.inventory()
+                }
+                eventsLoop: for try await event in events {
                     switch event {
                     case .inventory(let inventory):
                         guard await self?.noteInventory(inventory, run: run, generation: generation) == true
@@ -632,7 +656,16 @@ actor TmuxHostSession {
         environmentTask?.cancel()
         environmentFlight = key
         let paths = server.paths
-        environmentTask = Task { [weak self] in
+        let deferInitialRead = environmentRead == nil
+        environmentTask = Task { [weak self, sleep] in
+            if deferInitialRead {
+                do {
+                    try await sleep(.milliseconds(1500))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+            }
             let reading = await Self.loadEnvironment(sessions: sessions, paths: paths, on: transport)
             await self?.noteEnvironment(
                 reading, token: token, key: key, generation: generation)
@@ -740,7 +773,7 @@ actor TmuxHostSession {
         let paths = server.paths
         leftoverCleanupTask = Task { [weak self, sleep] in
             do {
-                try await sleep(.milliseconds(100))
+                try await sleep(.milliseconds(1500))
             } catch {
                 await self?.clearLeftoverCleanupFlight(token: token)
                 return

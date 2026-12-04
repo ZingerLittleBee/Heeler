@@ -127,6 +127,7 @@ struct AgentUsageBackgroundRefresh {
                 publisher.publish(stale.compactMap { readings[$0.id] }, updating: records)
             }
         }
+        await publisher.flush()
     }
 
     /// What one of a Host's Servers answered.

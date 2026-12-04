@@ -17,6 +17,12 @@ struct TmuxHostFacts: Equatable, Sendable {
     var shell: String?
 }
 
+struct TmuxInventoryBootstrap: Sendable {
+    let server: TmuxServerStatus
+    let initialInventory: TmuxInventory
+    let events: AsyncThrowingStream<TmuxInventoryLoop.Event, any Error>
+}
+
 /// What a tmux Host offers the app, beside and never through the Herdr TUI
 /// `Transport` or `HerdrCoreTransport` (ADR 0044). Connecting never starts a
 /// server. Linux New Workspace is the one launch that does, and only through
@@ -68,6 +74,8 @@ protocol TmuxTransport: HostHelperConnection {
     /// Letting go of the stream closes the exec.
     func inventory() async throws -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error>
 
+    func bootstrapStoredInventory() async throws -> TmuxInventoryBootstrap?
+
     /// Opens an Attach on `pane` of the server the last `status()` answered
     /// (ADR 0045): a session of Heeler's own holding the Pane's window, with
     /// one control client attached to it, and the Pane's first paint. It holds
@@ -87,6 +95,10 @@ protocol TmuxTransport: HostHelperConnection {
 }
 
 extension TmuxTransport {
+    func bootstrapStoredInventory() async throws -> TmuxInventoryBootstrap? {
+        nil
+    }
+
     func abandon() async {
         try? await close()
     }
@@ -96,6 +108,7 @@ extension TmuxTransport {
 /// `HeelerSSHTransport`; tests script the exec.
 protocol TmuxHostConnection: HostServices, HostHelperHost {
     nonisolated var routeID: UUID? { get }
+    nonisolated var supportsStoredInventoryBootstrap: Bool { get }
 
     var isConnected: Bool { get async }
 
@@ -127,6 +140,8 @@ protocol TmuxHostConnection: HostServices, HostHelperHost {
 }
 
 extension TmuxHostConnection {
+    nonisolated var supportsStoredInventoryBootstrap: Bool { false }
+
     func abandon() async {
         try? await close()
     }
@@ -293,6 +308,73 @@ actor TmuxSSHTransport: TmuxTransport {
 
     // MARK: Inventory
 
+    func bootstrapStoredInventory() async throws -> TmuxInventoryBootstrap? {
+        try requireOpen()
+        guard connection.supportsStoredInventoryBootstrap, let paths else { return nil }
+        let nonce = nonce()
+        let script = TmuxInventoryLoop.script(
+            executable: paths.executable, socket: paths.socket, nonce: nonce, includeHeader: true)
+        let channel = try await connection.openTmuxInventoryLoop(Data(script.utf8))
+        guard !closed else {
+            try? await channel.close(timeout: Self.closeTimeout)
+            throw TransportError.sshUnreachable(detail: String(localized: "The SSH connection is closed."))
+        }
+        var reader = TmuxInventoryLoop.Reader(nonce: nonce)
+        let deadline = ContinuousClock.now.advanced(by: Self.bootstrapTimeout)
+        do {
+            while !Task.isCancelled {
+                let remaining = ContinuousClock.now.duration(to: deadline)
+                guard remaining > .zero else {
+                    try? await channel.close(timeout: Self.closeTimeout)
+                    return nil
+                }
+                guard let bytes = try await channel.read(maximumBytes: 64 * 1024, timeout: remaining) else {
+                    try? await channel.close(timeout: Self.closeTimeout)
+                    return nil
+                }
+                let events = reader.read(bytes)
+                for (index, event) in events.enumerated() {
+                    switch event {
+                    case .inventory(let inventory):
+                        guard let versionLine = reader.header.versionLine,
+                            let version = TmuxVersion(versionLine: versionLine),
+                            version.isSupported,
+                            let instance = inventory.instance
+                        else {
+                            try? await channel.close(timeout: Self.closeTimeout)
+                            return nil
+                        }
+                        if let kernel = reader.header.kernel { self.kernel = kernel }
+                        if let shell = reader.header.shell { self.shell = shell }
+                        resolvedSinceLastAnswer = false
+                        let server = TmuxServerStatus(
+                            instance: instance, version: version.text, paths: paths)
+                        let trailing = Array(events.dropFirst(index + 1))
+                        let stream = Self.inventories(
+                            from: channel,
+                            reader: reader,
+                            initialEvents: trailing,
+                            silenceLimit: loopSilenceLimit)
+                        return TmuxInventoryBootstrap(
+                            server: server,
+                            initialInventory: inventory,
+                            events: stream)
+                    case .alive:
+                        continue
+                    case .gone:
+                        try? await channel.close(timeout: Self.closeTimeout)
+                        return nil
+                    }
+                }
+            }
+            try? await channel.close(timeout: Self.closeTimeout)
+            return nil
+        } catch {
+            try? await channel.close(timeout: Self.closeTimeout)
+            return nil
+        }
+    }
+
     func inventory() async throws -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error> {
         try requireOpen()
         guard let paths else { throw TransportError.tmuxServerNotRunning(socketName: socketName) }
@@ -303,44 +385,59 @@ actor TmuxSSHTransport: TmuxTransport {
             try? await channel.close(timeout: Self.closeTimeout)
             throw TransportError.sshUnreachable(detail: String(localized: "The SSH connection is closed."))
         }
-        return Self.inventories(from: channel, nonce: nonce, silenceLimit: loopSilenceLimit)
+        return Self.inventories(
+            from: channel,
+            reader: TmuxInventoryLoop.Reader(nonce: nonce),
+            initialEvents: [],
+            silenceLimit: loopSilenceLimit)
     }
 
-    /// Reads the loop until it says its server is gone, its exec ends, or it
-    /// goes silent for longer than its heartbeat allows.
     private static func inventories(
-        from channel: any WindowsTerminalExecChannel, nonce: String, silenceLimit: Duration
+        from channel: any WindowsTerminalExecChannel,
+        reader initialReader: TmuxInventoryLoop.Reader,
+        initialEvents: [TmuxInventoryLoop.Event],
+        silenceLimit: Duration
     ) -> AsyncThrowingStream<TmuxInventoryLoop.Event, any Error> {
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: TmuxInventoryLoop.Event.self)
         let reading = Task {
-            var reader = TmuxInventoryLoop.Reader(nonce: nonce)
+            var reader = initialReader
             var failure: (any Error)?
-            do {
-                loop: while !Task.isCancelled {
-                    guard let bytes = try await channel.read(maximumBytes: 64 * 1024, timeout: silenceLimit)
-                    else { break }
-                    for event in reader.read(bytes) {
-                        switch event {
-                        case .inventory, .alive: continuation.yield(event)
-                        case .gone: break loop
+            var endedByGone = false
+            for event in initialEvents {
+                switch event {
+                case .inventory, .alive: continuation.yield(event)
+                case .gone: endedByGone = true
+                }
+                if endedByGone { break }
+            }
+            if !endedByGone {
+                do {
+                    loop: while !Task.isCancelled {
+                        guard let bytes = try await channel.read(maximumBytes: 64 * 1024, timeout: silenceLimit)
+                        else { break }
+                        for event in reader.read(bytes) {
+                            switch event {
+                            case .inventory, .alive: continuation.yield(event)
+                            case .gone: break loop
+                            }
                         }
                     }
+                } catch {
+                    failure = error
                 }
-            } catch {
-                failure = error
             }
             try? await channel.close(timeout: closeTimeout)
             continuation.finish(throwing: failure)
         }
         continuation.onTermination = { _ in
             reading.cancel()
-            // A read in flight ends with its channel, not with its task.
             Task { try? await channel.close(timeout: closeTimeout) }
         }
         return stream
     }
 
     private static let closeTimeout = Duration.seconds(2)
+    private static let bootstrapTimeout = Duration.seconds(10)
 
     // MARK: Attach
 

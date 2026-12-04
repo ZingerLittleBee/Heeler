@@ -1,16 +1,19 @@
 import Foundation
+import Synchronization
 
 enum RSAKeyStoreError: Error, Equatable {
-    /// The stored bytes no longer parse as an RSA key. Never silently replace
-    /// them because every registered public key would stop working.
     case storedKeyCorrupt
 }
 
-/// Loads the RSA identity, generating it on first use. Its private
-/// PKCS#1 bytes live only in the backing `SecretStore` (Keychain in the app)
-/// and in memory while the key is used.
 struct RSAKeyStore: Sendable {
+    private struct CacheKey: Hashable, Sendable {
+        let service: String
+        let accessGroup: String?
+        let account: String
+    }
+
     private static let lock = NSLock()
+    private static let cache = Mutex<[CacheKey: RSAKey]>([:])
 
     private let secrets: any SecretStore
     private let account: String
@@ -23,28 +26,55 @@ struct RSAKeyStore: Sendable {
         self.account = account
     }
 
+    private var cacheKey: CacheKey? {
+        guard let keychain = secrets as? KeychainSecretStore else { return nil }
+        return CacheKey(service: keychain.service, accessGroup: keychain.accessGroup, account: account)
+    }
+
     func loadOrCreate() throws -> RSAKey {
+        if let key = cacheKey, let cached = Self.cache.withLock({ $0[key] }) {
+            return cached
+        }
         if let stored = try secrets.read(account: account) {
-            return try Self.parseKey(stored)
+            let parsed = try Self.parseKey(stored)
+            if let key = cacheKey {
+                Self.cache.withLock { $0[key] = parsed }
+            }
+            return parsed
         }
         return try Self.lock.withLock {
+            if let key = cacheKey, let cached = Self.cache.withLock({ $0[key] }) {
+                return cached
+            }
             if let stored = try secrets.read(account: account) {
-                return try Self.parseKey(stored)
+                let parsed = try Self.parseKey(stored)
+                if let key = cacheKey {
+                    Self.cache.withLock { $0[key] = parsed }
+                }
+                return parsed
             }
             let key = try RSAKey.generate()
             try secrets.write(key.privateKeyDER, account: account)
+            if let cacheKey {
+                Self.cache.withLock { $0[cacheKey] = key }
+            }
             return key
         }
     }
 
-    /// Replaces the identity only after a user-approved recovery flow. Every
-    /// Host registration for the previous public key then needs updating.
     func replaceStoredKey() throws -> RSAKey {
         try Self.lock.withLock {
             let key = try RSAKey.generate()
             try secrets.write(key.privateKeyDER, account: account)
+            if let cacheKey {
+                Self.cache.withLock { $0[cacheKey] = key }
+            }
             return key
         }
+    }
+
+    static func clearCache() {
+        cache.withLock { $0.removeAll() }
     }
 
     private static func parseKey(_ stored: Data) throws -> RSAKey {

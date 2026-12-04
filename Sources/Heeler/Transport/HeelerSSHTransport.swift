@@ -380,6 +380,12 @@ struct GitExecResult: Sendable, Equatable {
     let exitStatus: Int32
 }
 
+struct RemoteFileHeadAndTail: Sendable, Equatable {
+    let status: RemoteFileStatus
+    let head: Data
+    let tail: Data
+}
+
 /// The libssh2-backed app Transport. Unix API traffic uses direct-streamlocal
 /// and terminals use PTY exec. Native Windows uses official API and terminal
 /// controller exec streams with a shared session-channel budget (ADR 0018).
@@ -444,6 +450,11 @@ actor HeelerSSHTransport: Transport {
     private var detectedWindows = false
     private let notificationConfigDirectory = SharedAsyncOperation<String>(cachesSuccess: true)
     private let cachedHostHelperLayout = SharedAsyncOperation<HostHelperLayout>(cachesSuccess: true)
+    private var seededEnvironment: RemoteHostEnvironment?
+    private var heelerPluginFetchTask: Task<HeelerPluginInstallation?, any Error>?
+    private var heelerPluginCacheGeneration: UInt64 = 0
+    private var hostHelperProbeTask: (nonce: String, task: Task<GitExecResult, any Error>)?
+    private var hostHelperProbeCacheGeneration: UInt64 = 0
     private let wake = SharedAsyncOperation<Void>(cachesSuccess: false)
     private var connected = true
 
@@ -1236,6 +1247,45 @@ actor HeelerSSHTransport: Transport {
                 timeout: timeout)
             return RemoteFileSlice(data: slice.data, length: slice.length)
         }
+    }
+
+    func readHostFileHeadAndTail(
+        path: String,
+        headBytes: Int,
+        tailBytes: Int,
+        expectedSize: UInt64? = nil
+    ) async throws -> RemoteFileHeadAndTail? {
+        let timeout = requestTimeout
+        return try await withHostFileClient(path: path) { client, resolvedPath in
+            guard let result = try await client.readFileHeadAndTail(
+                at: resolvedPath,
+                headBytes: headBytes,
+                tailBytes: tailBytes,
+                expectedSize: expectedSize,
+                timeout: timeout)
+            else { return nil }
+            return RemoteFileHeadAndTail(
+                status: RemoteFileStatus(result.status),
+                head: result.head,
+                tail: result.tail)
+        }
+    }
+
+    func readHostFileHeadAndTailResult(
+        path: String,
+        headBytes: Int,
+        tailBytes: Int,
+        expectedSize: UInt64?
+    ) async throws -> RemoteFileHeadAndTailResult {
+        if let result = try await readHostFileHeadAndTail(
+            path: path,
+            headBytes: headBytes,
+            tailBytes: tailBytes,
+            expectedSize: expectedSize)
+        {
+            return .found(result)
+        }
+        return .missing
     }
 
     func fileStatus(atPath path: String) async throws -> RemoteFileStatus? {
@@ -2303,14 +2353,43 @@ actor HeelerSSHTransport: Transport {
         return pluginID
     }
 
+    private func invalidateHeelerPluginCache() {
+        heelerPluginCacheGeneration &+= 1
+        heelerPluginFetchTask = nil
+    }
+
     func readHeelerPlugin() async throws -> HeelerPluginInstallation? {
+        try await readHeelerPlugin(forceRefresh: false)
+    }
+
+    func readHeelerPlugin(forceRefresh: Bool) async throws -> HeelerPluginInstallation? {
         try await requirePOSIXHost(feature: String(localized: "The Heeler plugin"))
-        // No `plugin_id` filter: one listing covers the current and legacy ids.
-        let result = try await request(
-            method: "plugin.list",
-            params: PluginListParams(),
-            decoding: PluginListResult.self)
-        return HeelerPluginInstallation(result)
+        if !forceRefresh, let inFlight = heelerPluginFetchTask {
+            return try await inFlight.value
+        }
+        let generation = heelerPluginCacheGeneration
+        let task = Task<HeelerPluginInstallation?, any Error> {
+            let result = try await self.request(
+                method: "plugin.list",
+                params: PluginListParams(),
+                decoding: PluginListResult.self)
+            return HeelerPluginInstallation(result)
+        }
+        if !forceRefresh {
+            heelerPluginFetchTask = task
+        }
+        do {
+            let installation = try await task.value
+            if !forceRefresh, heelerPluginCacheGeneration == generation {
+                heelerPluginFetchTask = nil
+            }
+            return installation
+        } catch {
+            if !forceRefresh, heelerPluginCacheGeneration == generation {
+                heelerPluginFetchTask = nil
+            }
+            throw error
+        }
     }
 
     /// Executes an already resolved plugin installation, so one read lists
@@ -2331,6 +2410,8 @@ actor HeelerSSHTransport: Transport {
 
     func runHeelerPluginStep(_ step: HeelerPluginStep) async throws {
         try await requirePOSIXHost(feature: String(localized: "Changing the Heeler plugin"))
+        invalidateHeelerPluginCache()
+        defer { invalidateHeelerPluginCache() }
         guard let arguments = step.herdrArguments else {
             if case .enable(let pluginID) = step {
                 _ = try await request(
@@ -3075,6 +3156,8 @@ actor HeelerSSHTransport: Transport {
     func close() async throws {
         guard connected else { return }
         connected = false
+        invalidateHeelerPluginCache()
+        invalidateHostHelperProbeCache()
         cachedStageParentDirectory = nil
         if let idleStaging = takeIdleStagingSFTPClient() {
             try? await idleStaging.client.close(timeout: .seconds(2))
@@ -3118,6 +3201,8 @@ actor HeelerSSHTransport: Transport {
     func abandon() async {
         guard connected else { return }
         connected = false
+        invalidateHeelerPluginCache()
+        invalidateHostHelperProbeCache()
         cachedStageParentDirectory = nil
         if let idleStaging = takeIdleStagingSFTPClient() {
             await idleStaging.lease.release()
@@ -3352,13 +3437,28 @@ actor HeelerSSHTransport: Transport {
             feature: String(localized: "A Herdr endpoint from a Pairing Code is supported only on macOS and Linux Hosts"))
     }
 
+    nonisolated var isLikelyNativeWindows: Bool {
+        connection.serverIdentification?.contains("Windows") == true
+    }
+
+    func seedPOSIXHome(_ home: String) {
+        guard !isWindowsHost, RemoteShellPath.isQuotableAbsolute(home) else { return }
+        seededEnvironment = .posix(home: home)
+    }
+
     func remoteHomeDirectory() async throws -> String {
         try await remoteEnvironment().home
     }
 
     private func remoteEnvironment() async throws -> RemoteHostEnvironment {
-        try await withRequestDeadline {
+        if let seededEnvironment {
+            return seededEnvironment
+        }
+        return try await withRequestDeadline {
             try await self.environment.value {
+                if let seededEnvironment = await self.seededEnvironment {
+                    return seededEnvironment
+                }
                 if self.connection.serverIdentification?.contains("Windows") != true {
                     let result = try await self.runExec(
                         Self.cLocaleCommand(self.homeCommand),
@@ -4560,8 +4660,8 @@ extension HeelerSSHTransport: ServerKindDetectionConnection {
 
 // MARK: - What a tmux Host uses of this connection
 extension HeelerSSHTransport: TmuxHostConnection {
-    /// One bounded exec. A probe through the login shell gets room for its
-    /// startup files; one with stored paths asks tmux alone.
+    nonisolated var supportsStoredInventoryBootstrap: Bool { true }
+
     func runTmuxProbe(_ script: Data, throughLoginShell: Bool) async throws -> GitExecResult {
         try await runBoundedScript(
             script, feature: String(localized: "Tmux Hosts"),
@@ -4670,16 +4770,80 @@ extension HeelerSSHTransport: HostHelperHost {
         }
     }
 
-    /// One bounded exec, long enough for the Node.js search's login shell.
+    private func invalidateHostHelperProbeCache() {
+        hostHelperProbeCacheGeneration &+= 1
+        hostHelperProbeTask = nil
+    }
+
+    private static func isMutatingHostHelperStep(_ step: HostHelperScript.Step) -> Bool {
+        switch step {
+        case .probe, .locate, .listExtensionFolders, .hashTree, .launchdHealth,
+            .usageQuery, .tmuxUsageQuery, .rexUsageQuery:
+            return false
+        case .makeFolders, .prepareStaging, .promote, .systemctl, .launchctl,
+            .bootOutAndRemove, .enableLinger, .removeFiles, .removeEmptyFolders,
+            .removeTree, .tidyInterruptedInstall, .refreshTmuxPaths, .refreshRexSocket:
+            return true
+        }
+    }
+
+    private static func reframeHostHelperProbe(
+        _ result: GitExecResult,
+        from cachedNonce: String,
+        to requestedNonce: String
+    ) -> GitExecResult {
+        guard cachedNonce != requestedNonce else { return result }
+        var text = String(decoding: result.stdout, as: UTF8.self)
+        text = text.replacingOccurrences(of: "\(cachedNonce) begin", with: "\(requestedNonce) begin")
+        text = text.replacingOccurrences(of: "\(cachedNonce) end", with: "\(requestedNonce) end")
+        return GitExecResult(
+            stdout: Data(text.utf8),
+            stderr: result.stderr,
+            exitStatus: result.exitStatus)
+    }
+
     func runHostHelperScript(_ script: HostHelperScript) async throws -> GitExecResult {
-        // A Usage read searches for nothing, and a screen is waiting on it.
         switch script.step {
         case .usageQuery, .tmuxUsageQuery, .rexUsageQuery:
             return try await runBoundedScript(
                 Data(script.text.utf8), feature: String(localized: "Usage"), deadline: .seconds(10), remoteSeconds: 8,
                 timeoutMarkerPrefix: "__HEELER_USAGE_TIMEOUT_", timedOut: .hostFileTimedOut)
+        case .probe:
+            if let inFlight = hostHelperProbeTask {
+                let result = try await inFlight.task.value
+                return Self.reframeHostHelperProbe(
+                    result, from: inFlight.nonce, to: script.nonce)
+            }
+            let generation = hostHelperProbeCacheGeneration
+            let probeNonce = script.nonce
+            let probeText = Data(script.text.utf8)
+            let task = Task<GitExecResult, any Error> {
+                try await self.runBoundedScript(
+                    probeText, feature: String(localized: "The Host Helper"), deadline: .seconds(40), remoteSeconds: 30,
+                    timeoutMarkerPrefix: "__HEELER_HOST_HELPER_TIMEOUT_", timedOut: .timedOut)
+            }
+            hostHelperProbeTask = (nonce: probeNonce, task: task)
+            do {
+                let result = try await task.value
+                if hostHelperProbeCacheGeneration == generation {
+                    hostHelperProbeTask = nil
+                }
+                return result
+            } catch {
+                if hostHelperProbeCacheGeneration == generation {
+                    hostHelperProbeTask = nil
+                }
+                throw error
+            }
         default:
-            break
+            if Self.isMutatingHostHelperStep(script.step) {
+                invalidateHostHelperProbeCache()
+            }
+        }
+        defer {
+            if Self.isMutatingHostHelperStep(script.step) {
+                invalidateHostHelperProbeCache()
+            }
         }
         return try await runBoundedScript(
             Data(script.text.utf8), feature: String(localized: "The Host Helper"), deadline: .seconds(40), remoteSeconds: 30,
@@ -4699,6 +4863,8 @@ extension HeelerSSHTransport: HostHelperHost {
     }
 
     func replaceHostHelperFile(_ contents: Data, at path: String, privateDirectory: String?) async throws {
+        invalidateHostHelperProbeCache()
+        defer { invalidateHostHelperProbeCache() }
         try await replaceHostFile(
             contents, at: path, privateDirectory: privateDirectory, enforcesPermissions: true)
     }
@@ -4708,6 +4874,8 @@ extension HeelerSSHTransport: HostHelperHost {
         into stagingDirectory: String
     ) async throws {
         guard !files.isEmpty else { return }
+        invalidateHostHelperProbeCache()
+        defer { invalidateHostHelperProbeCache() }
         guard await notificationConnectionIsAvailable() else {
             throw NotificationRegistrationError.writeFailed(
                 detail: String(localized: "The SSH connection is unavailable."))
@@ -4784,9 +4952,10 @@ extension HeelerSSHTransport: HostHelperHost {
 
 // MARK: - What the framed herdr-core transport uses of this connection
 extension HeelerSSHTransport: HerdrCoreHostConnection {
-    /// A Unix Host whose home cannot be read still has its locator to run, which needs
-    /// none. A Windows Host's does: answering POSIX would run a script that Host refuses,
-    /// which stops it for good, so its probe gets another try.
+    nonisolated var skipsCorePlatformProbeForLocator: Bool {
+        !isLikelyNativeWindows
+    }
+
     static func platformWithUnreadableHome(isWindowsHost: Bool) throws -> HostPlatform {
         guard isWindowsHost else { return .posix }
         throw TransportError.channelFailed(

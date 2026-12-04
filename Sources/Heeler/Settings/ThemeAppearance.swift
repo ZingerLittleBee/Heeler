@@ -10,18 +10,19 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// At a scene root: picks the terminal theme's slot, then draws the
-    /// whole window, sheets and UIKit surfaces included, light or dark as
-    /// that theme's background is, so a dark theme for Light Mode darkens the
-    /// app rather than only its terminals and Chat.
-    func appAppearance(_ appearance: AppAppearanceSettings, themes: TerminalThemeSettings) -> some View {
-        modifier(AppAppearanceModifier(appearance: appearance, themes: themes))
+    func appAppearance(
+        _ appearance: AppAppearanceSettings,
+        themes: TerminalThemeSettings,
+        window: WindowReference? = nil
+    ) -> some View {
+        modifier(AppAppearanceModifier(appearance: appearance, themes: themes, window: window))
     }
 }
 
 private struct AppAppearanceModifier: ViewModifier {
     let appearance: AppAppearanceSettings
     let themes: TerminalThemeSettings
+    let window: WindowReference?
     @State private var scene = SceneAppearance()
 
     func body(content: Content) -> some View {
@@ -32,17 +33,16 @@ private struct AppAppearanceModifier: ViewModifier {
             .environment(\.themeColors, ThemeColors(themes: themes, appearance: themeAppearance))
             .onChange(of: drawn, initial: true) { _, drawn in scene.draw(drawn) }
             .background {
-                WindowReader { scene.attach($0) }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                WindowReader { attached in
+                    window?.attach(attached)
+                    scene.attach(attached)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
     }
 }
 
-/// One scene's appearance: the system's light or dark, read from the scene,
-/// and the light or dark its window is drawn in. The override is the
-/// window's own, not SwiftUI's `preferredColorScheme`, which overrides the
-/// whole scene and would hide the system's appearance from it.
 @MainActor
 @Observable
 final class SceneAppearance {
@@ -53,7 +53,20 @@ final class SceneAppearance {
     @ObservationIgnored private var registration: (any UITraitChangeRegistration)?
 
     init() {
-        system = Self.colorScheme(of: UITraitCollection.current)
+        system = Self.initialColorScheme()
+    }
+
+    private static func initialColorScheme() -> ColorScheme {
+        if let style = UIApplication.shared.connectedScenes
+            .compactMap({ ($0 as? UIWindowScene)?.traitCollection.userInterfaceStyle })
+            .first(where: { $0 != .unspecified })
+        {
+            return style == .dark ? .dark : .light
+        }
+        if UITraitCollection.current.userInterfaceStyle != .unspecified {
+            return colorScheme(of: UITraitCollection.current)
+        }
+        return UIScreen.main.traitCollection.userInterfaceStyle == .dark ? .dark : .light
     }
 
     /// Idempotent per window. Runs from `WindowReader`, before the frame

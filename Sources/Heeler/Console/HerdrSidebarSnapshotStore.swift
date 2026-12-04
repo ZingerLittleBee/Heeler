@@ -29,11 +29,10 @@ final class HerdrSidebarSnapshotStore {
         loadedSnapshots[hostID]
     }
 
-    /// Call synchronously at every Console projection/lifecycle transition.
-    /// Only connected, snapshot-ready Hosts are eligible to borrow transport.
     func reconcile(
         _ next: [Host.ID: Connection],
         transports: any NotificationTransportProvider,
+        yieldBeforeRead: (@MainActor @Sendable (Host.ID) async -> Void)? = nil,
         didChange: @escaping @MainActor @Sendable () -> Void
     ) {
         for id in Array(connections.keys) where next[id] == nil {
@@ -42,7 +41,9 @@ final class HerdrSidebarSnapshotStore {
         for (id, connection) in next where connections[id] != connection {
             let generationChanged = connections[id]?.generation != connection.generation
             connections[id] = connection
-            startRead(id, transports: transports, clear: generationChanged, didChange: didChange)
+            startRead(
+                id, transports: transports, clear: generationChanged,
+                yieldBeforeRead: yieldBeforeRead, didChange: didChange)
         }
     }
 
@@ -95,6 +96,7 @@ final class HerdrSidebarSnapshotStore {
         _ id: Host.ID,
         transports: any NotificationTransportProvider,
         clear: Bool,
+        yieldBeforeRead: (@MainActor @Sendable (Host.ID) async -> Void)? = nil,
         didChange: @escaping @MainActor @Sendable () -> Void
     ) {
         tasks[id]?.cancel()
@@ -107,6 +109,12 @@ final class HerdrSidebarSnapshotStore {
             loadedSnapshots[id] = nil
         }
         tasks[id] = Task { [weak self] in
+            if let yieldBeforeRead {
+                await yieldBeforeRead(id)
+                guard let self, !Task.isCancelled, requests[id] == request,
+                    connections[id] != nil
+                else { return }
+            }
             let result: HostState
             do {
                 let data = try await transports.withNotificationTransport(for: id) {

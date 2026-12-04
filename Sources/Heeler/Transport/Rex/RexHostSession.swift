@@ -220,17 +220,17 @@ actor RexHostSession {
     private nonisolated let blockLanes = RexBlockLanes()
     /// Blocks a terminal holds a data stream for, and those waiting to.
     private var heldBlocks: Set<RexPaneAddress> = []
+    private var prioritizedAddresses: Set<RexPaneAddress> = []
     private var blockWaiters: [RexPaneAddress: [(id: UUID, continuation: CheckedContinuation<Void, any Error>)]] =
         [:]
 
-    /// `connect` dials the Host; `storedSocket` is the catalog's.
     init(
         storedSocket: RexSocket?,
         connect: @escaping Connect,
         reconnectPolicy: ReconnectPolicy = .default,
         revalidateDeadline: Duration = .seconds(5),
         healthyFollowLife: Duration = .seconds(10),
-        maxReadsInFlight: Int = 4,
+        maxReadsInFlight: Int = 16,
         terminalOptions: RexTerminalAttach.Options = RexTerminalAttach.Options(),
         terminalSleep: @escaping RexTerminalStream.Sleep = { try await Task.sleep(for: $0) },
         terminalEndingGrace: Duration = .seconds(3),
@@ -445,15 +445,44 @@ actor RexHostSession {
             do {
                 let (transport, link) = try await ensureLink(for: generation)
                 let started = ContinuousClock.now
-                let status = try await link.call("server.status")
-                let server = try await identify(
-                    RexServerStatus(reading: try status.result(JSONValue.self)), on: link)
-                guard activationIsCurrent(generation) else { break }
+                async let statusCall = link.call("server.status")
+                let attachAllTask = Task<Result<RexResponse, any Error>, Never> {
+                    do {
+                        return .success(try await RexInventoryFollower.attachAll(on: link))
+                    } catch {
+                        return .failure(error)
+                    }
+                }
+                let serverStatus: RexServerStatus
+                do {
+                    let status = try await statusCall
+                    serverStatus = try RexServerStatus(reading: try status.result(JSONValue.self))
+                } catch {
+                    attachAllTask.cancel()
+                    throw error
+                }
+                let server: RexServerStatus
+                do {
+                    server = try await identify(
+                        serverStatus,
+                        on: link,
+                        prefetchedListing: attachAllTask)
+                } catch {
+                    attachAllTask.cancel()
+                    throw error
+                }
+                guard activationIsCurrent(generation) else {
+                    attachAllTask.cancel()
+                    break
+                }
                 await settleTerminals(on: link, server: server)
-                guard activationIsCurrent(generation) else { break }
+                guard activationIsCurrent(generation) else {
+                    attachAllTask.cancel()
+                    break
+                }
                 announce(server, apiRevision: link.apiRevision, latency: started.duration(to: .now), routeID: transport.routeID)
                 let followed = ContinuousClock.now
-                let follow = await follow(link, server: server)
+                let follow = await follow(link, server: server, initialListing: attachAllTask)
                 cancelConnectionProbe()
                 guard activationIsCurrent(generation) else { break }
                 // A follow that read the inventory and lasted was healthy: its
@@ -502,7 +531,11 @@ actor RexHostSession {
     /// listed, as a server restored from its saved sessions does; it is asked
     /// for its list only then. Any other is another server, with a core of
     /// its own.
-    private func identify(_ answered: RexServerStatus, on link: RexControlLink) async throws -> RexServerStatus {
+    private func identify(
+        _ answered: RexServerStatus,
+        on link: RexControlLink,
+        prefetchedListing: Task<Result<RexResponse, any Error>, Never>? = nil
+    ) async throws -> RexServerStatus {
         var server = answered
         var listed: [String] = []
         if let last = follows.lineage.withLock({ $0 }) {
@@ -510,7 +543,16 @@ actor RexHostSession {
                 server = answered.continuing(last.coreID)
                 listed = last.sessionIDs
             } else if last.mayContinue(in: answered) {
-                let ids = try await listedSessionIDs(on: link)
+                let ids: [String]
+                if let prefetchedListing,
+                    case .success(let response) = await prefetchedListing.value,
+                    let payload = try? response.result(JSONValue.self),
+                    let entries = RexInventoryWire.sessions(payload)
+                {
+                    ids = entries.map(\.id)
+                } else {
+                    ids = try await listedSessionIDs(on: link)
+                }
                 if last.isContinued(byListing: ids) {
                     server = answered.continuing(last.coreID)
                     listed = ids
@@ -548,7 +590,18 @@ actor RexHostSession {
     /// reaches the open terminals too, before the inventory applies it.
     /// Another server instance's details say nothing of this one's terminals,
     /// whose ids may repeat, so only the same instance's are carried.
-    private func follow(_ link: RexControlLink, server: RexServerStatus) async
+    func setPrioritizedPanes(_ paneIDs: Set<String>) async {
+        let addresses = Set(paneIDs.compactMap(RexPaneAddress.init(paneID:)))
+        guard prioritizedAddresses != addresses else { return }
+        prioritizedAddresses = addresses
+        await inventoryFollower?.setPrioritizedAddresses(addresses)
+    }
+
+    private func follow(
+        _ link: RexControlLink,
+        server: RexServerStatus,
+        initialListing: Task<Result<RexResponse, any Error>, Never>? = nil
+    ) async
         -> (ending: RexInventoryFollower.Ending, published: Bool)
     {
         let run = follows.run.withLock {
@@ -561,7 +614,11 @@ actor RexHostSession {
             } ?? [:]
         let client = link.clientID
         let follower = RexInventoryFollower(
-            link: link, carrying: carried, maxReadsInFlight: maxReadsInFlight,
+            link: link,
+            carrying: carried,
+            maxReadsInFlight: maxReadsInFlight,
+            prioritizedAddresses: prioritizedAddresses,
+            initialListing: initialListing,
             observe: { [follows, terminals, sizeClaims] update in
                 guard follows.run.withLock({ $0 == run }) else { return }
                 sizeClaims.ownerChanged(update, client: client)

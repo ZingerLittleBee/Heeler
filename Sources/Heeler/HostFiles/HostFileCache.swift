@@ -68,8 +68,8 @@ actor HostFileCache: DeviceCache {
     private var removedHosts: Set<UUID> = []
     private var knownTotalBytes: Int64?
     private var removedLegacyCopies = false
-    /// Each Host's `openers.json` once read: path digest to terminal ids.
     private var openers: [UUID: [String: Set<String>]] = [:]
+    private var deferredPruneTask: Task<Void, Never>?
 
     init(
         root: URL = HostFileCache.defaultRoot,
@@ -79,8 +79,11 @@ actor HostFileCache: DeviceCache {
         self.root = root
         self.policy = policy
         self.now = now
-        // The file system's clock, which dates the downloads' folders.
         started = Date()
+    }
+
+    deinit {
+        deferredPruneTask?.cancel()
     }
 
     private var fileManager: FileManager { .default }
@@ -222,12 +225,12 @@ actor HostFileCache: DeviceCache {
         removeEmptyFolders()
     }
 
-    /// The Hosts still in the catalog: every other Host's copies go, now
-    /// and when one of its downloads finishes later.
     func retainHosts(_ hostIDs: Set<UUID>) {
         removedHosts.subtract(hostIDs)
         allowedHosts = hostIDs
-        prune(reason: "retainHosts")
+        openers = openers.filter { isAllowed($0.key) }
+        knownTotalBytes = nil
+        scheduleDeferredPrune(reason: "retainHosts")
     }
 
     /// Deletes one explicitly removed Host's copies and refuses later ones for it.
@@ -242,6 +245,8 @@ actor HostFileCache: DeviceCache {
     }
 
     func removeAll() {
+        deferredPruneTask?.cancel()
+        deferredPruneTask = nil
         removeItem(versionRoot)
         openers = [:]
         knownTotalBytes = 0
@@ -261,7 +266,23 @@ actor HostFileCache: DeviceCache {
         prune(reason: "prune")
     }
 
+    private func scheduleDeferredPrune(reason: String) {
+        deferredPruneTask?.cancel()
+        deferredPruneTask = Task.detached(priority: .utility) { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, let self else { return }
+            await self.runDeferredPrune(reason: reason)
+        }
+    }
+
+    private func runDeferredPrune(reason: String) {
+        deferredPruneTask = nil
+        prune(reason: reason)
+    }
+
     private func prune(reason: String) {
+        deferredPruneTask?.cancel()
+        deferredPruneTask = nil
         removeLegacyCopiesOnce()
         var removedHostFolders = 0
         var removedFiles = 0

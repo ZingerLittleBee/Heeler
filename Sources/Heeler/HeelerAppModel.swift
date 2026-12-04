@@ -116,21 +116,31 @@ final class HeelerAppModel {
             ceremony: NotificationRegistrationCeremony(gate: registrationGate), rexBannerDefaults: .standard)
         self.notificationPreferences = notificationPreferences
         notificationPreferences.followSeenMarks(of: console)
-        // What each Host holds is read over the Console's connection as it
-        // comes up; an update dials for itself, as a Server's page does.
+        var hostUpdatesWork = HostUpdatesStore.Work.app(
+            console: console,
+            helperDidChange: { [weak console, weak notificationPreferences] in
+                console?.invalidateHostIntegrationCaches()
+                Task { await notificationPreferences?.refresh() }
+            })
+        let baseUpdatePlugin = hostUpdatesWork.updatePlugin
+        hostUpdatesWork.updatePlugin = { [weak console] host in
+            let outcome = await baseUpdatePlugin(host)
+            await MainActor.run {
+                console?.invalidateHostIntegrationCaches(for: host.id)
+            }
+            return outcome
+        }
         let hostUpdates = HostUpdatesStore(
             hosts: { [weak hostStore] in hostStore?.hosts ?? [] },
             isReachable: { [weak console] in console?.canReachNotificationFiles($0) == true },
-            work: .app(
-                console: console,
-                helperDidChange: { [weak notificationPreferences] in
-                    Task { await notificationPreferences?.refresh() }
-                }))
+            work: hostUpdatesWork)
         self.hostUpdates = hostUpdates
-        // Installing or removing a Helper changes what the banner and Live
-        // Activity gates may say, with the Console's connection unchanged.
+        notificationPreferences.onHostHelperRead = { [weak hostUpdates] id, reading in
+            hostUpdates?.noteHelper(reading, for: id)
+        }
         hostOnboarding = HostOnboardingDependencies(
-            hostHelperDidChange: { [weak notificationPreferences, weak hostUpdates] in
+            hostHelperDidChange: { [weak console, weak notificationPreferences, weak hostUpdates] in
+                console?.invalidateHostIntegrationCaches()
                 Task { await notificationPreferences?.refresh() }
                 hostUpdates?.helpersDidChange()
             },
@@ -142,7 +152,10 @@ final class HeelerAppModel {
             },
             coreKernel: { [weak console] in console?.hostCoreKernels[$0] },
             noteTmuxPaths: { [weak hostStore] id, paths in try? hostStore?.noteTmuxPaths(paths, for: id) },
-            notePlugin: { [weak hostUpdates] id, status in hostUpdates?.notePlugin(status, for: id) },
+            notePlugin: { [weak console, weak hostUpdates] id, status in
+                console?.invalidateHostIntegrationCaches(for: id)
+                hostUpdates?.notePlugin(status, for: id)
+            },
             noteRexSocket: { [weak hostStore] id, socket in try? hostStore?.noteRexSocket(socket, for: id) })
         // The in-app foreground banner (#77): presented-Agent suppression
         // reads the key window's Agent at fire time; the preference gate
@@ -341,18 +354,24 @@ final class HeelerAppModel {
                 console?.prepareForForegroundActivation()
             }
         )
-        Task { await pushRegistration.refresh() }
-        // Existing installs' Notification Keys predate the app-group
-        // mirror; refresh it off the main actor before a locked widget
-        // render needs it, warming `NotificationKeyStore.appShared` too.
+        Task {
+            await Task.yield()
+            await pushRegistration.refresh()
+        }
         Task.detached(priority: .utility) {
+            await Task.yield()
             NotificationKeyStore.appShared.refreshMirror()
         }
-        liveActivities.start()
+        Task {
+            await Task.yield()
+            liveActivities.start()
+        }
 
         observeStores()
-        // A Server already in reach is not one whose connection comes up.
-        Task { await hostUpdates.refresh() }
+        let initiallyReachable = hostStore.hosts.map(\.id).filter(console.canReachNotificationFiles)
+        if !initiallyReachable.isEmpty {
+            Task { await hostUpdates.hostsDidConnect(initiallyReachable) }
+        }
         Task { await hostUpdates.decidePrompt() }
         sceneDirectory.observeDisconnects { [console] sceneID in
             console.sceneDidEnd(sceneID)
@@ -436,13 +455,19 @@ final class HeelerAppModel {
             liveActivities.layoutsDidChange()
             hostUpdates.catalogDidChange()
         }
-        // Each Server is asked what Plugin or Helper it holds once as it
-        // comes into reach, so an older one shows on the Hosts tab without a
-        // visit to the Server's page (ADR 0048).
         observeChange({ Set(hostStore.hosts.map(\.id).filter(console.canReachNotificationFiles)) }) { old, new in
             let arrived = new.subtracting(old)
             guard !arrived.isEmpty else { return }
-            Task { await hostUpdates.hostsDidConnect(Array(arrived)) }
+            Task {
+                for id in arrived {
+                    await console.yieldToForegroundChatLoad(on: id)
+                }
+                try? await Task.sleep(for: Self.hostUpdatesConnectSettleDelay)
+                guard !Task.isCancelled else { return }
+                let reachable = arrived.filter { console.canReachNotificationFiles($0) }
+                guard !reachable.isEmpty else { return }
+                await hostUpdates.hostsDidConnect(Array(reachable))
+            }
         }
         observe({ console.hostCoreKernels }) { kernels in
             notificationPreferences.updateRexBannerHosts(hostStore.hosts, kernels: kernels)
@@ -460,16 +485,20 @@ final class HeelerAppModel {
         observe({ console.pins.revision }) { [weak self] _ in
             self?.liveActivities.pinsDidChange()
         }
-        // The banner's preference gate fails closed on unknown flags (#77),
-        // so re-read each Host's registration file as its connection comes up
-        // (and once the push token lands) instead of waiting for a Settings
-        // visit that may never happen. Only the Hosts whose connection changed
-        // are read: another Host's retries say nothing about this one's file.
         observeChange({ console.hostStatuses.mapValues(\.forRegistrationRead) }) { [weak self] old, new in
             guard let self else { return }
-            let changed = new.keys.filter { old[$0] != new[$0] }
+            let changed = new.keys.filter { old[$0] != new[$0] && console.canReachNotificationFiles($0) }
             guard !changed.isEmpty else { return }
-            Task { await self.notificationPreferences.refresh(changed) }
+            Task {
+                for id in changed {
+                    await console.yieldToForegroundChatLoad(on: id)
+                }
+                try? await Task.sleep(for: Self.notificationRegistrationConnectSettleDelay)
+                guard !Task.isCancelled else { return }
+                let reachable = changed.filter { console.canReachNotificationFiles($0) }
+                guard !reachable.isEmpty else { return }
+                await self.notificationPreferences.refresh(reachable)
+            }
         }
         observe({ console.hostStatuses }) { [weak self] _ in
             self?.liveActivities.connectionsDidChange()
@@ -483,11 +512,24 @@ final class HeelerAppModel {
         observe({ activity.activationCount }) { [weak self] _ in
             self?.liveActivities.reconcile()
         }
-        observe({ pushRegistration.deviceToken }) { [weak self] _ in
-            guard let self else { return }
-            Task { await self.notificationPreferences.refresh() }
+        observe({ pushRegistration.deviceToken }) { [weak self] token in
+            guard let self, token != nil else { return }
+            let reachable = hostStore.hosts.map(\.id).filter { console.canReachNotificationFiles($0) }
+            guard !reachable.isEmpty else { return }
+            Task {
+                for id in reachable {
+                    await console.yieldToForegroundChatLoad(on: id)
+                }
+                guard !Task.isCancelled else { return }
+                let stillReachable = reachable.filter { console.canReachNotificationFiles($0) }
+                guard !stillReachable.isEmpty else { return }
+                await self.notificationPreferences.refreshForDeviceToken(stillReachable)
+            }
         }
     }
+
+    private static let notificationRegistrationConnectSettleDelay: Duration = .milliseconds(200)
+    private static let hostUpdatesConnectSettleDelay: Duration = .milliseconds(600)
 
     private func observe<Value: Equatable>(
         _ read: @escaping @MainActor () -> Value,

@@ -1852,6 +1852,13 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         files.scanConversations = { request in
             try await session.withTransport { $0.hostServices }.scanConversations(request)
         }
+        files.readHeadAndTail = { path, headBytes, tailBytes, expectedSize in
+            try await session.withTransport { $0.hostServices }.readHostFileHeadAndTailResult(
+                path: path,
+                headBytes: headBytes,
+                tailBytes: tailBytes,
+                expectedSize: expectedSize)
+        }
         return files
     }
 

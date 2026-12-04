@@ -113,6 +113,8 @@ struct RexInventoryBook {
     private var sessions: [String: SessionRecord] = [:]
     private var destroyed: Set<String> = []
     private var details: [RexPaneAddress: DetailRecord] = [:]
+    private var prioritizedAddresses: Set<RexPaneAddress> = []
+    private var prioritizedSessions: Set<String> = []
     /// What the last link knew of each terminal, shown until this one reads
     /// it. A Program Status is not carried: an Agent's status is this link's
     /// own read, or Unknown until it answers (ADR 0054).
@@ -132,12 +134,22 @@ struct RexInventoryBook {
     /// Reads of a session whose view never read before it settles unread.
     static let firstReadAttempts = 3
 
-    init(carrying carried: [RexPaneAddress: RexTerminalDetails] = [:]) {
+    init(
+        carrying carried: [RexPaneAddress: RexTerminalDetails] = [:],
+        prioritizedAddresses: Set<RexPaneAddress> = []
+    ) {
         self.carried = carried.mapValues { details in
             var details = details
             details.status = nil
             return details
         }
+        self.prioritizedAddresses = prioritizedAddresses
+        self.prioritizedSessions = Set(prioritizedAddresses.map(\.sessionID))
+    }
+
+    mutating func setPrioritizedAddresses(_ addresses: Set<RexPaneAddress>) {
+        prioritizedAddresses = addresses
+        prioritizedSessions = Set(addresses.map(\.sessionID))
     }
 
     // MARK: The session list
@@ -315,7 +327,11 @@ struct RexInventoryBook {
         var reads: [Read] = []
         defer { readsInFlight += reads.count }
         var inFlight = readsInFlight
-        for id in order where inFlight < limit {
+        let orderedSessions = prioritizedSessions.isEmpty
+            ? order
+            : order.filter { prioritizedSessions.contains($0) }
+                + order.filter { !prioritizedSessions.contains($0) }
+        for id in orderedSessions where inFlight < limit {
             guard var record = sessions[id], record.needsRead else { continue }
             record.reading = true
             record.forced = false
@@ -325,8 +341,12 @@ struct RexInventoryBook {
             inFlight += 1
         }
         guard inFlight < limit else { return reads }
-        // A terminal's details are read once its session's structure shows it.
-        for address in shownAddresses() where inFlight < limit {
+        let addresses = shownAddresses()
+        let orderedAddresses = prioritizedAddresses.isEmpty
+            ? addresses
+            : addresses.filter { prioritizedAddresses.contains($0) }
+                + addresses.filter { !prioritizedAddresses.contains($0) }
+        for address in orderedAddresses where inFlight < limit {
             var record = details[address] ?? DetailRecord(details: carried[address] ?? RexTerminalDetails())
             guard record.wanted, !record.reading else { continue }
             record.wanted = false

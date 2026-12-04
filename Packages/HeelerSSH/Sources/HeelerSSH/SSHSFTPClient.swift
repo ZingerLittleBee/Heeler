@@ -15,6 +15,18 @@ public struct SSHSFTPFileSlice: Sendable, Equatable {
     }
 }
 
+public struct SSHSFTPFileHeadAndTail: Sendable, Equatable {
+    public let status: SSHSFTPFileStatus
+    public let head: Data
+    public let tail: Data
+
+    public init(status: SSHSFTPFileStatus, head: Data, tail: Data) {
+        self.status = status
+        self.head = head
+        self.tail = tail
+    }
+}
+
 /// One SFTP subsystem channel owned by an authenticated SSH connection.
 ///
 /// The surface is intentionally limited to Heeler's atomic file-staging needs
@@ -85,6 +97,7 @@ public final class SSHSFTPClient: Sendable {
         at path: String,
         offset: UInt64,
         maxBytes: Int,
+        skipFileSize: Bool = false,
         timeout: Duration
     ) async throws -> SSHSFTPFileSlice {
         try await driver.readSFTPFileRange(
@@ -92,6 +105,23 @@ public final class SSHSFTPClient: Sendable {
             path: path,
             offset: offset,
             maxBytes: maxBytes,
+            skipFileSize: skipFileSize,
+            timeout: timeout)
+    }
+
+    public func readFileHeadAndTail(
+        at path: String,
+        headBytes: Int,
+        tailBytes: Int,
+        expectedSize: UInt64? = nil,
+        timeout: Duration
+    ) async throws -> SSHSFTPFileHeadAndTail? {
+        try await driver.readSFTPFileHeadAndTail(
+            id: id,
+            path: path,
+            headBytes: headBytes,
+            tailBytes: tailBytes,
+            expectedSize: expectedSize,
             timeout: timeout)
     }
 

@@ -35,11 +35,29 @@ struct ThemeColors: Equatable, Sendable {
         self.diffSurface = diffSurface
     }
 
-    /// `option`'s theme for `appearance`, the system's light or dark.
     init(option: TerminalThemeOption, appearance: ColorScheme) {
-        let palette = option.palette(for: appearance)
         let colorScheme = option.chromeColorScheme(for: appearance)
         let style: UIUserInterfaceStyle = colorScheme == .dark ? .dark : .light
+        if let packed = option.packedTheme(isDark: appearance == .dark) {
+            let background = UIColor(
+                red: CGFloat((packed.bg >> 16) & 0xFF) / 255,
+                green: CGFloat((packed.bg >> 8) & 0xFF) / 255,
+                blue: CGFloat(packed.bg & 0xFF) / 255,
+                alpha: 1)
+            let foreground = UIColor(
+                red: CGFloat((packed.fg >> 16) & 0xFF) / 255,
+                green: CGFloat((packed.fg >> 8) & 0xFF) / 255,
+                blue: CGFloat(packed.fg & 0xFF) / 255,
+                alpha: 1)
+            let raised = background.mixed(with: foreground, by: Self.raisedShare, style: style)
+            self.init(
+                colorScheme: colorScheme,
+                background: Color(rgb24: packed.bg),
+                raised: Color(uiColor: raised),
+                diffSurface: .theme(background: background, hunkBand: raised, style: style))
+            return
+        }
+        let palette = option.palette(for: appearance)
         let background = UIColor(palette.background)
             .resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
         let raised = background.mixed(with: UIColor(palette.foreground), by: Self.raisedShare, style: style)

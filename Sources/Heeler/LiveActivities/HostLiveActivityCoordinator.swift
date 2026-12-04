@@ -37,6 +37,9 @@ final class HostLiveActivityCoordinator {
     @ObservationIgnored private let now: @MainActor () -> Date
 
     @ObservationIgnored private var didStart = false
+    @ObservationIgnored private var isBootstrapping = false
+    @ObservationIgnored private var bootstrapTask: Task<Void, Never>?
+    @ObservationIgnored private var reconcileTask: Task<Void, Never>?
     @ObservationIgnored private var latestAgents: [Host.ID: [ConsoleAgent]] = [:]
     @ObservationIgnored private var lastAgentDigests: [Host.ID: HostAgentsDigest] = [:]
     @ObservationIgnored private var applied: [Host.ID: AgentActivityDesire] = [:]
@@ -55,6 +58,8 @@ final class HostLiveActivityCoordinator {
     var areActivitiesEnabled: Bool { controller.areEnabled }
 
     deinit {
+        bootstrapTask?.cancel()
+        reconcileTask?.cancel()
         for task in settleTasks.values { task.cancel() }
         for session in sessions.values {
             session.tokenTask.cancel()
@@ -120,7 +125,11 @@ final class HostLiveActivityCoordinator {
 
     func stop() async {
         didStart = false
-        let tasks = Array(settleTasks.values) + Array(writerTasks.values)
+        isBootstrapping = false
+        let lifecycleTasks = [bootstrapTask, reconcileTask].compactMap(\.self)
+        bootstrapTask = nil
+        reconcileTask = nil
+        let tasks = lifecycleTasks + Array(settleTasks.values) + Array(writerTasks.values)
             + sessions.values.flatMap { [$0.tokenTask, $0.stateTask] }
         for task in tasks { task.cancel() }
         settleTasks.removeAll()
@@ -192,7 +201,7 @@ final class HostLiveActivityCoordinator {
         settleTasks[hostID] = nil
         pendingDesired[hostID] = nil
         lastAgentDigests[hostID] = nil
-        guard didStart else { return }
+        guard didStart, !isBootstrapping else { return }
         if enabled {
             apply(hostID)
         } else {
@@ -207,8 +216,33 @@ final class HostLiveActivityCoordinator {
     func start() {
         guard !didStart else { return }
         didStart = true
+        if controller.usesAsyncQueries {
+            isBootstrapping = true
+            let keys = self.keys
+            bootstrapTask = Task { [weak self] in
+                let keysTask = Task.detached(priority: .utility) {
+                    _ = try? keys.allRecords()
+                }
+                guard let self else {
+                    keysTask.cancel()
+                    return
+                }
+                let activities = await self.controller.loadCurrentActivities()
+                _ = await self.controller.loadAreEnabled()
+                await keysTask.value
+                guard !Task.isCancelled, self.didStart else { return }
+                self.bootstrapTask = nil
+                self.isBootstrapping = false
+                self.finishStart(with: activities)
+            }
+            return
+        }
+        finishStart(with: controller.currentActivities())
+    }
+
+    private func finishStart(with current: [LiveActivitySnapshot]) {
         let known = supportedHostIDs()
-        for activity in controller.currentActivities() {
+        for activity in current {
             if !known.contains(activity.hostID) {
                 controller.end(id: activity.id, finalContent: nil, immediate: true)
                 continue
@@ -222,12 +256,7 @@ final class HostLiveActivityCoordinator {
         }
     }
 
-    /// The Console feed. First sight is current truth, not a baseline — a
-    /// launch with already-working Agents should start an activity once the
-    /// settle elapses. Newer input cancels an in-flight settle.
     func agentsDidChange(_ agents: [ConsoleAgent]) {
-        // A removed Host's Agents linger until the Console drops its
-        // projection; they must not bring its activity back.
         let known = supportedHostIDs()
         let grouped = Dictionary(
             grouping: agents.filter { known.contains($0.hostID) }, by: \.hostID)
@@ -235,7 +264,7 @@ final class HostLiveActivityCoordinator {
         hosts.formUnion(grouped.keys)
         hosts.formUnion(sessions.keys)
         latestAgents = grouped
-        guard didStart else { return }
+        guard didStart, !isBootstrapping else { return }
         let areEnabled = controller.areEnabled
         let hasToken = deviceToken() != nil
         for hostID in hosts {
@@ -293,8 +322,23 @@ final class HostLiveActivityCoordinator {
     /// dirty token writes, and retry starts iOS refused in the background.
     func reconcile() {
         guard didStart else { return }
+        if controller.usesAsyncQueries {
+            guard !isBootstrapping else { return }
+            reconcileTask?.cancel()
+            reconcileTask = Task { [weak self] in
+                guard let self else { return }
+                let current = await self.controller.loadCurrentActivities()
+                guard !Task.isCancelled, self.didStart else { return }
+                self.reconcileTask = nil
+                self.applyReconcile(with: current)
+            }
+            return
+        }
+        applyReconcile(with: controller.currentActivities())
+    }
+
+    private func applyReconcile(with current: [LiveActivitySnapshot]) {
         let known = supportedHostIDs()
-        let current = controller.currentActivities()
         let states = Dictionary(current.map { ($0.id, $0.state) }) { first, _ in first }
 
         // A Host outside the catalog has no Console projection to write
@@ -356,7 +400,7 @@ final class HostLiveActivityCoordinator {
     /// are reachable again, hold live activities while the Agent list is
     /// unknown, and apply a deferred end/update once the first snapshot lands.
     func connectionsDidChange() {
-        guard didStart else { return }
+        guard didStart, !isBootstrapping else { return }
         retryDirtyPipes(onlyIfConnected: true)
         for hostID in sessions.keys {
             holdIfUnknown(hostID)
@@ -364,12 +408,8 @@ final class HostLiveActivityCoordinator {
         releaseSnapshotHolds()
     }
 
-    /// Pin set change: rebuild LA content through the existing settle, and
-    /// push `pinned_pane_ids` to Hosts that are connected and already
-    /// showing an activity. Offline Hosts pick up the current set on the
-    /// next live_activity write — no queue.
     func pinsDidChange() {
-        guard didStart else { return }
+        guard didStart, !isBootstrapping else { return }
         var hosts = Set(latestAgents.keys)
         hosts.formUnion(sessions.keys)
         for hostID in hosts {
@@ -380,20 +420,16 @@ final class HostLiveActivityCoordinator {
         }
     }
 
-    /// Rebuild visible content and queue the same layout for background pushes.
-    /// Offline writes stay dirty and retry on reconnect through the token pipe.
     func layoutsDidChange() {
-        guard didStart else { return }
+        guard didStart, !isBootstrapping else { return }
         for hostID in Set(latestAgents.keys).union(sessions.keys) {
             scheduleSettle(for: hostID)
             if sessions[hostID] != nil { enqueue(.setPreferences, for: hostID) }
         }
     }
 
-    /// A core Host's registration settled or moved: apply what it now allows, and
-    /// retry a token write that found no entry to hang on.
     func registrationsDidChange() {
-        guard didStart else { return }
+        guard didStart, !isBootstrapping else { return }
         retryDirtyPipes(onlyIfConnected: true)
         for hostID in Set(latestAgents.keys).union(sessions.keys) {
             scheduleSettle(for: hostID)

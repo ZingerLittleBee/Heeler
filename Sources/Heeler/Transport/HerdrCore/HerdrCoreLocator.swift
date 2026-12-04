@@ -87,6 +87,7 @@ enum HerdrCoreLocator {
             '
             printf '\\n%s begin\\n' \(quoted(nonce))
             printf 'kernel %s\\n' "$(uname -s 2>/dev/null)"
+            [ -z "${HOME:-}" ] || printf 'home %s\\n' "$HOME"
             __probe() {
                 case "$1" in /*) ;; *) return 1 ;; esac
                 [ -x "$1" ] || return 1

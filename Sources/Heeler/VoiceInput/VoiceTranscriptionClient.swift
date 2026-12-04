@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// One recording on its way to a speech service.
 struct VoiceTranscriptionRequest: Sendable {
@@ -83,13 +84,36 @@ protocol VoiceTranscriptionHTTP: Sendable {
     func upload(_ request: URLRequest, body: Data) async throws -> (Data, HTTPURLResponse)
 }
 
-/// An ephemeral session: no cookies, cache, or credential storage. Every
-/// redirect is refused (`VoiceTranscriptionRedirectRefusal`).
 final class URLSessionVoiceTranscriptionHTTP: VoiceTranscriptionHTTP {
-    private let session: URLSession
+    private let sessionBox: Mutex<URLSession?>
 
-    /// `protocolClasses` lets tests answer in place of a server.
     init(protocolClasses: [AnyClass]? = nil) {
+        if let protocolClasses {
+            sessionBox = Mutex(Self.makeSession(protocolClasses: protocolClasses))
+        } else {
+            sessionBox = Mutex(nil)
+        }
+    }
+
+    deinit {
+        sessionBox.withLock { $0 }?.finishTasksAndInvalidate()
+    }
+
+    func upload(_ request: URLRequest, body: Data) async throws -> (Data, HTTPURLResponse) {
+        let session = sessionBox.withLock { existing in
+            if let existing { return existing }
+            let created = Self.makeSession(protocolClasses: nil)
+            existing = created
+            return created
+        }
+        let (data, response) = try await session.upload(for: request, from: body)
+        guard let http = response as? HTTPURLResponse else {
+            throw VoiceTranscriptionError.unreadableResponse
+        }
+        return (data, http)
+    }
+
+    private static func makeSession(protocolClasses: [AnyClass]?) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 60
         configuration.timeoutIntervalForResource = 120
@@ -97,18 +121,8 @@ final class URLSessionVoiceTranscriptionHTTP: VoiceTranscriptionHTTP {
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         if let protocolClasses { configuration.protocolClasses = protocolClasses }
-        session = URLSession(
+        return URLSession(
             configuration: configuration, delegate: VoiceTranscriptionRedirectRefusal(), delegateQueue: nil)
-    }
-
-    deinit { session.finishTasksAndInvalidate() }
-
-    func upload(_ request: URLRequest, body: Data) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await session.upload(for: request, from: body)
-        guard let http = response as? HTTPURLResponse else {
-            throw VoiceTranscriptionError.unreadableResponse
-        }
-        return (data, http)
     }
 }
 

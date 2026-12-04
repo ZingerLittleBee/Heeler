@@ -67,11 +67,28 @@ final class AgentUsageStore {
         }
     }
 
-    /// One read's outcome and the plugin release that gave it, when the
-    /// read learned it.
     struct Reading: Sendable {
         let state: State
         let pluginVersion: PluginVersion?
+    }
+
+    struct ResolvedPlugin: Sendable {
+        let version: PluginVersion
+        let pluginRoot: String
+    }
+
+    private actor ResolvedPluginCache {
+        private static let ttl: Duration = .seconds(60)
+        private var cached: (plugin: ResolvedPlugin, resolvedAt: ContinuousClock.Instant)?
+
+        func current() -> ResolvedPlugin? {
+            guard let cached, cached.resolvedAt.duration(to: .now) < Self.ttl else { return nil }
+            return cached.plugin
+        }
+
+        func store(_ plugin: ResolvedPlugin?) {
+            cached = plugin.map { ($0, .now) }
+        }
     }
 
     /// What a visible surface keys its refresh task on: the request it
@@ -163,17 +180,27 @@ final class AgentUsageStore {
     /// For each Account file change still to be shown, the reads started
     /// when it was written: any later read shows it.
     @ObservationIgnored private var accountChangeWrites: [UUID: Int] = [:]
+    @ObservationIgnored var onInvalidateCache: (@MainActor () -> Void)?
 
     convenience init(hostID: Host.ID, transports: any NotificationTransportProvider,
         limits: AgentUsageLimitsChoice = AgentUsageLimitsChoice(),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        let pluginCache = ResolvedPluginCache()
         self.init(hostID: hostID, reader: Reader { timeZone, claudeLimits, codexLimits, agyLimits in
-            try await transports.withNotificationTransport(for: hostID) { transport in
+            let cachedPlugin = await pluginCache.current()
+            return try await transports.withNotificationTransport(for: hostID) { transport in
                 try await Self.reading(
                     over: transport, timeZone: timeZone, claudeLimits: claudeLimits,
-                    codexLimits: codexLimits, agyLimits: agyLimits)
+                    codexLimits: codexLimits, agyLimits: agyLimits,
+                    cachedPlugin: cachedPlugin,
+                    onPluginResolved: { plugin in
+                        await pluginCache.store(plugin)
+                    })
             }
         }, limits: limits, sleep: sleep)
+        onInvalidateCache = {
+            Task { await pluginCache.store(nil) }
+        }
     }
 
     /// A store whose reads learn no plugin version: whether the plugin has
@@ -274,9 +301,8 @@ final class AgentUsageStore {
         if pollingInterval != nil { refreshGeneration += 1 }
     }
 
-    /// The Host's connection is usable again: retry a failed refresh now
-    /// instead of at the end of its backoff.
     func connectionBecameUsable() {
+        onInvalidateCache?()
         let failed: Bool
         if case .failed = snapshotState { failed = true } else { failed = refreshFailure != nil }
         guard failed else { return }
@@ -289,7 +315,7 @@ final class AgentUsageStore {
     }
 
     func invalidate() {
-        // No read will show a pending Account change now.
+        onInvalidateCache?()
         accountChangeWrites = [:]
         endRefresh()
         snapshotState = .idle
@@ -316,25 +342,48 @@ final class AgentUsageStore {
 
     nonisolated static func reading(
         over transport: any Transport, timeZone: String, claudeLimits: Bool,
-        codexLimits: Bool = true, agyLimits: Bool = true
+        codexLimits: Bool = true, agyLimits: Bool = true,
+        cachedPlugin: ResolvedPlugin? = nil,
+        onPluginResolved: (@Sendable (ResolvedPlugin?) async -> Void)? = nil
     ) async throws -> Reading {
-        // The read's only plugin listing: the query runs the installation
-        // it resolved.
+        if let cachedPlugin {
+            let effectiveAgyLimits =
+                HeelerPluginFeature.antigravityUsage.isSupported(by: cachedPlugin.version) ? agyLimits : true
+            do {
+                let report = try await transport.readAgentUsage(
+                    timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
+                    agyLimits: effectiveAgyLimits, pluginRoot: cachedPlugin.pluginRoot)
+                let state: State = report.runtime == "missing" ? .runtimeMissing : .available(report)
+                return Reading(state: state, pluginVersion: cachedPlugin.version)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch TransportError.cancelled {
+                throw TransportError.cancelled
+            } catch {
+                await onPluginResolved?(nil)
+                guard Self.state(for: error) == .failed(pluginFailureMessage) else { throw error }
+            }
+        }
         guard let plugin = try await transport.readHeelerPlugin() else {
+            await onPluginResolved?(nil)
             return Reading(
                 state: .requirement(String(localized: "Usage needs the Heeler plugin 0.7.0 or newer on this Host.")), pluginVersion: nil)
         }
         guard let version = plugin.parsedVersion else {
+            await onPluginResolved?(nil)
             return Reading(
                 state: .requirement(String(localized: "Could not verify the plugin version. Usage needs plugin 0.7.0 or newer.")),
                 pluginVersion: nil)
         }
         let state: State
         if !HeelerPluginFeature.usage.isSupported(by: version) {
+            await onPluginResolved?(nil)
             state = .requirement(HeelerPluginFeature.usage.requirementNote(installed: version))
         } else if !plugin.isEnabled {
+            await onPluginResolved?(nil)
             state = .requirement(String(localized: "Enable the Heeler plugin on this Host to read Usage."))
         } else if let pluginRoot = plugin.pluginRoot {
+            await onPluginResolved?(ResolvedPlugin(version: version, pluginRoot: pluginRoot))
             let effectiveAgyLimits =
                 HeelerPluginFeature.antigravityUsage.isSupported(by: version) ? agyLimits : true
             let report = try await transport.readAgentUsage(
@@ -342,6 +391,7 @@ final class AgentUsageStore {
                 agyLimits: effectiveAgyLimits, pluginRoot: pluginRoot)
             state = report.runtime == "missing" ? .runtimeMissing : .available(report)
         } else {
+            await onPluginResolved?(nil)
             state = .requirement(String(localized:
                 "Herdr did not report where the Heeler plugin is installed. Update Herdr on this Host to read Usage."))
         }

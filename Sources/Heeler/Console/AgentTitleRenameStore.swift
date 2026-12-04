@@ -102,19 +102,37 @@ final class PendingAgentTitleRenameStore {
 
     private let defaults: UserDefaults?
     private var inMemorySuppressBusyNotice = false
-    private(set) var entries: [ConsoleAgent.ID: PendingAgentTitleRename]
-    /// Entries whose native rename command has begun dispatching; removed from
-    /// persistent storage immediately so an unconfirmed write never replays.
+    private var isLoaded = false
+    private var pendingRetainedHosts: Set<Host.ID>?
+    private var loadedEntries: [ConsoleAgent.ID: PendingAgentTitleRename] = [:]
     private var dispatchedIDs: Set<ConsoleAgent.ID> = []
-    /// Entries whose dispatch succeeded and stay in memory only until the Host
-    /// projection catches up with the confirmed title.
     private var completedIDs: Set<ConsoleAgent.ID> = []
 
-    /// With no `defaults`, entries last only for the lifetime of the store so
-    /// demo mode and tests never sweep the real app container.
+    var entries: [ConsoleAgent.ID: PendingAgentTitleRename] {
+        ensureLoaded()
+        return loadedEntries
+    }
+
     init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
-        entries = defaults.map(Self.load(from:)) ?? [:]
+    }
+
+    private func ensureLoaded() {
+        guard !isLoaded else { return }
+        isLoaded = true
+        if let defaults, defaults.object(forKey: Self.storageKey) != nil {
+            loadedEntries = Self.load(from: defaults)
+        } else {
+            loadedEntries = [:]
+        }
+        if let retainedHosts = pendingRetainedHosts {
+            pendingRetainedHosts = nil
+            let before = loadedEntries.count
+            loadedEntries = loadedEntries.filter { retainedHosts.contains($0.key.hostID) }
+            if loadedEntries.count != before {
+                persist()
+            }
+        }
     }
 
     var suppressBusyNotice: Bool {
@@ -126,39 +144,45 @@ final class PendingAgentTitleRenameStore {
     }
 
     func enqueue(_ item: PendingAgentTitleRename) {
+        ensureLoaded()
         dispatchedIDs.remove(item.agentID)
         completedIDs.remove(item.agentID)
-        entries[item.agentID] = item
+        loadedEntries[item.agentID] = item
         persist()
     }
 
     @discardableResult
     func remove(_ id: ConsoleAgent.ID) -> Bool {
+        ensureLoaded()
         let hadDispatched = dispatchedIDs.remove(id) != nil
         completedIDs.remove(id)
-        let removed = entries.removeValue(forKey: id) != nil
+        let removed = loadedEntries.removeValue(forKey: id) != nil
         if removed, !hadDispatched { persist() }
         return removed
     }
 
     func removeDispatched(on hostID: Host.ID? = nil) {
+        guard !dispatchedIDs.isEmpty else { return }
+        ensureLoaded()
         let ids = dispatchedIDs.filter { hostID == nil || $0.hostID == hostID }
         for id in ids {
             dispatchedIDs.remove(id)
             completedIDs.remove(id)
-            entries.removeValue(forKey: id)
+            loadedEntries.removeValue(forKey: id)
         }
     }
 
     func markDispatched(_ id: ConsoleAgent.ID) {
-        guard entries[id] != nil else { return }
+        ensureLoaded()
+        guard loadedEntries[id] != nil else { return }
         if dispatchedIDs.insert(id).inserted {
             persist()
         }
     }
 
     func markCompleted(_ id: ConsoleAgent.ID) {
-        guard entries[id] != nil else { return }
+        ensureLoaded()
+        guard loadedEntries[id] != nil else { return }
         let newlyDispatched = dispatchedIDs.insert(id).inserted
         completedIDs.insert(id)
         if newlyDispatched {
@@ -175,31 +199,38 @@ final class PendingAgentTitleRenameStore {
     }
 
     func hasUndispatched(for row: ConsoleAgent) -> Bool {
-        guard let item = entries[row.id], !dispatchedIDs.contains(row.id) else { return false }
+        ensureLoaded()
+        guard let item = loadedEntries[row.id], !dispatchedIDs.contains(row.id) else { return false }
         return item.matchesIdentity(of: row.agent)
     }
 
     func noteObservedSession(_ session: AgentSessionInfo, for id: ConsoleAgent.ID) {
-        guard var item = entries[id], item.session == nil else { return }
+        ensureLoaded()
+        guard var item = loadedEntries[id], item.session == nil else { return }
         item.session = session
-        entries[id] = item
+        loadedEntries[id] = item
         if !dispatchedIDs.contains(id) {
             persist()
         }
     }
 
     func retainHosts(_ hostIDs: Set<Host.ID>) {
-        let before = entries.count
-        entries = entries.filter { hostIDs.contains($0.key.hostID) }
+        guard isLoaded else {
+            pendingRetainedHosts = hostIDs
+            return
+        }
+        let before = loadedEntries.count
+        loadedEntries = loadedEntries.filter { hostIDs.contains($0.key.hostID) }
         dispatchedIDs = dispatchedIDs.filter { hostIDs.contains($0.hostID) }
         completedIDs = completedIDs.filter { hostIDs.contains($0.hostID) }
-        if entries.count != before {
+        if loadedEntries.count != before {
             persist()
         }
     }
 
     func applying(to row: ConsoleAgent) -> ConsoleAgent {
-        guard let item = entries[row.id], item.matchesIdentity(of: row.agent) else { return row }
+        ensureLoaded()
+        guard let item = loadedEntries[row.id], item.matchesIdentity(of: row.agent) else { return row }
         var copy = row
         copy.agent = copy.agent.applyingConversationTitle(item.title)
         return copy
@@ -207,7 +238,7 @@ final class PendingAgentTitleRenameStore {
 
     private func persist() {
         guard let defaults else { return }
-        let persisted = entries.values
+        let persisted = loadedEntries.values
             .filter { !dispatchedIDs.contains($0.agentID) }
             .sorted { ($0.hostID.uuidString, $0.paneID) < ($1.hostID.uuidString, $1.paneID) }
         if persisted.isEmpty {

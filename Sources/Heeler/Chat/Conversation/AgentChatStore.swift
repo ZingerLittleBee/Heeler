@@ -662,9 +662,11 @@ final class AgentChatStore {
     @ObservationIgnored private var restored = false
     @ObservationIgnored private var appliedRevision: Int?
     @ObservationIgnored private var needsAgentRefresh = true
-    /// Rejects an Agent query overtaken by a newer Console session record.
+    @ObservationIgnored private var needsDeferredAgentRefresh = false
+    @ObservationIgnored private var needsFastInitialOpen = false
     @ObservationIgnored private var sessionRecordRevision = 0
     @ObservationIgnored private var lastAgentRefresh: Date?
+    @ObservationIgnored private var lastAgentSnapshotAt: Date
     /// Agent queries and transcript reads recover independently.
     @ObservationIgnored private var agentRefreshFailure: TransportError?
     /// One Agent query lost to the link can be a passing stall, which the
@@ -696,8 +698,12 @@ final class AgentChatStore {
     @ObservationIgnored private var hasEnded = false
     private var isUnseenBackgroundRead: Bool { !hasBeenShown && (isWatchingWhileHidden || isRunningUnviewedPrefetch) }
     @ObservationIgnored private var lastReportedRunningBackgroundWork = false
-    /// The last loop's end, saving included; a new loop waits for it.
     @ObservationIgnored private var finishing: Task<Void, Never>?
+    @ObservationIgnored private var postOpenSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var postOpenSecondaryTask: Task<Void, Never>?
+    @ObservationIgnored private var postOpenSecondaryToken: UUID?
+    @ObservationIgnored private var postOpenSecondaryNeedsRefresh = false
+    @ObservationIgnored private var postOpenParallelRefreshTask: Task<ParallelRefreshResult, Never>?
     @ObservationIgnored private var sleeper: Task<Void, Never>?
     @ObservationIgnored private var wakeRequested = false
     /// The Chat views on screen; the conversation is followed while any is.
@@ -798,6 +804,12 @@ final class AgentChatStore {
     @ObservationIgnored private var loadedCodexCatalogScope: String?
     @ObservationIgnored private var codexCatalogTask: Task<Void, Never>?
 
+    private enum ParallelRefreshResult: Sendable {
+        case record(Agent)
+        case evidence(ChatSessionEvidence, DroidDialogTarget?)
+        case failure(any Error)
+    }
+
     private struct TrackedSend {
         let id: UUID
         let key: String
@@ -865,6 +877,7 @@ final class AgentChatStore {
             yieldToText: source.yieldToVisibleChat ?? {})
         self.timing = timing
         self.now = now
+        self.lastAgentSnapshotAt = now()
         let resolution: ConversationReference.Resolution = source.sessionEvidence != nil
             ? .noSession
             : Self.resolve(agent.agentSession, resumed: source.resumedSession(), program: program)
@@ -935,8 +948,7 @@ final class AgentChatStore {
     func show(_ viewer: UUID = AgentChatStore.soleViewer) {
         if viewers.isEmpty {
             consecutiveAgentRefreshLinkFailures = 0
-            // Background prefetches back off looking for a missing
-            // transcript; opening Chat looks at once and backs off afresh.
+            needsFastInitialOpen = true
             if conversation.readFailure != nil {
                 nextOpen = nil
                 failedOpens = 0
@@ -954,7 +966,11 @@ final class AgentChatStore {
         viewers.insert(viewer)
         isVisible = true
         hasBeenShown = true
-        needsAgentRefresh = true
+        if hasFreshBindingForShow {
+            needsDeferredAgentRefresh = true
+        } else {
+            needsAgentRefresh = true
+        }
         needsLaunchCheck = true
         needsAgyScreenCheck = true
         source.onDidBecomeVisible?()
@@ -1009,7 +1025,12 @@ final class AgentChatStore {
         switchConfirmTask = nil
         viewers.removeAll()
         isVisible = false
+        needsFastInitialOpen = false
+        needsDeferredAgentRefresh = false
         warmedPrefetchKey = nil
+        postOpenSaveTask?.cancel()
+        postOpenSaveTask = nil
+        cancelPostOpenSecondary()
         stopLoop()
         cancelOutputReads()
         timeline.reset()
@@ -1308,6 +1329,8 @@ final class AgentChatStore {
     /// on its home screen that shows the conversation again, or a Host
     /// whose SSH server refused SFTP and now offers it.
     func retry() {
+        cancelPostOpenSecondary()
+        needsDeferredAgentRefresh = false
         source.files.retrySFTP()
         needsAgentRefresh = true
         nextOpen = nil
@@ -1546,6 +1569,7 @@ final class AgentChatStore {
         let bindingReturned = !checksProcess && isAwaitingSession && staleSession == nil && reported != .noSession
         let previous = ChatAgentActivity(agent.status)
         agent = next
+        lastAgentSnapshotAt = now()
         if statusChanged || sessionChanged || identityChanged {
             needsLaunchCheck = true
             needsCodexHoldCheck = true
@@ -1605,16 +1629,20 @@ final class AgentChatStore {
     /// worked, a few reads of Workflow journals. Internal for tests, which
     /// drive turns directly.
     func step() async {
+        await step(deferSecondaryAfterInitialOpen: false)
+    }
+
+    private func step(deferSecondaryAfterInitialOpen: Bool) async {
         guard await acquireStepGate() else { return }
         defer { releaseStepGate() }
-        await performStep()
+        await performStep(deferSecondaryAfterInitialOpen: deferSecondaryAfterInitialOpen)
     }
 
     private func performVerifiedStep() async -> Bool {
         guard await acquireStepGate() else { return false }
         defer { releaseStepGate() }
         let previousRead = readsBegun
-        await performStep()
+        await performStep(deferSecondaryAfterInitialOpen: false)
         return !Task.isCancelled && lastAppliedRead > previousRead
     }
 
@@ -1656,7 +1684,28 @@ final class AgentChatStore {
         }
     }
 
-    private func performStep() async {
+    private var hasFreshBindingForShow: Bool {
+        guard engine != nil, !isAwaitingSession, agentRefreshFailure == nil, evidenceReason == nil else {
+            return false
+        }
+        let current = now()
+        if let lastAgentRefresh, current.timeIntervalSince(lastAgentRefresh) < 2 {
+            return true
+        }
+        if source.sessionEvidence == nil, current.timeIntervalSince(lastAgentSnapshotAt) < 2 {
+            return true
+        }
+        return false
+    }
+
+    private func performStep(deferSecondaryAfterInitialOpen: Bool = false) async {
+        if postOpenSecondaryTask != nil {
+            let restoreRefresh = postOpenSecondaryNeedsRefresh
+            cancelPostOpenSecondary()
+            if restoreRefresh {
+                needsAgentRefresh = true
+            }
+        }
         let runningVisible = isVisible
         if runningVisible {
             isPerformingVisibleStep = true
@@ -1669,7 +1718,16 @@ final class AgentChatStore {
             if agentRefreshFailure != nil { needsAgentRefresh = true }
         }
         stepReadTheHost = false
+        var parallelRefresh: (revision: Int, task: Task<ParallelRefreshResult, Never>)?
+        var handedOffParallelRefresh = false
+        var shouldDeferAgentRefresh = false
         defer {
+            if !handedOffParallelRefresh {
+                parallelRefresh?.task.cancel()
+                if parallelRefresh != nil || shouldDeferAgentRefresh {
+                    needsAgentRefresh = true
+                }
+            }
             if runningVisible { isPerformingVisibleStep = false }
             if isRetrying, retries == retryRequests, !Task.isCancelled { isRetrying = false }
             if stepReadTheHost, !Task.isCancelled { noteReadOutcome() }
@@ -1681,23 +1739,58 @@ final class AgentChatStore {
             lateEvidenceCheckAt = nil
             if evidenceReason != nil { needsAgentRefresh = true }
         }
-        if !backingOff, needsAgentRefresh || sessionRecheckIsDue, let fresh = await refreshAgent() {
-            guard !Task.isCancelled else { return }
-            await checkStartScreen(fresh)
+        let canOpenOrPollImmediately: Bool
+        if case .following = conversation.phase {
+            canOpenOrPollImmediately = true
+        } else {
+            canOpenOrPollImmediately = openIsDue
+        }
+        let canBypassBlockingAgentRefresh =
+            deferSecondaryAfterInitialOpen
+            && !backingOff
+            && engine != nil
+            && !isAwaitingSession
+            && evidenceReason == nil
+            && agentRefreshFailure == nil
+            && !hasUnresolvedAgySession
+            && canOpenOrPollImmediately
+            && (olderRequest == nil || pollsBeforeNextOlderPage)
+        if canBypassBlockingAgentRefresh {
+            if needsAgentRefresh || sessionRecheckIsDue {
+                if hasFreshBindingForShow {
+                    needsAgentRefresh = false
+                    needsDeferredAgentRefresh = false
+                    shouldDeferAgentRefresh = true
+                } else {
+                    needsDeferredAgentRefresh = false
+                    parallelRefresh = startParallelAgentRefresh()
+                }
+            } else if needsDeferredAgentRefresh {
+                needsDeferredAgentRefresh = false
+                shouldDeferAgentRefresh = true
+            }
+        } else if !backingOff, needsAgentRefresh || sessionRecheckIsDue || needsDeferredAgentRefresh {
+            needsDeferredAgentRefresh = false
+            if let fresh = await refreshAgent() {
+                guard !Task.isCancelled else { return }
+                await checkStartScreen(fresh)
+            }
         }
         guard !Task.isCancelled else { return }
         await resolvePendingAgySessionIfNeeded()
         guard !Task.isCancelled, !hasUnresolvedAgySession else { return }
         if !backingOff, codexHoldCheckIsDue { await checkCodexHold() }
         guard !Task.isCancelled else { return }
-        // The query may select another session. Restore that session's own
-        // document before waiting for its transcript, too.
         await restoreIfNeeded()
         guard !Task.isCancelled else { return }
+        if let pendingSave = postOpenSaveTask {
+            postOpenSaveTask = nil
+            await pendingSave.value
+            guard !Task.isCancelled else { return }
+        }
         guard let engine, !isAwaitingSession else {
             matchSends()
             refreshBackgroundWork()
-            // The launch may be why no session comes.
             if !backingOff, launchCheckIsDue { await checkLaunch() }
             return
         }
@@ -1725,7 +1818,6 @@ final class AgentChatStore {
             if needsRelocate {
                 needsRelocate = false
                 snapshot = await engine.relocate(context: context)
-                // A search that failed is tried again on the next step.
                 if snapshot.readFailure != nil, !Task.isCancelled, engine === self.engine { needsRelocate = true }
             } else {
                 snapshot = await engine.poll(context: context)
@@ -1747,8 +1839,6 @@ final class AgentChatStore {
         )
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
         if didRead { stepReadTheHost = true }
-        // The request is done, even with nothing new to read: the row shows
-        // what the engine says now rather than the request.
         if readOlder, snapshot.older != .loading {
             olderRequest = nil
             pollsBeforeNextOlderPage = false
@@ -1762,8 +1852,32 @@ final class AgentChatStore {
         }
         matchSends()
         if startSendReadBack() { matchSends() }
-        // Persist the transcript before optional journal requests can wait
-        // on an unavailable connection.
+        if deferSecondaryAfterInitialOpen, opened || polled {
+            postOpenSaveTask?.cancel()
+            let saveEngine = engine
+            postOpenSaveTask = Task(priority: .utility) {
+                await saveEngine.save()
+            }
+            await checkReturnedSends()
+            guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
+            await checkRefusedCompactions()
+            guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
+            await checkSendWitnesses()
+            guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
+            judgePickGuard()
+            guard engine === self.engine, !isAwaitingSession else { return }
+            refreshBackgroundWork()
+            handedOffParallelRefresh = true
+            schedulePostOpenSecondary(
+                engine: engine,
+                snapshot: snapshot,
+                polled: polled,
+                opened: opened,
+                backingOff: backingOff,
+                parallelRefresh: parallelRefresh,
+                shouldDeferAgentRefresh: shouldDeferAgentRefresh)
+            return
+        }
         await engine.save()
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
         await checkReturnedSends()
@@ -1774,9 +1888,17 @@ final class AgentChatStore {
         guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
         judgePickGuard()
         guard engine === self.engine, !isAwaitingSession else { return }
-        // A journal read adds a deadline of its own, so a round whose
-        // transcript read failed or that is still paging older history leaves
-        // the journals for once paging settles.
+        await runSecondaryBackgroundWorkScans(
+            engine: engine, snapshot: snapshot, polled: polled, opened: opened)
+        guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
+        refreshBackgroundWork()
+        guard !Task.isCancelled else { return }
+        if !backingOff, launchCheckIsDue { await checkLaunch() }
+    }
+
+    private func runSecondaryBackgroundWorkScans(
+        engine: ChatConversationEngine, snapshot: ChatConversationSnapshot, polled: Bool, opened: Bool
+    ) async {
         if olderRequest == nil, polled, case .following = snapshot.phase, snapshot.readFailure == nil {
             let progress = await engine.followWorkflows()
             if engine === self.engine { workflowProgress = progress }
@@ -1829,11 +1951,172 @@ final class AgentChatStore {
         if olderRequest == nil {
             await checkAgyBackgroundWorkScreen(from: engine)
         }
-        guard !Task.isCancelled, engine === self.engine, !isAwaitingSession else { return }
-        refreshBackgroundWork()
-        // After the transcript, which never waits on it.
-        guard !Task.isCancelled else { return }
-        if !backingOff, launchCheckIsDue { await checkLaunch() }
+    }
+
+    private func schedulePostOpenSecondary(
+        engine: ChatConversationEngine,
+        snapshot: ChatConversationSnapshot,
+        polled: Bool,
+        opened: Bool,
+        backingOff: Bool,
+        parallelRefresh: (revision: Int, task: Task<ParallelRefreshResult, Never>)?,
+        shouldDeferAgentRefresh: Bool
+    ) {
+        cancelPostOpenSecondary()
+        postOpenParallelRefreshTask = parallelRefresh?.task
+        postOpenSecondaryNeedsRefresh = parallelRefresh != nil || shouldDeferAgentRefresh
+        let token = UUID()
+        postOpenSecondaryToken = token
+        postOpenSecondaryTask = Task { @MainActor [weak self] in
+            await Task.yield()
+            guard !Task.isCancelled, let self, self.postOpenSecondaryToken == token,
+                !self.hasEnded, !self.isSuspended
+            else { return }
+            defer {
+                if self.postOpenSecondaryToken == token {
+                    self.postOpenSecondaryToken = nil
+                    self.postOpenSecondaryTask = nil
+                    self.postOpenSecondaryNeedsRefresh = false
+                    self.postOpenParallelRefreshTask = nil
+                }
+            }
+            guard await self.acquireStepGate() else { return }
+            defer { self.releaseStepGate() }
+            guard !Task.isCancelled, self.postOpenSecondaryToken == token,
+                !self.hasEnded, !self.isSuspended
+            else { return }
+            if let parallelRefresh {
+                let result = await parallelRefresh.task.value
+                guard !Task.isCancelled, self.postOpenSecondaryToken == token,
+                    !self.hasEnded, !self.isSuspended
+                else { return }
+                self.postOpenSecondaryNeedsRefresh = false
+                let previousEngine = self.engine
+                await self.applyParallelAgentRefresh(revision: parallelRefresh.revision, result: result)
+                if self.engine !== previousEngine {
+                    if !self.hasEnded, !self.isSuspended { self.wake() }
+                    return
+                }
+                guard !Task.isCancelled, self.postOpenSecondaryToken == token else { return }
+            } else if shouldDeferAgentRefresh {
+                self.postOpenSecondaryNeedsRefresh = false
+                let previousEngine = self.engine
+                if let fresh = await self.refreshAgent() {
+                    if self.engine !== previousEngine {
+                        if !self.hasEnded, !self.isSuspended { self.wake() }
+                        return
+                    }
+                    guard !Task.isCancelled, self.postOpenSecondaryToken == token else { return }
+                    await self.checkStartScreen(fresh)
+                }
+                if self.engine !== previousEngine {
+                    if !self.hasEnded, !self.isSuspended { self.wake() }
+                    return
+                }
+                guard !Task.isCancelled, self.postOpenSecondaryToken == token else { return }
+            }
+            guard !Task.isCancelled, self.postOpenSecondaryToken == token,
+                engine === self.engine, !self.isAwaitingSession
+            else { return }
+            await self.runSecondaryBackgroundWorkScans(
+                engine: engine, snapshot: snapshot, polled: polled, opened: opened)
+            guard !Task.isCancelled, self.postOpenSecondaryToken == token,
+                engine === self.engine, !self.isAwaitingSession
+            else { return }
+            self.refreshBackgroundWork()
+            guard !Task.isCancelled, self.postOpenSecondaryToken == token else { return }
+            if !backingOff, self.launchCheckIsDue {
+                await self.checkLaunch()
+            }
+        }
+    }
+
+    private func cancelPostOpenSecondary() {
+        postOpenSecondaryToken = nil
+        postOpenSecondaryTask?.cancel()
+        postOpenSecondaryTask = nil
+        postOpenSecondaryNeedsRefresh = false
+        postOpenParallelRefreshTask?.cancel()
+        postOpenParallelRefreshTask = nil
+    }
+
+    private func startParallelAgentRefresh() -> (revision: Int, task: Task<ParallelRefreshResult, Never>)? {
+        needsAgentRefresh = false
+        lastAgentRefresh = now()
+        let recordRevision = sessionRecordRevision
+        if let sessionEvidence = source.sessionEvidence {
+            if isRunningUnviewedPrefetch, !isVisible, agent.agentSession == nil, engine == nil {
+                needsAgentRefresh = true
+                return nil
+            }
+            let pinsComposer = program.pinsComposerToSession
+            let droidTarget = source.screen.droidTarget
+            let leavesLabels = isUnseenBackgroundRead
+            let task = Task.detached(priority: .userInitiated) { () async -> ParallelRefreshResult in
+                do {
+                    let (evidence, target): (ChatSessionEvidence, DroidDialogTarget?) =
+                        try await HerdrCoreSessionBinder.$leavesLabels.withValue(leavesLabels) {
+                            if pinsComposer, let target = try? await droidTarget?(), let id = target.sessionID {
+                                return (
+                                    .bound(
+                                        sessionID: id,
+                                        transcriptRoot: target.transcriptFolder,
+                                        directory: target.directory),
+                                    target
+                                )
+                            }
+                            return (try await sessionEvidence(), nil)
+                        }
+                    return .evidence(evidence, target)
+                } catch {
+                    return .failure(error)
+                }
+            }
+            return (recordRevision, task)
+        }
+        let agentInfo = source.agentInfo
+        let task = Task.detached(priority: .userInitiated) { () async -> ParallelRefreshResult in
+            do {
+                return .record(try await agentInfo())
+            } catch {
+                return .failure(error)
+            }
+        }
+        return (recordRevision, task)
+    }
+
+    private func applyParallelAgentRefresh(revision recordRevision: Int, result: ParallelRefreshResult) async {
+        guard !Task.isCancelled, recordRevision == sessionRecordRevision else { return }
+        switch result {
+        case .evidence(let evidence, let target):
+            agentRefreshFailure = nil
+            updateReadFailure()
+            adoptEvidence(evidence, droid: target)
+        case .record(let fresh):
+            consecutiveAgentRefreshLinkFailures = 0
+            agentRefreshFailure = nil
+            updateReadFailure()
+            adoptRecord(fresh)
+            await checkStartScreen(fresh)
+        case .failure(let error):
+            guard !(error is CancellationError), error as? TransportError != .cancelled else { return }
+            let failure: TransportError =
+                switch error {
+                case let error as TransportError:
+                    error == .timedOut && source.sessionEvidence != nil ? .hostFileTimedOut : error
+                case RexControlError.deadlineExceeded:
+                    .hostFileTimedOut
+                default:
+                    .channelFailed(detail: String(describing: type(of: error)))
+                }
+            if source.sessionEvidence == nil {
+                consecutiveAgentRefreshLinkFailures =
+                    Self.isLinkFailure(failure) ? consecutiveAgentRefreshLinkFailures + 1 : 0
+                guard consecutiveAgentRefreshLinkFailures != 1 else { return }
+            }
+            agentRefreshFailure = failure
+            updateReadFailure()
+        }
     }
 
     private func restoreIfNeeded() async {
@@ -1893,7 +2176,9 @@ final class AgentChatStore {
                     guard !Task.isCancelled, self.shouldRunLoop else { break }
                 }
                 self.isWatchingWhileHidden = !self.isVisible
-                await self.step()
+                let fastInitialOpen = self.isVisible && self.needsFastInitialOpen
+                if fastInitialOpen { self.needsFastInitialOpen = false }
+                await self.step(deferSecondaryAfterInitialOpen: fastInitialOpen)
                 guard !Task.isCancelled, self.shouldRunLoop else { break }
                 // The next page of a request doesn't wait for the pace.
                 if self.isVisible, self.olderRequest != nil, self.engine != nil, !self.isAwaitingSession,
@@ -1904,6 +2189,10 @@ final class AgentChatStore {
                 await self.pause(self.isVisible ? self.interval : self.timing.idleInterval)
             }
             guard let self, !Task.isCancelled else { return }
+            if let pendingSave = self.postOpenSaveTask {
+                self.postOpenSaveTask = nil
+                await pendingSave.value
+            }
             await self.engine?.save(force: true)
             if self.loopID == id {
                 self.loop = nil
@@ -1916,6 +2205,7 @@ final class AgentChatStore {
     private func stopLoop() {
         codexCatalogTask?.cancel()
         codexCatalogTask = nil
+        cancelPostOpenSecondary()
         isWatchingWhileHidden = false
         guard let loop else { return }
         loop.cancel()
@@ -1923,8 +2213,11 @@ final class AgentChatStore {
         self.loop = nil
         loopID = nil
         let engine = engine
+        let pendingSave = postOpenSaveTask
+        postOpenSaveTask = nil
         finishing = Task {
             await loop.value
+            await pendingSave?.value
             await engine?.save(force: true)
         }
     }
@@ -2245,6 +2538,8 @@ final class AgentChatStore {
         evidenceRoot = transcriptRoot
         refreshCodexModelCatalogIfNeeded()
         if rootsSavedCopy, transcriptCacheScope == savedScope, let followed {
+            cancelPostOpenSecondary()
+            postOpenSaveTask = nil
             engine = makeEngine(followed)
             restored = false
             appliedRevision = nil
@@ -2662,6 +2957,8 @@ final class AgentChatStore {
         sessionConcern = nil
         lastReadStartedAt = nil
         readToEndStartedAt = nil
+        cancelPostOpenSecondary()
+        postOpenSaveTask = nil
         engine = target.map(makeEngine)
         restored = false
         appliedRevision = nil

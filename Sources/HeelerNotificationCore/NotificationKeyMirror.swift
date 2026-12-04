@@ -16,11 +16,38 @@ import Foundation
 /// the keys stay device-local and unreadable before first unlock. The
 /// Keychain remains the source of truth; the mirror is a best-effort cache
 /// and every failure degrades to "no mirrored records", never an error.
-struct NotificationKeyMirror: Sendable {
-    /// Injectable for tests; the production value is the shared app-group
-    /// container.
-    var containerURL: URL? = FileManager.default.containerURL(
+enum SharedAppGroupContainer {
+    static let sharedURL: URL? = FileManager.default.containerURL(
         forSecurityApplicationGroupIdentifier: NotificationKeyStore.sharedAccessGroup)
+}
+
+struct NotificationKeyMirror: Sendable {
+    private enum ContainerLocation: Sendable {
+        case sharedAppGroup
+        case explicit(URL?)
+    }
+
+    private var location: ContainerLocation
+
+    var containerURL: URL? {
+        get {
+            switch location {
+            case .sharedAppGroup: SharedAppGroupContainer.sharedURL
+            case .explicit(let url): url
+            }
+        }
+        set {
+            location = .explicit(newValue)
+        }
+    }
+
+    init() {
+        location = .sharedAppGroup
+    }
+
+    init(containerURL: URL?) {
+        location = .explicit(containerURL)
+    }
 
     private var fileURL: URL? {
         containerURL?.appendingPathComponent("notification-keys.json")

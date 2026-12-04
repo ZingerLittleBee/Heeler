@@ -231,9 +231,18 @@ actor OverlayNetworkRuntime {
         }
     }
 
-    /// Retires nodes whose network was removed or re-saved, then deletes
-    /// state directories nothing owns. Every decision reads the catalog as
-    /// it is after the preceding await, never a snapshot from before it.
+    func reconcile(after delay: Duration) async {
+        if delay > .zero {
+            do {
+                try await Task.sleep(for: delay)
+            } catch {
+                return
+            }
+        }
+        guard !Task.isCancelled else { return }
+        await reconcile()
+    }
+
     func reconcile() async {
         while true {
             let current = catalog.withLock { $0 }

@@ -1,6 +1,7 @@
 import CoreText
 import Foundation
 import Observation
+import Synchronization
 import UIKit
 
 enum TerminalFontOption: String, CaseIterable, Identifiable, Sendable {
@@ -57,63 +58,106 @@ enum TerminalFontCatalog {
         "IBMPlexMono-Regular",
         "IBMPlexMono-Bold",
     ]
+    private static let registeredByBundleURL = Mutex<[URL: Set<String>]>([:])
 
-    /// Family names read from the bundled face files after a registration
-    /// attempt. URL-derived descriptors describe the file; they do not prove
-    /// CoreText matching will resolve the face. Missing files are omitted so
-    /// the UI does not offer a choice we did not ship.
-    static func registerBundledFonts(in bundle: Bundle = .main) -> Set<String> {
-        let urls = bundledFaces.compactMap {
+    static func bundledFontURLs(in bundle: Bundle = .main) -> [URL] {
+        bundledFaces.compactMap {
             bundle.url(forResource: $0, withExtension: "ttf")
         }
-        guard !urls.isEmpty else { return [] }
-        // Deliberately retain the deprecated CTFontManagerRegisterFontsForURLs:
-        // CTFontManagerRegisterFontURLs reports completion and errors only via
-        // an async registrationHandler, while this catalog must know
-        // registration has finished before returning available families. A
-        // nil errors out-parameter ignores expected re-registration failures.
+    }
+
+    static func isSystemFontAvailable(_ family: String) -> Bool {
+        UIFont(name: family, size: 12) != nil || !UIFont.fontNames(forFamilyName: family).isEmpty
+    }
+
+    static func registerBundledFonts(in bundle: Bundle = .main) -> Set<String> {
+        registerBundledFonts(bundleURL: bundle.bundleURL, urls: bundledFontURLs(in: bundle))
+    }
+
+    static func registerBundledFonts(bundleURL: URL, urls: [URL]) -> Set<String> {
+        if let cached = registeredByBundleURL.withLock({ $0[bundleURL] }) {
+            return cached
+        }
+        guard !urls.isEmpty else {
+            registeredByBundleURL.withLock { $0[bundleURL] = [] }
+            return []
+        }
+
         CTFontManagerRegisterFontsForURLs(urls as CFArray, .process, nil)
 
-        return Set(
+        let families = Set(
             urls.compactMap { url in
                 (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor])?
                     .compactMap {
                         CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String
                     }
             }.flatMap { $0 })
+
+        registeredByBundleURL.withLock { $0[bundleURL] = families }
+        return families
     }
 }
 
-/// The app-wide terminal font family. Like `TerminalZoomSettings`, it applies
-/// to current and future Attach terminals without reconnecting.
 @MainActor
 @Observable
 final class TerminalFontSettings {
     private static let defaultsKey = "terminal-font-family"
 
     private(set) var selection: TerminalFontOption
-    /// libghostty's default, bundled options whose face files are present in
-    /// the bundle, and iOS faces the system has.
-    let availableOptions: [TerminalFontOption]
     @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
+    @ObservationIgnored private nonisolated(unsafe) let bundle: Bundle
+    @ObservationIgnored private var cachedAvailableOptions: [TerminalFontOption]?
+    @ObservationIgnored private var didEnsureBundledRegistration = false
 
     init(defaults: UserDefaults = .standard, bundle: Bundle = .main) {
         self.defaults = defaults
-        let bundled = TerminalFontCatalog.registerBundledFonts(in: bundle)
-        let system = Set(UIFont.familyNames)
-        availableOptions = TerminalFontOption.allCases.filter { option in
-            guard let family = option.familyName else { return true }
-            return option.isBundled ? bundled.contains(family) : system.contains(family)
-        }
-
+        self.bundle = bundle
         let stored = defaults.string(forKey: Self.defaultsKey).flatMap {
             TerminalFontOption(rawValue: $0) ?? TerminalFontOption.retiredRawValues[$0]
         } ?? .jetBrainsMono
-        selection = availableOptions.contains(stored) ? stored : .jetBrainsMono
+
+        if let family = stored.familyName {
+            if stored.isBundled {
+                let urls = TerminalFontCatalog.bundledFontURLs(in: bundle)
+                if !urls.isEmpty {
+                    selection = stored
+                    let bundleURL = bundle.bundleURL
+                    Task.detached(priority: .userInitiated) {
+                        _ = TerminalFontCatalog.registerBundledFonts(bundleURL: bundleURL, urls: urls)
+                    }
+                } else {
+                    selection = .jetBrainsMono
+                }
+            } else {
+                selection = TerminalFontCatalog.isSystemFontAvailable(family) ? stored : .jetBrainsMono
+            }
+        } else {
+            selection = .jetBrainsMono
+        }
+    }
+
+    var availableOptions: [TerminalFontOption] {
+        if let cachedAvailableOptions {
+            return cachedAvailableOptions
+        }
+        let bundled = TerminalFontCatalog.registerBundledFonts(in: bundle)
+        didEnsureBundledRegistration = true
+        let resolved = TerminalFontOption.allCases.filter { option in
+            guard let family = option.familyName else { return true }
+            return option.isBundled
+                ? bundled.contains(family)
+                : TerminalFontCatalog.isSystemFontAvailable(family)
+        }
+        cachedAvailableOptions = resolved
+        return resolved
     }
 
     var familyName: String? {
-        selection.familyName
+        if selection.isBundled, !didEnsureBundledRegistration {
+            _ = TerminalFontCatalog.registerBundledFonts(in: bundle)
+            didEnsureBundledRegistration = true
+        }
+        return selection.familyName
     }
 
     func select(_ selection: TerminalFontOption) {

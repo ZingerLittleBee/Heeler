@@ -47,6 +47,12 @@ final class UnsentTextStore {
 
     private nonisolated static let log = Logger(subsystem: "dev.bybee.heeler", category: "UnsentText")
 
+    private enum RawFileRead: Sendable {
+        case missing
+        case data(Data)
+        case failed(String)
+    }
+
     private let file: URL?
     private let maxAge: TimeInterval
     private let saveDelay: Duration
@@ -54,6 +60,9 @@ final class UnsentTextStore {
     private let writer = DispatchQueue(label: "dev.bybee.heeler.unsent-text", qos: .utility)
     private var entries: [Key: Entry] = [:]
     private var isLoaded = false
+    private var isBackgroundLoadInFlight = false
+    private var pendingRetainedHosts: Set<Host.ID>?
+    private var pendingRetainedAgents: [Host.ID: Set<String>] = [:]
     private var isDirty = false
     private var saveTask: Task<Void, Never>?
 
@@ -77,10 +86,20 @@ final class UnsentTextStore {
     }
 
     func retainHosts(_ hostIDs: Set<Host.ID>) {
+        guard isLoaded else {
+            pendingRetainedHosts = hostIDs
+            if file != nil { startBackgroundLoadIfNeeded() }
+            return
+        }
         removeEntries { !hostIDs.contains($0.agent.hostID) }
     }
 
     func retainAgents(_ paneIDs: Set<String>, on hostID: Host.ID) {
+        guard isLoaded else {
+            pendingRetainedAgents[hostID] = paneIDs
+            if file != nil { startBackgroundLoadIfNeeded() }
+            return
+        }
         removeEntries { $0.agent.hostID == hostID && !paneIDs.contains($0.agent.paneID) }
     }
 
@@ -163,26 +182,63 @@ final class UnsentTextStore {
         }
     }
 
+    private func startBackgroundLoadIfNeeded() {
+        guard !isLoaded, !isBackgroundLoadInFlight, let file else { return }
+        isBackgroundLoadInFlight = true
+        writer.async { [weak self] in
+            let read = Self.readFile(at: file)
+            Task { @MainActor [weak self] in
+                self?.finishBackgroundLoad(read)
+            }
+        }
+    }
+
+    private func finishBackgroundLoad(_ read: RawFileRead) {
+        isBackgroundLoadInFlight = false
+        guard !isLoaded else { return }
+        switch read {
+        case .missing:
+            isLoaded = true
+            pendingRetainedHosts = nil
+            pendingRetainedAgents.removeAll()
+        case .data(let data):
+            isLoaded = true
+            applyLoadedData(data)
+            applyPendingRetentions()
+        case .failed(let message):
+            Self.log.error("read failed: \(message, privacy: .public)")
+        }
+    }
+
     private func load() -> Bool {
         guard !isLoaded else { return true }
         guard let file else {
             isLoaded = true
+            pendingRetainedHosts = nil
+            pendingRetainedAgents.removeAll()
             return true
         }
-        let data: Data
-        do {
-            data = try Data(contentsOf: file)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+        switch Self.readFile(at: file) {
+        case .missing:
             isLoaded = true
+            pendingRetainedHosts = nil
+            pendingRetainedAgents.removeAll()
             return true
-        } catch {
-            Self.log.error("read failed: \(error.localizedDescription, privacy: .public)")
+        case .failed(let message):
+            Self.log.error("read failed: \(message, privacy: .public)")
             return false
+        case .data(let data):
+            isLoaded = true
+            applyLoadedData(data)
+            applyPendingRetentions()
+            return true
         }
-        isLoaded = true
+    }
+
+    private func applyLoadedData(_ data: Data) {
         guard let document = try? JSONDecoder().decode(Document.self, from: data) else {
             didChange()
-            return true
+            return
         }
         let expiry = now().addingTimeInterval(-maxAge)
         var dropped = false
@@ -196,7 +252,35 @@ final class UnsentTextStore {
                 kept: Kept(text: record.text, selection: record.selection), edited: record.edited)
         }
         if dropped { didChange() }
-        return true
+    }
+
+    private func applyPendingRetentions() {
+        if let retainedHosts = pendingRetainedHosts {
+            pendingRetainedHosts = nil
+            let before = entries.count
+            entries = entries.filter { retainedHosts.contains($0.key.agent.hostID) }
+            if entries.count != before { didChange() }
+        }
+        if !pendingRetainedAgents.isEmpty {
+            let retainedAgents = pendingRetainedAgents
+            pendingRetainedAgents.removeAll()
+            let before = entries.count
+            entries = entries.filter { entry in
+                guard let paneIDs = retainedAgents[entry.key.agent.hostID] else { return true }
+                return paneIDs.contains(entry.key.agent.paneID)
+            }
+            if entries.count != before { didChange() }
+        }
+    }
+
+    private nonisolated static func readFile(at file: URL) -> RawFileRead {
+        do {
+            return .data(try Data(contentsOf: file))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return .missing
+        } catch {
+            return .failed(error.localizedDescription)
+        }
     }
 
     private nonisolated static func write(_ data: Data?, to file: URL) {

@@ -328,8 +328,10 @@ final class VoiceInputSession {
     static let levelInterval: Duration = .milliseconds(70)
 
     let settings: VoiceInputSettings
-    @ObservationIgnored private let recorder: any VoiceRecorder
-    @ObservationIgnored private let recognizers: VoiceRecognizers
+    @ObservationIgnored private var resolvedRecorder: (any VoiceRecorder)?
+    @ObservationIgnored private let makeRecorder: @MainActor () -> any VoiceRecorder
+    @ObservationIgnored private var resolvedRecognizers: VoiceRecognizers?
+    @ObservationIgnored private let makeRecognizers: @MainActor () -> VoiceRecognizers
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
     @ObservationIgnored private weak var activeInput: ComposerVoiceInput?
@@ -337,14 +339,31 @@ final class VoiceInputSession {
     @ObservationIgnored private var activeTranscriber: (any VoiceStreamRecognizer)?
     @ObservationIgnored private var isRecorderRunning = false
 
+    private var recorder: any VoiceRecorder {
+        if let resolvedRecorder { return resolvedRecorder }
+        let created = makeRecorder()
+        created.onEnded = { [weak self] in self?.stopRecording() }
+        resolvedRecorder = created
+        return created
+    }
+
+    private var recognizers: VoiceRecognizers {
+        if let resolvedRecognizers { return resolvedRecognizers }
+        let created = makeRecognizers()
+        resolvedRecognizers = created
+        return created
+    }
+
     enum MicResult: Equatable {
         case handled
-        /// No service, key, or agreement yet; nothing was recorded.
         case needsSetup
     }
 
     convenience init(settings: VoiceInputSettings) {
-        self.init(settings: settings, recorder: SystemVoiceRecorder(), recognizers: .system())
+        self.init(
+            settings: settings,
+            makeRecorder: { SystemVoiceRecorder() },
+            makeRecognizers: { .system() })
     }
 
     init(
@@ -355,11 +374,27 @@ final class VoiceInputSession {
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.settings = settings
-        self.recorder = recorder
-        self.recognizers = recognizers
+        self.resolvedRecorder = recorder
+        self.makeRecorder = { recorder }
+        self.resolvedRecognizers = recognizers
+        self.makeRecognizers = { recognizers }
         self.now = now
         self.sleep = sleep
         recorder.onEnded = { [weak self] in self?.stopRecording() }
+    }
+
+    private init(
+        settings: VoiceInputSettings,
+        makeRecorder: @escaping @MainActor () -> any VoiceRecorder,
+        makeRecognizers: @escaping @MainActor () -> VoiceRecognizers,
+        now: @escaping @MainActor () -> Date = { Date() },
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) {
+        self.settings = settings
+        self.makeRecorder = makeRecorder
+        self.makeRecognizers = makeRecognizers
+        self.now = now
+        self.sleep = sleep
     }
 
     /// The mic button: starts from rest or after a failure and stops a
@@ -496,7 +531,7 @@ final class VoiceInputSession {
             activeTranscriber = nil
             if isRecorderRunning {
                 isRecorderRunning = false
-                recorder.cancel()
+                resolvedRecorder?.cancel()
             }
             if let tracked, tracked !== input.transcriber {
                 tracked.cancel()
@@ -536,7 +571,7 @@ final class VoiceInputSession {
         let transcriber = activeTranscriber
         activeTranscriber = nil
         isRecorderRunning = false
-        recorder.cancel()
+        resolvedRecorder?.cancel()
         transcriber?.cancel()
     }
 

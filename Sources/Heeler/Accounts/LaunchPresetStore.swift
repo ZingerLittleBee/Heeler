@@ -13,19 +13,32 @@ final class LaunchPresetStore {
 
     static let defaultsKey = "launch-presets.v1"
 
-    private(set) var presets: [LaunchPreset] = []
+    private var revision: UInt64 = 0
+    @ObservationIgnored private var isLoaded = false
+    @ObservationIgnored private var loadedPresets: [LaunchPreset] = []
     @ObservationIgnored private let defaults: UserDefaults
+
+    var presets: [LaunchPreset] {
+        _ = revision
+        ensureLoaded()
+        return loadedPresets
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        presets = Self.load(from: defaults)
     }
 
-    /// Why `preset` cannot be saved as it stands; nil when it can.
+    private func ensureLoaded() {
+        guard !isLoaded else { return }
+        isLoaded = true
+        loadedPresets = Self.load(from: defaults)
+    }
+
     func problem(with preset: LaunchPreset) -> String? {
+        ensureLoaded()
         let name = preset.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return String(localized: "Enter a name for this preset.") }
-        if presets.contains(where: {
+        if loadedPresets.contains(where: {
             $0.id != preset.id && $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 .caseInsensitiveCompare(name) == .orderedSame
         }) {
@@ -46,39 +59,43 @@ final class LaunchPresetStore {
         return nil
     }
 
-    /// Adds `preset` at the end, or replaces the one with its id.
     func save(_ preset: LaunchPreset) throws(SaveError) {
+        ensureLoaded()
         if let problem = problem(with: preset) { throw SaveError(message: problem) }
         var preset = preset
         preset.name = preset.name.trimmingCharacters(in: .whitespacesAndNewlines)
         preset.environment = preset.environment.filter { !$0.isBlank }.map {
             .init(name: $0.name.trimmingCharacters(in: .whitespaces), value: $0.value)
         }
-        if let index = presets.firstIndex(where: { $0.id == preset.id }) {
-            presets[index] = preset
+        if let index = loadedPresets.firstIndex(where: { $0.id == preset.id }) {
+            loadedPresets[index] = preset
         } else {
-            presets.append(preset)
+            loadedPresets.append(preset)
         }
         persist()
+        revision &+= 1
     }
 
     func delete(_ id: LaunchPreset.ID) {
-        presets.removeAll { $0.id == id }
+        ensureLoaded()
+        loadedPresets.removeAll { $0.id == id }
         persist()
+        revision &+= 1
     }
 
     func move(fromOffsets source: IndexSet, toOffset destination: Int) {
-        presets.move(fromOffsets: source, toOffset: destination)
+        ensureLoaded()
+        loadedPresets.move(fromOffsets: source, toOffset: destination)
         persist()
+        revision &+= 1
     }
 
-    /// The presets New Agent offers for a Host that has `kinds`.
     func presets(for kinds: [SupportedAgentKind]) -> [LaunchPreset] {
         presets.filter { kinds.contains($0.kind) }
     }
 
     private func persist() {
-        guard let data = try? JSONEncoder().encode(presets) else { return }
+        guard let data = try? JSONEncoder().encode(loadedPresets) else { return }
         defaults.set(data, forKey: Self.defaultsKey)
     }
 

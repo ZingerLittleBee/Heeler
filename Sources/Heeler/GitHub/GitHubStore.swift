@@ -142,6 +142,8 @@ final class GitHubStore {
     @ObservationIgnored private var ownerKinds: [String: Bool] = [:]
     @ObservationIgnored private var detailReads: [DetailKey: Task<Result<DetailAnswer, GitHubReadFailure>, Never>] = [:]
     @ObservationIgnored private var cacheWork: Task<Void, Never>?
+    @ObservationIgnored private var backgroundCacheLoad: Task<Void, Never>?
+    @ObservationIgnored private var cacheLoads: [Host.ID: (id: UUID, task: Task<Void, Never>)] = [:]
     /// Bumped when the switch goes off, so a read already running keeps
     /// nothing it finds.
     @ObservationIgnored private var generation = 0
@@ -205,6 +207,10 @@ final class GitHubStore {
             detailReads[key] = nil
         }
         loadedCaches.formIntersection(ids)
+        for (id, load) in cacheLoads where !ids.contains(id) {
+            load.task.cancel()
+            cacheLoads[id] = nil
+        }
         unsupported.formIntersection(ids)
         for (id, task) in reads where !ids.contains(id) {
             task.cancel()
@@ -314,18 +320,18 @@ final class GitHubStore {
 
     // MARK: Reading
 
-    /// The tab is showing `kind`: show what the device saved for every
-    /// Host, then read what the segment shows when it is stale or its
-    /// filter changed.
     func appear(showing kind: GitHubItem.Kind) async {
         guard isEnabled else { return }
-        await loadSavedLists()
-        guard let host = selectedHost else { return }
+        guard let host = selectedHost else {
+            await loadSavedLists()
+            return
+        }
+        await loadSavedList(for: host.id)
+        scheduleRemainingSavedListLoads(excluding: host.id)
         let state = state(of: host)
         let filter = filter(for: kind)
         if filter.isDefault {
             guard !state.isReading else { return }
-            // Until a rate limit ends, only a pull or Check Again asks again.
             if case .rateLimited(let retryAt?) = state.failure, now() < retryAt { return }
             if let list = state.list, state.failure == nil,
                 now().timeIntervalSince(list.readAt) < Self.staleAfter
@@ -335,7 +341,6 @@ final class GitHubStore {
             await read(host)
             return
         }
-        // Offline, a filter has nothing to show until the Host connects.
         guard isConnected(host) else { return }
         if let results = state.results[kind], results.filter == filter {
             if results.isReading { return }
@@ -428,10 +433,12 @@ final class GitHubStore {
         }
     }
 
-    /// The switch went off: stops reading and forgets every list, here and
-    /// on disk.
     func reset() {
         generation += 1
+        backgroundCacheLoad?.cancel()
+        backgroundCacheLoad = nil
+        for load in cacheLoads.values { load.task.cancel() }
+        cacheLoads = [:]
         for task in reads.values { task.cancel() }
         for read in resultsReads.values { read.task.cancel() }
         for task in detailReads.values { task.cancel() }
@@ -450,9 +457,54 @@ final class GitHubStore {
     private func enqueueCacheWork(_ operation: @escaping @Sendable (any GitHubListCache) async -> Void) {
         let previous = cacheWork
         let cache = cache
-        cacheWork = Task {
+        cacheWork = Task(priority: .utility) {
             await previous?.value
             await operation(cache)
+        }
+    }
+
+    private func loadSavedList(for hostID: Host.ID) async {
+        guard !loadedCaches.contains(hostID) else { return }
+        if let running = cacheLoads[hostID] {
+            await running.task.value
+            return
+        }
+        let generation = generation
+        let cache = cache
+        let cacheWork = cacheWork
+        let loadID = UUID()
+        let task = Task<Void, Never> { @MainActor [weak self] in
+            await cacheWork?.value
+            guard !Task.isCancelled, let self, generation == self.generation,
+                !self.loadedCaches.contains(hostID)
+            else { return }
+            let list = await cache.load(hostID)
+            guard !Task.isCancelled, generation == self.generation else { return }
+            self.loadedCaches.insert(hostID)
+            if let list, self.states[hostID]?.list == nil {
+                self.states[hostID, default: HostState()].list = list
+            }
+        }
+        cacheLoads[hostID] = (loadID, task)
+        await task.value
+        if cacheLoads[hostID]?.id == loadID {
+            cacheLoads[hostID] = nil
+        }
+    }
+
+    private func scheduleRemainingSavedListLoads(excluding selectedID: Host.ID) {
+        let remaining = machines.map(\.id).filter { $0 != selectedID && !loadedCaches.contains($0) }
+        guard !remaining.isEmpty else { return }
+        let generation = generation
+        backgroundCacheLoad?.cancel()
+        backgroundCacheLoad = Task(priority: .utility) { @MainActor [weak self] in
+            guard let self else { return }
+            await self.cacheWork?.value
+            guard !Task.isCancelled, generation == self.generation else { return }
+            for hostID in remaining {
+                guard !Task.isCancelled, generation == self.generation else { return }
+                await self.loadSavedList(for: hostID)
+            }
         }
     }
 
@@ -461,11 +513,7 @@ final class GitHubStore {
         await cacheWork?.value
         guard generation == self.generation else { return }
         for host in machines where !loadedCaches.contains(host.id) {
-            loadedCaches.insert(host.id)
-            guard let list = await cache.load(host.id), generation == self.generation else { continue }
-            if states[host.id]?.list == nil {
-                states[host.id, default: HostState()].list = list
-            }
+            await loadSavedList(for: host.id)
         }
     }
 

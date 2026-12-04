@@ -62,39 +62,60 @@ final class ChatLaunchNoticeDismissalStore {
     static let defaultsKey = "chat.dismissed-launch-notices"
     static let maxEntries = 64
 
-    // UserDefaults is documented thread-safe; Sendable modulo that promise.
     private nonisolated(unsafe) let defaults: UserDefaults?
-    /// Most-recently dismissed first, capped at `maxEntries`.
-    private var entries: [Entry]
-    /// O(1) lookup by `(hostID, terminalID)`.
+    private var isLoaded = false
+    private var pendingRetainedHosts: Set<Host.ID>?
+    private var entries: [Entry] = []
     private var noticeByTerminal: [Key: ChatLaunchNotice] = [:]
-    /// Counts per Host so `hasEntries(for:)` is O(1).
     private var countByHost: [Host.ID: Int] = [:]
 
     init(defaults: UserDefaults? = .standard) {
         self.defaults = defaults
+    }
+
+    private func ensureLoaded() {
+        guard !isLoaded else { return }
+        isLoaded = true
         if let defaults,
             let data = defaults.data(forKey: Self.defaultsKey),
             let decoded = try? JSONDecoder().decode([Entry].self, from: data)
         {
-            self.entries = Array(decoded.prefix(Self.maxEntries))
+            entries = Array(decoded.prefix(Self.maxEntries))
         } else {
-            self.entries = []
+            entries = []
+        }
+        if let retainedHosts = pendingRetainedHosts {
+            pendingRetainedHosts = nil
+            if entries.contains(where: { !retainedHosts.contains($0.hostID) }) {
+                entries.removeAll { !retainedHosts.contains($0.hostID) }
+                persist()
+            }
         }
         rebuildIndexes()
     }
 
-    var isEmpty: Bool { entries.isEmpty }
+    var isEmpty: Bool {
+        if !isLoaded, defaults?.object(forKey: Self.defaultsKey) == nil {
+            isLoaded = true
+            pendingRetainedHosts = nil
+            return true
+        }
+        ensureLoaded()
+        return entries.isEmpty
+    }
 
     func hasEntries(for hostID: Host.ID) -> Bool {
-        (countByHost[hostID] ?? 0) > 0
+        ensureLoaded()
+        return (countByHost[hostID] ?? 0) > 0
     }
 
     func dismissedNotice(hostID: Host.ID, terminalID: String) -> ChatLaunchNotice? {
-        noticeByTerminal[Key(hostID: hostID, terminalID: terminalID)]
+        ensureLoaded()
+        return noticeByTerminal[Key(hostID: hostID, terminalID: terminalID)]
     }
 
     func dismiss(_ notice: ChatLaunchNotice, hostID: Host.ID, terminalID: String) {
+        ensureLoaded()
         let key = Key(hostID: hostID, terminalID: terminalID)
         if noticeByTerminal[key] == notice { return }
         entries.removeAll { $0.hostID == hostID && $0.terminalID == terminalID }
@@ -107,6 +128,7 @@ final class ChatLaunchNoticeDismissalStore {
     }
 
     func clear(hostID: Host.ID, terminalID: String) {
+        ensureLoaded()
         guard noticeByTerminal[Key(hostID: hostID, terminalID: terminalID)] != nil else { return }
         entries.removeAll { $0.hostID == hostID && $0.terminalID == terminalID }
         rebuildIndexes()
@@ -121,6 +143,10 @@ final class ChatLaunchNoticeDismissalStore {
     }
 
     func retainHosts(_ hostIDs: Set<Host.ID>) {
+        guard isLoaded else {
+            pendingRetainedHosts = hostIDs
+            return
+        }
         guard entries.contains(where: { !hostIDs.contains($0.hostID) }) else { return }
         entries.removeAll { !hostIDs.contains($0.hostID) }
         rebuildIndexes()

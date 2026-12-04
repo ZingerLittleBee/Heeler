@@ -1,8 +1,9 @@
 import GameController
+import Observation
 import SwiftUI
 import UIKit
 
-struct ConsoleView: View {
+struct ConsoleDependencies {
     let hosts: HostStore
     let console: ConsoleStore
     let terminal: TerminalSettings
@@ -12,95 +13,124 @@ struct ConsoleView: View {
     let pushRegistration: PushRegistrationStore
     let notificationPreferences: NotificationPreferencesStore
     let relaySettings: NotificationRelaySettings
-    @Bindable var notificationRouter: AgentNotificationRouter
-    let bannerStore: AgentNotificationBannerStore
+    let notificationRouter: AgentNotificationRouter
     let liveActivities: HostLiveActivityCoordinator
     let activity: AppActivityCoordinator
+}
 
-    @State var selectedTerminal: ConsoleTerminal? = nil
-    @State var titleRename: AgentTitleRenameStore? = nil
+@MainActor
+@Observable
+final class ConsoleViewState {
+    var selectedTerminal: ConsoleTerminal? = nil
+    var titleRename: AgentTitleRenameStore? = nil
+    var listTab: ConsoleTab? = nil
+    var isHostsTabSelected = false
+    var isSettingsTabSelected = false
+    var isUsageTabSelected = false
+    var isGitHubTabSelected = false
+    var isShowingGitHubListMenu = false
+    var gitHubListMenuTitleFrame: CGRect? = nil
+    var isSettingsShownUnderHosts = false
+    var gitHubTerminalHostID: Host.ID? = nil
+    var gitHubSelection: GitHubItemLink? = nil
+    var gitHubSendRequest: GitHubSendRequest? = nil
+    var gitHubWriteRequest: GitHubWriteSheetRequest? = nil
+    var usageScopeHostID: Host.ID? = nil
+    var usageMetric = AgentUsageMetric.cost
+    var usageShowsLimits = false
+    var usageLimitsRequested = false
+    var isShowingUsageListMenu = false
+    var usageListMenuTitleFrame: CGRect? = nil
+    var isShowingHostsSheet = false
+    var isShowingSettingsSheet = false
+    var pendingSettingsHost: (id: Host.ID, opensHostHelper: Bool)? = nil
+    var isShowingListMenu = false
+    var listMenuTitleFrame: CGRect? = nil
+    var isStartingTerminal = false
+    var detailBar = NavigationBarBand()
+    var agentShowingChanges: ConsoleAgent.ID? = nil
+    var leavingSection: ConsoleWorkspaceSection.ID? = nil
+    var foldingSection: ConsoleWorkspaceSection.ID? = nil
+    var foldGeneration = 0
+    var agentShowingChat: ConsoleAgent.ID? = nil
+    var agentShellRoute: AgentShellRoute? = nil
+    var rememberedSelections: [ConsoleTab: ParkedSelection] = [:]
+    var detailOpening = 0
+    var hostsTabRequest: ConsoleHostsTabRequest? = nil
+    var hostsTabGeneration = 0
+    var settingsTabGeneration = 0
+    var startAgentRequest: StartAgentRequest? = nil
+    var isResumingConversation = false
+    var tabRename: TabRenameRequest? = nil
+    var movePaneRequest: MovePaneRequest? = nil
+    var handOffRequest: HandOffRequest? = nil
+    var connectionDetailRequest: ConsoleConnectionDetailRequest? = nil
+    var isShowingHostIssues = false
+    var hostIssuesLastFailures: [Host.ID: TransportError] = [:]
+    var manualReconnectInFlightHostIDs: Set<Host.ID> = []
+    var filterPopoverTab: ConsoleTab? = nil
+    var agentSearchText = ""
+    var terminalSearchText = ""
+    var isAgentSearchPresented = false
+    var isTerminalSearchPresented = false
+    var tabCloseError: String? = nil
+    var pendingTabClose: ConsoleAgent? = nil
+    var pendingSavedChatRemoval: ConsoleAgent? = nil
+    var splitVisibilities: [ConsoleTab: ConsoleSplitVisibilityState] = [:]
+    var listPick: ConsoleListPick? = nil
+    var hasVisitedTerminals = false
+    var didMountAuxiliaryHosts = false
+    var visitedTabs: Set<ConsoleTab> = []
+
+    @ObservationIgnored var isInBackground = false
+    @ObservationIgnored var initialListTab: ConsoleTab? = nil
+    @ObservationIgnored var lastPresentedSheetKind: ConsoleActiveSheet.Kind? = nil
+    @ObservationIgnored private var _terminalPresentation: TerminalListPresentationStore?
+    @ObservationIgnored private var _keyboardInset: TerminalKeyboardInset?
+    @ObservationIgnored let detailCores = ConsoleDetailCores()
+    @ObservationIgnored let commandRegistry = ConsoleCommandRegistry()
+    @ObservationIgnored let listPresentation = ConsoleListPresentationStore()
+    @ObservationIgnored let keyboardHandoff = TerminalKeyboardHandoff(hardwareKeyboard: .system)
+    @ObservationIgnored let detailCrossfade = DetailCrossfade()
+    @ObservationIgnored let agentSwitcherScroll = TerminalAgentSwitcherScroll()
+    @ObservationIgnored let tabBarRequest = ConsoleTabBarBridge.Request()
+    @ObservationIgnored let compactPop = CompactPop()
+    @ObservationIgnored let passTracker = ConsolePassTracker()
+
+    var terminalPresentation: TerminalListPresentationStore {
+        if let existing = _terminalPresentation { return existing }
+        let created = TerminalListPresentationStore()
+        _terminalPresentation = created
+        return created
+    }
+
+    var keyboardInset: TerminalKeyboardInset {
+        if let existing = _keyboardInset { return existing }
+        let created = TerminalKeyboardInset()
+        _keyboardInset = created
+        return created
+    }
+}
+
+struct ConsoleView: View {
+    let deps: ConsoleDependencies
+    let bannerStore: AgentNotificationBannerStore
+
+    @State var ui = ConsoleViewState()
     @SceneStorage("console.list-tab") var sceneListTab = ""
     @AppStorage("console.last-list-tab") var lastListTab: ConsoleTab = .agents
-    @State var listTab: ConsoleTab? = nil
-    @State var isHostsTabSelected = false
-    @State var isSettingsTabSelected = false
-    @State var isUsageTabSelected = false
-    @State var isGitHubTabSelected = false
-    @State var isShowingGitHubListMenu = false
-    @State var gitHubListMenuTitleFrame: CGRect? = nil
-    @State var isSettingsShownUnderHosts = false
-    @State var gitHubTerminalHostID: Host.ID? = nil
-    @State var gitHubSelection: GitHubItemLink? = nil
-    @State var gitHubSendRequest: GitHubSendRequest? = nil
-    @State var gitHubWriteRequest: GitHubWriteSheetRequest? = nil
-    @State var usageScopeHostID: Host.ID? = nil
-    @State var usageMetric = AgentUsageMetric.cost
-    @State var usageShowsLimits = false
-    @State var usageLimitsRequested = false
-    @State var isShowingUsageListMenu = false
-    @State var usageListMenuTitleFrame: CGRect? = nil
-    @State var isShowingHostsSheet = false
-    @State var isShowingSettingsSheet = false
-    @State var pendingSettingsHost: (id: Host.ID, opensHostHelper: Bool)? = nil
-    @State var isShowingListMenu = false
-    @State var listMenuTitleFrame: CGRect? = nil
-    @State var isStartingTerminal = false
-    @State var terminalPresentation = TerminalListPresentationStore()
-    @State var detailBar = NavigationBarBand()
-    @State var agentShowingChanges: ConsoleAgent.ID? = nil
-    @State var leavingSection: ConsoleWorkspaceSection.ID? = nil
-    @State var foldingSection: ConsoleWorkspaceSection.ID? = nil
-    @State var foldGeneration = 0
-    @State var agentShowingChat: ConsoleAgent.ID? = nil
-    @State var agentShellRoute: AgentShellRoute? = nil
-    @State var rememberedSelections: [ConsoleTab: ParkedSelection] = [:]
-    @State var detailCores = ConsoleDetailCores()
-    @State var detailOpening = 0
-    @State var hostsTabRequest: ConsoleHostsTabRequest? = nil
-    @State var hostsTabGeneration = 0
-    @State var settingsTabGeneration = 0
-    @State var startAgentRequest: StartAgentRequest? = nil
-    @State var isResumingConversation = false
-    @State var tabRename: TabRenameRequest? = nil
-    @State var movePaneRequest: MovePaneRequest? = nil
-    @State var handOffRequest: HandOffRequest? = nil
-    @State var connectionDetailRequest: ConsoleConnectionDetailRequest? = nil
-    @State var isShowingHostIssues = false
-    @State var hostIssuesLastFailures: [Host.ID: TransportError] = [:]
-    @State var manualReconnectInFlightHostIDs: Set<Host.ID> = []
-    @State var filterPopoverTab: ConsoleTab? = nil
-    @State var agentSearchText = ""
-    @State var terminalSearchText = ""
-    @State var isAgentSearchPresented = false
-    @State var isTerminalSearchPresented = false
     @FocusState var focusedSearch: ConsoleTab?
-    @State var commandRegistry = ConsoleCommandRegistry()
-    @State var tabCloseError: String? = nil
-    @State var pendingTabClose: ConsoleAgent? = nil
-    @State var pendingSavedChatRemoval: ConsoleAgent? = nil
-    @State var listPresentation = ConsoleListPresentationStore()
-    @State var keyboardHandoff = TerminalKeyboardHandoff(hardwareKeyboard: .system)
-    @State var keyboardInset = TerminalKeyboardInset()
-    @State var splitVisibilities: [ConsoleTab: ConsoleSplitVisibilityState] = [:]
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
-    @Environment(\.scenePhase) var scenePhase
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.themeAppearance) var themeAppearance
     @Environment(\.themeColors) var themeColors
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @Environment(\.sceneWindow) var sceneWindow
-    @State var detailCrossfade = DetailCrossfade()
-    @State var agentSwitcherScroll = TerminalAgentSwitcherScroll()
-    @State var tabBarRequest = ConsoleTabBarBridge.Request()
-    @State var compactPop = CompactPop()
-    @State private var listPick: ConsoleListPick?
-    @State var passTracker = ConsolePassTracker()
     @Environment(\.openWindow) var openWindow
     @Environment(\.supportsMultipleWindows) var supportsMultipleWindows
     @Environment(\.agentSceneRouting) var sceneRouting
     @Environment(HostUpdatesStore.self) var hostUpdates: HostUpdatesStore?
-    @Environment(WhatsNewStore.self) var whatsNew: WhatsNewStore?
     @Environment(\.openURL) var openURL
 
     init(
@@ -118,20 +148,270 @@ struct ConsoleView: View {
         liveActivities: HostLiveActivityCoordinator,
         activity: AppActivityCoordinator
     ) {
-        self.hosts = hosts
-        self.console = console
-        self.terminal = terminal
-        self.inputMode = inputMode
-        self.detailSurface = detailSurface
-        self.appearance = appearance
-        self.pushRegistration = pushRegistration
-        self.notificationPreferences = notificationPreferences
-        self.relaySettings = relaySettings
-        self._notificationRouter = Bindable(wrappedValue: notificationRouter)
+        self.deps = ConsoleDependencies(
+            hosts: hosts,
+            console: console,
+            terminal: terminal,
+            inputMode: inputMode,
+            detailSurface: detailSurface,
+            appearance: appearance,
+            pushRegistration: pushRegistration,
+            notificationPreferences: notificationPreferences,
+            relaySettings: relaySettings,
+            notificationRouter: notificationRouter,
+            liveActivities: liveActivities,
+            activity: activity)
         self.bannerStore = bannerStore
-        self.liveActivities = liveActivities
-        self.activity = activity
     }
+
+    var hosts: HostStore { deps.hosts }
+    var console: ConsoleStore { deps.console }
+    var terminal: TerminalSettings { deps.terminal }
+    var inputMode: AgentInputModeSettings { deps.inputMode }
+    var detailSurface: AgentDetailSurfaceSettings { deps.detailSurface }
+    var appearance: AppAppearanceSettings { deps.appearance }
+    var pushRegistration: PushRegistrationStore { deps.pushRegistration }
+    var notificationPreferences: NotificationPreferencesStore { deps.notificationPreferences }
+    var relaySettings: NotificationRelaySettings { deps.relaySettings }
+    var notificationRouter: AgentNotificationRouter { deps.notificationRouter }
+    var liveActivities: HostLiveActivityCoordinator { deps.liveActivities }
+    var activity: AppActivityCoordinator { deps.activity }
+
+    var selectedTerminal: ConsoleTerminal? {
+        get { ui.selectedTerminal }
+        nonmutating set { ui.selectedTerminal = newValue }
+    }
+    var titleRename: AgentTitleRenameStore? {
+        get { ui.titleRename }
+        nonmutating set { ui.titleRename = newValue }
+    }
+    var listTab: ConsoleTab? {
+        get { ui.listTab }
+        nonmutating set { ui.listTab = newValue }
+    }
+    var isHostsTabSelected: Bool {
+        get { ui.isHostsTabSelected }
+        nonmutating set { ui.isHostsTabSelected = newValue }
+    }
+    var isSettingsTabSelected: Bool {
+        get { ui.isSettingsTabSelected }
+        nonmutating set { ui.isSettingsTabSelected = newValue }
+    }
+    var isUsageTabSelected: Bool {
+        get { ui.isUsageTabSelected }
+        nonmutating set { ui.isUsageTabSelected = newValue }
+    }
+    var isGitHubTabSelected: Bool {
+        get { ui.isGitHubTabSelected }
+        nonmutating set { ui.isGitHubTabSelected = newValue }
+    }
+    var isShowingGitHubListMenu: Bool {
+        get { ui.isShowingGitHubListMenu }
+        nonmutating set { ui.isShowingGitHubListMenu = newValue }
+    }
+    var gitHubListMenuTitleFrame: CGRect? {
+        get { ui.gitHubListMenuTitleFrame }
+        nonmutating set { ui.gitHubListMenuTitleFrame = newValue }
+    }
+    var isSettingsShownUnderHosts: Bool {
+        get { ui.isSettingsShownUnderHosts }
+        nonmutating set { ui.isSettingsShownUnderHosts = newValue }
+    }
+    var gitHubTerminalHostID: Host.ID? {
+        get { ui.gitHubTerminalHostID }
+        nonmutating set { ui.gitHubTerminalHostID = newValue }
+    }
+    var gitHubSelection: GitHubItemLink? {
+        get { ui.gitHubSelection }
+        nonmutating set { ui.gitHubSelection = newValue }
+    }
+    var gitHubSendRequest: GitHubSendRequest? {
+        get { ui.gitHubSendRequest }
+        nonmutating set { ui.gitHubSendRequest = newValue }
+    }
+    var gitHubWriteRequest: GitHubWriteSheetRequest? {
+        get { ui.gitHubWriteRequest }
+        nonmutating set { ui.gitHubWriteRequest = newValue }
+    }
+    var usageScopeHostID: Host.ID? {
+        get { ui.usageScopeHostID }
+        nonmutating set { ui.usageScopeHostID = newValue }
+    }
+    var usageMetric: AgentUsageMetric {
+        get { ui.usageMetric }
+        nonmutating set { ui.usageMetric = newValue }
+    }
+    var usageShowsLimits: Bool {
+        get { ui.usageShowsLimits }
+        nonmutating set { ui.usageShowsLimits = newValue }
+    }
+    var usageLimitsRequested: Bool {
+        get { ui.usageLimitsRequested }
+        nonmutating set { ui.usageLimitsRequested = newValue }
+    }
+    var isShowingUsageListMenu: Bool {
+        get { ui.isShowingUsageListMenu }
+        nonmutating set { ui.isShowingUsageListMenu = newValue }
+    }
+    var usageListMenuTitleFrame: CGRect? {
+        get { ui.usageListMenuTitleFrame }
+        nonmutating set { ui.usageListMenuTitleFrame = newValue }
+    }
+    var isShowingHostsSheet: Bool {
+        get { ui.isShowingHostsSheet }
+        nonmutating set { ui.isShowingHostsSheet = newValue }
+    }
+    var isShowingSettingsSheet: Bool {
+        get { ui.isShowingSettingsSheet }
+        nonmutating set { ui.isShowingSettingsSheet = newValue }
+    }
+    var pendingSettingsHost: (id: Host.ID, opensHostHelper: Bool)? {
+        get { ui.pendingSettingsHost }
+        nonmutating set { ui.pendingSettingsHost = newValue }
+    }
+    var isShowingListMenu: Bool {
+        get { ui.isShowingListMenu }
+        nonmutating set { ui.isShowingListMenu = newValue }
+    }
+    var listMenuTitleFrame: CGRect? {
+        get { ui.listMenuTitleFrame }
+        nonmutating set { ui.listMenuTitleFrame = newValue }
+    }
+    var isStartingTerminal: Bool {
+        get { ui.isStartingTerminal }
+        nonmutating set { ui.isStartingTerminal = newValue }
+    }
+    var terminalPresentation: TerminalListPresentationStore { ui.terminalPresentation }
+    var detailBar: NavigationBarBand {
+        get { ui.detailBar }
+        nonmutating set { ui.detailBar = newValue }
+    }
+    var agentShowingChanges: ConsoleAgent.ID? {
+        get { ui.agentShowingChanges }
+        nonmutating set { ui.agentShowingChanges = newValue }
+    }
+    var leavingSection: ConsoleWorkspaceSection.ID? {
+        get { ui.leavingSection }
+        nonmutating set { ui.leavingSection = newValue }
+    }
+    var foldingSection: ConsoleWorkspaceSection.ID? {
+        get { ui.foldingSection }
+        nonmutating set { ui.foldingSection = newValue }
+    }
+    var foldGeneration: Int {
+        get { ui.foldGeneration }
+        nonmutating set { ui.foldGeneration = newValue }
+    }
+    var agentShowingChat: ConsoleAgent.ID? {
+        get { ui.agentShowingChat }
+        nonmutating set { ui.agentShowingChat = newValue }
+    }
+    var agentShellRoute: AgentShellRoute? {
+        get { ui.agentShellRoute }
+        nonmutating set { ui.agentShellRoute = newValue }
+    }
+    var rememberedSelections: [ConsoleTab: ParkedSelection] {
+        get { ui.rememberedSelections }
+        nonmutating set { ui.rememberedSelections = newValue }
+    }
+    var detailCores: ConsoleDetailCores { ui.detailCores }
+    var detailOpening: Int {
+        get { ui.detailOpening }
+        nonmutating set { ui.detailOpening = newValue }
+    }
+    var hostsTabRequest: ConsoleHostsTabRequest? {
+        get { ui.hostsTabRequest }
+        nonmutating set { ui.hostsTabRequest = newValue }
+    }
+    var hostsTabGeneration: Int {
+        get { ui.hostsTabGeneration }
+        nonmutating set { ui.hostsTabGeneration = newValue }
+    }
+    var settingsTabGeneration: Int {
+        get { ui.settingsTabGeneration }
+        nonmutating set { ui.settingsTabGeneration = newValue }
+    }
+    var startAgentRequest: StartAgentRequest? {
+        get { ui.startAgentRequest }
+        nonmutating set { ui.startAgentRequest = newValue }
+    }
+    var isResumingConversation: Bool {
+        get { ui.isResumingConversation }
+        nonmutating set { ui.isResumingConversation = newValue }
+    }
+    var tabRename: TabRenameRequest? {
+        get { ui.tabRename }
+        nonmutating set { ui.tabRename = newValue }
+    }
+    var movePaneRequest: MovePaneRequest? {
+        get { ui.movePaneRequest }
+        nonmutating set { ui.movePaneRequest = newValue }
+    }
+    var handOffRequest: HandOffRequest? {
+        get { ui.handOffRequest }
+        nonmutating set { ui.handOffRequest = newValue }
+    }
+    var connectionDetailRequest: ConsoleConnectionDetailRequest? {
+        get { ui.connectionDetailRequest }
+        nonmutating set { ui.connectionDetailRequest = newValue }
+    }
+    var isShowingHostIssues: Bool {
+        get { ui.isShowingHostIssues }
+        nonmutating set { ui.isShowingHostIssues = newValue }
+    }
+    var hostIssuesLastFailures: [Host.ID: TransportError] {
+        get { ui.hostIssuesLastFailures }
+        nonmutating set { ui.hostIssuesLastFailures = newValue }
+    }
+    var manualReconnectInFlightHostIDs: Set<Host.ID> {
+        get { ui.manualReconnectInFlightHostIDs }
+        nonmutating set { ui.manualReconnectInFlightHostIDs = newValue }
+    }
+    var filterPopoverTab: ConsoleTab? {
+        get { ui.filterPopoverTab }
+        nonmutating set { ui.filterPopoverTab = newValue }
+    }
+    var agentSearchText: String {
+        get { ui.agentSearchText }
+        nonmutating set { ui.agentSearchText = newValue }
+    }
+    var terminalSearchText: String {
+        get { ui.terminalSearchText }
+        nonmutating set { ui.terminalSearchText = newValue }
+    }
+    var isAgentSearchPresented: Bool {
+        get { ui.isAgentSearchPresented }
+        nonmutating set { ui.isAgentSearchPresented = newValue }
+    }
+    var isTerminalSearchPresented: Bool {
+        get { ui.isTerminalSearchPresented }
+        nonmutating set { ui.isTerminalSearchPresented = newValue }
+    }
+    var commandRegistry: ConsoleCommandRegistry { ui.commandRegistry }
+    var tabCloseError: String? {
+        get { ui.tabCloseError }
+        nonmutating set { ui.tabCloseError = newValue }
+    }
+    var pendingTabClose: ConsoleAgent? {
+        get { ui.pendingTabClose }
+        nonmutating set { ui.pendingTabClose = newValue }
+    }
+    var pendingSavedChatRemoval: ConsoleAgent? {
+        get { ui.pendingSavedChatRemoval }
+        nonmutating set { ui.pendingSavedChatRemoval = newValue }
+    }
+    var listPresentation: ConsoleListPresentationStore { ui.listPresentation }
+    var keyboardHandoff: TerminalKeyboardHandoff { ui.keyboardHandoff }
+    var keyboardInset: TerminalKeyboardInset { ui.keyboardInset }
+    var splitVisibilities: [ConsoleTab: ConsoleSplitVisibilityState] {
+        get { ui.splitVisibilities }
+        nonmutating set { ui.splitVisibilities = newValue }
+    }
+    var detailCrossfade: DetailCrossfade { ui.detailCrossfade }
+    var agentSwitcherScroll: TerminalAgentSwitcherScroll { ui.agentSwitcherScroll }
+    var tabBarRequest: ConsoleTabBarBridge.Request { ui.tabBarRequest }
+    var compactPop: CompactPop { ui.compactPop }
+    var passTracker: ConsolePassTracker { ui.passTracker }
 
     var hostFilter: Set<Host.ID> { listPresentation.hostFilter }
 
@@ -154,7 +434,7 @@ struct ConsoleView: View {
                 hasSceneRouting: sceneRouting != nil))
     }
 
-    var detailBuilderPass: Int {
+    func detailBuilderPass(scenePhase: ScenePhase) -> Int {
         passTracker.detailPass(
             for: ConsoleDetailBuilderStamp(
                 console: ObjectIdentifier(console),
@@ -177,20 +457,64 @@ struct ConsoleView: View {
 
     var body: some View {
         let _ = PerfTrace.count("ConsoleView.body")
-        tabs.modifier(ConsoleDetailCoresRetention(cores: detailCores, held: heldDetails))
-            .modifier(
-                HostUpdatesPrompt(
-                    updates: hostUpdates,
-                    isAtRoot: usesSidebarNavigation || detailOnStage == nil,
-                    isCovered: { isPresentingOverConsole }))
-            .modifier(
-                WhatsNewPrompt(
-                    store: whatsNew,
-                    isEligible: isWhatsNewPromptEligible,
-                    lastRoutedAt: { notificationRouter.lastOpenedAt },
-                    isCovered: { isPresentingOverConsole || isConsoleSheetUp },
-                    perform: performWhatsNewAction))
+        tabViewContent
+            .modifier(ConsoleStatusBarHost(scheme: { terminalStatusBarColorScheme }))
+            .overlay(alignment: .top) {
+                ConsoleBannerOverlay(bannerStore: bannerStore) { target, requiresKnownAgent in
+                    openNotificationTarget(target, requiresKnownAgent: requiresKnownAgent)
+                }
+            }
+            .background {
+                ConsoleDeferredAuxiliaryHost(
+                    deps: deps,
+                    ui: ui,
+                    usesSidebarNavigation: usesSidebarNavigation,
+                    currentTab: { currentTab },
+                    shownListTab: { shownListTab },
+                    settingsUnderHosts: { settingsUnderHosts },
+                    isPresentingOverConsole: { isPresentingOverConsole },
+                    onPickFromList: { pickFromList($0) },
+                    onRouterPathChanged: { old, path in handleRouterPathChanged(old: old, path: path) },
+                    onRepeatLandings: { bringAgentForward(parking: parkedSelection) },
+                    onUsesSidebarChanged: { handleUsesSidebarChanged($0) },
+                    onSelectTab: { selectedTab.wrappedValue = $0 },
+                    onSelectAgent: { selectAgent($0) },
+                    onOpenStartedAgent: { id in
+                        if currentTab != .agents { selectedTab.wrappedValue = .agents }
+                        openAnew(.agent(id))
+                        notificationRouter.path = [id]
+                        detailDidOpenFromSidebar()
+                    },
+                    onOpenStartedTerminal: { terminal in
+                        selectTerminal(terminal)
+                        detailDidOpenFromSidebar()
+                    },
+                    onFollowMovedAgent: { request, paneID in followMovedAgent(request, to: paneID) },
+                    onOpenUsage: { openUsage(for: $0) },
+                    onOpenHostFromSettings: { id, opensHelper in
+                        openHostFromSettings(id, opensHostHelper: opensHelper)
+                    },
+                    onPresentHosts: { id, opensHelper in presentHosts(id, opensHostHelper: opensHelper) },
+                    onReconnectHost: { await reconnectHost($0) },
+                    onReconnectMachine: { await reconnectMachine($0) },
+                    onRetryConnection: { await retryConnection(ofHostContaining: $0) },
+                    onStopConnecting: { await stopConnecting(hostContaining: $0) },
+                    onLeaveUsage: { leaveUsage() },
+                    onLeaveGitHub: { leaveGitHub() },
+                    onMoveSettings: { moveSettings(underHosts: $0) },
+                    onCloseAgent: { closeTabNow($0) },
+                    onRemoveSavedChat: { removeSavedChat($0) },
+                    onWhatsNewAction: { performWhatsNewAction($0) })
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            .onOpenURL { url in
+                guard let link = UsageWidgetLink.target(from: url) else { return }
+                openUsage(link)
+            }
+            .environment(\.consoleCommandRegistry, commandRegistry)
             .environment(\.whatsNewResume, WhatsNewResumeAction { resumeFromWhatsNew() })
+            .modifier(ConsoleCommandTargetHost(makeTarget: { commandTarget }))
     }
 
     var hostUpdatesBadge: Text? {
@@ -201,92 +525,22 @@ struct ConsoleView: View {
         }
     }
 
-    private var tabs: some View {
-        applyingConsoleSheets(to: tabViewContent)
-            .onOpenURL { url in
-                guard let link = UsageWidgetLink.target(from: url) else { return }
-                openUsage(link)
-            }
-            .modifier(ConsoleStatusBarModifier(scheme: terminalStatusBarColorScheme))
-            .overlay(alignment: .top) {
-                if let banner = bannerStore.banner {
-                    AgentNotificationBannerView(
-                        banner: banner,
-                        onDismiss: { bannerStore.dismiss() }
-                    ) {
-                        Task { @MainActor in
-                            await bannerStore.open(banner) { target in
-                                openNotificationTarget(target, requiresKnownAgent: banner.rexRecipient != nil)
-                            }
-                        }
-                    }
-                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-                }
-            }
-            .animation(reduceMotion ? nil : .snappy, value: bannerStore.banner)
-            .onChange(of: listPick) {
-                guard let pick = listPick else { return }
-                pickFromList(pick.selection)
-                if listPick == pick { listPick = nil }
-            }
-            .onChange(of: notificationRouter.path) { old, path in
-                if agentShellRoute?.agentID != path.last { agentShellRoute = nil }
-                guard !path.isEmpty else { return }
-                bringAgentForward(
-                    parking: old.last.map { .agent($0) } ?? selectedTerminal.map { .terminal($0) })
-            }
-            .onChange(of: notificationRouter.repeatLandings) {
-                bringAgentForward(parking: parkedSelection)
-            }
-            .onChange(of: isHostsTabSelected) { _, isSelected in
-                if !isSelected, !isShowingHostsSheet { hostsTabRequest = nil }
-            }
-            .onChange(of: usesSidebarNavigation) { _, usesSidebar in
-                guard usesSidebar else { return }
-                if isHostsTabSelected, isSettingsShownUnderHosts {
-                    hostsTabRequest = nil
-                    hostsTabGeneration += 1
-                    isSettingsShownUnderHosts = false
-                    isShowingSettingsSheet = true
-                    isHostsTabSelected = false
-                } else if isHostsTabSelected {
-                    hostsTabRequest = hostsTabRequest.map {
-                        ConsoleHostsTabRequest(
-                            hostID: $0.hostID, showsSetupGuide: $0.showsSetupGuide, origin: nil)
-                    }
-                    isShowingHostsSheet = true
-                    isHostsTabSelected = false
-                }
-                if isSettingsTabSelected {
-                    isShowingSettingsSheet = true
-                    isSettingsTabSelected = false
-                }
-            }
-            .onChange(of: hosts.consoleHosts, initial: true) { _, consoleHosts in
-                guard !hosts.isAwaitingProtectedData,
-                    hosts.catalogLoadError == nil,
-                    hosts.coreCatalogLoadError == nil,
-                    hosts.tmuxCatalogLoadError == nil,
-                    hosts.rexCatalogLoadError == nil
-                else { return }
-                listPresentation.pruneHostFilter(keeping: consoleHosts)
-                whatsNew?.seed(isNewInstall: hosts.hosts.isEmpty)
-            }
-            .onChange(of: whatsNewContext, initial: true) { _, context in
-                whatsNew?.context = context
-            }
-            .environment(\.consoleCommandRegistry, commandRegistry)
-            .focusedSceneValue(\.consoleCommandTarget, commandTarget)
-    }
-
     private var tabViewContent: some View {
         TabView(selection: tabViewSelection) {
             Tab(ConsoleTab.agents.title, systemImage: "sparkles", value: ConsoleTab.agents) {
-                splitView(for: usesSidebarNavigation ? shownListTab : .agents)
+                ConsoleListTabHost(
+                    tab: .agents,
+                    ui: ui,
+                    isActive: { usesSidebarNavigation ? currentTab.isList : currentTab == .agents },
+                    content: { splitView(for: usesSidebarNavigation ? shownListTab : .agents) })
             }
             Tab(value: ConsoleTab.terminals) {
                 if !usesSidebarNavigation {
-                    splitView(for: .terminals)
+                    ConsoleListTabHost(
+                        tab: .terminals,
+                        ui: ui,
+                        isActive: { currentTab == .terminals },
+                        content: { splitView(for: .terminals) })
                 } else {
                     Color.clear.toolbarVisibility(.hidden, for: .tabBar)
                 }
@@ -295,26 +549,42 @@ struct ConsoleView: View {
                     .environment(\.symbolVariants, .none)
             }
             Tab(ConsoleTab.github.title, systemImage: ConsoleTab.gitHubSymbol, value: ConsoleTab.github) {
-                MainActorContent { gitHubTab() }
+                ConsoleGitHubTabView(
+                    deps: deps,
+                    ui: ui,
+                    shownSidebarLists: shownSidebarLists,
+                    selectTab: { selectedTab.wrappedValue = $0 },
+                    onShowHosts: { showHosts() },
+                    onShowSettings: { showSettings() })
             }
             .hidden(!console.isGitHubEnabled)
             Tab(ConsoleTab.usage.title, systemImage: "chart.bar.xaxis", value: ConsoleTab.usage) {
-                MainActorContent { usageTab() }
+                ConsoleUsageTabView(
+                    deps: deps,
+                    ui: ui,
+                    shownSidebarLists: shownSidebarLists,
+                    selectTab: { selectedTab.wrappedValue = $0 },
+                    onShowHosts: { showHosts() },
+                    onShowSettings: { showSettings() })
             }
             .hidden(!console.isUsageEnabled)
             Tab(ConsoleTab.hosts.title, systemImage: "server.rack", value: ConsoleTab.hosts) {
-                MainActorContent {
-                    hostList(
-                        origin: hostsTabRequest?.origin.map { origin in
-                            HostListOrigin(title: origin.title) { selectedTab.wrappedValue = origin }
-                        })
-                }
-                .id(hostsTabGeneration)
+                ConsoleHostsTabView(
+                    deps: deps,
+                    ui: ui,
+                    settingsUnderHosts: settingsUnderHosts,
+                    selectTab: { selectedTab.wrappedValue = $0 },
+                    onOpenUsage: { openUsage(for: $0) },
+                    onOpenHostFromSettings: { openHostFromSettings($0, opensHostHelper: $1) },
+                    onReconnectHost: { await reconnectHost($0) },
+                    onReconnectMachine: { await reconnectMachine($0) })
             }
-            .badge(hostUpdatesBadge)
+            .badge(usesSidebarNavigation ? nil : hostUpdatesBadge)
             Tab(value: ConsoleTab.settings) {
-                MainActorContent { settingsView() }
-                    .id(settingsTabGeneration)
+                ConsoleSettingsTabView(
+                    deps: deps,
+                    ui: ui,
+                    onOpenHostFromSettings: { openHostFromSettings($0, opensHostHelper: $1) })
             } label: {
                 Label(ConsoleTab.settings.title, systemImage: "gearshape")
                     .environment(\.symbolVariants, .none)
@@ -322,11 +592,39 @@ struct ConsoleView: View {
             .hidden(settingsUnderHosts)
         }
         .onAppear {
-            if listTab == nil { listTab = shownListTab }
+            if ui.initialListTab == nil {
+                ui.initialListTab = ConsoleTab(rawValue: sceneListTab) ?? lastListTab
+            }
             keyboardHandoff.isCovered = { [sceneWindow] in Self.isPresenting(over: sceneWindow) }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in
-            keyboardHandoff.keyboardCameUp()
+    }
+
+    func handleRouterPathChanged(old: [ConsoleAgent.ID], path: [ConsoleAgent.ID]) {
+        if agentShellRoute?.agentID != path.last { agentShellRoute = nil }
+        guard !path.isEmpty else { return }
+        bringAgentForward(
+            parking: old.last.map { .agent($0) } ?? selectedTerminal.map { .terminal($0) })
+    }
+
+    func handleUsesSidebarChanged(_ usesSidebar: Bool) {
+        guard usesSidebar else { return }
+        if isHostsTabSelected, isSettingsShownUnderHosts {
+            hostsTabRequest = nil
+            hostsTabGeneration += 1
+            isSettingsShownUnderHosts = false
+            isShowingSettingsSheet = true
+            isHostsTabSelected = false
+        } else if isHostsTabSelected {
+            hostsTabRequest = hostsTabRequest.map {
+                ConsoleHostsTabRequest(
+                    hostID: $0.hostID, showsSetupGuide: $0.showsSetupGuide, origin: nil)
+            }
+            isShowingHostsSheet = true
+            isHostsTabSelected = false
+        }
+        if isSettingsTabSelected {
+            isShowingSettingsSheet = true
+            isSettingsTabSelected = false
         }
     }
 
@@ -352,6 +650,7 @@ struct ConsoleView: View {
                 }
                 let leavingList = shownListTab
                 if tab != currentTab { focusedSearch = nil }
+                ui.visitedTabs.insert(tab)
                 isHostsTabSelected = tab == .hosts
                 isSettingsTabSelected = tab == .settings
                 isUsageTabSelected = tab == .usage
@@ -427,7 +726,10 @@ struct ConsoleView: View {
     }
 
     var shownListTab: ConsoleTab {
-        listTab ?? ConsoleTab(rawValue: sceneListTab) ?? lastListTab
+        if let listTab { return listTab }
+        if let restored = ConsoleTab(rawValue: sceneListTab) { return restored }
+        if let initial = ui.initialListTab { return initial }
+        return lastListTab
     }
 
     func pinListTab(_ tab: ConsoleTab) {
@@ -528,7 +830,7 @@ struct ConsoleView: View {
         Binding(
             get: { splitVisibility(for: tab).visibility },
             set: {
-                guard scenePhase != .background else { return }
+                guard !ui.isInBackground else { return }
                 splitVisibilities[tab, default: ConsoleSplitVisibilityState()]
                     .systemDidChangeVisibility($0, presentation: presentation)
             })
@@ -657,17 +959,17 @@ struct ConsoleView: View {
     var selectedItem: Binding<ConsoleSelection?> {
         Binding(
             get: {
-                if let listPick { return listPick.selection }
+                if let listPick = ui.listPick { return listPick.selection }
                 return listSelection(showing: detailOnStage)
             },
             set: {
                 compactPop.leaving = nil
-                listPick = ConsoleListPick(selection: $0)
+                ui.listPick = ConsoleListPick(selection: $0)
             })
     }
 
     private var pickedDetail: ConsoleSelection? {
-        if let listPick { return listPick.selection }
+        if let listPick = ui.listPick { return listPick.selection }
         return detailOnStage
     }
 
@@ -677,7 +979,7 @@ struct ConsoleView: View {
             ? detailCores.listSelection(for: shown, console: console) : shown
     }
 
-    private func pickFromList(_ selection: ConsoleSelection?) {
+    func pickFromList(_ selection: ConsoleSelection?) {
         switch selection {
         case .agent(let id): selectAgent(id)
         case .terminal(let id):
@@ -794,9 +1096,9 @@ struct ConsoleView: View {
 
     func sidebarReveal(for tab: ConsoleTab) -> (@MainActor @Sendable () -> Void)? {
         guard horizontalSizeClass == .regular else { return nil }
-        return { [splitVisibilities = $splitVisibilities, reduceMotion] in
+        return { [ui, reduceMotion] in
             withAnimation(reduceMotion ? nil : .snappy) {
-                splitVisibilities.wrappedValue[tab, default: ConsoleSplitVisibilityState()]
+                ui.splitVisibilities[tab, default: ConsoleSplitVisibilityState()]
                     .showSidebar()
             }
         }
@@ -835,7 +1137,41 @@ struct ConsoleView: View {
     }
 }
 
-private struct ConsoleListPick: Equatable {
+struct ConsoleListPick: Equatable {
     let id = UUID()
     let selection: ConsoleSelection?
+}
+
+private struct ConsoleStatusBarHost: ViewModifier {
+    let scheme: () -> ColorScheme?
+
+    func body(content: Content) -> some View {
+        content.modifier(ConsoleStatusBarModifier(scheme: scheme()))
+    }
+}
+
+private struct ConsoleCommandTargetHost: ViewModifier {
+    let makeTarget: () -> ConsoleCommandTarget
+
+    func body(content: Content) -> some View {
+        content.focusedSceneValue(\.consoleCommandTarget, makeTarget())
+    }
+}
+
+private struct ConsoleListTabHost<Content: View>: View {
+    let tab: ConsoleTab
+    let ui: ConsoleViewState
+    let isActive: () -> Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if isActive() || ui.visitedTabs.contains(tab) {
+            content()
+        } else {
+            Color.clear
+                .onAppear {
+                    ui.visitedTabs.insert(tab)
+                }
+        }
+    }
 }

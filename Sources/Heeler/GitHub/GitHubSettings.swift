@@ -14,23 +14,53 @@ final class GitHubSettings {
     private static let issueFilterKey = "github.filter.issues"
 
     private(set) var isEnabled: Bool
-    private(set) var selectedHostID: Host.ID?
-    /// Delete Branch in the last Merge the user ran where they could set it,
-    /// on until then.
-    private(set) var mergeDeletesBranch: Bool
-    /// What the filter row shows on each segment, kept across launches.
-    private(set) var pullRequestFilter: GitHubListFilter
-    private(set) var issueFilter: GitHubListFilter
+    private var stateRevision: UInt64 = 0
+    @ObservationIgnored private var hasLoadedDetails = false
+    @ObservationIgnored private var loadedSelectedHostID: Host.ID?
+    @ObservationIgnored private var loadedMergeDeletesBranch = true
+    @ObservationIgnored private var loadedPullRequestFilter: GitHubListFilter?
+    @ObservationIgnored private var loadedIssueFilter: GitHubListFilter?
 
     @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
+
+    var selectedHostID: Host.ID? {
+        _ = stateRevision
+        ensureDetailsLoaded()
+        return loadedSelectedHostID
+    }
+
+    var mergeDeletesBranch: Bool {
+        _ = stateRevision
+        ensureDetailsLoaded()
+        return loadedMergeDeletesBranch
+    }
+
+    var pullRequestFilter: GitHubListFilter {
+        _ = stateRevision
+        if let loadedPullRequestFilter { return loadedPullRequestFilter }
+        let decoded = Self.filter(defaults.data(forKey: Self.pullRequestFilterKey), for: .pullRequest)
+        loadedPullRequestFilter = decoded
+        return decoded
+    }
+
+    var issueFilter: GitHubListFilter {
+        _ = stateRevision
+        if let loadedIssueFilter { return loadedIssueFilter }
+        let decoded = Self.filter(defaults.data(forKey: Self.issueFilterKey), for: .issue)
+        loadedIssueFilter = decoded
+        return decoded
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         isEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
-        selectedHostID = defaults.string(forKey: Self.hostKey).flatMap(UUID.init(uuidString:))
-        mergeDeletesBranch = defaults.object(forKey: Self.mergeDeletesBranchKey) as? Bool ?? true
-        pullRequestFilter = Self.filter(defaults.data(forKey: Self.pullRequestFilterKey), for: .pullRequest)
-        issueFilter = Self.filter(defaults.data(forKey: Self.issueFilterKey), for: .issue)
+    }
+
+    private func ensureDetailsLoaded() {
+        guard !hasLoadedDetails else { return }
+        hasLoadedDetails = true
+        loadedSelectedHostID = defaults.string(forKey: Self.hostKey).flatMap(UUID.init(uuidString:))
+        loadedMergeDeletesBranch = defaults.object(forKey: Self.mergeDeletesBranchKey) as? Bool ?? true
     }
 
     func filter(for kind: GitHubItem.Kind) -> GitHubListFilter {
@@ -40,15 +70,14 @@ final class GitHubSettings {
         }
     }
 
-    /// Kept when the user picks a filter, never while a view is drawn: a
-    /// defaults write during a body pass can loop on iOS 27.3.
     func setFilter(_ filter: GitHubListFilter, for kind: GitHubItem.Kind) {
         let filter = filter.valid(for: kind)
         guard filter != self.filter(for: kind) else { return }
         switch kind {
-        case .pullRequest: pullRequestFilter = filter
-        case .issue: issueFilter = filter
+        case .pullRequest: loadedPullRequestFilter = filter
+        case .issue: loadedIssueFilter = filter
         }
+        stateRevision &+= 1
         let key = kind == .pullRequest ? Self.pullRequestFilterKey : Self.issueFilterKey
         if filter.isDefault {
             defaults.removeObject(forKey: key)
@@ -64,10 +93,11 @@ final class GitHubSettings {
         return filter.valid(for: kind)
     }
 
-    /// Kept when a Merge runs, not as the switch moves: one write per Merge.
     func rememberMergeDeletesBranch(_ deletes: Bool) {
-        guard deletes != mergeDeletesBranch else { return }
-        mergeDeletesBranch = deletes
+        ensureDetailsLoaded()
+        guard deletes != loadedMergeDeletesBranch else { return }
+        loadedMergeDeletesBranch = deletes
+        stateRevision &+= 1
         defaults.set(deletes, forKey: Self.mergeDeletesBranchKey)
     }
 
@@ -78,8 +108,10 @@ final class GitHubSettings {
     }
 
     func selectHost(_ id: Host.ID?) {
-        guard id != selectedHostID else { return }
-        selectedHostID = id
+        ensureDetailsLoaded()
+        guard id != loadedSelectedHostID else { return }
+        loadedSelectedHostID = id
+        stateRevision &+= 1
         defaults.set(id?.uuidString, forKey: Self.hostKey)
     }
 }

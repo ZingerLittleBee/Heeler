@@ -1,4 +1,6 @@
+import GameController
 import SwiftUI
+import UIKit
 
 struct ConsoleConnectionDetailRequest: Identifiable, Equatable {
     let id: Host.ID
@@ -14,50 +16,815 @@ struct ConsoleHostsTabRequest {
     let origin: ConsoleTab?
 }
 
-struct ConsoleNoticesAndResets: ViewModifier {
-    let hosts: HostStore
-    let console: ConsoleStore
-    let hostFilter: Set<Host.ID>
-    @Binding var pendingSavedChatRemoval: ConsoleAgent?
-    @Binding var hostIssuesLastFailures: [Host.ID: TransportError]
-    @Binding var isShowingHostIssues: Bool
-    @Binding var connectionDetailRequest: ConsoleConnectionDetailRequest?
-    let savedChatRemovalMessage: (ConsoleAgent) -> String
-    let removeSavedChat: (ConsoleAgent) -> Void
-    let leaveUsage: () -> Void
-    let leaveGitHub: () -> Void
-    let moveSettings: (_ underHosts: Bool) -> Void
+enum ConsoleActiveSheet: Identifiable {
+    enum Kind: Equatable {
+        case titleRename
+        case tabRename
+        case movePane
+        case handOff
+        case gitHubSend
+        case gitHubWrite
+        case startAgent
+        case resumeConversation
+        case newTerminal
+        case connectionDetail
+        case hostIssues
+        case hosts
+        case settings
+    }
 
-    func body(content: Content) -> some View {
-        content
-            .modifier(ConsoleOutcomeNoticeAlert(console: console))
-            .modifier(ConsoleHostIssuePresentationReset(
-                hosts: hosts,
-                console: console,
-                hostFilter: hostFilter,
-                hostIssuesLastFailures: $hostIssuesLastFailures,
-                isShowingHostIssues: $isShowingHostIssues,
-                connectionDetailRequest: $connectionDetailRequest))
-            .modifier(SavedChatRemovalAlert(
-                pending: $pendingSavedChatRemoval,
-                message: savedChatRemovalMessage,
-                remove: removeSavedChat))
-            .modifier(ConsoleTabSwitchResets(
-                isUsageEnabled: console.isUsageEnabled, isGitHubEnabled: console.isGitHubEnabled,
-                leaveUsage: leaveUsage, leaveGitHub: leaveGitHub, moveSettings: moveSettings))
+    case titleRename(AgentTitleRenameStore)
+    case tabRename(TabRenameRequest)
+    case movePane(MovePaneRequest)
+    case handOff(HandOffRequest)
+    case gitHubSend(GitHubSendRequest)
+    case gitHubWrite(GitHubWriteSheetRequest)
+    case startAgent(StartAgentRequest)
+    case resumeConversation
+    case newTerminal
+    case connectionDetail(ConsoleConnectionDetailRequest)
+    case hostIssues
+    case hosts
+    case settings
+
+    var kind: Kind {
+        switch self {
+        case .titleRename: .titleRename
+        case .tabRename: .tabRename
+        case .movePane: .movePane
+        case .handOff: .handOff
+        case .gitHubSend: .gitHubSend
+        case .gitHubWrite: .gitHubWrite
+        case .startAgent: .startAgent
+        case .resumeConversation: .resumeConversation
+        case .newTerminal: .newTerminal
+        case .connectionDetail: .connectionDetail
+        case .hostIssues: .hostIssues
+        case .hosts: .hosts
+        case .settings: .settings
+        }
+    }
+
+    var id: String {
+        switch self {
+        case .titleRename(let store): "titleRename-\(store.id.uuidString)"
+        case .tabRename(let request): "tabRename-\(request.hostID.uuidString)-\(request.tabID)"
+        case .movePane(let request): "movePane-\(request.hostID.uuidString)-\(request.paneID)"
+        case .handOff(let request): "handOff-\(request.source.hostID.uuidString)-\(request.source.agent.paneID)"
+        case .gitHubSend(let request): "gitHubSend-\(request.id.uuidString)"
+        case .gitHubWrite(let request): "gitHubWrite-\(request.id.uuidString)"
+        case .startAgent(let request): "startAgent-\(request.id.uuidString)"
+        case .resumeConversation: "resumeConversation"
+        case .newTerminal: "newTerminal"
+        case .connectionDetail(let request): "connectionDetail-\(request.id.uuidString)"
+        case .hostIssues: "hostIssues"
+        case .hosts: "hosts"
+        case .settings: "settings"
+        }
     }
 }
 
-struct ConsoleHostIssuePresentationReset: ViewModifier {
+struct ConsoleBannerOverlay: View {
+    let bannerStore: AgentNotificationBannerStore
+    let onOpen: @MainActor (AgentNotificationTarget, Bool) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if let banner = bannerStore.banner {
+                AgentNotificationBannerView(
+                    banner: banner,
+                    onDismiss: { bannerStore.dismiss() }
+                ) {
+                    Task { @MainActor in
+                        await bannerStore.open(banner) { target in
+                            onOpen(target, banner.rexRecipient != nil)
+                        }
+                    }
+                }
+                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy, value: bannerStore.banner)
+    }
+}
+
+struct ConsoleDeferredAuxiliaryHost: View {
+    let deps: ConsoleDependencies
+    let ui: ConsoleViewState
+    let usesSidebarNavigation: Bool
+    let currentTab: () -> ConsoleTab
+    let shownListTab: () -> ConsoleTab
+    let settingsUnderHosts: () -> Bool
+    let isPresentingOverConsole: @MainActor () -> Bool
+    let onPickFromList: (ConsoleSelection?) -> Void
+    let onRouterPathChanged: ([ConsoleAgent.ID], [ConsoleAgent.ID]) -> Void
+    let onRepeatLandings: () -> Void
+    let onUsesSidebarChanged: (Bool) -> Void
+    let onSelectTab: (ConsoleTab) -> Void
+    let onSelectAgent: (ConsoleAgent.ID) -> Void
+    let onOpenStartedAgent: (ConsoleAgent.ID) -> Void
+    let onOpenStartedTerminal: (ConsoleTerminal) -> Void
+    let onFollowMovedAgent: (MovePaneRequest, String) -> Void
+    let onOpenUsage: (Host.ID) -> Void
+    let onOpenHostFromSettings: (Host.ID, Bool) -> Void
+    let onPresentHosts: (Host.ID?, Bool) -> Void
+    let onReconnectHost: @MainActor @Sendable (Host.ID) async -> Void
+    let onReconnectMachine: @MainActor @Sendable (HostMachine) async -> Void
+    let onRetryConnection: @MainActor @Sendable (Host.ID) async -> Void
+    let onStopConnecting: @MainActor @Sendable (Host.ID) async -> Void
+    let onLeaveUsage: () -> Void
+    let onLeaveGitHub: () -> Void
+    let onMoveSettings: (Bool) -> Void
+    let onCloseAgent: (ConsoleAgent) -> Void
+    let onRemoveSavedChat: (ConsoleAgent) -> Void
+    let onWhatsNewAction: @MainActor (WhatsNewAction) -> Void
+
+    var body: some View {
+        if ui.didMountAuxiliaryHosts
+            || ui.hasActiveAuxiliaryPresentation(router: deps.notificationRouter, console: deps.console)
+        {
+            ConsoleAuxiliaryHosts(
+                deps: deps,
+                ui: ui,
+                usesSidebarNavigation: usesSidebarNavigation,
+                currentTab: currentTab,
+                shownListTab: shownListTab(),
+                settingsUnderHosts: settingsUnderHosts(),
+                isPresentingOverConsole: isPresentingOverConsole,
+                onPickFromList: onPickFromList,
+                onRouterPathChanged: onRouterPathChanged,
+                onRepeatLandings: onRepeatLandings,
+                onUsesSidebarChanged: onUsesSidebarChanged,
+                onSelectTab: onSelectTab,
+                onSelectAgent: onSelectAgent,
+                onOpenStartedAgent: onOpenStartedAgent,
+                onOpenStartedTerminal: onOpenStartedTerminal,
+                onFollowMovedAgent: onFollowMovedAgent,
+                onOpenUsage: onOpenUsage,
+                onOpenHostFromSettings: onOpenHostFromSettings,
+                onPresentHosts: onPresentHosts,
+                onReconnectHost: onReconnectHost,
+                onReconnectMachine: onReconnectMachine,
+                onRetryConnection: onRetryConnection,
+                onStopConnecting: onStopConnecting,
+                onLeaveUsage: onLeaveUsage,
+                onLeaveGitHub: onLeaveGitHub,
+                onMoveSettings: onMoveSettings,
+                onCloseAgent: onCloseAgent,
+                onRemoveSavedChat: onRemoveSavedChat,
+                onWhatsNewAction: onWhatsNewAction)
+            .onAppear {
+                if !ui.didMountAuxiliaryHosts {
+                    ui.didMountAuxiliaryHosts = true
+                }
+            }
+        } else {
+            Color.clear
+                .task {
+                    await Task.yield()
+                    ui.didMountAuxiliaryHosts = true
+                }
+        }
+    }
+}
+
+struct ConsoleAuxiliaryHosts: View {
+    let deps: ConsoleDependencies
+    let ui: ConsoleViewState
+    let usesSidebarNavigation: Bool
+    let currentTab: () -> ConsoleTab
+    let shownListTab: ConsoleTab
+    let settingsUnderHosts: Bool
+    let isPresentingOverConsole: @MainActor () -> Bool
+    let onPickFromList: (ConsoleSelection?) -> Void
+    let onRouterPathChanged: ([ConsoleAgent.ID], [ConsoleAgent.ID]) -> Void
+    let onRepeatLandings: () -> Void
+    let onUsesSidebarChanged: (Bool) -> Void
+    let onSelectTab: (ConsoleTab) -> Void
+    let onSelectAgent: (ConsoleAgent.ID) -> Void
+    let onOpenStartedAgent: (ConsoleAgent.ID) -> Void
+    let onOpenStartedTerminal: (ConsoleTerminal) -> Void
+    let onFollowMovedAgent: (MovePaneRequest, String) -> Void
+    let onOpenUsage: (Host.ID) -> Void
+    let onOpenHostFromSettings: (Host.ID, Bool) -> Void
+    let onPresentHosts: (Host.ID?, Bool) -> Void
+    let onReconnectHost: @MainActor @Sendable (Host.ID) async -> Void
+    let onReconnectMachine: @MainActor @Sendable (HostMachine) async -> Void
+    let onRetryConnection: @MainActor @Sendable (Host.ID) async -> Void
+    let onStopConnecting: @MainActor @Sendable (Host.ID) async -> Void
+    let onLeaveUsage: () -> Void
+    let onLeaveGitHub: () -> Void
+    let onMoveSettings: (Bool) -> Void
+    let onCloseAgent: (ConsoleAgent) -> Void
+    let onRemoveSavedChat: (ConsoleAgent) -> Void
+    let onWhatsNewAction: @MainActor (WhatsNewAction) -> Void
+
+    var body: some View {
+        ZStack {
+            ConsoleSheetHost(
+                deps: deps,
+                ui: ui,
+                currentTab: currentTab,
+                shownListTab: shownListTab,
+                onSelectTab: onSelectTab,
+                onSelectAgent: onSelectAgent,
+                onOpenStartedAgent: onOpenStartedAgent,
+                onOpenStartedTerminal: onOpenStartedTerminal,
+                onFollowMovedAgent: onFollowMovedAgent,
+                onOpenUsage: onOpenUsage,
+                onOpenHostFromSettings: onOpenHostFromSettings,
+                onPresentHosts: onPresentHosts,
+                onReconnectHost: onReconnectHost,
+                onReconnectMachine: onReconnectMachine,
+                onRetryConnection: onRetryConnection,
+                onStopConnecting: onStopConnecting)
+            ConsoleAlertsHost(
+                console: deps.console,
+                ui: ui,
+                onCloseAgent: onCloseAgent,
+                onRemoveSavedChat: onRemoveSavedChat)
+            ConsoleNavigationObservers(
+                deps: deps,
+                ui: ui,
+                usesSidebarNavigation: usesSidebarNavigation,
+                currentTab: currentTab,
+                onPickFromList: onPickFromList,
+                onRouterPathChanged: onRouterPathChanged,
+                onRepeatLandings: onRepeatLandings,
+                onUsesSidebarChanged: onUsesSidebarChanged,
+                onLeaveUsage: onLeaveUsage,
+                onLeaveGitHub: onLeaveGitHub,
+                onMoveSettings: onMoveSettings)
+            ConsoleHostIssuesResetHost(hosts: deps.hosts, console: deps.console, ui: ui)
+            ConsoleHostUpdatesHost(
+                ui: ui,
+                notificationRouter: deps.notificationRouter,
+                usesSidebarNavigation: usesSidebarNavigation,
+                isPresentingOverConsole: isPresentingOverConsole)
+            ConsoleWhatsNewHost(
+                hosts: deps.hosts,
+                console: deps.console,
+                ui: ui,
+                notificationRouter: deps.notificationRouter,
+                usesSidebarNavigation: usesSidebarNavigation,
+                currentTab: currentTab,
+                isPresentingOverConsole: isPresentingOverConsole,
+                onAction: onWhatsNewAction)
+        }
+    }
+}
+
+private struct ConsoleSheetHost: View {
+    let deps: ConsoleDependencies
+    let ui: ConsoleViewState
+    let currentTab: () -> ConsoleTab
+    let shownListTab: ConsoleTab
+    let onSelectTab: (ConsoleTab) -> Void
+    let onSelectAgent: (ConsoleAgent.ID) -> Void
+    let onOpenStartedAgent: (ConsoleAgent.ID) -> Void
+    let onOpenStartedTerminal: (ConsoleTerminal) -> Void
+    let onFollowMovedAgent: (MovePaneRequest, String) -> Void
+    let onOpenUsage: (Host.ID) -> Void
+    let onOpenHostFromSettings: (Host.ID, Bool) -> Void
+    let onPresentHosts: (Host.ID?, Bool) -> Void
+    let onReconnectHost: @MainActor @Sendable (Host.ID) async -> Void
+    let onReconnectMachine: @MainActor @Sendable (HostMachine) async -> Void
+    let onRetryConnection: @MainActor @Sendable (Host.ID) async -> Void
+    let onStopConnecting: @MainActor @Sendable (Host.ID) async -> Void
+
+    private var activeSheet: ConsoleActiveSheet? {
+        if let store = ui.titleRename { return .titleRename(store) }
+        if let request = ui.tabRename { return .tabRename(request) }
+        if let request = ui.movePaneRequest { return .movePane(request) }
+        if let request = ui.handOffRequest { return .handOff(request) }
+        if let request = ui.gitHubSendRequest { return .gitHubSend(request) }
+        if let request = ui.gitHubWriteRequest { return .gitHubWrite(request) }
+        if let request = ui.startAgentRequest { return .startAgent(request) }
+        if ui.isResumingConversation { return .resumeConversation }
+        if ui.isStartingTerminal { return .newTerminal }
+        if let request = ui.connectionDetailRequest { return .connectionDetail(request) }
+        if ui.isShowingHostIssues { return .hostIssues }
+        if ui.isShowingHostsSheet { return .hosts }
+        if ui.isShowingSettingsSheet { return .settings }
+        return nil
+    }
+
+    private var activeSheetBinding: Binding<ConsoleActiveSheet?> {
+        Binding(
+            get: { activeSheet },
+            set: { next in
+                guard next == nil else { return }
+                clearSheet(ui.lastPresentedSheetKind ?? activeSheet?.kind)
+            })
+    }
+
+    var body: some View {
+        Color.clear
+            .sheet(item: activeSheetBinding, onDismiss: handleDismiss) { sheet in
+                ConsoleSheetDestinationView(
+                    sheet: sheet,
+                    deps: deps,
+                    ui: ui,
+                    currentTab: currentTab,
+                    shownListTab: shownListTab,
+                    onSelectTab: onSelectTab,
+                    onSelectAgent: onSelectAgent,
+                    onOpenStartedAgent: onOpenStartedAgent,
+                    onOpenStartedTerminal: onOpenStartedTerminal,
+                    onFollowMovedAgent: onFollowMovedAgent,
+                    onOpenUsage: onOpenUsage,
+                    onOpenHostFromSettings: onOpenHostFromSettings,
+                    onPresentHosts: onPresentHosts,
+                    onReconnectHost: onReconnectHost,
+                    onReconnectMachine: onReconnectMachine,
+                    onRetryConnection: onRetryConnection,
+                    onStopConnecting: onStopConnecting)
+            }
+    }
+
+    private func clearSheet(_ kind: ConsoleActiveSheet.Kind?) {
+        switch kind {
+        case .titleRename: ui.titleRename = nil
+        case .tabRename: ui.tabRename = nil
+        case .movePane: ui.movePaneRequest = nil
+        case .handOff: ui.handOffRequest = nil
+        case .gitHubSend: ui.gitHubSendRequest = nil
+        case .gitHubWrite: ui.gitHubWriteRequest = nil
+        case .startAgent: ui.startAgentRequest = nil
+        case .resumeConversation: ui.isResumingConversation = false
+        case .newTerminal: ui.isStartingTerminal = false
+        case .connectionDetail: ui.connectionDetailRequest = nil
+        case .hostIssues: ui.isShowingHostIssues = false
+        case .hosts: ui.isShowingHostsSheet = false
+        case .settings: ui.isShowingSettingsSheet = false
+        case nil: break
+        }
+    }
+
+    private func handleDismiss() {
+        let dismissed = ui.lastPresentedSheetKind
+        ui.lastPresentedSheetKind = nil
+        switch dismissed {
+        case .newTerminal:
+            ui.gitHubTerminalHostID = nil
+        case .hosts:
+            ui.hostsTabRequest = nil
+        case .settings:
+            if let pending = ui.pendingSettingsHost {
+                ui.pendingSettingsHost = nil
+                onPresentHosts(pending.id, pending.opensHostHelper)
+            }
+        case .gitHubWrite:
+            showNextGitHubWriteReport()
+        default:
+            break
+        }
+    }
+
+    private func showNextGitHubWriteReport() {
+        Task { @MainActor in
+            let isSheetUp = ui.isConsoleSheetUp
+            guard currentTab() == .github, !isSheetUp, ui.gitHubWriteRequest == nil,
+                let report = deps.console.gitHub.takeReport()
+            else { return }
+            ui.gitHubWriteRequest = GitHubWriteSheetRequest(
+                host: report.host, item: report.result.item, kind: .result(report.result))
+        }
+    }
+}
+
+private struct ConsoleSheetDestinationView: View {
+    let sheet: ConsoleActiveSheet
+    let deps: ConsoleDependencies
+    let ui: ConsoleViewState
+    let currentTab: () -> ConsoleTab
+    let shownListTab: ConsoleTab
+    let onSelectTab: (ConsoleTab) -> Void
+    let onSelectAgent: (ConsoleAgent.ID) -> Void
+    let onOpenStartedAgent: (ConsoleAgent.ID) -> Void
+    let onOpenStartedTerminal: (ConsoleTerminal) -> Void
+    let onFollowMovedAgent: (MovePaneRequest, String) -> Void
+    let onOpenUsage: (Host.ID) -> Void
+    let onOpenHostFromSettings: (Host.ID, Bool) -> Void
+    let onPresentHosts: (Host.ID?, Bool) -> Void
+    let onReconnectHost: @MainActor @Sendable (Host.ID) async -> Void
+    let onReconnectMachine: @MainActor @Sendable (HostMachine) async -> Void
+    let onRetryConnection: @MainActor @Sendable (Host.ID) async -> Void
+    let onStopConnecting: @MainActor @Sendable (Host.ID) async -> Void
+
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var sheetPresentation: ConsoleSheetPresentation {
+        ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)
+    }
+
+    var body: some View {
+        content
+            .onAppear {
+                ui.lastPresentedSheetKind = sheet.kind
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch sheet {
+        case .titleRename(let store):
+            AgentTitleRenameSheet(store: store)
+                .modifier(ConsoleSheetPresentationModifier(presentation: sheetPresentation))
+        case .tabRename(let request):
+            RenameSheetView(
+                title: String(localized: "Rename Tab"),
+                store: RenameStore(subject: .tab, currentValue: request.label) { [console = deps.console] label in
+                    guard let label else { return }
+                    try await console.renameTab(
+                        request.tabID, label: label, on: request.hostID, keepingTo: request.instance)
+                })
+                .modifier(ConsoleSheetPresentationModifier(presentation: sheetPresentation))
+        case .movePane(let request):
+            MovePaneSheet(
+                store: MovePaneStore(request: request) { [console = deps.console] destination in
+                    try await console.movePane(
+                        request.paneID, on: request.hostID, to: destination,
+                        keepingTo: request.instance, from: request.workspaceID)
+                },
+                workspaces: deps.console.movableWorkspaces(for: request.hostID),
+                onMoved: { onFollowMovedAgent(request, $0) }
+            )
+            .modifier(ConsoleSheetPresentationModifier(presentation: sheetPresentation))
+        case .handOff(let request):
+            let newAgentHosts = deps.hosts.consoleHosts.offeringNewItem(
+                listsTerminals: false, capabilities: { deps.console.capabilities(for: $0) })
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                HandOffSheet(
+                    store: HandOffStore(
+                        source: request.source,
+                        read: { [console = deps.console] in try await console.handOffSource(for: request.source) },
+                        deliver: { [console = deps.console] record, message, id in
+                            try await console.deliverHandOff(record, message: message, to: id)
+                        }),
+                    console: deps.console, hosts: newAgentHosts, onHandedOff: onSelectAgent
+                )
+                .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
+            }
+        case .gitHubSend(let request):
+            let newAgentHosts = deps.hosts.consoleHosts.offeringNewItem(
+                listsTerminals: false, capabilities: { deps.console.capabilities(for: $0) })
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                GitHubSendSheet(
+                    store: GitHubSendStore(
+                        request: request,
+                        readCheckouts: { [gitHub = deps.console.gitHub] directories in
+                            await gitHub.readCheckouts(directories, on: request.host)
+                        },
+                        deliver: { [console = deps.console] message, id in
+                            try await console.deliverDraft(message, to: id)
+                        }),
+                    gitHub: deps.console.gitHub, console: deps.console, hosts: newAgentHosts, onSent: onSelectAgent
+                )
+                .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
+            }
+        case .gitHubWrite(let request):
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                GitHubWriteSheet(request: request, store: deps.console.gitHub) {
+                    if ui.gitHubWriteRequest?.id == request.id { ui.gitHubWriteRequest = nil }
+                }
+                .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
+            }
+        case .startAgent(let request):
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                StartAgentView(
+                    hosts: deps.hosts.consoleHosts.newAgentDestinations { deps.console.capabilities(for: $0) },
+                    console: deps.console, origin: request.origin,
+                    onStarted: onOpenStartedAgent
+                )
+                .modifier(ConsoleSheetPresentationModifier(presentation: presentation, fitsContent: true))
+            }
+        case .resumeConversation:
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                ResumeConversationView(
+                    hosts: deps.hosts.consoleHosts.newAgentDestinations { deps.console.capabilities(for: $0) },
+                    console: deps.console,
+                    onOpen: onOpenStartedAgent
+                )
+                .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
+            }
+        case .newTerminal:
+            let offered = deps.hosts.consoleHosts.offeringNewItem(
+                listsTerminals: true, capabilities: { deps.console.capabilities(for: $0) })
+            let filteredHosts: [HostMachine] = {
+                let filter = ui.listPresentation.hostFilter
+                guard !filter.isEmpty else { return [] }
+                return deps.hosts.machines.filter { $0.isSelected(by: filter) }
+            }()
+            let defaultHostID = ConsoleView.newTerminalHostID(offered: offered, filteredTo: filteredHosts)
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                NewTerminalView(
+                    hosts: offered,
+                    console: deps.console,
+                    initialHostID: ui.gitHubTerminalHostID ?? defaultHostID,
+                    onCreated: onOpenStartedTerminal
+                )
+                .modifier(ConsoleSheetPresentationModifier(presentation: presentation, fitsContent: true))
+            }
+        case .connectionDetail(let request):
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                if let detail = ConsoleView.connectionDetail(for: request, hosts: deps.hosts, console: deps.console),
+                    let host = deps.hosts.consoleHosts.first(where: { $0.id == detail.hostID })
+                {
+                    HostConnectionDetailView(
+                        presentation: detail,
+                        host: host,
+                        catalog: deps.hosts,
+                        sheetPresentation: presentation,
+                        isRetryInFlight: isRetryingConnection(ofHostContaining: request.id),
+                        onStop: { Task { await onStopConnecting(request.id) } }
+                    ) {
+                        ui.connectionDetailRequest?.lastFailure = detail.failure
+                        Task { await onRetryConnection(request.id) }
+                    }
+                }
+            }
+        case .hostIssues:
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                hostIssuesContent(presentation: presentation)
+            }
+        case .hosts:
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                ConsoleHostsTabView(
+                    deps: deps,
+                    ui: ui,
+                    settingsUnderHosts: false,
+                    selectTab: onSelectTab,
+                    onOpenUsage: onOpenUsage,
+                    onOpenHostFromSettings: onOpenHostFromSettings,
+                    onReconnectHost: onReconnectHost,
+                    onReconnectMachine: onReconnectMachine,
+                    onDone: { ui.isShowingHostsSheet = false })
+                    .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
+            }
+        case .settings:
+            ConsoleSheetContent(sheetPresentation) { presentation in
+                ConsoleSettingsTabView(
+                    deps: deps,
+                    ui: ui,
+                    onOpenHostFromSettings: onOpenHostFromSettings,
+                    onDone: { ui.isShowingSettingsSheet = false })
+                    .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
+            }
+        }
+    }
+
+    private func isRetryingConnection(ofHostContaining id: Host.ID) -> Bool {
+        let serverIDs = ConsoleView.hostGroup(containing: id, in: deps.hosts)?.servers.map(\.id) ?? [id]
+        return !ui.manualReconnectInFlightHostIDs.isDisjoint(with: serverIDs)
+    }
+
+    private func hostIssuesContent(presentation: ConsoleSheetPresentation) -> some View {
+        let filter = ui.listPresentation.hostFilter
+        let filteredAgentIssues = ConsoleView.filteredHostIssues(
+            hosts: deps.hosts, console: deps.console, hostFilter: filter)
+        let sheetIssues =
+            shownListTab == .terminals && currentTab() == .terminals
+            ? ui.terminalPresentation.projection(hosts: deps.hosts.consoleHosts, console: deps.console)
+                .issues(filteredHostIDs: filter)
+            : filteredAgentIssues
+        let explained = Set(filteredAgentIssues.map(\.hostID).filter { id in
+            ConsoleView.connectionDetail(
+                for: ConsoleConnectionDetailRequest(id: id, lastFailure: ui.hostIssuesLastFailures[id]),
+                hosts: deps.hosts, console: deps.console) != nil
+        })
+        return ConsoleHostIssuesSheet(
+            issues: sheetIssues,
+            explained: explained,
+            sheetPresentation: presentation,
+            onOpenHost: { id in
+                ui.isShowingHostIssues = false
+                onPresentHosts(id, false)
+            }
+        ) { id in
+            if let detail = ConsoleView.connectionDetail(
+                for: ConsoleConnectionDetailRequest(id: id, lastFailure: ui.hostIssuesLastFailures[id]),
+                hosts: deps.hosts, console: deps.console),
+                let host = deps.hosts.consoleHosts.first(where: { $0.id == detail.hostID })
+            {
+                HostConnectionDetailContent(
+                    presentation: detail,
+                    host: host,
+                    catalog: deps.hosts,
+                    sheetPresentation: presentation,
+                    isRetryInFlight: isRetryingConnection(ofHostContaining: id),
+                    onStop: { Task { await onStopConnecting(id) } }
+                ) {
+                    ui.hostIssuesLastFailures[id] = detail.failure
+                    Task { await onRetryConnection(id) }
+                }
+            }
+        }
+    }
+}
+
+private struct ConsoleAlertsHost: View {
+    let console: ConsoleStore
+    let ui: ConsoleViewState
+    let onCloseAgent: (ConsoleAgent) -> Void
+    let onRemoveSavedChat: (ConsoleAgent) -> Void
+
+    private enum ActiveAlert {
+        case tabClose(ConsoleAgent)
+        case savedChatRemoval(ConsoleAgent)
+        case tabCloseError(String)
+    }
+
+    private var activeAlert: ActiveAlert? {
+        if let agent = ui.pendingTabClose { return .tabClose(agent) }
+        if let agent = ui.pendingSavedChatRemoval { return .savedChatRemoval(agent) }
+        if let message = ui.tabCloseError { return .tabCloseError(message) }
+        return nil
+    }
+
+    private var alertTitle: String {
+        switch activeAlert {
+        case .tabClose(let agent):
+            ConsoleView.closeScope(for: agent, in: console).confirmationTitle
+        case .savedChatRemoval:
+            SavedChatRemovalCopy.question
+        case .tabCloseError:
+            String(localized: "Could Not Close")
+        case nil:
+            ""
+        }
+    }
+
+    private var isPresented: Binding<Bool> {
+        Binding(
+            get: { activeAlert != nil },
+            set: { shown in
+                guard !shown else { return }
+                switch activeAlert {
+                case .tabClose: ui.pendingTabClose = nil
+                case .savedChatRemoval: ui.pendingSavedChatRemoval = nil
+                case .tabCloseError: ui.tabCloseError = nil
+                case nil: break
+                }
+            })
+    }
+
+    var body: some View {
+        ZStack {
+            Color.clear
+                .alert(alertTitle, isPresented: isPresented) {
+                    switch activeAlert {
+                    case .tabClose(let agent):
+                        Button(ConsoleView.closeScope(for: agent, in: console).actionTitle, role: .destructive) {
+                            ui.pendingTabClose = nil
+                            onCloseAgent(agent)
+                        }
+                        Button("Cancel", role: .cancel) { ui.pendingTabClose = nil }
+                    case .savedChatRemoval(let agent):
+                        Button(SavedChatRemovalCopy.confirm, role: .destructive) {
+                            ui.pendingSavedChatRemoval = nil
+                            onRemoveSavedChat(agent)
+                        }
+                        Button("Cancel", role: .cancel) { ui.pendingSavedChatRemoval = nil }
+                    case .tabCloseError:
+                        Button("OK", role: .cancel) { ui.tabCloseError = nil }
+                    case nil:
+                        EmptyView()
+                    }
+                } message: {
+                    switch activeAlert {
+                    case .tabClose(let agent):
+                        Text(ConsoleView.tabCloseMessage(for: agent, in: console))
+                    case .savedChatRemoval(let agent):
+                        Text(ConsoleView.savedChatRemovalMessage(for: agent, in: console))
+                    case .tabCloseError(let message):
+                        Text(message)
+                    case nil:
+                        Text("")
+                    }
+                }
+            Color.clear
+                .modifier(ConsoleOutcomeNoticeAlert(console: console))
+        }
+    }
+}
+
+private struct ConsoleNavigationObservers: View {
+    let deps: ConsoleDependencies
+    let ui: ConsoleViewState
+    let usesSidebarNavigation: Bool
+    let currentTab: () -> ConsoleTab
+    let onPickFromList: (ConsoleSelection?) -> Void
+    let onRouterPathChanged: ([ConsoleAgent.ID], [ConsoleAgent.ID]) -> Void
+    let onRepeatLandings: () -> Void
+    let onUsesSidebarChanged: (Bool) -> Void
+    let onLeaveUsage: () -> Void
+    let onLeaveGitHub: () -> Void
+    let onMoveSettings: (Bool) -> Void
+
+    @Environment(WhatsNewStore.self) private var whatsNew: WhatsNewStore?
+
+    private var heldDetails: Set<ConsoleSelection> {
+        var held = Set(ui.rememberedSelections.values.map(\.selection))
+        if let id = deps.notificationRouter.path.last {
+            held.insert(.agent(id))
+        } else if let terminal = ui.selectedTerminal {
+            held.insert(.terminal(terminal.id))
+        }
+        return held
+    }
+
+    var body: some View {
+        ZStack {
+            Color.clear
+                .onChange(of: ui.listPick, initial: true) {
+                    guard let pick = ui.listPick else { return }
+                    onPickFromList(pick.selection)
+                    if ui.listPick == pick { ui.listPick = nil }
+                }
+                .onChange(of: deps.notificationRouter.path, initial: true) { old, path in
+                    onRouterPathChanged(old == path ? [] : old, path)
+                }
+                .onChange(of: deps.notificationRouter.repeatLandings, initial: true) { _, landings in
+                    guard landings > 0 else { return }
+                    onRepeatLandings()
+                }
+                .onChange(of: ui.isHostsTabSelected) { _, isSelected in
+                    if !isSelected, !ui.isShowingHostsSheet { ui.hostsTabRequest = nil }
+                }
+                .onChange(of: usesSidebarNavigation) { _, usesSidebar in
+                    onUsesSidebarChanged(usesSidebar)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in
+                    ui.keyboardHandoff.keyboardCameUp()
+                }
+            Color.clear
+                .onChange(of: deps.hosts.consoleHosts, initial: true) { _, consoleHosts in
+                    guard !deps.hosts.isAwaitingProtectedData,
+                        deps.hosts.catalogLoadError == nil,
+                        deps.hosts.coreCatalogLoadError == nil,
+                        deps.hosts.tmuxCatalogLoadError == nil,
+                        deps.hosts.rexCatalogLoadError == nil
+                    else { return }
+                    ui.listPresentation.pruneHostFilter(keeping: consoleHosts)
+                    whatsNew?.seed(isNewInstall: deps.hosts.hosts.isEmpty)
+                }
+                .onChange(of: heldDetails) { _, held in
+                    ui.detailCores.keep(only: held)
+                }
+                .onChange(of: deps.console.isUsageEnabled) { _, enabled in
+                    if !enabled { onLeaveUsage() }
+                }
+                .onChange(of: deps.console.isGitHubEnabled) { _, enabled in
+                    if !enabled { onLeaveGitHub() }
+                }
+                .onChange(of: deps.console.isUsageEnabled && deps.console.isGitHubEnabled) { _, underHosts in
+                    onMoveSettings(underHosts)
+                }
+            if deps.console.isGitHubEnabled {
+                ConsoleGitHubWriteWatcher(
+                    store: deps.console.gitHub,
+                    ui: ui,
+                    currentTab: currentTab)
+            }
+        }
+    }
+}
+
+private struct ConsoleGitHubWriteWatcher: View {
+    let store: GitHubStore
+    let ui: ConsoleViewState
+    let currentTab: () -> ConsoleTab
+
+    private var mayShowResult: Bool {
+        currentTab() == .github && !ui.isConsoleSheetUp
+    }
+
+    var body: some View {
+        Color.clear
+            .onAppear(perform: showNext)
+            .onChange(of: mayShowResult) { showNext() }
+            .onChange(of: store.reports) { showNext() }
+    }
+
+    private func showNext() {
+        Task { @MainActor in
+            guard mayShowResult, ui.gitHubWriteRequest == nil, let report = store.takeReport() else { return }
+            ui.gitHubWriteRequest = GitHubWriteSheetRequest(
+                host: report.host, item: report.result.item, kind: .result(report.result))
+        }
+    }
+}
+
+private struct ConsoleHostIssuesResetHost: View {
     let hosts: HostStore
     let console: ConsoleStore
-    let hostFilter: Set<Host.ID>
-    @Binding var hostIssuesLastFailures: [Host.ID: TransportError]
-    @Binding var isShowingHostIssues: Bool
-    @Binding var connectionDetailRequest: ConsoleConnectionDetailRequest?
+    let ui: ConsoleViewState
 
-    func body(content: Content) -> some View {
-        let needsFilteredIssues = !hostIssuesLastFailures.isEmpty || isShowingHostIssues
+    var body: some View {
+        let hostFilter = ui.listPresentation.hostFilter
+        let needsFilteredIssues = !ui.hostIssuesLastFailures.isEmpty || ui.isShowingHostIssues
         let filteredIssues: [ConsoleHostStatusPresentation] =
             if needsFilteredIssues {
                 ConsoleView.filteredHostIssues(hosts: hosts, console: console, hostFilter: hostFilter)
@@ -65,226 +832,117 @@ struct ConsoleHostIssuePresentationReset: ViewModifier {
                 []
             }
         let staleFailureIDs: Set<Host.ID> =
-            if hostIssuesLastFailures.isEmpty {
+            if ui.hostIssuesLastFailures.isEmpty {
                 []
             } else {
                 Set(
-                    hostIssuesLastFailures.keys.filter { id in
+                    ui.hostIssuesLastFailures.keys.filter { id in
                         !filteredIssues.contains(where: { $0.hostID == id })
                             || ConsoleView.connectionDetail(
-                                for: .init(id: id, lastFailure: hostIssuesLastFailures[id]),
+                                for: .init(id: id, lastFailure: ui.hostIssuesLastFailures[id]),
                                 hosts: hosts, console: console) == nil
                     })
             }
-        let shouldDismissHostIssues = isShowingHostIssues && filteredIssues.isEmpty
+        let shouldDismissHostIssues = ui.isShowingHostIssues && filteredIssues.isEmpty
         let shouldDismissConnectionDetail =
-            if let request = connectionDetailRequest {
+            if let request = ui.connectionDetailRequest {
                 ConsoleView.connectionDetail(for: request, hosts: hosts, console: console) == nil
             } else {
                 false
             }
-        content
+        Color.clear
             .onChange(of: staleFailureIDs) { _, staleIDs in
                 guard !staleIDs.isEmpty else { return }
-                var next = hostIssuesLastFailures
+                var next = ui.hostIssuesLastFailures
                 for id in staleIDs {
                     next.removeValue(forKey: id)
                 }
-                if next != hostIssuesLastFailures {
-                    hostIssuesLastFailures = next
+                if next != ui.hostIssuesLastFailures {
+                    ui.hostIssuesLastFailures = next
                 }
             }
             .onChange(of: shouldDismissHostIssues) { _, dismiss in
-                if dismiss, isShowingHostIssues {
-                    isShowingHostIssues = false
+                if dismiss, ui.isShowingHostIssues {
+                    ui.isShowingHostIssues = false
                 }
             }
             .onChange(of: shouldDismissConnectionDetail) { _, dismiss in
-                if dismiss, connectionDetailRequest != nil {
-                    connectionDetailRequest = nil
+                if dismiss, ui.connectionDetailRequest != nil {
+                    ui.connectionDetailRequest = nil
                 }
             }
     }
 }
 
-struct ConsoleTabSwitchResets: ViewModifier {
-    let isUsageEnabled: Bool
-    let isGitHubEnabled: Bool
-    let leaveUsage: () -> Void
-    let leaveGitHub: () -> Void
-    let moveSettings: (_ underHosts: Bool) -> Void
+private struct ConsoleHostUpdatesHost: View {
+    let ui: ConsoleViewState
+    let notificationRouter: AgentNotificationRouter
+    let usesSidebarNavigation: Bool
+    let isPresentingOverConsole: @MainActor () -> Bool
 
-    func body(content: Content) -> some View {
-        content
-            .onChange(of: isUsageEnabled) { _, enabled in
-                if !enabled { leaveUsage() }
-            }
-            .onChange(of: isGitHubEnabled) { _, enabled in
-                if !enabled { leaveGitHub() }
-            }
-            .onChange(of: isUsageEnabled && isGitHubEnabled) { _, underHosts in
-                moveSettings(underHosts)
-            }
+    @Environment(HostUpdatesStore.self) private var hostUpdates: HostUpdatesStore?
+
+    private var isAtRoot: Bool {
+        usesSidebarNavigation || (notificationRouter.path.isEmpty && ui.selectedTerminal == nil)
+    }
+
+    var body: some View {
+        Color.clear
+            .modifier(
+                HostUpdatesPrompt(
+                    updates: hostUpdates,
+                    isAtRoot: isAtRoot,
+                    isCovered: isPresentingOverConsole))
     }
 }
 
-struct SavedChatRemovalAlert: ViewModifier {
-    @Binding var pending: ConsoleAgent?
-    let message: (ConsoleAgent) -> String
-    let remove: (ConsoleAgent) -> Void
+private struct ConsoleWhatsNewHost: View {
+    let hosts: HostStore
+    let console: ConsoleStore
+    let ui: ConsoleViewState
+    let notificationRouter: AgentNotificationRouter
+    let usesSidebarNavigation: Bool
+    let currentTab: () -> ConsoleTab
+    let isPresentingOverConsole: @MainActor () -> Bool
+    let onAction: @MainActor (WhatsNewAction) -> Void
 
-    func body(content: Content) -> some View {
-        content.alert(
-            SavedChatRemovalCopy.question,
-            isPresented: Binding(
-                get: { pending != nil },
-                set: { if !$0 { pending = nil } })
-        ) {
-            Button(SavedChatRemovalCopy.confirm, role: .destructive) {
-                if let pending { remove(pending) }
-                pending = nil
+    @Environment(WhatsNewStore.self) private var whatsNew: WhatsNewStore?
+    @Environment(HostUpdatesStore.self) private var hostUpdates: HostUpdatesStore?
+
+    private var context: WhatsNewContext {
+        let consoleHosts = hosts.consoleHosts
+        return WhatsNewContext(
+            resumesConversations: !consoleHosts.newAgentDestinations { console.capabilities(for: $0) }.isEmpty,
+            switchesChatConversations: consoleHosts.contains { host in
+                let capabilities = console.capabilities(for: host)
+                return ResumableProgram.allCases.contains {
+                    capabilities.offersConversationSwitch(for: $0.chatProgram)
+                }
+            },
+            showsLiveActivities: UIDevice.current.userInterfaceIdiom == .phone && !consoleHosts.isEmpty)
+    }
+
+    private var isEligible: Bool {
+        hostUpdates?.isPromptDue != true && currentTab().isList
+            && (usesSidebarNavigation || (notificationRouter.path.isEmpty && ui.selectedTerminal == nil))
+    }
+
+    var body: some View {
+        Color.clear
+            .onChange(of: context, initial: true) { _, next in
+                whatsNew?.context = next
             }
-            Button("Cancel", role: .cancel) { pending = nil }
-        } message: {
-            Text(pending.map(message) ?? "")
-        }
+            .modifier(
+                WhatsNewPrompt(
+                    store: whatsNew,
+                    isEligible: isEligible,
+                    lastRoutedAt: { notificationRouter.lastOpenedAt },
+                    isCovered: { isPresentingOverConsole() || ui.isConsoleSheetUp },
+                    perform: onAction))
     }
 }
 
-extension ConsoleView {
-    func applyingConsoleSheets<Content: View>(to content: Content) -> some View {
-        let newAgentHosts = hosts.consoleHosts.offeringNewItem(
-            listsTerminals: false, capabilities: { console.capabilities(for: $0) })
-        return content
-            .sheet(item: $titleRename) { store in
-                AgentTitleRenameSheet(store: store)
-                    .modifier(ConsoleSheetPresentationModifier(
-                        presentation: ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)))
-            }
-            .modifier(TabRenameSheetPresenter(request: $tabRename, console: console))
-            .modifier(
-                MovePaneSheetPresenter(request: $movePaneRequest, console: console) { request, paneID in
-                    followMovedAgent(request, to: paneID)
-                })
-            .modifier(
-                HandOffSheetPresenter(
-                    request: $handOffRequest, console: console, hosts: newAgentHosts
-                ) { id in
-                    selectAgent(id)
-                })
-            .modifier(
-                GitHubSendSheetPresenter(
-                    request: $gitHubSendRequest, console: console, hosts: newAgentHosts
-                ) { id in
-                    selectAgent(id)
-                })
-            .modifier(
-                GitHubWriteSheetPresenter(
-                    request: $gitHubWriteRequest, store: console.gitHub,
-                    mayShowResult: { currentTab == .github && !isConsoleSheetUp }))
-            .sheet(item: $startAgentRequest) { request in
-                ConsoleSheetContent(sheetPresentation) { presentation in
-                    StartAgentView(
-                        hosts: hosts.consoleHosts.newAgentDestinations { console.capabilities(for: $0) },
-                        console: console, origin: request.origin
-                    ) { id in
-                        if currentTab != .agents { selectedTab.wrappedValue = .agents }
-                        openAnew(.agent(id))
-                        notificationRouter.path = [id]
-                        detailDidOpenFromSidebar()
-                    }
-                    .modifier(ConsoleSheetPresentationModifier(
-                        presentation: presentation, fitsContent: true))
-                }
-            }
-            .modifier(
-                ResumeConversationSheetPresenter(
-                    isPresented: $isResumingConversation, hosts: hosts, console: console
-                ) { id in
-                    if currentTab != .agents { selectedTab.wrappedValue = .agents }
-                    openAnew(.agent(id))
-                    notificationRouter.path = [id]
-                    detailDidOpenFromSidebar()
-                })
-            .alert(tabCloseDialogTitle, isPresented: tabCloseDialogPresented) {
-                Button(tabCloseConfirmLabel, role: .destructive) { confirmTabClose() }
-                Button("Cancel", role: .cancel) { pendingTabClose = nil }
-            } message: {
-                Text(pendingTabClose.map(tabCloseMessage(for:)) ?? "")
-            }
-            .modifier(ConsoleNoticesAndResets(
-                hosts: hosts,
-                console: console,
-                hostFilter: hostFilter,
-                pendingSavedChatRemoval: $pendingSavedChatRemoval,
-                hostIssuesLastFailures: $hostIssuesLastFailures,
-                isShowingHostIssues: $isShowingHostIssues,
-                connectionDetailRequest: $connectionDetailRequest,
-                savedChatRemovalMessage: savedChatRemovalMessage(for:),
-                removeSavedChat: removeSavedChat,
-                leaveUsage: leaveUsage,
-                leaveGitHub: leaveGitHub,
-                moveSettings: moveSettings(underHosts:)))
-            .alert("Could Not Close", isPresented: tabCloseErrorPresented) {
-                Button("OK", role: .cancel) { tabCloseError = nil }
-            } message: {
-                Text(tabCloseError ?? "")
-            }
-            .sheet(isPresented: $isStartingTerminal, onDismiss: { gitHubTerminalHostID = nil }) {
-                ConsoleSheetContent(sheetPresentation) { presentation in
-                    NewTerminalView(
-                        hosts: hosts.consoleHosts.offeringNewItem(
-                            listsTerminals: true, capabilities: { console.capabilities(for: $0) }),
-                        console: console,
-                        initialHostID: gitHubTerminalHostID ?? newTerminalHostID
-                    ) {
-                        selectTerminal($0)
-                        detailDidOpenFromSidebar()
-                    }
-                    .modifier(ConsoleSheetPresentationModifier(
-                        presentation: presentation, fitsContent: true))
-                }
-            }
-            .sheet(item: $connectionDetailRequest) { request in
-                ConsoleSheetContent(sheetPresentation) { presentation in
-                    if let detail = connectionDetail(for: request),
-                        let host = hosts.consoleHosts.first(where: { $0.id == detail.hostID })
-                    {
-                        HostConnectionDetailView(
-                            presentation: detail,
-                            host: host,
-                            catalog: hosts,
-                            sheetPresentation: presentation,
-                            isRetryInFlight: isRetryingConnection(ofHostContaining: request.id),
-                            onStop: { Task { await stopConnecting(hostContaining: request.id) } }
-                        ) {
-                            connectionDetailRequest?.lastFailure = detail.failure
-                            Task { await retryConnection(ofHostContaining: request.id) }
-                        }
-                    }
-                }
-            }
-            .sheet(isPresented: $isShowingHostIssues) {
-                ConsoleSheetContent(sheetPresentation) { hostIssuesSheet(presentation: $0) }
-            }
-            .sheet(isPresented: $isShowingHostsSheet, onDismiss: { hostsTabRequest = nil }) {
-                ConsoleSheetContent(sheetPresentation) { presentation in
-                    hostList(onDone: { isShowingHostsSheet = false })
-                        .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
-                }
-            }
-            .sheet(isPresented: $isShowingSettingsSheet, onDismiss: {
-                guard let pending = pendingSettingsHost else { return }
-                pendingSettingsHost = nil
-                presentHosts(pending.id, opensHostHelper: pending.opensHostHelper)
-            }) {
-                ConsoleSheetContent(sheetPresentation) { presentation in
-                    MainActorContent { settingsView(onDone: { isShowingSettingsSheet = false }) }
-                        .modifier(ConsoleSheetPresentationModifier(presentation: presentation))
-                }
-            }
-    }
-
+extension ConsoleViewState {
     var isConsoleSheetUp: Bool {
         titleRename != nil || movePaneRequest != nil || handOffRequest != nil || gitHubSendRequest != nil
             || startAgentRequest != nil || isResumingConversation || isStartingTerminal
@@ -292,50 +950,21 @@ extension ConsoleView {
             || isShowingHostIssues || isShowingHostsSheet || isShowingSettingsSheet
     }
 
+    func hasActiveAuxiliaryPresentation(
+        router: AgentNotificationRouter, console: ConsoleStore
+    ) -> Bool {
+        isConsoleSheetUp || tabRename != nil || gitHubWriteRequest != nil
+            || pendingTabClose != nil || pendingSavedChatRemoval != nil || tabCloseError != nil
+            || !console.outcomeNotices.isEmpty || listPick != nil || !router.path.isEmpty
+            || router.repeatLandings > 0
+    }
+}
+
+extension ConsoleView {
+    var isConsoleSheetUp: Bool { ui.isConsoleSheetUp }
+
     var sheetPresentation: ConsoleSheetPresentation {
         ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)
-    }
-
-    func hostIssuesSheet(presentation sheetPresentation: ConsoleSheetPresentation) -> some View {
-        let sheetIssues =
-            shownListTab == .terminals && currentTab == .terminals
-            ? terminalPresentation.projection(hosts: hosts.consoleHosts, console: console)
-                .issues(filteredHostIDs: hostFilter)
-            : filteredHostIssues
-        return ConsoleHostIssuesSheet(
-            issues: sheetIssues,
-            explained: hostIssuesSheetExplained,
-            sheetPresentation: sheetPresentation,
-            onOpenHost: { id in
-                isShowingHostIssues = false
-                presentHosts(id)
-            }
-        ) { id in
-            if let detail = hostIssuesSheetDetail(for: id),
-                let host = hosts.consoleHosts.first(where: { $0.id == detail.hostID })
-            {
-                HostConnectionDetailContent(
-                    presentation: detail,
-                    host: host,
-                    catalog: hosts,
-                    sheetPresentation: sheetPresentation,
-                    isRetryInFlight: isRetryingConnection(ofHostContaining: id),
-                    onStop: { Task { await stopConnecting(hostContaining: id) } }
-                ) {
-                    hostIssuesLastFailures[id] = detail.failure
-                    Task { await retryConnection(ofHostContaining: id) }
-                }
-            }
-        }
-    }
-
-    var hostIssuesSheetExplained: Set<Host.ID> {
-        Set(filteredHostIssues.map(\.hostID).filter { hostIssuesSheetDetail(for: $0) != nil })
-    }
-
-    func hostIssuesSheetDetail(for id: Host.ID) -> HostConnectionDetailPresentation? {
-        connectionDetail(
-            for: ConsoleConnectionDetailRequest(id: id, lastFailure: hostIssuesLastFailures[id]))
     }
 
     func connectionDetail(for id: Host.ID) -> HostConnectionDetailPresentation? {
@@ -452,18 +1081,6 @@ extension ConsoleView {
         }
     }
 
-    var tabCloseDialogPresented: Binding<Bool> {
-        Binding(
-            get: { pendingTabClose != nil },
-            set: { shown in if !shown { pendingTabClose = nil } })
-    }
-
-    var tabCloseErrorPresented: Binding<Bool> {
-        Binding(
-            get: { tabCloseError != nil },
-            set: { shown in if !shown { tabCloseError = nil } })
-    }
-
     func confirmTabClose() {
         guard let agent = pendingTabClose else { return }
         pendingTabClose = nil
@@ -471,6 +1088,10 @@ extension ConsoleView {
     }
 
     func savedChatRemovalMessage(for agent: ConsoleAgent) -> String {
+        Self.savedChatRemovalMessage(for: agent, in: console)
+    }
+
+    static func savedChatRemovalMessage(for agent: ConsoleAgent, in console: ConsoleStore) -> String {
         SavedChatRemovalCopy.message(
             naming: AgentCardPresentation(
                 agent: agent, layout: console.rowLayout(for: agent.hostID)
@@ -483,19 +1104,19 @@ extension ConsoleView {
     }
 
     func closeScope(for agent: ConsoleAgent) -> TerminalCloseScope {
+        Self.closeScope(for: agent, in: console)
+    }
+
+    static func closeScope(for agent: ConsoleAgent, in console: ConsoleStore) -> TerminalCloseScope {
         if console.closesWorkspaceWithTab(of: agent) { return .workspace }
         return console.closesTab(of: agent) ? .tab : .pane
     }
 
-    var pendingCloseScope: TerminalCloseScope {
-        pendingTabClose.map(closeScope(for:)) ?? .tab
+    func tabCloseMessage(for agent: ConsoleAgent) -> String {
+        Self.tabCloseMessage(for: agent, in: console)
     }
 
-    var tabCloseDialogTitle: String { pendingCloseScope.confirmationTitle }
-
-    var tabCloseConfirmLabel: String { pendingCloseScope.actionTitle }
-
-    func tabCloseMessage(for agent: ConsoleAgent) -> String {
+    static func tabCloseMessage(for agent: ConsoleAgent, in console: ConsoleStore) -> String {
         let name = AgentCardPresentation(
             agent: agent, layout: console.rowLayout(for: agent.hostID)
         ).switcherTitle

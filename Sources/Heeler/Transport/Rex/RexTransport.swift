@@ -125,7 +125,7 @@ struct RexHostHelperConnection: HostHelperConnection {
 /// waits on other reads and on stagings (`RexHostStaging`) only. Rex's links
 /// are direct-streamlocal channels, which sshd's `MaxSessions` does not
 /// count (rex-compatibility.md).
-protocol RexHostReads: OpenCodeReading, DroidForegroundReading, DevinChatReading {
+protocol RexHostReads: HostFileHeadAndTailReading, OpenCodeReading, DroidForegroundReading, DevinChatReading {
     /// A range of a session file, on the SFTP channel Chat keeps open.
     func readFileSlice(_ range: RemoteFileRange) async throws -> RemoteFileSlice
     func readHostFileRange(_ range: RemoteFileRange) async throws -> RemoteFileSlice
@@ -523,6 +523,19 @@ private struct RexReadsOnly: RexHostReads {
 
     func readHostFileRange(_ range: RemoteFileRange) async throws -> RemoteFileSlice {
         try await connection.readHostFileRange(range)
+    }
+
+    func readHostFileHeadAndTailResult(
+        path: String,
+        headBytes: Int,
+        tailBytes: Int,
+        expectedSize: UInt64?
+    ) async throws -> RemoteFileHeadAndTailResult {
+        try await connection.readHostFileHeadAndTailResult(
+            path: path,
+            headBytes: headBytes,
+            tailBytes: tailBytes,
+            expectedSize: expectedSize)
     }
 
     func fileStatus(atPath path: String) async throws -> RemoteFileStatus? {

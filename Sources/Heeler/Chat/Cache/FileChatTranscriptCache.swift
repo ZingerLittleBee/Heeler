@@ -25,6 +25,8 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
     private var allowedHosts: Set<UUID>?
     private var removedHosts: Set<UUID> = []
     private var knownTotalBytes: Int64?
+    private var bytesWrittenSinceInit: Int64 = 0
+    private var deferredPruneTask: Task<Void, Never>?
 
     init(
         root: URL = FileChatTranscriptCache.defaultRoot,
@@ -38,24 +40,26 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
         self.knownHosts = knownHosts
     }
 
-    private var fileManager: FileManager { .default }
-    private var versionRoot: URL { root.appending(path: Self.versionDirectory, directoryHint: .isDirectory) }
+    deinit {
+        deferredPruneTask?.cancel()
+    }
 
-    private func hostDirectory(_ hostID: UUID) -> URL {
+    private var fileManager: FileManager { .default }
+    nonisolated private var versionRoot: URL { root.appending(path: Self.versionDirectory, directoryHint: .isDirectory) }
+
+    nonisolated private func hostDirectory(_ hostID: UUID) -> URL {
         versionRoot.appending(path: hostID.uuidString.lowercased(), directoryHint: .isDirectory)
     }
 
-    private func fileURL(_ key: ChatCacheKey) -> URL {
+    nonisolated private func fileURL(_ key: ChatCacheKey) -> URL {
         hostDirectory(key.hostID).appending(path: "\(key.storageName).json", directoryHint: .notDirectory)
     }
 
-    private func agentDirectoryURL(_ hostID: UUID) -> URL {
+    nonisolated private func agentDirectoryURL(_ hostID: UUID) -> URL {
         hostDirectory(hostID).appending(path: "agents.json", directoryHint: .notDirectory)
     }
 
-    // MARK: ChatTranscriptCache
-
-    func load(_ key: ChatCacheKey) -> ChatCacheLoadResult {
+    nonisolated func load(_ key: ChatCacheKey) async -> ChatCacheLoadResult {
         let url = fileURL(key)
         let data: Data
         do {
@@ -66,15 +70,14 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
             Self.logFailure("read", error)
             return .unavailable
         }
-        guard let document = try? Self.decoder.decode(ChatCacheDocument.self, from: data),
+        guard let document = try? Self.makeDecoder().decode(ChatCacheDocument.self, from: data),
             document.formatVersion == ChatCacheDocument.currentFormatVersion,
             document.key == key
         else {
-            removeFile(url)
+            removeCorruptFile(url)
             return .miss
         }
-        // Reading counts as use for least-recently-used pruning.
-        try? fileManager.setAttributes([.modificationDate: now()], ofItemAtPath: url.path)
+        try? FileManager.default.setAttributes([.modificationDate: now()], ofItemAtPath: url.path)
         return .hit(document)
     }
 
@@ -88,15 +91,13 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
         write(data, to: url, hostID: document.key.hostID)
     }
 
-    func loadAgentDirectory(for host: Host) async -> ChatAgentDirectory.Contents {
-        let hostKeys = await ChatAgentDirectory.trustedHostKeys(for: host.id, in: knownHosts)
-        guard let directory = readAgentDirectory(host.id) else { return .init() }
-        let contents = directory.contents(for: host, hostKeys: hostKeys)
-        if contents != ChatAgentDirectory.Contents() {
-            let url = agentDirectoryURL(host.id)
-            try? fileManager.setAttributes([.modificationDate: now()], ofItemAtPath: url.path)
+    nonisolated func loadAgentDirectory(for host: Host) async -> ChatAgentDirectory.Contents {
+        async let hostKeys = ChatAgentDirectory.trustedHostKeys(for: host.id, in: knownHosts)
+        guard let directory = readAgentDirectory(host.id) else {
+            _ = await hostKeys
+            return .init()
         }
-        return contents
+        return directory.contents(for: host, hostKeys: await hostKeys)
     }
 
     func saveAgentDirectory(_ contents: ChatAgentDirectory.Contents, for host: Host) async {
@@ -113,15 +114,16 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
         write(data, to: url, hostID: host.id)
     }
 
-    func agentDirectoryBelongs(to host: Host) async -> Bool {
-        let hostKeys = await ChatAgentDirectory.trustedHostKeys(for: host.id, in: knownHosts)
-        // Unreadable, such as while the device is locked, proves nothing.
-        return readAgentDirectory(host.id)?.belongs(to: host, hostKeys: hostKeys) ?? true
+    nonisolated func agentDirectoryBelongs(to host: Host) async -> Bool {
+        async let hostKeys = ChatAgentDirectory.trustedHostKeys(for: host.id, in: knownHosts)
+        guard let directory = readAgentDirectory(host.id) else {
+            _ = await hostKeys
+            return true
+        }
+        return directory.belongs(to: host, hostKeys: await hostKeys)
     }
 
-    /// The saved directory, nil when there is none or it cannot be read now;
-    /// one that cannot be decoded is deleted.
-    private func readAgentDirectory(_ hostID: UUID) -> ChatAgentDirectory? {
+    nonisolated private func readAgentDirectory(_ hostID: UUID) -> ChatAgentDirectory? {
         let url = agentDirectoryURL(hostID)
         let data: Data
         do {
@@ -132,16 +134,14 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
             Self.logFailure("read", error)
             return nil
         }
-        guard let directory = try? Self.decoder.decode(ChatAgentDirectory.self, from: data) else {
-            removeFile(url)
+        guard let directory = try? Self.makeDecoder().decode(ChatAgentDirectory.self, from: data) else {
+            removeCorruptFile(url)
             return nil
         }
         return directory
     }
 
     private func write(_ data: Data, to url: URL, hostID: UUID) {
-        // The first save after launch measures what is already stored.
-        if knownTotalBytes == nil { prune() }
         let previousSize = fileSize(url)
         do {
             try ensureDirectory(hostDirectory(hostID))
@@ -155,9 +155,18 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
             removeFile(url)
             return
         }
-        let total = (knownTotalBytes ?? 0) - previousSize + Int64(data.count)
-        knownTotalBytes = total
-        if total > policy.totalBudget { prune() }
+        if let known = knownTotalBytes {
+            let total = max(0, known - previousSize + Int64(data.count))
+            knownTotalBytes = total
+            if total > policy.totalBudget { prune() }
+        } else {
+            bytesWrittenSinceInit += max(0, Int64(data.count) - previousSize)
+            if bytesWrittenSinceInit > policy.totalBudget {
+                prune()
+            } else {
+                scheduleDeferredPrune()
+            }
+        }
     }
 
     func remove(_ key: ChatCacheKey) {
@@ -169,7 +178,7 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
         allowedHosts = hostIDs
         let keep = Set(hostIDs.map { $0.uuidString.lowercased() })
         var removedFolders = 0
-        for url in contents(of: versionRoot) where !keep.contains(url.lastPathComponent) {
+        for url in topLevelContents(of: versionRoot) where !keep.contains(url.lastPathComponent) {
             removeFile(url)
             removedFolders += 1
         }
@@ -179,6 +188,8 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
             )
         }
         knownTotalBytes = nil
+        bytesWrittenSinceInit = 0
+        scheduleDeferredPrune()
     }
 
     func removeHost(_ hostID: UUID) {
@@ -191,8 +202,11 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
     }
 
     func removeAll() {
+        deferredPruneTask?.cancel()
+        deferredPruneTask = nil
         removeFile(root)
         knownTotalBytes = 0
+        bytesWrittenSinceInit = 0
     }
 
     func diskUsage() -> Int64 {
@@ -205,6 +219,8 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
     /// limit, then the least recently used until usage is under the low-water
     /// mark, and finally empty Host directories.
     func prune() {
+        deferredPruneTask?.cancel()
+        deferredPruneTask = nil
         var removedFolders = 0
         var removedFiles = 0
         for url in contents(of: root) where url.lastPathComponent != Self.versionDirectory {
@@ -274,6 +290,25 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
             )
         }
         knownTotalBytes = total
+        bytesWrittenSinceInit = 0
+    }
+
+    private func scheduleDeferredPrune() {
+        deferredPruneTask?.cancel()
+        deferredPruneTask = Task.detached(priority: .utility) { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, let self else { return }
+            await self.runDeferredPrune()
+        }
+    }
+
+    private func runDeferredPrune() {
+        deferredPruneTask = nil
+        prune()
+    }
+
+    private func invalidateKnownTotalBytes() {
+        knownTotalBytes = nil
     }
 
     // MARK: Helpers
@@ -289,11 +324,11 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
         return encoder
     }()
 
-    private static let decoder: JSONDecoder = {
+    nonisolated private static func makeDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         return decoder
-    }()
+    }
 
     /// The document's bytes, keeping only its newest entries when the whole
     /// document is over the size limit. Nil when even that does not fit.
@@ -326,6 +361,10 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
         try mutableDirectory.setResourceValues(values)
     }
 
+    private func topLevelContents(of directory: URL) -> [URL] {
+        (try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+    }
+
     private func contents(of directory: URL) -> [URL] {
         (try? fileManager.contentsOfDirectory(
             at: directory,
@@ -335,6 +374,19 @@ actor FileChatTranscriptCache: ChatTranscriptCache {
 
     private func fileSize(_ url: URL) -> Int64 {
         Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    }
+
+    nonisolated private func removeCorruptFile(_ url: URL) {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return
+        } catch {
+            Self.logFailure("remove", error)
+        }
+        Task(priority: .utility) { [self] in
+            await self.invalidateKnownTotalBytes()
+        }
     }
 
     private func removeFile(_ url: URL) {
