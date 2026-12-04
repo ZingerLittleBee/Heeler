@@ -1,0 +1,430 @@
+#!/usr/bin/env python3
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+from pathlib import Path
+import re
+import sys
+
+
+ROOT = Path(__file__).resolve().parent.parent
+
+SWIFT_TOKEN_RE = re.compile(
+    r"//[^\n]*|"
+    r"/\*[\s\S]*?\*/|"
+    r"(#*)\"\"\"[\s\S]*?\"\"\"\1|"
+    r"(#*)\"(?:\\.|[^\"\\\n])*\"\2|"
+    r"(?P<try_as>\b(?:try|as)!)|"
+    r"(?P<bang>[A-Za-z0-9_\)\]\>])!(?!=)"
+)
+
+HEELER_SSH_IMPORT_RE = re.compile(r"^\s*(?:@\w+\s+)*import\s+HeelerSSH\b", re.MULTILINE)
+ALLOWED_HEELER_SSH_PREFIXES = (
+    "Sources/Heeler/Transport/",
+)
+ALLOWED_HEELER_SSH_FILES = frozenset({
+    "Sources/Heeler/Pairing/SSHPairingConnector.swift",
+})
+
+PEM_PRIVATE_KEY_RE = re.compile(r"BEGIN\s+[A-Z0-9 ]*PRIVATE\s+KEY")
+USER_DEFAULTS_SECRET_RE = re.compile(
+    r"UserDefaults(?:\.\w+)?\.set\([^)]*(?:privateKey|sshPrivateKey|passphrase)",
+    re.IGNORECASE,
+)
+
+UI_HOSTING_RE = re.compile(
+    r"\b(?:UIWindow\s*\(|UIHostingController\s*\(|makeConfiguredTerminal\b)"
+)
+ALLOWED_UI_HOSTING_TEST_FILES = frozenset({
+    "Tests/HeelerTests/BlockedCardStoreTests.swift",
+})
+
+TARGET_SOURCE_DIRS: dict[str, tuple[str, ...]] = {
+    "Heeler": (
+        "Sources/Heeler",
+        "Sources/HeelerActivityCore",
+        "Sources/HeelerNotificationCore",
+        "Sources/HeelerUsageCore",
+    ),
+    "HeelerNotificationService": (
+        "Sources/HeelerNotificationService",
+        "Sources/HeelerNotificationCore",
+    ),
+    "HeelerWidgets": (
+        "Sources/HeelerWidgets",
+        "Sources/HeelerActivityCore",
+        "Sources/HeelerNotificationCore",
+        "Sources/HeelerUsageCore",
+    ),
+}
+
+FLOATING_SPM_PIN_RE = re.compile(
+    r"\.package\s*\([^)]*\b(?:from|branch|upToNextMajor|upToNextMinor)\s*:"
+)
+
+TYPE_IUO_PARAM_RE = re.compile(r":\s*(?:@\w+(?:\([^)]*\))?\s*)*[A-Z][A-Za-z0-9_.]*!\s*(?:[,)\n]|$)")
+
+
+@dataclass(frozen=True)
+class Violation:
+    rule: str
+    path: Path
+    line: int
+    message: str
+
+    def render(self, root: Path) -> str:
+        rel = self.path.relative_to(root) if self.path.is_relative_to(root) else self.path
+        return f"{rel}:{self.line}: [{self.rule}] {self.message}"
+
+
+def strip_nested_block_comments(text: str) -> str:
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    depth = 0
+    while i < n:
+        if depth == 0 and text[i : i + 2] == "/*":
+            depth = 1
+            out.append("  ")
+            i += 2
+        elif depth > 0:
+            if text[i : i + 2] == "/*":
+                depth += 1
+                out.append("  ")
+                i += 2
+            elif text[i : i + 2] == "*/":
+                depth -= 1
+                out.append("  ")
+                i += 2
+            else:
+                out.append("\n" if text[i] == "\n" else " ")
+                i += 1
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+def production_swift_files(root: Path) -> list[Path]:
+    files: list[Path] = []
+    sources_dir = root / "Sources"
+    if sources_dir.is_dir():
+        files.extend(sorted(sources_dir.rglob("*.swift")))
+    packages_dir = root / "Packages"
+    if packages_dir.is_dir():
+        for pkg_sources in sorted(packages_dir.glob("*/Sources")):
+            if pkg_sources.is_dir():
+                files.extend(sorted(pkg_sources.rglob("*.swift")))
+    return files
+
+
+def check_force_unwraps(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    for path in production_swift_files(root):
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        cleaned = strip_nested_block_comments(raw)
+        lines = raw.splitlines()
+        for match in SWIFT_TOKEN_RE.finditer(cleaned):
+            if match.group("try_as"):
+                lineno = cleaned.count("\n", 0, match.start()) + 1
+                violations.append(
+                    Violation(
+                        "no-force-unwrap",
+                        path,
+                        lineno,
+                        f"forbidden `{match.group('try_as')}` outside tests",
+                    )
+                )
+            elif match.group("bang"):
+                lineno = cleaned.count("\n", 0, match.start()) + 1
+                line_text = lines[lineno - 1]
+                col = match.end() - (cleaned.rfind("\n", 0, match.start()) + 1)
+                prefix = line_text[:col]
+                suffix = line_text[col:]
+                if TYPE_IUO_PARAM_RE.search(prefix + suffix) and re.search(
+                    r":\s*(?:@\w+(?:\([^)]*\))?\s*)*[A-Z][A-Za-z0-9_.]*!$", prefix
+                ):
+                    continue
+                violations.append(
+                    Violation(
+                        "no-force-unwrap",
+                        path,
+                        lineno,
+                        f"forbidden force unwrap outside tests: `{line_text.strip()}`",
+                    )
+                )
+    return violations
+
+
+def check_ssh_layer_boundary(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    sources_dir = root / "Sources"
+    if not sources_dir.is_dir():
+        return violations
+    for path in sorted(sources_dir.rglob("*.swift")):
+        rel = path.relative_to(root).as_posix()
+        if rel in ALLOWED_HEELER_SSH_FILES or rel.startswith(ALLOWED_HEELER_SSH_PREFIXES):
+            continue
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        cleaned = strip_nested_block_comments(raw)
+        for match in HEELER_SSH_IMPORT_RE.finditer(cleaned):
+            lineno = cleaned.count("\n", 0, match.start()) + 1
+            violations.append(
+                Violation(
+                    "ui-transport-boundary",
+                    path,
+                    lineno,
+                    "UI and domain layers must depend on Transport, not import HeelerSSH",
+                )
+            )
+    return violations
+
+
+def check_secrets(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    for path in production_swift_files(root):
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        for match in PEM_PRIVATE_KEY_RE.finditer(raw):
+            lineno = raw.count("\n", 0, match.start()) + 1
+            violations.append(
+                Violation(
+                    "no-hardcoded-secrets",
+                    path,
+                    lineno,
+                    "PEM private key material is forbidden in production sources",
+                )
+            )
+        for match in USER_DEFAULTS_SECRET_RE.finditer(raw):
+            lineno = raw.count("\n", 0, match.start()) + 1
+            violations.append(
+                Violation(
+                    "no-hardcoded-secrets",
+                    path,
+                    lineno,
+                    "private keys must be stored in Keychain, not UserDefaults",
+                )
+            )
+    return violations
+
+
+def check_dependency_pins(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    project_yml = root / "project.yml"
+    if project_yml.is_file():
+        lines = project_yml.read_text(encoding="utf-8").splitlines()
+        in_packages = False
+        pkg_name = ""
+        pkg_url_line = 0
+        pkg_has_exact = False
+        pkg_is_remote = False
+        for idx, line in enumerate(lines, 1):
+            if re.match(r"^packages:\s*$", line):
+                in_packages = True
+                continue
+            if in_packages and re.match(r"^[A-Za-z0-9_-]+:", line):
+                if pkg_is_remote and not pkg_has_exact:
+                    violations.append(
+                        Violation(
+                            "exact-dependency-pins",
+                            project_yml,
+                            pkg_url_line,
+                            f"package `{pkg_name}` must use exactVersion or revision pin",
+                        )
+                    )
+                in_packages = False
+                continue
+            if not in_packages:
+                continue
+            m_pkg = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+            if m_pkg:
+                if pkg_is_remote and not pkg_has_exact:
+                    violations.append(
+                        Violation(
+                            "exact-dependency-pins",
+                            project_yml,
+                            pkg_url_line,
+                            f"package `{pkg_name}` must use exactVersion or revision pin",
+                        )
+                    )
+                pkg_name = m_pkg.group(1)
+                pkg_url_line = idx
+                pkg_has_exact = False
+                pkg_is_remote = False
+            elif re.match(r"^\s+url:\s*", line):
+                pkg_is_remote = True
+                pkg_url_line = idx
+            elif re.match(r"^\s+(?:exactVersion|revision):\s*", line):
+                pkg_has_exact = True
+            elif re.match(r"^\s+(?:from|branch|minVersion|majorVersion|minorVersion):\s*", line):
+                violations.append(
+                    Violation(
+                        "exact-dependency-pins",
+                        project_yml,
+                        idx,
+                        f"floating dependency spec in package `{pkg_name}` is forbidden",
+                    )
+                )
+        if in_packages and pkg_is_remote and not pkg_has_exact:
+            violations.append(
+                Violation(
+                    "exact-dependency-pins",
+                    project_yml,
+                    pkg_url_line,
+                    f"package `{pkg_name}` must use exactVersion or revision pin",
+                )
+            )
+
+    packages_dir = root / "Packages"
+    if packages_dir.is_dir():
+        for manifest in sorted(packages_dir.glob("*/Package.swift")):
+            raw = manifest.read_text(encoding="utf-8")
+            cleaned = strip_nested_block_comments(raw)
+            for match in FLOATING_SPM_PIN_RE.finditer(cleaned):
+                lineno = cleaned.count("\n", 0, match.start()) + 1
+                violations.append(
+                    Violation(
+                        "exact-dependency-pins",
+                        manifest,
+                        lineno,
+                        "SwiftPM package dependencies must use exact version or revision pins",
+                    )
+                )
+    return violations
+
+
+def check_swift6_strict_concurrency(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    project_yml = root / "project.yml"
+    if not project_yml.is_file():
+        return violations
+    text = project_yml.read_text(encoding="utf-8")
+    if not re.search(r'^\s*SWIFT_VERSION:\s*"?6(?:\.0)?"?\s*$', text, re.MULTILINE):
+        violations.append(
+            Violation(
+                "swift6-strict-concurrency",
+                project_yml,
+                1,
+                "project.yml must set SWIFT_VERSION to 6.0",
+            )
+        )
+    if not re.search(r"^\s*SWIFT_STRICT_CONCURRENCY:\s*complete\s*$", text, re.MULTILINE):
+        violations.append(
+            Violation(
+                "swift6-strict-concurrency",
+                project_yml,
+                1,
+                "project.yml must set SWIFT_STRICT_CONCURRENCY to complete",
+            )
+        )
+    return violations
+
+
+def target_sources_in_pbxproj(pbxproj: str, target: str) -> set[str]:
+    target_matches = re.findall(
+        r"^\s*[0-9A-F]{24} /\* " + re.escape(target) + r" \*/ = \{\s*isa = PBXNativeTarget;(.*?)^\s*\};",
+        pbxproj,
+        re.M | re.S,
+    )
+    if len(target_matches) != 1:
+        raise ValueError(f"expected one PBXNativeTarget named {target}, found {len(target_matches)}")
+    phases = re.search(r"buildPhases = \((.*?)\);", target_matches[0], re.S)
+    phase_ids = re.findall(
+        r"([0-9A-F]{24}) /\* Sources \*/",
+        phases.group(1) if phases else "",
+    )
+    if len(phase_ids) != 1:
+        raise ValueError(f"{target} must have exactly one Sources build phase")
+    phase = re.search(
+        r"^\s*" + phase_ids[0] + r" /\* Sources \*/ = \{\s*isa = PBXSourcesBuildPhase;(.*?)^\s*\};",
+        pbxproj,
+        re.M | re.S,
+    )
+    if phase is None:
+        raise ValueError(f"{target} Sources build phase missing")
+    return set(re.findall(r"/\* (.+?) in Sources \*/", phase.group(1)))
+
+
+def check_project_source_membership(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    pbx_path = root / "Heeler.xcodeproj" / "project.pbxproj"
+    if not pbx_path.is_file():
+        return violations
+    pbxproj = pbx_path.read_text(encoding="utf-8")
+    for target, dirs in TARGET_SOURCE_DIRS.items():
+        present_dirs = [root / d for d in dirs if (root / d).is_dir()]
+        if not present_dirs:
+            continue
+        try:
+            compiled = target_sources_in_pbxproj(pbxproj, target)
+        except ValueError as err:
+            violations.append(Violation("project-source-membership", pbx_path, 1, str(err)))
+            continue
+        for directory in present_dirs:
+            for swift_file in sorted(directory.rglob("*.swift")):
+                if swift_file.name not in compiled:
+                    violations.append(
+                        Violation(
+                            "project-source-membership",
+                            swift_file,
+                            1,
+                            f"not compiled into `{target}` in Heeler.xcodeproj; run `make generate`",
+                        )
+                    )
+    return violations
+
+
+def check_no_ui_hosting_in_unit_tests(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    tests_dir = root / "Tests" / "HeelerTests"
+    if not tests_dir.is_dir():
+        return violations
+    for path in sorted(tests_dir.rglob("*.swift")):
+        rel = path.relative_to(root).as_posix()
+        if rel in ALLOWED_UI_HOSTING_TEST_FILES:
+            continue
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        cleaned = strip_nested_block_comments(raw)
+        for match in UI_HOSTING_RE.finditer(cleaned):
+            lineno = cleaned.count("\n", 0, match.start()) + 1
+            violations.append(
+                Violation(
+                    "no-ui-hosting-in-unit-tests",
+                    path,
+                    lineno,
+                    f"HeelerTests must not host real UI (`{match.group(0).strip()}`)",
+                )
+            )
+    return violations
+
+
+def check_repository(root: Path) -> list[Violation]:
+    root = root.resolve()
+    violations: list[Violation] = []
+    violations.extend(check_force_unwraps(root))
+    violations.extend(check_ssh_layer_boundary(root))
+    violations.extend(check_secrets(root))
+    violations.extend(check_dependency_pins(root))
+    violations.extend(check_swift6_strict_concurrency(root))
+    violations.extend(check_project_source_membership(root))
+    violations.extend(check_no_ui_hosting_in_unit_tests(root))
+    return violations
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", type=Path, default=ROOT)
+    root = parser.parse_args().root.resolve()
+    violations = check_repository(root)
+    for violation in violations:
+        print(violation.render(root), file=sys.stderr)
+    if violations:
+        print(f"Swift invariant check failed with {len(violations)} violation(s).", file=sys.stderr)
+        return 1
+    print("Swift invariant check passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
