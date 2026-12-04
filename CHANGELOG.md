@@ -53,6 +53,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep the **Agents** list steady while a Host connects and loads its live Agents: hydrate cached Agents before the first frame, preserve Rex rows until foreground detection finishes, keep **By Workspace** repository cards and branch names intact until git checkouts resolve, and keep row ordering, typography, and layout geometry stable across the cached-to-live transition. (PR #1019)
 - Keep **Chat**'s Composer resting at the bottom of the screen when no keyboard is shown by ignoring non-local keyboard notifications, settling zero-height and completed keyboard frame/hide transitions, re-checking keyboard geometry after scene activation, and avoiding an extra input-view reload while dismissing the Composer keyboard. (PR #1016)
 - Stop switching from a focused **Chat** session to a **Blocked** session via the bottom switcher from leaving the keyboard grabber, tools, and dismiss buttons visible with no keyboard on screen. (PR #1016)
 - Keep the system keyboard up and responsive when toggling Command Mode (`!`) in **Chat**, avoiding composer view teardown, keyboard dismiss-and-reappear flicker, and full chat surface redraws on each switch. (PR #1018)

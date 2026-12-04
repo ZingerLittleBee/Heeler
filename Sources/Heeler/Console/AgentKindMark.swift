@@ -285,6 +285,7 @@ struct AgentStatusAvatar: View {
             AgentKindMarkImage(
                 mark: mark, size: (disc * 0.68).rounded(), monogramSize: disc / 2, isTinted: true)
             ring
+                .frame(width: diameter, height: diameter)
         }
         .frame(width: diameter, height: diameter)
     }
@@ -364,6 +365,12 @@ struct SpinningArcLayerView: UIViewRepresentable {
             trimFraction: trimFraction,
             period: period,
             isSpinning: isSpinning)
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize, uiView: ArcView, context: Context
+    ) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: .zero)
     }
 
     final class ArcView: UIView {

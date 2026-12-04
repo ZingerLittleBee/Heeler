@@ -22,19 +22,23 @@ struct ConsoleListSearch: ViewModifier {
 
     @State private var listHidesField = false
 
+    private var attachesSearch: Bool {
+        showsField && !(listHidesField && text.isEmpty && !isPresented)
+    }
+
     func body(content: Content) -> some View {
-        Group {
-            if showsField && !(listHidesField && text.isEmpty && !isPresented) {
-                content
-                    .searchable(
-                        text: $text, isPresented: $isPresented,
-                        placement: .navigationBarDrawer(displayMode: .automatic), prompt: prompt)
-                    .searchFocused(focus, equals: tab)
-            } else {
-                content
+        content
+            .background {
+                if attachesSearch {
+                    Color.clear
+                        .allowsHitTesting(false)
+                        .searchable(
+                            text: $text, isPresented: $isPresented,
+                            placement: .navigationBarDrawer(displayMode: .automatic), prompt: prompt)
+                        .searchFocused(focus, equals: tab)
+                }
             }
-        }
-        .onPreferenceChange(ConsoleListHidesSearch.self) { listHidesField = $0 }
+            .onPreferenceChange(ConsoleListHidesSearch.self) { listHidesField = $0 }
     }
 }
 
