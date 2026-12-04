@@ -17,58 +17,131 @@ struct AgentUsageWidgetReading: Equatable {
 /// asks WidgetKit to redraw when it changes.
 @MainActor
 final class AgentUsageWidgetPublisher {
-    /// How old a Host's last reading may grow before the app reads it again
-    /// for the widgets, without anyone opening Usage.
     nonisolated static let staleInterval: TimeInterval = 15 * 60
+
+    private enum PendingPublish {
+        case all([AgentUsageWidgetReading], Date)
+        case updating([AgentUsageWidgetReading], [Host], Date)
+        case usageOff([Host])
+    }
+
+    private actor Writer {
+        private let store: UsageWidgetSnapshotStore
+        private var pending: UsageWidgetSnapshot?
+        private var isRunning = false
+
+        init(store: UsageWidgetSnapshotStore) {
+            self.store = store
+        }
+
+        func enqueue(_ snapshot: UsageWidgetSnapshot) {
+            pending = snapshot
+            guard !isRunning else { return }
+            isRunning = true
+            Task.detached(priority: .utility) {
+                await self.drain()
+            }
+        }
+
+        private func drain() {
+            while let next = pending {
+                pending = nil
+                store.write(next)
+                WidgetCenter.shared.reloadTimelines(ofKind: UsageWidgetSnapshotStore.usageKind)
+                WidgetCenter.shared.reloadTimelines(ofKind: UsageWidgetSnapshotStore.limitsKind)
+            }
+            isRunning = false
+        }
+    }
 
     private let store: UsageWidgetSnapshotStore
     private let reloadTimelines: @MainActor () -> Void
     private let installedKinds: @MainActor () async -> Set<String>
-    private lazy var published: UsageWidgetSnapshot? = store.read()
+    private let asyncIO: Bool
+    private let writer: Writer?
+    private var hasLoaded = false
+    private var published: UsageWidgetSnapshot?
+    private var loadTask: Task<UsageWidgetSnapshot?, Never>?
+    private var pendingPublish: PendingPublish?
+
+    convenience init() {
+        self.init(
+            store: UsageWidgetSnapshotStore(),
+            reloadTimelines: {
+                WidgetCenter.shared.reloadTimelines(ofKind: UsageWidgetSnapshotStore.usageKind)
+                WidgetCenter.shared.reloadTimelines(ofKind: UsageWidgetSnapshotStore.limitsKind)
+            },
+            installedKinds: {
+                Set((try? await WidgetCenter.shared.currentConfigurations())?.map(\.kind) ?? [])
+            },
+            asyncIO: true)
+    }
 
     init(
-        store: UsageWidgetSnapshotStore = UsageWidgetSnapshotStore(),
+        store: UsageWidgetSnapshotStore,
         reloadTimelines: @escaping @MainActor () -> Void = {
             WidgetCenter.shared.reloadTimelines(ofKind: UsageWidgetSnapshotStore.usageKind)
             WidgetCenter.shared.reloadTimelines(ofKind: UsageWidgetSnapshotStore.limitsKind)
         },
         installedKinds: @escaping @MainActor () async -> Set<String> = {
             Set((try? await WidgetCenter.shared.currentConfigurations())?.map(\.kind) ?? [])
-        }
+        },
+        asyncIO: Bool = false
     ) {
         self.store = store
         self.reloadTimelines = reloadTimelines
         self.installedKinds = installedKinds
+        self.asyncIO = asyncIO
+        self.writer = asyncIO ? Writer(store: store) : nil
     }
 
-    /// Whether a Usage or Usage Limits widget is on the Home Screen or Lock
-    /// Screen. Reading Usage only for the widgets waits on one.
     func widgetsInstalled() async -> Bool {
+        if asyncIO, !hasLoaded {
+            await ensureLoadedAsync()
+        }
         let kinds = await installedKinds()
         return kinds.contains(UsageWidgetSnapshotStore.usageKind)
             || kinds.contains(UsageWidgetSnapshotStore.limitsKind)
     }
 
-    /// Whether the widgets' figures for a Host are old enough to read again.
-    /// `readAt` is the app's own last reading, which the snapshot may be newer than.
     func isStale(_ id: Host.ID, readAt: Date?, now: Date = .now) -> Bool {
-        let last = [readAt, published?.host(id)?.readAt].compactMap(\.self).max()
+        let current = asyncIO ? published : loadSyncIfNeeded()
+        let last = [readAt, current?.host(id)?.readAt].compactMap(\.self).max()
         guard let last else { return true }
         return now.timeIntervalSince(last) >= Self.staleInterval
     }
 
-    /// Every catalog Host's reading, in catalog order: one for each Host,
-    /// under its `AgentUsageHost` id.
     func publish(_ readings: [AgentUsageWidgetReading], now: Date = .now) {
-        commit(UsageWidgetSnapshot(readings: readings, previous: published, now: now))
+        if asyncIO, !hasLoaded {
+            deferPublish(.all(readings, now))
+            return
+        }
+        let previous = asyncIO ? published : loadSyncIfNeeded()
+        commit(UsageWidgetSnapshot(readings: readings, previous: previous, now: now))
     }
 
-    /// Readings for some of the Hosts `records` reach; every other Host keeps
-    /// what the snapshot holds.
     func publish(_ readings: [AgentUsageWidgetReading], updating records: [Host], now: Date = .now) {
+        if asyncIO, !hasLoaded {
+            deferPublish(.updating(readings, records, now))
+            return
+        }
+        let previous = asyncIO ? published : loadSyncIfNeeded()
+        commit(makeUpdatingSnapshot(readings, updating: records, previous: previous, now: now))
+    }
+
+    func publishUsageOff(hosts records: [Host]) {
+        if asyncIO, !hasLoaded {
+            deferPublish(.usageOff(records))
+            return
+        }
+        commit(makeUsageOffSnapshot(hosts: records))
+    }
+
+    private func makeUpdatingSnapshot(
+        _ readings: [AgentUsageWidgetReading], updating records: [Host], previous: UsageWidgetSnapshot?, now: Date
+    ) -> UsageWidgetSnapshot {
         let read = Dictionary(readings.map { ($0.id, $0) }) { _, last in last }
-        let previous = published
-        commit(UsageWidgetSnapshot(hosts: AgentUsageHost.grouped(records).map { host in
+        return UsageWidgetSnapshot(hosts: AgentUsageHost.grouped(records).map { host in
             if let reading = read[host.id] {
                 return UsageWidgetSnapshot.Host(reading: reading, previous: previous, now: now)
             }
@@ -77,19 +150,84 @@ final class AgentUsageWidgetPublisher {
                 return kept
             }
             return UsageWidgetSnapshot.Host(id: host.id, name: host.name, excludedReason: .notReadYet)
-        }))
+        })
     }
 
-    /// Usage is off: every Host `records` reach loses its figures and names why.
-    func publishUsageOff(hosts records: [Host]) {
-        commit(UsageWidgetSnapshot(hosts: AgentUsageHost.grouped(records).map { host in
+    private func makeUsageOffSnapshot(hosts records: [Host]) -> UsageWidgetSnapshot {
+        UsageWidgetSnapshot(hosts: AgentUsageHost.grouped(records).map { host in
             UsageWidgetSnapshot.Host(id: host.id, name: host.name, excludedReason: .usageOff)
-        }))
+        })
+    }
+
+    private func loadSyncIfNeeded() -> UsageWidgetSnapshot? {
+        if !hasLoaded {
+            published = store.read()
+            hasLoaded = true
+        }
+        return published
+    }
+
+    private func deferPublish(_ pending: PendingPublish) {
+        pendingPublish = pending
+        startAsyncLoadIfNeeded()
+    }
+
+    private func startAsyncLoadIfNeeded() {
+        guard !hasLoaded, loadTask == nil else { return }
+        let store = self.store
+        let task = Task.detached(priority: .utility) {
+            store.read()
+        }
+        loadTask = task
+        Task { [weak self] in
+            let loaded = await task.value
+            self?.finishAsyncLoad(loaded)
+        }
+    }
+
+    private func ensureLoadedAsync() async {
+        guard !hasLoaded else { return }
+        if let loadTask {
+            let loaded = await loadTask.value
+            finishAsyncLoad(loaded)
+            return
+        }
+        let store = self.store
+        let task = Task.detached(priority: .utility) {
+            store.read()
+        }
+        loadTask = task
+        let loaded = await task.value
+        finishAsyncLoad(loaded)
+    }
+
+    private func finishAsyncLoad(_ loaded: UsageWidgetSnapshot?) {
+        guard !hasLoaded else { return }
+        published = loaded
+        hasLoaded = true
+        loadTask = nil
+        guard let pending = pendingPublish else { return }
+        pendingPublish = nil
+        switch pending {
+        case .all(let readings, let now):
+            commit(UsageWidgetSnapshot(readings: readings, previous: published, now: now))
+        case .updating(let readings, let records, let now):
+            commit(makeUpdatingSnapshot(readings, updating: records, previous: published, now: now))
+        case .usageOff(let records):
+            commit(makeUsageOffSnapshot(hosts: records))
+        }
     }
 
     private func commit(_ next: UsageWidgetSnapshot) {
-        guard next != published else { return }
+        let current = asyncIO ? published : loadSyncIfNeeded()
+        guard next != current else { return }
         published = next
+        if asyncIO, let writer {
+            Task.detached(priority: .utility) {
+                await writer.enqueue(next)
+            }
+            return
+        }
         store.write(next)
         reloadTimelines()
     }

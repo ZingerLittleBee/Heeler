@@ -48,13 +48,13 @@ final class AgentUsageSettings {
     }
 
     private(set) var isEnabled: Bool
-    private var stored: [Host.ID: [Field: Bool]]
+    private var revision: UInt64 = 0
+    @ObservationIgnored private var stored: [Host.ID: [Field: Bool]] = [:]
     @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         isEnabled = defaults.object(forKey: Self.defaultsKey) as? Bool ?? true
-        stored = Self.storedChoices(in: defaults.dictionaryRepresentation())
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -64,7 +64,13 @@ final class AgentUsageSettings {
     }
 
     func choice(for records: [Host.ID]) -> AgentUsageHostChoice {
-        Self.choice(records.map { stored[$0] ?? [:] })
+        _ = revision
+        return Self.choice(records.map { id in
+            if let cached = stored[id] { return cached }
+            let loaded = Self.fields(for: id, in: defaults)
+            stored[id] = loaded
+            return loaded
+        })
     }
 
     func setChoice(_ choice: AgentUsageHostChoice, for records: [Host.ID]) {
@@ -76,20 +82,23 @@ final class AgentUsageSettings {
             }
             stored[id] = fields
         }
+        revision &+= 1
     }
 
     nonisolated static func choice(for records: [Host.ID], in defaults: UserDefaults) -> AgentUsageHostChoice {
-        choice(records.map { id in
-            var fields: [Field: Bool] = [:]
-            for field in Field.allCases {
-                if let kept = defaults.object(forKey: field.key(for: id)) as? Bool { fields[field] = kept }
-            }
-            return fields
-        })
+        choice(records.map { Self.fields(for: $0, in: defaults) })
     }
 
     nonisolated static func removeChoice(for id: Host.ID, in defaults: UserDefaults) {
         for field in Field.allCases { defaults.removeObject(forKey: field.key(for: id)) }
+    }
+
+    private nonisolated static func fields(for id: Host.ID, in defaults: UserDefaults) -> [Field: Bool] {
+        var fields: [Field: Bool] = [:]
+        for field in Field.allCases {
+            if let kept = defaults.object(forKey: field.key(for: id)) as? Bool { fields[field] = kept }
+        }
+        return fields
     }
 
     private nonisolated static func choice(_ records: [[Field: Bool]]) -> AgentUsageHostChoice {
@@ -99,17 +108,5 @@ final class AgentUsageSettings {
             if !kept.isEmpty { choice[keyPath: field.choice] = kept.contains(true) }
         }
         return choice
-    }
-
-    private nonisolated static func storedChoices(in values: [String: Any]) -> [Host.ID: [Field: Bool]] {
-        var stored: [Host.ID: [Field: Bool]] = [:]
-        for (key, value) in values {
-            guard let kept = value as? Bool else { continue }
-            for field in Field.allCases where key.hasPrefix(field.keyPrefix) {
-                guard let id = UUID(uuidString: String(key.dropFirst(field.keyPrefix.count))) else { continue }
-                stored[id, default: [:]][field] = kept
-            }
-        }
-        return stored
     }
 }

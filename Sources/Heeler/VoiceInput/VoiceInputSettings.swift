@@ -209,25 +209,67 @@ final class VoiceInputSettings {
         static let onDeviceLanguage = "voice-input-on-device-language"
     }
 
-    /// Nil while Voice Input is off.
-    private(set) var service: VoiceInputService?
-    private(set) var custom: VoiceInputCustomService
-    private(set) var consents: Set<String>
-    private(set) var requestOptions: [String: VoiceInputRequestOptions]
-    /// Bumped by every key write, so views re-read `hasKey(for:)`.
+    @ObservationIgnored private var isLoaded = false
+    @ObservationIgnored private var loadedService: VoiceInputService?
+    @ObservationIgnored private var loadedCustom = VoiceInputCustomService(baseURL: "", model: "")
+    @ObservationIgnored private var loadedConsents: Set<String> = []
+    @ObservationIgnored private var loadedRequestOptions: [String: VoiceInputRequestOptions] = [:]
+    @ObservationIgnored private var loadedAlwaysUsesBuiltInMicrophone = false
+    @ObservationIgnored private var loadedKeywords: [String] = []
+    @ObservationIgnored private var loadedPrompt = ""
+    @ObservationIgnored private var loadedOnDeviceLanguage = "en-US"
+    @ObservationIgnored private let preferredLanguagesOverride: [String]?
+
+    private var stateRevision: UInt64 = 0
     private(set) var keyRevision = 0
-    /// Records from this device's own microphone even while AirPods that
-    /// record in full bandwidth are connected. Off by default, and applied
-    /// at once rather than on Save.
-    private(set) var alwaysUsesBuiltInMicrophone: Bool
-    /// Shared spelling hints for services that accept Keywords or Prompt.
-    private(set) var keywords: [String]
-    /// Shared context for services that accept Prompt. Empty when unset.
-    private(set) var prompt: String
-    /// The language On Device listens for, as a BCP 47 identifier: one per
-    /// recording, with English words inside it. The device's first
-    /// preferred language until the user picks one.
-    private(set) var onDeviceLanguage: String
+
+    var service: VoiceInputService? {
+        _ = stateRevision
+        ensureLoaded()
+        return loadedService
+    }
+
+    var custom: VoiceInputCustomService {
+        _ = stateRevision
+        ensureLoaded()
+        return loadedCustom
+    }
+
+    var consents: Set<String> {
+        _ = stateRevision
+        ensureLoaded()
+        return loadedConsents
+    }
+
+    var requestOptions: [String: VoiceInputRequestOptions] {
+        _ = stateRevision
+        ensureLoaded()
+        return loadedRequestOptions
+    }
+
+    var alwaysUsesBuiltInMicrophone: Bool {
+        _ = stateRevision
+        ensureLoaded()
+        return loadedAlwaysUsesBuiltInMicrophone
+    }
+
+    var keywords: [String] {
+        _ = stateRevision
+        ensureLoaded()
+        return loadedKeywords
+    }
+
+    var prompt: String {
+        _ = stateRevision
+        ensureLoaded()
+        return loadedPrompt
+    }
+
+    var onDeviceLanguage: String {
+        _ = stateRevision
+        ensureLoaded()
+        return loadedOnDeviceLanguage
+    }
 
     @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
     @ObservationIgnored private let secrets: any SecretStore
@@ -235,30 +277,38 @@ final class VoiceInputSettings {
     init(
         defaults: UserDefaults = .standard,
         secrets: any SecretStore = KeychainSecretStore(service: VoiceInputSettings.keychainService),
-        preferredLanguages: [String] = Locale.preferredLanguages
+        preferredLanguages: [String]? = nil
     ) {
         self.defaults = defaults
         self.secrets = secrets
-        service = defaults.string(forKey: Key.service).flatMap(VoiceInputService.init(storageValue:))
-        custom = VoiceInputCustomService(
+        self.preferredLanguagesOverride = preferredLanguages
+    }
+
+    private func ensureLoaded() {
+        guard !isLoaded else { return }
+        isLoaded = true
+        let preferredLanguages = preferredLanguagesOverride ?? Locale.preferredLanguages
+        loadedService = defaults.string(forKey: Key.service).flatMap(VoiceInputService.init(storageValue:))
+        loadedCustom = VoiceInputCustomService(
             baseURL: defaults.string(forKey: Key.customURL) ?? "",
             model: defaults.string(forKey: Key.customModel) ?? "")
-        requestOptions = defaults.data(forKey: Key.requestOptions)
+        loadedRequestOptions = defaults.data(forKey: Key.requestOptions)
             .flatMap { try? JSONDecoder().decode([String: VoiceInputRequestOptions].self, from: $0) } ?? [:]
-        consents = Set(defaults.stringArray(forKey: Key.consents) ?? [])
-        alwaysUsesBuiltInMicrophone = defaults.bool(forKey: Key.builtInMicrophone)
-        keywords = defaults.stringArray(forKey: Key.keywords) ?? []
-        prompt = defaults.string(forKey: Key.prompt) ?? ""
-        onDeviceLanguage = defaults.string(forKey: Key.onDeviceLanguage)
+        loadedConsents = Set(defaults.stringArray(forKey: Key.consents) ?? [])
+        loadedAlwaysUsesBuiltInMicrophone = defaults.bool(forKey: Key.builtInMicrophone)
+        loadedKeywords = defaults.stringArray(forKey: Key.keywords) ?? []
+        loadedPrompt = defaults.string(forKey: Key.prompt) ?? ""
+        loadedOnDeviceLanguage = defaults.string(forKey: Key.onDeviceLanguage)
             ?? preferredLanguages.first ?? "en-US"
-        // Migrate the legacy toggle once, even while the Custom service is off.
         if defaults.object(forKey: Key.requestOptions) == nil {
-            if defaults.bool(forKey: Key.customLanguage), let endpoint = VoiceInputService.custom.endpoint(custom: custom) {
-                requestOptions[endpoint.consentID] = .init(fields: [
+            if defaults.bool(forKey: Key.customLanguage),
+                let endpoint = VoiceInputService.custom.endpoint(custom: loadedCustom)
+            {
+                loadedRequestOptions[endpoint.consentID] = .init(fields: [
                     .init(name: "language", values: [VoiceInputLanguage.legacyPrimary(preferredLanguages: preferredLanguages)])
                 ])
             }
-            if let data = try? JSONEncoder().encode(requestOptions) {
+            if let data = try? JSONEncoder().encode(loadedRequestOptions) {
                 defaults.set(data, forKey: Key.requestOptions)
                 defaults.removeObject(forKey: Key.customLanguage)
             }
@@ -374,41 +424,48 @@ final class VoiceInputSettings {
                 throw .keyRemoval
             }
         }
-        if consented { consents.insert(endpoint.consentID) }
-        self.service = service
+        ensureLoaded()
+        if consented { loadedConsents.insert(endpoint.consentID) }
+        loadedService = service
         if case .custom = service {
-            self.custom = VoiceInputCustomService(
+            loadedCustom = VoiceInputCustomService(
                 baseURL: endpoint.baseURL.absoluteString, model: endpoint.model)
         }
-        requestOptions = updatedOptions
+        loadedRequestOptions = updatedOptions
         defaults.set(optionsData, forKey: Key.requestOptions)
         keyRevision += 1
+        stateRevision &+= 1
         persist()
     }
 
-    /// Turns On Device on, listening for `language`. Nothing leaves the
-    /// device, so there is no key or agreement.
     func saveOnDevice(language: String) {
-        service = .onDevice
-        onDeviceLanguage = language
+        ensureLoaded()
+        loadedService = .onDevice
+        loadedOnDeviceLanguage = language
         defaults.set(language, forKey: Key.onDeviceLanguage)
+        stateRevision &+= 1
         persist()
     }
 
     func setAlwaysUsesBuiltInMicrophone(_ isOn: Bool) {
-        alwaysUsesBuiltInMicrophone = isOn
+        ensureLoaded()
+        loadedAlwaysUsesBuiltInMicrophone = isOn
         defaults.set(isOn, forKey: Key.builtInMicrophone)
+        stateRevision &+= 1
     }
 
-    /// Keeps the terms in `text`, as the Keywords field holds them.
     func setKeywords(from text: String) {
-        keywords = Self.keywords(in: text)
-        defaults.set(keywords, forKey: Key.keywords)
+        ensureLoaded()
+        loadedKeywords = Self.keywords(in: text)
+        defaults.set(loadedKeywords, forKey: Key.keywords)
+        stateRevision &+= 1
     }
 
     func setPrompt(_ text: String) {
-        prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        defaults.set(prompt, forKey: Key.prompt)
+        ensureLoaded()
+        loadedPrompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        defaults.set(loadedPrompt, forKey: Key.prompt)
+        stateRevision &+= 1
     }
 
     /// Terms split at commas, semicolons, and line breaks, in either width.
@@ -424,29 +481,31 @@ final class VoiceInputSettings {
         }
     }
 
-    /// Voice Input off. Keys stay until removed.
     func turnOff() {
-        service = nil
+        ensureLoaded()
+        loadedService = nil
+        stateRevision &+= 1
         persist()
     }
 
-    /// Deletes the key and the agreement for `endpoint`.
     func removeKey(for endpoint: VoiceInputEndpoint) throws(SaveError) {
+        ensureLoaded()
         do {
             try secrets.removeSecret(account: endpoint.keyAccount)
         } catch {
             throw .keyRemoval
         }
-        consents.remove(endpoint.consentID)
+        loadedConsents.remove(endpoint.consentID)
         keyRevision += 1
+        stateRevision &+= 1
         persist()
     }
 
     private func persist() {
-        defaults.set(service?.storageValue, forKey: Key.service)
-        defaults.set(custom.baseURL, forKey: Key.customURL)
-        defaults.set(custom.model, forKey: Key.customModel)
-        defaults.set(consents.sorted(), forKey: Key.consents)
+        defaults.set(loadedService?.storageValue, forKey: Key.service)
+        defaults.set(loadedCustom.baseURL, forKey: Key.customURL)
+        defaults.set(loadedCustom.model, forKey: Key.customModel)
+        defaults.set(loadedConsents.sorted(), forKey: Key.consents)
     }
 
     private static func trimmedKey(_ key: String) -> String {

@@ -2,11 +2,55 @@ import Foundation
 
 @MainActor
 final class LiveActivityHostPublisher {
-    private let store: LiveActivityHostSnapshotStore
-    private lazy var published: LiveActivityHostSnapshot? = store.read()
+    private actor Worker {
+        private let store: LiveActivityHostSnapshotStore
+        private var hasLoaded = false
+        private var published: LiveActivityHostSnapshot?
+        private var pending: LiveActivityHostSnapshot?
+        private var isRunning = false
 
-    init(store: LiveActivityHostSnapshotStore = LiveActivityHostSnapshotStore()) {
+        init(store: LiveActivityHostSnapshotStore) {
+            self.store = store
+        }
+
+        func enqueue(_ snapshot: LiveActivityHostSnapshot) {
+            pending = snapshot
+            guard !isRunning else { return }
+            isRunning = true
+            Task.detached(priority: .utility) {
+                await self.drain()
+            }
+        }
+
+        private func drain() {
+            while let next = pending {
+                pending = nil
+                if !hasLoaded {
+                    published = store.read()
+                    hasLoaded = true
+                }
+                guard next != published else { continue }
+                published = next
+                store.write(next)
+            }
+            isRunning = false
+        }
+    }
+
+    private let store: LiveActivityHostSnapshotStore
+    private let asyncIO: Bool
+    private let worker: Worker?
+    private lazy var published: LiveActivityHostSnapshot? = store.read()
+    private var lastSubmitted: LiveActivityHostSnapshot?
+
+    convenience init() {
+        self.init(store: LiveActivityHostSnapshotStore(), asyncIO: true)
+    }
+
+    init(store: LiveActivityHostSnapshotStore, asyncIO: Bool = false) {
         self.store = store
+        self.asyncIO = asyncIO
+        self.worker = asyncIO ? Worker(store: store) : nil
     }
 
     func publish(_ hosts: [Host]) {
@@ -17,6 +61,14 @@ final class LiveActivityHostPublisher {
             hosts: catalog.map { entry in
                 .init(id: entry.id, name: entry.name, label: labels[entry.id])
             })
+        if asyncIO, let worker {
+            guard snapshot != lastSubmitted else { return }
+            lastSubmitted = snapshot
+            Task.detached(priority: .utility) {
+                await worker.enqueue(snapshot)
+            }
+            return
+        }
         guard snapshot != published else { return }
         published = snapshot
         store.write(snapshot)

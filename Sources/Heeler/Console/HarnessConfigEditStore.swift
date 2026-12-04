@@ -10,58 +10,72 @@ final class HarnessConfigEditStore {
     private static let defaultsKey = "harness-config.applied-edits"
 
     @ObservationIgnored private let defaults: UserDefaults?
-    private var entries: [Host.ID: [HarnessConfigAppliedEdit]]
+    @ObservationIgnored private var isLoaded = false
+    @ObservationIgnored private var loadedEntries: [Host.ID: [HarnessConfigAppliedEdit]] = [:]
+    @ObservationIgnored private var pendingRetainedHosts: Set<Host.ID>?
+    private var revision: UInt64 = 0
 
-    /// With no `defaults` it lasts as long as the object, for demo mode and tests.
     init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
-        entries =
+    }
+
+    private func ensureLoaded() {
+        guard !isLoaded else { return }
+        isLoaded = true
+        loadedEntries =
             defaults?.data(forKey: Self.defaultsKey)
             .flatMap { try? JSONDecoder().decode([Host.ID: [HarnessConfigAppliedEdit]].self, from: $0) } ?? [:]
+        if let retainedHosts = pendingRetainedHosts {
+            pendingRetainedHosts = nil
+            let retained = loadedEntries.filter { retainedHosts.contains($0.key) }
+            if retained != loadedEntries {
+                loadedEntries = retained
+                save()
+            }
+        }
     }
 
     func edits(on hostID: Host.ID) -> [HarnessConfigAppliedEdit] {
-        entries[hostID] ?? []
+        _ = revision
+        ensureLoaded()
+        return loadedEntries[hostID] ?? []
     }
 
-    /// One edit of one file. A Host can hold the same edit of several files, since
-    /// its Agents can read different ones.
     func edit(_ editID: String, path: String, on hostID: Host.ID) -> HarnessConfigAppliedEdit? {
-        entries[hostID]?.first { $0.editID == editID && $0.path == path }
+        _ = revision
+        ensureLoaded()
+        return loadedEntries[hostID]?.first { $0.editID == editID && $0.path == path }
     }
 
     func edit(id: HarnessConfigAppliedEdit.ID, on hostID: Host.ID) -> HarnessConfigAppliedEdit? {
-        entries[hostID]?.first { $0.id == id }
+        _ = revision
+        ensureLoaded()
+        return loadedEntries[hostID]?.first { $0.id == id }
     }
 
-    /// The folders this Host's edits name, but for `edit`, which is leaving.
     func foldersInUse(on hostID: Host.ID, besides edit: HarnessConfigAppliedEdit.ID? = nil) -> Set<String> {
         Set(edits(on: hostID).filter { $0.id != edit }.compactMap(\.folder?.path))
     }
 
-    /// An edit applied again to a file it left replaces what was known of it.
     func note(_ edit: HarnessConfigAppliedEdit, on hostID: Host.ID) {
-        var edits = entries[hostID] ?? []
+        ensureLoaded()
+        var edits = loadedEntries[hostID] ?? []
         edits.removeAll { $0.editID == edit.editID && $0.path == edit.path }
         edits.append(edit)
-        entries[hostID] = edits
+        loadedEntries[hostID] = edits
         save()
+        revision &+= 1
     }
 
     func forget(_ edit: HarnessConfigAppliedEdit, on hostID: Host.ID) {
-        guard var edits = entries[hostID] else { return }
+        ensureLoaded()
+        guard var edits = loadedEntries[hostID] else { return }
         edits.removeAll { $0.id == edit.id }
-        entries[hostID] = edits.isEmpty ? nil : edits
+        loadedEntries[hostID] = edits.isEmpty ? nil : edits
         save()
+        revision &+= 1
     }
 
-    /// What goes with the Host Helper: the OpenCode edit, whose plugin the Helper's
-    /// sources bring, and no other (ADR 0033). One the file no longer lets Heeler undo
-    /// stays listed with its own Undo, and comes back as words for the user, since a
-    /// configuration file is no reason to keep a Helper the user wants gone. A lost
-    /// connection throws, and stops the removal as any step's does. A `cli.json`
-    /// goes last, so a running OpenCode 2.x has no `tui.json` of Heeler's to make
-    /// a new one from.
     func undoEditsGoingWithTheHelper(on hostID: Host.ID, over services: any HarnessConfigFileAccess) async throws -> String? {
         var refusal: String?
         let openCode = edits(on: hostID).filter { $0.editID == OpenCodePluginEdit.id }
@@ -86,14 +100,19 @@ final class HarnessConfigEditStore {
     }
 
     func retainHosts(_ hostIDs: Set<Host.ID>) {
-        let retained = entries.filter { hostIDs.contains($0.key) }
-        guard retained != entries else { return }
-        entries = retained
+        guard isLoaded else {
+            pendingRetainedHosts = hostIDs
+            return
+        }
+        let retained = loadedEntries.filter { hostIDs.contains($0.key) }
+        guard retained != loadedEntries else { return }
+        loadedEntries = retained
         save()
+        revision &+= 1
     }
 
     private func save() {
-        guard let defaults, let data = try? JSONEncoder().encode(entries) else { return }
+        guard let defaults, let data = try? JSONEncoder().encode(loadedEntries) else { return }
         defaults.set(data, forKey: Self.defaultsKey)
     }
 }

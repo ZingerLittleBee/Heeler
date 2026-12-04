@@ -129,6 +129,11 @@ final class OverlayNetworkStore {
         let networks: PersistedNetworks
     }
 
+    private struct FastPersistedCatalog: Decodable {
+        let version: Int
+        let networks: [OverlayNetwork]
+    }
+
     private(set) var networks: [OverlayNetwork]
     private(set) var catalogLoadError: OverlayNetworkStoreError?
     /// Last observed node status per network; absent means never started.
@@ -166,11 +171,21 @@ final class OverlayNetworkStore {
     /// bumps neither.
     @ObservationIgnored private var revisions: [OverlayNetwork.ID: Int] = [:]
     @ObservationIgnored private var secretRevisions: [OverlayNetwork.ID: Int] = [:]
+    @ObservationIgnored private var deferredReconcileTask: Task<Void, Never>?
+
+    convenience init() {
+        self.init(
+            defaults: .standard,
+            secrets: KeychainSecretStore(service: OverlaySecretAccount.service),
+            runtime: .shared,
+            deferBackgroundSetup: true)
+    }
 
     init(
-        defaults: UserDefaults = .standard,
+        defaults: UserDefaults,
         secrets: any SecretStore = KeychainSecretStore(service: OverlaySecretAccount.service),
-        runtime: OverlayNetworkRuntime = .shared
+        runtime: OverlayNetworkRuntime = .shared,
+        deferBackgroundSetup: Bool = false
     ) {
         self.defaults = defaults
         self.secrets = secrets
@@ -178,16 +193,23 @@ final class OverlayNetworkStore {
         networks = []
         if let data = defaults.data(forKey: Self.defaultsKey) {
             do {
-                let catalog = try JSONDecoder().decode(PersistedCatalog.self, from: data)
-                guard catalog.version == Self.catalogVersion else {
-                    throw OverlayNetworkStoreError.catalogUnreadable
+                let decoder = JSONDecoder()
+                if let fast = try? decoder.decode(FastPersistedCatalog.self, from: data) {
+                    guard fast.version == Self.catalogVersion else {
+                        throw OverlayNetworkStoreError.catalogUnreadable
+                    }
+                    networks = fast.networks
+                    entries = fast.networks.map(PersistedNetworks.Entry.known)
+                } else {
+                    let catalog = try decoder.decode(PersistedCatalog.self, from: data)
+                    guard catalog.version == Self.catalogVersion else {
+                        throw OverlayNetworkStoreError.catalogUnreadable
+                    }
+                    entries = catalog.networks.entries
+                    networks = entries.compactMap(\.knownNetwork)
                 }
-                entries = catalog.networks.entries
-                networks = entries.compactMap(\.knownNetwork)
             } catch {
                 catalogLoadError = .catalogUnreadable
-                // The runtime reports its own reason instead of treating
-                // every network as removed, and deletes no state.
                 runtime.markCatalogUnreadable()
                 return
             }
@@ -195,12 +217,20 @@ final class OverlayNetworkStore {
         knownTailscaleLogins = Set(
             (defaults.stringArray(forKey: Self.knownLoginsKey) ?? []).compactMap(UUID.init(uuidString:)))
             .intersection(networks.filter { $0.kind == .tailscale }.map(\.id))
-        if networks.contains(where: { $0.kind == .zerotier }) {
-            migrateLegacyZeroTierPlanet()
-        }
-        publish()
-        if networks.contains(where: { $0.kind == .zerotier }) {
-            refreshZeroTierDeviceState()
+        let hasZeroTier = networks.contains(where: { $0.kind == .zerotier })
+        if deferBackgroundSetup {
+            publish(deferReconcile: true)
+            if hasZeroTier {
+                startDeferredZeroTierSetup()
+            }
+        } else {
+            if hasZeroTier {
+                migrateLegacyZeroTierPlanet()
+            }
+            publish()
+            if hasZeroTier {
+                refreshZeroTierDeviceState()
+            }
         }
     }
 
@@ -534,17 +564,14 @@ final class OverlayNetworkStore {
         await runtime.diagnostics(networkID: id)
     }
 
-    /// Status and details together, as the detail screen polls them.
     func refreshStatus(_ id: OverlayNetwork.ID) async {
         await refreshNodeStatus(id)
         details[id] = await runtime.details(networkID: id)
         if network(id: id)?.kind == .zerotier {
-            refreshZeroTierDeviceState()
+            await refreshZeroTierDeviceStateAsync()
         }
     }
 
-    /// Every network's status, and the details of those online, as the
-    /// network list polls them (its rows count peers).
     func refreshStatuses() async {
         for network in networks {
             await refreshNodeStatus(network.id)
@@ -552,7 +579,7 @@ final class OverlayNetworkStore {
                 details[network.id] = await runtime.details(networkID: network.id)
             }
         }
-        refreshZeroTierDeviceState()
+        await refreshZeroTierDeviceStateAsync()
     }
 
     private func refreshNodeStatus(_ id: OverlayNetwork.ID) async {
@@ -677,13 +704,12 @@ final class OverlayNetworkStore {
         }
     }
 
-    /// Builds before per-network planets kept one custom planet for the
-    /// device. It moves into every ZeroTier network that has none — the
-    /// planet they all used — and the device-wide file goes. A file that is
-    /// not a planet is dropped; one that cannot be saved into the catalog
-    /// stays for the next launch.
     private func migrateLegacyZeroTierPlanet() {
         guard let planet = runtime.legacyZeroTierPlanet() else { return }
+        applyLegacyZeroTierPlanet(planet)
+    }
+
+    private func applyLegacyZeroTierPlanet(_ planet: Data) {
         if (try? Self.validateZeroTierPlanet(planet)) != nil {
             var migrated = false
             for index in networks.indices {
@@ -710,13 +736,45 @@ final class OverlayNetworkStore {
         runtime.removeLegacyZeroTierPlanet()
     }
 
-    /// Re-reads the device-wide ZeroTier state: the identity a node may
-    /// have minted and saved since.
+    private func startDeferredZeroTierSetup() {
+        let runtime = self.runtime
+        let secrets = self.secrets
+        Task { [weak self] in
+            let (planet, nodeID) = await Task.detached(priority: .utility) {
+                let planet = runtime.legacyZeroTierPlanet()
+                let identity = (try? secrets.read(account: OverlaySecretAccount.zeroTierIdentity)) ?? nil
+                let nodeID = identity.flatMap(ZeroTierIdentity.nodeID(of:))
+                return (planet, nodeID)
+            }.value
+            guard let self else { return }
+            if let planet {
+                self.applyLegacyZeroTierPlanet(planet)
+            }
+            if self.zeroTierIdentityNodeID == nil, let nodeID {
+                self.zeroTierIdentityNodeID = nodeID
+                self.zeroTierIdentityDeferred = false
+            }
+        }
+    }
+
     private func refreshZeroTierDeviceState() {
         if zeroTierIdentityNodeID == nil,
             let identity = (try? secrets.read(account: OverlaySecretAccount.zeroTierIdentity)) ?? nil,
             let nodeID = ZeroTierIdentity.nodeID(of: identity)
         {
+            zeroTierIdentityNodeID = nodeID
+            zeroTierIdentityDeferred = false
+        }
+    }
+
+    private func refreshZeroTierDeviceStateAsync() async {
+        guard zeroTierIdentityNodeID == nil else { return }
+        let secrets = self.secrets
+        let nodeID = await Task.detached(priority: .utility) {
+            let identity = (try? secrets.read(account: OverlaySecretAccount.zeroTierIdentity)) ?? nil
+            return identity.flatMap(ZeroTierIdentity.nodeID(of:))
+        }.value
+        if zeroTierIdentityNodeID == nil, let nodeID {
             zeroTierIdentityNodeID = nodeID
             zeroTierIdentityDeferred = false
         }
@@ -752,7 +810,7 @@ final class OverlayNetworkStore {
             forKey: Self.defaultsKey)
     }
 
-    private func publish() {
+    private func publish(deferReconcile: Bool = false) {
         runtime.publish(
             networks.map {
                 OverlayNetworkRuntime.Published(
@@ -761,7 +819,15 @@ final class OverlayNetworkStore {
                     secretRevision: secretRevisions[$0.id] ?? 0)
             },
             reserving: Set(entries.compactMap(\.unknownID)))
+        deferredReconcileTask?.cancel()
+        deferredReconcileTask = nil
         let runtime = runtime
-        Task { await runtime.reconcile() }
+        if deferReconcile {
+            deferredReconcileTask = Task.detached(priority: .utility) {
+                await runtime.reconcile(after: .seconds(2))
+            }
+        } else {
+            Task { await runtime.reconcile() }
+        }
     }
 }

@@ -356,14 +356,35 @@ struct UsageWidgetScope: Equatable, Sendable {
 
 /// The snapshot's file in the app group the widget extension shares.
 struct UsageWidgetSnapshotStore: Sendable {
-    /// The kinds the app asks WidgetKit to reload after a write.
     static let usageKind = "dev.bybee.heeler.usage"
     static let limitsKind = "dev.bybee.heeler.usage-limits"
 
-    /// Injectable for tests; the production value is the shared app-group
-    /// container.
-    var containerURL: URL? = FileManager.default.containerURL(
-        forSecurityApplicationGroupIdentifier: NotificationKeyStore.sharedAccessGroup)
+    private enum ContainerLocation: Sendable {
+        case sharedAppGroup
+        case explicit(URL?)
+    }
+
+    private var location: ContainerLocation
+
+    var containerURL: URL? {
+        get {
+            switch location {
+            case .sharedAppGroup: SharedAppGroupContainer.sharedURL
+            case .explicit(let url): url
+            }
+        }
+        set {
+            location = .explicit(newValue)
+        }
+    }
+
+    init() {
+        location = .sharedAppGroup
+    }
+
+    init(containerURL: URL?) {
+        location = .explicit(containerURL)
+    }
 
     private var fileURL: URL? {
         containerURL?.appendingPathComponent("usage-widgets.json")

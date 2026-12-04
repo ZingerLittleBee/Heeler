@@ -43,6 +43,11 @@ enum LiveActivityRequestError: Error, Sendable, Equatable {
 @MainActor
 protocol LiveActivityControlling: AnyObject {
     var areEnabled: Bool { get }
+    var usesAsyncQueries: Bool { get }
+
+    func loadCurrentActivities() async -> [LiveActivitySnapshot]
+
+    func loadAreEnabled() async -> Bool
 
     func request(
         attributes: AgentActivityAttributes,
@@ -64,6 +69,18 @@ protocol LiveActivityControlling: AnyObject {
     func stateUpdates(for handle: LiveActivityHandle) -> AsyncStream<LiveActivityRunState>
 }
 
+extension LiveActivityControlling {
+    var usesAsyncQueries: Bool { false }
+
+    func loadCurrentActivities() async -> [LiveActivitySnapshot] {
+        currentActivities()
+    }
+
+    func loadAreEnabled() async -> Bool {
+        areEnabled
+    }
+}
+
 #if canImport(ActivityKit)
 /// Production ActivityKit adapter: one `Activity<AgentActivityAttributes>`
 /// per Host, started with `pushType: .token` so the plugin can push updates
@@ -81,16 +98,41 @@ final class ActivityKitLiveActivityController: LiveActivityControlling {
         enablementTask?.cancel()
     }
 
+    var usesAsyncQueries: Bool { true }
+
     var areEnabled: Bool {
         if let cachedAreEnabled { return cachedAreEnabled }
         let initial = Self.readAreEnabled()
         cachedAreEnabled = initial
-        enablementTask = Task { [weak self] in
+        startEnablementObserverIfNeeded()
+        return initial
+    }
+
+    func loadAreEnabled() async -> Bool {
+        if let cachedAreEnabled { return cachedAreEnabled }
+        let initial = await Task.detached(priority: .utility) {
+            Self.readAreEnabled()
+        }.value
+        if cachedAreEnabled == nil {
+            cachedAreEnabled = initial
+        }
+        startEnablementObserverIfNeeded()
+        return cachedAreEnabled ?? initial
+    }
+
+    func loadCurrentActivities() async -> [LiveActivitySnapshot] {
+        await Task.detached(priority: .utility) {
+            Self.readCurrentActivities()
+        }.value
+    }
+
+    private func startEnablementObserverIfNeeded() {
+        guard enablementTask == nil else { return }
+        enablementTask = Task.detached(priority: .utility) { [weak self] in
             await Self.observeEnablement { enabled in
                 self?.cachedAreEnabled = enabled
             }
         }
-        return initial
     }
 
     nonisolated private static func readAreEnabled() -> Bool {
@@ -144,6 +186,10 @@ final class ActivityKitLiveActivityController: LiveActivityControlling {
     }
 
     func currentActivities() -> [LiveActivitySnapshot] {
+        Self.readCurrentActivities()
+    }
+
+    nonisolated private static func readCurrentActivities() -> [LiveActivitySnapshot] {
         Self.systemActivities().compactMap { activity in
             guard let hostID = UUID(uuidString: activity.attributes.hostID) else { return nil }
             return LiveActivitySnapshot(id: activity.id, hostID: hostID, state: Self.runState(activity.activityState))

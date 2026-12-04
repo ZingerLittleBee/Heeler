@@ -27,15 +27,33 @@ final class SnippetStore {
         let snippets: [Snippet]
     }
 
-    private(set) var snippets: [Snippet]
-    private(set) var catalogLoadError: SnippetStoreError?
-    // UserDefaults is documented thread-safe; Sendable modulo that promise.
+    private var revision: UInt64 = 0
+    @ObservationIgnored private var isLoaded = false
+    @ObservationIgnored private var loadedSnippets: [Snippet] = []
+    @ObservationIgnored private var loadedCatalogLoadError: SnippetStoreError?
     @ObservationIgnored private nonisolated(unsafe) let defaults: UserDefaults
+
+    var snippets: [Snippet] {
+        _ = revision
+        ensureLoaded()
+        return loadedSnippets
+    }
+
+    var catalogLoadError: SnippetStoreError? {
+        _ = revision
+        ensureLoaded()
+        return loadedCatalogLoadError
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+    }
+
+    private func ensureLoaded() {
+        guard !isLoaded else { return }
+        isLoaded = true
         guard let data = defaults.data(forKey: Self.defaultsKey) else {
-            snippets = []
+            loadedSnippets = []
             return
         }
         do {
@@ -43,63 +61,70 @@ final class SnippetStore {
             guard catalog.version == Self.catalogVersion else {
                 throw SnippetStoreError.catalogUnreadable
             }
-            snippets = catalog.snippets
+            loadedSnippets = catalog.snippets
         } catch {
-            snippets = []
-            catalogLoadError = .catalogUnreadable
+            loadedSnippets = []
+            loadedCatalogLoadError = .catalogUnreadable
         }
     }
 
     func add(_ snippet: Snippet) throws {
+        ensureLoaded()
         try ensureCatalogIsWritable()
-        snippets.append(snippet)
+        loadedSnippets.append(snippet)
         try persist()
+        revision &+= 1
     }
 
     func update(_ snippet: Snippet) throws {
+        ensureLoaded()
         try ensureCatalogIsWritable()
-        guard let index = snippets.firstIndex(where: { $0.id == snippet.id }) else {
+        guard let index = loadedSnippets.firstIndex(where: { $0.id == snippet.id }) else {
             throw SnippetStoreError.unknownSnippet
         }
-        snippets[index] = snippet
+        loadedSnippets[index] = snippet
         try persist()
+        revision &+= 1
     }
 
     func remove(_ id: Snippet.ID) throws {
+        ensureLoaded()
         try ensureCatalogIsWritable()
-        guard let index = snippets.firstIndex(where: { $0.id == id }) else {
+        guard let index = loadedSnippets.firstIndex(where: { $0.id == id }) else {
             throw SnippetStoreError.unknownSnippet
         }
-        snippets.remove(at: index)
+        loadedSnippets.remove(at: index)
         try persist()
+        revision &+= 1
     }
 
     func move(fromOffsets source: IndexSet, toOffset destination: Int) throws {
+        ensureLoaded()
         try ensureCatalogIsWritable()
-        snippets.move(fromOffsets: source, toOffset: destination)
+        loadedSnippets.move(fromOffsets: source, toOffset: destination)
         try persist()
+        revision &+= 1
     }
 
-    /// Case- and diacritic-insensitive match over both the Title and the body,
-    /// because a user searching for "review" may have written it in either.
     func matching(_ query: String) -> [Snippet] {
+        let all = snippets
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return snippets }
-        return snippets.filter { snippet in
+        guard !trimmed.isEmpty else { return all }
+        return all.filter { snippet in
             snippet.title.localizedStandardContains(trimmed)
                 || snippet.body.localizedStandardContains(trimmed)
         }
     }
 
     private func ensureCatalogIsWritable() throws {
-        if catalogLoadError != nil {
+        if loadedCatalogLoadError != nil {
             throw SnippetStoreError.catalogUnreadable
         }
     }
 
     private func persist() throws {
         let encoded = try JSONEncoder().encode(
-            PersistedCatalog(version: Self.catalogVersion, snippets: snippets))
+            PersistedCatalog(version: Self.catalogVersion, snippets: loadedSnippets))
         defaults.set(encoded, forKey: Self.defaultsKey)
     }
 }
