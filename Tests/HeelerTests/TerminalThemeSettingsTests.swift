@@ -1,6 +1,5 @@
 import Foundation
 import GhosttyTerminal
-import GhosttyTheme
 import SwiftUI
 import Testing
 
@@ -70,14 +69,14 @@ struct TerminalThemeSettingsTests {
     /// however its source did.
     @Test func reportedColorsAreInTheFormACoreTakes() {
         let written = TerminalThemeColors(
-            GhosttyThemeDefinition(
+            TerminalThemeDefinition(
                 name: "Written", background: "282A36", foreground: " #F8F8F2 ", cursorColor: "ff0000"))
         #expect(written.background == "#282a36")
         #expect(written.foreground == "#f8f8f2")
         #expect(written.cursor == "#ff0000")
 
         let unusable = TerminalThemeColors(
-            GhosttyThemeDefinition(name: "Unusable", background: "fff", foreground: "zzzzzz"))
+            TerminalThemeDefinition(name: "Unusable", background: "fff", foreground: "zzzzzz"))
         #expect(unusable.background == nil)
         #expect(unusable.foreground == nil)
         #expect(unusable.cursor == nil)
