@@ -234,6 +234,12 @@ final class AgentRowChanges {
             self?.recordBranch(from: completed, for: id)
             self?.shareCompletedRead(from: completed, hostID: id.hostID)
         }
+        for (siblingID, siblingEntry) in entries where siblingID.hostID == id.hostID {
+            if siblingEntry.store.isFreshForSeed {
+                store.adoptFreshSiblingRead(of: siblingEntry.store)
+                if store.readAt != nil { break }
+            }
+        }
         recordBranch(from: store, for: id)
         entries[agent.id] = entry
         return entry

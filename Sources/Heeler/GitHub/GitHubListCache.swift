@@ -44,6 +44,7 @@ actor FileGitHubListCache: GitHubListCache {
     private let now: @Sendable () -> Date
     private var allowedHosts: Set<UUID>?
     private var pruned = false
+    private var pruneScheduled = false
 
     init(
         root: URL = FileGitHubListCache.defaultRoot,
@@ -63,22 +64,40 @@ actor FileGitHubListCache: GitHubListCache {
     }
 
     func load(_ hostID: UUID) -> GitHubList? {
-        if !pruned { prune() }
         let url = fileURL(hostID)
+        if !pruned,
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+            modified < now().addingTimeInterval(-maxAge)
+        {
+            removeFile(url)
+            schedulePruneIfNeeded()
+            return nil
+        }
         let data: Data
         do {
             data = try Data(contentsOf: url)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            schedulePruneIfNeeded()
             return nil
         } catch {
             Self.logFailure("read", error)
+            schedulePruneIfNeeded()
             return nil
         }
+        schedulePruneIfNeeded()
         guard let list = try? Self.decoder.decode(GitHubList.self, from: data) else {
             removeFile(url)
             return nil
         }
         return list
+    }
+
+    private func schedulePruneIfNeeded() {
+        guard !pruned, !pruneScheduled else { return }
+        pruneScheduled = true
+        Task(priority: .utility) { [weak self] in
+            await self?.prune()
+        }
     }
 
     func save(_ list: GitHubList, for hostID: UUID) {

@@ -59,12 +59,9 @@ final class AgentSessionUsageStore {
     /// follower on a path change but does not wait for it, and its read may
     /// still land after the new path's totals are in place.
     @ObservationIgnored private var refreshGeneration: UInt64 = 0
-    /// When the config was last read, nil until it has been.
     @ObservationIgnored private var configReadAt: ContinuousClock.Instant?
+    @ObservationIgnored private var configPath: String?
 
-    /// Reads whatever was appended since the last refresh and folds every
-    /// complete line among it. `read` is the caller's transport borrow,
-    /// resolved per call so a reconnect cannot leave a stale one behind.
     func refresh(
         path: String,
         read: (RemoteFileRange) async throws -> RemoteFileSlice,
@@ -73,13 +70,23 @@ final class AgentSessionUsageStore {
         refreshGeneration &+= 1
         let generation = refreshGeneration
         if path != followedPath {
-            clear()
+            let nextConfigPath = AgentSessionConfig.configPath(forSessionFile: path)
+            if nextConfigPath != nil, nextConfigPath == configPath {
+                fileIsMissing = false
+                restart()
+            } else {
+                clear()
+            }
             followedPath = path
         }
         await refreshConfigIfDue(sessionPath: path, generation: generation, read: read)
         guard generation == refreshGeneration, !Task.isCancelled else { return }
         await follow(path: path, generation: generation, read: read)
         guard generation == refreshGeneration, !Task.isCancelled else { return }
+        if let selector = usage.modelSelector, let known = contextWindows[selector] {
+            contextWindow = known
+            return
+        }
         if let resolveContextWindow {
             await resolveContextWindowIfNeeded(generation: generation, resolve: resolveContextWindow)
         }
@@ -124,13 +131,15 @@ final class AgentSessionUsageStore {
                 restart()
                 continue
             }
+            if slice.data.isEmpty {
+                isCaughtUp = true
+                return
+            }
             offset += UInt64(slice.data.count)
             budget -= slice.data.count
             pending.append(slice.data)
             await foldCompleteLines(generation: generation)
             guard generation == refreshGeneration, !Task.isCancelled else { return }
-            // A short read is the end of the file: stop here instead of issuing
-            // another round trip that could only return nothing.
             if slice.data.count < maxBytes {
                 isCaughtUp = true
                 return
@@ -139,13 +148,11 @@ final class AgentSessionUsageStore {
         }
     }
 
-    /// Drops the followed file and its totals. The screen calls this when the
-    /// focused Agent has no session path, so a previous Agent's figures cannot
-    /// outlive the switch.
     func clear() {
         followedPath = nil
         showsTokenRate = false
         configReadAt = nil
+        configPath = nil
         fileIsMissing = false
         restart()
     }
@@ -192,6 +199,7 @@ final class AgentSessionUsageStore {
         }
         guard let configPath = AgentSessionConfig.configPath(forSessionFile: sessionPath) else {
             showsTokenRate = false
+            self.configPath = nil
             configReadAt = .now
             return
         }
@@ -204,6 +212,7 @@ final class AgentSessionUsageStore {
         }
         guard generation == refreshGeneration, !Task.isCancelled else { return }
         showsTokenRate = slice.length != nil && AgentSessionConfig.showsTokenRate(in: slice.data)
+        self.configPath = configPath
         configReadAt = .now
     }
 

@@ -257,8 +257,11 @@ final class ConsoleStore {
     /// The connection on which each record's gh last needed the macOS
     /// desktop session, by its transport generation.
     @ObservationIgnored private var gitHubDesktopRoutes: [Host.ID: UInt64] = [:]
-    /// Reads made only because a widget's figures went stale, per Host.
     @ObservationIgnored private var widgetUsageRefreshes: [Host.ID: (id: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var publishedUsageWidgetsInRebuild = false
+    @ObservationIgnored private let integrationReadCache = HostIntegrationReadCache()
+    private static let widgetUsageGraceDelay: Duration = .milliseconds(500)
+    private static let warmTimelinePrefetchLimit = 3
     @ObservationIgnored private var catalog: [Host] = []
     @ObservationIgnored private let terminalBudget: TerminalRetentionBudget
     let terminalConnections: TerminalConnectionPool
@@ -478,33 +481,37 @@ final class ConsoleStore {
                 rex.adoptSocket(of: host)
             }
         }
+        var retainedHostsToSweep: Set<Host.ID>?
         if let hostsOutOfSight {
             let retained = hostsOutOfSight.union(hosts.lazy.filter { $0.serverKind == .herdrCore }.map(\.id))
-            // A tmux or Rex Host's server instance is kept where a core Host's core id is.
             coreHostMemory.retainHosts(
                 retained.union(hosts.lazy.filter { $0.serverKind == .tmux || $0.serverKind == .rex }.map(\.id)))
             harnessEdits.retainHosts(retained)
             let retainedHosts = hostsOutOfSight.union(catalogHosts.map(\.id))
             pendingTitleRenames.retainHosts(retainedHosts)
-            // Never sweep on-device caches to an empty set on a cold empty
-            // launch: removed Hosts clear their caches on removal, and a
-            // transient empty read before any Host was seen must not wipe saved
-            // Chats or downloaded files.
             if !retainedHosts.isEmpty || hasSeenCatalogHosts {
                 unsentText.retainHosts(retainedHosts)
                 dismissedLaunchNotices.retainHosts(retainedHosts)
                 followRecords.retainHosts(retainedHosts)
-                chatCacheRetention = Task { [previous = chatCacheRetention, chatCache, hostFileCache] in
-                    await previous?.value
-                    await chatCache.retainHosts(retainedHosts)
-                    await hostFileCache.retainHosts(retainedHosts)
-                }
+                retainedHostsToSweep = retainedHosts
             }
         }
         if !catalogHosts.isEmpty {
             hasSeenCatalogHosts = true
         }
         cachedChats.setHosts(hosts)
+        if let retainedHostsToSweep {
+            let previous = chatCacheRetention
+            let chatCache = chatCache
+            let hostFileCache = hostFileCache
+            let cachedChats = cachedChats
+            chatCacheRetention = Task.detached(priority: .utility) {
+                await previous?.value
+                await cachedChats.settled()
+                await chatCache.retainHosts(retainedHostsToSweep)
+                await hostFileCache.retainHosts(retainedHostsToSweep)
+            }
+        }
         gitHub.setCatalog(catalogHosts, hostsOutOfSight: hostsOutOfSight)
         for id in projections.keys where incoming[id] != projections[id]?.host {
             chatPrefetchTasks[id]?.cancel()
@@ -538,6 +545,7 @@ final class ConsoleStore {
             agyTitles.invalidateHost(id)
             cancelPendingTitleRenameWork(on: id)
             agentUsageStores.removeValue(forKey: id)?.invalidate()
+            invalidateHostIntegrationCaches(for: id)
             hostAccountsStores.removeValue(forKey: id)
             widgetUsageRefreshes.removeValue(forKey: id)?.task.cancel()
             terminalSnapshotRevisions[id] = nil
@@ -557,7 +565,7 @@ final class ConsoleStore {
             startProjection(for: host)
         }
         rebuild()
-        if hostsOutOfSight != nil || !catalog.isEmpty {
+        if !publishedUsageWidgetsInRebuild, hostsOutOfSight != nil || !catalog.isEmpty {
             publishUsageWidgets()
         }
     }
@@ -3259,6 +3267,7 @@ final class ConsoleStore {
         #endif
         let span = PerfTrace.begin("console.rebuild")
         isRebuilding = true
+        publishedUsageWidgetsInRebuild = false
         defer {
             isRebuilding = false
             PerfTrace.end(span)
@@ -3316,15 +3325,23 @@ final class ConsoleStore {
                 nextStatuses[id] = projection.status ?? .connecting
             }
         }
+        let previousConnected = previousStatuses.mapValues { $0 == .connected }
+        let previousWidgetReadable = Dictionary(
+            uniqueKeysWithValues: current.map { ($0.host.id, canReadUsageForWidgets($0.host.id)) })
         if hostStatuses != nextStatuses { hostStatuses = nextStatuses }
         revalidateHostsLosingAServer(from: previousStatuses, to: nextStatuses, among: current)
         for (id, store) in agentUsageStores
         where nextStatuses[id] == .connected && previousStatuses[id] != .connected {
             store.connectionBecameUsable()
         }
-        // A Host the widgets have no figures for names why: connected or not.
-        if nextStatuses.mapValues({ $0 == .connected }) != previousStatuses.mapValues({ $0 == .connected }) {
+        let nextConnected = nextStatuses.mapValues { $0 == .connected }
+        let nextWidgetReadable = Dictionary(
+            uniqueKeysWithValues: current.map { ($0.host.id, canReadUsageForWidgets($0.host.id)) })
+        if nextConnected != previousConnected {
             publishUsageWidgets()
+            publishedUsageWidgetsInRebuild = true
+            refreshStaleWidgetUsage()
+        } else if nextWidgetReadable != previousWidgetReadable {
             refreshStaleWidgetUsage()
         }
         let nextStandingFailures = Dictionary(
@@ -3383,6 +3400,9 @@ final class ConsoleStore {
                 ($0.host.id, $0.transportGeneration)
             })
         if hostConnectionGenerations != nextGenerations {
+            for (id, generation) in nextGenerations where hostConnectionGenerations[id] != generation {
+                invalidateHostIntegrationCaches(for: id)
+            }
             hostConnectionGenerations = nextGenerations
         }
         let nextAwaitingSnapshot = Set(
@@ -3450,7 +3470,14 @@ final class ConsoleStore {
             return (projection.host.id, HerdrSidebarSnapshotStore.Connection(
                 generation: generation, revision: projection.sidebarLayoutRevision))
         })
-        sidebarSnapshots.reconcile(sidebarConnections, transports: self) { [weak self] in
+        sidebarSnapshots.reconcile(
+            sidebarConnections,
+            transports: self,
+            yieldBeforeRead: { [weak self] hostID in
+                guard let self else { return }
+                await self.yieldToForegroundChatLoad(on: hostID)
+            }
+        ) { [weak self] in
             self?.rebuildAgentOrder()
         }
         let nextTerminals = current.flatMap { $0.terminalsByPane.values }.sorted { lhs, rhs in
@@ -3521,10 +3548,13 @@ final class ConsoleStore {
     }
 
     private func pruneUnsentText(scopedHostIDs: Set<Host.ID>?) {
-        let hostIDs = unsentText.hostIDs.filter { hostID in
+        let readyHostIDs = projections.keys.filter { hostID in
             scopedHostIDs?.contains(hostID) != false && hostStatuses[hostID] == .connected
                 && !hostsAwaitingSnapshot.contains(hostID) && !hostsAwaitingFreshSnapshot.contains(hostID)
         }
+        guard !readyHostIDs.isEmpty else { return }
+        let readySet = Set(readyHostIDs)
+        let hostIDs = unsentText.hostIDs.filter { readySet.contains($0) }
         guard !hostIDs.isEmpty else { return }
         let present = listedAgentIDs.union(departedAgents.map(\.id)).union(panesAwaitingForeground)
             .union(composerSessions.keys).union(chatStores.keys)
@@ -3691,8 +3721,20 @@ final class ConsoleStore {
         }
     }
 
+    func invalidateHostIntegrationCaches(for hostID: Host.ID? = nil) {
+        let cache = integrationReadCache
+        Task {
+            if let hostID {
+                await cache.invalidate(hostID: hostID)
+            } else {
+                await cache.invalidateAll()
+            }
+        }
+    }
+
     func agentUsageStore(for hostID: Host.ID) -> AgentUsageStore {
         if let store = agentUsageStores[hostID] { return store }
+        let cache = integrationReadCache
         let store = AgentUsageStore(hostID: hostID, reader: .init { [weak self] timeZone, claudeLimits, codexLimits, agyLimits in
             guard let self else { throw TransportError.cancelled }
             if let host = self.coreHost(hostID) {
@@ -3719,12 +3761,23 @@ final class ConsoleStore {
                         codexLimits: codexLimits, agyLimits: agyLimits)
                 }
             }
+            let generation =
+                self.hostConnectionGenerations[hostID] ?? self.projections[hostID]?.transportGeneration ?? 0
+            let pluginKey = HostIntegrationReadCache.PluginKey(hostID: hostID, generation: generation)
+            let cachedPlugin = await cache.resolvedPlugin(for: pluginKey)
             return try await self.withNotificationTransport(for: hostID) { transport in
                 try await AgentUsageStore.reading(
                     over: transport, timeZone: timeZone, claudeLimits: claudeLimits,
-                    codexLimits: codexLimits, agyLimits: agyLimits)
+                    codexLimits: codexLimits, agyLimits: agyLimits,
+                    cachedPlugin: cachedPlugin,
+                    onPluginResolved: { plugin in
+                        await cache.storeResolvedPlugin(plugin, for: pluginKey)
+                    })
             }
         }, limits: usageSettings.choice(for: usageRecordIDs(sharingHostWith: hostID)).limits)
+        store.onInvalidateCache = {
+            Task { await cache.invalidate(hostID: hostID) }
+        }
         store.didChange = { [weak self] in self?.publishUsageWidgets() }
         agentUsageStores[hostID] = store
         return store
@@ -3929,14 +3982,20 @@ final class ConsoleStore {
     }
 
     private func canReadUsageForWidgets(_ id: Host.ID) -> Bool {
-        hostStatuses[id] == .connected || coreHost(id) != nil || tmuxHost(id) != nil || rexHost(id) != nil
+        switch hostStatuses[id] {
+        case .connected:
+            true
+        case .reconnecting(_, _, .herdrCoreNotRunning), .failed(.hostFeatureUnavailable):
+            coreHost(id) != nil
+        case .reconnecting(_, _, .tmuxServerNotRunning):
+            tmuxHost(id) != nil
+        case .reconnecting(_, _, .rexServerNotRunning):
+            rexHost(id) != nil
+        default:
+            false
+        }
     }
 
-    /// Reads Usage again for each Host that can be read and whose widget figures
-    /// went stale, so returning to the app updates the widgets without opening
-    /// Usage. A stale Host is read through every one of its Servers, so the
-    /// widgets follow whichever one answers. Nothing is read while no Usage
-    /// widget is installed.
     private func refreshStaleWidgetUsage() {
         guard let usageWidgets, isActive, isUsageEnabled else { return }
         let recordIDs = AgentUsageHost.grouped(usageCatalog).flatMap { host -> [Host.ID] in
@@ -3956,6 +4015,9 @@ final class ConsoleStore {
                 guard await usageWidgets.widgetsInstalled(), !Task.isCancelled, let self,
                     canReadUsageForWidgets(id)
                 else { return }
+                await yieldToForegroundChatLoad(on: id)
+                try? await Task.sleep(for: Self.widgetUsageGraceDelay)
+                guard !Task.isCancelled, isActive, canReadUsageForWidgets(id) else { return }
                 await agentUsageStore(for: id).refresh()
             }
             widgetUsageRefreshes[id] = (refresh, task)
@@ -4893,6 +4955,7 @@ final class ConsoleStore {
             }
             guard chatPrefetchTasks[host.id] == nil else { continue }
             let generation = projection.transportGeneration
+            let agentOrder = Dictionary(agents.enumerated().map { ($0.element.id, $0.offset) }) { first, _ in first }
             let candidates = projection.agentsByPane.values.filter { agent in
                 let offered =
                     processBound
@@ -4902,12 +4965,17 @@ final class ConsoleStore {
                 guard ChatProgram(rawValue: agent.agent.kind).flatMap(chatAdapter)?.readsByQuery != true
                 else { return false }
                 return chatPrefetched[agent.id] != chatPrefetchKey(agent, generation: generation, scope: scope)
+            }.sorted { lhs, rhs in
+                let leftOrder = agentOrder[lhs.id] ?? Int.max
+                let rightOrder = agentOrder[rhs.id] ?? Int.max
+                if leftOrder != rightOrder { return leftOrder < rightOrder }
+                return lhs.agent.paneID < rhs.agent.paneID
             }
             guard !candidates.isEmpty else { continue }
             chatPrefetchTasks[host.id] = Task { [weak self, weak projection] in
                 guard let self, let projection else { return }
                 var needsRetry = false
-                for agent in candidates {
+                for (index, agent) in candidates.enumerated() {
                     guard !Task.isCancelled, isActive, projections[host.id] === projection,
                         projection.status == .connected, !projection.isAwaitingSnapshot,
                         projection.transportGeneration == generation, projection.chatCacheScope == scope else { break }
@@ -4932,8 +5000,13 @@ final class ConsoleStore {
                     chatPrefetched[agent.id] = key
                     chatPrefetchActiveAgent[host.id] = agent.id
                     let read = PerfTrace.beginInterval("chat.prefetch", "pane=\(agent.agent.paneID)")
+                    let shouldWarmTimeline = index < Self.warmTimelinePrefetchLimit && !hasVisibleChat(on: host.id)
                     let outcome: AgentChatStore.BindingPrefetch =
-                        if processBound { await chat.prefetchBinding() } else { .read(await chat.prefetch()) }
+                        if processBound {
+                            await chat.prefetchBinding()
+                        } else {
+                            .read(await chat.prefetch(warmTimeline: shouldWarmTimeline))
+                        }
                     PerfTrace.endInterval(
                         read, "outcome=\(outcome) entries=\(chat.conversation.transcript.entries.count)")
                     if chatPrefetchActiveAgent[host.id] == agent.id {
@@ -5195,24 +5268,40 @@ extension ConsoleStore: NotificationTransportProvider {
         for hostID: Host.ID,
         _ operation: @escaping @Sendable (any HostNotificationFiles) async throws -> ErasedSendable
     ) async throws -> ErasedSendable {
+        let cache = integrationReadCache
+        let generation = hostConnectionGenerations[hostID] ?? projections[hostID]?.transportGeneration ?? 0
         if let host = coreHost(hostID) {
+            let helperKey = HostIntegrationReadCache.HelperKey(
+                machine: HostMachine.Connection(host), generation: generation)
             return try await withCoreConnectionErased(host) { transport in
-                try await operation(HostHelperFiles(host: transport.hostHelperHost, session: host.sessionName))
+                let files = CoalescingNotificationFiles(
+                    base: HostHelperFiles(host: transport.hostHelperHost, session: host.sessionName),
+                    cache: cache, helperKey: helperKey)
+                return try await operation(files)
             }
         }
         if let host = tmuxHost(hostID) {
+            let helperKey = HostIntegrationReadCache.HelperKey(
+                machine: HostMachine.Connection(host), generation: generation)
             let projectionPaths = (projections[hostID] as? TmuxConsoleProjection)?.host.storedTmuxPaths
             return try await withTmuxConnectionErased(host) { transport in
                 let paths = await transport.hostFacts().paths ?? projectionPaths ?? host.storedTmuxPaths
-                return try await operation(
-                    HostHelperFiles(
+                let files = CoalescingNotificationFiles(
+                    base: HostHelperFiles(
                         host: transport.hostHelperHost, tmuxSocket: host.tmuxSocketName,
-                        tmuxPaths: paths))
+                        tmuxPaths: paths),
+                    cache: cache, helperKey: helperKey)
+                return try await operation(files)
             }
         }
         if let host = rexHost(hostID) {
+            let helperKey = HostIntegrationReadCache.HelperKey(
+                machine: HostMachine.Connection(host), generation: generation)
             return try await withRexHelperConnectionErased(host) { helperHost, _, rexSocket in
-                try await operation(HostHelperFiles(host: helperHost, rexSocket: rexSocket))
+                let files = CoalescingNotificationFiles(
+                    base: HostHelperFiles(host: helperHost, rexSocket: rexSocket),
+                    cache: cache, helperKey: helperKey)
+                return try await operation(files)
             }
         }
         return try await projection(for: hostID).withNotificationTransport { transport in
@@ -5730,5 +5819,115 @@ extension ConsoleStore {
             }
         }
         return holders
+    }
+}
+
+private actor HostIntegrationReadCache {
+    struct HelperKey: Hashable, Sendable {
+        let machine: HostMachine.Connection
+        let generation: UInt64
+    }
+
+    struct PluginKey: Hashable, Sendable {
+        let hostID: Host.ID
+        let generation: UInt64
+    }
+
+    private static let pluginTTL: Duration = .seconds(60)
+    private var helperInFlight: [HelperKey: (id: UUID, task: Task<HostHelperReading?, any Error>)] = [:]
+    private var resolvedPlugins: [PluginKey: (plugin: AgentUsageStore.ResolvedPlugin, resolvedAt: ContinuousClock.Instant)] = [:]
+
+    func coalesceHostHelper(
+        key: HelperKey,
+        fetch: @escaping @Sendable () async throws -> HostHelperReading?
+    ) async throws -> HostHelperReading? {
+        if let existing = helperInFlight[key] {
+            return try await existing.task.value
+        }
+        let id = UUID()
+        let task = Task { try await fetch() }
+        helperInFlight[key] = (id, task)
+        defer {
+            if helperInFlight[key]?.id == id {
+                helperInFlight[key] = nil
+            }
+        }
+        return try await task.value
+    }
+
+    func resolvedPlugin(for key: PluginKey) -> AgentUsageStore.ResolvedPlugin? {
+        guard let entry = resolvedPlugins[key], entry.resolvedAt.duration(to: .now) < Self.pluginTTL else {
+            return nil
+        }
+        return entry.plugin
+    }
+
+    func storeResolvedPlugin(_ plugin: AgentUsageStore.ResolvedPlugin?, for key: PluginKey) {
+        if let plugin {
+            resolvedPlugins[key] = (plugin, .now)
+        } else {
+            resolvedPlugins[key] = nil
+        }
+    }
+
+    func invalidate(hostID: Host.ID) {
+        resolvedPlugins = resolvedPlugins.filter { $0.key.hostID != hostID }
+    }
+
+    func invalidateAll() {
+        resolvedPlugins.removeAll()
+        helperInFlight.removeAll()
+    }
+}
+
+private struct CoalescingNotificationFiles: HostNotificationFiles {
+    let base: any HostNotificationFiles
+    let cache: HostIntegrationReadCache
+    let helperKey: HostIntegrationReadCache.HelperKey
+
+    func readNotificationRegistration() async throws -> Data? {
+        try await base.readNotificationRegistration()
+    }
+
+    func replaceNotificationRegistration(_ contents: Data) async throws {
+        try await base.replaceNotificationRegistration(contents)
+    }
+
+    func readNotificationConfig() async throws -> Data? {
+        try await base.readNotificationConfig()
+    }
+
+    func replaceNotificationConfig(_ contents: Data) async throws {
+        try await base.replaceNotificationConfig(contents)
+    }
+
+    func readAgentUsage(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool, pluginRoot: String
+    ) async throws -> AgentUsageReport {
+        try await base.readAgentUsage(
+            timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
+            agyLimits: agyLimits, pluginRoot: pluginRoot)
+    }
+
+    func readUsageAccountFile() async throws -> Data? {
+        try await base.readUsageAccountFile()
+    }
+
+    func replaceUsageAccountFile(_ contents: Data) async throws {
+        try await base.replaceUsageAccountFile(contents)
+    }
+
+    func readHostHelper() async throws -> HostHelperReading? {
+        try await cache.coalesceHostHelper(key: helperKey) { [base] in
+            try await base.readHostHelper()
+        }
+    }
+
+    func replaceSeenMarks(_ contents: Data, keyID: String) async throws {
+        try await base.replaceSeenMarks(contents, keyID: keyID)
+    }
+
+    func removeSeenMarks(keyID: String) async throws {
+        try await base.removeSeenMarks(keyID: keyID)
     }
 }
