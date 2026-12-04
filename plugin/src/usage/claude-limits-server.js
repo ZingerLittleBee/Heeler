@@ -14,7 +14,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
  * use. Null when herdr cannot invoke the action, so the caller reads in place.
  * The request names an added Account's directory, or none for the Default.
  */
-export async function readClaudeLimitsInServer(runtime, directory, version, { account, socketPath, wait = () => sleep(100) }) {
+export async function readClaudeLimitsInServer(runtime, directory, version, { account, socketPath, wait = () => sleep(25) }) {
   if (typeof runtime.herdr !== "string" || !runtime.herdr.startsWith("/")) return null;
   const token = randomUUID();
   writeJSON(join(directory, REQUEST), { token, version: Array.isArray(version) ? version : null,
@@ -25,8 +25,7 @@ export async function readClaudeLimitsInServer(runtime, directory, version, { ac
       timeout: 5_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024,
     }, error => resolve(!error)));
   if (!invoked) { rmSync(join(directory, REQUEST), { force: true }); return null; }
-  // The action's own request is bounded by 15 seconds after a 5-second version check.
-  for (let attempt = 0; attempt < 250; attempt++) {
+  for (let attempt = 0; attempt < 1000; attempt++) {
     const answer = readJSON(join(directory, READING));
     if (answer?.token === token && typeof answer.reading?.state === "string") return answer.reading;
     await wait();

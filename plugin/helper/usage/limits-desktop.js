@@ -53,7 +53,7 @@ async function readInDesktop(runtime, directory, { program, request, requestFile
   try {
     await launchctl(["bootout", service]);
     if (!await launchctl(["bootstrap", domain, plist])) return null;
-    for (let attempt = 0; attempt < 250; attempt++) {
+    for (let attempt = 0; attempt < 1000; attempt++) {
       const answer = readJSON(join(directory, readingFile));
       if (answer?.token === token && typeof answer.reading?.state === "string") return answer.reading;
       await wait();
@@ -66,7 +66,7 @@ async function readInDesktop(runtime, directory, { program, request, requestFile
   }
 }
 
-export async function readAgyLimitsInDesktop(runtime, directory, version, { configDirectory, wait = () => sleep(100) }) {
+export async function readAgyLimitsInDesktop(runtime, directory, version, { configDirectory, wait = () => sleep(25) }) {
   if (!absolute(configDirectory) || !absolute(runtime.node)
       || !agyExecutable(runtime) || !Array.isArray(version) || agyAtOrBefore(version)) return null;
   return readInDesktop(runtime, directory, { program: "agy", request: { version },
@@ -74,7 +74,7 @@ export async function readAgyLimitsInDesktop(runtime, directory, version, { conf
 }
 
 export async function readClaudeLimitsInDesktop(runtime, directory, version, {
-  account, configDirectory, accountsDirectory, wait = () => sleep(100) }) {
+  account, configDirectory, accountsDirectory, wait = () => sleep(25) }) {
   if (!absolute(configDirectory) || !absolute(accountsDirectory) || !absolute(runtime.node) || !absolute(runtime.claude)) return null;
   return readInDesktop(runtime, directory, { program: "claude",
     request: { version: Array.isArray(version) ? version : null, directory: account.isDefault ? null : account.directory },
