@@ -42,6 +42,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
     /// Until the server that answered has listed its terminals, nothing says
     /// what the Host runs.
     private(set) var isAwaitingSnapshot = true
+    var isAwaitingCheckouts: Bool { checkoutTask != nil || (kernel == nil && kernelTask != nil) }
     /// Listed terminals whose foreground this connection has yet to read. The
     /// first inventory lists every terminal before its details answer, so
     /// one of these may host the Agent a restored detail names.
@@ -412,7 +413,11 @@ final class RexConsoleProjection: ConsoleHostProjection {
             }
             guard let self, !Task.isCancelled else { return }
             kernelTask = nil
-            guard !hasEnded, kernel == nil, let found else { return }
+            guard !hasEnded, kernel == nil else { return }
+            guard let found else {
+                onChange()
+                return
+            }
             kernel = found
             memory.noteKernel(found, for: host.id)
             inventoryReplacements &+= 1
@@ -1413,9 +1418,18 @@ final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     private func fetchCheckouts(_ directories: [String], generation: Int) async {
+        defer {
+            if generation == checkoutRefresh {
+                checkoutTask = nil
+            }
+        }
         guard !hasEnded, supportsProjectOperations else { return }
         guard let (_, projects) = try? await projectConnection() else {
             for path in directories { askedCheckouts.remove(path) }
+            if generation == checkoutRefresh {
+                checkoutTask = nil
+                onChange()
+            }
             return
         }
         var noted = false
@@ -1435,8 +1449,11 @@ final class RexConsoleProjection: ConsoleHostProjection {
                 for path in batch { askedCheckouts.remove(path) }
             }
         }
-        guard noted, !hasEnded, generation == checkoutRefresh else { return }
-        rebuildRows()
+        guard !hasEnded, generation == checkoutRefresh else { return }
+        checkoutTask = nil
+        if noted {
+            rebuildRows()
+        }
         onChange()
     }
     /// Done is per device, as `setAgentShown` reads it: nothing to tell the

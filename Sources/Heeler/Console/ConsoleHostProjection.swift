@@ -26,6 +26,7 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     /// Kind that lists a Pane before it reads what holds it. Whether one
     /// hosts an Agent is not known either way, so a detail open on one waits.
     var panesAwaitingForeground: Set<String> { get }
+    var isAwaitingCheckouts: Bool { get }
     /// A slow connection is being probed, so input pauses.
     var isCheckingConnection: Bool { get }
     var workspaces: [ConsoleWorkspace] { get }
@@ -299,6 +300,8 @@ extension ConsoleHostProjection {
     var sidebarLayoutRevision: UInt64 { 0 }
 
     var panesAwaitingForeground: Set<String> { [] }
+
+    var isAwaitingCheckouts: Bool { false }
 
     /// Until a snapshot proves what the Host runs, its Console rows may be saved
     /// Chat entries, on a Host that offers Chat at all.
