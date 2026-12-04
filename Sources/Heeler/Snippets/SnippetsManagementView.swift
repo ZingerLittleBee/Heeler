@@ -90,13 +90,15 @@ private struct SnippetRow: View {
             Text(snippet.displayTitle)
                 .font(.body.weight(.medium))
                 .foregroundStyle(.primary)
-                .lineLimit(1)
+                .lineLimit(snippet.displaySubtitle == nil ? 3 : 1)
+                .multilineTextAlignment(.leading)
             if let subtitle = snippet.displaySubtitle {
                 Text(subtitle)
                     .font(.caption)
                     .fontDesign(.monospaced)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                    .multilineTextAlignment(.leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
