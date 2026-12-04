@@ -367,6 +367,7 @@ private struct ChangesSectionHeader: View {
 struct ChangesFileRow: View {
     let file: ChangedFile
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .caption) private var detailMinimumWidth: CGFloat = 60
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -377,12 +378,18 @@ struct ChangesFileRow: View {
                         detail
                     }
                     .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                } else if file.rowDetail != nil {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            name
+                                .layoutPriority(1)
+                            detail
+                                .frame(idealWidth: detailMinimumWidth, alignment: .leading)
+                        }
                         name
-                            .layoutPriority(1)
-                        detail
                     }
+                } else {
+                    name
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
