@@ -1,34 +1,23 @@
 import CHeelerSSHSupport
 import CLibSSH2
 import Darwin
+import Dispatch
 import Foundation
 import Synchronization
 
-/// Releases the operations blocked on one libssh2 session as soon as another
-/// operation has taken bytes off the socket they share.
-///
-/// libssh2 multiplexes every channel over a single socket and buffers whatever
-/// it decrypts, so an operation reading its own channel also consumes the
-/// packets the other channels are blocked on. The socket is then empty and has
-/// no edge left to report: a wait armed purely on socket readiness sleeps out
-/// its whole deadline on bytes that already arrived. Every wait therefore
-/// captures the session's receive count before it lets another operation run,
-/// and is released the moment that count moves.
-///
-/// Counting receives rather than signalling on every handover is what keeps
-/// this from becoming a spin. An operation that retries and finds nothing
-/// takes no bytes off the socket, so it wakes nobody, and the number of
-/// wakeups stays bounded by the traffic that actually arrived.
 final class SessionActivity: @unchecked Sendable {
     private struct Registration {
         let id: ObjectIdentifier
         let waiter: DispatchWaiter
         let token: UInt64
+        let isInteractive: Bool
     }
 
     private let lock = NSLock()
-    private var receiveCount: UInt64 = 0
-    private var generation: UInt64 = 0
+    private let _receiveCount = Atomic<UInt64>(0)
+    private let _generation = Atomic<UInt64>(0)
+    private let _hasRegistrations = Atomic<Bool>(false)
+    private let _lastReceiveUptimeNanos = Atomic<UInt64>(0)
     private var registrations: [Registration] = []
     private let _wireBytesReceived = Atomic<UInt64>(0)
     private let _wireBytesSent = Atomic<UInt64>(0)
@@ -39,29 +28,29 @@ final class SessionActivity: @unchecked Sendable {
     var wireBytesSent: UInt64 { _wireBytesSent.load(ordering: .relaxed) }
     var receiveCalls: UInt64 { _receiveCalls.load(ordering: .relaxed) }
     var sendCalls: UInt64 { _sendCalls.load(ordering: .relaxed) }
+    var currentReceiveCount: UInt64 { _receiveCount.load(ordering: .acquiring) }
 
-    /// Records the current receive count and invalidation generation so a
-    /// later wait can tell whether the session moved or was invalidated while
-    /// it was arming. Callers must capture this before they release the
-    /// session to the next operation.
-    func watch() -> SessionActivityWatch {
-        lock.withLock {
-            SessionActivityWatch(
-                activity: self,
-                token: receiveCount,
-                generation: generation)
-        }
+    var timeSinceLastReceive: Duration? {
+        let last = _lastReceiveUptimeNanos.load(ordering: .relaxed)
+        guard last > 0 else { return nil }
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard now >= last else { return .zero }
+        return .nanoseconds(Int64(min(now - last, UInt64(Int64.max))))
     }
 
-    /// Installs the counting receive callback on `session`.
-    ///
-    /// The pointer handed to libssh2 is unretained: the session belongs to the
-    /// driver that owns this object, so libssh2 can never receive on it after
-    /// the owner is gone.
-    ///
-    /// This claims the session's single user abstract slot. Any future use of
-    /// the abstract has to share this pointer rather than overwrite it, or the
-    /// receive callback will reinterpret whatever replaced it.
+    func noteInboundActivity() {
+        _lastReceiveUptimeNanos.store(DispatchTime.now().uptimeNanoseconds, ordering: .relaxed)
+    }
+
+    func watch() -> SessionActivityWatch {
+        let generation = _generation.load(ordering: .sequentiallyConsistent)
+        let token = _receiveCount.load(ordering: .sequentiallyConsistent)
+        return SessionActivityWatch(
+            activity: self,
+            token: token,
+            generation: generation)
+    }
+
     func install(on session: OpaquePointer) {
         guard let abstract = libssh2_session_abstract(session) else { return }
         abstract.pointee = Unmanaged.passUnretained(self).toOpaque()
@@ -72,17 +61,30 @@ final class SessionActivity: @unchecked Sendable {
     func register(
         _ waiter: DispatchWaiter,
         since token: UInt64,
-        generation: UInt64
+        generation: UInt64,
+        isInteractive: Bool = false
     ) -> Bool {
         let id = ObjectIdentifier(waiter)
         return lock.withLock {
-            guard self.generation == generation else { return false }
-            guard receiveCount == token else { return false }
-            let registration = Registration(id: id, waiter: waiter, token: token)
+            guard _generation.load(ordering: .sequentiallyConsistent) == generation else { return false }
+            guard _receiveCount.load(ordering: .sequentiallyConsistent) == token else { return false }
+            let registration = Registration(
+                id: id,
+                waiter: waiter,
+                token: token,
+                isInteractive: isInteractive)
             if let existingIndex = registrations.firstIndex(where: { $0.id == id }) {
                 registrations[existingIndex] = registration
             } else {
                 registrations.append(registration)
+            }
+            _hasRegistrations.store(true, ordering: .sequentiallyConsistent)
+            if _generation.load(ordering: .sequentiallyConsistent) != generation
+                || _receiveCount.load(ordering: .sequentiallyConsistent) != token
+            {
+                registrations.removeAll { $0.id == id }
+                _hasRegistrations.store(!registrations.isEmpty, ordering: .releasing)
+                return false
             }
             return true
         }
@@ -92,18 +94,23 @@ final class SessionActivity: @unchecked Sendable {
         let id = ObjectIdentifier(waiter)
         lock.withLock {
             registrations.removeAll { $0.id == id }
+            _hasRegistrations.store(!registrations.isEmpty, ordering: .releasing)
         }
     }
 
     @discardableResult
     func wakeStaleWaiters() -> Bool {
+        guard _hasRegistrations.load(ordering: .sequentiallyConsistent) else { return false }
         while true {
             let candidate: DispatchWaiter? = lock.withLock {
-                let current = receiveCount
-                guard let index = registrations.firstIndex(where: { $0.token != current }) else {
-                    return nil
-                }
-                return registrations.remove(at: index).waiter
+                let current = _receiveCount.load(ordering: .acquiring)
+                let index =
+                    registrations.firstIndex(where: { $0.isInteractive && $0.token != current })
+                    ?? registrations.firstIndex(where: { $0.token != current })
+                guard let index else { return nil }
+                let waiter = registrations.remove(at: index).waiter
+                _hasRegistrations.store(!registrations.isEmpty, ordering: .releasing)
+                return waiter
             }
             guard let candidate else { return false }
             if candidate.finish(.success(())) {
@@ -114,9 +121,10 @@ final class SessionActivity: @unchecked Sendable {
 
     func releaseAllWaiters() {
         let waiters: [DispatchWaiter] = lock.withLock {
-            generation &+= 1
+            _generation.add(1, ordering: .sequentiallyConsistent)
             let current = registrations.map(\.waiter)
             registrations.removeAll()
+            _hasRegistrations.store(false, ordering: .releasing)
             return current
         }
         for waiter in waiters { waiter.finish(.success(())) }
@@ -125,7 +133,8 @@ final class SessionActivity: @unchecked Sendable {
     fileprivate func recordReceive(bytes: Int) {
         _wireBytesReceived.add(UInt64(bytes), ordering: .relaxed)
         _receiveCalls.add(1, ordering: .relaxed)
-        lock.withLock { receiveCount &+= 1 }
+        _lastReceiveUptimeNanos.store(DispatchTime.now().uptimeNanoseconds, ordering: .relaxed)
+        _receiveCount.add(1, ordering: .sequentiallyConsistent)
     }
 
     fileprivate func recordSend(bytes: Int) {
@@ -134,17 +143,13 @@ final class SessionActivity: @unchecked Sendable {
     }
 }
 
-/// The receive count and invalidation generation one operation observed,
-/// paired with the session it observed them on.
 struct SessionActivityWatch: Sendable {
     let activity: SessionActivity
     let token: UInt64
     let generation: UInt64
 
-    /// Reports false when the session already moved on or was invalidated,
-    /// meaning the caller must retry now instead of waiting.
-    func register(_ waiter: DispatchWaiter) -> Bool {
-        activity.register(waiter, since: token, generation: generation)
+    func register(_ waiter: DispatchWaiter, isInteractive: Bool = false) -> Bool {
+        activity.register(waiter, since: token, generation: generation, isInteractive: isInteractive)
     }
 
     func unregister(_ waiter: DispatchWaiter) {
@@ -152,9 +157,6 @@ struct SessionActivityWatch: Sendable {
     }
 }
 
-/// libssh2's own receive, plus a note that this session took bytes off the
-/// socket. Blocked operations read that note instead of waiting for a socket
-/// edge that a concurrent operation may already have consumed.
 private func sessionReceive(
     _ socket: libssh2_socket_t,
     _ buffer: UnsafeMutableRawPointer?,
@@ -164,12 +166,7 @@ private func sessionReceive(
 ) -> Int {
     let received = Darwin.recv(socket, buffer, length, flags)
     guard received >= 0 else {
-        // libssh2 reads these as negated errno values, not as its own codes.
         let code = errno
-        // EINTR reports as EAGAIN, exactly as upstream's `_libssh2_recv` does:
-        // recv leaves its arguments untouched on EINTR but bytes may still be
-        // waiting, and -EAGAIN is the only value libssh2's callers retry on.
-        // Anything else becomes a fatal LIBSSH2_ERROR_SOCKET_RECV.
         if code == EINTR { return -Int(EAGAIN) }
         if code == EAGAIN || code == EWOULDBLOCK { return -Int(EAGAIN) }
         return -Int(code)
@@ -181,7 +178,6 @@ private func sessionReceive(
     return received
 }
 
-/// libssh2's own send, counting socket-level encrypted bytes sent.
 private func sessionSend(
     _ socket: libssh2_socket_t,
     _ buffer: UnsafeRawPointer?,

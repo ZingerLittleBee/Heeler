@@ -143,28 +143,24 @@ actor SSHChannelAdmission {
     /// Requests waiting for a slot.
     func waitingRequests() -> Int { waiters.count }
 
-    /// Opens a herdr-core link's channel under the long-lived events slot, one
-    /// per connection. The slot stays taken until the channel closes.
     func admitCoreLink(
         open: @escaping @Sendable () async throws -> any HeelerSSHAPIChannel
     ) async throws -> any HeelerSSHAPIChannel {
-        try await admitLink(.events, open: open)
+        try await admitLink(.events, priority: .interactive, open: open)
     }
 
-    /// One Attach's forwarded channel under an attach slot, as a Rex Host's
-    /// data link is beside its control link in the events slot (ADR 0049).
-    /// The slot stays taken until the channel closes.
     func admitAttachLink(
         open: @escaping @Sendable () async throws -> any HeelerSSHAPIChannel
     ) async throws -> any HeelerSSHAPIChannel {
-        try await admitLink(.attach, open: open)
+        try await admitLink(.attach, priority: .interactive, open: open)
     }
 
     private func admitLink(
         _ channelClass: ChannelClass,
+        priority: Priority = .normal,
         open: @escaping @Sendable () async throws -> any HeelerSSHAPIChannel
     ) async throws -> any HeelerSSHAPIChannel {
-        let lease = try await acquire(channelClass)
+        let lease = try await acquire(channelClass, priority: priority)
         do {
             return AdmittedCoreLinkChannel(channel: try await open(), lease: lease)
         } catch {
@@ -173,44 +169,36 @@ actor SSHChannelAdmission {
         }
     }
 
-    /// `admitCoreLink` for a native Windows Host, whose link is one exec session.
     func admitCoreExec(
         open: @escaping @Sendable () async throws -> any WindowsTerminalExecChannel
     ) async throws -> any WindowsTerminalExecChannel {
-        try await admitCoreExec(.events, open: open)
+        try await admitCoreExec(.events, priority: .interactive, open: open)
     }
 
-    /// One long call's own exec beside that link. A core Host's Terminals ride the
-    /// link, so the attach slots are free there: waiting for the events slot would
-    /// never end while the link lives, and the session slots are for Chat and reads.
     func admitCoreCallExec(
         open: @escaping @Sendable () async throws -> any WindowsTerminalExecChannel
     ) async throws -> any WindowsTerminalExecChannel {
-        try await admitCoreExec(.attach, open: open)
+        try await admitCoreExec(.attach, priority: .interactive, open: open)
     }
 
-    /// One Attach's long exec under an attach slot, as a tmux Host's control
-    /// client is (ADR 0045). The slot stays taken until the channel closes.
     func admitAttachExec(
         open: @escaping @Sendable () async throws -> any WindowsTerminalExecChannel
     ) async throws -> any WindowsTerminalExecChannel {
-        try await admitCoreExec(.attach, open: open)
+        try await admitCoreExec(.attach, priority: .interactive, open: open)
     }
 
-    /// One long exec under an ordinary session slot, as a tmux Host's inventory
-    /// loop is (ADR 0045). The slot stays taken until the channel closes, which
-    /// leaves three for one-shot commands.
     func admitSessionExec(
         open: @escaping @Sendable () async throws -> any WindowsTerminalExecChannel
     ) async throws -> any WindowsTerminalExecChannel {
-        try await admitCoreExec(.ordinarySession, open: open)
+        try await admitCoreExec(.ordinarySession, priority: .normal, open: open)
     }
 
     private func admitCoreExec(
         _ channelClass: ChannelClass,
+        priority: Priority = .normal,
         open: @escaping @Sendable () async throws -> any WindowsTerminalExecChannel
     ) async throws -> any WindowsTerminalExecChannel {
-        let lease = try await acquire(channelClass)
+        let lease = try await acquire(channelClass, priority: priority)
         do {
             return AdmittedCoreLinkExec(channel: try await open(), lease: lease)
         } catch {

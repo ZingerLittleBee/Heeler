@@ -23,15 +23,15 @@ public enum SSHDiagnostics {
     }
 
     private static let registry = Mutex(Registry())
+    private static let enabled = Atomic<Bool>(false)
 
-    /// Sinks are additive so a test recorder and a log-printing sink can be
-    /// installed at the same time without one silently replacing the other.
     @discardableResult
     public static func addSink(_ sink: @escaping Sink) -> SinkToken {
         registry.withLock { registry in
             let id = registry.nextID
             registry.nextID &+= 1
             registry.sinks.append((id: id, sink: sink))
+            enabled.store(true, ordering: .releasing)
             return SinkToken(id: id)
         }
     }
@@ -39,6 +39,7 @@ public enum SSHDiagnostics {
     public static func removeSink(_ token: SinkToken) {
         registry.withLock { registry in
             registry.sinks.removeAll { $0.id == token.id }
+            enabled.store(!registry.sinks.isEmpty, ordering: .releasing)
         }
     }
 
@@ -52,7 +53,7 @@ public enum SSHDiagnostics {
     }
 
     static var isEnabled: Bool {
-        registry.withLock { !$0.sinks.isEmpty }
+        enabled.load(ordering: .acquiring)
     }
 
     public static func note(_ message: @autoclosure () -> String) {

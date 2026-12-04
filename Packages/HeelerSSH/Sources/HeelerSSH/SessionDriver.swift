@@ -69,9 +69,9 @@ actor SessionDriver {
     ].joined(separator: ",")
 
     private static let cipherPreference = [
-        "chacha20-poly1305@openssh.com",
-        "aes256-gcm@openssh.com",
         "aes128-gcm@openssh.com",
+        "aes256-gcm@openssh.com",
+        "chacha20-poly1305@openssh.com",
         "aes256-ctr",
         "aes192-ctr",
         "aes128-ctr",
@@ -121,18 +121,23 @@ actor SessionDriver {
     /// (RFC 4253 section 4.2, without the trailing CR LF), such as
     /// `SSH-2.0-OpenSSH_9.9`. Nil until a handshake completes.
     private(set) var serverIdentification: String?
+    private static let interactiveChannelWindowBytes: UInt32 = 256 * 1_024
+    private static let bulkChannelWindowBytes: UInt32 = 2 * 1024 * 1024
+    private static let maxWriteBurstPerTurnBytes = 64 * 1_024
+    private static let execStderrDrainCadence: UInt8 = 8
     private var nextStreamLocalChannelID: UInt64 = 0
     private struct StreamLocalChannelState {
         let channel: OpaquePointer
+        let priority: OperationPriority
         var acceptsIO = true
         var teardownInProgress = false
     }
     private var streamLocalChannels: [UInt64: StreamLocalChannelState] = [:]
-    /// Long-lived session channels share I/O and teardown regardless of
-    /// whether opening requested a PTY. Only SSHPTYChannel exposes resize.
     private struct PTYChannelState {
         let channel: OpaquePointer
+        let priority: OperationPriority
         var pendingExecOutput = Data()
+        var execReadsSinceStderrDrain: UInt8 = 0
         var reachedEOF = false
         var closed = false
         var acceptsIO = true
@@ -198,7 +203,12 @@ actor SessionDriver {
         let ptyID: UInt64
         let waiter: DriverWaiter
     }
-    private var channelOpenWaiters: [UInt64: DriverWaiter] = [:]
+    private struct ChannelOpenWaiter {
+        let id: UInt64
+        let priority: OperationPriority
+        let waiter: DriverWaiter
+    }
+    private var channelOpenWaiters: [ChannelOpenWaiter] = []
     private var nextTransportSendAdmissionWaiterID: UInt64 = 0
     private var transportSendAdmissionWaiters: [UInt64: DriverWaiter] = [:]
     private var nextPTYTeardownWaiterID: UInt64 = 0
@@ -591,7 +601,7 @@ actor SessionDriver {
         timeout: Duration
     ) async throws -> SSHPTYChannel {
         try await withDiagnosticPhase("PTY open", budget: timeout) {
-            await acquireOperation()
+            await acquireOperation(priority: .interactive)
             defer { releaseOperation() }
 
             guard valid, !forwarding, authenticated, session != nil else {
@@ -615,20 +625,25 @@ actor SessionDriver {
             var registeredID: UInt64?
 
             do {
-                let channel = try await openSessionChannel(deadline: deadline)
+                let channel = try await openSessionChannel(
+                    windowBytes: Self.interactiveChannelWindowBytes,
+                    priority: .interactive,
+                    deadline: deadline)
                 nextPTYChannelID &+= 1
                 let id = nextPTYChannelID
-                ptyChannels[id] = PTYChannelState(channel: channel)
+                ptyChannels[id] = PTYChannelState(channel: channel, priority: .interactive)
                 registeredID = id
                 try await configurePTY(
                     identity: .pty(id),
                     terminal: terminal,
                     columns: columns,
                     rows: rows,
+                    priority: .interactive,
                     deadline: deadline)
                 try await startExec(
                     identity: .pty(id),
                     command: command,
+                    priority: .interactive,
                     deadline: deadline)
                 return SSHPTYChannel(id: id, driver: self)
             } catch {
@@ -651,9 +666,10 @@ actor SessionDriver {
         }
     }
 
-    func openExec(command: String, timeout: Duration) async throws -> SSHExecChannel {
+    func openExec(command: String, timeout: Duration, interactive: Bool = true) async throws -> SSHExecChannel {
         try await withDiagnosticPhase("exec stream open", budget: timeout) {
-            await acquireOperation()
+            let priority: OperationPriority = interactive ? .interactive : .normal
+            await acquireOperation(priority: priority)
             defer { releaseOperation() }
 
             guard valid, !forwarding, authenticated, session != nil else {
@@ -670,17 +686,19 @@ actor SessionDriver {
             var registeredID: UInt64?
 
             do {
-                let channel = try await openSessionChannel(deadline: deadline)
+                let channel = try await openSessionChannel(
+                    windowBytes: interactive ? Self.interactiveChannelWindowBytes : Self.bulkChannelWindowBytes,
+                    priority: priority,
+                    deadline: deadline)
                 nextPTYChannelID &+= 1
                 let id = nextPTYChannelID
-                ptyChannels[id] = PTYChannelState(channel: channel)
+                ptyChannels[id] = PTYChannelState(channel: channel, priority: priority)
                 registeredID = id
-                // Keep the default NORMAL extended-data mode. IGNORE refunds
-                // stderr's window from packet parsing, where an outbound
-                // EAGAIN can be hidden by an already-queued stdout result.
-                // readExec drains stderr through its own tracked read instead.
                 try await startExec(
-                    identity: .pty(id), command: command, deadline: deadline)
+                    identity: .pty(id),
+                    command: command,
+                    priority: priority,
+                    deadline: deadline)
                 return SSHExecChannel(id: id, driver: self)
             } catch {
                 let normalized = normalize(error)
@@ -705,18 +723,17 @@ actor SessionDriver {
     func writePTY(id: UInt64, data: Data, timeout: Duration) async throws {
         try await withDiagnosticPhase("PTY write channel \(id)", budget: timeout) {
             guard !data.isEmpty else { return }
+            let priority = ptyChannels[id]?.priority ?? .interactive
+            let isInteractive = priority == .interactive
             var deadline = ContinuousClock.now.advanced(by: timeout)
             var offset = 0
             let owner = allocateTransportSendOwner()
 
             while offset < data.count {
-                // The budget measures this write's own progress. Queueing behind
-                // another operation, such as a health probe opening a channel on
-                // a stalled link, says nothing about this channel.
                 let queuedAt = ContinuousClock.now
-                await acquireOperation(priority: .interactive)
+                await acquireOperation(priority: priority)
                 deadline = deadline.advanced(by: queuedAt.duration(to: ContinuousClock.now))
-                let progress: (written: Int, wait: SessionWaitPlan, parkedOutbound: Bool)
+                let progress: (written: Int, wait: SessionWaitPlan?, parkedOutbound: Bool)
                 do {
                     try await holdOwnedLoopTopForTestingIfNeeded(owner: owner)
                     try checkProgress(deadline: deadline)
@@ -724,25 +741,35 @@ actor SessionDriver {
                         owner: owner,
                         deadline: deadline,
                         cancellable: true,
-                        priority: .interactive)
+                        priority: priority)
                     let session = try requireSession()
                     let channel = try resolveChannel(.pty(id))
-                    let currentOffset = offset
-                    let written = writeChannel(channel, data: data, offset: currentOffset)
-                    let disposition = notePacketProducingWrite(
-                        written,
-                        owner: owner,
-                        session: session,
-                        drain: { Self.rawChannelWriteOnce(channel, data: data, offset: currentOffset) })
-                    applyTransportSendOwnerDisposition(disposition)
-                    guard written >= 0 || written == Int(LIBSSH2_ERROR_EAGAIN) else {
-                        throw channelIOFailure(written)
+                    var turnWritten = 0
+                    var blocked = false
+                    var parkedOutbound = false
+                    while offset < data.count && turnWritten < Self.maxWriteBurstPerTurnBytes {
+                        let currentOffset = offset
+                        let written = writeChannel(channel, data: data, offset: currentOffset)
+                        let disposition = notePacketProducingWriteLazy(
+                            written,
+                            owner: owner,
+                            session: session,
+                            makeDrain: { { Self.rawChannelWriteOnce(channel, data: data, offset: currentOffset) } })
+                        applyTransportSendOwnerDisposition(disposition)
+                        guard written >= 0 || written == Int(LIBSSH2_ERROR_EAGAIN) else {
+                            throw channelIOFailure(written)
+                        }
+                        if written > 0 {
+                            offset += written
+                            turnWritten += written
+                        } else {
+                            blocked = true
+                            parkedOutbound = written == Int(LIBSSH2_ERROR_EAGAIN) && transportSendOwner == owner
+                            break
+                        }
                     }
-                    progress = (
-                        written,
-                        sessionWaitPlan(session),
-                        written == Int(LIBSSH2_ERROR_EAGAIN) && transportSendOwner == owner
-                    )
+                    let waitPlan = (turnWritten == 0 || parkedOutbound) && blocked ? sessionWaitPlan(session) : nil
+                    progress = (turnWritten, waitPlan, parkedOutbound)
                     releaseOperation()
                 } catch {
                     let normalized = normalize(error)
@@ -753,19 +780,20 @@ actor SessionDriver {
                     throw normalized
                 }
 
-                if progress.written > 0 {
-                    offset += progress.written
-                    await Task.yield()
-                } else {
+                if progress.written > 0 && !progress.parkedOutbound {
+                    if offset < data.count {
+                        await Task.yield()
+                    }
+                } else if let wait = progress.wait {
                     #if DEBUG
                     if progress.parkedOutbound {
                         await holdOutboundWriteParkForTestingIfNeeded()
                     }
                     #endif
                     do {
-                        try await awaitSessionProgress(progress.wait, until: deadline)
+                        try await awaitSessionProgress(wait, until: deadline, isInteractive: isInteractive)
                     } catch {
-                        await acquireOperation(priority: .interactive)
+                        await acquireOperation(priority: priority)
                         await finishOwnedSendIfNeeded(owner: owner) {
                             writeChannelOnce(identity: .pty(id), data: data, offset: offset)
                         }
@@ -784,53 +812,72 @@ actor SessionDriver {
     ) async throws -> Data? {
         try await withDiagnosticPhase("PTY read channel \(id)", budget: timeout) {
             guard maximumBytes > 0 else { throw SSHError.channelFailed }
+            let priority = ptyChannels[id]?.priority ?? .interactive
+            let isInteractive = priority == .interactive
             let deadline = ContinuousClock.now.advanced(by: timeout)
-
             let owner = allocateTransportSendOwner()
+            var collected = Data()
+
             while true {
-                await acquireOperation(priority: .interactive)
-                let progress: (data: Data, eof: Bool, wait: SessionWaitPlan)
+                await acquireOperation(priority: priority)
+                let progress: (eof: Bool, pendingSend: Bool, wait: SessionWaitPlan?)
                 do {
                     try checkProgress(deadline: deadline)
                     try await waitForTransportSendAdmission(
                         owner: owner,
                         deadline: deadline,
                         cancellable: true,
-                        priority: .interactive)
+                        priority: priority)
                     let session = try requireSession()
                     let channel = try resolveChannel(.pty(id))
-                    let data = try readAvailableNoting(
-                        channel: channel,
-                        stream: 0,
-                        maximumBytes: maximumBytes,
-                        owner: owner,
-                        session: session,
-                        failure: channelIOFailure)
+                    let remaining = maximumBytes - collected.count
+                    if remaining > 0 {
+                        let chunk = try readAvailableDrainingNoting(
+                            channel: channel,
+                            stream: 0,
+                            maximumBytes: remaining,
+                            owner: owner,
+                            session: session,
+                            failure: channelIOFailure)
+                        if !chunk.isEmpty {
+                            if collected.isEmpty {
+                                collected = chunk
+                            } else {
+                                collected.append(chunk)
+                            }
+                        }
+                    }
                     let eof = libssh2_channel_eof(channel) == 1
                     if eof { ptyChannels[id]?.reachedEOF = true }
-                    progress = (data, eof, sessionWaitPlan(session))
+                    let pendingSend = transportSendOwner == owner
+                    let needsWait = pendingSend || (collected.isEmpty && !eof)
+                    progress = (eof, pendingSend, needsWait ? sessionWaitPlan(session) : nil)
                     releaseOperation()
                 } catch {
                     await finishOwnedSendIfNeeded(owner: owner) {
                         guard let channel = try? resolveChannel(.pty(id)) else { return nil }
-                        return readOnce(channel: channel, stream: 0, maximumBytes: maximumBytes)
+                        return readOnce(channel: channel, stream: 0, maximumBytes: max(1, maximumBytes - collected.count))
                     }
                     releaseOperation()
                     throw normalize(error)
                 }
 
-                if !progress.data.isEmpty { return progress.data }
-                if progress.eof { return nil }
-                do {
-                    try await awaitSessionProgress(progress.wait, until: deadline)
-                } catch {
-                    await acquireOperation(priority: .interactive)
-                    await finishOwnedSendIfNeeded(owner: owner) {
-                        guard let channel = try? resolveChannel(.pty(id)) else { return nil }
-                        return readOnce(channel: channel, stream: 0, maximumBytes: maximumBytes)
+                if !progress.pendingSend {
+                    if !collected.isEmpty { return collected }
+                    if progress.eof { return nil }
+                }
+                if let wait = progress.wait {
+                    do {
+                        try await awaitSessionProgress(wait, until: deadline, isInteractive: isInteractive)
+                    } catch {
+                        await acquireOperation(priority: priority)
+                        await finishOwnedSendIfNeeded(owner: owner) {
+                            guard let channel = try? resolveChannel(.pty(id)) else { return nil }
+                            return readOnce(channel: channel, stream: 0, maximumBytes: max(1, maximumBytes - collected.count))
+                        }
+                        releaseOperation()
+                        throw normalize(error)
                     }
-                    releaseOperation()
-                    throw normalize(error)
                 }
             }
         }
@@ -843,91 +890,120 @@ actor SessionDriver {
     ) async throws -> Data? {
         try await withDiagnosticPhase("exec stream read channel \(id)", budget: timeout) {
             guard maximumBytes > 0 else { throw SSHError.channelFailed }
+            let priority = ptyChannels[id]?.priority ?? .interactive
+            let isInteractive = priority == .interactive
             let deadline = ContinuousClock.now.advanced(by: timeout)
             let stdoutOwner = allocateTransportSendOwner()
             let stderrOwner = allocateTransportSendOwner()
-            let stderrCapacity = 16 * 1024
+            let stderrCapacity = 64 * 1024
+            var collected = Data()
 
             while true {
-                await acquireOperation(priority: .interactive)
+                await acquireOperation(priority: priority)
                 let progress: (
-                    data: Data, eof: Bool, pendingSend: Bool,
-                    madeProgress: Bool, wait: SessionWaitPlan)
+                    eof: Bool, pendingSend: Bool,
+                    madeProgress: Bool, wait: SessionWaitPlan?)
                 do {
                     try checkProgress(deadline: deadline)
                     let roundWatch = activity.watch()
                     _ = try resolveChannel(.pty(id))
-                    if let pending = takePendingExecOutput(id: id, maximumBytes: maximumBytes) {
+                    if collected.isEmpty, let pending = takePendingExecOutput(id: id, maximumBytes: maximumBytes) {
                         releaseOperation()
                         return pending
                     }
                     var madeProgress = false
                     let resumingRead = transportSendOwner == stdoutOwner || transportSendOwner == stderrOwner
-                    if transportSendOwner != stdoutOwner {
-                        try await waitForTransportSendAdmission(
-                            owner: stderrOwner,
+                    let forceStderrFirst: Bool
+                    #if DEBUG
+                    forceStderrFirst = nextExecStderrReadErrorForTesting != nil
+                    #else
+                    forceStderrFirst = false
+                    #endif
+
+                    var drainedStderr = false
+                    if (forceStderrFirst || transportSendOwner == stderrOwner), transportSendOwner != stdoutOwner {
+                        if try await drainExecStderr(
+                            id: id,
+                            stderrOwner: stderrOwner,
+                            stderrCapacity: stderrCapacity,
                             deadline: deadline,
-                            cancellable: true,
-                            priority: .interactive)
-                        let channel = try resolveChannel(.pty(id))
-                        let session = try requireSession()
-                        let discarded = try readAvailableNoting(
-                            channel: channel,
-                            stream: Int32(SSH_EXTENDED_DATA_STDERR),
-                            maximumBytes: stderrCapacity,
-                            owner: stderrOwner,
-                            session: session,
-                            failure: channelIOFailure)
-                        madeProgress = !discarded.isEmpty
-                        #if DEBUG
-                        if madeProgress, let error = nextExecStderrReadErrorForTesting {
-                            nextExecStderrReadErrorForTesting = nil
-                            throw error
+                            priority: priority)
+                        {
+                            madeProgress = true
                         }
-                        #endif
+                        drainedStderr = true
                     }
-                    var output = Data()
+
                     if transportSendOwner != stderrOwner {
                         try await waitForTransportSendAdmission(
                             owner: stdoutOwner,
                             deadline: deadline,
                             cancellable: true,
-                            priority: .interactive)
+                            priority: priority)
                         let channel = try resolveChannel(.pty(id))
                         let session = try requireSession()
-                        if let pending = takePendingExecOutput(id: id, maximumBytes: maximumBytes) {
-                            output = pending
-                        } else {
-                            #if DEBUG
-                            if let error = nextExecStdoutOwnerErrorForTesting {
-                                nextExecStdoutOwnerErrorForTesting = nil
-                                transportSendOwner = stdoutOwner
-                                throw error
-                            }
-                            if execStdoutReadDrainForTesting == .armed, !madeProgress {
-                                execStdoutReadDrainForTesting = .off
-                                let held = try await readThroughServerCloseForTesting(
-                                    identity: .pty(id),
-                                    stream: 0,
-                                    owner: stdoutOwner,
-                                    capacity: maximumBytes,
-                                    deadline: deadline)
-                                output = held.data
-                                if held.leftReplyQueued { execStdoutReadDrainForTesting = .tookReply }
-                            }
-                            #endif
-                            if output.isEmpty {
-                                output = try readAvailableNoting(
-                                    channel: channel,
-                                    stream: 0,
-                                    maximumBytes: maximumBytes,
-                                    owner: stdoutOwner,
-                                    session: session,
-                                    failure: channelIOFailure)
+                        let remaining = maximumBytes - collected.count
+                        var output = Data()
+                        if remaining > 0 {
+                            if let pending = takePendingExecOutput(id: id, maximumBytes: remaining) {
+                                output = pending
+                            } else {
+                                #if DEBUG
+                                if let error = nextExecStdoutOwnerErrorForTesting {
+                                    nextExecStdoutOwnerErrorForTesting = nil
+                                    transportSendOwner = stdoutOwner
+                                    throw error
+                                }
+                                if execStdoutReadDrainForTesting == .armed, !madeProgress {
+                                    execStdoutReadDrainForTesting = .off
+                                    let held = try await readThroughServerCloseForTesting(
+                                        identity: .pty(id),
+                                        stream: 0,
+                                        owner: stdoutOwner,
+                                        capacity: remaining,
+                                        deadline: deadline)
+                                    output = held.data
+                                    if held.leftReplyQueued { execStdoutReadDrainForTesting = .tookReply }
+                                }
+                                #endif
+                                if output.isEmpty {
+                                    output = try readAvailableDrainingNoting(
+                                        channel: channel,
+                                        stream: 0,
+                                        maximumBytes: remaining,
+                                        owner: stdoutOwner,
+                                        session: session,
+                                        failure: channelIOFailure)
+                                }
                             }
                         }
-                        madeProgress = madeProgress || !output.isEmpty
+                        if !output.isEmpty {
+                            if collected.isEmpty {
+                                collected = output
+                            } else {
+                                collected.append(output)
+                            }
+                            madeProgress = true
+                        }
                     }
+
+                    if !drainedStderr, transportSendOwner != stdoutOwner {
+                        let readsSinceDrain = ptyChannels[id]?.execReadsSinceStderrDrain ?? 0
+                        if collected.isEmpty || readsSinceDrain >= Self.execStderrDrainCadence {
+                            if try await drainExecStderr(
+                                id: id,
+                                stderrOwner: stderrOwner,
+                                stderrCapacity: stderrCapacity,
+                                deadline: deadline,
+                                priority: priority)
+                            {
+                                madeProgress = true
+                            }
+                        } else {
+                            ptyChannels[id]?.execReadsSinceStderrDrain = readsSinceDrain &+ 1
+                        }
+                    }
+
                     if resumingRead, transportSendOwner != stdoutOwner,
                        transportSendOwner != stderrOwner {
                         madeProgress = true
@@ -938,38 +1014,76 @@ actor SessionDriver {
                     if eof { ptyChannels[id]?.reachedEOF = true }
                     let pendingSend = transportSendOwner == stdoutOwner
                         || transportSendOwner == stderrOwner
+                    let shouldWait = pendingSend || (!madeProgress && collected.isEmpty && !eof)
                     progress = (
-                        output, eof, pendingSend, madeProgress,
-                        sessionWaitPlan(try requireSession(), watching: roundWatch))
+                        eof, pendingSend, madeProgress,
+                        shouldWait ? sessionWaitPlan(try requireSession(), watching: roundWatch) : nil)
                     releaseOperation()
                 } catch {
                     await finishExecReadsIfNeeded(
                         id: id, stdoutOwner: stdoutOwner, stderrOwner: stderrOwner,
-                        stdoutCapacity: maximumBytes, stderrCapacity: stderrCapacity)
+                        stdoutCapacity: max(1, maximumBytes - collected.count), stderrCapacity: stderrCapacity)
+                    if !collected.isEmpty {
+                        ptyChannels[id]?.pendingExecOutput = collected + (ptyChannels[id]?.pendingExecOutput ?? Data())
+                    }
                     releaseOperation()
                     throw normalize(error)
                 }
 
                 if !progress.pendingSend {
-                    if !progress.data.isEmpty { return progress.data }
+                    if !collected.isEmpty { return collected }
                     if progress.eof { return nil }
                 }
                 if progress.madeProgress, !progress.pendingSend {
                     await Task.yield()
-                } else {
+                } else if let wait = progress.wait {
                     do {
-                        try await awaitSessionProgress(progress.wait, until: deadline)
+                        try await awaitSessionProgress(wait, until: deadline, isInteractive: isInteractive)
                     } catch {
-                        await acquireOperation(priority: .interactive)
+                        await acquireOperation(priority: priority)
                         await finishExecReadsIfNeeded(
                             id: id, stdoutOwner: stdoutOwner, stderrOwner: stderrOwner,
-                            stdoutCapacity: maximumBytes, stderrCapacity: stderrCapacity)
+                            stdoutCapacity: max(1, maximumBytes - collected.count), stderrCapacity: stderrCapacity)
+                        if !collected.isEmpty {
+                            ptyChannels[id]?.pendingExecOutput = collected + (ptyChannels[id]?.pendingExecOutput ?? Data())
+                        }
                         releaseOperation()
                         throw normalize(error)
                     }
                 }
             }
         }
+    }
+
+    private func drainExecStderr(
+        id: UInt64,
+        stderrOwner: UInt64,
+        stderrCapacity: Int,
+        deadline: ContinuousClock.Instant,
+        priority: OperationPriority
+    ) async throws -> Bool {
+        try await waitForTransportSendAdmission(
+            owner: stderrOwner,
+            deadline: deadline,
+            cancellable: true,
+            priority: priority)
+        let channel = try resolveChannel(.pty(id))
+        let session = try requireSession()
+        let discardedCount = try discardAvailableDrainingNoting(
+            channel: channel,
+            stream: Int32(SSH_EXTENDED_DATA_STDERR),
+            maximumBytes: stderrCapacity,
+            owner: stderrOwner,
+            session: session,
+            failure: channelIOFailure)
+        ptyChannels[id]?.execReadsSinceStderrDrain = 0
+        #if DEBUG
+        if discardedCount > 0, let error = nextExecStderrReadErrorForTesting {
+            nextExecStderrReadErrorForTesting = nil
+            throw error
+        }
+        #endif
+        return discardedCount > 0
     }
 
     private func finishExecReadsIfNeeded(
@@ -1245,10 +1359,12 @@ actor SessionDriver {
 
     func openStreamLocal(
         socketPath: String,
-        timeout: Duration
+        timeout: Duration,
+        interactive: Bool = true
     ) async throws -> SSHStreamLocalChannel {
         try await withDiagnosticPhase("stream-local open on \(socketPath)") {
-            await acquireOperation()
+            let priority: OperationPriority = interactive ? .interactive : .normal
+            await acquireOperation(priority: priority)
             defer { releaseOperation() }
 
             guard valid, !forwarding, authenticated, session != nil else {
@@ -1263,11 +1379,12 @@ actor SessionDriver {
             do {
                 channel = try await openStreamLocalChannel(
                     socketPath: socketPath,
+                    priority: priority,
                     deadline: deadline)
                 guard let channel else { throw SSHError.streamLocalOpenFailed }
                 nextStreamLocalChannelID &+= 1
                 let id = nextStreamLocalChannelID
-                streamLocalChannels[id] = StreamLocalChannelState(channel: channel)
+                streamLocalChannels[id] = StreamLocalChannelState(channel: channel, priority: priority)
                 return SSHStreamLocalChannel(id: id, driver: self)
             } catch {
                 let normalized = normalize(error)
@@ -1285,8 +1402,6 @@ actor SessionDriver {
                 } else if !(error is SettledChannelOpenError),
                     normalized != .streamLocalOpenFailed
                 {
-                    // The same rule `exchangeStreamLocal` states above: only a
-                    // refusal of this one channel leaves the session usable.
                     invalidateResources()
                 }
                 throw normalized
@@ -1301,13 +1416,15 @@ actor SessionDriver {
     ) async throws {
         try await withDiagnosticPhase("stream-local write channel \(id)") {
             guard !data.isEmpty else { return }
+            let priority = streamLocalChannels[id]?.priority ?? .interactive
+            let isInteractive = priority == .interactive
             let deadline = ContinuousClock.now.advanced(by: timeout)
             var offset = 0
             let owner = allocateTransportSendOwner()
 
             while offset < data.count {
-                await acquireOperation(priority: .interactive)
-                let progress: (written: Int, wait: SessionWaitPlan, parkedOutbound: Bool)
+                await acquireOperation(priority: priority)
+                let progress: (written: Int, wait: SessionWaitPlan?, parkedOutbound: Bool)
                 do {
                     try await holdOwnedLoopTopForTestingIfNeeded(owner: owner)
                     try checkProgress(deadline: deadline)
@@ -1315,25 +1432,35 @@ actor SessionDriver {
                         owner: owner,
                         deadline: deadline,
                         cancellable: true,
-                        priority: .interactive)
+                        priority: priority)
                     let session = try requireSession()
                     let channel = try resolveChannel(.streamLocal(id))
-                    let currentOffset = offset
-                    let written = writeChannel(channel, data: data, offset: currentOffset)
-                    let disposition = notePacketProducingWrite(
-                        written,
-                        owner: owner,
-                        session: session,
-                        drain: { Self.rawChannelWriteOnce(channel, data: data, offset: currentOffset) })
-                    applyTransportSendOwnerDisposition(disposition)
-                    guard written >= 0 || written == Int(LIBSSH2_ERROR_EAGAIN) else {
-                        throw channelIOFailure(written)
+                    var turnWritten = 0
+                    var blocked = false
+                    var parkedOutbound = false
+                    while offset < data.count && turnWritten < Self.maxWriteBurstPerTurnBytes {
+                        let currentOffset = offset
+                        let written = writeChannel(channel, data: data, offset: currentOffset)
+                        let disposition = notePacketProducingWriteLazy(
+                            written,
+                            owner: owner,
+                            session: session,
+                            makeDrain: { { Self.rawChannelWriteOnce(channel, data: data, offset: currentOffset) } })
+                        applyTransportSendOwnerDisposition(disposition)
+                        guard written >= 0 || written == Int(LIBSSH2_ERROR_EAGAIN) else {
+                            throw channelIOFailure(written)
+                        }
+                        if written > 0 {
+                            offset += written
+                            turnWritten += written
+                        } else {
+                            blocked = true
+                            parkedOutbound = written == Int(LIBSSH2_ERROR_EAGAIN) && transportSendOwner == owner
+                            break
+                        }
                     }
-                    progress = (
-                        written,
-                        sessionWaitPlan(session),
-                        written == Int(LIBSSH2_ERROR_EAGAIN) && transportSendOwner == owner
-                    )
+                    let waitPlan = (turnWritten == 0 || parkedOutbound) && blocked ? sessionWaitPlan(session) : nil
+                    progress = (turnWritten, waitPlan, parkedOutbound)
                     releaseOperation()
                 } catch {
                     let normalized = normalize(error)
@@ -1344,19 +1471,20 @@ actor SessionDriver {
                     throw normalized
                 }
 
-                if progress.written > 0 {
-                    offset += progress.written
-                    await Task.yield()
-                } else {
+                if progress.written > 0 && !progress.parkedOutbound {
+                    if offset < data.count {
+                        await Task.yield()
+                    }
+                } else if let wait = progress.wait {
                     #if DEBUG
                     if progress.parkedOutbound {
                         await holdOutboundWriteParkForTestingIfNeeded()
                     }
                     #endif
                     do {
-                        try await awaitSessionProgress(progress.wait, until: deadline)
+                        try await awaitSessionProgress(wait, until: deadline, isInteractive: isInteractive)
                     } catch {
-                        await acquireOperation(priority: .interactive)
+                        await acquireOperation(priority: priority)
                         await finishOwnedSendIfNeeded(owner: owner) {
                             writeChannelOnce(identity: .streamLocal(id), data: data, offset: offset)
                         }
@@ -1375,55 +1503,71 @@ actor SessionDriver {
     ) async throws -> Data? {
         try await withDiagnosticPhase("stream-local read channel \(id)") {
             guard maximumBytes > 0 else { throw SSHError.channelFailed }
+            let priority = streamLocalChannels[id]?.priority ?? .interactive
+            let isInteractive = priority == .interactive
             let deadline = ContinuousClock.now.advanced(by: timeout)
             let owner = allocateTransportSendOwner()
+            var collected = Data()
 
             while true {
-                await acquireOperation(priority: .interactive)
-                let progress: (data: Data, eof: Bool, wait: SessionWaitPlan)
+                await acquireOperation(priority: priority)
+                let progress: (eof: Bool, pendingSend: Bool, wait: SessionWaitPlan?)
                 do {
                     try checkProgress(deadline: deadline)
                     try await waitForTransportSendAdmission(
                         owner: owner,
                         deadline: deadline,
                         cancellable: true,
-                        priority: .interactive)
+                        priority: priority)
                     let session = try requireSession()
                     let channel = try resolveChannel(.streamLocal(id))
-                    let data = try readAvailableNoting(
-                        channel: channel,
-                        stream: 0,
-                        maximumBytes: maximumBytes,
-                        owner: owner,
-                        session: session,
-                        failure: channelIOFailure)
-                    progress = (
-                        data,
-                        libssh2_channel_eof(channel) == 1,
-                        sessionWaitPlan(session)
-                    )
+                    let remaining = maximumBytes - collected.count
+                    if remaining > 0 {
+                        let chunk = try readAvailableDrainingNoting(
+                            channel: channel,
+                            stream: 0,
+                            maximumBytes: remaining,
+                            owner: owner,
+                            session: session,
+                            failure: channelIOFailure)
+                        if !chunk.isEmpty {
+                            if collected.isEmpty {
+                                collected = chunk
+                            } else {
+                                collected.append(chunk)
+                            }
+                        }
+                    }
+                    let eof = libssh2_channel_eof(channel) == 1
+                    let pendingSend = transportSendOwner == owner
+                    let needsWait = pendingSend || (collected.isEmpty && !eof)
+                    progress = (eof, pendingSend, needsWait ? sessionWaitPlan(session) : nil)
                     releaseOperation()
                 } catch {
                     await finishOwnedSendIfNeeded(owner: owner) {
                         guard let channel = try? resolveChannel(.streamLocal(id)) else { return nil }
-                        return readOnce(channel: channel, stream: 0, maximumBytes: maximumBytes)
+                        return readOnce(channel: channel, stream: 0, maximumBytes: max(1, maximumBytes - collected.count))
                     }
                     releaseOperation()
                     throw normalize(error)
                 }
 
-                if !progress.data.isEmpty { return progress.data }
-                if progress.eof { return nil }
-                do {
-                    try await awaitSessionProgress(progress.wait, until: deadline)
-                } catch {
-                    await acquireOperation(priority: .interactive)
-                    await finishOwnedSendIfNeeded(owner: owner) {
-                        guard let channel = try? resolveChannel(.streamLocal(id)) else { return nil }
-                        return readOnce(channel: channel, stream: 0, maximumBytes: maximumBytes)
+                if !progress.pendingSend {
+                    if !collected.isEmpty { return collected }
+                    if progress.eof { return nil }
+                }
+                if let wait = progress.wait {
+                    do {
+                        try await awaitSessionProgress(wait, until: deadline, isInteractive: isInteractive)
+                    } catch {
+                        await acquireOperation(priority: priority)
+                        await finishOwnedSendIfNeeded(owner: owner) {
+                            guard let channel = try? resolveChannel(.streamLocal(id)) else { return nil }
+                            return readOnce(channel: channel, stream: 0, maximumBytes: max(1, maximumBytes - collected.count))
+                        }
+                        releaseOperation()
+                        throw normalize(error)
                     }
-                    releaseOperation()
-                    throw normalize(error)
                 }
             }
         }
@@ -2250,7 +2394,7 @@ actor SessionDriver {
 
         while true {
             await acquireOperation()
-            let progress: (data: Data, reachedEOF: Bool, wait: SessionWaitPlan)
+            let progress: (data: Data, reachedEOF: Bool, wait: SessionWaitPlan?)
             do {
                 try checkProgress(deadline: deadline)
                 try await waitForTransportSendAdmission(
@@ -2266,11 +2410,11 @@ actor SessionDriver {
                     throw SSHError.connectionInvalidated
                 }
                 let (read, chunk) = rawSFTPReadCapturing(file: file, maximumBytes: bufferBytes)
-                let disposition = notePacketProducingWrite(
+                let disposition = notePacketProducingWriteLazy(
                     read,
                     owner: owner,
                     session: session,
-                    drain: { Self.rawSFTPReadOnce(file) })
+                    makeDrain: { { Self.rawSFTPReadOnce(file) } })
                 if read < 0, read != Int(LIBSSH2_ERROR_EAGAIN) {
                     let mappedError = mappedSFTPError(
                         sftp: state.handle,
@@ -2279,10 +2423,11 @@ actor SessionDriver {
                     throw mappedError
                 }
                 applyTransportSendOwnerDisposition(disposition)
+                let needsWait = chunk.isEmpty && read != 0
                 progress = (
                     chunk,
                     read == 0,
-                    sessionWaitPlan(session))
+                    needsWait ? sessionWaitPlan(session) : nil)
                 releaseOperation()
             } catch {
                 let normalized = normalize(error)
@@ -2296,17 +2441,19 @@ actor SessionDriver {
 
             if !progress.data.isEmpty { return progress.data }
             if progress.reachedEOF { return nil }
-            do {
-                try await awaitSessionProgress(progress.wait, until: deadline)
-            } catch {
-                let normalized = normalize(error)
-                if normalized == .connectionInvalidated { invalidateResources() }
-                await acquireOperation()
-                await finishOwnedSendIfNeeded(owner: owner) {
-                    readSFTPOnce(sftpID: sftpID, fileID: fileID)
+            if let wait = progress.wait {
+                do {
+                    try await awaitSessionProgress(wait, until: deadline)
+                } catch {
+                    let normalized = normalize(error)
+                    if normalized == .connectionInvalidated { invalidateResources() }
+                    await acquireOperation()
+                    await finishOwnedSendIfNeeded(owner: owner) {
+                        readSFTPOnce(sftpID: sftpID, fileID: fileID)
+                    }
+                    releaseOperation()
+                    throw normalized
                 }
-                releaseOperation()
-                throw normalized
             }
         }
     }
@@ -2888,6 +3035,12 @@ actor SessionDriver {
     }
 
     private static let maxSFTPWriteChunkBytes = 128 * 1_024
+    private static let interactiveCoexistenceSFTPWriteChunkBytes = 24 * 1_024
+
+    private var hasActiveInteractiveChannel: Bool {
+        ptyChannels.values.contains(where: { $0.priority == .interactive && $0.acceptsIO })
+            || streamLocalChannels.values.contains(where: { $0.priority == .interactive && $0.acceptsIO })
+    }
 
     func writeSFTPFile(
         sftpID: UInt64,
@@ -2904,11 +3057,12 @@ actor SessionDriver {
             let deadline = ContinuousClock.now.advanced(by: timeout)
             try await withSFTPUse(id: sftpID, deadline: deadline) {
                 var offset = 0
+                var lastChunkLength = Self.maxSFTPWriteChunkBytes
                 let owner = allocateTransportSendOwner()
 
                 while offset < data.count {
                     await acquireOperation()
-                    let progress: (written: Int, wait: SessionWaitPlan, parkedOutbound: Bool)
+                    let progress: (written: Int, wait: SessionWaitPlan?, parkedOutbound: Bool)
                     do {
                         try checkProgress(deadline: deadline)
                         try await waitForTransportSendAdmission(
@@ -2924,7 +3078,13 @@ actor SessionDriver {
                             throw SSHError.connectionInvalidated
                         }
                         let currentOffset = offset
-                        let chunkLength = min(data.count - currentOffset, Self.maxSFTPWriteChunkBytes)
+                        let chunkCap = hasActiveInteractiveChannel
+                            ? Self.interactiveCoexistenceSFTPWriteChunkBytes
+                            : Self.maxSFTPWriteChunkBytes
+                        let chunkLength = transportSendOwner == owner
+                            ? min(data.count - currentOffset, lastChunkLength)
+                            : min(data.count - currentOffset, chunkCap)
+                        lastChunkLength = chunkLength
                         let written = data.withUnsafeBytes { bytes -> Int in
                             guard let baseAddress = bytes.baseAddress else { return 0 }
                             return libssh2_sftp_write(
@@ -2932,11 +3092,13 @@ actor SessionDriver {
                                 baseAddress.advanced(by: currentOffset).assumingMemoryBound(to: CChar.self),
                                 chunkLength)
                         }
-                        let disposition = notePacketProducingWrite(
+                        let disposition = notePacketProducingWriteLazy(
                             written,
                             owner: owner,
                             session: session,
-                            drain: { Self.rawSFTPWriteOnce(file, data: data, offset: currentOffset) })
+                            makeDrain: {
+                                { Self.rawSFTPWriteOnce(file, data: data, offset: currentOffset, chunkLength: chunkLength) }
+                            })
                         if written < 0, written != Int(LIBSSH2_ERROR_EAGAIN) {
                             let mappedError = mappedSFTPError(
                                 sftp: state.handle,
@@ -2945,9 +3107,10 @@ actor SessionDriver {
                             throw mappedError
                         }
                         applyTransportSendOwnerDisposition(disposition)
+                        let needsWait = written <= 0
                         progress = (
                             written,
-                            sessionWaitPlan(session),
+                            needsWait ? sessionWaitPlan(session) : nil,
                             written == Int(LIBSSH2_ERROR_EAGAIN)
                         )
                         releaseOperation()
@@ -2955,7 +3118,12 @@ actor SessionDriver {
                         let normalized = normalize(error)
                         if normalized == .connectionInvalidated { invalidateResources() }
                         await finishOwnedSendIfNeeded(owner: owner) {
-                            writeSFTPOnce(sftpID: sftpID, fileID: fileID, data: data, offset: offset)
+                            writeSFTPOnce(
+                                sftpID: sftpID,
+                                fileID: fileID,
+                                data: data,
+                                offset: offset,
+                                chunkLength: lastChunkLength)
                         }
                         releaseOperation()
                         throw normalized
@@ -2967,20 +3135,25 @@ actor SessionDriver {
                             await onProgress(progress.written)
                         }
                         await Task.yield()
-                    } else {
+                    } else if let wait = progress.wait {
                         #if DEBUG
                         if progress.parkedOutbound {
                             await holdOutboundWriteParkForTestingIfNeeded()
                         }
                         #endif
                         do {
-                            try await awaitSessionProgress(progress.wait, until: deadline)
+                            try await awaitSessionProgress(wait, until: deadline)
                         } catch {
                             let normalized = normalize(error)
                             if normalized == .connectionInvalidated { invalidateResources() }
                             await acquireOperation()
                             await finishOwnedSendIfNeeded(owner: owner) {
-                                writeSFTPOnce(sftpID: sftpID, fileID: fileID, data: data, offset: offset)
+                                writeSFTPOnce(
+                                    sftpID: sftpID,
+                                    fileID: fileID,
+                                    data: data,
+                                    offset: offset,
+                                    chunkLength: lastChunkLength)
                             }
                             releaseOperation()
                             throw normalized
@@ -3431,6 +3604,214 @@ actor SessionDriver {
         valid && session != nil && socket != nil && authenticated
     }
 
+    func probeLiveness(
+        recentActivityWindow: Duration = .seconds(3),
+        timeout: Duration = .seconds(8)
+    ) async -> Bool {
+        guard isReusable else { return false }
+        if let elapsed = activity.timeSinceLastReceive, elapsed <= recentActivityWindow {
+            return true
+        }
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        do {
+            try await acquireOperation(until: deadline, priority: .interactive, cancellable: true)
+        } catch {
+            return false
+        }
+
+        guard isReusable else {
+            releaseOperation()
+            return false
+        }
+        if let elapsed = activity.timeSinceLastReceive, elapsed <= recentActivityWindow {
+            releaseOperation()
+            return true
+        }
+
+        let owner = allocateTransportSendOwner()
+        var baselineWatch = activity.watch()
+        var beforeQueued: Int32 = 0
+        var activeSocket: SessionSocket?
+
+        do {
+            while true {
+                try checkProgress(deadline: deadline)
+                try await waitForTransportSendAdmission(
+                    owner: owner,
+                    deadline: deadline,
+                    cancellable: true,
+                    priority: .interactive)
+                guard isReusable, let session, let currentSocket = socket else {
+                    releaseOperation()
+                    return false
+                }
+                if let elapsed = activity.timeSinceLastReceive, elapsed <= recentActivityWindow {
+                    releaseOperation()
+                    return true
+                }
+                activeSocket = currentSocket
+                baselineWatch = activity.watch()
+                beforeQueued = max(0, heeler_socket_readable_bytes(currentSocket.descriptor))
+                let sendsBefore = activity.sendCalls
+                var secondsToNext: Int32 = 0
+                let result = libssh2_keepalive_send(session, &secondsToNext)
+                let disposition = notePacketProducingResultLazy(
+                    result,
+                    owner: owner,
+                    session: session,
+                    makeDrain: {
+                        {
+                            var next: Int32 = 0
+                            return libssh2_keepalive_send(session, &next)
+                        }
+                    })
+                applyTransportSendOwnerDisposition(disposition)
+                if result == LIBSSH2_ERROR_EAGAIN {
+                    let plan = sessionWaitPlan(session)
+                    releaseOperation()
+                    do {
+                        try await awaitSessionProgress(plan, until: deadline, cancellable: true, isInteractive: true)
+                    } catch {
+                        await acquireOperation(priority: .interactive)
+                        await finishOwnedSendIfNeeded(owner: owner) {
+                            guard let session = self.session else { return nil }
+                            var next: Int32 = 0
+                            return libssh2_keepalive_send(session, &next)
+                        }
+                        releaseOperation()
+                        return false
+                    }
+                    await acquireOperation(priority: .interactive)
+                    continue
+                }
+                if result != 0 {
+                    if Self.isConnectionLoss(result) {
+                        invalidateResources()
+                    }
+                    releaseOperation()
+                    return false
+                }
+                if activity.sendCalls == sendsBefore, secondsToNext > 0 {
+                    let remaining = ContinuousClock.now.duration(to: deadline)
+                    let delay = min(remaining, .seconds(Int64(secondsToNext)))
+                    guard delay > .zero else {
+                        releaseOperation()
+                        return false
+                    }
+                    releaseOperation()
+                    do {
+                        try await Task.sleep(for: delay)
+                    } catch {
+                        return false
+                    }
+                    await acquireOperation(priority: .interactive)
+                    continue
+                }
+                releaseOperation()
+                break
+            }
+        } catch {
+            await finishOwnedSendIfNeeded(owner: owner) {
+                guard let session = self.session else { return nil }
+                var next: Int32 = 0
+                return libssh2_keepalive_send(session, &next)
+            }
+            releaseOperation()
+            return false
+        }
+
+        guard let probeSocket = activeSocket else { return false }
+        if beforeQueued == 0 {
+            while ContinuousClock.now < deadline {
+                if activity.currentReceiveCount != baselineWatch.token {
+                    return true
+                }
+                let waitPlan = SessionWaitPlan(
+                    socket: probeSocket,
+                    directions: .read,
+                    watch: baselineWatch,
+                    monitor: socketMonitor)
+                do {
+                    try await awaitSessionProgress(
+                        waitPlan,
+                        until: deadline,
+                        cancellable: true,
+                        isInteractive: true)
+                } catch {
+                    return false
+                }
+                if activity.currentReceiveCount != baselineWatch.token {
+                    return true
+                }
+                guard valid else { return false }
+                var peekByte: UInt8 = 0
+                let peek = Darwin.recv(probeSocket.descriptor, &peekByte, 1, MSG_PEEK | MSG_DONTWAIT)
+                if peek == 0 {
+                    await acquireOperation(priority: .interactive)
+                    invalidateResources()
+                    releaseOperation()
+                    return false
+                }
+                if peek < 0 {
+                    let code = errno
+                    if code == EAGAIN || code == EWOULDBLOCK || code == EINTR {
+                        continue
+                    }
+                    await acquireOperation(priority: .interactive)
+                    invalidateResources()
+                    releaseOperation()
+                    return false
+                }
+                let afterQueued = heeler_socket_readable_bytes(probeSocket.descriptor)
+                if afterQueued > beforeQueued || peek > 0 {
+                    activity.noteInboundActivity()
+                    return true
+                }
+            }
+            return false
+        }
+
+        var pollDelay: Duration = .milliseconds(25)
+        while ContinuousClock.now < deadline {
+            if activity.currentReceiveCount != baselineWatch.token {
+                return true
+            }
+            guard valid else { return false }
+            var peekByte: UInt8 = 0
+            let peek = Darwin.recv(probeSocket.descriptor, &peekByte, 1, MSG_PEEK | MSG_DONTWAIT)
+            if peek == 0 {
+                await acquireOperation(priority: .interactive)
+                invalidateResources()
+                releaseOperation()
+                return false
+            }
+            if peek < 0 {
+                let code = errno
+                if code != EAGAIN && code != EWOULDBLOCK && code != EINTR {
+                    await acquireOperation(priority: .interactive)
+                    invalidateResources()
+                    releaseOperation()
+                    return false
+                }
+            } else {
+                let afterQueued = heeler_socket_readable_bytes(probeSocket.descriptor)
+                if afterQueued > beforeQueued {
+                    activity.noteInboundActivity()
+                    return true
+                }
+            }
+            let remaining = ContinuousClock.now.duration(to: deadline)
+            guard remaining > .zero else { return false }
+            do {
+                try await Task.sleep(for: min(pollDelay, remaining))
+            } catch {
+                return false
+            }
+            pollDelay = min(pollDelay * 2, .milliseconds(200))
+        }
+        return false
+    }
+
 #if DEBUG
     func directTCPIPInboundBufferHighWaterMarkForTesting() -> Int {
         directTCPIPInboundBufferHighWaterMark
@@ -3819,6 +4200,7 @@ actor SessionDriver {
                 handshakeResult == LIBSSH2_ERROR_KEY_EXCHANGE_FAILURE
             throw mapSessionError(handshakeResult, includeHandshakeMethods: true)
         }
+        libssh2_keepalive_config(createdSession, 1, 2)
         serverIdentification = libssh2_session_banner_get(createdSession).map {
             String(cString: $0)
         }
@@ -3835,10 +4217,12 @@ actor SessionDriver {
     /// and closed through the same turns.
     func openDirectTCPIPStream(
         endpoint: SSHEndpoint,
-        timeout: Duration
+        timeout: Duration,
+        interactive: Bool = false
     ) async throws -> SSHDirectTCPIPChannel {
         try await withDiagnosticPhase("direct-tcpip stream open to \(endpoint.host):\(endpoint.port)") {
-            await acquireOperation()
+            let priority: OperationPriority = interactive ? .interactive : .normal
+            await acquireOperation(priority: priority)
             defer { releaseOperation() }
 
             guard valid, !forwarding, authenticated, session != nil else {
@@ -3852,11 +4236,12 @@ actor SessionDriver {
             do {
                 let channel = try await openDirectTCPIPChannel(
                     endpoint: endpoint,
+                    priority: priority,
                     deadline: deadline,
                     sharesSession: true)
                 nextStreamLocalChannelID &+= 1
                 let id = nextStreamLocalChannelID
-                streamLocalChannels[id] = StreamLocalChannelState(channel: channel)
+                streamLocalChannels[id] = StreamLocalChannelState(channel: channel, priority: priority)
                 return SSHDirectTCPIPChannel(id: id, driver: self)
             } catch {
                 let normalized = normalize(error)
@@ -3864,9 +4249,6 @@ actor SessionDriver {
                     normalized != .forwardingDenied,
                     normalized != .targetUnreachable
                 {
-                    // The rule `openStreamLocal` follows: the server's
-                    // refusal of this one channel, or an open that settled,
-                    // leaves the session usable. Nothing else does.
                     invalidateResources()
                 }
                 throw normalized
@@ -3942,10 +4324,11 @@ actor SessionDriver {
 
     private func openDirectTCPIPChannel(
         endpoint: SSHEndpoint,
+        priority: OperationPriority = .normal,
         deadline: ContinuousClock.Instant,
         sharesSession: Bool
     ) async throws -> OpaquePointer {
-        try await openChannel(deadline: deadline) { code, session in
+        try await openChannel(priority: priority, deadline: deadline) { code, session in
             sharesSession
                 ? sharedDirectTCPIPOpenFailure(code, session: session)
                 : classifyDirectTCPIPOpenFailure(session)
@@ -4002,8 +4385,11 @@ actor SessionDriver {
         bridgeDescriptor: Int32,
         session: OpaquePointer
     ) async -> Result<Void, SSHError> {
+        let bridgeSocket = SessionSocket(descriptor: bridgeDescriptor)
+        let pumpMonitor = socket.flatMap { DirectTCPIPPumpMonitor(outer: $0, inner: bridgeSocket) }
         defer {
-            Darwin.close(bridgeDescriptor)
+            pumpMonitor?.close()
+            bridgeSocket.close()
             forwarding = false
         }
 
@@ -4011,6 +4397,7 @@ actor SessionDriver {
             try await runDirectTCPIPPump(
                 channel: channel,
                 bridgeDescriptor: bridgeDescriptor,
+                pumpMonitor: pumpMonitor,
                 session: session)
             try await cleanChannel(
                 channel,
@@ -4038,17 +4425,18 @@ actor SessionDriver {
     private func runDirectTCPIPPump(
         channel: OpaquePointer,
         bridgeDescriptor: Int32,
+        pumpMonitor: DirectTCPIPPumpMonitor?,
         session: OpaquePointer
     ) async throws {
         let bufferLimit = 1_048_576
+        let compactThreshold = 64 * 1_024
         var toOuter = Data()
+        var toOuterOffset = 0
         var toInner = Data()
-        var scratch = [UInt8](repeating: 0, count: 32 * 1024)
+        var toInnerOffset = 0
+        var scratch = [UInt8](repeating: 0, count: 64 * 1024)
         var innerEOF = false
         var outerEOF = false
-        // How far the forwarded connection actually got. A pump that dies
-        // before either direction moves is a different incident from one that
-        // dies mid-stream, and the nested session sees the same bare EOF.
         var forwardedToHost = 0
         var forwardedFromHost = 0
 
@@ -4059,10 +4447,12 @@ actor SessionDriver {
             var outerDirections: SocketDirections = []
             var outerWriteBlockedOutbound = false
 
-            if !innerEOF, toOuter.count < bufferLimit {
+            let toOuterPending = toOuter.count - toOuterOffset
+            if !innerEOF, toOuterPending < bufferLimit {
+                let maxRead = min(scratch.count, bufferLimit - toOuterPending)
                 let (readCount, readErrno) = scratch.withUnsafeMutableBytes {
                     bytes -> (Int, Int32) in
-                    let result = Darwin.read(bridgeDescriptor, bytes.baseAddress, bytes.count)
+                    let result = Darwin.read(bridgeDescriptor, bytes.baseAddress, maxRead)
                     return (result, result < 0 ? errno : 0)
                 }
                 if readCount > 0 {
@@ -4081,17 +4471,26 @@ actor SessionDriver {
                 }
             }
 
-            if !toOuter.isEmpty {
+            if toOuterOffset < toOuter.count {
+                let remaining = toOuter.count - toOuterOffset
+                let currentOffset = toOuterOffset
                 let written = toOuter.withUnsafeBytes { bytes -> Int in
                     guard let baseAddress = bytes.baseAddress else { return 0 }
                     return libssh2_channel_write_ex(
                         channel,
                         0,
-                        baseAddress.assumingMemoryBound(to: CChar.self),
-                        bytes.count)
+                        baseAddress.advanced(by: currentOffset).assumingMemoryBound(to: CChar.self),
+                        remaining)
                 }
                 if written > 0 {
-                    toOuter.removeFirst(written)
+                    toOuterOffset += written
+                    if toOuterOffset == toOuter.count {
+                        toOuter.removeAll(keepingCapacity: true)
+                        toOuterOffset = 0
+                    } else if toOuterOffset >= compactThreshold && toOuterOffset * 2 >= toOuter.count {
+                        toOuter.removeSubrange(..<toOuterOffset)
+                        toOuterOffset = 0
+                    }
                     forwardedToHost += written
                     madeProgress = true
                 } else if written == Int(LIBSSH2_ERROR_EAGAIN) {
@@ -4109,8 +4508,9 @@ actor SessionDriver {
                 }
             }
 
-            if !outerEOF, !outerWriteBlockedOutbound, toInner.count < bufferLimit {
-                let maximumReadCount = min(scratch.count, bufferLimit - toInner.count)
+            let toInnerPending = toInner.count - toInnerOffset
+            if !outerEOF, !outerWriteBlockedOutbound, toInnerPending < bufferLimit {
+                let maximumReadCount = min(scratch.count, bufferLimit - toInnerPending)
                 let readCount = scratch.withUnsafeMutableBytes { bytes -> Int in
                     guard let baseAddress = bytes.baseAddress else { return 0 }
                     return libssh2_channel_read_ex(
@@ -4122,10 +4522,11 @@ actor SessionDriver {
                 if readCount > 0 {
                     toInner.append(contentsOf: scratch.prefix(readCount))
 #if DEBUG
+                    let currentBuffered = toInner.count - toInnerOffset
                     directTCPIPInboundBufferHighWaterMark = max(
                         directTCPIPInboundBufferHighWaterMark,
-                        toInner.count)
-                    if toInner.count >= bufferLimit,
+                        currentBuffered)
+                    if currentBuffered >= bufferLimit,
                         let hold = nextDirectTCPIPInboundBufferFullHoldForTesting
                     {
                         nextDirectTCPIPInboundBufferFullHoldForTesting = nil
@@ -4157,10 +4558,10 @@ actor SessionDriver {
 #else
             shouldHoldBridgeWrites = false
 #endif
-            if !toInner.isEmpty, !shouldHoldBridgeWrites {
+            if toInnerOffset < toInner.count, !shouldHoldBridgeWrites {
                 let bridgeWrite: BridgeWriteResult
                 do {
-                    bridgeWrite = try Self.writeBridge(toInner, descriptor: bridgeDescriptor)
+                    bridgeWrite = try Self.writeBridge(toInner, offset: toInnerOffset, descriptor: bridgeDescriptor)
                 } catch let failure as BridgeWriteFailure {
                     notePumpFailure(
                         "bridge write",
@@ -4171,37 +4572,54 @@ actor SessionDriver {
                 }
                 switch bridgeWrite {
                 case .wrote(let written):
-                    toInner.removeFirst(written)
+                    toInnerOffset += written
+                    if toInnerOffset == toInner.count {
+                        toInner.removeAll(keepingCapacity: true)
+                        toInnerOffset = 0
+                    } else if toInnerOffset >= compactThreshold && toInnerOffset * 2 >= toInner.count {
+                        toInner.removeSubrange(..<toInnerOffset)
+                        toInnerOffset = 0
+                    }
                     forwardedFromHost += written
                     madeProgress = true
                 case .blocked:
                     break
                 case .peerClosed:
                     toInner.removeAll(keepingCapacity: true)
+                    toInnerOffset = 0
                     innerEOF = true
                     madeProgress = true
                 }
             }
 
-            if outerEOF, toInner.isEmpty {
+            let toInnerEmpty = toInnerOffset >= toInner.count
+            let toOuterEmpty = toOuterOffset >= toOuter.count
+            if outerEOF, toInnerEmpty {
                 _ = Darwin.shutdown(bridgeDescriptor, SHUT_WR)
             }
-            if innerEOF, toOuter.isEmpty { return }
+            if innerEOF, toOuterEmpty { return }
 
             if !madeProgress {
                 var innerDirections: SocketDirections = []
-                if !innerEOF, toOuter.count < bufferLimit { innerDirections.insert(.read) }
-                if !toInner.isEmpty { innerDirections.insert(.write) }
+                if !innerEOF, (toOuter.count - toOuterOffset) < bufferLimit { innerDirections.insert(.read) }
+                if !toInnerEmpty { innerDirections.insert(.write) }
                 let pumpDeadline = ContinuousClock.now.advanced(by: .seconds(60))
                 do {
-                    try await socket?.wait(
-                        for: outerDirections,
-                        alongside: [
-                            .init(
-                                descriptor: bridgeDescriptor,
-                                directions: innerDirections),
-                        ],
-                        until: pumpDeadline)
+                    if let pumpMonitor {
+                        try await pumpMonitor.wait(
+                            outerDirections: outerDirections,
+                            innerDirections: innerDirections,
+                            until: pumpDeadline)
+                    } else {
+                        try await socket?.wait(
+                            for: outerDirections,
+                            alongside: [
+                                .init(
+                                    descriptor: bridgeDescriptor,
+                                    directions: innerDirections),
+                            ],
+                            until: pumpDeadline)
+                    }
                 } catch SSHError.timedOut {
                     continue
                 }
@@ -4210,9 +4628,15 @@ actor SessionDriver {
     }
 
     static func writeBridge(_ data: Data, descriptor: Int32) throws -> BridgeWriteResult {
+        try writeBridge(data, offset: 0, descriptor: descriptor)
+    }
+
+    private static func writeBridge(_ data: Data, offset: Int, descriptor: Int32) throws -> BridgeWriteResult {
+        let count = data.count - offset
+        guard count > 0 else { return .blocked }
         let (written, writeErrno) = data.withUnsafeBytes { bytes -> (Int, Int32) in
             guard let baseAddress = bytes.baseAddress else { return (0, 0) }
-            let result = Darwin.write(descriptor, baseAddress, bytes.count)
+            let result = Darwin.write(descriptor, baseAddress.advanced(by: offset), count)
             return (result, result < 0 ? errno : 0)
         }
         if written > 0 { return .wrote(written) }
@@ -4246,9 +4670,10 @@ actor SessionDriver {
         until deadline: ContinuousClock.Instant,
         cancellable: Bool = true,
         holdingOperation: Bool = false,
+        isInteractive: Bool = false,
         waitingFor: String = "socket"
     ) async throws {
-        if let context = SSHDiagnosticOperation.current {
+        if SSHDiagnostics.isEnabled, let context = SSHDiagnosticOperation.current {
             let directions = [
                 plan.directions.contains(.read) ? "read" : nil,
                 plan.directions.contains(.write) ? "write" : nil,
@@ -4272,15 +4697,16 @@ actor SessionDriver {
                 until: deadline,
                 cancellable: cancellable,
                 holdingOperation: holdingOperation,
+                isInteractive: isInteractive,
                 watching: plan.watch,
-                onTimeout: SSHDiagnosticOperation.current?.noteTimeout)
+                onTimeout: SSHDiagnostics.isEnabled ? SSHDiagnosticOperation.current?.noteTimeout : nil)
         } else {
             try await plan.socket?.wait(
                 for: plan.directions,
                 until: deadline,
                 cancellable: cancellable,
                 watching: plan.watch,
-                onTimeout: SSHDiagnosticOperation.current?.noteTimeout)
+                onTimeout: SSHDiagnostics.isEnabled ? SSHDiagnosticOperation.current?.noteTimeout : nil)
         }
     }
 
@@ -4317,7 +4743,9 @@ actor SessionDriver {
         session: OpaquePointer,
         drain: (() -> Int32?)? = nil
     ) -> TransportSendOwnerDisposition {
-        SSHDiagnosticOperation.current?.recordResult(result)
+        if SSHDiagnostics.isEnabled {
+            SSHDiagnosticOperation.current?.recordResult(result)
+        }
         if result == LIBSSH2_ERROR_EAGAIN {
             if sessionReportsOutbound(session) {
                 if transportSendOwner == nil {
@@ -4325,6 +4753,35 @@ actor SessionDriver {
                     transportSendDrain = drain
                 } else if transportSendOwner == owner, let drain {
                     transportSendDrain = drain
+                }
+            }
+            return .unchanged
+        }
+        guard transportSendOwner == owner else { return .unchanged }
+        let disposition = Self.transportSendOwnerDisposition(
+            result: result,
+            isCurrentOwner: true,
+            hasOutbound: sessionReportsOutbound(session))
+        if disposition == .clear { clearTransportSendOwner() }
+        return disposition
+    }
+
+    private func notePacketProducingResultLazy(
+        _ result: Int32,
+        owner: UInt64,
+        session: OpaquePointer,
+        makeDrain: () -> (() -> Int32?)
+    ) -> TransportSendOwnerDisposition {
+        if SSHDiagnostics.isEnabled {
+            SSHDiagnosticOperation.current?.recordResult(result)
+        }
+        if result == LIBSSH2_ERROR_EAGAIN {
+            if sessionReportsOutbound(session) {
+                if transportSendOwner == nil {
+                    transportSendOwner = owner
+                    transportSendDrain = makeDrain()
+                } else if transportSendOwner == owner {
+                    transportSendDrain = makeDrain()
                 }
             }
             return .unchanged
@@ -4374,6 +4831,29 @@ actor SessionDriver {
                 owner: owner,
                 session: session,
                 drain: drain)
+        }
+    }
+
+    private func notePacketProducingWriteLazy(
+        _ written: Int,
+        owner: UInt64,
+        session: OpaquePointer,
+        makeDrain: () -> (() -> Int32?)
+    ) -> TransportSendOwnerDisposition {
+        if written == Int(LIBSSH2_ERROR_EAGAIN) {
+            return notePacketProducingResultLazy(
+                LIBSSH2_ERROR_EAGAIN,
+                owner: owner,
+                session: session,
+                makeDrain: makeDrain)
+        } else if written >= 0 {
+            return notePacketProducingResultLazy(0, owner: owner, session: session, makeDrain: makeDrain)
+        } else {
+            return notePacketProducingResultLazy(
+                Int32(clamping: written),
+                owner: owner,
+                session: session,
+                makeDrain: makeDrain)
         }
     }
 
@@ -4562,10 +5042,9 @@ actor SessionDriver {
 
     private func claimChannelOpenSlot(
         deadline: ContinuousClock.Instant,
-        cancellable: Bool
+        cancellable: Bool,
+        priority: OperationPriority = .normal
     ) async throws {
-        // Nothing has reached libssh2 yet, so a caller cancelled in the operation
-        // queue leaves no native state behind and must not cost the session.
         if cancellable, Task.isCancelled { throw SSHError.cancelled }
         while channelOpenInProgress {
             if cancellable {
@@ -4580,41 +5059,53 @@ actor SessionDriver {
                 try await waitForChannelOpenSlot(
                     id: waiterID,
                     deadline: deadline,
-                    cancellable: cancellable)
+                    cancellable: cancellable,
+                    priority: priority)
             } catch {
                 if error as? SSHError == .timedOut { noteTimedOutOnce() }
-                await acquireOperation()
+                await acquireOperation(priority: priority)
+                if !channelOpenInProgress {
+                    resumeNextChannelOpenWaiter()
+                }
                 throw error
             }
-            await acquireOperation()
+            await acquireOperation(priority: priority)
 #if DEBUG
             if let error = nextResumedChannelOpenWaiterErrorForTesting {
                 nextResumedChannelOpenWaiterErrorForTesting = nil
+                if !channelOpenInProgress {
+                    resumeNextChannelOpenWaiter()
+                }
                 throw error
             }
 #endif
-            if cancellable {
-                try checkProgress(deadline: deadline)
-            } else if ContinuousClock.now >= deadline {
-                throw noteTimedOut()
+            do {
+                if cancellable {
+                    try checkProgress(deadline: deadline)
+                } else if ContinuousClock.now >= deadline {
+                    throw noteTimedOut()
+                }
+                guard valid else { throw SSHError.connectionInvalidated }
+            } catch {
+                if !channelOpenInProgress {
+                    resumeNextChannelOpenWaiter()
+                }
+                throw error
             }
-            guard valid else { throw SSHError.connectionInvalidated }
         }
         channelOpenInProgress = true
 #if DEBUG
         if let hold = nextChannelOpenSlotHoldForTesting {
             nextChannelOpenSlotHoldForTesting = nil
-            // Keep the native-open slot claimed while allowing later callers
-            // to reach and observe its waiter queue.
             releaseOperation()
             do {
                 try await hold()
             } catch {
-                await acquireOperation()
+                await acquireOperation(priority: priority)
                 releaseChannelOpenSlot()
                 throw error
             }
-            await acquireOperation()
+            await acquireOperation(priority: priority)
         }
 #endif
     }
@@ -4622,7 +5113,8 @@ actor SessionDriver {
     private func waitForChannelOpenSlot(
         id: UInt64,
         deadline: ContinuousClock.Instant,
-        cancellable: Bool
+        cancellable: Bool,
+        priority: OperationPriority
     ) async throws {
         if cancellable {
             try await withTaskCancellationHandler {
@@ -4632,7 +5124,8 @@ actor SessionDriver {
                 try await parkChannelOpenWaiterUntilDeadline(
                     id: id,
                     deadline: deadline,
-                    cancellable: true)
+                    cancellable: true,
+                    priority: priority)
             } onCancel: {
                 Task { await self.resumeChannelOpenWaiter(id: id, .failure(SSHError.cancelled)) }
             }
@@ -4640,14 +5133,16 @@ actor SessionDriver {
             try await parkChannelOpenWaiterUntilDeadline(
                 id: id,
                 deadline: deadline,
-                cancellable: false)
+                cancellable: false,
+                priority: priority)
         }
     }
 
     private func parkChannelOpenWaiterUntilDeadline(
         id: UInt64,
         deadline: ContinuousClock.Instant,
-        cancellable: Bool
+        cancellable: Bool,
+        priority: OperationPriority
     ) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             guard !cancellable || !Task.isCancelled else {
@@ -4663,28 +5158,43 @@ actor SessionDriver {
                 }
                 self.resumeChannelOpenWaiter(id: id, .failure(SSHError.timedOut))
             }
-            channelOpenWaiters[id] = DriverWaiter(
-                continuation: continuation,
-                deadlineTask: deadlineTask)
+            channelOpenWaiters.append(
+                ChannelOpenWaiter(
+                    id: id,
+                    priority: priority,
+                    waiter: DriverWaiter(
+                        continuation: continuation,
+                        deadlineTask: deadlineTask)))
             releaseOperation()
         }
     }
 
     private func resumeChannelOpenWaiter(id: UInt64, _ result: Result<Void, any Error>) {
-        guard let waiter = channelOpenWaiters.removeValue(forKey: id) else { return }
-        waiter.deadlineTask.cancel()
-        waiter.continuation.resume(with: result)
+        guard let index = channelOpenWaiters.firstIndex(where: { $0.id == id }) else { return }
+        let entry = channelOpenWaiters.remove(at: index)
+        entry.waiter.deadlineTask.cancel()
+        entry.waiter.continuation.resume(with: result)
     }
 
     private func releaseChannelOpenSlot() {
         channelOpenInProgress = false
-        resumeAllChannelOpenWaiters()
+        resumeNextChannelOpenWaiter()
+    }
+
+    private func resumeNextChannelOpenWaiter() {
+        guard !channelOpenWaiters.isEmpty else { return }
+        let index = channelOpenWaiters.firstIndex(where: { $0.priority == .interactive }) ?? 0
+        let entry = channelOpenWaiters.remove(at: index)
+        entry.waiter.deadlineTask.cancel()
+        entry.waiter.continuation.resume(with: .success(()))
     }
 
     private func resumeAllChannelOpenWaiters() {
-        let ids = Array(channelOpenWaiters.keys)
-        for id in ids {
-            resumeChannelOpenWaiter(id: id, .success(()))
+        let entries = channelOpenWaiters
+        channelOpenWaiters.removeAll()
+        for entry in entries {
+            entry.waiter.deadlineTask.cancel()
+            entry.waiter.continuation.resume(with: .success(()))
         }
     }
 
@@ -4862,15 +5372,16 @@ actor SessionDriver {
     private static func rawSFTPWriteOnce(
         _ file: OpaquePointer,
         data: Data,
-        offset: Int
+        offset: Int,
+        chunkLength: Int = maxSFTPWriteChunkBytes
     ) -> Int32 {
-        let chunkLength = min(data.count - offset, maxSFTPWriteChunkBytes)
+        let clampedLength = min(data.count - offset, chunkLength)
         let written = data.withUnsafeBytes { bytes -> Int in
             guard let baseAddress = bytes.baseAddress else { return 0 }
             return libssh2_sftp_write(
                 file,
                 baseAddress.advanced(by: offset).assumingMemoryBound(to: CChar.self),
-                chunkLength)
+                clampedLength)
         }
         if written == Int(LIBSSH2_ERROR_EAGAIN) { return LIBSSH2_ERROR_EAGAIN }
         if written >= 0 { return 0 }
@@ -4946,10 +5457,11 @@ actor SessionDriver {
         sftpID: UInt64,
         fileID: UInt64,
         data: Data,
-        offset: Int
+        offset: Int,
+        chunkLength: Int = maxSFTPWriteChunkBytes
     ) -> Int32? {
         guard let file = sftpClients[sftpID]?.files[fileID] else { return nil }
-        return Self.rawSFTPWriteOnce(file, data: data, offset: offset)
+        return Self.rawSFTPWriteOnce(file, data: data, offset: offset, chunkLength: chunkLength)
     }
 
     private func sampleTransportSendOwnerIfNeeded() {
@@ -4999,16 +5511,18 @@ actor SessionDriver {
     }
 
     private func openSessionChannel(
+        windowBytes: UInt32 = bulkChannelWindowBytes,
+        priority: OperationPriority = .normal,
         deadline: ContinuousClock.Instant
     ) async throws -> OpaquePointer {
-        try await openChannel(step: "channel open", deadline: deadline) { _, _ in
+        try await openChannel(step: "channel open", priority: priority, deadline: deadline) { _, _ in
             .channelFailed
         } open: { session in
             libssh2_channel_open_ex(
                 session,
                 "session",
                 UInt32("session".utf8.count),
-                2 * 1024 * 1024,
+                windowBytes,
                 32 * 1024,
                 nil,
                 0)
@@ -5017,9 +5531,10 @@ actor SessionDriver {
 
     private func openStreamLocalChannel(
         socketPath: String,
+        priority: OperationPriority = .normal,
         deadline: ContinuousClock.Instant
     ) async throws -> OpaquePointer {
-        try await openChannel(deadline: deadline) { code, _ in
+        try await openChannel(priority: priority, deadline: deadline) { code, _ in
             Self.mappedStreamLocalOpenError(code)
         } open: { session in
             socketPath.withCString { socketPathPointer in
@@ -5032,24 +5547,16 @@ actor SessionDriver {
         }
     }
 
-    /// Opens one channel through libssh2's serialized open and hands it to its
-    /// caller, unless that caller was cancelled while the open was on the wire.
-    ///
-    /// libssh2 keeps an unfinished open on the session, so one that has
-    /// returned `EAGAIN` cannot be dropped: the next open would resume it and
-    /// take its channel. Retiring the session at once for it reconnected a
-    /// healthy Host every time a screen cancelled its requests on the way
-    /// out. Such an open runs on instead, and when the server answers inside
-    /// `abandonedChannelOpenBudget` the channel nobody is left to own is
-    /// closed here and the session stays in use.
     private func openChannel(
         step: String? = nil,
+        priority: OperationPriority = .normal,
         deadline: ContinuousClock.Instant,
         failure: (_ code: Int32, _ session: OpaquePointer) -> SSHError,
         open: @escaping (_ session: OpaquePointer) -> OpaquePointer?
     ) async throws -> OpaquePointer {
         let opened = try await driveChannelOpen(
             step: step,
+            priority: priority,
             deadline: deadline,
             failure: failure,
             open: open)
@@ -5067,21 +5574,15 @@ actor SessionDriver {
         throw SettledChannelOpenError(underlying: .cancelled)
     }
 
-    /// Holds the serialized open slot until the open has an outcome. Before the
-    /// first native call a cancellation or deadline ends the open as it always
-    /// has. Once that call has returned `EAGAIN`, a cancellation only
-    /// starts `abandonedChannelOpenBudget`: every wait from there is
-    /// non-cancellable and bounded by it, and running out of it throws
-    /// `.cancelled` with the open still on the session, which the caller
-    /// retires exactly as it does for a deadline.
     private func driveChannelOpen(
         step: String?,
+        priority: OperationPriority,
         deadline: ContinuousClock.Instant,
         failure: (_ code: Int32, _ session: OpaquePointer) -> SSHError,
         open: @escaping (_ session: OpaquePointer) -> OpaquePointer?
     ) async throws -> (channel: OpaquePointer, session: OpaquePointer, callerLeft: Bool) {
         do {
-            try await claimChannelOpenSlot(deadline: deadline, cancellable: true)
+            try await claimChannelOpenSlot(deadline: deadline, cancellable: true, priority: priority)
         } catch {
             throw SettledChannelOpenError(underlying: normalize(error))
         }
@@ -5126,7 +5627,8 @@ actor SessionDriver {
                 try await waitForTransportSendAdmission(
                     owner: owner,
                     deadline: abandonedUntil ?? deadline,
-                    cancellable: abandonedUntil == nil)
+                    cancellable: abandonedUntil == nil,
+                    priority: priority)
             } catch {
                 if isOnSession, abandonedUntil == nil, error as? SSHError == .cancelled {
                     abandon()
@@ -5168,7 +5670,8 @@ actor SessionDriver {
                 try await waitForSessionYielding(
                     session,
                     deadline: abandonedUntil ?? deadline,
-                    cancellable: abandonedUntil == nil)
+                    cancellable: abandonedUntil == nil,
+                    priority: priority)
             } catch {
                 if abandonedUntil == nil, error as? SSHError == .cancelled {
                     abandon()
@@ -5202,11 +5705,13 @@ actor SessionDriver {
     private func startExec(
         identity: ChannelIdentity,
         command: String,
+        priority: OperationPriority = .normal,
         deadline: ContinuousClock.Instant
     ) async throws {
         diagnosticStep = "exec request"
         let result = try await repeatUntilCompleteYielding(
             deadline: deadline,
+            priority: priority,
             identity: identity
         ) { channel in
             command.withCString { commandPointer in
@@ -5229,6 +5734,7 @@ actor SessionDriver {
         terminal: String,
         columns: Int,
         rows: Int,
+        priority: OperationPriority = .normal,
         deadline: ContinuousClock.Instant
     ) async throws {
         diagnosticStep = "PTY request"
@@ -5240,6 +5746,7 @@ actor SessionDriver {
 
         let result = try await repeatUntilCompleteYielding(
             deadline: deadline,
+            priority: priority,
             identity: identity
         ) { channel in
             terminal.withCString { terminalPointer in
@@ -5636,6 +6143,151 @@ actor SessionDriver {
         }
     }
 
+    private func readAvailableDrainingNoting(
+        channel: OpaquePointer,
+        stream: Int32,
+        maximumBytes: Int,
+        owner: UInt64,
+        session: OpaquePointer,
+        failure: (Int) -> SSHError = { _ in .channelFailed }
+    ) throws -> Data {
+        guard maximumBytes > 0 else { return Data() }
+        if maximumBytes <= Self.maxRetainedReadScratchBytes {
+            if readScratch.count < maximumBytes {
+                readScratch = [UInt8](repeating: 0, count: maximumBytes)
+            }
+            var totalRead = 0
+            while totalRead < maximumBytes {
+                let remaining = maximumBytes - totalRead
+                let count = readScratch.withUnsafeMutableBytes { bytes -> Int in
+                    guard let baseAddress = bytes.baseAddress else { return 0 }
+                    return libssh2_channel_read_ex(
+                        channel,
+                        stream,
+                        baseAddress.advanced(by: totalRead).assumingMemoryBound(to: CChar.self),
+                        remaining)
+                }
+                let disposition = notePacketProducingWriteLazy(
+                    count,
+                    owner: owner,
+                    session: session,
+                    makeDrain: { { Self.rawChannelReadOnce(channel, stream: stream, maximumBytes: remaining) } })
+                applyTransportSendOwnerDisposition(disposition)
+                if count == Int(LIBSSH2_ERROR_EAGAIN),
+                   transportSendOwner == owner,
+                   !sessionReportsOutbound(session) {
+                    clearTransportSendOwner()
+                }
+                if count > 0 {
+                    totalRead += count
+                    continue
+                }
+                if count == 0 || count == Int(LIBSSH2_ERROR_EAGAIN) {
+                    break
+                }
+                if totalRead > 0 {
+                    break
+                }
+                throw failure(count)
+            }
+            guard totalRead > 0 else { return Data() }
+            return readScratch.withUnsafeBytes { bytes in
+                guard let baseAddress = bytes.baseAddress else { return Data() }
+                return Data(bytes: baseAddress, count: totalRead)
+            }
+        }
+        var buffer = [UInt8](repeating: 0, count: maximumBytes)
+        var totalRead = 0
+        while totalRead < maximumBytes {
+            let remaining = maximumBytes - totalRead
+            let count = buffer.withUnsafeMutableBytes { bytes -> Int in
+                guard let baseAddress = bytes.baseAddress else { return 0 }
+                return libssh2_channel_read_ex(
+                    channel,
+                    stream,
+                    baseAddress.advanced(by: totalRead).assumingMemoryBound(to: CChar.self),
+                    remaining)
+            }
+            let disposition = notePacketProducingWriteLazy(
+                count,
+                owner: owner,
+                session: session,
+                makeDrain: { { Self.rawChannelReadOnce(channel, stream: stream, maximumBytes: remaining) } })
+            applyTransportSendOwnerDisposition(disposition)
+            if count == Int(LIBSSH2_ERROR_EAGAIN),
+               transportSendOwner == owner,
+               !sessionReportsOutbound(session) {
+                clearTransportSendOwner()
+            }
+            if count > 0 {
+                totalRead += count
+                continue
+            }
+            if count == 0 || count == Int(LIBSSH2_ERROR_EAGAIN) {
+                break
+            }
+            if totalRead > 0 {
+                break
+            }
+            throw failure(count)
+        }
+        guard totalRead > 0 else { return Data() }
+        return buffer.withUnsafeBytes { bytes in
+            guard let baseAddress = bytes.baseAddress else { return Data() }
+            return Data(bytes: baseAddress, count: totalRead)
+        }
+    }
+
+    private func discardAvailableDrainingNoting(
+        channel: OpaquePointer,
+        stream: Int32,
+        maximumBytes: Int,
+        owner: UInt64,
+        session: OpaquePointer,
+        failure: (Int) -> SSHError = { _ in .channelFailed }
+    ) throws -> Int {
+        guard maximumBytes > 0 else { return 0 }
+        let scratchSize = min(maximumBytes, Self.maxRetainedReadScratchBytes)
+        if readScratch.count < scratchSize {
+            readScratch = [UInt8](repeating: 0, count: scratchSize)
+        }
+        var totalDiscarded = 0
+        while totalDiscarded < maximumBytes {
+            let remaining = min(scratchSize, maximumBytes - totalDiscarded)
+            let count = readScratch.withUnsafeMutableBytes { bytes -> Int in
+                guard let baseAddress = bytes.baseAddress else { return 0 }
+                return libssh2_channel_read_ex(
+                    channel,
+                    stream,
+                    baseAddress.assumingMemoryBound(to: CChar.self),
+                    remaining)
+            }
+            let disposition = notePacketProducingWriteLazy(
+                count,
+                owner: owner,
+                session: session,
+                makeDrain: { { Self.rawChannelReadOnce(channel, stream: stream, maximumBytes: remaining) } })
+            applyTransportSendOwnerDisposition(disposition)
+            if count == Int(LIBSSH2_ERROR_EAGAIN),
+               transportSendOwner == owner,
+               !sessionReportsOutbound(session) {
+                clearTransportSendOwner()
+            }
+            if count > 0 {
+                totalDiscarded += count
+                continue
+            }
+            if count == 0 || count == Int(LIBSSH2_ERROR_EAGAIN) {
+                break
+            }
+            if totalDiscarded > 0 {
+                break
+            }
+            throw failure(count)
+        }
+        return totalDiscarded
+    }
+
     private func readAvailableNoting(
         channel: OpaquePointer,
         stream: Int32,
@@ -5649,11 +6301,11 @@ actor SessionDriver {
             stream: stream,
             maximumBytes: maximumBytes,
             capture: true)
-        let disposition = notePacketProducingWrite(
+        let disposition = notePacketProducingWriteLazy(
             count,
             owner: owner,
             session: session,
-            drain: { Self.rawChannelReadOnce(channel, stream: stream, maximumBytes: maximumBytes) })
+            makeDrain: { { Self.rawChannelReadOnce(channel, stream: stream, maximumBytes: maximumBytes) } })
         applyTransportSendOwnerDisposition(disposition)
         if count == Int(LIBSSH2_ERROR_EAGAIN),
            transportSendOwner == owner,
@@ -6308,7 +6960,8 @@ actor SessionDriver {
                 try await awaitSessionProgress(
                     plan,
                     until: deadline,
-                    cancellable: cancellable)
+                    cancellable: cancellable,
+                    isInteractive: priority == .interactive)
             } catch {
                 await acquireOperation(priority: priority)
                 await finishOwnedSendIfNeeded(owner: owner, drive: drive)
@@ -6419,14 +7072,11 @@ actor SessionDriver {
             holdingOperation: true)
     }
 
-    /// Releases the operation mutex while awaiting socket readiness and
-    /// unconditionally reacquires it before returning or throwing, so callers
-    /// protected by a per-handle lease (e.g. `sftpUses`) do not hold the
-    /// session mutex across network RTTs.
     private func waitForSessionYielding(
         _ session: OpaquePointer,
         deadline: ContinuousClock.Instant,
-        cancellable: Bool = true
+        cancellable: Bool = true,
+        priority: OperationPriority = .normal
     ) async throws {
         let plan = sessionWaitPlan(session)
         releaseOperation()
@@ -6434,10 +7084,11 @@ actor SessionDriver {
             try await awaitSessionProgress(
                 plan,
                 until: deadline,
-                cancellable: cancellable)
-            await acquireOperation()
+                cancellable: cancellable,
+                isInteractive: priority == .interactive)
+            await acquireOperation(priority: priority)
         } catch {
-            await acquireOperation()
+            await acquireOperation(priority: priority)
             throw error
         }
     }
@@ -6539,13 +7190,15 @@ actor SessionDriver {
         budget: Duration? = nil,
         _ operation: () async throws -> T
     ) async rethrows -> T {
-        let context = SSHDiagnostics.isEnabled
-            ? SSHDiagnosticOperation(phase: phase(), budget: budget) : nil
+        guard SSHDiagnostics.isEnabled else {
+            return try await operation()
+        }
+        let context = SSHDiagnosticOperation(phase: phase(), budget: budget)
         return try await SSHDiagnosticOperation.$current.withValue(context) {
             do {
                 return try await operation()
             } catch {
-                if error as? SSHError == .timedOut { context?.noteTimeout() }
+                if error as? SSHError == .timedOut { context.noteTimeout() }
                 throw error
             }
         }
