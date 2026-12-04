@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -40,6 +42,25 @@ PROMO_HELP = """edit list for promo (paths relative to the file):
   hold         seconds the last frame stays on screen at the end (default 0)
   crf          x264 quality (default 16)
   out, poster  the clip and its poster"""
+
+
+def save_image(image: Image.Image, path: str, icc: bytes) -> None:
+    target = Path(path)
+    if target.suffix.lower() != ".webp":
+        image.save(target, icc_profile=icc)
+        return
+    cwebp = shutil.which("cwebp")
+    if cwebp is not None:
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+        try:
+            image.save(tmp_path, format="PNG", icc_profile=icc)
+            subprocess.run([cwebp, "-quiet", "-lossless", "-z", "9", "-metadata", "icc",
+                            str(tmp_path), "-o", str(target)], check=True)
+        finally:
+            tmp_path.unlink(missing_ok=True)
+    else:
+        image.save(target, format="WEBP", lossless=True, quality=100, method=6, icc_profile=icc)
 
 
 def ease(u: float) -> float:
@@ -195,7 +216,7 @@ def clip(args: argparse.Namespace) -> None:
             a = ease(1.0 - (left - 1) / fade_frames)
             pixels = (pixels.astype(np.float32) * (1 - a) + first.astype(np.float32) * a).round().astype(np.uint8)
         if written == poster_index:
-            Image.fromarray(pixels).save(edit["poster"], icc_profile=icc)
+            save_image(Image.fromarray(pixels), edit["poster"], icc)
         encode.stdin.write(pixels.tobytes())
         written += 1
     encode.stdin.close()
@@ -248,7 +269,7 @@ def promo(args: argparse.Namespace) -> None:
             current, index = buffer, index + 1
         image = mark_taps(Image.frombytes("RGB", (width, height), current), marks, written / PROMO_FPS, factor)
         if written == poster_index:
-            image.save(edit["poster"], icc_profile=icc)
+            save_image(image, edit["poster"], icc)
         encode.stdin.write(image.tobytes())
     encode.stdin.close()
     encode.wait()
@@ -259,8 +280,8 @@ def promo(args: argparse.Namespace) -> None:
 def still(args: argparse.Namespace) -> None:
     image = Image.open(args.capture).convert("RGB")
     band = -(-image.width * OH // OW)
-    image.crop((0, args.top, image.width, args.top + band)).resize((OW, OH), Image.LANCZOS).save(
-        args.out, icc_profile=SRGB.read_bytes())
+    cropped = image.crop((0, args.top, image.width, args.top + band)).resize((OW, OH), Image.LANCZOS)
+    save_image(cropped, args.out, SRGB.read_bytes())
     print(f"Wrote rows {args.top} to {args.top + band} of {args.capture} to {args.out}", file=sys.stderr)
 
 
