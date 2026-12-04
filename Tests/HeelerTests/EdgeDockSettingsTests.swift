@@ -157,22 +157,4 @@ struct EdgeDockSettingsTests {
         #expect(top == WorkspaceTerminalDrawer.handleTop(fraction: 0.5, liftTravel: 0, height: height),
                 "with no clear place it stays where it rests")
     }
-
-    @Test func drawerPanelCentresOnTheHandleWithoutLeavingTheTerminal() {
-        let panel = WorkspaceTerminalDrawer.panelHeight(count: 3)
-        let expected: CGFloat = 178  // header 36, three 44 rows, two 2 gaps, inset 6
-        #expect(panel == expected)
-        #expect(WorkspaceTerminalDrawer.panelHeight(count: 12)
-                == WorkspaceTerminalDrawer.panelHeight(count: 6), "Six rows show; the rest scroll")
-        #expect(WorkspaceTerminalDrawer.panelHeight(count: 3, hasFooter: true)
-                == panel + WorkspaceTerminalDrawer.footerHeight, "New Terminal adds one footer row")
-        let height: CGFloat = 600
-        let handleTop: CGFloat = 300
-        let centred = WorkspaceTerminalDrawer.panelTop(
-            handleTop: handleTop, panelHeight: panel, height: height)
-        #expect(centred == handleTop + WorkspaceTerminalDrawer.handleSize.height / 2 - panel / 2)
-        #expect(WorkspaceTerminalDrawer.panelTop(handleTop: 0, panelHeight: panel, height: height) == 0)
-        #expect(WorkspaceTerminalDrawer.panelTop(handleTop: 560, panelHeight: panel, height: height)
-                == height - panel)
-    }
 }

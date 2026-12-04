@@ -65,7 +65,7 @@ final class TerminalPreviewStore {
 struct WorkspaceTerminalOverview: View {
     let terminals: [ConsoleTerminal]
     let selectedPaneID: String
-    let agentStatuses: [String: AgentStatus]
+    let agentStatus: @MainActor (ConsoleTerminal) -> AgentStatus?
     let screenColors: TerminalScreenColors
     let themeColors: ThemeColors
     var isCreatingTerminal = false
@@ -159,7 +159,7 @@ struct WorkspaceTerminalOverview: View {
     private func card(_ terminal: ConsoleTerminal) -> some View {
         let isSelected = terminal.paneID == selectedPaneID
         let name = WorkspaceTerminalDrawer.rowName(for: terminal)
-        let status = agentStatuses[terminal.paneID]
+        let status = agentStatus(terminal)
         return Button {
             onSelect(terminal)
         } label: {
@@ -281,5 +281,57 @@ struct WorkspaceTerminalOverview: View {
                 comment: "VoiceOver value of a Terminal row running a command. The first %@ is the command, the second its path, the third its tab.")
         }
         return "\(path), \(tab)"
+    }
+}
+
+struct WorkspaceTerminalOverviewCover: ViewModifier {
+    @Binding var isPresented: Bool
+    let drawer: WorkspaceTerminalDrawer?
+    let screenColors: TerminalScreenColors
+    let onPick: (TerminalOverviewPick) -> Void
+
+    @Environment(\.themeColors) private var themeColors
+    @State private var pick: TerminalOverviewPick?
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(isPresented: $isPresented, onDismiss: complete) {
+            if let drawer {
+                WorkspaceTerminalOverview(
+                    terminals: drawer.terminals,
+                    selectedPaneID: drawer.selectedPaneID,
+                    agentStatus: drawer.agentStatus,
+                    screenColors: screenColors,
+                    themeColors: themeColors,
+                    isCreatingTerminal: drawer.isCreatingTerminal,
+                    readScreen: drawer.readScreen,
+                    onSelect: { target in
+                        if target.paneID != drawer.selectedPaneID { pick = .terminal(target) }
+                        isPresented = false
+                    },
+                    onNewTerminal: drawer.onNewTerminal == nil ? nil : {
+                        pick = .newTerminal
+                        isPresented = false
+                    },
+                    onClose: { isPresented = false })
+            } else {
+                Color.clear.onAppear { isPresented = false }
+            }
+        }
+    }
+
+    private func complete() {
+        guard let pick else { return }
+        self.pick = nil
+        onPick(pick)
+    }
+}
+
+extension View {
+    func workspaceTerminalOverview(
+        isPresented: Binding<Bool>, drawer: WorkspaceTerminalDrawer?, screenColors: TerminalScreenColors,
+        onPick: @escaping (TerminalOverviewPick) -> Void
+    ) -> some View {
+        modifier(WorkspaceTerminalOverviewCover(
+            isPresented: isPresented, drawer: drawer, screenColors: screenColors, onPick: onPick))
     }
 }

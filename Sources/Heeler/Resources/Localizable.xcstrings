@@ -35207,28 +35207,6 @@
         }
       }
     },
-    "Hide Workspace terminals" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワークスペースのターミナルを隠す"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隐藏工作区终端"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隱藏工作區終端機"
-          }
-        }
-      }
-    },
     "Hide shortcut row" : {
       "localizations" : {
         "ja" : {
@@ -48929,28 +48907,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 %@ 中開啟新的 shell 分頁。若要從其他位置開始，請在選單中選擇「新增工作區」。"
-          }
-        }
-      }
-    },
-    "Opens a new shell tab in this Workspace" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このワークスペースに新しいシェルのタブを開きます"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在此工作区中打开新的 Shell 标签页"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在此工作區開啟新的 shell 分頁"
           }
         }
       }

@@ -87,7 +87,6 @@ struct AgentChatSurfaceView: View {
     private var codexModelCatalog: CodexModelCatalog { chat?.codexModelCatalog ?? .fallback }
     @State private var permissionErrorMessage: String?
     @State private var isShowingTerminalOverview = false
-    @State private var terminalOverviewPick: TerminalOverviewPick?
     @State private var terminalOverviewCarriesKeyboard = false
     /// The Background Work strip's height over the staging bar; zero while
     /// it lists nothing.
@@ -302,9 +301,10 @@ struct AgentChatSurfaceView: View {
         .fullScreenCover(item: $previewedFile) { preview in
             filePreview(preview)
         }
-        .fullScreenCover(isPresented: $isShowingTerminalOverview, onDismiss: completeTerminalOverviewPick) {
-            terminalOverview
-        }
+        .workspaceTerminalOverview(
+            isPresented: $isShowingTerminalOverview, drawer: workspaceDrawer,
+            screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
+            onPick: pickFromTerminalOverview)
         .alert("Couldn't Change Setting", isPresented: Binding(
             get: { permissionErrorMessage != nil },
             set: { if !$0 { permissionErrorMessage = nil } })
@@ -486,7 +486,7 @@ struct AgentChatSurfaceView: View {
         }
         .overlay {
             if let workspaceDrawer, !isBackHeaderExpanded {
-                keyboardCarryingDrawer(workspaceDrawer).palette(themePalette)
+                workspaceDrawer.opening(openTerminalOverview).palette(themePalette)
             }
         }
         // Above the staging bar, which stays next to the Composer it feeds.
@@ -2378,82 +2378,36 @@ struct AgentChatSurfaceView: View {
         onSwitch(id)
     }
 
-    private func armShellTerminalKeyboardHandoffIfKeyboardIsUp() {
-        if keyboardIsUp {
+    private func armShellTerminalKeyboardHandoff(_ carriesKeyboard: Bool) {
+        if carriesKeyboard {
             keyboardHandoff.armShellTerminal()
         } else {
             keyboardHandoff.cancelShellTerminal()
         }
     }
 
-    @ViewBuilder
-    private var terminalOverview: some View {
-        if let workspaceDrawer {
-            let hostID = agent.hostID
-            WorkspaceTerminalOverview(
-                terminals: workspaceDrawer.terminals,
-                selectedPaneID: workspaceDrawer.selectedPaneID,
-                agentStatuses: Dictionary(
-                    console.agents.filter { $0.hostID == hostID }.map { ($0.agent.paneID, $0.agent.status) },
-                    uniquingKeysWith: { first, _ in first }),
-                screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
-                themeColors: themeColors,
-                isCreatingTerminal: workspaceDrawer.isCreatingTerminal,
-                readScreen: { [console] paneID in try await console.readTerminalScreen(paneID, on: hostID) },
-                onSelect: { target in
-                    terminalOverviewPick = .terminal(target)
-                    isShowingTerminalOverview = false
-                },
-                onNewTerminal: workspaceDrawer.onNewTerminal == nil ? nil : {
-                    terminalOverviewPick = .newTerminal
-                    isShowingTerminalOverview = false
-                },
-                onClose: { isShowingTerminalOverview = false })
-        } else {
-            Color.clear.onAppear { isShowingTerminalOverview = false }
-        }
+    private func openTerminalOverview() {
+        terminalOverviewCarriesKeyboard = keyboardIsUp
+        composerKeyboardDismissRequest += 1
+        isShowingTerminalOverview = true
     }
 
-    private func completeTerminalOverviewPick() {
-        let pick = terminalOverviewPick
-        terminalOverviewPick = nil
-        guard let pick, let workspaceDrawer else { return }
+    private func pickFromTerminalOverview(_ pick: TerminalOverviewPick) {
+        guard let workspaceDrawer else { return }
         let carriesKeyboard = terminalOverviewCarriesKeyboard
         switch pick {
         case .terminal(let target):
-            if carriesKeyboard {
-                if let agentID = target.agentID {
-                    if agentID != agent.id { keyboardHandoff.arm(for: agentID, mode: .text) }
-                } else {
-                    keyboardHandoff.armShellTerminal()
-                }
+            if let agentID = target.agentID {
+                if carriesKeyboard, agentID != agent.id { keyboardHandoff.arm(for: agentID, mode: .text) }
+            } else {
+                armShellTerminalKeyboardHandoff(carriesKeyboard)
             }
             workspaceDrawer.onSelect(target)
         case .newTerminal:
             guard let onNewTerminal = workspaceDrawer.onNewTerminal else { return }
-            if carriesKeyboard { keyboardHandoff.armShellTerminal() }
+            armShellTerminalKeyboardHandoff(carriesKeyboard)
             onNewTerminal()
         }
-    }
-
-    private func keyboardCarryingDrawer(_ drawer: WorkspaceTerminalDrawer) -> WorkspaceTerminalDrawer {
-        var carrying = drawer
-        let onSelect = drawer.onSelect
-        carrying.onSelect = { target in
-            if let agentID = target.agentID {
-                if agentID != agent.id, keyboardIsUp { keyboardHandoff.arm(for: agentID, mode: .text) }
-            } else {
-                armShellTerminalKeyboardHandoffIfKeyboardIsUp()
-            }
-            onSelect(target)
-        }
-        if let onNewTerminal = drawer.onNewTerminal {
-            carrying.onNewTerminal = {
-                armShellTerminalKeyboardHandoffIfKeyboardIsUp()
-                onNewTerminal()
-            }
-        }
-        return carrying
     }
 
     // MARK: Chrome
@@ -2491,9 +2445,7 @@ struct AgentChatSurfaceView: View {
                 id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle",
                 showsInRow: true
             ) {
-                terminalOverviewCarriesKeyboard = keyboardIsUp
-                composerKeyboardDismissRequest += 1
-                isShowingTerminalOverview = true
+                openTerminalOverview()
             })
         }
         if let showChanges {
