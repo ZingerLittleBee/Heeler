@@ -972,6 +972,12 @@ struct Agent: Sendable, Equatable {
         paneTitle = pane.title
     }
 
+    func withRawTerminalTitle(_ raw: String?) -> Agent {
+        var copy = self
+        copy.terminalTitle = raw
+        return copy
+    }
+
     private static func shownTitle(stripped: String?, raw: String?) -> String {
         TerminalTitleGlyphs.strip(stripped ?? raw ?? "")
     }

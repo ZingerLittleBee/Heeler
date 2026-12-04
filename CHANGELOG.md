@@ -53,6 +53,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep the open **Chat** header **Model** and **Effort** menu from refreshing or jumping back to the top when the title pill or a Rex terminal title updates in the background.
 - Keep **Chat**'s Composer resting at the bottom of the screen when no keyboard is shown by ignoring non-local keyboard notifications, settling zero-height and completed keyboard frame/hide transitions, re-checking keyboard geometry after scene activation, and avoiding an extra input-view reload while dismissing the Composer keyboard. (PR #1016)
 - Stop switching from a focused **Chat** session to a **Blocked** session via the bottom switcher from leaving the keyboard grabber, tools, and dismiss buttons visible with no keyboard on screen. (PR #1016)
 - Keep the system keyboard up and responsive when toggling Command Mode (`!`) in **Chat**, avoiding composer view teardown, keyboard dismiss-and-reappear flicker, and full chat surface redraws on each switch. (PR #1018)
