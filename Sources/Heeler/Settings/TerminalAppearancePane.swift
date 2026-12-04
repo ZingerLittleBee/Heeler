@@ -195,61 +195,45 @@ struct TerminalThemePalette {
 
 extension TerminalThemeOption {
     func palette(for colorScheme: ColorScheme) -> TerminalThemePalette {
-        guard let definition = swatchDefinition(for: colorScheme) else {
+        guard let packed = packedTheme(isDark: colorScheme == .dark) else {
             return .system
         }
-        let foreground = Color(hex: definition.foreground) ?? .primary
+        let foreground = Color(rgb24: packed.fg)
         return TerminalThemePalette(
-            background: Color(hex: definition.background) ?? Color(uiColor: .systemBackground),
+            background: Color(rgb24: packed.bg),
             foreground: foreground,
-            // ANSI 4 (blue) and 2 (green): the two colours a prompt and a
-            // status line almost always land on.
-            accent: definition.palette[4].flatMap(Color.init(hex:)) ?? foreground,
-            success: definition.palette[2].flatMap(Color.init(hex:)) ?? foreground)
+            accent: packed.p4 == PackedTerminalTheme.absent ? foreground : Color(rgb24: packed.p4),
+            success: packed.p2 == PackedTerminalTheme.absent ? foreground : Color(rgb24: packed.p2))
     }
 
-    private func swatchDefinition(for colorScheme: ColorScheme) -> TerminalThemeDefinition? {
-        Self.definitions[catalogName(isDark: colorScheme == .dark)]
-    }
-
-    /// The active theme's terminal background, for painting the chrome around
-    /// the terminal surface (the safe areas and the transparent bar region) so
-    /// the theme owns the whole screen instead of stopping at the grid.
     func surfaceBackground(for colorScheme: ColorScheme) -> Color {
         palette(for: colorScheme).background
     }
 
-    /// Chrome legibility follows the theme's luminance rather than the system
-    /// appearance: a dark theme under a light system still needs light bar
-    /// titles and status-bar text (Ghostty's `window-theme = auto` semantics).
     func chromeColorScheme(for colorScheme: ColorScheme) -> ColorScheme {
-        guard let definition = swatchDefinition(for: colorScheme) else {
+        guard let packed = packedTheme(isDark: colorScheme == .dark) else {
             return colorScheme
         }
-        return Self.isDarkBackground(hex: definition.background) ? .dark : .light
-    }
-
-    private static func isDarkBackground(hex: String) -> Bool {
-        var text = hex.trimmingCharacters(in: .whitespaces)
-        if text.hasPrefix("#") { text.removeFirst() }
-        guard text.count == 6, let value = UInt32(text, radix: 16) else { return true }
-        let red = Double((value >> 16) & 0xFF)
-        let green = Double((value >> 8) & 0xFF)
-        let blue = Double(value & 0xFF)
-        return 0.299 * red + 0.587 * green + 0.114 * blue < 128
+        let red = Double((packed.bg >> 16) & 0xFF)
+        let green = Double((packed.bg >> 8) & 0xFF)
+        let blue = Double(packed.bg & 0xFF)
+        return 0.299 * red + 0.587 * green + 0.114 * blue < 128 ? .dark : .light
     }
 }
 
 extension Color {
-    /// Parses the `#rrggbb` strings the theme catalog stores.
-    init?(hex: String) {
-        var text = hex.trimmingCharacters(in: .whitespaces)
-        if text.hasPrefix("#") { text.removeFirst() }
-        guard text.count == 6, let value = UInt32(text, radix: 16) else { return nil }
+    init(rgb24 value: UInt32) {
         self.init(
             .sRGB,
             red: Double((value >> 16) & 0xFF) / 255,
             green: Double((value >> 8) & 0xFF) / 255,
             blue: Double(value & 0xFF) / 255)
+    }
+
+    init?(hex: String) {
+        var text = hex.trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("#") { text.removeFirst() }
+        guard text.count == 6, let value = UInt32(text, radix: 16) else { return nil }
+        self.init(rgb24: value)
     }
 }

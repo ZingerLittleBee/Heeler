@@ -1,56 +1,449 @@
 import SwiftUI
 import UIKit
 
-extension ConsoleView {
-    func hostList(
-        origin: HostListOrigin? = nil, onDone: (@MainActor () -> Void)? = nil
-    ) -> some View {
+struct HostUpdatesBadgeOverlay: View {
+    @Environment(HostUpdatesStore.self) private var hostUpdates: HostUpdatesStore?
+
+    private var label: Text? {
+        switch hostUpdates?.snapshot.badge {
+        case .count(let count): Text(verbatim: "\(count)")
+        case .failed: Text(verbatim: "!")
+        case nil: nil
+        }
+    }
+
+    var body: some View {
+        SidebarIconBadge(label: label)
+    }
+}
+
+struct ConsoleTabSidebarFooter: View {
+    let onShowHosts: () -> Void
+    let onShowSettings: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(ConsoleTab.hosts.title, systemImage: "server.rack") { onShowHosts() }
+                .overlay(alignment: .topTrailing) { HostUpdatesBadgeOverlay() }
+            Button(ConsoleTab.settings.title, systemImage: "gearshape") { onShowSettings() }
+            Spacer(minLength: 0)
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(SidebarIconButtonStyle())
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+    }
+}
+
+struct ConsoleHostsTabView: View {
+    let deps: ConsoleDependencies
+    let ui: ConsoleViewState
+    let settingsUnderHosts: Bool
+    let selectTab: (ConsoleTab) -> Void
+    let onOpenUsage: (Host.ID) -> Void
+    let onOpenHostFromSettings: (Host.ID, Bool) -> Void
+    let onReconnectHost: @MainActor @Sendable (Host.ID) async -> Void
+    let onReconnectMachine: @MainActor @Sendable (HostMachine) async -> Void
+    var onDone: (@MainActor () -> Void)? = nil
+
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var usesSidebarNavigation: Bool {
+        horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
+    }
+
+    var body: some View {
+        let origin: HostListOrigin? =
+            onDone == nil
+            ? ui.hostsTabRequest?.origin.map { origin in
+                HostListOrigin(title: origin.title) { selectTab(origin) }
+            }
+            : nil
         HostListView(
-            store: hosts,
-            initialHostID: hostsTabRequest?.hostID,
-            opensHostHelper: hostsTabRequest?.opensHostHelper ?? false,
-            usageStore: { console.agentUsageStoreIfRead(for: $0) },
-            openUsage: { openUsage(for: $0) },
-            showsSetupGuide: hostsTabRequest?.showsSetupGuide ?? false,
-            connectionStatuses: console.hostStatuses,
-            standingFailures: console.hostStandingFailures,
-            latencies: console.hostLatencies,
-            routeIDs: console.hostRouteIDs,
-            syncIssues: console.hostSyncErrors,
-            coreEnvironmentNotices: console.hostCoreEnvironmentNotices,
-            harnessEdits: console,
-            manualReconnectInFlightHostIDs: manualReconnectInFlightHostIDs,
-            retryConnection: { await reconnectHost($0) },
-            reconnectHost: { await reconnectMachine($0) },
-            stopConnecting: { await console.cancelHostConnection($0) },
+            store: deps.hosts,
+            initialHostID: ui.hostsTabRequest?.hostID,
+            opensHostHelper: ui.hostsTabRequest?.opensHostHelper ?? false,
+            usageStore: { deps.console.agentUsageStoreIfRead(for: $0) },
+            openUsage: onOpenUsage,
+            showsSetupGuide: ui.hostsTabRequest?.showsSetupGuide ?? false,
+            connectionStatuses: deps.console.hostStatuses,
+            standingFailures: deps.console.hostStandingFailures,
+            latencies: deps.console.hostLatencies,
+            routeIDs: deps.console.hostRouteIDs,
+            syncIssues: deps.console.hostSyncErrors,
+            coreEnvironmentNotices: deps.console.hostCoreEnvironmentNotices,
+            harnessEdits: deps.console,
+            manualReconnectInFlightHostIDs: ui.manualReconnectInFlightHostIDs,
+            retryConnection: onReconnectHost,
+            reconnectHost: onReconnectMachine,
+            stopConnecting: { await deps.console.cancelHostConnection($0) },
             origin: origin,
             settings: onDone == nil && settingsUnderHosts && !usesSidebarNavigation
                 ? HostListSettingsLink(
-                    page: { AnyView(settingsView(isPushed: true)) },
-                    isShownInitially: hostsTabRequest?.showsSettings ?? false,
-                    onShownChange: { isSettingsShownUnderHosts = $0 })
+                    page: {
+                        AnyView(
+                            ConsoleSettingsTabView(
+                                deps: deps,
+                                ui: ui,
+                                onOpenHostFromSettings: onOpenHostFromSettings,
+                                isPushed: true))
+                    },
+                    isShownInitially: ui.hostsTabRequest?.showsSettings ?? false,
+                    onShownChange: { ui.isSettingsShownUnderHosts = $0 })
                 : nil,
             onDone: onDone)
-        .id(hostsTabRequest?.id)
+        .id(ui.hostsTabRequest?.id)
     }
+}
 
-    func settingsView(onDone: (@MainActor () -> Void)? = nil, isPushed: Bool = false) -> some View {
+struct ConsoleSettingsTabView: View {
+    let deps: ConsoleDependencies
+    let ui: ConsoleViewState
+    let onOpenHostFromSettings: (Host.ID, Bool) -> Void
+    var onDone: (@MainActor () -> Void)? = nil
+    var isPushed = false
+
+    var body: some View {
         SettingsView(
-            terminal: terminal,
-            appearance: appearance,
-            pushRegistration: pushRegistration,
-            notificationPreferences: notificationPreferences,
-            relaySettings: relaySettings,
-            liveActivities: liveActivities,
-            console: console,
-            hosts: hosts.integratedHosts,
-            rowLayoutHosts: hosts.rowLayoutHosts,
-            onHostAdded: { openHostFromSettings($0) },
-            openHostHelper: { openHostFromSettings($0, opensHostHelper: true) },
+            terminal: deps.terminal,
+            appearance: deps.appearance,
+            pushRegistration: deps.pushRegistration,
+            notificationPreferences: deps.notificationPreferences,
+            relaySettings: deps.relaySettings,
+            liveActivities: deps.liveActivities,
+            console: deps.console,
+            hosts: deps.hosts.integratedHosts,
+            rowLayoutHosts: deps.hosts.rowLayoutHosts,
+            onHostAdded: { onOpenHostFromSettings($0, false) },
+            openHostHelper: { onOpenHostFromSettings($0, true) },
             onDone: onDone,
             isPushed: isPushed)
     }
+}
 
+struct ConsoleGitHubTabView: View {
+    let deps: ConsoleDependencies
+    let ui: ConsoleViewState
+    let shownSidebarLists: [ConsoleTab]
+    let selectTab: (ConsoleTab) -> Void
+    let onShowHosts: () -> Void
+    let onShowSettings: () -> Void
+
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var usesSidebarNavigation: Bool {
+        horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
+    }
+
+    private var shownSelection: GitHubItemLink? {
+        ui.gitHubSelection.flatMap { $0.host.id == deps.console.gitHub.selectedHost?.id ? $0 : nil }
+    }
+
+    private var path: Binding<[GitHubItemLink]> {
+        Binding(
+            get: { shownSelection.map { [$0] } ?? [] },
+            set: { ui.gitHubSelection = $0.last })
+    }
+
+    private var selectionID: Binding<GitHubItem.ID?> {
+        Binding(
+            get: { shownSelection?.item.id },
+            set: { id in
+                guard let id else {
+                    ui.gitHubSelection = nil
+                    return
+                }
+                guard let host = deps.console.gitHub.selectedHost,
+                    let item = deps.console.gitHub.listItem(id, on: host)
+                else { return }
+                ui.gitHubSelection = GitHubItemLink(host: host, item: item)
+            })
+    }
+
+    private var send: GitHubSendLink {
+        GitHubSendLink { ui.gitHubSendRequest = $0 }
+    }
+
+    private var write: GitHubWriteLink {
+        GitHubWriteLink { ui.gitHubWriteRequest = $0 }
+    }
+
+    private var terminals: GitHubTerminalLink {
+        let offered = deps.hosts.consoleHosts.offeringNewItem(
+            listsTerminals: true, capabilities: { deps.console.capabilities(for: $0) })
+        return GitHubTerminalLink(
+            record: { host in offered.first { host.records.contains($0.id) }?.id },
+            open: { id in
+                ui.gitHubTerminalHostID = id
+                ui.isStartingTerminal = true
+            })
+    }
+
+    var body: some View {
+        if usesSidebarNavigation {
+            let shown = shownSelection
+            NavigationSplitView {
+                GitHubListScreen(store: deps.console.gitHub, terminals: terminals, selection: selectionID)
+                    .environment(\.isSidebarColumn, true)
+                    .modifier(SidebarListChrome(
+                        shown: .github, lists: shownSidebarLists,
+                        isPresented: Bindable(ui).isShowingGitHubListMenu,
+                        titleFrame: Bindable(ui).gitHubListMenuTitleFrame,
+                        select: selectTab,
+                        footer: ConsoleTabSidebarFooter(
+                            onShowHosts: onShowHosts, onShowSettings: onShowSettings)))
+            } detail: {
+                NavigationStack {
+                    if let shown {
+                        GitHubItemScreen(
+                            store: deps.console.gitHub, host: shown.host, item: shown.item, send: send,
+                            write: write
+                        )
+                        .id(shown.item.id)
+                    } else {
+                        ContentUnavailableView {
+                            Label(ConsoleTab.github.title, systemImage: ConsoleTab.gitHubSymbol)
+                        } description: {
+                            Text("The pull requests and issues that involve you, as gh reads them on your Hosts.")
+                        }
+                    }
+                }
+                .readableColumn()
+            }
+            .background {
+                ConsoleTabBarBridge(chromeScheme: nil, hidesBar: true, request: ui.tabBarRequest)
+            }
+            .toolbarVisibility(.hidden, for: .tabBar)
+        } else {
+            let hidesBar = shownSelection != nil
+            GitHubTabView(
+                store: deps.console.gitHub, path: path, terminals: terminals, send: send,
+                write: write)
+                .background {
+                    ConsoleTabBarBridge(chromeScheme: nil, hidesBar: hidesBar, request: ui.tabBarRequest)
+                }
+                .toolbarVisibility(hidesBar ? .hidden : .automatic, for: .tabBar)
+        }
+    }
+}
+
+struct ConsoleUsageTabView: View {
+    let deps: ConsoleDependencies
+    let ui: ConsoleViewState
+    let shownSidebarLists: [ConsoleTab]
+    let selectTab: (ConsoleTab) -> Void
+    let onShowHosts: () -> Void
+    let onShowSettings: () -> Void
+
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var usesSidebarNavigation: Bool {
+        horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
+    }
+
+    private var entries: [AgentUsageHostEntry] {
+        deps.console.agentUsageEntries(for: deps.hosts.integratedHosts)
+    }
+
+    private var scope: Binding<Host.ID?> {
+        Binding(
+            get: {
+                guard let id = ui.usageScopeHostID, let machine = deps.hosts.machine(containing: id) else {
+                    return ui.usageScopeHostID
+                }
+                return entries.first { machine.contains($0.id) }?.id
+            },
+            set: { ui.usageScopeHostID = $0 })
+    }
+
+    var body: some View {
+        content
+            .environment(\.hostAccounts, HostAccountsProvider { [console = deps.console] in
+                console.hostAccountsStore(for: $0)
+            })
+            .environment(\.usageConsole, deps.console)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if usesSidebarNavigation {
+            NavigationSplitView {
+                AgentUsageSidebar(entries: entries, scopeHostID: scope, metric: ui.usageMetric)
+                    .modifier(SidebarListChrome(
+                        shown: .usage, lists: shownSidebarLists,
+                        isPresented: Bindable(ui).isShowingUsageListMenu,
+                        titleFrame: Bindable(ui).usageListMenuTitleFrame,
+                        select: selectTab,
+                        footer: ConsoleTabSidebarFooter(
+                            onShowHosts: onShowHosts, onShowSettings: onShowSettings)))
+            } detail: {
+                NavigationStack {
+                    AgentUsageDashboard(
+                        entries: entries,
+                        scopeHostID: scope,
+                        metric: Bindable(ui).usageMetric,
+                        showsLimits: Bindable(ui).usageShowsLimits,
+                        limitsRequested: Bindable(ui).usageLimitsRequested,
+                        allowsColumns: true)
+                        .navigationTitle(
+                            scope.wrappedValue.flatMap { id in entries.first { $0.id == id }?.name }
+                                ?? String(localized: "All Hosts"))
+                        .toolbarTitleDisplayMode(.inlineLarge)
+                }
+            }
+            .background {
+                ConsoleTabBarBridge(chromeScheme: nil, hidesBar: true, request: ui.tabBarRequest)
+            }
+            .toolbarVisibility(.hidden, for: .tabBar)
+        } else {
+            AgentUsageTabView(
+                entries: entries,
+                scopeHostID: scope,
+                metric: Bindable(ui).usageMetric,
+                limitsRequested: Bindable(ui).usageLimitsRequested)
+        }
+    }
+}
+
+private struct ConsoleTerminalSidebarView: View {
+    let hosts: HostStore
+    let console: ConsoleStore
+    let ui: ConsoleViewState
+    let selection: Binding<ConsoleSelection?>
+    let onOpen: (ConsoleTerminal) -> Void
+    let onOpenHost: (Host.ID) -> Void
+    let onRetryIssues: ([ConsoleHostStatusPresentation]) -> Void
+    let isRetryingIssues: ([ConsoleHostStatusPresentation]) -> Bool
+
+    private var visibleIssues: [ConsoleHostStatusPresentation] {
+        guard ui.terminalSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return []
+        }
+        return ui.terminalPresentation.projection(hosts: hosts.consoleHosts, console: console)
+            .issues(filteredHostIDs: ui.listPresentation.hostFilter)
+    }
+
+    var body: some View {
+        let issues = visibleIssues
+        TerminalListView(
+            hosts: hosts.consoleHosts,
+            console: console,
+            presentation: ui.terminalPresentation,
+            filteredHostIDs: ui.listPresentation.hostFilter,
+            searchQuery: ui.terminalSearchText,
+            selection: selection,
+            onOpen: onOpen,
+            onOpenHost: onOpenHost,
+            onShowHostIssues: { ui.isShowingHostIssues = true },
+            onNewTerminal: { ui.isStartingTerminal = true },
+            onRetryHostIssues: { onRetryIssues(issues) },
+            isRetryingHostIssues: isRetryingIssues(issues))
+    }
+}
+
+private struct ConsoleAgentDetailHost: View {
+    let agent: ConsoleAgent
+    let deps: ConsoleDependencies
+    let ui: ConsoleViewState
+    let tab: ConsoleTab
+    let currentTab: ConsoleTab
+    let detailBuilderPass: Int
+    let sceneRouting: AgentSceneRouting?
+    let shellRoute: Binding<WorkspaceTerminalRoute?>
+    let onSwitch: (ConsoleAgent.ID) -> Void
+    let onClosed: () -> Void
+    let onSelectTerminal: (ConsoleTerminal) -> Void
+
+    var body: some View {
+        let id = agent.id
+        let consoleHosts = deps.hosts.consoleHosts
+        let repeatLandings = deps.notificationRouter.repeatLandings
+        let session = ui.detailCores.session(for: agent, console: deps.console)
+        KeyedContent(
+            key: ConsoleAgentDetailKey(
+                pass: detailBuilderPass, tab: tab, agent: agent, hosts: consoleHosts,
+                repeatLandings: repeatLandings, session: ObjectIdentifier(session),
+                opening: ui.detailOpening)
+        ) {
+            AgentDetailView(
+                agent: agent,
+                console: deps.console,
+                terminal: deps.terminal,
+                inputMode: deps.inputMode,
+                detailSurface: deps.detailSurface,
+                hosts: consoleHosts,
+                activity: deps.activity,
+                keyboardHandoff: ui.keyboardHandoff,
+                keyboardInset: ui.keyboardInset,
+                stage: AgentDetailStage(
+                    isVisible: { [notificationRouter = deps.notificationRouter, console = deps.console] in
+                        notificationRouter.path.last == id
+                            && console.detailAgent(for: id) != nil
+                            && currentTab == tab
+                    },
+                    hostID: id.hostID,
+                    console: deps.console,
+                    sceneRouting: sceneRouting),
+                onSwitch: onSwitch,
+                onClosed: onClosed,
+                onSelectTerminal: onSelectTerminal,
+                onShowsChanges: { shows in
+                    if shows {
+                        ui.agentShowingChanges = id
+                    } else if ui.agentShowingChanges == id {
+                        ui.agentShowingChanges = nil
+                    }
+                },
+                onShowsChat: { shows in
+                    if shows {
+                        ui.agentShowingChat = id
+                    } else if ui.agentShowingChat == id {
+                        ui.agentShowingChat = nil
+                    }
+                },
+                repeatLandings: repeatLandings,
+                shellRoute: shellRoute,
+                composerSession: session
+            )
+            .id(ConsoleDetailIdentity(shown: .agent(id), opening: ui.detailOpening))
+        }
+        .equatable()
+    }
+}
+
+private struct ConsoleTerminalDetailHost: View {
+    let selectedTerminal: ConsoleTerminal
+    let deps: ConsoleDependencies
+    let ui: ConsoleViewState
+    let tab: ConsoleTab
+    let currentTab: ConsoleTab
+    let onSelectAgent: (ConsoleAgent.ID) -> Void
+    let onSelectTerminal: (ConsoleTerminal) -> Void
+    let onBack: () -> Void
+
+    var body: some View {
+        WorkspaceTerminalDetailView(
+            terminal: deps.console.terminals.first(where: { $0.id == selectedTerminal.id })
+                ?? selectedTerminal,
+            console: deps.console,
+            corePin: ui.detailCores.pin(for: selectedTerminal, console: deps.console),
+            settings: deps.terminal,
+            activity: deps.activity,
+            onSelectAgent: onSelectAgent,
+            onSelectTerminal: onSelectTerminal,
+            isSelected: {
+                ui.selectedTerminal?.id == selectedTerminal.id
+                    && deps.notificationRouter.path.isEmpty
+                    && currentTab == tab
+            },
+            keyboardHandoff: ui.keyboardHandoff,
+            agentSurface: deps.detailSurface,
+            onBack: onBack)
+            .id(ConsoleDetailIdentity(shown: .terminal(selectedTerminal.id), opening: ui.detailOpening))
+    }
+}
+
+extension ConsoleView {
     func openHostFromSettings(_ id: Host.ID, opensHostHelper: Bool = false) {
         if isShowingSettingsSheet {
             pendingSettingsHost = (id, opensHostHelper)
@@ -67,92 +460,8 @@ extension ConsoleView {
         return lists
     }
 
-    @ViewBuilder
-    func gitHubTab() -> some View {
-        if usesSidebarNavigation {
-            let shown = gitHubShownSelection
-            NavigationSplitView {
-                GitHubListScreen(store: console.gitHub, terminals: gitHubTerminals, selection: gitHubSelectionID)
-                    .environment(\.isSidebarColumn, true)
-                    .modifier(SidebarListChrome(
-                        shown: .github, lists: shownSidebarLists,
-                        isPresented: $isShowingGitHubListMenu, titleFrame: $gitHubListMenuTitleFrame,
-                        select: { selectedTab.wrappedValue = $0 }, footer: tabSidebarFooter))
-            } detail: {
-                NavigationStack {
-                    if let shown {
-                        GitHubItemScreen(
-                            store: console.gitHub, host: shown.host, item: shown.item, send: gitHubSend,
-                            write: gitHubWrite
-                        )
-                        .id(shown.item.id)
-                    } else {
-                        ContentUnavailableView {
-                            Label(ConsoleTab.github.title, systemImage: ConsoleTab.gitHubSymbol)
-                        } description: {
-                            Text("The pull requests and issues that involve you, as gh reads them on your Hosts.")
-                        }
-                    }
-                }
-                .readableColumn()
-            }
-            .background {
-                ConsoleTabBarBridge(chromeScheme: nil, hidesBar: true, request: tabBarRequest)
-            }
-            .toolbarVisibility(.hidden, for: .tabBar)
-        } else {
-            GitHubTabView(
-                store: console.gitHub, path: gitHubPath, terminals: gitHubTerminals, send: gitHubSend,
-                write: gitHubWrite)
-                .background {
-                    ConsoleTabBarBridge(chromeScheme: nil, hidesBar: hidesTabBar, request: tabBarRequest)
-                }
-                .toolbarVisibility(hidesTabBar ? .hidden : .automatic, for: .tabBar)
-        }
-    }
-
     var gitHubShownSelection: GitHubItemLink? {
         gitHubSelection.flatMap { $0.host.id == console.gitHub.selectedHost?.id ? $0 : nil }
-    }
-
-    var gitHubPath: Binding<[GitHubItemLink]> {
-        Binding(
-            get: { gitHubShownSelection.map { [$0] } ?? [] },
-            set: { gitHubSelection = $0.last })
-    }
-
-    var gitHubSelectionID: Binding<GitHubItem.ID?> {
-        Binding(
-            get: { gitHubShownSelection?.item.id },
-            set: { id in
-                guard let id else {
-                    gitHubSelection = nil
-                    return
-                }
-                guard let host = console.gitHub.selectedHost, let item = console.gitHub.listItem(id, on: host) else {
-                    return
-                }
-                gitHubSelection = GitHubItemLink(host: host, item: item)
-            })
-    }
-
-    var gitHubSend: GitHubSendLink {
-        GitHubSendLink { gitHubSendRequest = $0 }
-    }
-
-    var gitHubWrite: GitHubWriteLink {
-        GitHubWriteLink { gitHubWriteRequest = $0 }
-    }
-
-    var gitHubTerminals: GitHubTerminalLink {
-        let offered = hosts.consoleHosts.offeringNewItem(
-            listsTerminals: true, capabilities: { console.capabilities(for: $0) })
-        return GitHubTerminalLink(
-            record: { host in offered.first { host.records.contains($0.id) }?.id },
-            open: { id in
-                gitHubTerminalHostID = id
-                isStartingTerminal = true
-            })
     }
 
     func leaveGitHub() {
@@ -161,72 +470,6 @@ extension ConsoleView {
         gitHubSelection = nil
         gitHubSendRequest = nil
         gitHubWriteRequest = nil
-    }
-
-    var usageEntries: [AgentUsageHostEntry] {
-        console.agentUsageEntries(for: hosts.integratedHosts)
-    }
-
-    var usageScope: Binding<Host.ID?> {
-        Binding(
-            get: {
-                guard let id = usageScopeHostID, let machine = hosts.machine(containing: id) else {
-                    return usageScopeHostID
-                }
-                return usageEntries.first { machine.contains($0.id) }?.id
-            },
-            set: { usageScopeHostID = $0 })
-    }
-
-    func usageTab() -> some View {
-        usageTabContent()
-            .environment(\.hostAccounts, HostAccountsProvider { [console] in console.hostAccountsStore(for: $0) })
-            .environment(\.usageConsole, console)
-    }
-
-    @ViewBuilder
-    func usageTabContent() -> some View {
-        if usesSidebarNavigation {
-            NavigationSplitView {
-                AgentUsageSidebar(entries: usageEntries, scopeHostID: usageScope, metric: usageMetric)
-                    .modifier(SidebarListChrome(
-                        shown: .usage, lists: shownSidebarLists,
-                        isPresented: $isShowingUsageListMenu, titleFrame: $usageListMenuTitleFrame,
-                        select: { selectedTab.wrappedValue = $0 }, footer: tabSidebarFooter))
-            } detail: {
-                NavigationStack {
-                    AgentUsageDashboard(
-                        entries: usageEntries, scopeHostID: usageScope, metric: $usageMetric,
-                        showsLimits: $usageShowsLimits, limitsRequested: $usageLimitsRequested,
-                        allowsColumns: true)
-                        .navigationTitle(
-                            usageScope.wrappedValue.flatMap { id in usageEntries.first { $0.id == id }?.name }
-                                ?? String(localized: "All Hosts"))
-                        .toolbarTitleDisplayMode(.inlineLarge)
-                }
-            }
-            .background {
-                ConsoleTabBarBridge(chromeScheme: nil, hidesBar: true, request: tabBarRequest)
-            }
-            .toolbarVisibility(.hidden, for: .tabBar)
-        } else {
-            AgentUsageTabView(
-                entries: usageEntries, scopeHostID: usageScope, metric: $usageMetric,
-                limitsRequested: $usageLimitsRequested)
-        }
-    }
-
-    var tabSidebarFooter: some View {
-        HStack(spacing: 4) {
-            Button(ConsoleTab.hosts.title, systemImage: "server.rack") { showHosts() }
-                .overlay(alignment: .topTrailing) { SidebarIconBadge(label: hostUpdatesBadge) }
-            Button(ConsoleTab.settings.title, systemImage: "gearshape") { showSettings() }
-            Spacer(minLength: 0)
-        }
-        .labelStyle(.iconOnly)
-        .buttonStyle(SidebarIconButtonStyle())
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
     }
 
     func openUsage(for hostID: Host.ID) {
@@ -365,17 +608,26 @@ extension ConsoleView {
     func sidebarLists(showing tab: ConsoleTab) -> some View {
         if usesSidebarNavigation {
             ZStack {
-                ForEach([ConsoleTab.agents, .terminals], id: \.self) { @Sendable list in
+                MainActorContent {
+                    sidebar(for: .agents)
+                        .modifier(SidebarListShown(isShown: tab == .agents))
+                }
+                if ui.hasVisitedTerminals || tab == .terminals {
                     MainActorContent {
-                        sidebar(for: list)
-                            .modifier(SidebarListShown(isShown: tab == list))
+                        sidebar(for: .terminals)
+                            .modifier(SidebarListShown(isShown: tab == .terminals))
                     }
                 }
             }
+            .onChange(of: tab, initial: true) { _, active in
+                if active == .terminals, !ui.hasVisitedTerminals {
+                    ui.hasVisitedTerminals = true
+                }
+            }
             .searchable(
-                text: tab == .terminals ? $terminalSearchText : $agentSearchText,
+                text: tab == .terminals ? Bindable(ui).terminalSearchText : Bindable(ui).agentSearchText,
                 isPresented: tab == .terminals
-                    ? $isTerminalSearchPresented : $isAgentSearchPresented,
+                    ? Bindable(ui).isTerminalSearchPresented : Bindable(ui).isAgentSearchPresented,
                 placement: .navigationBarDrawer(displayMode: .automatic),
                 prompt: tab == .terminals ? String(localized: "Search Terminals") : String(localized: "Search Agents"))
             .searchFocused($focusedSearch, equals: tab)
@@ -386,10 +638,10 @@ extension ConsoleView {
                         under: listMenuTitleFrame, in: proxy.frame(in: .global))
                     Color.clear
                         .frame(width: 1, height: 1)
-                        .popover(isPresented: $isShowingListMenu, arrowEdge: .top) {
+                        .popover(isPresented: Bindable(ui).isShowingListMenu, arrowEdge: .top) {
                             SidebarListChoices(
                                 shown: tab, lists: shownSidebarLists,
-                                isPresented: $isShowingListMenu, select: switchList(to:))
+                                isPresented: Bindable(ui).isShowingListMenu, select: switchList(to:))
                         }
                         .position(anchor)
                 }
@@ -411,35 +663,28 @@ extension ConsoleView {
                     MainActorContent { agentHostIssueCornerOverlay }
                 }
                 .modifier(ConsoleListSearch(
-                    text: $agentSearchText, isPresented: $isAgentSearchPresented,
+                    text: Bindable(ui).agentSearchText, isPresented: Bindable(ui).isAgentSearchPresented,
                     focus: $focusedSearch, tab: .agents,
                     prompt: "Search Agents", showsField: !usesSidebarNavigation))
         case .terminals:
             if hosts.consoleHosts.isEmpty {
                 noHostsView
             } else {
-                MainActorContent {
-                    let terminalIssues = visibleTerminalHostIssues
-                    TerminalListView(
-                        hosts: hosts.consoleHosts,
-                        console: console,
-                        presentation: terminalPresentation,
-                        filteredHostIDs: hostFilter,
-                        searchQuery: terminalSearchText,
-                        selection: selectedItem,
-                        onOpen: { openTerminal($0, from: .terminals, bySidebar: true) },
-                        onOpenHost: { openHostIssue($0) },
-                        onShowHostIssues: { isShowingHostIssues = true },
-                        onNewTerminal: { isStartingTerminal = true },
-                        onRetryHostIssues: { retryVisibleHostIssues(terminalIssues) },
-                        isRetryingHostIssues: isRetryingAnyHost(in: terminalIssues))
-                }
+                ConsoleTerminalSidebarView(
+                    hosts: hosts,
+                    console: console,
+                    ui: ui,
+                    selection: selectedItem,
+                    onOpen: { openTerminal($0, from: .terminals, bySidebar: true) },
+                    onOpenHost: { openHostIssue($0) },
+                    onRetryIssues: { retryVisibleHostIssues($0) },
+                    isRetryingIssues: { isRetryingAnyHost(in: $0) })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .bottomTrailing) {
                     MainActorContent { terminalHostIssueCornerOverlay }
                 }
                 .modifier(ConsoleListSearch(
-                    text: $terminalSearchText, isPresented: $isTerminalSearchPresented,
+                    text: Bindable(ui).terminalSearchText, isPresented: Bindable(ui).isTerminalSearchPresented,
                     focus: $focusedSearch, tab: .terminals,
                     prompt: "Search Terminals", showsField: !usesSidebarNavigation))
             }
@@ -550,7 +795,7 @@ extension ConsoleView {
             ToolbarItem(placement: .topBarLeading) {
                 SidebarListMenu(
                     shown: tab, lists: shownSidebarLists,
-                    isPresented: $isShowingListMenu, frame: $listMenuTitleFrame)
+                    isPresented: Bindable(ui).isShowingListMenu, frame: Bindable(ui).listMenuTitleFrame)
             }
             .toolbarItemBackground(.hidden)
         }
@@ -635,7 +880,7 @@ extension ConsoleView {
     func sidebarFooter(for tab: ConsoleTab) -> some View {
         HStack(spacing: 4) {
             Button(ConsoleTab.hosts.title, systemImage: "server.rack") { showHosts() }
-                .overlay(alignment: .topTrailing) { SidebarIconBadge(label: hostUpdatesBadge) }
+                .overlay(alignment: .topTrailing) { HostUpdatesBadgeOverlay() }
             Button(ConsoleTab.settings.title, systemImage: "gearshape") { showSettings() }
             Spacer(minLength: 0)
             if offersFilters(for: tab), !foldsListFilters {
@@ -666,58 +911,18 @@ extension ConsoleView {
             if let receipt = matchingRemovedWorktreeReceipt(for: id) {
                 removedWorktreeSurface(receipt)
             } else if let agent = console.detailAgent(for: id) {
-                let consoleHosts = hosts.consoleHosts
-                let repeatLandings = notificationRouter.repeatLandings
-                let session = detailCores.session(for: agent, console: console)
-                KeyedContent(
-                    key: ConsoleAgentDetailKey(
-                        pass: detailBuilderPass, tab: tab, agent: agent, hosts: consoleHosts,
-                        repeatLandings: repeatLandings, session: ObjectIdentifier(session),
-                        opening: detailOpening)
-                ) {
-                    AgentDetailView(
-                        agent: agent,
-                        console: console,
-                        terminal: terminal,
-                        inputMode: inputMode,
-                        detailSurface: detailSurface,
-                        hosts: consoleHosts,
-                        activity: activity,
-                        keyboardHandoff: keyboardHandoff,
-                        keyboardInset: keyboardInset,
-                        stage: AgentDetailStage(
-                            isVisible: { [notificationRouter] in
-                                notificationRouter.path.last == id
-                                    && console.detailAgent(for: id) != nil
-                                    && currentTab == tab
-                            },
-                            hostID: id.hostID,
-                            console: console,
-                            sceneRouting: sceneRouting),
-                        onSwitch: { selectAgent($0) },
-                        onClosed: { clearSelection() },
-                        onSelectTerminal: { selectTerminal($0) },
-                        onShowsChanges: { shows in
-                            if shows {
-                                agentShowingChanges = id
-                            } else if agentShowingChanges == id {
-                                agentShowingChanges = nil
-                            }
-                        },
-                        onShowsChat: { shows in
-                            if shows {
-                                agentShowingChat = id
-                            } else if agentShowingChat == id {
-                                agentShowingChat = nil
-                            }
-                        },
-                        repeatLandings: repeatLandings,
-                        shellRoute: shellRoute(over: id),
-                        composerSession: session
-                    )
-                    .id(ConsoleDetailIdentity(shown: .agent(id), opening: detailOpening))
-                }
-                .equatable()
+                ConsoleAgentDetailHost(
+                    agent: agent,
+                    deps: deps,
+                    ui: ui,
+                    tab: tab,
+                    currentTab: currentTab,
+                    detailBuilderPass: detailBuilderPass,
+                    sceneRouting: sceneRouting,
+                    shellRoute: shellRoute(over: id),
+                    onSwitch: { selectAgent($0) },
+                    onClosed: { clearSelection() },
+                    onSelectTerminal: { selectTerminal($0) })
             } else {
                 let presentation = MissingAgentPresentation(
                     agentID: id, console: console, hosts: hosts)
@@ -725,24 +930,15 @@ extension ConsoleView {
                     presentation, isRestoring: console.isRestoringSavedChats(on: id.hostID))
             }
         } else if let selectedTerminal {
-            WorkspaceTerminalDetailView(
-                terminal: console.terminals.first(where: { $0.id == selectedTerminal.id })
-                    ?? selectedTerminal,
-                console: console,
-                corePin: detailCores.pin(for: selectedTerminal, console: console),
-                settings: terminal,
-                activity: activity,
+            ConsoleTerminalDetailHost(
+                selectedTerminal: selectedTerminal,
+                deps: deps,
+                ui: ui,
+                tab: tab,
+                currentTab: currentTab,
                 onSelectAgent: { selectAgent($0) },
                 onSelectTerminal: { openTerminal($0, from: tab) },
-                isSelected: {
-                    self.selectedTerminal?.id == selectedTerminal.id
-                        && notificationRouter.path.isEmpty
-                        && currentTab == tab
-                },
-                keyboardHandoff: keyboardHandoff,
-                agentSurface: detailSurface,
                 onBack: { clearSelection() })
-                .id(ConsoleDetailIdentity(shown: .terminal(selectedTerminal.id), opening: detailOpening))
         } else {
             ConsoleEmptyDetailView(
                 presentation: ConsoleEmptyDetailPresentation(

@@ -2,6 +2,7 @@ import Foundation
 import GhosttyTerminal
 import Observation
 import SwiftUI
+import Synchronization
 
 /// A curated theme choice. Paired options resolve to different catalog themes
 /// per appearance; single options render the same theme in both.
@@ -152,21 +153,20 @@ enum TerminalThemeOption: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The rendering configuration for one appearance. Follow System keeps
-    /// libghostty's built-in Alabaster/Afterglow builders: the catalog entries
-    /// of the same names share their backgrounds but differ in selection and
-    /// bright-palette accents, and the built-ins are the pair every existing
-    /// install has been rendering.
     func configuration(isDark: Bool) -> TerminalConfiguration {
         if self == .followSystem {
             return isDark ? .afterglow : .alabaster
         }
-        return Self.definitions[catalogName(isDark: isDark)]?
+        return Self.definition(named: catalogName(isDark: isDark))?
             .toTerminalConfiguration() ?? .default
     }
 
     func colors(isDark: Bool) -> TerminalThemeColors? {
-        Self.definitions[catalogName(isDark: isDark)].map(TerminalThemeColors.init)
+        packedTheme(isDark: isDark).map(TerminalThemeColors.init(packed:))
+    }
+
+    func packedTheme(isDark: Bool) -> PackedTerminalTheme? {
+        PackedTerminalTheme.named(catalogName(isDark: isDark))
     }
 
     static var requiredCatalogThemeNames: [String] {
@@ -177,7 +177,20 @@ enum TerminalThemeOption: String, CaseIterable, Identifiable, Sendable {
     }
 
     static var missingCatalogThemeNames: [String] {
-        requiredCatalogThemeNames.filter { definitions[$0] == nil }
+        requiredCatalogThemeNames.filter { PackedTerminalTheme.named($0) == nil }
+    }
+
+    private static let definitionCache = Mutex<[String: TerminalThemeDefinition]>([:])
+
+    static func definition(named name: String) -> TerminalThemeDefinition? {
+        if let cached = definitionCache.withLock({ $0[name] }) {
+            return cached
+        }
+        guard let materialized = PackedTerminalTheme.named(name)?.materialize() else {
+            return nil
+        }
+        definitionCache.withLock { $0[name] = materialized }
+        return materialized
     }
 
     static let definitions: [String: TerminalThemeDefinition] =
@@ -242,7 +255,7 @@ struct TerminalThemeDefinition: Sendable, Hashable, Identifiable {
     }
 }
 
-private struct PackedTerminalTheme: Sendable {
+struct PackedTerminalTheme: Sendable {
     static let absent: UInt32 = 0xFF00_0000
 
     let name: StaticString
@@ -287,7 +300,17 @@ private struct PackedTerminalTheme: Sendable {
         )
     }
 
-    private static func hex(_ value: UInt32) -> String {
+    func matches(_ target: String) -> Bool {
+        guard name.hasPointerRepresentation else { return target == name.description }
+        return target.utf8.elementsEqual(
+            UnsafeBufferPointer(start: name.utf8Start, count: name.utf8CodeUnitCount))
+    }
+
+    static func named(_ target: String) -> PackedTerminalTheme? {
+        catalog.first { $0.matches(target) }
+    }
+
+    static func hex(_ value: UInt32) -> String {
         let digits: [UInt8] = [
             0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,
             0x38, 0x39, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66,
@@ -577,6 +600,12 @@ struct TerminalThemeColors: Sendable, Equatable {
         foreground = Self.normalized(definition.foreground)
         background = Self.normalized(definition.background)
         cursor = definition.cursorColor.flatMap(Self.normalized)
+    }
+
+    init(packed: PackedTerminalTheme) {
+        foreground = "#" + PackedTerminalTheme.hex(packed.fg)
+        background = "#" + PackedTerminalTheme.hex(packed.bg)
+        cursor = packed.cursor == PackedTerminalTheme.absent ? nil : "#" + PackedTerminalTheme.hex(packed.cursor)
     }
 
     private static func normalized(_ hex: String) -> String? {
