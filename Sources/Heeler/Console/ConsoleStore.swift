@@ -3861,14 +3861,6 @@ final class ConsoleStore {
         }
     }
 
-    func invalidateHostIntegrationCaches(for machine: HostMachine.ID) {
-        let cache = integrationReadCache
-        let hostIDs = Set(catalog.filter { HostMachine.Connection($0) == machine }.map(\.id))
-        Task {
-            await cache.invalidate(machine: machine, hostIDs: hostIDs)
-        }
-    }
-
     func invalidateHostIntegrationCachesNow(for machine: HostMachine.ID) async {
         let hostIDs = Set(catalog.filter { HostMachine.Connection($0) == machine }.map(\.id))
         await integrationReadCache.invalidate(machine: machine, hostIDs: hostIDs)
@@ -5762,17 +5754,6 @@ extension ConsoleStore: NotificationTransportProvider {
             }
         }
         return nil
-    }
-
-    func withLiveHostHelperConnection<Value: Sendable>(
-        for machine: HostMachine.ID,
-        preferring hostID: Host.ID? = nil,
-        _ operation: @escaping @Sendable (any HostHelperConnection) async throws -> Value
-    ) async throws -> Value? {
-        guard let connection = await liveHostHelperConnection(for: machine, preferring: hostID) else {
-            return nil
-        }
-        return try await operation(connection)
     }
 }
 

@@ -335,11 +335,12 @@ final class HostHelperStore {
         let socket = rexSocket()
         var installedReading: HostHelperReading?
         do {
-            installedReading = try await installer.install(
+            let installed = try await installer.install(
                 over: knownReading,
                 bundle: try bundle(),
                 tmuxPaths: paths,
                 rexSocket: socket)
+            installedReading = try await installer.confirmingHealth(of: installed)
         } catch {
             failure = Self.message(for: error)
         }
