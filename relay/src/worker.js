@@ -173,6 +173,12 @@ function validateActivity(body, nowSeconds) {
   if (typeof envelope !== "string" || envelope.length === 0) {
     return { error: "bad_envelope" };
   }
+  if ("collapse" in body) {
+    return { error: "bad_collapse" };
+  }
+  if (encoder.encode(envelope).byteLength > MAX_APNS_PAYLOAD_BYTES) {
+    return { error: "payload_too_large", status: 413 };
+  }
   let parsedEnvelope;
   try {
     parsedEnvelope = JSON.parse(envelope);
@@ -181,9 +187,6 @@ function validateActivity(body, nowSeconds) {
   }
   if (typeof parsedEnvelope !== "object" || parsedEnvelope === null || Array.isArray(parsedEnvelope)) {
     return { error: "bad_envelope" };
-  }
-  if ("collapse" in body) {
-    return { error: "bad_collapse" };
   }
   return {
     token,
@@ -315,7 +318,7 @@ export function createRelay() {
       ) {
         const activity = validateActivity(parsed, Math.floor(nowMs / 1000));
         if ("error" in activity) {
-          return json(400, { error: activity.error });
+          return json(activity.status ?? 400, { error: activity.error });
         }
         token = activity.token;
         environment = activity.environment;
