@@ -283,7 +283,7 @@ struct VoiceInputSettingsView: View {
     private func removeKey(for endpoint: VoiceInputEndpoint) {
         do {
             try settings.removeKey(for: endpoint)
-            if settings.service == connection.service, !settings.hasKey(for: endpoint) {
+            if settings.endpoint?.keyAccount == endpoint.keyAccount, !settings.hasKey(for: endpoint) {
                 settings.turnOff()
             }
         } catch {
