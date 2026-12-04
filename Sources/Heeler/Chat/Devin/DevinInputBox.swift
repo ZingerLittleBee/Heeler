@@ -1,8 +1,8 @@
 import Foundation
 
 enum DevinInputBox {
-    static let working = String(localized: "Wait for Devin to finish this turn, or steer it from the terminal.")
     private static let placeholder = "Ask Devin to build features, fix bugs, or work on your code"
+    private static let workingPlaceholder = "Guide Devin while it works"
     private static let unavailable = String(localized: "Open Devin’s message field in this terminal to send.")
 
     private static func field(_ screen: ANSIScreen) -> (rows: [String], width: Int, hint: Bool)? {
@@ -27,18 +27,34 @@ enum DevinInputBox {
         return (rows, lines[lower].trimmedText.count - 2, hint)
     }
 
+    private static func matchedPlaceholder(_ text: String, rowCount: Int) -> String? {
+        for candidate in [placeholder, workingPlaceholder] {
+            if text == candidate || (rowCount == 1 && text.hasSuffix("…") && text.count >= 12 && candidate.hasPrefix(String(text.dropLast()))) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    private static func showsWorkingPlaceholder(_ screen: ANSIScreen) -> Bool {
+        guard let field = field(screen) else { return false }
+        let text = field.rows.map { row in
+            row.lastIndex(where: { $0 != " " }).map { String(row[...$0]) } ?? ""
+        }.joined(separator: "\n")
+        return matchedPlaceholder(text, rowCount: field.rows.count) == workingPlaceholder
+    }
+
     static func read(_ screen: ANSIScreen) -> InputBoxState {
         guard let field = field(screen) else { return .noComposer(unavailable) }
         let text = field.rows.map { row in
             row.lastIndex(where: { $0 != " " }).map { String(row[...$0]) } ?? ""
         }.joined(separator: "\n")
-        if text == placeholder || (field.rows.count == 1 && text.hasSuffix("…") && text.count >= 12 && placeholder.hasPrefix(String(text.dropLast()))) {
+        if let matched = matchedPlaceholder(text, rowCount: field.rows.count) {
             guard field.hint else {
                 return .disabled(String(localized: "Devin’s message field could contain a draft. Enable terminal colors or send from this terminal."))
             }
-            return .empty(placeholder: placeholder)
+            return .empty(placeholder: matched)
         }
-        if text == "Guide Devin while it works" { return .disabled(working) }
         if text.hasPrefix("!") { return .shellMode(text) }
         return .text(text)
     }
@@ -97,7 +113,7 @@ enum DevinInputBox {
 
     static func stop(_ context: ChatStopContext) -> ChatStopVerdict {
         guard context.activity != .blocked, context.activity == .working || context.hasVerifiedTurn,
-              read(context.screen) == .disabled(working),
+              showsWorkingPlaceholder(context.screen),
               context.screen.rows.suffix(12).map(\.trimmedText).joined(separator: " ").contains("(esc twice to interrupt)")
         else { return .refuse(String(localized: "Open the Devin terminal to check the current turn before interrupting it.")) }
         return .press

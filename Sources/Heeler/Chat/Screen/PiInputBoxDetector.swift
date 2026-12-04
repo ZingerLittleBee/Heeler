@@ -9,8 +9,6 @@ enum PiInputBoxDetector {
         detect(screen, program: program, ignoringOverlay: false)
     }
 
-    /// Returns a hard hold (draft, shell mode, or OMP working turn) that
-    /// `Send Anyway` must never override even when an overlay is also visible.
     static func hardHold(in screen: ANSIScreen, program: ChatProgram) -> InputBoxState? {
         let state = detect(screen, program: program, ignoringOverlay: true)
         return (!state.isSendable && !state.allowsSendAnyway) ? state : nil
@@ -115,14 +113,7 @@ enum PiInputBoxDetector {
         let band = rows[prompt - 1]
         guard isOMPStatusBand(band) else { return nil }
         let header = band.trimmedText
-        let isWorking: Bool
-        if ompIdleBand(header) {
-            isWorking = false
-        } else if ompSpinnerBand(header) {
-            isWorking = true
-        } else {
-            return nil
-        }
+        guard ompIdleBand(header) || ompSpinnerBand(header) else { return nil }
         if !ignoringOverlay, prompt > 1, rows[prompt - 2].trimmedText.hasSuffix("╯") {
             return .overlay(rows[prompt - 2].trimmedText)
         }
@@ -132,9 +123,6 @@ enum PiInputBoxDetector {
             let value = index == prompt ? String(ompPromptText(row).dropFirst(3)) : row.text
             let text = value.trimmingCharacters(in: .whitespaces)
             guard !text.isEmpty else { continue }
-            // Suggestions/hints are not editor continuation rows. Unknown
-            // chrome, such as the shell after OMP exits, also stays
-            // non-sendable rather than being discarded.
             if index > prompt, !row.text.hasPrefix("   ") {
                 if ignoringOverlay { break }
                 return .overlay(text)
@@ -145,12 +133,8 @@ enum PiInputBoxDetector {
         let draft = lines.joined(separator: "\n")
         if draft.hasPrefix("!") { return .shellMode(draft) }
         if !draft.isEmpty { return .text(draft) }
-        // Enter while a turn runs steers it, and OMP backgrounds a running
-        // bash command to take the message.
-        return isWorking ? .disabled(ompWorking) : .empty(placeholder: nil)
+        return .empty(placeholder: nil)
     }
-
-    static let ompWorking = String(localized: "Oh My Pi is working. Send once it's idle, or steer from the terminal.")
 
     /// OMP's unboxed `╰─` prompt row under the status band.
     static func isOMPPrompt(_ row: ScreenRow) -> Bool {
