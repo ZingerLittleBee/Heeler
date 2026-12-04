@@ -26,9 +26,9 @@ final class ConsoleChatCache {
         [Host.ID: (host: Host, contents: ChatAgentDirectory.Contents)] = [:]
     @ObservationIgnored private var revisions: [Host.ID: Int] = [:]
     @ObservationIgnored private var confirmed: [ConsoleAgent.ID: ConfirmedSession] = [:]
-    /// Live updates must merge with the disk directory, not cancel its
-    /// restore before a missing session field can reuse a known binding.
     @ObservationIgnored private var pendingUpdates: [Host.ID: [Update]] = [:]
+    @ObservationIgnored private var pendingLoadChangeHostIDs: Set<Host.ID> = []
+    @ObservationIgnored private var loadChangeCoalescer: Task<Void, Never>?
 
     private enum Update {
         case snapshot(
@@ -78,13 +78,16 @@ final class ConsoleChatCache {
         let changed = incoming.values.filter { hosts[$0.id] != $0 }
         hosts = incoming
         if removedAny {
+            pendingLoadChangeHostIDs.removeAll()
+            loadChangeCoalescer?.cancel()
+            loadChangeCoalescer = nil
             onChange?(nil)
         }
         for host in changed {
             let revision = revisions[host.id, default: 0]
             restoringHosts.insert(host.id)
-            loads[host.id] = Task { [weak self, cache] in
-                let saved = await cache.loadAgentDirectory(for: host)
+            loads[host.id] = Task(priority: .userInitiated) { [weak self, cache] in
+                let saved = await Self.readAgentDirectory(cache, for: host)
                 guard !Task.isCancelled, let self, hosts[host.id] == host,
                     revisions[host.id, default: 0] == revision else { return }
                 let changedLoaded =
@@ -95,27 +98,22 @@ final class ConsoleChatCache {
                 sidebarSnapshots[host.id] = saved.sidebarSnapshot
                 loads[host.id] = nil
                 applyPendingUpdates(on: host)
-                if changedLoaded {
-                    onChange?(host.id)
-                }
                 restoringHosts.remove(host.id)
+                if changedLoaded {
+                    enqueueLoadChange(for: host.id)
+                }
             }
         }
     }
 
-    /// Re-proves the saved bindings on a new connection. Trusting a replaced
-    /// host key leaves the Host record unchanged, so the same Host may now
-    /// reach another machine; until the cache confirms the saved directory
-    /// still belongs to the Host, live updates queue as during the initial
-    /// restore. A load already in flight reads the current trust itself.
     func revalidate(on host: Host) {
         guard hosts[host.id] == host, loads[host.id] == nil else { return }
         debounceTasks.removeValue(forKey: host.id)?.cancel()
         let pendingWrite = pendingDirectoryContents.removeValue(forKey: host.id)
         let revision = revisions[host.id, default: 0]
-        loads[host.id] = Task { [weak self, cache, write = writes[host.id]] in
+        loads[host.id] = Task(priority: .utility) { [weak self, cache, write = writes[host.id]] in
             await write?.value
-            let belongs = await cache.agentDirectoryBelongs(to: host)
+            let belongs = await Self.checkAgentDirectoryBelongs(cache, to: host)
             guard !Task.isCancelled, let self, hosts[host.id] == host,
                 revisions[host.id, default: 0] == revision else { return }
             loads[host.id] = nil
@@ -137,6 +135,36 @@ final class ConsoleChatCache {
                 onChange?(host.id)
             }
         }
+    }
+
+    private nonisolated static func readAgentDirectory(
+        _ cache: any ChatTranscriptCache, for host: Host
+    ) async -> ChatAgentDirectory.Contents {
+        await cache.loadAgentDirectory(for: host)
+    }
+
+    private nonisolated static func checkAgentDirectoryBelongs(
+        _ cache: any ChatTranscriptCache, to host: Host
+    ) async -> Bool {
+        await cache.agentDirectoryBelongs(to: host)
+    }
+
+    private func enqueueLoadChange(for hostID: Host.ID) {
+        pendingLoadChangeHostIDs.insert(hostID)
+        guard loadChangeCoalescer == nil else { return }
+        loadChangeCoalescer = Task { @MainActor [weak self] in
+            await Task.yield()
+            self?.flushPendingLoadChanges()
+        }
+    }
+
+    private func flushPendingLoadChanges() {
+        loadChangeCoalescer?.cancel()
+        loadChangeCoalescer = nil
+        guard !pendingLoadChangeHostIDs.isEmpty else { return }
+        let ids = pendingLoadChangeHostIDs
+        pendingLoadChangeHostIDs.removeAll()
+        onChange?(ids.count == 1 ? ids.first : nil)
     }
 
     /// Applies everything that arrived during a disk read before another
@@ -378,6 +406,7 @@ final class ConsoleChatCache {
 
     func settled() async {
         for task in Array(loads.values) { await task.value }
+        flushPendingLoadChanges()
         for id in Array(pendingDirectoryContents.keys) {
             flushPendingDirectoryWrite(for: id)
         }
@@ -441,6 +470,7 @@ final class ConsoleChatCache {
         records[host.id] = next
         structures[host.id] = structure
         sidebarSnapshots[host.id] = sidebarSnapshot
+        pendingLoadChangeHostIDs.remove(host.id)
         onChange?(host.id)
         let contents = ChatAgentDirectory.Contents(
             agents: next, workspaces: structure, sidebarSnapshot: sidebarSnapshot)
