@@ -456,7 +456,7 @@ actor RexHostSession {
                 let serverStatus: RexServerStatus
                 do {
                     let status = try await statusCall
-                    serverStatus = RexServerStatus(reading: try status.result(JSONValue.self))
+                    serverStatus = try RexServerStatus(reading: try status.result(JSONValue.self))
                 } catch {
                     attachAllTask.cancel()
                     throw error
@@ -546,7 +546,8 @@ actor RexHostSession {
                 let ids: [String]
                 if let prefetchedListing,
                     case .success(let response) = await prefetchedListing.value,
-                    let entries = RexInventoryWire.sessions(try? response.result(JSONValue.self))
+                    let payload = try? response.result(JSONValue.self),
+                    let entries = RexInventoryWire.sessions(payload)
                 {
                     ids = entries.map(\.id)
                 } else {
