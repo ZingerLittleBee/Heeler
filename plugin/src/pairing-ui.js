@@ -365,6 +365,7 @@ export async function runPairing({
   let phase = "select";
   let confirmedAddresses = null;
   let session = null;
+  let pendingBegin = null;
   let expiryTimer = null;
   let enrollWatch = null;
   let enrolled = null;
@@ -386,6 +387,16 @@ export async function runPairing({
       clearInterval(enrollWatch);
       enrollWatch = null;
     }
+    if (pendingBegin !== null) {
+      const begin = pendingBegin;
+      pendingBegin = null;
+      try {
+        const started = await begin;
+        if (session === null) {
+          session = started;
+        }
+      } catch {}
+    }
     if (session !== null) {
       const { pairingId } = session;
       session = null;
@@ -400,6 +411,7 @@ export async function runPairing({
     closing = true;
     try {
       await cleanup();
+    } catch {
     } finally {
       process.exit(code);
     }
@@ -485,16 +497,46 @@ export async function runPairing({
     renderRevoked(enrolled);
   }
 
-  async function startCeremony() {
-    session = await beginPairing({ home, stateDir });
-    const { pairingId } = session;
-    expiryTimer = setTimeout(() => {
+  function errorMessage(error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+
+  function enterFatal(message) {
+    if (closing) {
+      return;
+    }
+    phase = "fatal";
+    if (copiedTimer !== null) {
+      clearTimeout(copiedTimer);
+      copiedTimer = null;
+    }
+    if (expiryTimer !== null) {
+      clearTimeout(expiryTimer);
       expiryTimer = null;
-      if (closing || phase !== "qr") {
-        return;
+    }
+    if (enrollWatch !== null) {
+      clearInterval(enrollWatch);
+      enrollWatch = null;
+    }
+    paintFatal(message);
+  }
+
+  async function startCeremony() {
+    const begin = beginPairing({ home, stateDir });
+    pendingBegin = begin;
+    let started;
+    try {
+      started = await begin;
+    } finally {
+      if (pendingBegin === begin) {
+        pendingBegin = null;
       }
-      void expireCeremony(pairingId);
-    }, PAIRING_TTL_SECONDS * 1000);
+    }
+    if (closing) {
+      return;
+    }
+    session = started;
+    const { pairingId } = session;
     lastPayload = {
       addresses: confirmedAddresses,
       port: currentConfig().sshPort,
@@ -511,7 +553,21 @@ export async function runPairing({
     if (machine) {
       lastPayload.machine = true;
     }
-    displayedCode = await renderPairingCode(lastPayload);
+    const code = await renderPairingCode(lastPayload);
+    if (closing) {
+      return;
+    }
+    displayedCode = code;
+    phase = "qr";
+    expiryTimer = setTimeout(() => {
+      expiryTimer = null;
+      if (closing || phase !== "qr") {
+        return;
+      }
+      expireCeremony(pairingId).catch((error) =>
+        enterFatal(`Could not expire pairing: ${errorMessage(error)}`),
+      );
+    }, PAIRING_TTL_SECONDS * 1000);
     enrollWatch = setInterval(() => onEnrollmentPoll(pairingId), ENROLL_POLL_MS);
   }
 
@@ -529,12 +585,17 @@ export async function runPairing({
     }
     if (result.copied) {
       await renderPairingCode(lastPayload, { copied: true });
+      if (closing || phase !== "qr") {
+        return;
+      }
       copiedTimer = setTimeout(() => {
         copiedTimer = null;
         if (closing || phase !== "qr" || lastPayload === null) {
           return;
         }
-        void renderPairingCode(lastPayload);
+        renderPairingCode(lastPayload).catch((error) =>
+          enterFatal(`Could not render pairing code: ${errorMessage(error)}`),
+        );
       }, 1500);
       return;
     }
@@ -542,18 +603,7 @@ export async function runPairing({
   }
 
   function startCeremonyOrDie() {
-    startCeremony().catch((error) => {
-      phase = "fatal";
-      if (expiryTimer !== null) {
-        clearTimeout(expiryTimer);
-        expiryTimer = null;
-      }
-      if (enrollWatch !== null) {
-        clearInterval(enrollWatch);
-        enrollWatch = null;
-      }
-      paintFatal(pairingStartFailed(error.message));
-    });
+    startCeremony().catch((error) => enterFatal(pairingStartFailed(errorMessage(error))));
   }
 
   renderChecklist(state, currentConfig());
@@ -586,7 +636,9 @@ export async function runPairing({
     if (closing || phase !== "qr" || lastPayload === null || copiedTimer !== null) {
       return;
     }
-    void renderPairingCode(lastPayload);
+    renderPairingCode(lastPayload).catch((error) =>
+      enterFatal(`Could not render pairing code: ${errorMessage(error)}`),
+    );
   });
 
   readKeys((key) => {
@@ -606,6 +658,9 @@ export async function runPairing({
       void close(0);
       return;
     }
+    if (phase === "starting") {
+      return;
+    }
     if (phase === "enrolled") {
       if (key.name === "r") {
         void revokeEnrolledDevice();
@@ -620,7 +675,9 @@ export async function runPairing({
     }
     if (phase === "qr") {
       if (qrKeyAction(key) === "copy") {
-        void copyDisplayedCode();
+        copyDisplayedCode().catch((error) =>
+          enterFatal(`Could not copy pairing code: ${errorMessage(error)}`),
+        );
       } else {
         void close(0);
       }
@@ -628,7 +685,9 @@ export async function runPairing({
     }
     if (phase === "expired") {
       if (key.name === "return") {
-        phase = "qr";
+        phase = "starting";
+        displayedCode = null;
+        lastPayload = null;
         startCeremonyOrDie();
       } else {
         void close(0);
@@ -656,7 +715,9 @@ export async function runPairing({
           renderChecklist(state, currentConfig(), "Select at least one address.");
           return;
         }
-        phase = "qr";
+        phase = "starting";
+        displayedCode = null;
+        lastPayload = null;
         confirmedAddresses = addresses;
         startCeremonyOrDie();
         return;

@@ -4,13 +4,6 @@ enum AgentLayoutTokenStyle: Equatable {
     case `default`
     case secondary
 
-    var label: String {
-        switch self {
-        case .default: String(localized: "Default")
-        case .secondary: String(localized: "Secondary")
-        }
-    }
-
     /// Read-only marker. Default is the unmarked state, so only Secondary shows.
     var badge: String? {
         switch self {

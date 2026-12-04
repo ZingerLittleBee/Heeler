@@ -110,6 +110,7 @@ struct LicenseNoticeDetailView: View {
             }
             .padding(.vertical)
         }
+        .readableColumnPage()
         .navigationTitle(notice.component)
         .navigationBarTitleDisplayMode(.inline)
     }

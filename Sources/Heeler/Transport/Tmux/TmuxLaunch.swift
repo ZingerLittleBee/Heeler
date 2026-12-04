@@ -228,7 +228,7 @@ enum TmuxLaunch {
         if clearAsk {
             sets.append(paneOption(pane: pane, name: "@heeler-ask", value: ""))
         }
-        let format = "#{==:#{@heeler-status},\(expected)}"
+        let format = "#{==:#{@heeler-status},\(escapedFormatLiteral(expected))}"
         let check = shellArguments([
             "if-shell", "-F", "-t", pane, format, sets.joined(separator: " ; "),
         ])
@@ -604,6 +604,20 @@ enum TmuxLaunch {
     private static func shellWord(_ value: String) -> String {
         let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@_-")
         return value.unicodeScalars.allSatisfy(plain.contains) ? value : HerdrCoreLocator.quoted(value)
+    }
+
+    private static func escapedFormatLiteral(_ value: String) -> String {
+        var escaped = String.UnicodeScalarView()
+        escaped.reserveCapacity(value.unicodeScalars.count)
+        for scalar in value.unicodeScalars {
+            switch scalar {
+            case "#": escaped.append(contentsOf: "##".unicodeScalars)
+            case ",": escaped.append(contentsOf: "#,".unicodeScalars)
+            case "}": escaped.append(contentsOf: "#}".unicodeScalars)
+            default: escaped.append(scalar)
+            }
+        }
+        return String(escaped)
     }
 
     private static func isID(_ value: String, prefix: Character) -> Bool {

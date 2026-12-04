@@ -1294,8 +1294,15 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         animateToMessageJump(target)
     }
 
+    private func settleCancelledUserScroll() {
+        guard latch.isUserScrolling, !collectionView.isTracking else { return }
+        latch.userScrollEnded(isAtEnd: false)
+        flushHeldStateForCommand()
+    }
+
     private func animateToMessageJump(_ target: MessageJumpTarget) {
         cancelProgrammaticJump()
+        settleCancelledUserScroll()
         disclosureAnchor = target.id
         layout.holdTopPadding()
         latch.disclosureSettled(isAtEnd: false)
@@ -1334,6 +1341,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
             return
         }
         cancelProgrammaticJump()
+        settleCancelledUserScroll()
         disclosureAnchor = nil
         layout.holdTopPadding()
         latch.disclosureSettled(isAtEnd: false)
@@ -1484,6 +1492,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
         disclosureAnchor = nil
         latch.reset()
         noteFollowing()
+        flushHeldStateForCommand()
         // Held from the start, so a layout on the way cannot pin to the end
         // before the animation begins.
         isJumpAnimating = true
@@ -1742,6 +1751,9 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     }
 
     private func beginDisclosure(_ id: ChatRowID) -> ScrollAnchor {
+        if latch.isUserScrolling, !collectionView.isTracking {
+            latch.userScrollEnded(isAtEnd: false)
+        }
         flushHeldStateForCommand()
         let anchor = ScrollAnchor.rows([(id, rowTop(id))])
         disclosureAnchor = id
@@ -1971,6 +1983,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate {
     }
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        guard scrollView.contentOffset.y > collectionView.minOffsetY + 0.5 else { return false }
         cancelTopJumpHoldLoad()
         disclosureAnchor = nil
         isJumpAnimating = false

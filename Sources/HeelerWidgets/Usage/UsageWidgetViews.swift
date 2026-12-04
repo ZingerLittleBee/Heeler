@@ -506,7 +506,8 @@ struct UsageLimitsWidgetView: View {
 
     @ViewBuilder
     private func circular(_ host: UsageWidgetSnapshot.Host) -> some View {
-        if let reading = UsageLimitsPick.reading(programEntries(host), now: now) {
+        let entries = programEntries(host)
+        if let reading = UsageLimitsPick.reading(entries, now: now) {
             let window = reading.window
             Gauge(value: min(max((window.usedPercent ?? 0) / 100, 0), 1)) {
                 Text(reading.limits.account.map { "\($0) · \(window.name)" } ?? window.name)
@@ -547,6 +548,8 @@ struct UsageLimitsWidgetView: View {
                 Image(systemName: "gauge.with.dots.needle.0percent")
                     .font(.title3)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(entries.first?.message ?? UsageWidgetText.noLimits)
         }
     }
 

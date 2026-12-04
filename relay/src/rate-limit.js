@@ -16,9 +16,10 @@ export function createFixedWindowLimiter({ windowMs = WINDOW_MS, maxEntries = MA
 
   function prune(nowMs) {
     for (const [key, entry] of windows) {
-      if (nowMs - entry.start >= windowMs) {
-        windows.delete(key);
+      if (nowMs - entry.start < windowMs) {
+        break;
       }
+      windows.delete(key);
     }
   }
 
@@ -40,8 +41,17 @@ export function createFixedWindowLimiter({ windowMs = WINDOW_MS, maxEntries = MA
     check(key, limit, nowMs) {
       const entry = windows.get(key);
       if (entry === undefined || nowMs - entry.start >= windowMs) {
+        if (entry !== undefined) {
+          windows.delete(key);
+        }
         if (windows.size >= maxEntries) {
           prune(nowMs);
+          if (windows.size >= maxEntries) {
+            const oldestKey = windows.keys().next().value;
+            if (oldestKey !== undefined) {
+              windows.delete(oldestKey);
+            }
+          }
         }
         windows.set(key, { start: nowMs, count: 1 });
         if (limit >= 1) {

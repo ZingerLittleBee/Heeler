@@ -151,7 +151,6 @@ struct SkillRowButton: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(skill.name)
         .accessibilityHint("Inserts \(skill.command) without sending it")
         .contextMenu {
             Button("View Content", systemImage: "doc.text", action: onViewContent)

@@ -478,6 +478,7 @@ struct ShellTerminalView: View {
                 onPick: pickFromTerminalOverview)
             .onChange(of: activity.activationCount, initial: true) { _, _ in
                 store.didBecomeActive(
+                    activation: activity.activationCount,
                     afterPossibleSuspension: activity.lastAbsenceMayHaveSuspended)
             }
             // A recovered terminal is a fresh surface that starts in Text and

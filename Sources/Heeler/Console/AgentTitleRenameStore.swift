@@ -141,6 +141,15 @@ final class PendingAgentTitleRenameStore {
         return removed
     }
 
+    func removeDispatched(on hostID: Host.ID? = nil) {
+        let ids = dispatchedIDs.filter { hostID == nil || $0.hostID == hostID }
+        for id in ids {
+            dispatchedIDs.remove(id)
+            completedIDs.remove(id)
+            entries.removeValue(forKey: id)
+        }
+    }
+
     func markDispatched(_ id: ConsoleAgent.ID) {
         guard entries[id] != nil else { return }
         if dispatchedIDs.insert(id).inserted {

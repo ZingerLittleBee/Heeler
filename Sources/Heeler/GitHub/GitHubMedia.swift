@@ -5,8 +5,8 @@ import Foundation
 /// GitHub signed for a few minutes, another site's image through GitHub's
 /// image proxy, or an image on GitHub itself. The phone loads only these,
 /// with no token, and never another site directly.
-struct GitHubMedia: Sendable, Equatable {
-    enum Kind: Sendable, Equatable {
+struct GitHubMedia: Sendable, Hashable {
+    enum Kind: Sendable, Hashable {
         case image
         case video
     }

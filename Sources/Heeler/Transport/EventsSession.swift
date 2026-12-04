@@ -534,9 +534,12 @@ actor EventsSession {
         setCheckingConnection(true)
         transportSuspect = true
         currentTransport = nil
-        guard let liveStream else { return }
-        resubscribeRequested = true
-        await liveStream.end()
+        let stream = liveStream
+        if stream != nil {
+            resubscribeRequested = true
+        }
+        await transport.abandon()
+        await stream?.end()
     }
 
     private func isSameTransport(

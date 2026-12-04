@@ -63,11 +63,11 @@
     },
     {
       "path": "notifications/activity.js",
-      "sha256": "0a89f18e7b285d39716fdc74a18e47ac499bc68dc36c37e89b07332d56c27e7a"
+      "sha256": "ae16d59f1ebd6767bc3bc697adde77c0b20bd81fbb9b003dcdd048f322202183"
     },
     {
       "path": "notifications/notifier.js",
-      "sha256": "3667d0e51fdf8dd520fe15590897d1ef0f829836e3c225c0c22c7ac70bc6c36f"
+      "sha256": "65b251944bb591a3f136313407ab6a6c8a68e7ff40825cf3be52ee98e505cfd2"
     },
     {
       "path": "notifications/seen-marks.js",
@@ -79,7 +79,7 @@
     },
     {
       "path": "rex/client.js",
-      "sha256": "657b833a21b67aac386047bd74f627fe464cb3c101b26cc60599ee64e19fb1ff"
+      "sha256": "3bce1abead9b494ad49a009855efc7828167b0c76860d699599cbd2d7a76c946"
     },
     {
       "path": "rex/follower.js",
@@ -243,7 +243,7 @@
     },
     {
       "path": "tmux/osc7501.js",
-      "sha256": "e0f6fd597e1ca8d76a2d2ee2f5455f9bb92b7fb183297af4e55f4fc45525a004"
+      "sha256": "269c7d18628a98cbade1f73e0779665b482c0f9f0b259ca08c5e9f5a454e6005"
     },
     {
       "path": "tmux/pipe-pane-worker.js",

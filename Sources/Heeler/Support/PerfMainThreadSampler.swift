@@ -41,15 +41,23 @@ enum PerfMainThreadSampler {
         // Everything the handler touches exists before a signal can arrive:
         // a first use inside the handler would run a lazy initializer there.
         perfSampleBuffer.initialize(repeating: nil, count: Int(perfSampleCapacity))
-        perfSampleReady.store(false, ordering: .relaxed)
+        perfSampleCount = 0
+        perfSamplePC = 0
+        perfSampleState.store(PerfSampleState.idle, ordering: .relaxed)
         perfMainThread = pthread_self()
 
         var action = sigaction()
         action.__sigaction_u.__sa_sigaction = { _, _, context in
             let saved = errno
-            perfSampleCount = backtrace(perfSampleBuffer, perfSampleCapacity)
-            perfSamplePC = perfProgramCounter(context)
-            perfSampleReady.store(true, ordering: .sequentiallyConsistent)
+            if perfSampleState.compareExchange(
+                expected: PerfSampleState.requested,
+                desired: PerfSampleState.writing,
+                ordering: .sequentiallyConsistent
+            ).exchanged {
+                perfSampleCount = backtrace(perfSampleBuffer, perfSampleCapacity)
+                perfSamplePC = perfProgramCounter(context)
+                perfSampleState.store(PerfSampleState.ready, ordering: .sequentiallyConsistent)
+            }
             errno = saved
         }
         sigemptyset(&action.sa_mask)
@@ -112,18 +120,41 @@ enum PerfMainThreadSampler {
 
     private static func capture(overdue: UInt64) -> Sample? {
         guard let main = perfMainThread else { return nil }
-        perfSampleReady.store(false, ordering: .sequentiallyConsistent)
-        guard pthread_kill(main, signal) == 0 else { return nil }
-        // The handler runs as soon as the main thread is on a core.
+        _ = perfSampleState.compareExchange(
+            expected: PerfSampleState.ready,
+            desired: PerfSampleState.idle,
+            ordering: .sequentiallyConsistent)
+        guard perfSampleState.compareExchange(
+            expected: PerfSampleState.idle,
+            desired: PerfSampleState.requested,
+            ordering: .sequentiallyConsistent
+        ).exchanged else {
+            return nil
+        }
+        guard pthread_kill(main, signal) == 0 else {
+            _ = perfSampleState.compareExchange(
+                expected: PerfSampleState.requested,
+                desired: PerfSampleState.idle,
+                ordering: .sequentiallyConsistent)
+            return nil
+        }
         var waited = 0
-        while !perfSampleReady.load(ordering: .sequentiallyConsistent) {
-            guard waited < 200 else { return nil }
+        while perfSampleState.load(ordering: .sequentiallyConsistent) != PerfSampleState.ready {
+            guard waited < 200 else {
+                _ = perfSampleState.compareExchange(
+                    expected: PerfSampleState.requested,
+                    desired: PerfSampleState.idle,
+                    ordering: .sequentiallyConsistent)
+                return nil
+            }
             usleep(50)
             waited += 1
         }
         let count = Int(max(0, min(perfSampleCount, perfSampleCapacity)))
         let frames = (0..<count).map { UInt(bitPattern: perfSampleBuffer[$0]) }
-        return Sample(overdue: Double(overdue) / 1_000_000_000, pc: perfSamplePC, frames: frames)
+        let pc = perfSamplePC
+        perfSampleState.store(PerfSampleState.idle, ordering: .sequentiallyConsistent)
+        return Sample(overdue: Double(overdue) / 1_000_000_000, pc: pc, frames: frames)
     }
 
     /// The stack as text, innermost first, without the handler's own frames.
@@ -163,17 +194,20 @@ enum PerfMainThreadSampler {
     }
 }
 
-// What the signal handler reads and writes. Globals, so the handler captures
-// nothing, and each written by one side at a time: the watchdog waits for
-// `perfSampleReady` before it reads what the handler wrote. The buffer holds
-// a whole stack, so that what is kept of a deep one can be both of its ends.
+private enum PerfSampleState {
+    static var idle: UInt8 { 0 }
+    static var requested: UInt8 { 1 }
+    static var writing: UInt8 { 2 }
+    static var ready: UInt8 { 3 }
+}
+
 private let perfSampleCapacity: Int32 = 1024
 private nonisolated(unsafe) let perfSampleBuffer =
     UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: Int(perfSampleCapacity))
 private nonisolated(unsafe) var perfSampleCount: Int32 = 0
 private nonisolated(unsafe) var perfSamplePC: UInt = 0
 private nonisolated(unsafe) var perfMainThread: pthread_t?
-private let perfSampleReady = Atomic<Bool>(false)
+private let perfSampleState = Atomic<UInt8>(PerfSampleState.idle)
 private let perfSamplerStarted = Atomic<Bool>(false)
 /// When the last frame came, on the uptime clock; 0 while none is due.
 private let perfLastFrame = Atomic<UInt64>(0)

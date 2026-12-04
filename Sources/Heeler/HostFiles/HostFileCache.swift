@@ -120,7 +120,12 @@ actor HostFileCache: DeviceCache {
     func newDownload(named name: String) throws -> URL {
         let folder = downloadsRoot.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try ensureDirectory(folder)
-        return folder.appending(path: name, directoryHint: .notDirectory)
+        let safeName = Self.safeFileName(name)
+        let url = folder.appending(component: safeName, directoryHint: .notDirectory)
+        guard url.standardizedFileURL.deletingLastPathComponent() == folder.standardizedFileURL else {
+            return folder.appending(component: "file", directoryHint: .notDirectory)
+        }
+        return url
     }
 
     /// A finished download becomes `key`'s copy, opened by the Agent whose
@@ -150,7 +155,8 @@ actor HostFileCache: DeviceCache {
         for older in contents(of: pathFolder) {
             removeItem(older)
         }
-        let destination = version.appending(path: download.lastPathComponent, directoryHint: .notDirectory)
+        let destination = version.appending(
+            component: Self.safeFileName(download.lastPathComponent), directoryHint: .notDirectory)
         do {
             try ensureDirectory(version)
             try fileManager.moveItem(at: download, to: destination)
@@ -187,8 +193,8 @@ actor HostFileCache: DeviceCache {
 
     /// A download `keep` did not take, with its folder.
     func discard(_ download: URL) {
-        let folder = download.deletingLastPathComponent()
-        guard folder.deletingLastPathComponent().standardizedFileURL == downloadsRoot.standardizedFileURL else {
+        let folder = download.standardizedFileURL.deletingLastPathComponent()
+        guard folder.deletingLastPathComponent() == downloadsRoot.standardizedFileURL else {
             return
         }
         removeItem(folder)
@@ -381,6 +387,13 @@ actor HostFileCache: DeviceCache {
     }
 
     // MARK: Helpers
+
+    private static func safeFileName(_ name: String) -> String {
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\0") else {
+            return "file"
+        }
+        return name
+    }
 
     private func isAllowed(_ hostID: UUID) -> Bool {
         guard !removedHosts.contains(hostID) else { return false }

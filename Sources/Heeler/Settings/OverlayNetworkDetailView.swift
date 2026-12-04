@@ -144,6 +144,7 @@ struct OverlayNetworkDetailView: View {
                 }
             }
         }
+        .readableColumnPage()
         // The status card sits right under the bar, not a header's height
         // below it.
         .contentMargins(.top, 8, for: .scrollContent)
@@ -1276,6 +1277,7 @@ struct OverlayDiagnosticsView: View {
                 }
             }
         }
+        .readableColumnPage()
         .navigationTitle("Diagnostics")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

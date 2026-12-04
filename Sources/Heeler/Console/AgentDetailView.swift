@@ -525,7 +525,7 @@ struct AgentDetailView: View {
                             keyboardInset: keyboardInset,
                             // Chat holds no terminal channel, so a detail that lost
                             // it to another window still shows Chat.
-                            isOnStage: { isVisible() && showsChatSurface },
+                            isOnStage: { isVisible() && showsChatSurface && !windowHasEnded },
                             onSwitch: onSwitch,
                             onClosed: onClosed,
                             openTerminal: { openWorkspaceTerminal() },

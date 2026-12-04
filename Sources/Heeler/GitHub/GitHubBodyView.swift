@@ -23,13 +23,23 @@ struct GitHubBodyView: View {
     @ScaledMetric(relativeTo: .body) private var aboveHeadingGap: CGFloat = 24
     @ScaledMetric(relativeTo: .body) private var belowHeadingGap: CGFloat = 12
 
-    private static var layouts: [String: (media: [GitHubMedia], layout: GitHubBody.Layout)] = [:]
+    private static let layouts: NSCache<GitHubBodyLayoutKey, GitHubBodyLayoutBox> = {
+        let cache = NSCache<GitHubBodyLayoutKey, GitHubBodyLayoutBox>()
+        cache.countLimit = 64
+        cache.totalCostLimit = 4 << 20
+        return cache
+    }()
+
+    static func clearLayoutCache() {
+        layouts.removeAllObjects()
+    }
 
     private var layout: GitHubBody.Layout {
-        if let cached = Self.layouts[text], cached.media == media { return cached.layout }
+        let key = GitHubBodyLayoutKey(text: text, media: media)
+        if let cached = Self.layouts.object(forKey: key) { return cached.layout }
         let layout = GitHubBody.layout(markdown: text, media: media)
-        if Self.layouts.count >= 64 { Self.layouts.removeAll() }
-        Self.layouts[text] = (media, layout)
+        let cost = max(1, text.utf8.count + media.count * 256)
+        Self.layouts.setObject(GitHubBodyLayoutBox(layout), forKey: key, cost: cost)
         return layout
     }
 
@@ -651,4 +661,31 @@ private struct GitHubVideoViewer: View {
         url = await resolve(item.media, false)
         failed = url == nil
     }
+}
+
+private final class GitHubBodyLayoutKey: NSObject {
+    let text: String
+    let media: [GitHubMedia]
+    private let cachedHash: Int
+
+    init(text: String, media: [GitHubMedia]) {
+        self.text = text
+        self.media = media
+        var hasher = Hasher()
+        hasher.combine(text)
+        hasher.combine(media)
+        cachedHash = hasher.finalize()
+    }
+
+    override var hash: Int { cachedHash }
+
+    override func isEqual(_ object: Any?) -> Bool {
+        guard let other = object as? GitHubBodyLayoutKey else { return false }
+        return text == other.text && media == other.media
+    }
+}
+
+private final class GitHubBodyLayoutBox: NSObject {
+    let layout: GitHubBody.Layout
+    init(_ layout: GitHubBody.Layout) { self.layout = layout }
 }

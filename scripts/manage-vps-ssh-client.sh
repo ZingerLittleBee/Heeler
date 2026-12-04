@@ -37,6 +37,11 @@ valid_port() {
   [[ "$1" =~ ^[0-9]+$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 ))
 }
 
+valid_key_input() {
+  local LC_ALL=C
+  [[ "$1" != *$'\n'* && "$1" != *\\* && "$1" =~ ^[[:print:]]+$ ]]
+}
+
 [[ $# -ge 1 ]] || {
   usage >&2
   exit 64
@@ -101,6 +106,8 @@ fi
 
 [[ -n "$key_input" ]] || die 'no public key was provided'
 [[ "$key_input" != *$'\n'* ]] || die 'provide exactly one public key'
+valid_key_input "$key_input" \
+  || die 'public key must contain only printable ASCII characters without backslashes'
 
 read -r key_type key_blob _ <<< "$key_input"
 [[ "$key_type" == 'ssh-ed25519' && -n "$key_blob" ]] \
@@ -135,10 +142,15 @@ if [[ -f "$authorized_keys" ]]; then
   local_source="$authorized_keys"
 fi
 
-awk \
-  -v action="$action" \
-  -v needle="${key_type} ${key_blob}" \
-  -v entry="$local_entry" '
+ACTION="$action" \
+NEEDLE="${key_type} ${key_blob}" \
+ENTRY="$local_entry" \
+awk '
+  BEGIN {
+    action = ENVIRON["ACTION"]
+    needle = ENVIRON["NEEDLE"]
+    entry = ENVIRON["ENTRY"]
+  }
   index(" " $0 " ", " " needle " ") {
     if (action == "add" && !written) {
       print entry
@@ -167,7 +179,13 @@ jump_user="$2"
 tunnel_port="$3"
 encoded_key="$4"
 
+valid_key_input() {
+  local LC_ALL=C
+  [[ "$1" != *$'\n'* && "$1" != *\\* && "$1" =~ ^[[:print:]]+$ ]]
+}
+
 key_input="$(printf '%s' "$encoded_key" | base64 -d)"
+valid_key_input "$key_input"
 read -r key_type key_blob _ <<< "$key_input"
 [[ "$key_type" == 'ssh-ed25519' && -n "$key_blob" ]]
 
@@ -186,10 +204,15 @@ entry="restrict,port-forwarding,permitopen=\"127.0.0.1:${tunnel_port}\" ${key_in
 candidate="$(mktemp "${ssh_dir}/authorized_keys.candidate.XXXXXX")"
 trap 'rm -f "$candidate"' EXIT
 
-awk \
-  -v action="$action" \
-  -v needle="${key_type} ${key_blob}" \
-  -v entry="$entry" '
+ACTION="$action" \
+NEEDLE="${key_type} ${key_blob}" \
+ENTRY="$entry" \
+awk '
+  BEGIN {
+    action = ENVIRON["ACTION"]
+    needle = ENVIRON["NEEDLE"]
+    entry = ENVIRON["ENTRY"]
+  }
   index(" " $0 " ", " " needle " ") {
     if (action == "add" && !written) {
       print entry

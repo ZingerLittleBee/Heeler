@@ -1662,6 +1662,9 @@ struct ChatSwarmWorkerDetailView: View {
         .onChange(of: liveMember?.steps) { _, _ in
             wakePoll()
         }
+        .onChange(of: liveMember?.status) { _, _ in
+            wakePoll()
+        }
     }
 
     @ViewBuilder
@@ -1704,27 +1707,32 @@ struct ChatSwarmWorkerDetailView: View {
     }
 
     private func wakePoll() {
-        if let pollSleeper {
-            pollSleeper.cancel()
-        } else {
-            wakePollRequested = true
-        }
+        wakePollRequested = true
+        pollSleeper?.cancel()
     }
 
     private func pollWorkerLoop() async {
         await refreshOnce()
         while !Task.isCancelled {
+            var wokeEarly = false
             if wakePollRequested {
                 wakePollRequested = false
+                wokeEarly = true
             } else {
                 let sleeper = Task<Void, Never> { try? await Task.sleep(for: .seconds(2)) }
                 pollSleeper = sleeper
-                await sleeper.value
+                await withTaskCancellationHandler {
+                    await sleeper.value
+                } onCancel: {
+                    sleeper.cancel()
+                }
                 pollSleeper = nil
+                if wakePollRequested {
+                    wakePollRequested = false
+                    wokeEarly = true
+                }
             }
             guard !Task.isCancelled else { return }
-            let wokeEarly = wakePollRequested
-            wakePollRequested = false
             if wokeEarly || liveMember?.status == .working {
                 await refreshOnce()
             }

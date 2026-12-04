@@ -112,6 +112,7 @@ final class HostFilePreview: Identifiable {
     /// A whole text file's bytes, which make its copy without a second read.
     @ObservationIgnored private var wholeText: Data?
     @ObservationIgnored private var isDiscarded = false
+    @ObservationIgnored private var loadGeneration: UInt64 = 0
 
     init(
         path: String, name: String, displayTitle: String? = nil, size: UInt64?, modified: Date?,
@@ -155,41 +156,54 @@ final class HostFilePreview: Identifiable {
     /// The page showed, or Try Again was tapped.
     func open() {
         task?.cancel()
+        loadGeneration &+= 1
+        let generation = loadGeneration
         phase = .loading
-        task = Task { [weak self] in await self?.load() }
+        task = Task { [weak self] in await self?.load(generation: generation) }
     }
 
     /// Cancel on the copying page: back to the folder is the caller's.
     func cancel() {
+        loadGeneration &+= 1
         task?.cancel()
         task = nil
     }
 
     func showText(_ portion: TextPortion) {
         guard let size, portion != .whole else { return }
-        replacePhase { .text(try await $0.readText(portion, size: size)) }
+        replacePhase { preview, generation in
+            .text(try await preview.readText(portion, size: size, generation: generation))
+        }
     }
 
     func showHTMLSource() {
         guard case .html = phase, let size else { return }
         let portion: TextPortion = size <= Self.textWindow ? .whole : .start
-        replacePhase { .text(try await $0.readText(portion, size: size)) }
+        replacePhase { preview, generation in
+            .text(try await preview.readText(portion, size: size, generation: generation))
+        }
     }
 
     func showRenderedHTML() {
         guard rendersHTML, let size else { return }
-        replacePhase { .html(try await $0.copyForViewing(size: size)) }
+        replacePhase { preview, generation in
+            .html(try await preview.copyForViewing(size: size, generation: generation))
+        }
     }
 
-    private func replacePhase(with next: @escaping @MainActor (HostFilePreview) async throws -> Phase) {
+    private func replacePhase(with next: @escaping @MainActor (HostFilePreview, UInt64) async throws -> Phase) {
         task?.cancel()
+        loadGeneration &+= 1
+        let generation = loadGeneration
         phase = .loading
         task = Task { [weak self] in
             guard let self else { return }
             do {
-                self.phase = try await next(self)
+                let nextPhase = try await next(self, generation)
+                guard self.isCurrentLoad(generation) else { return }
+                self.phase = nextPhase
             } catch {
-                self.fail(error)
+                self.fail(error, generation: generation)
             }
         }
     }
@@ -233,6 +247,7 @@ final class HostFilePreview: Identifiable {
     /// read stays on this device.
     func discard() {
         isDiscarded = true
+        loadGeneration &+= 1
         task?.cancel()
         exportTask?.cancel()
         dropCopy()
@@ -258,11 +273,11 @@ final class HostFilePreview: Identifiable {
 
     // MARK: Reading
 
-    private func load() async {
+    private func load(generation: UInt64) async {
         do {
             if let resolvePath {
                 let resolved = try await resolvePath()
-                try Task.checkCancellation()
+                try checkCurrentLoad(generation)
                 path = resolved
                 self.resolvePath = nil
             }
@@ -272,12 +287,12 @@ final class HostFilePreview: Identifiable {
             }
             let asked = ContinuousClock.now
             guard let status = try await files.status(path) else {
+                guard isCurrentLoad(generation) else { return }
                 phase = .failed(HostFilesFailure.missing.fileMessage)
                 return
             }
-            // A request with nothing to carry: what the link's delay is now.
             pace.roundTrip(took: asked.duration(to: .now))
-            guard !Task.isCancelled else { return }
+            guard isCurrentLoad(generation) else { return }
             guard status.kind == .regular, let size = status.size else {
                 phase = .failed(String(localized: "This is not a file Files can open."))
                 return
@@ -287,63 +302,78 @@ final class HostFilePreview: Identifiable {
             let key = HostFileCache.Key(
                 hostID: hostID, path: path, size: size, modificationTime: status.modificationTime)
             if key != self.key {
-                // The Host's file is no longer the one any copy was made from.
                 dropCopy()
                 self.key = key
             }
             if copy == nil, let key, let kept = await cache.file(for: key, openedBy: opener) {
+                guard isCurrentLoad(generation) else { return }
                 copy = .kept(kept)
             }
-            guard !Task.isCancelled else { return }
+            guard isCurrentLoad(generation) else { return }
             if size == 0, kind != .markdown, kind != .html, kind != .other {
-                // Nothing for a viewer to open.
                 phase = .noPreview
                 return
             }
             switch kind {
             case .image where size <= UInt64(ChatImagePreviewReader.maximumBytes):
-                phase = .image(try await copyForViewing(size: size))
+                let url = try await copyForViewing(size: size, generation: generation)
+                guard isCurrentLoad(generation) else { return }
+                phase = .image(url)
             case .video, .audio:
-                phase = size <= Self.copyLimit ? .media(try await copyForViewing(size: size)) : .tooLarge
+                if size <= Self.copyLimit {
+                    let url = try await copyForViewing(size: size, generation: generation)
+                    guard isCurrentLoad(generation) else { return }
+                    phase = .media(url)
+                } else {
+                    phase = .tooLarge
+                }
             case .document:
-                phase = size <= Self.copyLimit ? .document(try await copyForViewing(size: size)) : .tooLarge
+                if size <= Self.copyLimit {
+                    let url = try await copyForViewing(size: size, generation: generation)
+                    guard isCurrentLoad(generation) else { return }
+                    phase = .document(url)
+                } else {
+                    phase = .tooLarge
+                }
             case .html where rendersHTML:
-                phase = .html(try await copyForViewing(size: size))
+                let url = try await copyForViewing(size: size, generation: generation)
+                guard isCurrentLoad(generation) else { return }
+                phase = .html(url)
             case .image:
-                // Past what the image viewer takes, and not text either.
                 phase = size <= Self.copyLimit ? .noPreview : .tooLarge
             case .markdown, .html, .other:
-                try await loadText(size: size)
+                try await loadText(size: size, generation: generation)
             }
         } catch {
-            fail(error)
+            fail(error, generation: generation)
         }
     }
 
-    /// A file with no viewer of its own is text when its start reads as
-    /// text, and otherwise something to share or save. Its first piece
-    /// decides, so a file that is not text is not read on to learn so.
-    private func loadText(size: UInt64) async throws {
+    private func loadText(size: UInt64, generation: UInt64) async throws {
         let window = min(size, Self.textWindow)
-        let start = try await read(from: 0, count: window, size: size, while: HostFileText.looksLikeText)
-        guard !Task.isCancelled else { return }
+        let start = try await read(
+            from: 0, count: window, size: size, generation: generation, while: HostFileText.looksLikeText)
+        guard isCurrentLoad(generation) else { return }
         guard HostFileText.looksLikeText(start) else {
             phase = size <= Self.copyLimit ? .noPreview : .tooLarge
             return
         }
         let isWhole = window == size
+        let document = await Self.document(from: start, portion: isWhole ? .whole : .start, kind: kind)
+        guard isCurrentLoad(generation) else { return }
         if isWhole, copy == nil { wholeText = start }
-        phase = .text(await Self.document(from: start, portion: isWhole ? .whole : .start, kind: kind))
-        // Kept, so the file opens from this device next time.
+        phase = .text(document)
         if let wholeText, key != nil { _ = try? await write(wholeText) }
     }
 
-    private func readText(_ portion: TextPortion, size: UInt64) async throws -> TextDocument {
+    private func readText(_ portion: TextPortion, size: UInt64, generation: UInt64) async throws -> TextDocument {
         let window = min(size, Self.textWindow)
         let offset = portion == .end ? size - window : 0
-        let data = try await read(from: offset, count: window, size: size)
-        try Task.checkCancellation()
-        return await Self.document(from: data, portion: portion, kind: kind)
+        let data = try await read(from: offset, count: window, size: size, generation: generation)
+        try checkCurrentLoad(generation)
+        let document = await Self.document(from: data, portion: portion, kind: kind)
+        try checkCurrentLoad(generation)
+        return document
     }
 
     private static func document(
@@ -367,21 +397,23 @@ final class HostFilePreview: Identifiable {
     /// `isWanted` takes what has come. Past the first piece the page shows
     /// how far the read is.
     private func read(
-        from offset: UInt64, count: UInt64, size: UInt64,
+        from offset: UInt64, count: UInt64, size: UInt64, generation: UInt64,
         while isWanted: (Data) -> Bool = { _ in true }
     ) async throws -> Data {
         if let copy {
-            if let data = await Self.read(copy.url, from: offset, count: count) { return data }
-            // The copy went, as when the cache made room: the Host has it.
+            let data = await Self.read(copy.url, from: offset, count: count)
+            try checkCurrentLoad(generation)
+            if let data { return data }
             dropCopy()
         }
         var data = Data()
         while UInt64(data.count) < count, data.isEmpty || isWanted(data) {
-            try Task.checkCancellation()
+            try checkCurrentLoad(generation)
             data.append(
                 try await HostFileCopy.piece(
                     of: path, at: offset + UInt64(data.count), upTo: count - UInt64(data.count),
                     size: size, files: files, pace: pace))
+            try checkCurrentLoad(generation)
             if UInt64(data.count) < count {
                 phase = .reading(received: UInt64(data.count), total: count)
             }
@@ -402,11 +434,12 @@ final class HostFilePreview: Identifiable {
 
     // MARK: Copying
 
-    private func copyForViewing(size: UInt64) async throws -> URL {
+    private func copyForViewing(size: UInt64, generation: UInt64) async throws -> URL {
         if let url = copyOnDevice() { return url }
+        try checkCurrentLoad(generation)
         phase = .copying(received: 0, total: size)
         return try await copyFile(size: size) { [weak self] received in
-            guard let self, self.isCopying else { return }
+            guard let self, self.isCurrentLoad(generation), self.isCopying else { return }
             self.phase = .copying(received: received, total: size)
         }
     }
@@ -443,20 +476,32 @@ final class HostFilePreview: Identifiable {
     /// again, and is otherwise this preview's own.
     private func adopt(_ download: URL) async throws -> URL {
         if let key, let kept = await cache.keep(download, for: key, openedBy: opener) {
+            guard !isDiscarded else {
+                throw CancellationError()
+            }
+            dropCopy()
             copy = .kept(kept)
             return kept
         }
         guard !isDiscarded else {
-            // Closed while the copy was finishing: it has no one to show it.
             await cache.discard(download)
             throw CancellationError()
         }
+        dropCopy()
         copy = .own(download)
         return download
     }
 
-    private func fail(_ error: any Error) {
-        guard !Task.isCancelled, !HostFilesFailure.isCancellation(error) else { return }
+    private func isCurrentLoad(_ generation: UInt64) -> Bool {
+        !isDiscarded && !Task.isCancelled && loadGeneration == generation
+    }
+
+    private func checkCurrentLoad(_ generation: UInt64) throws {
+        guard isCurrentLoad(generation) else { throw CancellationError() }
+    }
+
+    private func fail(_ error: any Error, generation: UInt64) {
+        guard isCurrentLoad(generation), !HostFilesFailure.isCancellation(error) else { return }
         phase = .failed(Self.message(for: error))
     }
 

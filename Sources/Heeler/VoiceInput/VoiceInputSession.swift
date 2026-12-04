@@ -117,6 +117,7 @@ final class ComposerVoiceInput {
     private(set) var isHoldingSend = false
     /// The store's cue that `takeDraftText()` has text.
     @ObservationIgnored var onTranscript: (@MainActor () -> Void)?
+    @ObservationIgnored fileprivate let instanceID = UUID()
     @ObservationIgnored fileprivate weak var session: VoiceInputSession?
     @ObservationIgnored fileprivate var recording: VoiceRecording?
     @ObservationIgnored fileprivate var transcriber: (any VoiceStreamRecognizer)?
@@ -137,6 +138,23 @@ final class ComposerVoiceInput {
     ) {
         self.sendHold = sendHold
         self.sleep = sleep
+    }
+
+    deinit {
+        task?.cancel()
+        levelTask?.cancel()
+        let session = self.session
+        let ownerID = self.instanceID
+        let transcriber = self.transcriber
+        if session != nil || transcriber != nil {
+            Task { @MainActor in
+                if let session {
+                    session.inputDidDeallocate(ownerID, transcriber: transcriber)
+                } else {
+                    transcriber?.cancel()
+                }
+            }
+        }
     }
 
     /// Recording, waiting on its text, or fetching the model for it.
@@ -314,8 +332,10 @@ final class VoiceInputSession {
     @ObservationIgnored private let recognizers: VoiceRecognizers
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
-    /// The input whose recording holds the microphone.
-    @ObservationIgnored private weak var recordingInput: ComposerVoiceInput?
+    @ObservationIgnored private weak var activeInput: ComposerVoiceInput?
+    @ObservationIgnored private var activeInputID: UUID?
+    @ObservationIgnored private var activeTranscriber: (any VoiceStreamRecognizer)?
+    @ObservationIgnored private var isRecorderRunning = false
 
     enum MicResult: Equatable {
         case handled
@@ -362,7 +382,13 @@ final class VoiceInputSession {
     @discardableResult
     func start(_ input: ComposerVoiceInput) -> MicResult {
         guard settings.isReady else { return .needsSetup }
-        if let other = recordingInput, other !== input { stop(other) }
+        if let other = activeInput, other !== input {
+            stop(other)
+        } else if activeInput === input {
+            cancel(input)
+        } else if activeInputID != nil || isRecorderRunning || activeTranscriber != nil {
+            abortOrphanedCapture()
+        }
         input.session = self
         input.recording = nil
         input.levels = []
@@ -371,11 +397,19 @@ final class VoiceInputSession {
         let streams = settings.recognitionMode == .stream
         input.streams = streams
         let generation = input.begin(.starting)
+        let ownerID = input.instanceID
+        activeInput = input
+        activeInputID = ownerID
         input.task = Task { [weak self, weak input] in
             guard let self else { return }
             let granted = await recorder.requestPermission()
-            guard let input, input.generation == generation else { return }
+            guard let input else {
+                abortIfOwned(by: ownerID)
+                return
+            }
+            guard input.generation == generation, activeInput === input else { return }
             guard granted else {
+                clearActive(ifOwnedBy: input)
                 input.fail(.microphoneDenied)
                 return
             }
@@ -384,21 +418,21 @@ final class VoiceInputSession {
                 guard let sink = await startStream(for: input, generation: generation) else { return }
                 onAudio = sink
             }
-            beginRecording(input, onAudio: onAudio)
+            beginRecording(input, generation: generation, onAudio: onAudio)
         }
         return .handled
     }
 
-    /// Ends the recording and turns it into text; with `sending`, the draft
-    /// is sent once the text lands. Before recording has begun, nothing has
-    /// been heard, so the start is dropped.
     func stop(_ input: ComposerVoiceInput, sending: Bool = false) {
         if case .starting = input.phase {
             cancel(input)
             return
         }
-        guard case .recording = input.phase, recordingInput === input else { return }
-        recordingInput = nil
+        guard case .recording = input.phase, activeInput === input else { return }
+        activeInput = nil
+        activeInputID = nil
+        activeTranscriber = nil
+        isRecorderRunning = false
         let recording: VoiceRecording
         do {
             recording = try recorder.stop()
@@ -455,17 +489,62 @@ final class VoiceInputSession {
     }
 
     func cancel(_ input: ComposerVoiceInput) {
-        if recordingInput === input {
-            recordingInput = nil
-            recorder.cancel()
+        if activeInput === input || activeInputID == input.instanceID {
+            activeInput = nil
+            activeInputID = nil
+            let tracked = activeTranscriber
+            activeTranscriber = nil
+            if isRecorderRunning {
+                isRecorderRunning = false
+                recorder.cancel()
+            }
+            if let tracked, tracked !== input.transcriber {
+                tracked.cancel()
+            }
         }
         input.reset()
     }
 
-    /// The app went to the background, or the system ended the recording:
-    /// what was heard is sent.
     func stopRecording() {
-        if let recordingInput { stop(recordingInput) }
+        if let activeInput {
+            stop(activeInput)
+            return
+        }
+        abortOrphanedCapture()
+    }
+
+    fileprivate func inputDidDeallocate(_ ownerID: UUID, transcriber: (any VoiceStreamRecognizer)?) {
+        if activeInputID == ownerID {
+            let active = activeTranscriber
+            abortOrphanedCapture()
+            if let transcriber, transcriber !== active {
+                transcriber.cancel()
+            }
+        } else {
+            transcriber?.cancel()
+        }
+    }
+
+    private func abortIfOwned(by ownerID: UUID) {
+        guard activeInputID == ownerID else { return }
+        abortOrphanedCapture()
+    }
+
+    private func abortOrphanedCapture() {
+        activeInput = nil
+        activeInputID = nil
+        let transcriber = activeTranscriber
+        activeTranscriber = nil
+        isRecorderRunning = false
+        recorder.cancel()
+        transcriber?.cancel()
+    }
+
+    private func clearActive(ifOwnedBy input: ComposerVoiceInput) {
+        guard activeInput === input || activeInputID == input.instanceID else { return }
+        activeInput = nil
+        activeInputID = nil
+        activeTranscriber = nil
     }
 
     fileprivate func composerDidLeaveScreen(_ input: ComposerVoiceInput) {
@@ -476,9 +555,6 @@ final class VoiceInputSession {
         }
     }
 
-    /// Gets the streaming recognizer listening: the device loads its
-    /// model, a service connects. Nil when it could not start, or the
-    /// recording was dropped meanwhile.
     private func startStream(
         for input: ComposerVoiceInput, generation: Int
     ) async -> VoiceAudioSink? {
@@ -486,10 +562,12 @@ final class VoiceInputSession {
         do {
             transcriber = try recognizers.stream(for: settings)
         } catch {
+            clearActive(ifOwnedBy: input)
             input.fail(VoiceInputFailure(startError: error))
             return nil
         }
         input.transcriber = transcriber
+        if activeInput === input { activeTranscriber = transcriber }
         input.fallback = recognizers.batch(for: settings)
         let sink: VoiceAudioSink
         do {
@@ -500,33 +578,42 @@ final class VoiceInputSession {
         } catch {
             transcriber.cancel()
             guard input.generation == generation else { return nil }
+            clearActive(ifOwnedBy: input)
             input.fail(VoiceInputFailure(startError: error))
             return nil
         }
-        guard input.generation == generation else {
+        guard input.generation == generation, activeInput === input else {
             transcriber.cancel()
             return nil
         }
         return sink
     }
 
-    private func beginRecording(_ input: ComposerVoiceInput, onAudio: VoiceAudioSink?) {
+    private func beginRecording(
+        _ input: ComposerVoiceInput, generation: Int, onAudio: VoiceAudioSink?
+    ) {
         input.task = nil
-        // Another Composer may have taken the microphone during the request.
-        if let other = recordingInput, other !== input { stop(other) }
+        guard input.generation == generation, activeInput === input else {
+            input.transcriber?.cancel()
+            return
+        }
         do {
             try recorder.start(
                 maxDuration: Self.maximumDuration,
                 builtInMicrophone: settings.alwaysUsesBuiltInMicrophone,
                 onAudio: onAudio)
         } catch {
+            clearActive(ifOwnedBy: input)
             input.transcriber?.cancel()
             input.fail(
                 VoiceInputFailure(
                     message: (error as? VoiceRecorderError ?? .microphoneUnavailable).message))
             return
         }
-        recordingInput = input
+        isRecorderRunning = true
+        activeInput = input
+        activeInputID = input.instanceID
+        activeTranscriber = input.transcriber
         input.phase = .recording(since: now())
         sampleLevels(of: input)
     }
@@ -574,7 +661,7 @@ final class VoiceInputSession {
         input.levelTask = Task { [weak self, weak input] in
             while true {
                 do { try await sleep(Self.levelInterval) } catch { return }
-                guard let self, let input, recordingInput === input, input.isRecording else { return }
+                guard let self, let input, activeInput === input, input.isRecording else { return }
                 input.record(level: recorder.level())
             }
         }

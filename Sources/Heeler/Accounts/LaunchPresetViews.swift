@@ -36,9 +36,15 @@ struct LaunchPresetSummary: View {
 /// Edits one Launch Preset: its name, harness, Account, arguments and any
 /// environment variables. Save stays off while the preset has a problem.
 struct LaunchPresetEditor: View {
+    private struct EnvironmentRow: Identifiable {
+        let id = UUID()
+        var variable: LaunchPreset.Variable
+    }
+
     let store: LaunchPresetStore
     let console: ConsoleStore
     @State private var draft: LaunchPreset
+    @State private var environmentRows: [EnvironmentRow]
     @State private var usesOtherFolder: Bool
     @Environment(\.dismiss) private var dismiss
     private let isNew: Bool
@@ -49,13 +55,20 @@ struct LaunchPresetEditor: View {
         isNew = preset == nil
         let draft = preset ?? LaunchPreset(name: "", kind: .claude)
         _draft = State(initialValue: draft)
+        _environmentRows = State(initialValue: draft.environment.map { EnvironmentRow(variable: $0) })
         _usesOtherFolder = State(
             initialValue: draft.accountDirectory.map { directory in
                 !console.presetAccountChoices(for: draft.kind).contains { $0.directory == directory }
             } ?? false)
     }
 
-    private var problem: String? { Self.problem(with: draft, usesOtherFolder: usesOtherFolder, store: store) }
+    private var currentDraft: LaunchPreset {
+        var result = draft
+        result.environment = environmentRows.map(\.variable)
+        return result
+    }
+
+    private var problem: String? { Self.problem(with: currentDraft, usesOtherFolder: usesOtherFolder, store: store) }
 
     /// The store's check, plus one only the form knows: Other Folder… chosen
     /// with no folder typed, which would otherwise save as the Default.
@@ -94,22 +107,23 @@ struct LaunchPresetEditor: View {
             }
 
             Section {
-                ForEach($draft.environment.indices, id: \.self) { index in
+                ForEach(environmentRows) { row in
+                    let variable = variableBinding(for: row.id)
                     HStack(spacing: 8) {
-                        TextField("NAME", text: $draft.environment[index].name)
+                        TextField("NAME", text: variable.name)
                             .font(.body.monospaced())
                             .textInputAutocapitalization(.characters)
                             .autocorrectionDisabled()
                         Text("=").foregroundStyle(.secondary)
-                        TextField("value", text: $draft.environment[index].value)
+                        TextField("value", text: variable.value)
                             .font(.body.monospaced())
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                     }
                 }
-                .onDelete { draft.environment.remove(atOffsets: $0) }
+                .onDelete { environmentRows.remove(atOffsets: $0) }
                 Button("Add Variable", systemImage: "plus") {
-                    draft.environment.append(.init(name: "", value: ""))
+                    environmentRows.append(EnvironmentRow(variable: .init(name: "", value: "")))
                 }
                 .accessibilityIdentifier("preset.addVariable")
             } header: {
@@ -129,7 +143,7 @@ struct LaunchPresetEditor: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
-                    if (try? store.save(draft)) != nil { dismiss() }
+                    if (try? store.save(currentDraft)) != nil { dismiss() }
                 }
                 .disabled(problem != nil)
                 .accessibilityIdentifier("preset.save")
@@ -193,6 +207,17 @@ struct LaunchPresetEditor: View {
                 case .other:
                     usesOtherFolder = true
                 }
+            })
+    }
+
+    private func variableBinding(for id: UUID) -> Binding<LaunchPreset.Variable> {
+        Binding(
+            get: {
+                environmentRows.first { $0.id == id }?.variable ?? LaunchPreset.Variable(name: "", value: "")
+            },
+            set: { newValue in
+                guard let index = environmentRows.firstIndex(where: { $0.id == id }) else { return }
+                environmentRows[index].variable = newValue
             })
     }
 

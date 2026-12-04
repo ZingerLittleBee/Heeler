@@ -255,8 +255,7 @@ async function updateLiveActivity(configDir, session, stateDir, binPath, event) 
 
   // Cheap exits before burning a debounce process on a no-op.
   if (readLiveActivityDevices(configDir, session).length === 0) return;
-  const lastState = readLastState(stateDir);
-  if (lastState?.ended === true && !ELIGIBLE_STATUSES.has(event.status)) return;
+  if (readLastState(stateDir)?.ended === true && !ELIGIBLE_STATUSES.has(event.status)) return;
 
   const claim = { pid: process.pid, claimed_at_ms: Date.now() };
   writeClaim(stateDir, claim);
@@ -268,6 +267,7 @@ async function updateLiveActivity(configDir, session, stateDir, binPath, event) 
 
   const agents = await listAgents(binPath);
   const statuses = eligibleStatusMap(agents);
+  const lastState = readLastState(stateDir);
   const previous = lastState?.statuses ?? null;
   const preferences = liveActivityPreferences(devices);
   if (previous !== null && sameStatusMap(statuses, previous)

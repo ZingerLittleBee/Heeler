@@ -36,7 +36,8 @@ struct AgentsAndAccountsSettingsView: View {
                     .buttonStyle(.plain)
                 }
                 .onDelete { offsets in
-                    for index in offsets { presets.delete(presets.presets[index].id) }
+                    let ids = offsets.compactMap { presets.presets.indices.contains($0) ? presets.presets[$0].id : nil }
+                    ids.forEach(presets.delete)
                 }
                 .onMove { presets.move(fromOffsets: $0, toOffset: $1) }
                 Button("New Preset", systemImage: "plus") { editing = Editing(preset: nil) }
@@ -72,6 +73,7 @@ struct AgentsAndAccountsSettingsView: View {
                     String(localized: "Each harness’s config folders on a Host, such as a second Claude Code or Codex sign-in. Kept on the Host for every device; Usage, Chat and Launch Presets read them."))
             }
         }
+        .readableColumnPage()
         .navigationTitle("Agents & Accounts")
         .sheet(item: $editing) { editing in
             NavigationStack {

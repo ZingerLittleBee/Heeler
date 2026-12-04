@@ -17,7 +17,9 @@ extension GitProbe {
     /// inaccessible one. No ownership failure ever changes Host config.
     static func classifyCommandFailure(_ section: Section) -> ChangesReadError {
         if isGitMissing(section) { return .gitMissing }
-        let line = section.firstMessageLine ?? "git exited with status \(section.status)."
+        guard let line = section.firstMessageLine else {
+            return .gitFailed(String(localized: "git exited with status \(section.status)."))
+        }
         if line.hasPrefix("fatal: detected dubious ownership in repository at ")
             || (line.hasPrefix("fatal: unsafe repository (") && line.hasSuffix("is owned by someone else)"))
         {

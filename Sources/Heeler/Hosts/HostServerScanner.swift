@@ -123,11 +123,10 @@ final class HostServerScanner {
         guard let replacement = pendingHostKeyReplacement else { return }
         if let jumpHost = replacement.jumpHost {
             let key = HostKeyTrust.endpoint.storageKey(host: jumpHost.address, port: jumpHost.port)
-            await knownHosts.setFingerprint(replacement.presented, host: key.host, port: key.port)
+            await knownHosts.replaceTrust(host: key.host, port: key.port, with: [replacement.presented])
         } else {
             for record in records {
-                let key = HostKeyTrust.hostKey(record)
-                await knownHosts.setFingerprint(replacement.presented, host: key.host, port: key.port)
+                await knownHosts.replaceTrust(ofHost: record, with: [replacement.presented])
             }
         }
         pendingHostKeyReplacement = nil

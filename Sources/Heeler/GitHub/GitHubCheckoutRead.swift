@@ -52,9 +52,20 @@ enum GitHubCheckoutRead {
         ("worktrees", "worktree list --porcelain"),
     ]
 
+    static func uniqueDirectories(_ directories: [String]) -> [String] {
+        var seen: Set<String> = []
+        var unique: [String] = []
+        unique.reserveCapacity(min(directories.count, directoryLimit))
+        for directory in directories where seen.insert(directory).inserted {
+            unique.append(directory)
+            if unique.count == directoryLimit { break }
+        }
+        return unique
+    }
+
     static func script(for directories: [String], nonce: String) -> Data {
         var body = Data()
-        for (index, directory) in directories.prefix(directoryLimit).enumerated() {
+        for (index, directory) in uniqueDirectories(directories).enumerated() {
             let quoted = GitProbe.singleQuoted(Data(directory.utf8))
             for (name, command) in commands {
                 body.append(Data("sec \(cap) \(name)\(index) g -C ".utf8))
@@ -70,7 +81,7 @@ enum GitHubCheckoutRead {
     static func checkouts(in result: GitExecResult, directories: [String], nonce: String) -> [String: GitHubCheckout] {
         let frames = GitProbe.Frames(stdout: result.stdout, stderr: result.stderr, nonce: nonce)
         var checkouts: [String: GitHubCheckout] = [:]
-        for (index, directory) in directories.prefix(directoryLimit).enumerated() {
+        for (index, directory) in uniqueDirectories(directories).enumerated() {
             guard let top = try? frames.section("top\(index)", cap: cap), top.status == 0,
                 let topLevel = firstLine(top.body)
             else { continue }

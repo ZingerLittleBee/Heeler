@@ -6,7 +6,6 @@ import SwiftUI
 struct ChangesUntrackedDirectoryRows: View {
     let directory: ChangedFile
     let store: ChangesStore
-    @State private var toggleTasks: [Task<Void, Never>] = []
 
     var body: some View {
         directoryRow
@@ -39,13 +38,10 @@ struct ChangesUntrackedDirectoryRows: View {
         .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
         .accessibilityHint("Lists the files inside")
         .changedFileReferenceMenu(directory, store: store)
-        .onDisappear {
-            for task in toggleTasks { task.cancel() }
-        }
     }
 
     private func toggle() {
-        toggleTasks.append(Task { await store.toggleDirectory(directory) })
+        Task { await store.toggleDirectory(directory) }
     }
 
     @ViewBuilder
