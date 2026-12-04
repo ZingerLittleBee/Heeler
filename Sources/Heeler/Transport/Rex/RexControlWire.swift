@@ -353,30 +353,86 @@ enum RexInbound: Sendable {
         case error(RexServerError)
     }
 
+    private struct InboundHeader: Decodable {
+        let type: String?
+        let id: String?
+        let seq: UInt64?
+        let error: RexServerError?
+
+        private enum CodingKeys: String, CodingKey {
+            case type, id, seq, error
+        }
+
+        private enum ErrorKeys: String, CodingKey {
+            case code, message, status
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            type = try? container.decode(String.self, forKey: .type)
+            id = try? container.decode(String.self, forKey: .id)
+            if let number = try? container.decode(Double.self, forKey: .seq),
+                number.rounded() == number, number >= 0, number <= 9_007_199_254_740_992
+            {
+                seq = UInt64(number)
+            } else {
+                seq = nil
+            }
+            if container.contains(.error), (try? container.decodeNil(forKey: .error)) != true {
+                if let err = try? container.nestedContainer(keyedBy: ErrorKeys.self, forKey: .error) {
+                    let code = (try? err.decode(String.self, forKey: .code)) ?? ""
+                    let message = (try? err.decode(String.self, forKey: .message)) ?? ""
+                    let status: Int?
+                    if let value = try? err.decode(Double.self, forKey: .status),
+                        value.rounded() == value, abs(value) <= 9_007_199_254_740_992
+                    {
+                        status = Int(value)
+                    } else {
+                        status = nil
+                    }
+                    error = RexServerError(code: code, message: message, status: status)
+                } else {
+                    error = RexServerError(code: "", message: "", status: nil)
+                }
+            } else {
+                error = nil
+            }
+        }
+    }
+
     init(text: String) {
-        let data = Data(text.utf8)
-        guard let message = try? JSONDecoder().decode(JSONValue.self, from: data) else {
+        self.init(data: Data(text.utf8))
+    }
+
+    init(data: Data) {
+        let decoder = JSONDecoder()
+        guard let header = try? decoder.decode(InboundHeader.self, from: data) else {
             self = .skipped
             return
         }
-        switch message["type"]?.stringValue {
-        case "welcome":
-            self = .welcome(RexWelcome(message))
+        switch header.type {
         case "response":
-            guard let id = message["id"]?.stringValue else {
+            guard let id = header.id else {
                 self = .skipped
                 return
             }
-            let seq = message["seq"]?.rexSeq
-            if let error = message["error"], error != .null {
-                self = .response(id: id, seq: seq, outcome: .error(RexServerError(
-                    code: error["code"]?.stringValue ?? "", message: error["message"]?.stringValue ?? "",
-                    status: error["status"]?.rexInteger)))
+            if let error = header.error {
+                self = .response(id: id, seq: header.seq, outcome: .error(error))
             } else {
-                self = .response(id: id, seq: seq, outcome: .result(data))
+                self = .response(id: id, seq: header.seq, outcome: .result(data))
             }
+        case "welcome":
+            guard let message = try? decoder.decode(JSONValue.self, from: data) else {
+                self = .skipped
+                return
+            }
+            self = .welcome(RexWelcome(message))
         case "event":
-            self = .event(seq: message["seq"]?.rexSeq, event: Self.event(message["payload"]))
+            guard let message = try? decoder.decode(JSONValue.self, from: data) else {
+                self = .skipped
+                return
+            }
+            self = .event(seq: header.seq, event: Self.event(message["payload"]))
         default:
             self = .skipped
         }

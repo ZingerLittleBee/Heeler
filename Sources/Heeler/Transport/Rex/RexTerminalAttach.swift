@@ -271,11 +271,12 @@ actor RexTerminalAttach {
         /// the limit: a server that keeps sending but never answers holds
         /// the input queue no longer than that. Taking the size waits as long.
         var inputDeadline = RexDeliveryDeadline(silence: .seconds(10), limit: .seconds(60))
-        /// How long giving the size back may wait. Short, since the attach
-        /// waits for it as it ends.
         var giveBackDeadline = RexDeliveryDeadline(silence: .seconds(2), limit: .seconds(10))
 
-        init() {}
+        init() {
+            stream.paint.speculativeFormat = true
+            stream.parallelUpgrade = true
+        }
     }
 
     typealias Grid = TerminalSizeReport.Grid
@@ -326,11 +327,8 @@ actor RexTerminalAttach {
     /// owner change to this client after it: once this one's answer comes,
     /// the other came last.
     private var takenWhileOut = false
-    /// The take the attach made on its own as it opened, for a view that
-    /// shows it; nil when it made none.
     private var openingFit: Task<TerminalSizeTake, Never>?
-    /// The stream waits for the opening take, so its snapshot, its first
-    /// grid and the redraw the first paint reads are at the size it took.
+    private var openingPrepared: Task<WebSocketLink, any Error>?
     private var streamHeld = false
 
     private init(
@@ -408,10 +406,10 @@ actor RexTerminalAttach {
             }
         }
         if fitting {
-            // The server applies a take's size before it answers, so a stream
-            // that starts after the answer starts at the view's grid. A take
-            // that goes through asks for that grid as the block's owner.
             openingFit = enqueueTake(automatic: true)
+            openingPrepared = Task { [route = connection.route, options = connection.options.stream.link, sleep = connection.sleep] in
+                try await RexDataLink.prepare(route: route, options: options, sleep: sleep)
+            }
             streamHeld = true
         } else {
             askForSize(afterSettling: false)
@@ -427,10 +425,18 @@ actor RexTerminalAttach {
         if streamHeld, let openingFit {
             _ = await openingFit.value
             streamHeld = false
-            // A take that did not go through, or that found the block this
-            // client's already, asked for no grid: it is asked for now, as
-            // the stream starts.
+            guard !stopped else {
+                if let prepared = openingPrepared {
+                    openingPrepared = nil
+                    prepared.cancel()
+                    if let ws = try? await prepared.value { await ws.disconnect() }
+                }
+                return nil
+            }
             if asked == nil { askForSize(afterSettling: false) }
+            let prepared = openingPrepared
+            openingPrepared = nil
+            await stream.start(prepared: prepared)
         }
         while true {
             guard let instruction = await stream.next() else {
@@ -504,6 +510,7 @@ actor RexTerminalAttach {
     /// given back, and this returns once both are done, so the block is free
     /// for its next data link.
     func stop() async {
+        let preparedToClean: Task<WebSocketLink, any Error>?
         if !stopped {
             stopped = true
             sizeTask?.cancel()
@@ -515,7 +522,15 @@ actor RexTerminalAttach {
             }
             pendingTakes.removeAll()
             openingFit?.cancel()
+            preparedToClean = openingPrepared
+            openingPrepared = nil
+            preparedToClean?.cancel()
             finalGiveBack = enqueueGiveBack()
+        } else {
+            preparedToClean = nil
+        }
+        if let preparedToClean, let ws = try? await preparedToClean.value {
+            await ws.disconnect()
         }
         await stream.stop()
         await finalGiveBack?.value

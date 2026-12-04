@@ -95,11 +95,13 @@ enum TmuxPanePaint {
         case modes, history, screen, normalScreen
     }
 
-    /// One paint's commands in order: the modes, the history when asked, the
-    /// screen, and the normal screen the alternate one saved, which is empty
-    /// when the Pane is not on the alternate screen.
     static func steps(includingHistory: Bool) -> [Step] {
         includingHistory ? [.modes, .history, .screen, .normalScreen] : [.modes, .screen, .normalScreen]
+    }
+
+    static func orderedSteps(includingHistory: Bool, historyFirst: Bool) -> [Step] {
+        guard includingHistory else { return [.modes, .screen, .normalScreen] }
+        return historyFirst ? [.history, .modes, .screen, .normalScreen] : [.modes, .history, .screen, .normalScreen]
     }
 
     static func command(_ step: Step, pane: String) -> TmuxControlCommand {
@@ -119,82 +121,88 @@ enum TmuxPanePaint {
         steps(includingHistory: includingHistory).map { command($0, pane: pane) }
     }
 
-    /// What any earlier stream left behind, undone: the alternate screen, the
-    /// pen, the scroll region and every mode a paint can set.
     static let reset =
         "\u{1B}[?1049l\u{1B}[0m\u{1B}[r\u{1B}[?6l\u{1B}[?1l\u{1B}>\u{1B}[?1000l\u{1B}[?1002l\u{1B}[?1003l"
         + "\u{1B}[?1005l\u{1B}[?1006l\u{1B}[?2004l\u{1B}[4l\u{1B}[?7h\u{1B}[?25h\u{1B}(B"
 
-    /// The paint. `history` is nil when the terminal keeps the history it
-    /// has, and replaces it otherwise. `capture-pane -e` writes each line's
-    /// colours as changes from the line before, so the lines of one capture go
-    /// out in order from a reset pen. History lines scroll up into the
-    /// terminal's scrollback; `viewRows` is how many rows the terminal shows.
+    private static let resetBytes = Data(reset.utf8)
+    private static let homeClearBytes = Data("\u{1B}[H\u{1B}[2J".utf8)
+    private static let clearScrollbackBytes = Data("\u{1B}[3J".utf8)
+    private static let sgrResetBytes = Data("\u{1B}[0m".utf8)
+    private static let enterAltScreenBytes = Data("\u{1B}[?1049h".utf8)
+    private static let crlfBytes = Data([0x0D, 0x0A])
+
     static func bytes(
         modes: TmuxPaneModes, history: [Data]?, screen: [Data], normalScreen: [Data], viewRows: Int
     ) -> Data {
-        var paint = Data(reset.utf8)
-        paint += control("[H")
-        paint += control("[2J")
+        var capacity = resetBytes.count + 64
+        if let history, modes.historySize > 0 {
+            let count = min(modes.historySize, history.count)
+            for line in history.suffix(count) { capacity += line.count + 2 }
+        }
+        if modes.alternateScreen {
+            for line in normalScreen { capacity += line.count + 10 }
+        }
+        for line in screen { capacity += line.count + 10 }
+        var paint = Data(capacity: capacity)
+        paint.append(resetBytes)
+        paint.append(homeClearBytes)
         if let history {
-            paint += control("[3J")
+            paint.append(clearScrollbackBytes)
             let lines = modes.historySize > 0 ? Array(history.suffix(min(modes.historySize, history.count))) : []
             if !lines.isEmpty {
-                paint += control("[0m")
+                paint.append(sgrResetBytes)
                 for line in lines {
-                    paint += line
-                    paint += Data("\r\n".utf8)
+                    paint.append(line)
+                    paint.append(crlfBytes)
                 }
                 let rows = viewRows > 0 ? viewRows : max(1, modes.height)
-                paint += control("[0m")
-                paint += position(row: rows, column: 1)
-                paint += Data(repeating: 0x0A, count: min(lines.count, rows - 1))
+                paint.append(sgrResetBytes)
+                appendPosition(row: rows, column: 1, to: &paint)
+                paint.append(Data(repeating: 0x0A, count: min(lines.count, rows - 1)))
             }
         }
         if modes.alternateScreen {
-            paint += rows(normalScreen)
-            paint += position(row: modes.savedCursorY + 1, column: modes.savedCursorX + 1)
-            paint += control("[?1049h")
+            appendRows(normalScreen, to: &paint)
+            appendPosition(row: modes.savedCursorY + 1, column: modes.savedCursorX + 1, to: &paint)
+            paint.append(enterAltScreenBytes)
         }
-        paint += rows(screen)
-        paint += settings(modes, viewRows: viewRows)
+        appendRows(screen, to: &paint)
+        appendSettings(modes, viewRows: viewRows, to: &paint)
         let row = modes.origin ? modes.cursorY - modes.scrollRegionTop : modes.cursorY
-        paint += position(row: row + 1, column: modes.cursorX + 1)
+        appendPosition(row: row + 1, column: modes.cursorX + 1, to: &paint)
         return paint
     }
 
-    private static func rows(_ lines: [Data]) -> Data {
-        var painted = control("[0m")
+    private static func appendRows(_ lines: [Data], to paint: inout Data) {
+        paint.append(sgrResetBytes)
         for (index, line) in lines.enumerated() {
-            painted += position(row: index + 1, column: 1)
-            painted += line
+            appendPosition(row: index + 1, column: 1, to: &paint)
+            paint.append(line)
         }
-        return painted + control("[0m")
+        paint.append(sgrResetBytes)
     }
 
-    private static func settings(_ modes: TmuxPaneModes, viewRows: Int) -> Data {
-        var set = ""
+    private static func appendSettings(_ modes: TmuxPaneModes, viewRows: Int, to bytes: inout Data) {
         let terminalRows = viewRows > 0 ? max(modes.height, viewRows) : modes.height
         if modes.scrollRegionTop != 0 || modes.scrollRegionBottom != terminalRows - 1 {
-            set += "[\(modes.scrollRegionTop + 1);\(modes.scrollRegionBottom + 1)r"
+            bytes.append(contentsOf: "\u{1B}[\(modes.scrollRegionTop + 1);\(modes.scrollRegionBottom + 1)r".utf8)
         }
-        let switches: [(Bool, String)] = [
-            (modes.origin, "[?6h"), (modes.applicationCursorKeys, "[?1h"), (modes.applicationKeypad, "="),
-            (modes.mouseStandard, "[?1000h"), (modes.mouseButton, "[?1002h"), (modes.mouseAll, "[?1003h"),
-            (modes.mouseUTF8, "[?1005h"), (modes.mouseSGR, "[?1006h"), (modes.bracketedPaste == true, "[?2004h"),
-            (modes.insert, "[4h"), (!modes.wrap, "[?7l"), (!modes.cursorVisible, "[?25l"),
-        ]
-        var bytes = Data()
-        if !set.isEmpty { bytes += control(set) }
-        for (on, sequence) in switches where on { bytes += control(sequence) }
-        return bytes
+        if modes.origin { bytes.append(contentsOf: "\u{1B}[?6h".utf8) }
+        if modes.applicationCursorKeys { bytes.append(contentsOf: "\u{1B}[?1h".utf8) }
+        if modes.applicationKeypad { bytes.append(contentsOf: "\u{1B}=".utf8) }
+        if modes.mouseStandard { bytes.append(contentsOf: "\u{1B}[?1000h".utf8) }
+        if modes.mouseButton { bytes.append(contentsOf: "\u{1B}[?1002h".utf8) }
+        if modes.mouseAll { bytes.append(contentsOf: "\u{1B}[?1003h".utf8) }
+        if modes.mouseUTF8 { bytes.append(contentsOf: "\u{1B}[?1005h".utf8) }
+        if modes.mouseSGR { bytes.append(contentsOf: "\u{1B}[?1006h".utf8) }
+        if modes.bracketedPaste == true { bytes.append(contentsOf: "\u{1B}[?2004h".utf8) }
+        if modes.insert { bytes.append(contentsOf: "\u{1B}[4h".utf8) }
+        if !modes.wrap { bytes.append(contentsOf: "\u{1B}[?7l".utf8) }
+        if !modes.cursorVisible { bytes.append(contentsOf: "\u{1B}[?25l".utf8) }
     }
 
-    private static func position(row: Int, column: Int) -> Data {
-        control("[\(max(1, row));\(max(1, column))H")
-    }
-
-    private static func control(_ sequence: String) -> Data {
-        Data(("\u{1B}" + sequence).utf8)
+    private static func appendPosition(row: Int, column: Int, to bytes: inout Data) {
+        bytes.append(contentsOf: "\u{1B}[\(max(1, row));\(max(1, column))H".utf8)
     }
 }

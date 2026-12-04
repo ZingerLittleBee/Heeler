@@ -70,7 +70,7 @@ struct TmuxControlReader: Sendable {
     private let lineLimit: Int
     private let blockLimit: Int
     private var pending = Data()
-    /// How much of `pending` is known to hold no newline.
+    private var head = 0
     private var searched = 0
     private var block: Block?
 
@@ -80,24 +80,38 @@ struct TmuxControlReader: Sendable {
     }
 
     mutating func read(_ bytes: Data) throws -> [Event] {
-        pending.append(bytes)
+        if !bytes.isEmpty {
+            pending.append(bytes)
+        }
         var events: [Event] = []
-        var lineStart = pending.startIndex
-        var searchFrom = pending.index(lineStart, offsetBy: searched)
-        while let newline = pending[searchFrom...].firstIndex(of: 0x0A) {
-            let line = Data(pending[lineStart..<newline])
-            guard line.count <= lineLimit else { throw Overflow() }
-            if let event = try take(line) { events.append(event) }
-            lineStart = pending.index(after: newline)
+        let base = pending.startIndex
+        var lineStart = base + head
+        var searchFrom = lineStart + searched
+        let end = pending.endIndex
+        while searchFrom < end, let newline = pending[searchFrom..<end].firstIndex(of: 0x0A) {
+            let lineLength = newline - lineStart
+            guard lineLength <= lineLimit else { throw Overflow() }
+            if let event = try take(pending[lineStart..<newline]) {
+                events.append(event)
+            }
+            lineStart = newline + 1
             searchFrom = lineStart
         }
-        pending.removeSubrange(pending.startIndex..<lineStart)
-        searched = pending.count
-        guard pending.count <= lineLimit else { throw Overflow() }
+        head = lineStart - base
+        let remaining = pending.count - head
+        if remaining == 0 {
+            pending.removeAll(keepingCapacity: true)
+            head = 0
+        } else if head >= 65536, head * 2 >= pending.count {
+            pending.removeSubrange(base..<(base + head))
+            head = 0
+        }
+        searched = remaining
+        guard remaining <= lineLimit else { throw Overflow() }
         return events
     }
 
-    private mutating func take(_ line: Data) throws -> Event? {
+    private mutating func take(_ line: Data.SubSequence) throws -> Event? {
         if var open = block {
             if let succeeded = Self.closes(open, line) {
                 block = nil
@@ -107,128 +121,199 @@ struct TmuxControlReader: Sendable {
             }
             open.size += line.count + 1
             guard open.size <= blockLimit else { throw Overflow() }
-            open.lines.append(line)
+            open.lines.append(Data(line))
             block = open
             return nil
         }
         guard line.first == UInt8(ascii: "%") else { return nil }
         let (nameBytes, arguments) = Self.firstWord(of: line)
-        let name = String(decoding: nameBytes, as: UTF8.self)
-        switch name {
-        case "%begin":
-            guard let opened = Self.begins(arguments) else { return .notification(.other(name: name)) }
-            block = opened
-            return nil
-        case "%output":
-            guard let arguments else { return .notification(.other(name: name)) }
+        if nameBytes.elementsEqual(Self.outputTag) {
+            guard let arguments else { return .notification(.other(name: "%output")) }
             let (pane, data) = Self.firstWord(of: arguments)
-            return .output(pane: String(decoding: pane, as: UTF8.self), bytes: Self.unescaped(data ?? Data()))
-        case "%extended-output":
-            guard let arguments else { return .notification(.other(name: name)) }
+            return .output(pane: String(decoding: pane, as: UTF8.self), bytes: data.map(Self.unescaped) ?? Data())
+        }
+        if nameBytes.elementsEqual(Self.extendedOutputTag) {
+            guard let arguments else { return .notification(.other(name: "%extended-output")) }
             let (pane, rest) = Self.firstWord(of: arguments)
             return .output(
                 pane: String(decoding: pane, as: UTF8.self),
-                bytes: Self.unescaped(Self.extendedOutputValue(rest ?? Data())))
-        case "%exit":
+                bytes: rest.map { Self.unescaped(Self.extendedOutputValue($0)) } ?? Data())
+        }
+        if nameBytes.elementsEqual(Self.beginTag) {
+            guard let opened = Self.begins(arguments) else { return .notification(.other(name: "%begin")) }
+            block = opened
+            return nil
+        }
+        if nameBytes.elementsEqual(Self.exitTag) {
             guard let arguments, !arguments.isEmpty else { return .exit(reason: nil) }
             return .exit(reason: String(decoding: arguments, as: UTF8.self))
-        case "%sessions-changed":
+        }
+        if nameBytes.elementsEqual(Self.sessionsChangedTag) {
             return .notification(.sessionsChanged)
-        case "%client-session-changed":
+        }
+        if nameBytes.elementsEqual(Self.clientSessionChangedTag) {
             return .notification(.clientSessionChanged)
-        case "%client-detached":
+        }
+        if nameBytes.elementsEqual(Self.clientDetachedTag) {
             return .notification(.clientDetached)
-        case "%session-window-changed":
+        }
+        if nameBytes.elementsEqual(Self.sessionWindowChangedTag) {
             return .notification(.sessionWindowChanged)
-        default:
-            return .notification(Self.notification(name, about: arguments))
         }
+        return .notification(Self.notification(nameBytes, about: arguments))
     }
 
-    /// The notifications that name one pane or window first.
-    private static func notification(_ name: String, about arguments: Data?) -> TmuxControlNotification {
-        guard let arguments else { return .other(name: name) }
+    private static func notification(_ nameBytes: Data.SubSequence, about arguments: Data.SubSequence?) -> TmuxControlNotification {
+        guard let arguments else { return .other(name: String(decoding: nameBytes, as: UTF8.self)) }
         let subject = String(decoding: firstWord(of: arguments).word, as: UTF8.self)
-        switch name {
-        case "%pause": return .paused(pane: subject)
-        case "%continue": return .continued(pane: subject)
-        case "%window-close": return .windowClosed(window: subject)
-        case "%unlinked-window-close": return .unlinkedWindowClosed(window: subject)
-        case "%layout-change": return .layoutChanged(window: subject)
-        case "%session-changed": return .sessionChanged(session: subject)
-        default: return .other(name: name)
-        }
+        if nameBytes.elementsEqual(pauseTag) { return .paused(pane: subject) }
+        if nameBytes.elementsEqual(continueTag) { return .continued(pane: subject) }
+        if nameBytes.elementsEqual(windowCloseTag) { return .windowClosed(window: subject) }
+        if nameBytes.elementsEqual(unlinkedWindowCloseTag) { return .unlinkedWindowClosed(window: subject) }
+        if nameBytes.elementsEqual(layoutChangeTag) { return .layoutChanged(window: subject) }
+        if nameBytes.elementsEqual(sessionChangedTag) { return .sessionChanged(session: subject) }
+        return .other(name: String(decoding: nameBytes, as: UTF8.self))
     }
 
-    /// `<time> <number> <flags>` after `%begin`. Flags' lowest bit marks a
-    /// command this client wrote.
-    private static func begins(_ arguments: Data?) -> Block? {
+    private static func begins(_ arguments: Data.SubSequence?) -> Block? {
         guard let arguments else { return nil }
         let fields = arguments.split(separator: 0x20, omittingEmptySubsequences: false)
         guard fields.count == 3,
-            let number = UInt64(String(decoding: fields[1], as: UTF8.self)),
-            let flags = Int(String(decoding: fields[2], as: UTF8.self))
+            let number = parseUInt64(fields[1]),
+            let flags = parseInt(fields[2])
         else { return nil }
-        var guardFields = Data(" ".utf8)
-        guardFields.append(arguments)
+        var guardFields = Data(capacity: arguments.count + 1)
+        guardFields.append(0x20)
+        guardFields.append(contentsOf: arguments)
         return Block(guardFields: guardFields, number: number, fromClient: flags & 1 != 0)
     }
 
-    /// Whether `line` closes `block`, and how.
-    private static func closes(_ block: Block, _ line: Data) -> Bool? {
-        for (prefix, succeeded) in [(endPrefix, true), (errorPrefix, false)]
-        where line.count == prefix.count + block.guardFields.count && line.starts(with: prefix)
-            && line.dropFirst(prefix.count) == block.guardFields
+    private static func parseUInt64(_ bytes: Data.SubSequence) -> UInt64? {
+        guard !bytes.isEmpty else { return nil }
+        var value: UInt64 = 0
+        for byte in bytes {
+            guard byte >= 0x30, byte <= 0x39 else { return nil }
+            let (multiplied, overflow1) = value.multipliedReportingOverflow(by: 10)
+            let (added, overflow2) = multiplied.addingReportingOverflow(UInt64(byte - 0x30))
+            guard !overflow1, !overflow2 else { return nil }
+            value = added
+        }
+        return value
+    }
+
+    private static func parseInt(_ bytes: Data.SubSequence) -> Int? {
+        guard !bytes.isEmpty else { return nil }
+        var index = bytes.startIndex
+        var negative = false
+        if bytes[index] == UInt8(ascii: "-") {
+            negative = true
+            index += 1
+            guard index < bytes.endIndex else { return nil }
+        }
+        var value = 0
+        while index < bytes.endIndex {
+            let byte = bytes[index]
+            guard byte >= 0x30, byte <= 0x39 else { return nil }
+            let (multiplied, overflow1) = value.multipliedReportingOverflow(by: 10)
+            let (added, overflow2) = multiplied.addingReportingOverflow(Int(byte - 0x30))
+            guard !overflow1, !overflow2 else { return nil }
+            value = added
+            index += 1
+        }
+        return negative ? -value : value
+    }
+
+    private static func closes(_ block: Block, _ line: Data.SubSequence) -> Bool? {
+        let guardCount = block.guardFields.count
+        if line.count == endPrefix.count + guardCount,
+            line.starts(with: endPrefix),
+            line[(line.startIndex + endPrefix.count)...].elementsEqual(block.guardFields)
         {
-            return succeeded
+            return true
+        }
+        if line.count == errorPrefix.count + guardCount,
+            line.starts(with: errorPrefix),
+            line[(line.startIndex + errorPrefix.count)...].elementsEqual(block.guardFields)
+        {
+            return false
         }
         return nil
     }
 
-    private static let endPrefix = Data("%end".utf8)
-    private static let errorPrefix = Data("%error".utf8)
+    private static let endPrefix = Array("%end".utf8)
+    private static let errorPrefix = Array("%error".utf8)
+    private static let beginTag = Array("%begin".utf8)
+    private static let outputTag = Array("%output".utf8)
+    private static let extendedOutputTag = Array("%extended-output".utf8)
+    private static let exitTag = Array("%exit".utf8)
+    private static let sessionsChangedTag = Array("%sessions-changed".utf8)
+    private static let clientSessionChangedTag = Array("%client-session-changed".utf8)
+    private static let clientDetachedTag = Array("%client-detached".utf8)
+    private static let sessionWindowChangedTag = Array("%session-window-changed".utf8)
+    private static let pauseTag = Array("%pause".utf8)
+    private static let continueTag = Array("%continue".utf8)
+    private static let windowCloseTag = Array("%window-close".utf8)
+    private static let unlinkedWindowCloseTag = Array("%unlinked-window-close".utf8)
+    private static let layoutChangeTag = Array("%layout-change".utf8)
+    private static let sessionChangedTag = Array("%session-changed".utf8)
+    private static let extendedSeparator = Data(" : ".utf8)
 
-    /// The bytes up to the first space, and what follows it (nil without a space).
-    private static func firstWord(of data: Data) -> (word: Data, rest: Data?) {
+    private static func firstWord(of data: Data.SubSequence) -> (word: Data.SubSequence, rest: Data.SubSequence?) {
         guard let space = data.firstIndex(of: 0x20) else { return (data, nil) }
-        return (data[data.startIndex..<space], data[data.index(after: space)...])
+        return (data[data.startIndex..<space], data[(space + 1)...])
     }
 
-    /// `%extended-output`'s value follows its age and any later fields, after
-    /// the first ` : `. The value itself can hold ` : `.
-    private static func extendedOutputValue(_ fields: Data) -> Data {
-        if let separator = fields.range(of: Data(" : ".utf8)) {
+    private static func extendedOutputValue(_ fields: Data.SubSequence) -> Data.SubSequence {
+        if let separator = fields.range(of: extendedSeparator) {
             return fields[separator.upperBound...]
         }
-        return Data()
+        return fields[fields.endIndex...]
     }
 
-    /// tmux writes bytes below 0x20 and the backslash as `\ooo`; every other
-    /// byte, UTF-8 included, as it is. A backslash without three octal digits
-    /// after it is kept, since only tmux's own escapes are decoded.
     static func unescaped(_ data: Data) -> Data {
-        guard data.contains(0x5C) else { return Data(data) }
-        let bytes = [UInt8](data)
-        var decoded = Data(capacity: bytes.count)
-        var index = 0
-        while index < bytes.count {
-            let byte = bytes[index]
-            if byte == 0x5C, index + 3 < bytes.count,
-                let value = octalByte(bytes[index + 1], bytes[index + 2], bytes[index + 3])
-            {
-                decoded.append(value)
-                index += 4
-            } else {
-                decoded.append(byte)
-                index += 1
+        guard !data.isEmpty else { return Data() }
+        return data.withUnsafeBytes { rawBuffer in
+            guard let rawBase = rawBuffer.baseAddress else { return Data() }
+            let base = rawBase.assumingMemoryBound(to: UInt8.self)
+            let count = rawBuffer.count
+            guard let firstSlash = memchr(rawBase, 0x5C, count) else {
+                return Data(bytes: rawBase, count: count)
             }
+            var decoded = Data(capacity: count)
+            var spanStart = 0
+            var index = UnsafeRawPointer(firstSlash) - rawBase
+            while index < count {
+                if index + 3 < count,
+                    let value = octalByte(base[index + 1], base[index + 2], base[index + 3])
+                {
+                    if index > spanStart {
+                        decoded.append(base + spanStart, count: index - spanStart)
+                    }
+                    decoded.append(value)
+                    index += 4
+                    spanStart = index
+                } else {
+                    index += 1
+                }
+                guard index < count else { break }
+                if let nextSlash = memchr(rawBase + index, 0x5C, count - index) {
+                    index = UnsafeRawPointer(nextSlash) - rawBase
+                } else {
+                    break
+                }
+            }
+            if spanStart < count {
+                decoded.append(base + spanStart, count: count - spanStart)
+            }
+            return decoded
         }
-        return decoded
     }
 
     private static func octalByte(_ high: UInt8, _ middle: UInt8, _ low: UInt8) -> UInt8? {
         let zero = UInt8(ascii: "0")
-        guard (zero...zero + 3).contains(high), (zero...zero + 7).contains(middle), (zero...zero + 7).contains(low)
+        guard high >= zero && high <= zero + 3,
+            middle >= zero && middle <= zero + 7,
+            low >= zero && low <= zero + 7
         else { return nil }
         return (high - zero) << 6 | (middle - zero) << 3 | (low - zero)
     }

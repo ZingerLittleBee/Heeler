@@ -228,11 +228,114 @@ actor RexDataLink {
     /// connection ended before its upgrade was answered, the unused ticket
     /// goes once more on a new channel. A channel the ticket never comes for
     /// is closed.
+    static func prepare(
+        route: RexDataRoute, options: Options = Options(),
+        sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
+    ) async throws -> WebSocketLink {
+        let channel = try await route.openChannel()
+        if Task.isCancelled {
+            try? await channel.close(timeout: Self.channelCloseTimeout)
+            throw CancellationError()
+        }
+        return try await upgrade(channel, options: options, sleep: sleep)
+    }
+
     static func open(
         session: String, block: String, route: RexDataRoute, options: Options = Options(),
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
     ) async throws -> RexDataLink {
+        try await open(
+            session: session, block: block, route: route, options: options, sleep: sleep,
+            prepared: nil, parallelUpgrade: false)
+    }
+
+    static func open(
+        session: String, block: String, route: RexDataRoute, options: Options = Options(),
+        sleep: @escaping Sleep = { try await Task.sleep(for: $0) },
+        prepared: Task<WebSocketLink, any Error>?,
+        parallelUpgrade: Bool
+    ) async throws -> RexDataLink {
+        if let prepared {
+            let webSocket: WebSocketLink?
+            do {
+                webSocket = try await withTaskCancellationHandler {
+                    try await prepared.value
+                } onCancel: {
+                    prepared.cancel()
+                }
+            } catch RexDataLinkError.ended(.linkLost) {
+                webSocket = nil
+            }
+            let ticket: RexDataTicket
+            do {
+                ticket = try await Self.ticket(
+                    session: session, block: block, route: route, deadline: options.ticketDeadline)
+            } catch {
+                if let webSocket { await webSocket.disconnect() }
+                throw error
+            }
+            let liveSocket: WebSocketLink
+            if let webSocket {
+                do {
+                    let welcome = try await exchange(
+                        RexDataHandshake.hello(ticket), on: webSocket, options: options, sleep: sleep)
+                    return RexDataLink(
+                        webSocket: webSocket, welcome: welcome, receivedByteCount: 0, resumed: false,
+                        options: options, sleep: sleep)
+                } catch RexDataLinkError.ended(.linkLost) {
+                    liveSocket = try await upgrade(try await route.openChannel(), options: options, sleep: sleep)
+                }
+            } else {
+                liveSocket = try await upgrade(try await route.openChannel(), options: options, sleep: sleep)
+            }
+            let welcome = try await exchange(
+                RexDataHandshake.hello(ticket), on: liveSocket, options: options, sleep: sleep)
+            return RexDataLink(
+                webSocket: liveSocket, welcome: welcome, receivedByteCount: 0, resumed: false, options: options,
+                sleep: sleep)
+        }
         let channel = try await route.openChannel()
+        if parallelUpgrade {
+            let ticketTask = Task {
+                try await Self.ticket(
+                    session: session, block: block, route: route, deadline: options.ticketDeadline)
+            }
+            let upgradeTask = Task {
+                try await Self.upgrade(channel, options: options, sleep: sleep)
+            }
+            let ticket: RexDataTicket
+            do {
+                ticket = try await withTaskCancellationHandler {
+                    try await ticketTask.value
+                } onCancel: {
+                    ticketTask.cancel()
+                    upgradeTask.cancel()
+                }
+            } catch {
+                upgradeTask.cancel()
+                if let ws = try? await upgradeTask.value {
+                    await ws.disconnect()
+                } else {
+                    try? await channel.close(timeout: Self.channelCloseTimeout)
+                }
+                throw error
+            }
+            let webSocket: WebSocketLink
+            do {
+                webSocket = try await withTaskCancellationHandler {
+                    try await upgradeTask.value
+                } onCancel: {
+                    upgradeTask.cancel()
+                }
+            } catch RexDataLinkError.ended(.linkLost) {
+                webSocket = try await upgrade(try await route.openChannel(), options: options, sleep: sleep)
+            }
+            let welcome = try await exchange(
+                RexDataHandshake.hello(ticket), on: webSocket, options: options, sleep: sleep)
+            return RexDataLink(
+                webSocket: webSocket, welcome: welcome, receivedByteCount: 0, resumed: false, options: options,
+                sleep: sleep)
+        }
         let ticket: RexDataTicket
         do {
             ticket = try await Self.ticket(

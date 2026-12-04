@@ -123,12 +123,9 @@ struct RexTerminalPaint: Sendable {
         /// The longest quiet asked for: each quiet repaint that output
         /// disturbs doubles the next one's, up to this.
         var quietRepaintLimit: Duration = .seconds(30)
-        /// Attempts at a paint before one is shown best effort.
         var attempts = 3
-        /// The largest page asked for, as the server measures it (encoded as
-        /// JSON). Rex lowers anything larger to this.
-        var pageBytes = 983_040
-        /// Program output kept for after a paint.
+        var pageBytes = 128 * 1024
+        var speculativeFormat = false
         var replayByteLimit = 4 * 1024 * 1024
         /// The longest redraw painted: room for a long history, while one
         /// paint stays within what a phone can hold beside its other views.
@@ -170,22 +167,17 @@ struct RexTerminalPaint: Sendable {
     private struct Attempt {
         let run: Run
         let number: Int
-        /// The reads in flight.
         var modesID: UInt64?
         var pageID: UInt64?
         var titleID: UInt64?
+        var speculativeUnwrap = false
         var redraw = Data()
         var redrawDone = false
         var title: String?
         var titleDone = false
-        /// The redraw was asked for.
         var asked = false
-        /// The redraw's first answer came: output from here on is kept.
         var cut = false
-        /// Output, a grid change, or a pause in the stream came after the
-        /// redraw was asked for.
         var disturbed = false
-        /// Kept output passed the bound and was dropped.
         var overflowed = false
         var replay = Data()
         var settling = false
@@ -303,8 +295,24 @@ struct RexTerminalPaint: Sendable {
         if id == current.modesID {
             current.modesID = nil
             guard case .modes(let wraparound) = answer else { return readFailed() }
-            // The redraw's unwrap rejoins soft-wrapped lines, which goes wrong when autowrap is off.
             let unwrap = wraparound ?? true
+            if current.speculativeUnwrap {
+                current.speculativeUnwrap = false
+                if unwrap {
+                    attempt = current
+                    return settleWhenRead()
+                }
+                let format = makeID()
+                current.pageID = format
+                current.redraw = Data()
+                current.redrawDone = false
+                current.cut = false
+                current.replay = Data()
+                current.overflowed = false
+                current.disturbed = isPaused
+                attempt = current
+                return [.read(.format(unwrap: false), id: format)]
+            }
             let format = makeID()
             let title = makeID()
             current.pageID = format
@@ -448,13 +456,30 @@ struct RexTerminalPaint: Sendable {
     private mutating func startAttempt(_ run: Run, number: Int) -> [Effect] {
         timer = nil
         repaintPending = false
-        let id = makeID()
-        attempt = Attempt(run: run, number: number, modesID: id)
-        return [.read(.modes, id: id)]
+        let modesID = makeID()
+        var next = Attempt(run: run, number: number, modesID: modesID)
+        if parameters.speculativeFormat && number == 1 {
+            let formatID = makeID()
+            let titleID = makeID()
+            next.pageID = formatID
+            next.titleID = titleID
+            next.speculativeUnwrap = true
+            next.asked = true
+            if isPaused { next.disturbed = true }
+            attempt = next
+            return [
+                .read(.modes, id: modesID),
+                .read(.format(unwrap: true), id: formatID),
+                .read(.title, id: titleID),
+            ]
+        }
+        attempt = next
+        return [.read(.modes, id: modesID)]
     }
 
     private mutating func settleWhenRead() -> [Effect] {
-        guard var current = attempt, current.redrawDone, current.titleDone, !current.settling else { return [] }
+        guard var current = attempt, current.modesID == nil, current.redrawDone, current.titleDone, !current.settling
+        else { return [] }
         current.settling = true
         attempt = current
         return arm(.settle, after: parameters.settle)
@@ -603,6 +628,65 @@ enum RexTerminalReads {
             ])
         }
         return (RexInventoryWire.terminalMethod(name), .object(payload))
+    }
+
+    private struct ModesPayload: Decodable {
+        struct Entry: Decodable {
+            let number: Double?
+            let ansi: Bool?
+            let set: Bool?
+        }
+        let modes: [Entry]?
+    }
+
+    private struct TitlePayload: Decodable {
+        let title: String?
+    }
+
+    private struct FormatPayload: Decodable {
+        let content: String?
+        let id: Double?
+        let eof: Bool?
+    }
+
+    private struct BlobReadPayload: Decodable {
+        let data: String?
+        let id: Double?
+        let eof: Bool?
+    }
+
+    static func answer(to read: RexTerminalRead, from response: RexResponse) -> RexTerminalAnswer {
+        switch read {
+        case .modes:
+            guard let payload = try? response.result(ModesPayload.self), let modes = payload.modes else {
+                return .modes(wraparound: nil)
+            }
+            let autowrap = modes.first { $0.number == 7 && $0.ansi != true }
+            return .modes(wraparound: autowrap?.set)
+        case .title:
+            guard let title = (try? response.result(TitlePayload.self))?.title else { return .failed }
+            return .title(displayTitle(title))
+        case .format:
+            guard let payload = try? response.result(FormatPayload.self), let content = payload.content else {
+                return .failed
+            }
+            let more = payload.eof != true
+            return .page(Data(content.utf8), next: more ? payload.id.flatMap(Self.pageID) : nil)
+        case .blobRead(let id, _):
+            guard let payload = try? response.result(BlobReadPayload.self), let data = payload.data else {
+                return .failed
+            }
+            if payload.eof == true { return .page(Data(data.utf8), next: nil) }
+            guard !data.isEmpty else { return .failed }
+            return .page(Data(data.utf8), next: payload.id.flatMap(Self.pageID) ?? id)
+        }
+    }
+
+    private static func pageID(_ value: Double) -> Int? {
+        guard value.rounded() == value, value >= 0, value <= 9_007_199_254_740_992 else {
+            return nil
+        }
+        return Int(value)
     }
 
     static func answer(to read: RexTerminalRead, _ result: JSONValue) -> RexTerminalAnswer {

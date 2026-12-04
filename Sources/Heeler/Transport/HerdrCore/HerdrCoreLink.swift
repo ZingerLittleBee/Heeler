@@ -1,5 +1,6 @@
 import Foundation
 import HeelerSSH
+import Synchronization
 
 /// One framed connection to a core: a plain `hello` line, then frames that
 /// carry channel-0 RPC and every stream over one duplex channel.
@@ -25,9 +26,8 @@ actor HerdrCoreLink {
     private static let readPoll: Duration = .seconds(120)
     private static let minimumWriteTimeout: Duration = .seconds(30)
     private static let slowestWriteBytesPerSecond = 64 * 1024
-    /// A frame this long holds the writer for a while on a slow link. What queues
-    /// behind it has not had its turn, and the write's own timeout bounds that wait.
     private static let longFrameBytes = 1024 * 1024
+    private static let maxWriteBatchBytes = 64 * 1024
     private static let closeTimeout: Duration = .seconds(2)
     private static let helloID = "hello"
 
@@ -66,57 +66,81 @@ actor HerdrCoreLink {
         var completion: CheckedContinuation<Void, any Error>?
     }
 
+    private struct OutboundBatch {
+        let bytes: Data
+        let items: [Outbound]
+    }
+
     private struct StreamState {
         var chunks: [Data] = []
+        var chunksHead = 0
         var credit = HerdrCoreFrame.initialCredit
+        var pendingCredit = 0
+        var creditFlushTask: Task<Void, Never>?
         var waiter: CheckedContinuation<Data?, any Error>?
         var claimed = false
         var serverClosed = false
-        /// The stream's consumer says what it has taken, so reading returns no
-        /// credit, and the link closing under it is not a clean end.
         var creditsWhenConsumed = false
     }
 
     private let channel: any HeelerSSHAPIChannel
     private let sleep: Sleep
+    private let creditBatchThreshold: Int
+    private let creditFlushDelay: Duration
+    private nonisolated let lastStreamActivityBox = Mutex<ContinuousClock.Instant?>(nil)
 
-    /// What arrived before the `hello` reply's newline; nil once frames began.
+    nonisolated var lastStreamActivity: ContinuousClock.Instant? {
+        lastStreamActivityBox.withLock { $0 }
+    }
+
     private var plainInput: Data? = Data()
     private var decoder = HerdrCoreFrameDecoder()
 
     private var nextRequestID: UInt64 = 0
     private var pending: [String: PendingCall] = [:]
-    /// Abandoned calls that may yet name a channel, which must then be closed.
     private var abandonedStreamOpens: Set<String> = []
 
-    private var outbox: [Outbound] = []
-    private var inFlight: Outbound?
-    private var writerWaiter: CheckedContinuation<Outbound?, Never>?
+    private var highOutbox: [Outbound] = []
+    private var highHead = 0
+    private var normalOutbox: [Outbound] = []
+    private var normalHead = 0
+    private var inFlight: [Outbound] = []
+    private var inFlightBytes = 0
+    private var writerWaiter: CheckedContinuation<OutboundBatch?, Never>?
 
     private var streams: [UInt32: StreamState] = [:]
-    /// Channels that ended here: what still arrives on them is dropped.
     private var retired: Set<UInt32> = []
 
     private var ending: Ending?
     private var readerTask: Task<Void, Never>?
     private var writerTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
-    /// From this link's `hello`. A link never reopens, so it is the one core.
     private var coreID = ""
 
-    private init(channel: any HeelerSSHAPIChannel, sleep: @escaping Sleep) {
+    private init(
+        channel: any HeelerSSHAPIChannel,
+        sleep: @escaping Sleep,
+        creditBatchThreshold: Int,
+        creditFlushDelay: Duration
+    ) {
         self.channel = channel
         self.sleep = sleep
+        self.creditBatchThreshold = creditBatchThreshold
+        self.creditFlushDelay = creditFlushDelay
     }
 
-    /// Switches a fresh channel to frames and checks the core. A core that
-    /// fails the check closes the channel and throws `HerdrCoreUpdateRequired`.
     static func connect(
         over channel: any HeelerSSHAPIChannel,
         helloDeadline: Duration = .seconds(10),
-        sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
+        sleep: @escaping Sleep = { try await Task.sleep(for: $0) },
+        creditBatchThreshold: Int = 0,
+        creditFlushDelay: Duration = .milliseconds(50)
     ) async throws -> (link: HerdrCoreLink, info: HerdrCoreServerInfo) {
-        let link = HerdrCoreLink(channel: channel, sleep: sleep)
+        let link = HerdrCoreLink(
+            channel: channel,
+            sleep: sleep,
+            creditBatchThreshold: creditBatchThreshold,
+            creditFlushDelay: creditFlushDelay)
         do {
             return (link, try await link.handshake(deadline: helloDeadline))
         } catch {
@@ -206,12 +230,10 @@ actor HerdrCoreLink {
     ) async throws -> Reply {
         nextRequestID += 1
         let id = String(nextRequestID)
-        // Frames delimit channel-0 messages, so the line's newline stays behind.
-        let line = try HerdrCoreWire.requestLine(id: id, method: method, params: params)
-        let payload = Data(line.utf8).dropLast()
+        let payload = try HerdrCoreWire.requestPayload(id: id, method: method, params: params)
         let bytes: Data
         do {
-            bytes = try HerdrCoreFrame(channel: 0, kind: .data, payload: Data(payload)).encoded()
+            bytes = try HerdrCoreFrame(channel: 0, kind: .data, payload: payload).encoded()
         } catch {
             throw TransportError.channelFailed(
                 detail: String(localized: "The Herdr Core request exceeds the frame limit."))
@@ -250,10 +272,9 @@ actor HerdrCoreLink {
         }
     }
 
-    /// A keepalive queued behind a long frame must not read that wait as a lost link.
     private func expireCall(_ id: String) {
         guard var call = pending[id] else { return }
-        if !call.dispatched, let inFlight, inFlight.bytes.count >= Self.longFrameBytes {
+        if !call.dispatched, inFlightBytes >= Self.longFrameBytes {
             call.waitedBehindLongFrame = true
             call.timer = armTimer(id: id, deadline: call.deadline)
             pending[id] = call
@@ -271,15 +292,28 @@ actor HerdrCoreLink {
 
     private func abandon(_ call: PendingCall, id: String, with error: any Error) {
         if !call.dispatched {
-            outbox.removeAll { $0.callID == id }
+            if normalHead < normalOutbox.count {
+                var write = normalHead
+                for read in normalHead..<normalOutbox.count {
+                    if normalOutbox[read].callID != id {
+                        if write != read { normalOutbox[write] = normalOutbox[read] }
+                        write += 1
+                    }
+                }
+                if write < normalOutbox.count {
+                    normalOutbox.removeSubrange(write..<normalOutbox.count)
+                }
+                if normalHead >= normalOutbox.count {
+                    normalOutbox.removeAll(keepingCapacity: true)
+                    normalHead = 0
+                }
+            }
         } else if call.opensStream {
             abandonedStreamOpens.insert(id)
         }
         call.continuation.resume(
             throwing: call.dispatched && call.isMutation ? TransportError.coreMutationOutcomeUnknown : error)
     }
-
-    // MARK: Streams
 
     fileprivate func read(channel: UInt32) async throws -> Data? {
         if Task.isCancelled {
@@ -290,11 +324,18 @@ actor HerdrCoreLink {
             if case .failed(let error) = ending { throw error }
             return nil
         }
-        if !state.chunks.isEmpty {
-            let chunk = state.chunks.removeFirst()
+        if state.chunksHead < state.chunks.count {
+            let chunk = state.chunks[state.chunksHead]
+            state.chunksHead += 1
+            if state.chunksHead >= state.chunks.count {
+                state.chunks.removeAll(keepingCapacity: true)
+                state.chunksHead = 0
+            } else if state.chunksHead >= 32 && state.chunksHead * 2 >= state.chunks.count {
+                state.chunks.removeFirst(state.chunksHead)
+                state.chunksHead = 0
+            }
             if ending == nil, !state.serverClosed, !state.creditsWhenConsumed {
-                state.credit += chunk.count
-                enqueueCredit(chunk.count, channel: channel)
+                accumulateCredit(chunk.count, channel: channel, state: &state)
             }
             streams[channel] = state
             return chunk
@@ -326,12 +367,10 @@ actor HerdrCoreLink {
         }
     }
 
-    /// Returns credit for bytes a `creditsWhenConsumed` stream's consumer took.
     fileprivate func returnCredit(_ count: Int, channel: UInt32) {
         guard count > 0, ending == nil, var state = streams[channel], !state.serverClosed else { return }
-        state.credit += count
+        accumulateCredit(count, channel: channel, state: &state)
         streams[channel] = state
-        enqueueCredit(count, channel: channel)
     }
 
     fileprivate func send(_ frame: HerdrCoreFrame) async throws {
@@ -340,13 +379,12 @@ actor HerdrCoreLink {
         guard let state = streams[frame.channel], !state.serverClosed else {
             throw TransportError.channelFailed(detail: String(localized: "The Herdr Core channel is closed."))
         }
+        let highPriority = frame.channel != 0 && frame.kind != .credit && frame.kind != .close
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            enqueue(Outbound(bytes: bytes, completion: continuation))
+            enqueue(Outbound(bytes: bytes, completion: continuation), highPriority: highPriority)
         }
     }
 
-    /// Ends a stream from this side. The core's CLOSE answer and any DATA
-    /// already on the wire are dropped when they arrive.
     fileprivate func closeStream(_ channel: UInt32) {
         guard !retired.contains(channel) else { return }
         let state = streams[channel]
@@ -365,8 +403,50 @@ actor HerdrCoreLink {
     }
 
     private func retire(_ channel: UInt32) {
-        streams[channel] = nil
+        if let state = streams.removeValue(forKey: channel) {
+            state.creditFlushTask?.cancel()
+        }
         retired.insert(channel)
+    }
+
+    private func accumulateCredit(_ count: Int, channel: UInt32, state: inout StreamState) {
+        state.pendingCredit += count
+        if creditBatchThreshold == 0
+            || state.pendingCredit >= creditBatchThreshold
+            || state.credit < HerdrCoreFrame.initialCredit / 2
+        {
+            flushCredit(channel: channel, state: &state)
+        } else if state.creditFlushTask == nil {
+            let delay = creditFlushDelay
+            state.creditFlushTask = Task { [weak self] in
+                do { try await Task.sleep(for: delay) } catch { return }
+                await self?.flushPendingCredit(channel: channel)
+            }
+        }
+    }
+
+    private func flushCredit(channel: UInt32, state: inout StreamState) {
+        state.creditFlushTask?.cancel()
+        state.creditFlushTask = nil
+        let amount = state.pendingCredit
+        guard amount > 0 else { return }
+        state.pendingCredit = 0
+        state.credit += amount
+        enqueueCredit(amount, channel: channel)
+    }
+
+    private func flushPendingCredit(channel: UInt32) {
+        guard ending == nil, var state = streams[channel], !state.serverClosed else { return }
+        state.creditFlushTask = nil
+        let amount = state.pendingCredit
+        guard amount > 0 else {
+            streams[channel] = state
+            return
+        }
+        state.pendingCredit = 0
+        state.credit += amount
+        streams[channel] = state
+        enqueueCredit(amount, channel: channel)
     }
 
     private func enqueueCredit(_ count: Int, channel: UInt32) {
@@ -379,52 +459,117 @@ actor HerdrCoreLink {
         enqueue(Outbound(bytes: bytes))
     }
 
-    // MARK: Writer
-
-    private func enqueue(_ item: Outbound) {
+    private func enqueue(_ item: Outbound, highPriority: Bool = false) {
         if let writerWaiter {
             self.writerWaiter = nil
-            begin(item)
-            writerWaiter.resume(returning: item)
+            let batch = OutboundBatch(bytes: item.bytes, items: [item])
+            begin(batch)
+            writerWaiter.resume(returning: batch)
+        } else if highPriority {
+            highOutbox.append(item)
         } else {
-            outbox.append(item)
+            normalOutbox.append(item)
         }
     }
 
-    private func begin(_ item: Outbound) {
-        inFlight = item
-        guard let id = item.callID, var call = pending[id] else { return }
-        call.dispatched = true
-        if call.waitedBehindLongFrame {
-            // A full deadline for the core to answer, which it had no chance to yet.
-            call.timer.cancel()
-            call.timer = armTimer(id: id, deadline: call.deadline)
+    private func begin(_ batch: OutboundBatch) {
+        inFlight = batch.items
+        inFlightBytes = batch.bytes.count
+        for item in batch.items {
+            guard let id = item.callID, var call = pending[id] else { continue }
+            call.dispatched = true
+            if call.waitedBehindLongFrame {
+                call.timer.cancel()
+                call.timer = armTimer(id: id, deadline: call.deadline)
+            }
+            pending[id] = call
         }
-        pending[id] = call
     }
 
-    private func nextOutbound() async -> Outbound? {
-        guard ending == nil else { return nil }
-        if !outbox.isEmpty {
-            let item = outbox.removeFirst()
-            begin(item)
+    private func popNextOutbound() -> Outbound? {
+        if highHead < highOutbox.count {
+            let item = highOutbox[highHead]
+            highHead += 1
+            if highHead >= highOutbox.count {
+                highOutbox.removeAll(keepingCapacity: true)
+                highHead = 0
+            } else if highHead >= 64 && highHead * 2 >= highOutbox.count {
+                highOutbox.removeFirst(highHead)
+                highHead = 0
+            }
             return item
+        }
+        if normalHead < normalOutbox.count {
+            let item = normalOutbox[normalHead]
+            normalHead += 1
+            if normalHead >= normalOutbox.count {
+                normalOutbox.removeAll(keepingCapacity: true)
+                normalHead = 0
+            } else if normalHead >= 64 && normalHead * 2 >= normalOutbox.count {
+                normalOutbox.removeFirst(normalHead)
+                normalHead = 0
+            }
+            return item
+        }
+        return nil
+    }
+
+    private func peekNextOutbound() -> Outbound? {
+        if highHead < highOutbox.count { return highOutbox[highHead] }
+        if normalHead < normalOutbox.count { return normalOutbox[normalHead] }
+        return nil
+    }
+
+    private func nextOutboundBatch() async -> OutboundBatch? {
+        guard ending == nil else { return nil }
+        if let first = popNextOutbound() {
+            if first.callID == Self.helloID || first.bytes.count >= Self.maxWriteBatchBytes {
+                let batch = OutboundBatch(bytes: first.bytes, items: [first])
+                begin(batch)
+                return batch
+            }
+            guard let second = peekNextOutbound(),
+                second.callID != Self.helloID,
+                first.bytes.count + second.bytes.count <= Self.maxWriteBatchBytes
+            else {
+                let batch = OutboundBatch(bytes: first.bytes, items: [first])
+                begin(batch)
+                return batch
+            }
+            var items = [first]
+            var totalBytes = first.bytes.count
+            while let next = peekNextOutbound(),
+                next.callID != Self.helloID,
+                totalBytes + next.bytes.count <= Self.maxWriteBatchBytes
+            {
+                if let popped = popNextOutbound() {
+                    items.append(popped)
+                    totalBytes += popped.bytes.count
+                }
+            }
+            var combined = Data(capacity: totalBytes)
+            for item in items { combined.append(item.bytes) }
+            let batch = OutboundBatch(bytes: combined, items: items)
+            begin(batch)
+            return batch
         }
         return await withCheckedContinuation { writerWaiter = $0 }
     }
 
     private func writeFinished() {
-        let item = inFlight
-        inFlight = nil
-        item?.completion?.resume()
+        let items = inFlight
+        inFlight = []
+        inFlightBytes = 0
+        for item in items {
+            item.completion?.resume()
+        }
     }
 
     private func runWriter() async {
-        while let item = await nextOutbound() {
+        while let batch = await nextOutboundBatch() {
             do {
-                try await channel.write(item.bytes, timeout: Self.writeTimeout(forBytes: item.bytes.count))
+                try await channel.write(batch.bytes, timeout: Self.writeTimeout(forBytes: batch.bytes.count))
             } catch {
-                // A partial write has already broken the framing for good.
                 tearDown(.failed(Self.linkFailure(error)))
                 return
             }
@@ -490,15 +635,15 @@ actor HerdrCoreLink {
     }
 
     private func handleReply(_ payload: Data) {
-        guard let id = HerdrCoreWire.responseID(from: payload) else { return }
+        guard let (id, envelope) = HerdrCoreWire.responseEnvelope(from: payload) else { return }
         if abandonedStreamOpens.remove(id) != nil {
-            closeLateStream(payload: payload, id: id)
+            closeLateStream(envelope: envelope, id: id)
             return
         }
         guard let call = pending.removeValue(forKey: id) else { return }
         call.timer.cancel()
         do {
-            let result = try HerdrCoreServerInfo.result(from: payload, id: id)
+            let result = try HerdrCoreServerInfo.result(from: envelope, id: id)
             let streamChannel =
                 call.opensStream
                 ? try claimStream(from: result, creditsWhenConsumed: call.creditsWhenConsumed) : nil
@@ -508,10 +653,8 @@ actor HerdrCoreLink {
         }
     }
 
-    /// Nobody will read a stream whose opening call gave up. Left open, a
-    /// viewer would stay on the Terminal and could keep setting its size.
-    private func closeLateStream(payload: Data, id: String) {
-        guard let result = try? HerdrCoreWire.result(from: payload, id: id),
+    private func closeLateStream(envelope: JSONValue, id: String) {
+        guard let result = try? HerdrCoreWire.result(from: envelope, id: id),
             let channel = Self.channel(in: result)
         else { return }
         closeStream(channel)
@@ -536,6 +679,9 @@ actor HerdrCoreLink {
 
     private func receive(_ payload: Data, channel: UInt32) {
         guard !retired.contains(channel), var state = streamForArrival(channel) else { return }
+        if state.creditsWhenConsumed {
+            lastStreamActivityBox.withLock { $0 = .now }
+        }
         state.credit -= payload.count
         guard state.credit >= 0 else {
             tearDown(.failed(TransportError.malformedResponse(
@@ -545,13 +691,17 @@ actor HerdrCoreLink {
         if let waiter = state.waiter {
             state.waiter = nil
             if !state.creditsWhenConsumed {
-                state.credit += payload.count
-                enqueueCredit(payload.count, channel: channel)
+                accumulateCredit(payload.count, channel: channel, state: &state)
+            } else if state.pendingCredit > 0, state.credit < HerdrCoreFrame.initialCredit / 2 {
+                flushCredit(channel: channel, state: &state)
             }
             streams[channel] = state
             waiter.resume(returning: payload)
         } else {
             state.chunks.append(payload)
+            if state.pendingCredit > 0, state.credit < HerdrCoreFrame.initialCredit / 2 {
+                flushCredit(channel: channel, state: &state)
+            }
             streams[channel] = state
         }
     }
@@ -593,14 +743,29 @@ actor HerdrCoreLink {
             call.continuation.resume(
                 throwing: call.dispatched && call.isMutation ? TransportError.coreMutationOutcomeUnknown : failure)
         }
-        // Bytes that may have left: their outcome is unknown. Bytes still queued never left.
-        inFlight?.completion?.resume(throwing: TransportError.coreMutationOutcomeUnknown)
-        inFlight = nil
-        for item in outbox { item.completion?.resume(throwing: failure) }
-        outbox = []
+        for item in inFlight {
+            item.completion?.resume(throwing: TransportError.coreMutationOutcomeUnknown)
+        }
+        inFlight = []
+        inFlightBytes = 0
+        if highHead < highOutbox.count {
+            for index in highHead..<highOutbox.count {
+                highOutbox[index].completion?.resume(throwing: failure)
+            }
+        }
+        highOutbox = []
+        highHead = 0
+        if normalHead < normalOutbox.count {
+            for index in normalHead..<normalOutbox.count {
+                normalOutbox[index].completion?.resume(throwing: failure)
+            }
+        }
+        normalOutbox = []
+        normalHead = 0
         writerWaiter?.resume(returning: nil)
         writerWaiter = nil
         for (channel, state) in streams {
+            state.creditFlushTask?.cancel()
             if let waiter = state.waiter {
                 retire(channel)
                 if case .failed(let error) = reason {
@@ -612,6 +777,8 @@ actor HerdrCoreLink {
                 }
             } else if !state.claimed {
                 retire(channel)
+            } else {
+                streams[channel]?.creditFlushTask = nil
             }
         }
         readerTask?.cancel()

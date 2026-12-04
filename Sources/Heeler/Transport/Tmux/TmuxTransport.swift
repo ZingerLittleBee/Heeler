@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// What a tmux Host's server answered: which run of it, and the tmux that asked.
 struct TmuxServerStatus: Equatable, Sendable {
@@ -86,7 +87,8 @@ protocol TmuxTransport: HostHelperConnection {
     /// foreground process group, in one bounded exec (ADR 0045).
     func readPaneForeground(_ pane: String) async throws -> TmuxPaneForeground
 
-    /// Closes the connection.
+    nonisolated var lastAttachActivity: ContinuousClock.Instant? { get }
+
     func close() async throws
 
     /// Tears down an unresponsive or superseded connection without waiting
@@ -95,6 +97,8 @@ protocol TmuxTransport: HostHelperConnection {
 }
 
 extension TmuxTransport {
+    nonisolated var lastAttachActivity: ContinuousClock.Instant? { nil }
+
     func bootstrapStoredInventory() async throws -> TmuxInventoryBootstrap? {
         nil
     }
@@ -153,6 +157,8 @@ actor TmuxSSHTransport: TmuxTransport {
     nonisolated var hostServices: any HostServices { connection }
     nonisolated var hostHelperHost: any HostHelperHost { connection }
     private nonisolated let connection: any TmuxHostConnection
+    private nonisolated let attachActivityBox = Mutex<ContinuousClock.Instant?>(nil)
+    nonisolated var lastAttachActivity: ContinuousClock.Instant? { attachActivityBox.withLock { $0 } }
     private let socketName: String
     private let nonce: @Sendable () -> String
     private let nextAttachSession: @Sendable () -> String
@@ -459,7 +465,8 @@ actor TmuxSSHTransport: TmuxTransport {
             throw TransportError.sshUnreachable(detail: String(localized: "The SSH connection is closed."))
         }
         return try await TmuxPaneAttach.open(
-            channel: channel, session: session, pane: pane, request: request, startLimit: attachStartLimit)
+            channel: channel, session: session, pane: pane, request: request, startLimit: attachStartLimit,
+            onActivity: { [weak self] in self?.attachActivityBox.withLock { $0 = .now } })
     }
 
     func readPaneForeground(_ pane: String) async throws -> TmuxPaneForeground {

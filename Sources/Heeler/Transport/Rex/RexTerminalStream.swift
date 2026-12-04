@@ -44,10 +44,9 @@ actor RexTerminalStream {
         /// New streams in a row, without a paint between, before giving up.
         var startOverAttempts = 3
         var startOverDelay: Duration = .seconds(1)
-        /// Tries at a resume whose channel could not be opened. The RESUME
-        /// itself goes out at most once.
         var resumeAttempts = 3
         var resumeDelay: Duration = .seconds(1)
+        var parallelUpgrade = false
 
         init() {}
     }
@@ -78,6 +77,8 @@ actor RexTerminalStream {
     private var counters = Status()
     private var scannerProgress: (snapshot: UInt64, program: UInt64, dropped: Int) = (0, 0, 0)
     private var runTask: Task<Void, Never>?
+    private var initialPrepared: Task<WebSocketLink, any Error>?
+    private var preparedCleanup: Task<Void, Never>?
     private var effectTasks: [UInt64: Task<Void, Never>] = [:]
     /// The connection being read, while there is one.
     private var link: RexDataLink?
@@ -118,9 +119,21 @@ actor RexTerminalStream {
 
     // MARK: The view's side
 
-    /// Opens the stream, once.
     func start() {
-        guard runTask == nil, !finished else { return }
+        start(prepared: nil)
+    }
+
+    func start(prepared: Task<WebSocketLink, any Error>?) {
+        guard runTask == nil, !finished else {
+            if let prepared {
+                prepared.cancel()
+                Task {
+                    if let ws = try? await prepared.value { await ws.disconnect() }
+                }
+            }
+            return
+        }
+        initialPrepared = prepared
         runTask = Task { await self.run() }
     }
 
@@ -145,14 +158,10 @@ actor RexTerminalStream {
         }
     }
 
-    /// Ends the stream for good: its connection closes with 1000, which the
-    /// server takes as the end. `.ended(.closedHere)` is the last instruction.
-    /// Returns once nothing of the stream is left: whatever the run still
-    /// waited on, such as a resume's channel or a new ticket, is cancelled and
-    /// over, so a new stream for the block never meets this one's connection.
     func stop() async {
         finish(.closedHere)
         await closing?.value
+        await preparedCleanup?.value
         runTask?.cancel()
         await runTask?.value
     }
@@ -208,9 +217,15 @@ actor RexTerminalStream {
         enqueue(.ended(end))
         for task in effectTasks.values { task.cancel() }
         effectTasks = [:]
+        if let prepared = initialPrepared {
+            initialPrepared = nil
+            prepared.cancel()
+            preparedCleanup = Task {
+                if let ws = try? await prepared.value { await ws.disconnect() }
+            }
+        }
         makeRoom()
         if let link {
-            // Closing ends the read the run is waiting in.
             closing = Task { await link.close() }
         } else {
             runTask?.cancel()
@@ -246,9 +261,12 @@ actor RexTerminalStream {
                 if finished { return }
             }
             let opened: RexDataLink
+            let prepared = initialPrepared
+            initialPrepared = nil
             do {
                 opened = try await RexDataLink.open(
-                    session: session, block: block, route: route, options: options.link, sleep: sleep)
+                    session: session, block: block, route: route, options: options.link, sleep: sleep,
+                    prepared: prepared, parallelUpgrade: options.parallelUpgrade)
             } catch {
                 if finished || error is CancellationError { return }
                 if Self.saysConnectionIsGone(error) { return finish(.connectionLost) }
@@ -422,7 +440,7 @@ actor RexTerminalStream {
                 asked: options.paint.pageBytes, messageLimit: control.maxMessageBytes)
             let call = RexTerminalReads.call(read, session: session, block: block, pageBytes: pageBytes)
             let response = try await control.call(call.method, payload: call.payload, deadline: options.readDeadline)
-            return RexTerminalReads.answer(to: read, try response.result(JSONValue.self))
+            return RexTerminalReads.answer(to: read, from: response)
         } catch {
             return .failed
         }

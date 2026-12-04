@@ -868,8 +868,19 @@ actor TmuxHostSession {
             return true
         }
         guard inventoryTask != nil else { return true }
-        guard let lastHeartbeat = lastInventoryHeartbeat else { return true }
-        return lastHeartbeat.duration(to: .now) >= interval
+        let lastActivity: ContinuousClock.Instant?
+        switch (lastInventoryHeartbeat, currentTransport?.lastAttachActivity) {
+        case (let heartbeat?, let attach?):
+            lastActivity = max(heartbeat, attach)
+        case (let heartbeat?, nil):
+            lastActivity = heartbeat
+        case (nil, let attach?):
+            lastActivity = attach
+        case (nil, nil):
+            lastActivity = nil
+        }
+        guard let lastActivity else { return true }
+        return lastActivity.duration(to: .now) >= interval
     }
 
     private func wait(_ duration: Duration) async throws {

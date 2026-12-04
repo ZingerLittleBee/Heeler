@@ -37,7 +37,7 @@ enum TmuxInventoryLoop {
 
     /// How many asks pass between two `alive` lines while nothing changes.
     static let heartbeatTicks = 5
-    static let titleTicks = 5
+    static let titleTicks = 10
     static let quietNameCheckTicks = 3
     /// A loop silent this long is taken for lost.
     static let silenceLimit = Duration.seconds(20)
@@ -272,9 +272,10 @@ enum TmuxInventoryLoop {
             #"printf '%s\n' "$r" | "$P" -e '"#,
             "use strict;",
             "my $w=shift @ARGV;",
+            "my $b=\"\\0\"x1048576;",
             "while(my $l=<STDIN>){chomp $l;my($q,$g)=split(\" \",$l);next unless defined $g;my $x=\"-\";my $k=\"A\";",
             "if($g=~/\\A[0-9]+\\z/&&$g>0){",
-            "my $m=pack(\"i3\",1,49,$g);my $b=\"\\0\"x1048576;my $n=pack(\"Q\",1048576);",
+            "my $m=pack(\"i3\",1,49,$g);my $n=pack(\"Q\",1048576);",
             "if(syscall(202,$m,3,$b,$n,0,0)==0){",
             "my $d=substr($b,0,unpack(\"Q\",$n));my $c=unpack(\"i\",$d);",
             "my $r=substr($d,4);$r=~s/^[^\\0]*\\0+//;my @a=split(/\\0/,$r,-1);",
@@ -341,6 +342,7 @@ enum TmuxInventoryLoop {
         private let headerPrefix: Data
         private(set) var header = Header()
         private var buffer = Data()
+        private var bufferHead = 0
         private var state = State.idle
         private var pending = TmuxInventory()
         private var pendingArguments: [String: [String]?] = [:]
@@ -358,12 +360,16 @@ enum TmuxInventoryLoop {
         }
 
         mutating func read(_ bytes: Data) -> [Event] {
-            buffer.append(bytes)
+            if !bytes.isEmpty {
+                buffer.append(bytes)
+            }
             var events: [Event] = []
-            var offset = buffer.startIndex
-            while let newline = buffer[offset...].firstIndex(of: UInt8(ascii: "\n")) {
+            let base = buffer.startIndex
+            var offset = base + bufferHead
+            let end = buffer.endIndex
+            while offset < end, let newline = buffer[offset..<end].firstIndex(of: UInt8(ascii: "\n")) {
                 let line = buffer[offset..<newline]
-                let next = buffer.index(after: newline)
+                let next = newline + 1
                 if line == begin {
                     state = .rows
                     pending = TmuxInventory()
@@ -401,8 +407,7 @@ enum TmuxInventoryLoop {
                         append(row, fields: fields)
                         offset = rowEnd
                     case .incomplete:
-                        // More is on its way.
-                        buffer.removeSubrange(buffer.startIndex..<offset)
+                        compactBuffer(to: offset)
                         return events
                     case .invalid:
                         offset = next
@@ -417,8 +422,20 @@ enum TmuxInventoryLoop {
                     offset = next
                 }
             }
-            buffer.removeSubrange(buffer.startIndex..<offset)
+            compactBuffer(to: offset)
             return events
+        }
+
+        private mutating func compactBuffer(to offset: Int) {
+            let base = buffer.startIndex
+            bufferHead = offset - base
+            if bufferHead >= buffer.count {
+                buffer.removeAll(keepingCapacity: true)
+                bufferHead = 0
+            } else if bufferHead >= 65536, bufferHead * 2 >= buffer.count {
+                buffer.removeSubrange(base..<(base + bufferHead))
+                bufferHead = 0
+            }
         }
 
         private mutating func noteHeader(_ slice: Data.SubSequence) {
