@@ -42,6 +42,7 @@ actor RexInventoryFollower {
     private let publish: @Sendable (RexInventory) -> Void
     private let observe: @Sendable (RexControlUpdate) -> Void
     private var book: RexInventoryBook
+    private var initialListing: Task<Result<RexResponse, any Error>, Never>?
     private var listing: Task<Void, Never>?
     private var reads: [UInt64: Task<Void, Never>] = [:]
     private var nextRead: UInt64 = 0
@@ -66,7 +67,9 @@ actor RexInventoryFollower {
     /// events, and before the inventory applies it. `publish` hears each
     /// inventory in order.
     init(
-        link: RexControlLink, carrying: [RexPaneAddress: RexTerminalDetails] = [:], maxReadsInFlight: Int = 4,
+        link: RexControlLink, carrying: [RexPaneAddress: RexTerminalDetails] = [:], maxReadsInFlight: Int = 16,
+        prioritizedAddresses: Set<RexPaneAddress> = [],
+        initialListing: Task<Result<RexResponse, any Error>, Never>? = nil,
         readDeadline: RexDeliveryDeadline = .sharedLinkRead, firstReadRetryDelay: Duration = .seconds(2),
         detachedRereadInterval: Duration? = .seconds(60), sleep: @escaping Sleep = { try await Task.sleep(for: $0) },
         observe: @escaping @Sendable (RexControlUpdate) -> Void = { _ in },
@@ -74,13 +77,30 @@ actor RexInventoryFollower {
     ) {
         self.link = link
         self.maxReadsInFlight = max(1, maxReadsInFlight)
+        self.initialListing = initialListing
         self.readDeadline = readDeadline
         self.firstReadRetryDelay = firstReadRetryDelay
         self.detachedRereadInterval = detachedRereadInterval
         self.sleep = sleep
         self.observe = observe
         self.publish = publish
-        book = RexInventoryBook(carrying: carrying)
+        book = RexInventoryBook(carrying: carrying, prioritizedAddresses: prioritizedAddresses)
+    }
+
+    static func attachAll(
+        on link: RexControlLink,
+        waiting readDeadline: RexDeliveryDeadline = .sharedLinkRead
+    ) async throws -> RexResponse {
+        try await link.call(
+            "session.attach_all",
+            payload: AttachAll(eventScope: Self.eventScope),
+            waiting: readDeadline)
+    }
+
+    func setPrioritizedAddresses(_ addresses: Set<RexPaneAddress>) {
+        guard ending == nil else { return }
+        book.setPrioritizedAddresses(addresses)
+        advance()
     }
 
     /// Follows until the link ends or the follow cannot go on, and says why.
@@ -125,6 +145,8 @@ actor RexInventoryFollower {
         ending = reason
         eventTask?.cancel()
         rereadTask?.cancel()
+        initialListing?.cancel()
+        initialListing = nil
         listing?.cancel()
         for read in reads.values { read.cancel() }
         reads = [:]
@@ -186,8 +208,13 @@ actor RexInventoryFollower {
 
     private func list() async {
         do {
-            let response = try await link.call(
-                "session.attach_all", payload: AttachAll(eventScope: Self.eventScope), waiting: readDeadline)
+            let response: RexResponse
+            if let initial = initialListing {
+                initialListing = nil
+                response = try await initial.value.get()
+            } else {
+                response = try await Self.attachAll(on: link, waiting: readDeadline)
+            }
             guard let entries = RexInventoryWire.sessions(try response.result(JSONValue.self)) else {
                 finish(.refused(.rexAnswerUnreadable(String(localized: "Rex's session list could not be read."))))
                 return

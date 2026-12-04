@@ -244,9 +244,6 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             await session.revalidate(timeout: timeout)
             guard let self, !Task.isCancelled, !self.hasEnded, self.revalidationID == id else { return }
             self.revalidationTask = nil
-            if self.herdrAppRename, self.status == .connected {
-                Task { [weak self] in await self?.checkDesktopApp() }
-            }
         }
     }
 
@@ -407,10 +404,10 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         if !shownAgents.isEmpty { reportSeenMarks(ifChangedFrom: marksBefore) }
         transportGeneration = max(transportGeneration, session.currentConnectionGeneration)
         sidebarRevision &+= 1
+        isAwaitingSnapshot = false
         readDocument()
         rebuildRows()
         publish()
-        if herdrAppRename { Task { await checkDesktopApp() } }
         for watch in programWatches.values {
             let record = records.first { $0.address == watch.address }
             if let record, !record.hasFinished, !record.isRestarting {
@@ -638,8 +635,9 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         let opened = paneIDs.subtracting(shownAgents)
         shownAgents = paneIDs
         guard !opened.isEmpty else { return }
-        // An Agent's menu may be about to offer Rename Workspace.
-        if herdrAppRename { Task { await checkDesktopApp() } }
+        if herdrAppRename, status == .connected, !isAwaitingSnapshot {
+            Task { await checkDesktopApp() }
+        }
         let wasDone = doneTerminals
         let marksBefore = seenMarks
         memory.updateTurnStates(for: host.id) { states in
@@ -777,9 +775,12 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             readsDocumentAgain = true
             return
         }
+        let coreID = memory.coreID(for: host.id)
         documentRead = Task { [weak self, session] in
             var read: HerdrCoreDesktopDocumentRead?
-            if let transport = try? await session.withTransport({ $0 }) {
+            if let coreID, let prefetched = await session.takePrefetchedDesktopDocument(for: coreID) {
+                read = prefetched
+            } else if let transport = try? await session.withTransport({ $0 }) {
                 read = try? await transport.readDesktopDocument()
             }
             guard !Task.isCancelled else { return }

@@ -264,6 +264,7 @@ actor EventsSession {
     /// connection, no backoff, no `.reconnecting` — instead of treating the
     /// graceful stream end as a failure.
     private var resubscribeRequested = false
+    private var resubscribingTransportGeneration: UInt64?
     private var liveStream: HerdrEventStream?
     /// Identifies the current activation so a cancelled connection attempt
     /// cannot install itself after a later resume has already started.
@@ -718,26 +719,23 @@ actor EventsSession {
         while activationIsCurrent(generation) {
             let stream: HerdrEventStream
             do {
-                let transport = try await ensureTransport(for: generation)
-                guard activationIsCurrent(generation) else { break }
-                stream = try await transport.subscribeToEvents(subscriptions)
+                stream = try await ensureTransportAndSubscribe(for: generation)
+                guard activationIsCurrent(generation) else {
+                    await stream.end()
+                    break
+                }
                 if transportSuspect, let failure = pendingKeepaliveFailure {
                     await stream.end()
                     throw failure
                 }
             } catch {
+                resubscribingTransportGeneration = nil
                 guard activationIsCurrent(generation) else { break }
                 let failure = pendingKeepaliveFailure ?? Self.transportFailure(error)
                 pendingKeepaliveFailure = nil
                 if failure == .timedOut {
-                    // The connection swallowed a request whole; do not trust
-                    // it for the retry even if it still looks alive.
                     transportSuspect = true
                 }
-                // A pane that exited between the snapshot behind this
-                // subscription set and this subscribe is an ordinary race,
-                // not a connection problem: retry it straight away with the
-                // global set rather than showing the user a failure.
                 if Self.namesAMissingPane(failure), dropSnapshotSubscriptions() {
                     continue
                 }
@@ -756,21 +754,23 @@ actor EventsSession {
                 continue
             }
             if !activationIsCurrent(generation) {
+                resubscribingTransportGeneration = nil
                 await stream.end()
                 break
             }
-            // A caller that distrusted the Transport while this subscribe was
-            // in flight had no stream to end. Parking on this one would leave
-            // the Host connected with nothing installed, every waiter stuck
-            // and no keepalive to notice; redial instead (#523).
             if transportSuspect || currentTransport == nil {
+                resubscribingTransportGeneration = nil
                 await stream.end()
                 continue
             }
             liveStream = stream
             attempt = 0
             pendingKeepaliveFailure = nil
-            yieldUpdate(.status(.connected))
+            let suppressConnected = resubscribingTransportGeneration == transportGeneration
+            resubscribingTransportGeneration = nil
+            if !suppressConnected {
+                yieldUpdate(.status(.connected))
+            }
             startKeepalive(stream: stream)
 
             var streamFailure: TransportError?
@@ -802,15 +802,13 @@ actor EventsSession {
             }
             guard activationIsCurrent(generation) else { break }
             if resubscribeRequested {
-                // Deliberate teardown by updateSubscriptions: re-subscribe
-                // right away (the connection is still trusted), even if the
-                // stream happened to die on its own in the same instant —
-                // the subscribe path re-checks the connection anyway.
                 resubscribeRequested = false
-                // A failed probe is stronger evidence than a requested
-                // reinstall. Classify it before replacing the Transport.
-                if pendingKeepaliveFailure == nil { continue }
+                if pendingKeepaliveFailure == nil {
+                    resubscribingTransportGeneration = transportGeneration
+                    continue
+                }
             }
+            resubscribingTransportGeneration = nil
             let failure =
                 pendingKeepaliveFailure ?? streamFailure
                 ?? .channelFailed(detail: String(localized: "events stream ended unexpectedly"))
@@ -861,36 +859,46 @@ actor EventsSession {
         return code == "pane_not_found"
     }
 
-    /// The Host's live transport: reuses the current one while its SSH
-    /// connection is alive and trusted, otherwise closes it and establishes
-    /// a fresh one — pinged first, as on every new connection path.
-    private func ensureTransport(for generation: UInt64) async throws -> any Transport {
+    private func ensureTransportAndSubscribe(
+        for generation: UInt64
+    ) async throws -> HerdrEventStream {
         guard activationIsCurrent(generation) else {
             throw TransportError.cancelled
         }
         if let transport = currentTransport {
             if !transportSuspect, await transport.isConnected {
-                return transport
+                return try await transport.subscribeToEvents(subscriptions)
             }
             cancelConnectionProbe()
             currentTransport = nil
             await transport.abandon()
         }
         let transport = try await connect()
+        guard activationIsCurrent(generation) else {
+            try? await transport.close()
+            throw TransportError.cancelled
+        }
+        let requestedSubscriptions = subscriptions
+        async let latencyProbe = measureLatency(on: transport)
+        async let subscribeAttempt: Result<HerdrEventStream, any Error> = {
+            do { return .success(try await transport.subscribeToEvents(requestedSubscriptions)) }
+            catch { return .failure(error) }
+        }()
+        let latency: Duration
         do {
+            latency = try await latencyProbe
             guard activationIsCurrent(generation) else {
                 throw TransportError.cancelled
             }
-            let latency = try await measureLatency(on: transport)
-            guard activationIsCurrent(generation) else {
-                throw TransportError.cancelled
-            }
-            publishLatency(latency)
-            routeIDBox.withLock { $0 = transport.routeID }
         } catch {
+            if case .success(let orphaned) = await subscribeAttempt {
+                await orphaned.end()
+            }
             try? await transport.close()
             throw error
         }
+        publishLatency(latency)
+        routeIDBox.withLock { $0 = transport.routeID }
         transportSuspect = false
         terminalTransportFailure = nil
         noteConnectionActivity()
@@ -906,7 +914,13 @@ actor EventsSession {
             with: transport,
             activationGeneration: generation,
             transportGeneration: transportGeneration)
-        return transport
+        if subscriptions == requestedSubscriptions {
+            return try await subscribeAttempt.get()
+        }
+        if case .success(let orphaned) = await subscribeAttempt {
+            await orphaned.end()
+        }
+        return try await transport.subscribeToEvents(subscriptions)
     }
 
     private func activationIsCurrent(_ generation: UInt64) -> Bool {
@@ -982,6 +996,7 @@ actor EventsSession {
         skipNextReconnectDelay = false
         pendingKeepaliveFailure = nil
         resubscribeRequested = false
+        resubscribingTransportGeneration = nil
         lastConnectionActivity = nil
         terminalTransportFailure = nil
         dropSnapshotSubscriptions()

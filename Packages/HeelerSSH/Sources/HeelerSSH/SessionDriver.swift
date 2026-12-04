@@ -1694,6 +1694,7 @@ actor SessionDriver {
         path: String,
         offset: UInt64,
         maxBytes: Int,
+        skipFileSize: Bool = false,
         timeout: Duration
     ) async throws -> SSHSFTPFileSlice {
         guard Self.isValidSFTPPath(path), maxBytes >= 0 else { throw SSHError.channelFailed }
@@ -1741,10 +1742,10 @@ actor SessionDriver {
                     contents.append(chunk.prefix(maxBytes - contents.count))
                 }
                 let reportedSize: UInt64?
-                if reachedEOF, !contents.isEmpty {
-                    // Reaching EOF after reading at least one byte proves the
-                    // exact file length without an extra STAT/FSTAT round trip.
+                if reachedEOF, !contents.isEmpty || offset == 0 {
                     reportedSize = offset + UInt64(contents.count)
+                } else if skipFileSize {
+                    reportedSize = nil
                 } else {
                     reportedSize = try await sftpFileSizeWithinUse(
                         sftpID: id,
@@ -1770,11 +1771,98 @@ actor SessionDriver {
             length: result.length ?? offset + UInt64(result.data.count))
     }
 
+    func readSFTPFileHeadAndTail(
+        id: UInt64,
+        path: String,
+        headBytes: Int,
+        tailBytes: Int,
+        expectedSize: UInt64?,
+        timeout: Duration
+    ) async throws -> SSHSFTPFileHeadAndTail? {
+        guard Self.isValidSFTPPath(path), headBytes >= 0, tailBytes >= 0 else { throw SSHError.channelFailed }
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        return try await withSFTPUse(id: id, deadline: deadline) {
+            let fileID: UInt64?
+            do {
+                fileID = try await openSFTPHandleIfPresent(
+                    sftpID: id,
+                    path: path,
+                    kind: .fileForReading,
+                    deadline: deadline)
+            } catch SSHError.sftpFailure(let status) where Self.isMissingPathStatus(status) {
+                fileID = nil
+            }
+            guard let fileID else { return nil }
+
+            do {
+                let status = try await sftpFileStatusWithinUse(
+                    sftpID: id,
+                    fileID: fileID,
+                    deadline: deadline)
+                var head = Data()
+                while head.count < headBytes {
+                    guard
+                        let chunk = try await readSFTPFileChunk(
+                            sftpID: id,
+                            fileID: fileID,
+                            wanted: headBytes - head.count,
+                            deadline: deadline)
+                    else { break }
+                    head.append(chunk.prefix(headBytes - head.count))
+                }
+                var tail = Data()
+                if tailBytes > 0, let size = status.size, expectedSize == nil || expectedSize == size {
+                    let wantTail = min(UInt64(tailBytes), size)
+                    if size <= UInt64(head.count) {
+                        tail = Data(head.suffix(Int(wantTail)))
+                    } else if wantTail > 0 {
+                        let tailStart = size - wantTail
+                        let tailLimit = Int(wantTail)
+                        try await seekSFTPFileToStart(sftpID: id, fileID: fileID, offset: tailStart)
+                        while tail.count < tailLimit {
+                            guard
+                                let chunk = try await readSFTPFileChunk(
+                                    sftpID: id,
+                                    fileID: fileID,
+                                    wanted: tailLimit - tail.count,
+                                    deadline: deadline)
+                            else { break }
+                            tail.append(chunk.prefix(tailLimit - tail.count))
+                        }
+                    }
+                }
+                try await closeSFTPFileWithinUse(
+                    sftpID: id,
+                    fileID: fileID,
+                    timeout: timeout)
+                return SSHSFTPFileHeadAndTail(status: status, head: head, tail: tail)
+            } catch {
+                try? await closeSFTPFileWithinUse(
+                    sftpID: id,
+                    fileID: fileID,
+                    timeout: .seconds(2))
+                throw normalize(error)
+            }
+        }
+    }
+
     private func sftpFileSizeWithinUse(
         sftpID: UInt64,
         fileID: UInt64,
         deadline: ContinuousClock.Instant
     ) async throws -> UInt64? {
+        try await sftpFileStatusWithinUse(
+            sftpID: sftpID,
+            fileID: fileID,
+            deadline: deadline
+        ).size
+    }
+
+    private func sftpFileStatusWithinUse(
+        sftpID: UInt64,
+        fileID: UInt64,
+        deadline: ContinuousClock.Instant
+    ) async throws -> SSHSFTPFileStatus {
         await acquireOperation()
         defer { releaseOperation() }
         var attributes = LIBSSH2_SFTP_ATTRIBUTES()
@@ -1850,7 +1938,7 @@ actor SessionDriver {
                     throw SSHError.cancelled
                 }
                 try checkSFTPResult(PacketOperationResult(code: code, disposition: disposition), sftpID: sftpID)
-                return (attributes.flags & UInt(LIBSSH2_SFTP_ATTR_SIZE)) != 0 ? attributes.filesize : nil
+                return Self.fileStatus(of: attributes)
             }
             isOnSFTP = true
             do {

@@ -110,6 +110,9 @@ actor HerdrCoreHostSession {
     private var activationGeneration: UInt64 = 0
     private var runTask: Task<Void, Never>?
     private var keepaliveTask: Task<Void, Never>?
+    private var leakedEnvironmentTask: Task<Void, Never>?
+    private var prefetchedDesktopDocument: (coreID: String, task: Task<HerdrCoreDesktopDocumentRead?, Never>)?
+    private static let initialLeakedEnvironmentDelay: Duration = .seconds(1)
     private var connectionProbe: (id: UUID, deadline: ContinuousClock.Instant, task: Task<Bool, Never>)?
     private var skipDelayOnProbeFailure = false
     private var backoffSleep: Task<Void, any Error>?
@@ -190,6 +193,14 @@ actor HerdrCoreHostSession {
         guard phase == .active, let stream = liveStream else { return }
         resubscribeRequested = true
         await stream.end()
+    }
+
+    func takePrefetchedDesktopDocument(for coreID: String) async -> HerdrCoreDesktopDocumentRead? {
+        guard let prefetched = prefetchedDesktopDocument, prefetched.coreID == coreID else {
+            return nil
+        }
+        prefetchedDesktopDocument = nil
+        return await prefetched.task.value
     }
 
     /// Runs one call on the installed transport. Unlike `EventsSession` it
@@ -381,6 +392,7 @@ actor HerdrCoreHostSession {
         while activationIsCurrent(generation) {
             let transport: any HerdrCoreTransport
             let stream: HerdrCoreEventStream
+            var prefetchedDocumentTask: Task<HerdrCoreDesktopDocumentRead?, Never>?
             do {
                 transport = try await ensureTransport(for: generation)
                 if mayAwaitHolder {
@@ -391,10 +403,11 @@ actor HerdrCoreHostSession {
                     _ = try await transport.hello()
                 }
                 guard activationIsCurrent(generation) else { break }
+                let docTask = Task<HerdrCoreDesktopDocumentRead?, Never> {
+                    try? await transport.readDesktopDocument()
+                }
+                prefetchedDocumentTask = docTask
                 if !isAnnouncedConnected {
-                    // Run initial latency probe and events subscription in
-                    // parallel on the open link (saving 1 RTT on cold connect)
-                    // while still publishing `.connected` ahead of `.snapshot`.
                     async let latencyProbe = measureLatency(on: transport)
                     async let subscribeAttempt: Result<HerdrCoreEventStream, any Error> = {
                         do { return .success(try await transport.subscribeEvents()) }
@@ -404,12 +417,14 @@ actor HerdrCoreHostSession {
                     do {
                         latency = try await latencyProbe
                     } catch {
+                        docTask.cancel()
                         if case .success(let orphaned) = await subscribeAttempt {
                             await orphaned.end()
                         }
                         throw error
                     }
                     guard activationIsCurrent(generation) else {
+                        docTask.cancel()
                         if case .success(let orphaned) = await subscribeAttempt {
                             await orphaned.end()
                         }
@@ -417,6 +432,7 @@ actor HerdrCoreHostSession {
                     }
                     await noteKernel()
                     guard activationIsCurrent(generation) else {
+                        docTask.cancel()
                         if case .success(let orphaned) = await subscribeAttempt {
                             await orphaned.end()
                         }
@@ -426,13 +442,20 @@ actor HerdrCoreHostSession {
                     latencyContinuation.yield()
                     routeIDBox.withLock { $0 = transport.routeID }
                     yieldUpdate(.status(.connected))
-                    checkLeakedEnvironment(on: transport, generation: generation)
+                    checkLeakedEnvironment(
+                        on: transport,
+                        generation: generation,
+                        delay: Self.initialLeakedEnvironmentDelay)
                     stream = try await subscribeAttempt.get()
                 } else {
-                    checkLeakedEnvironment(on: transport, generation: generation)
+                    checkLeakedEnvironment(
+                        on: transport,
+                        generation: generation,
+                        delay: Self.initialLeakedEnvironmentDelay)
                     stream = try await transport.subscribeEvents()
                 }
             } catch {
+                prefetchedDocumentTask?.cancel()
                 await noteKernel()
                 guard activationIsCurrent(generation) else { break }
                 let failure = Self.transportFailure(error)
@@ -447,12 +470,19 @@ actor HerdrCoreHostSession {
                 continue
             }
             guard activationIsCurrent(generation) else {
+                prefetchedDocumentTask?.cancel()
                 await stream.end()
                 break
             }
             mayAwaitHolder = true
             liveStream = stream
             liveCoreID = stream.coreID
+            prefetchedDesktopDocument?.task.cancel()
+            if let prefetchedDocumentTask {
+                prefetchedDesktopDocument = (coreID: stream.coreID, task: prefetchedDocumentTask)
+            } else {
+                prefetchedDesktopDocument = nil
+            }
             pendingKeepaliveFailure = nil
             hasTrafficSinceLastKeepalive = false
             setCheckingConnection(false)
@@ -523,13 +553,21 @@ actor HerdrCoreHostSession {
         kernelBox.withLock { $0 = kernel }
     }
 
-    /// Asked after every `hello` and each Terminal's creation; the transport runs
-    /// the exec once per link and set of holds. The connection neither waits for
-    /// the answer nor depends on it. Not cancelled: its own deadlines bound it,
-    /// the generation makes a late answer harmless, and the transport answers
-    /// only its newest read.
-    private func checkLeakedEnvironment(on transport: any HerdrCoreTransport, generation: UInt64) {
-        Task { [weak self] in
+    private func checkLeakedEnvironment(
+        on transport: any HerdrCoreTransport,
+        generation: UInt64,
+        delay: Duration? = nil
+    ) {
+        leakedEnvironmentTask?.cancel()
+        leakedEnvironmentTask = Task { [weak self, sleep] in
+            if let delay {
+                do {
+                    try await sleep(delay)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, await self?.activationIsCurrent(generation) == true else { return }
+            }
             guard let names = await transport.leakedEnvironmentNames() else { return }
             await self?.publishLeakedEnvironment(names, generation: generation)
         }
@@ -598,6 +636,10 @@ actor HerdrCoreHostSession {
         backoffGeneration = nil
         stopKeepalive()
         cancelConnectionProbe()
+        leakedEnvironmentTask?.cancel()
+        leakedEnvironmentTask = nil
+        prefetchedDesktopDocument?.task.cancel()
+        prefetchedDesktopDocument = nil
         let task = runTask
         runTask = nil
         task?.cancel()

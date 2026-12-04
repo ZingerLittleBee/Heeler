@@ -75,6 +75,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
     private var openCodeVersion: String?
     private(set) var apiRevision: Int?
     private(set) var acceptsAgentCommand = false
+    private var cachedCommandSchema: (instanceID: String, acceptsAgentCommand: Bool)?
     private var commandSchemaTask: Task<Void, Never>?
     private let pins: PinnedAgentsStore
     private let onSeenMarksChanged: @MainActor (String, [String: HerdrCoreTurnState.Mark]) -> Void
@@ -283,6 +284,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
             }
             if status != .connected {
                 commandSchemaTask?.cancel()
+                commandSchemaTask = nil
                 apiRevision = nil
                 acceptsAgentCommand = false
                 openCodeVersion = nil
@@ -316,7 +318,14 @@ final class RexConsoleProjection: ConsoleHostProjection {
             }
             self.server = server
             apiRevision = session.currentAPIRevision
-            checkCommandSchema(on: server)
+            commandSchemaTask?.cancel()
+            commandSchemaTask = nil
+            openCodeVersion = nil
+            if let cached = cachedCommandSchema, cached.instanceID == server.instanceID {
+                acceptsAgentCommand = cached.acceptsAgentCommand
+            } else {
+                acceptsAgentCommand = false
+            }
             inventoryCore = server.coreID
             inventoryInstance = server.instanceID
             memory.noteCore(server.coreID, for: host.id)
@@ -338,17 +347,36 @@ final class RexConsoleProjection: ConsoleHostProjection {
             reportSeenMarks(ifChangedFrom: marksBefore)
             notePicks(in: inventory)
             rebuildRows()
+            if cachedCommandSchema?.instanceID != server.instanceID, commandSchemaTask == nil {
+                checkCommandSchema(on: server, deferInitialRead: true)
+            }
         }
         onChange()
     }
 
-    /// Older releases can negotiate the same revision while accepting fewer block options.
-    /// Ask the connected server for its shell flavor before offering an Agent launch.
-    private func checkCommandSchema(on expected: RexServerStatus) {
+    private func ensureCommandSchema(on expected: RexServerStatus) async {
+        guard cachedCommandSchema?.instanceID != expected.instanceID else { return }
+        if let task = commandSchemaTask {
+            await task.value
+            if cachedCommandSchema?.instanceID == expected.instanceID { return }
+        }
+        checkCommandSchema(on: expected, deferInitialRead: false)
+        await commandSchemaTask?.value
+    }
+
+    private func checkCommandSchema(on expected: RexServerStatus, deferInitialRead: Bool = false) {
         commandSchemaTask?.cancel()
         acceptsAgentCommand = false
         openCodeVersion = nil
         commandSchemaTask = Task { [weak self, session] in
+            if deferInitialRead {
+                do {
+                    try await Task.sleep(for: .milliseconds(500))
+                } catch {
+                    return
+                }
+                guard let self, !hasEnded, !Task.isCancelled, server == expected else { return }
+            }
             let capabilities = try? await session.withConnection { connection in
                 guard connection.server == expected else { throw TransportError.rexServerGone }
                 let revision = connection.control.apiRevision
@@ -358,8 +386,13 @@ final class RexConsoleProjection: ConsoleHostProjection {
                 return (revision, RexNewTerminal.acceptsAgentCommand(reply))
             }
             guard let self, !hasEnded, !Task.isCancelled, server == expected else { return }
+            commandSchemaTask = nil
             apiRevision = capabilities?.0 ?? session.currentAPIRevision
-            acceptsAgentCommand = capabilities?.1 == true
+            let accepted = capabilities?.1 == true
+            acceptsAgentCommand = accepted
+            if capabilities != nil {
+                cachedCommandSchema = (instanceID: expected.instanceID, acceptsAgentCommand: accepted)
+            }
             onChange()
         }
     }
@@ -586,6 +619,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
     func setShownAgents(_ paneIDs: Set<String>) {
         let opened = paneIDs.subtracting(shownAgents)
         shownAgents = paneIDs
+        Task { [session] in await session.setPrioritizedPanes(paneIDs) }
         let known = memory.rexTurnStates(for: host.id)
         let opening = opened.filter { known[$0] != nil }
         guard !opening.isEmpty else { return }
@@ -1026,6 +1060,9 @@ final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     func availableAgentKinds() async throws -> [SupportedAgentKind] {
+        if let server {
+            await ensureCommandSchema(on: server)
+        }
         guard acceptsAgentCommand else { throw Self.unavailable }
         let (server, projects) = try await agentDiscoveryConnection()
         let found = try await projects.discoverRexAgents()
@@ -1060,6 +1097,9 @@ final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     func startAgentInNewWorktree(_ request: AgentLaunchRequest, worktree: WorktreeSpec) async throws -> Agent {
+        if let server {
+            await ensureCommandSchema(on: server)
+        }
         guard acceptsAgentCommand else { throw Self.unavailable }
         let source: String
         if let directory = worktree.sourceDirectory {
@@ -1091,6 +1131,7 @@ final class RexConsoleProjection: ConsoleHostProjection {
     private func launch(
         _ request: AgentLaunchRequest, cwd: String, placement: RexNewTerminal.Placement, server: RexServerStatus
     ) async throws -> Agent {
+        await ensureCommandSchema(on: server)
         guard acceptsAgentCommand, self.server == server else { throw Self.unavailable }
         let isWindows = kernel == HerdrCoreLocator.windowsKernel
         let checkPath = isWindows ? RemoteFilePath.windowsForSFTP(cwd) : cwd

@@ -21,6 +21,12 @@ import Foundation
 /// `scripts/test-tmux-inventory-loop.py` runs the script through real shells
 /// against a real tmux.
 enum TmuxInventoryLoop {
+    struct Header: Equatable, Sendable {
+        var kernel: String?
+        var shell: String?
+        var versionLine: String?
+    }
+
     enum Event: Equatable, Sendable {
         case inventory(TmuxInventory)
         /// The loop is running and nothing changed.
@@ -78,7 +84,12 @@ enum TmuxInventoryLoop {
     /// A script for `/bin/sh -s`, which must be its whole standard input until
     /// the exec is closed: it is one group, so the shell has read all of it
     /// before the loop starts and before anything waits for that input to end.
-    static func script(executable: String, socket: String, nonce: String) -> String {
+    static func script(
+        executable: String,
+        socket: String,
+        nonce: String,
+        includeHeader: Bool = false
+    ) -> String {
         ([
             "{",
             "LC_ALL=C",
@@ -90,9 +101,7 @@ enum TmuxInventoryLoop {
             "F=\(quoted(format))",
             "K=\(quoted(changeFormat))",
             "P=/usr/bin/perl",
-        ] + argumentReader + watcher + [
-            // The shell that reads this waits on its input, which only ends, and
-            // the loop tells it when the server is gone.
+        ] + argumentReader + watcher(includeHeader: includeHeader) + [
             #"{ w; kill "$$"; } </dev/null 2>/dev/null &"#,
             "p=$!",
             "read -r x",
@@ -111,10 +120,16 @@ enum TmuxInventoryLoop {
     /// `w`: the loop. `g` holds what each pane ran when its arguments were last
     /// read, one `pane signature` line each, and awk walks the `#{q:...}` rows
     /// as `Reader` does, in bytes under the C locale.
-    private static var watcher: [String] {
+    private static func watcher(includeHeader: Bool) -> [String] {
         let fixed = fixedFieldCount
         let texts = textFieldCount
-        // textFields[3] (1-based) is pane_current_command; textFields[5] is @heeler-status.
+        let headerLines: [String] = includeHeader
+            ? [
+                #"printf '%s header kernel %s\n' "$n" "$k" || return 0"#,
+                #"printf '%s header shell %s\n' "$n" "${SHELL:-}" || return 0"#,
+                #"printf '%s header version %s\n' "$n" "$("$t" -V 2>/dev/null </dev/null | sed -n 1p)" || return 0"#,
+            ]
+            : []
         return [
             "w() {",
             "o=",
@@ -129,14 +144,19 @@ enum TmuxInventoryLoop {
             "i=0",
             "j=0",
             "k=$(uname -s 2>/dev/null)",
+        ] + headerLines + [
             "while :; do",
+            #"if [ -z "$f" ]; then"#,
             #"c=$("$t" -N -u -S "$s" list-panes -a -F "$K" 2>/dev/null </dev/null) || break"#,
+            "else",
+            "c=",
+            "fi",
             "r=",
             "changed=",
             #"if [ -n "$f" ] || [ "$c" != "$o" ] || [ "$j" -ge \#(titleTicks) ]; then"#,
             #"rows=$("$t" -N -u -S "$s" list-panes -a -F "$F" 2>/dev/null </dev/null) || break"#,
             "j=0",
-            #"if [ -n "$f" ] || [ "$c" != "$o" ] || [ "$rows" != "$shownRows" ]; then"#,
+            #"if [ -n "$f" ] || [ "$rows" != "$shownRows" ]; then"#,
             "changed=1",
             "shownRows=$rows",
             #"r=$({ printf '%s\n' "$g"; printf '%s body\n' "$n"; printf '%s\n' "$rows"; } | awk -v n="$n" '"#,
@@ -184,11 +204,11 @@ enum TmuxInventoryLoop {
             #"printf '%s\n' "$r" | sed -n 's/^R //p' | a || return 0"#,
             #"[ -z "$names" ] || printf '%s\n' "$names" || return 0"#,
             #"printf '%s end\n' "$n" || return 0"#,
-            "o=$c",
             "previousNames=$names",
             "f=",
             "i=0",
             "fi",
+            "o=$c",
             "i=$((i + 1))",
             "j=$((j + 1))",
             #"if [ "$i" -ge \#(heartbeatTicks) ]; then"#,
@@ -318,6 +338,8 @@ enum TmuxInventoryLoop {
         private let end: Data
         private let alive: Data
         private let gone: Data
+        private let headerPrefix: Data
+        private(set) var header = Header()
         private var buffer = Data()
         private var state = State.idle
         private var pending = TmuxInventory()
@@ -332,6 +354,7 @@ enum TmuxInventoryLoop {
             end = Data("\(nonce) end".utf8)
             alive = Data("\(nonce) alive".utf8)
             gone = Data("\(nonce) gone".utf8)
+            headerPrefix = Data("\(nonce) header ".utf8)
         }
 
         mutating func read(_ bytes: Data) -> [Event] {
@@ -351,8 +374,13 @@ enum TmuxInventoryLoop {
                 }
                 switch state {
                 case .idle:
-                    if line == alive { events.append(.alive) }
-                    if line == gone { events.append(.gone) }
+                    if line == alive {
+                        events.append(.alive)
+                    } else if line == gone {
+                        events.append(.gone)
+                    } else if line.starts(with: headerPrefix) {
+                        noteHeader(line[(line.startIndex + headerPrefix.count)...])
+                    }
                     offset = next
                 case .rows:
                     if line == argumentsMark {
@@ -391,6 +419,22 @@ enum TmuxInventoryLoop {
             }
             buffer.removeSubrange(buffer.startIndex..<offset)
             return events
+        }
+
+        private mutating func noteHeader(_ slice: Data.SubSequence) {
+            let text = String(decoding: slice, as: UTF8.self)
+            func value(_ key: String) -> String? {
+                guard text.hasPrefix(key + " ") else { return nil }
+                let value = String(text.dropFirst(key.count + 1))
+                return value.isEmpty ? nil : value
+            }
+            if let kernel = value("kernel") {
+                header.kernel = kernel
+            } else if let shell = value("shell") {
+                header.shell = shell
+            } else if let versionLine = value("version") {
+                header.versionLine = versionLine
+            }
         }
 
         private mutating func append(_ row: Row, fields: [String]) {

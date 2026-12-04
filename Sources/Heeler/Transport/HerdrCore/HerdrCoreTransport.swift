@@ -260,8 +260,11 @@ enum WindowsHostExec: Sendable {
 /// `HeelerSSHTransport`; tests script the exec and hand over a fake socket.
 protocol HerdrCoreHostConnection: HostServices, HostHelperHost {
     nonisolated var routeID: UUID? { get }
+    nonisolated var skipsCorePlatformProbeForLocator: Bool { get }
 
     var isConnected: Bool { get async }
+
+    func seedPOSIXHome(_ home: String) async
 
     /// Which path this Host takes. A platform branch, known before any channel
     /// opens, so a Unix Host's refused channel can never lead to the Windows path.
@@ -306,6 +309,10 @@ protocol HerdrCoreHostConnection: HostServices, HostHelperHost {
 }
 
 extension HerdrCoreHostConnection {
+    nonisolated var skipsCorePlatformProbeForLocator: Bool { false }
+
+    func seedPOSIXHome(_ home: String) async {}
+
     func abandon() async {
         try? await close()
     }
@@ -374,7 +381,43 @@ actor HerdrCoreSSHTransport: HerdrCoreTransport {
 
     func locate() async throws -> HerdrCoreLocator.Location {
         let nonce = nonce()
+        if platform == nil, connection.skipsCorePlatformProbeForLocator {
+            let result: GitExecResult
+            do {
+                result = try await connection.runCoreLocator(
+                    try HerdrCoreLocator.script(session: session, nonce: nonce))
+            } catch is HerdrCoreLocator.SessionRefused {
+                throw TransportError.herdrCoreSessionNameRefused(
+                    reason: HerdrCoreSessionName.refusal(session) ?? "")
+            }
+            if result.exitStatus == 0,
+                !HerdrCoreLocator.wasCutShort(
+                    stdout: result.stdout, exitStatus: result.exitStatus, nonce: nonce),
+                let location = try? HerdrCoreLocator.parse(stdout: result.stdout, nonce: nonce),
+                !location.isNativeWindows
+            {
+                platform = .posix
+                located = location
+                if let home = location.home {
+                    await connection.seedPOSIXHome(home)
+                }
+                return location
+            }
+            if try await resolvedPlatform() != .nativeWindows {
+                return try await parseLocatorResult(result, nonce: nonce)
+            }
+            let windowsNonce = self.nonce()
+            let windowsResult = try await runLocator(nonce: windowsNonce)
+            return try await parseLocatorResult(windowsResult, nonce: windowsNonce)
+        }
         let result = try await runLocator(nonce: nonce)
+        return try await parseLocatorResult(result, nonce: nonce)
+    }
+
+    private func parseLocatorResult(
+        _ result: GitExecResult,
+        nonce: String
+    ) async throws -> HerdrCoreLocator.Location {
         if HerdrCoreLocator.wasCutShort(stdout: result.stdout, exitStatus: result.exitStatus, nonce: nonce) {
             throw TransportError.channelFailed(detail: String(localized: "Herdr Core: The locator was cut short."))
         }
@@ -385,6 +428,9 @@ actor HerdrCoreSSHTransport: HerdrCoreTransport {
         do {
             let location = try HerdrCoreLocator.parse(stdout: result.stdout, nonce: nonce)
             located = location
+            if !location.isNativeWindows, let home = location.home {
+                await connection.seedPOSIXHome(home)
+            }
             return location
         } catch {
             throw TransportError.malformedResponse(
