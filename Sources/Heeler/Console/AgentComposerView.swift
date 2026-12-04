@@ -611,16 +611,9 @@ struct AgentComposerView: View {
     /// would drop the focus and any keyboard handoff in flight.
     private var editorRow: some View {
         HStack(spacing: 8) {
-            if isCollapsed, offersAddMenu || supportsCommandMode {
-                HStack(spacing: 4) {
-                    if offersAddMenu {
-                        addMenu
-                    }
-                    if supportsCommandMode {
-                        commandModeButton(width: 36)
-                    }
-                }
-                .modifier(ComposerVoiceCover(isCovered: coversEditorRow))
+            if isCollapsed, offersAddMenu {
+                addMenu
+                    .modifier(ComposerVoiceCover(isCovered: coversEditorRow))
             }
             HStack(alignment: .top, spacing: 6) {
                 if store.isCommandMode {
@@ -821,7 +814,7 @@ struct AgentComposerView: View {
     private var leadingActions: some View {
         HStack(spacing: 8) {
             if offersAddMenu { addMenu }
-            if supportsCommandMode { commandModeButton(width: 44) }
+            if supportsCommandMode { commandModeButton }
 
             if let links = linkPresentation {
                 Button {
@@ -912,22 +905,22 @@ struct AgentComposerView: View {
         status == .working || status == .blocked || !store.isConnectionAvailable
     }
 
-    private func commandModeButton(width: CGFloat) -> some View {
+    private var commandModeButton: some View {
         let isActive = store.isCommandMode
         return Button {
             withAnimation(reduceMotion ? nil : .spring(response: 0.266, dampingFraction: 1)) {
                 store.toggleCommandMode()
             }
         } label: {
-            Image(systemName: "terminal")
+            Image(systemName: "dollarsign")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(isActive ? Color.white : secondaryActionTint)
                 .frame(width: 32, height: 32)
                 .background(
                     isActive ? Color.accentColor : secondaryActionTint.opacity(0.14),
                     in: Circle())
-                .frame(width: width, height: 44)
-                .contentShape(Capsule())
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
         }
         .buttonStyle(.plain)
         .disabled(isCommandModeDisabled)
