@@ -43,15 +43,15 @@ struct Snippet: Identifiable, Hashable, Codable, Sendable {
             body: normalizedBody)
     }
 
-    /// What the row's first line shows. A Snippet without a Title has nothing
-    /// to put there, so its body takes the place instead of a blank.
     var displayTitle: String {
-        title.isEmpty ? body : title
+        Self.collapsedForDisplay(title.isEmpty ? body : title)
     }
 
-    /// What the row's second line shows, or nil when the first line is
-    /// already the body and repeating it would say nothing.
     var displaySubtitle: String? {
-        title.isEmpty ? nil : body
+        title.isEmpty ? nil : Self.collapsedForDisplay(body)
+    }
+
+    private static func collapsedForDisplay(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }

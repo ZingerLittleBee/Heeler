@@ -256,6 +256,7 @@ struct AgentChatSurfaceView: View {
             session: session,
             skills: skills,
             onInsertSkill: { composer.insertIntoDraft($0.chatInsertionText) },
+            onInsertSnippet: { composer.insertIntoDraft($0.body) },
             onSwitchAgent: { switchToAgent($0) },
             onDismissCloseFailure: { closer.dismissFailure() }))
         .sheet(isPresented: $isShowingBackgroundWork) {

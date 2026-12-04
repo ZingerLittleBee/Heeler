@@ -32,7 +32,7 @@ Antigravity CLI's Usage Limits read on a real Mac). The maintainer asked on
   bootstraps the new one, and polls for the answer that carries its token
   for up to 25 seconds, as the plugin waits for herdr's action. Then it boots
   the job out and removes the plist and the request. The job runs the
-  recorded Node.js with `usage-agy-reader.js --config <runtime directory>`,
+  recorded Node.js with `usage-limits-reader.js --program agy --config <runtime directory>`,
   which answers through the same `answerAgyLimitsRequest` as herdr's action,
   so the Keychain check guards it too.
 - **One label per Usage cache.** The label is
@@ -72,7 +72,13 @@ Antigravity CLI's Usage Limits read on a real Mac). The maintainer asked on
 - A signed-out `agy` in the desktop session still opens its sign-in in the
   browser, as it does through herdr's action. Its timeout is cached for
   5 minutes, like any failed read.
-- Claude Code's Usage Limits through the Helper still answer
-  `keychainUnavailable`. The same job could read them, but does not yet.
+- Since Helper 0.5.18, Claude Code's Usage Limits through the Helper read
+  through the same job, labelled `dev.bybee.heeler.usage-claude.<cache key>`.
+  The worker writes `claude-request.json` naming the Account, and
+  `usage-limits-reader.js --program claude --config <runtime directory>
+  --accounts <Helper directory>` answers it through `answerClaudeLimitsRequest`,
+  as herdr's `usage-claude-limits` action does. With nobody logged in at the
+  desktop the reading is still `keychainUnavailable` ([herdr compatibility](../agents/herdr-compatibility.md),
+  Claude Code's Usage Limits through the desktop job on a real Mac).
 - Host Helper 0.5.14, not yet released, carries the job. The herdr plugin's
   Keychain check ships with the plugin's next version.
