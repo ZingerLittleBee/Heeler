@@ -15,6 +15,7 @@ final class TerminalScrollControl {
         didSet {
             oldValue?.onAlternateScreenChange = nil
             oldValue?.onTouchScroll = nil
+            oldValue?.setViewportSnapshotHighFrequency(false)
             terminal?.onAlternateScreenChange = { [weak self] in
                 self?.syncAlternateScreen()
             }
@@ -22,8 +23,17 @@ final class TerminalScrollControl {
                 guard let self, self.canScrollRemoteContent else { return }
                 self.onTouchScroll?(towardOlderContent)
             }
+            terminal?.setViewportSnapshotHighFrequency(isJumpActive)
             syncAlternateScreen()
         }
+    }
+
+    @ObservationIgnored private var isJumpActive = false
+
+    func setJumpActive(_ active: Bool) {
+        guard isJumpActive != active else { return }
+        isJumpActive = active
+        terminal?.setViewportSnapshotHighFrequency(active)
     }
 
     /// A drag or its momentum moved the remote application's view. Fires only

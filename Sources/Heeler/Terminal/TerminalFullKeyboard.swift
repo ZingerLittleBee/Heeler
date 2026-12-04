@@ -66,7 +66,7 @@ struct TerminalFullKeyboard: View {
                                 .frame(width: layout.characterWidth)
                         }
                         TerminalBackspaceButton(usesSymbol: true, isAccessibilityHidden: !environmentEnabled) {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            TerminalKeyTapHaptics.impact()
                             send(.backspace)
                         }
                         .frame(width: layout.sideKeyWidth(characterCount: showsSymbols ? 6 : 7))
@@ -195,6 +195,15 @@ struct TerminalFullKeyboard: View {
     }
 }
 
+@MainActor
+private enum TerminalKeyTapHaptics {
+    private static let generator = UIImpactFeedbackGenerator(style: .light)
+
+    static func impact() {
+        generator.impactOccurred()
+    }
+}
+
 private struct TerminalKeyboardKeyCap: View {
     let title: String
     var systemImage: String? = nil
@@ -206,7 +215,7 @@ private struct TerminalKeyboardKeyCap: View {
 
     var body: some View {
         Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            TerminalKeyTapHaptics.impact()
             action()
         } label: {
             Group {

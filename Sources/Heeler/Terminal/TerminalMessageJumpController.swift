@@ -104,6 +104,7 @@ final class TerminalMessageJumpController {
         step: @escaping @MainActor (Direction, Int) -> Void,
         visibleMessages: @escaping @MainActor (String) -> Set<String>,
         viewportRows: @escaping @MainActor () -> Int? = { nil },
+        measuredRTT: @escaping @MainActor () -> Duration? = { nil },
         sleep: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
         }
@@ -113,6 +114,7 @@ final class TerminalMessageJumpController {
         self.step = step
         self.visibleMessages = visibleMessages
         self.viewportRows = viewportRows
+        self.measuredRTT = measuredRTT
         self.sleep = sleep
     }
 
@@ -121,7 +123,18 @@ final class TerminalMessageJumpController {
     private let step: @MainActor (Direction, Int) -> Void
     private let visibleMessages: @MainActor (String) -> Set<String>
     private let viewportRows: @MainActor () -> Int?
+    private let measuredRTT: @MainActor () -> Duration?
     private let sleep: @Sendable (Duration) async throws -> Void
+
+    static func settleTimeout(base: Duration, measuredRTT: Duration?) -> Duration {
+        guard let rtt = measuredRTT, rtt > .zero else { return base }
+        let scaled = rtt * 3 + .milliseconds(300)
+        return max(base, min(scaled, .seconds(5)))
+    }
+
+    func effectiveFrameSettleTimeout() -> Duration {
+        Self.settleTimeout(base: configuration.frameSettleTimeout, measuredRTT: measuredRTT())
+    }
 
     /// Rows to request on step `index` (0-based).
     ///
@@ -505,7 +518,7 @@ final class TerminalMessageJumpController {
                 self.frameTimeoutTask?.cancel()
                 self.frameTimeoutTask = Task { @MainActor in
                     do {
-                        try await self.sleep(self.configuration.frameSettleTimeout)
+                        try await self.sleep(self.effectiveFrameSettleTimeout())
                     } catch {
                         return
                     }
