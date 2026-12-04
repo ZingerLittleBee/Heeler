@@ -39,10 +39,9 @@ actor TmuxControlClient {
 
     private enum Waiter {
         case tagged(UInt64)
-        /// A `run`, answered through `runs` while it still waits there.
         case run(UInt64)
-        /// A `post`, whose reply nobody reads.
-        case dropped
+        case dropped(skipFollowingOnError: Int)
+        case setup(forRun: UInt64)
     }
 
     private struct QueuedLine: Sendable {
@@ -113,7 +112,10 @@ actor TmuxControlClient {
     /// effects come in order with everything sent before and after it.
     func post(_ command: TmuxControlCommand, replies: Int = 1) throws {
         if let end { throw Ended(end: end) }
-        waiters.append(contentsOf: repeatElement(Waiter.dropped, count: replies))
+        let count = max(replies, 1)
+        for remaining in stride(from: count - 1, through: 0, by: -1) {
+            waiters.append(.dropped(skipFollowingOnError: remaining))
+        }
         lineSink.yield(QueuedLine(data: Self.line(command), writeWaiterID: nil))
     }
 
@@ -160,16 +162,10 @@ actor TmuxControlClient {
         onSent: (@Sendable () -> Void)? = nil
     ) async throws -> TmuxControlReply {
         try await enqueueAndRun(
-            line: Self.line(command), leadingDroppedReplies: 0,
+            line: Self.line(command), hasSetup: false,
             timeout: timeout, sleep: sleep, onSent: onSent)
     }
 
-    /// Sends `setup` and `command` as one `;`-separated command list on a
-    /// single control-mode line, drops `setup`'s reply, and waits for
-    /// `command`'s reply. `setup` must be a command that cannot fail (such as
-    /// `set-buffer -b <name> -- <text>`), so tmux always runs both commands on
-    /// the server — or neither if the client's input closes before the newline
-    /// arrives — and emits two replies in order.
     func run(
         after setup: TmuxControlCommand,
         _ command: TmuxControlCommand,
@@ -179,13 +175,13 @@ actor TmuxControlClient {
     ) async throws -> TmuxControlReply {
         try await enqueueAndRun(
             line: Data((setup.line + " ; " + command.line + "\n").utf8),
-            leadingDroppedReplies: 1,
+            hasSetup: true,
             timeout: timeout, sleep: sleep, onSent: onSent)
     }
 
     private func enqueueAndRun(
         line: Data,
-        leadingDroppedReplies: Int,
+        hasSetup: Bool,
         timeout: Duration,
         sleep: @escaping @Sendable (Duration) async throws -> Void,
         onSent: (@Sendable () -> Void)?
@@ -194,7 +190,7 @@ actor TmuxControlClient {
         try Task.checkCancellation()
         nextRun += 1
         let id = nextRun
-        for _ in 0..<leadingDroppedReplies { waiters.append(.dropped) }
+        if hasSetup { waiters.append(.setup(forRun: id)) }
         waiters.append(.run(id))
         lineSink.yield(QueuedLine(data: line, writeWaiterID: nil))
         onSent?()
@@ -322,9 +318,21 @@ actor TmuxControlClient {
                 return
             }
             switch waiters.removeFirst() {
-            case .tagged(let tag): eventSink.yield(.replied(tag: tag, reply))
-            case .run(let id): runs.removeValue(forKey: id)?.resume(returning: reply)
-            case .dropped: break
+            case .tagged(let tag):
+                eventSink.yield(.replied(tag: tag, reply))
+            case .run(let id):
+                runs.removeValue(forKey: id)?.resume(returning: reply)
+            case .dropped(let skipFollowingOnError):
+                if !reply.succeeded, skipFollowingOnError > 0 {
+                    waiters.removeFirst(min(skipFollowingOnError, waiters.count))
+                }
+            case .setup(let runID):
+                if !reply.succeeded {
+                    if case .run(let nextID)? = waiters.first, nextID == runID {
+                        waiters.removeFirst()
+                    }
+                    runs.removeValue(forKey: runID)?.resume(returning: reply)
+                }
             }
         case .output(let pane, let bytes):
             eventSink.yield(.output(pane: pane, bytes: bytes))
