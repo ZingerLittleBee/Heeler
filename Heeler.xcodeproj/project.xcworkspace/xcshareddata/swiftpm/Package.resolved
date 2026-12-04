@@ -1,5 +1,5 @@
 {
-  "originHash" : "bc9602b4a16aa09393f9e7dd1de001bfcfc3006af1757ee6ede95ea728fdc8d3",
+  "originHash" : "3f1d636903323754d4648f174913a76458d1d9d7540e9e8434d5b67063a48ef5",
   "pins" : [
     {
       "identity" : "displaylink",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ZingerLittleBee/heeler-overlay-natives.git",
       "state" : {
-        "revision" : "975582ad6611e286c3f49b8bc5191983fa7a29e3",
-        "version" : "1.1.0"
+        "revision" : "8ba2de9145808bc21fc0c5e80295c785d404e593",
+        "version" : "1.1.1"
       }
     },
     {
