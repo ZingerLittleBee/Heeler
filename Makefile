@@ -62,10 +62,12 @@ CI_APP_BUILD = -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
 	-destination 'generic/platform=iOS Simulator' ARCHS="$$(uname -m)" \
 	-derivedDataPath '$(CURDIR)/.ci/app-derived' \
 	-clonedSourcePackagesDirPath '$(CURDIR)/.ci/source-packages' \
+	-onlyUsePackageVersionsFromResolvedFile \
+	-enableCodeCoverage NO \
 	COMPILATION_CACHE_ENABLE_CACHING=YES \
 	'COMPILATION_CACHE_CAS_PATH=$(CURDIR)/.ci/app-compilation-cache' \
-	COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES \
-	GCC_GENERATE_DEBUGGING_SYMBOLS=NO COMPILER_INDEX_STORE_ENABLE=NO
+	GCC_GENERATE_DEBUGGING_SYMBOLS=NO COMPILER_INDEX_STORE_ENABLE=NO \
+	SWIFT_EMIT_LOC_STRINGS=NO ENABLE_DEBUG_DYLIB=NO ENABLE_PREVIEWS=NO
 
 .PHONY: build-ci-app-only
 build-ci-app-only: ## Compile the committed app and extensions, without the test bundle or a Simulator
@@ -77,19 +79,21 @@ build-ci-app: ## Compile the committed app, extensions and test bundle without r
 
 .PHONY: pack-ci-app-products pack-ci-package-products
 pack-ci-app-products: ## Archive build-ci-app's products for full verification's app workers
-	tar -cf '$(CURDIR)/.ci/app-products.tar' -C '$(CURDIR)/.ci/app-derived' Build/Products
+	bash -euo pipefail -c "cd '$(CURDIR)/.ci/app-derived' && set -- Build/Products/Heeler_*.xctestrun && test -f \"\$$1\" && tar -cf - \"\$$@\" Build/Products/Debug-iphonesimulator/Heeler.app | zstd -T0 -3 -f -o '$(CURDIR)/.ci/app-products.tar.zst'"
 
 pack-ci-package-products: ## Archive build-ci-package's products for full verification
-	tar -cf '$(CURDIR)/.ci/package-products.tar' -C '$(CURDIR)/.ci/package-derived' Build/Products
+	bash -euo pipefail -c "cd '$(CURDIR)/.ci/package-derived' && set -- Build/Products/HeelerSSH_*.xctestrun && test -f \"\$$1\" && tar -cf - \"\$$@\" Build/Products/Debug-iphonesimulator/HeelerSSHTests.xctest | zstd -T0 -3 -f -o '$(CURDIR)/.ci/package-products.tar.zst'"
 
 .PHONY: build-ci-package
 build-ci-package: ## Compile HeelerSSH and its tests without running tests or booting a Simulator
 	cd Packages/HeelerSSH && xcodebuild build-for-testing -scheme HeelerSSH \
 		-destination 'generic/platform=iOS Simulator' ARCHS="$$(uname -m)" \
 		-derivedDataPath '$(CURDIR)/.ci/package-derived' \
+		-enableCodeCoverage NO \
 		COMPILATION_CACHE_ENABLE_CACHING=YES \
 		'COMPILATION_CACHE_CAS_PATH=$(CURDIR)/.ci/app-compilation-cache' \
-		GCC_GENERATE_DEBUGGING_SYMBOLS=NO COMPILER_INDEX_STORE_ENABLE=NO
+		GCC_GENERATE_DEBUGGING_SYMBOLS=NO COMPILER_INDEX_STORE_ENABLE=NO \
+		SWIFT_EMIT_LOC_STRINGS=NO ENABLE_DEBUG_DYLIB=NO ENABLE_PREVIEWS=NO
 
 ifeq ($(strip $(TEST_XCTESTRUN)),)
 test-app: generate

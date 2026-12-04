@@ -351,6 +351,8 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: dev.bybee.heeler.tests
+        SWIFT_EMIT_LOC_STRINGS: "NO"
+        ENABLE_TESTABILITY: NO
     dependencies:
       - target: Heeler
       - package: HeelerSSH
@@ -369,6 +371,8 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: dev.bybee.heeler.live-tests
+        SWIFT_EMIT_LOC_STRINGS: "NO"
+        ENABLE_TESTABILITY: NO
     dependencies:
       - target: Heeler
       - package: HeelerSSH

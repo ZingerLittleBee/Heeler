@@ -43,26 +43,32 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ci/app-compilation-cache
-          key: ios-full-cas-v3-${{ runner.arch }}-${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.pbxproj', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift') }}-${{ github.sha }}
+          key: ios-full-cas-v4-${{ runner.arch }}-${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.pbxproj', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/NativeSupport/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS', 'Packages/HeelerSSH/Tests/**', 'Packages/HeelerOverlay/Sources/**', 'Packages/HeelerOverlay/NativeSupport/**', 'Sources/**', 'Tests/HeelerTests/**') }}
           restore-keys: |
-            ios-full-cas-v3-${{ runner.arch }}-${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.pbxproj', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift') }}-
-            ios-full-cas-v3-${{ runner.arch }}-
+            ios-deps-cas-v4-${{ runner.arch }}-${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/NativeSupport/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS', 'Packages/HeelerOverlay/Sources/**', 'Packages/HeelerOverlay/NativeSupport/**') }}
+            ios-deps-cas-v4-${{ runner.arch }}-
 
       - name: Build and pack app and HeelerSSH test products
         timeout-minutes: 45
         run: |
-          make verify-ssh-artifacts
-          make check-test-membership
+          make verify-ssh-artifacts &
+          verify_pid=$!
+          make check-test-membership &
+          membership_pid=$!
           make build-ci-app
+          make pack-ci-app-products &
+          pack_app_pid=$!
           make build-ci-package
-          make pack-ci-app-products
           make pack-ci-package-products
+          wait "$verify_pid"
+          wait "$membership_pid"
+          wait "$pack_app_pid"
 
       - name: Upload app build products
         uses: actions/upload-artifact@v4
         with:
           name: ios-ci-app-products-${{ github.run_id }}
-          path: .ci/app-products.tar
+          path: .ci/app-products.tar.zst
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
@@ -72,7 +78,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ios-ci-package-products-${{ github.run_id }}
-          path: .ci/package-products.tar
+          path: .ci/package-products.tar.zst
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
@@ -98,8 +104,8 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       HEELER_CI_SIMULATOR_OS: '27.2'
       HEELER_CI_APP_DERIVED_DATA_PATH: ${{ github.workspace }}/.ci/app-derived
-      HEELER_CI_APP_PRODUCTS_ARCHIVE: ${{ github.workspace }}/.ci/app-products/app-products.tar
-      HEELER_CI_PACKAGE_PRODUCTS_ARCHIVE: ${{ matrix.shard == 'session-weak' && format('{0}/.ci/package-products/package-products.tar', github.workspace) || '' }}
+      HEELER_CI_APP_PRODUCTS_ARCHIVE: ${{ github.workspace }}/.ci/app-products/app-products.tar.zst
+      HEELER_CI_PACKAGE_PRODUCTS_ARCHIVE: ${{ matrix.shard == 'session-weak' && format('{0}/.ci/package-products/package-products.tar.zst', github.workspace) || '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
