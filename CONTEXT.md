@@ -790,6 +790,8 @@ the current pane's directory (in a herdr-core derived Workspace, the
 Workspace's own directory, so the new Terminal stays in it), and its handle,
 like the message-jump buttons, is long-pressed to slide it along the terminal's edge and rests where it was
 left;
+in Chat, Terminals in the top More menu opens the same Workspace Terminals as a
+full-screen grid of screen previews, read only while the grid is open;
 the Console's Terminals tab shows the ordinary panes of the same inventory as
 Workspace cards, By Workspace or By Host, with New Terminal on each card.
 Discovery is independent of loading: only selecting a terminal opens its PTY.

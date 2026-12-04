@@ -86,8 +86,9 @@ struct AgentChatSurfaceView: View {
     @State private var agyModels: [AgyModelCatalog.Choice] = []
     private var codexModelCatalog: CodexModelCatalog { chat?.codexModelCatalog ?? .fallback }
     @State private var permissionErrorMessage: String?
-    /// The Workspace drawer's panel, while the back header's menu owns it.
-    @State private var isHeaderDrawerOpen = false
+    @State private var isShowingTerminalOverview = false
+    @State private var terminalOverviewPick: TerminalOverviewPick?
+    @State private var terminalOverviewCarriesKeyboard = false
     /// The Background Work strip's height over the staging bar; zero while
     /// it lists nothing.
     @State private var backgroundWorkHeight: CGFloat = 0
@@ -235,6 +236,7 @@ struct AgentChatSurfaceView: View {
                 || isChoosingConversation
                 || conversationSwitch != nil
                 || previewedFile != nil
+                || isShowingTerminalOverview
                 || permissionErrorMessage != nil,
             isOnStage: { @MainActor in isOnStage() },
             toggleInputMode: nil,
@@ -299,6 +301,9 @@ struct AgentChatSurfaceView: View {
         }
         .fullScreenCover(item: $previewedFile) { preview in
             filePreview(preview)
+        }
+        .fullScreenCover(isPresented: $isShowingTerminalOverview, onDismiss: completeTerminalOverviewPick) {
+            terminalOverview
         }
         .alert("Couldn't Change Setting", isPresented: Binding(
             get: { permissionErrorMessage != nil },
@@ -480,17 +485,8 @@ struct AgentChatSurfaceView: View {
             }
         }
         .overlay {
-            if let workspaceDrawer {
-                let drawer = keyboardCarryingDrawer(workspaceDrawer).palette(themePalette)
-                // The back header's menu stands in for the edge handle
-                // while the header is out; folded, the handle comes back.
-                if isBackHeaderExpanded {
-                    drawer.openedFromHeader(
-                        $isHeaderDrawerOpen,
-                        panelTop: backHeaderTop + AgentDetailHeader.controlSize + 8)
-                } else {
-                    drawer
-                }
+            if let workspaceDrawer, !isBackHeaderExpanded {
+                keyboardCarryingDrawer(workspaceDrawer).palette(themePalette)
             }
         }
         // Above the staging bar, which stays next to the Composer it feeds.
@@ -582,9 +578,7 @@ struct AgentChatSurfaceView: View {
             .padding(.horizontal, 12)
             .padding(.top, backHeaderTop)
             .onChange(of: isBackHeaderExpanded) { _, expanded in
-                if !expanded {
-                    isHeaderDrawerOpen = false
-                } else if (sessionSettings?.model ?? "").isEmpty {
+                if expanded, (sessionSettings?.model ?? "").isEmpty {
                     Task { await readSessionSettingsFromScreen() }
                 }
             }
@@ -2392,6 +2386,56 @@ struct AgentChatSurfaceView: View {
         }
     }
 
+    @ViewBuilder
+    private var terminalOverview: some View {
+        if let workspaceDrawer {
+            let hostID = agent.hostID
+            WorkspaceTerminalOverview(
+                terminals: workspaceDrawer.terminals,
+                selectedPaneID: workspaceDrawer.selectedPaneID,
+                agentStatuses: Dictionary(
+                    console.agents.filter { $0.hostID == hostID }.map { ($0.agent.paneID, $0.agent.status) },
+                    uniquingKeysWith: { first, _ in first }),
+                screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
+                themeColors: themeColors,
+                isCreatingTerminal: workspaceDrawer.isCreatingTerminal,
+                readScreen: { [console] paneID in try await console.readTerminalScreen(paneID, on: hostID) },
+                onSelect: { target in
+                    terminalOverviewPick = .terminal(target)
+                    isShowingTerminalOverview = false
+                },
+                onNewTerminal: workspaceDrawer.onNewTerminal == nil ? nil : {
+                    terminalOverviewPick = .newTerminal
+                    isShowingTerminalOverview = false
+                },
+                onClose: { isShowingTerminalOverview = false })
+        } else {
+            Color.clear.onAppear { isShowingTerminalOverview = false }
+        }
+    }
+
+    private func completeTerminalOverviewPick() {
+        let pick = terminalOverviewPick
+        terminalOverviewPick = nil
+        guard let pick, let workspaceDrawer else { return }
+        let carriesKeyboard = terminalOverviewCarriesKeyboard
+        switch pick {
+        case .terminal(let target):
+            if carriesKeyboard {
+                if let agentID = target.agentID {
+                    if agentID != agent.id { keyboardHandoff.arm(for: agentID, mode: .text) }
+                } else {
+                    keyboardHandoff.armShellTerminal()
+                }
+            }
+            workspaceDrawer.onSelect(target)
+        case .newTerminal:
+            guard let onNewTerminal = workspaceDrawer.onNewTerminal else { return }
+            if carriesKeyboard { keyboardHandoff.armShellTerminal() }
+            onNewTerminal()
+        }
+    }
+
     private func keyboardCarryingDrawer(_ drawer: WorkspaceTerminalDrawer) -> WorkspaceTerminalDrawer {
         var carrying = drawer
         let onSelect = drawer.onSelect
@@ -2447,10 +2491,9 @@ struct AgentChatSurfaceView: View {
                 id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle",
                 showsInRow: true
             ) {
-                withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
-                    isBackHeaderExpanded = true
-                    isHeaderDrawerOpen.toggle()
-                }
+                terminalOverviewCarriesKeyboard = keyboardIsUp
+                composerKeyboardDismissRequest += 1
+                isShowingTerminalOverview = true
             })
         }
         if let showChanges {

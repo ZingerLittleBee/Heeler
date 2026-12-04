@@ -1384,6 +1384,10 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         try await chatTyping(at: paneID).readScreen()
     }
 
+    func readTerminalScreen(_ paneID: String) async throws -> ANSIScreen {
+        try await capturePaneScreen(paneID)
+    }
+
     func sendAgentKeys(_ keys: [String], to paneID: String) async throws {
         try await chatTyping(at: paneID).press(keys)
     }

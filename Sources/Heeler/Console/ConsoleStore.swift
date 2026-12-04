@@ -1237,6 +1237,10 @@ final class ConsoleStore {
         return try await projection(for: hostID).readAgentScreen(paneID)
     }
 
+    func readTerminalScreen(_ paneID: String, on hostID: Host.ID) async throws -> ANSIScreen {
+        try await projection(for: hostID).readTerminalScreen(paneID)
+    }
+
     /// Presses keys in the Agent's program (`agent.send_keys`): a Blocked
     /// card's answers and the Agent controls, never through the Attach PTY.
     func sendAgentKeys(
