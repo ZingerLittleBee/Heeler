@@ -333,21 +333,38 @@ final class HostHelperStore {
         let installer = installer(transport)
         let paths = tmuxPaths()
         let socket = rexSocket()
+        var effectiveReading = knownReading
         var installedReading: HostHelperReading?
+        var didInstall = false
         do {
-            let installed = try await installer.install(
-                over: knownReading,
-                bundle: try bundle(),
-                tmuxPaths: paths,
-                rexSocket: socket)
-            installedReading = try await installer.confirmingHealth(of: installed)
+            if requireUpdate, effectiveReading == nil {
+                var current = try await installer.read()
+                if current.installAction != .update && !(repairing && current.installAction == .repair) {
+                    current = try await installer.confirmingHealth(of: current)
+                }
+                effectiveReading = current
+                if current.installAction != .update && !(repairing && current.installAction == .repair) {
+                    installedReading = current
+                }
+            }
+            if installedReading == nil {
+                let installed = try await installer.install(
+                    over: effectiveReading,
+                    bundle: try bundle(),
+                    tmuxPaths: paths,
+                    rexSocket: socket)
+                installedReading = try await installer.confirmingHealth(of: installed)
+                didInstall = true
+            }
         } catch {
             failure = Self.message(for: error)
         }
         actionsDone += 1
         if let installedReading {
-            syncedTmuxPaths = paths
-            syncedRexSocket = socket.flatMap { $0.isWindowsPipe ? nil : $0 }
+            if didInstall {
+                syncedTmuxPaths = paths
+                syncedRexSocket = socket.flatMap { $0.isWindowsPipe ? nil : $0 }
+            }
             adopt(installedReading)
         } else {
             await readAfterFailure(over: transport)

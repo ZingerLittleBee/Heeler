@@ -981,7 +981,8 @@ struct HostHelperBinaryScript: Sendable, Equatable {
                 + "__h_service_node=$(launchctl print \"user/$(id -u </dev/null)/\(qLabel)\" </dev/null 2>/dev/null | sed -n 's/^\tprogram = //p'); "
                 + "else case \"$XDG_CONFIG_HOME\" in /*) __h_config=\"$XDG_CONFIG_HOME\";; *) __h_config=\"$HOME/.config\";; esac; "
                 + "__h_service_node=$(sed -n 's/^ExecStart=\"\\(.*\\)\" \".*$/\\1/p' \"$__h_config/systemd/user/\(qUnit)\" </dev/null 2>/dev/null | sed 's/%%/%/g; s/\\$\\$/$/g'); fi",
-            "__h_node_line=$( ( \(nodeSearch) ) </dev/null )",
+            "__h_find_node() ( \(nodeSearch) )",
+            "__h_node_line=$(__h_find_node </dev/null)",
             "case \"$__h_node_line\" in "
                 + "\"node \"*) __h_node=\"${__h_node_line#node }\" ;; "
                 + "\"node-old \"*) cat >/dev/null 2>&1; printf 'fast-error node-old %s\\n' \"${__h_node_line#node-old }\"; printf '%s end\\n' \(qNonce); exit 0 ;; "
@@ -1416,8 +1417,13 @@ const rawIn = fs.readFileSync(0);
       fail('step plist', err.message);
     }
     let bs = runCmd('launchctl', ['bootstrap', launchdDomain, launchAgentFile], launchdEnv);
-    if (bs.status === 5 && !stoppedAlready) {
+    if ((bs.status === 5 || bs.status === 37) && !stoppedAlready) {
       runCmd('launchctl', ['bootout', launchdService], launchdEnv);
+      stoppedAlready = true;
+    }
+    const bootstrapDeadline = Date.now() + 1500;
+    while ((bs.status === 5 || bs.status === 37) && Date.now() < bootstrapDeadline) {
+      await new Promise((r) => setTimeout(r, 50));
       bs = runCmd('launchctl', ['bootstrap', launchdDomain, launchAgentFile], launchdEnv);
     }
     if (bs.status !== 0) {
