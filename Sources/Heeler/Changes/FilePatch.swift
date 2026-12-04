@@ -19,27 +19,32 @@ struct FilePatchRequest: Sendable, Equatable {
     let originalPath: Data?
     let isUntracked: Bool
     let limit: Limit
+    let revisions: CommitRevisions?
 
     init(
         topLevel: Data, path: Data, originalPath: Data? = nil,
-        isUntracked: Bool, limit: Limit = .initial
+        isUntracked: Bool, limit: Limit = .initial, revisions: CommitRevisions? = nil
     ) {
         self.topLevel = topLevel
         self.path = path
         self.originalPath = originalPath
-        self.isUntracked = isUntracked
+        self.isUntracked = isUntracked && revisions == nil
         self.limit = limit
+        self.revisions = revisions
     }
 
     /// Status collapses untracked directories. They must be expanded before
     /// an individual file can be read against the empty file.
-    init?(file: ChangedFile, checkout: CheckoutLocation, limit: Limit = .initial) {
+    init?(
+        file: ChangedFile, checkout: CheckoutLocation, limit: Limit = .initial,
+        revisions: CommitRevisions? = nil
+    ) {
         guard !(file.kind == .untracked && file.path.last == UInt8(ascii: "/")) else {
             return nil
         }
         self.init(
             topLevel: checkout.topLevel, path: file.path, originalPath: file.originalPath,
-            isUntracked: file.kind == .untracked, limit: limit)
+            isUntracked: file.kind == .untracked, limit: limit, revisions: revisions)
     }
 }
 

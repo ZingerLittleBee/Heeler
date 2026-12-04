@@ -36,6 +36,10 @@ protocol HostProjectReading: Sendable {
     /// for a rename and an empty-file comparison for an untracked file.
     /// Transports without Host git throw `ChangesReadError.unavailable`.
     func readFilePatch(_ request: FilePatchRequest) async throws -> FilePatch
+
+    func readCommitLog(_ request: CommitLogRequest) async throws -> CommitLogPage
+
+    func readCommit(_ request: CommitDetailRequest) async throws -> CommitDetail
 }
 
 /// The Git and home-directory operations used to create and inspect linked checkouts.
@@ -235,6 +239,14 @@ extension HostServices {
 
     /// A transport without Host commands cannot read a file's patch.
     func readFilePatch(_ request: FilePatchRequest) async throws -> FilePatch {
+        throw ChangesReadError.unavailable
+    }
+
+    func readCommitLog(_ request: CommitLogRequest) async throws -> CommitLogPage {
+        throw ChangesReadError.unavailable
+    }
+
+    func readCommit(_ request: CommitDetailRequest) async throws -> CommitDetail {
         throw ChangesReadError.unavailable
     }
 

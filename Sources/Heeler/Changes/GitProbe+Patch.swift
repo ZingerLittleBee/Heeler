@@ -17,8 +17,20 @@ extension GitProbe {
         var body = Data("top=".utf8)
         body.append(singleQuoted(request.topLevel))
         body.append(Data("\n".utf8))
-        if !request.isUntracked { body.append(Data("b=$(base \"$top\")\n".utf8)) }
-        let base = request.isUntracked ? "--no-index" : "\"$b\""
+        if let revisions = request.revisions {
+            body.append(Data("b=".utf8))
+            if let parent = revisions.base {
+                body.append(singleQuoted(Data(parent.utf8)))
+            } else {
+                body.append(Data("$(g -C \"$top\" hash-object -t tree /dev/null)".utf8))
+            }
+            body.append(Data("\nc=".utf8))
+            body.append(singleQuoted(Data(revisions.commit.utf8)))
+            body.append(Data("\n".utf8))
+        } else if !request.isUntracked {
+            body.append(Data("b=$(base \"$top\")\n".utf8))
+        }
+        let base = request.isUntracked ? "--no-index" : request.revisions == nil ? "\"$b\"" : "\"$b\" \"$c\""
         let options = request.isUntracked ? " -- /dev/null " : " --find-renames --submodule=short -- "
         body.append(Data(
             "sec \(request.limit.byteCount) \(SectionName.patch) g -C \"$top\" diff \(base) --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ -U3\(options)".utf8))

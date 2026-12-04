@@ -6,12 +6,21 @@ import SwiftUI
 /// `HeelerTerminalView` exists to guarantee.
 struct SnippetsManagementView: View {
     let store: SnippetStore
+    let onInsert: ((Snippet) -> Void)?
     @State private var query = ""
     @State private var editing: SnippetEditorTarget?
+    @State private var editMode: EditMode = .inactive
+    @Environment(\.dismiss) private var dismiss
+
+    init(store: SnippetStore, onInsert: ((Snippet) -> Void)? = nil) {
+        self.store = store
+        self.onInsert = onInsert
+    }
 
     var body: some View {
         NavigationStack {
             list
+                .environment(\.editMode, $editMode)
                 .navigationTitle("Snippets")
                 .navigationBarTitleDisplayMode(.inline)
                 .searchable(text: $query, prompt: String(localized: "Search Snippets"))
@@ -24,6 +33,16 @@ struct SnippetsManagementView: View {
                 }
                 .navigationDestination(item: $editing) { target in
                     SnippetEditorView(store: store, target: target)
+                }
+                .onChange(of: query.isEmpty) { _, isEmpty in
+                    if !isEmpty, editMode.isEditing {
+                        editMode = .inactive
+                    }
+                }
+                .onChange(of: store.snippets.isEmpty) { _, isEmpty in
+                    if isEmpty, editMode.isEditing {
+                        editMode = .inactive
+                    }
                 }
         }
     }
@@ -54,11 +73,32 @@ struct SnippetsManagementView: View {
                 ForEach(results) { @Sendable snippet in
                     MainActorContent {
                         Button {
-                            editing = .existing(snippet)
+                            if editMode.isEditing {
+                                editing = .existing(snippet)
+                            } else if let onInsert {
+                                onInsert(snippet)
+                                dismiss()
+                            } else {
+                                editing = .existing(snippet)
+                            }
                         } label: {
                             SnippetRow(snippet: snippet)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(snippet.displayTitle)
+                        .accessibilityHint(
+                            onInsert != nil && !editMode.isEditing
+                                ? String(localized: "Inserts this Snippet without sending it")
+                                : ""
+                        )
+                        .contextMenu {
+                            Button("Edit", systemImage: "pencil") {
+                                editing = .existing(snippet)
+                            }
+                            Button("Delete", systemImage: "trash", role: .destructive) {
+                                try? store.remove(snippet.id)
+                            }
+                        }
                     }
                 }
                 .onDelete { offsets in
@@ -90,13 +130,15 @@ private struct SnippetRow: View {
             Text(snippet.displayTitle)
                 .font(.body.weight(.medium))
                 .foregroundStyle(.primary)
-                .lineLimit(1)
+                .lineLimit(snippet.displaySubtitle == nil ? 3 : 1)
+                .multilineTextAlignment(.leading)
             if let subtitle = snippet.displaySubtitle {
                 Text(subtitle)
                     .font(.caption)
                     .fontDesign(.monospaced)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                    .multilineTextAlignment(.leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

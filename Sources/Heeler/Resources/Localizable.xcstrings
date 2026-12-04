@@ -18162,6 +18162,9 @@
         }
       }
     },
+    "Commit" : {},
+    "Commit %@" : {},
+    "Commits" : {},
     "Compaction cancelled" : {
       "localizations" : {
         "ja" : {
@@ -18254,6 +18257,7 @@
         }
       }
     },
+    "Compared with the first parent, %@." : {},
     "Complete" : {},
     "Completed" : {
       "comment" : "A subagent's recorded event",
@@ -18710,50 +18714,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在連線到 %@…"
-          }
-        }
-      }
-    },
-    "Connecting to the Host…" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストに接続中…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在连接主机…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在連線到主機…"
-          }
-        }
-      }
-    },
-    "Connecting to the Host… Showing saved messages." : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストに接続中… 保存済みのメッセージを表示しています。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在连接主机… 当前显示已保存的消息。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在連線到主機…顯示已儲存的訊息。"
           }
         }
       }
@@ -19620,6 +19580,7 @@
         }
       }
     },
+    "Copy Hash" : {},
     "Copy Hunk" : {
       "localizations" : {
         "ja" : {
@@ -19686,6 +19647,7 @@
         }
       }
     },
+    "Copy Message" : {},
     "Copy Node ID" : {
       "localizations" : {
         "ja" : {
@@ -20928,6 +20890,7 @@
       }
     },
     "Couldn't Import File" : {},
+    "Couldn't Load Earlier Commits" : {},
     "Couldn't Load Folders" : {
       "localizations" : {
         "ja" : {
@@ -21038,6 +21001,7 @@
         }
       }
     },
+    "Couldn't Read Commit" : {},
     "Couldn't Read Diff" : {
       "localizations" : {
         "ja" : {
@@ -21060,6 +21024,7 @@
         }
       }
     },
+    "Couldn't Read History" : {},
     "Couldn't Read This Folder" : {
       "localizations" : {
         "ja" : {
@@ -28204,6 +28169,7 @@
         }
       }
     },
+    "Git didn't report which commit HEAD points at." : {},
     "Git's ownership protection refused this Checkout because it belongs to another user account on the Host. Heeler doesn't bypass that protection." : {
       "localizations" : {
         "ja" : {
@@ -35453,6 +35419,7 @@
         }
       }
     },
+    "History" : {},
     "Hold to read a day" : {
       "localizations" : {
         "ja" : {
@@ -36913,6 +36880,7 @@
         }
       }
     },
+    "Insert Commit Reference" : {},
     "Insert Line Reference" : {
       "localizations" : {
         "ja" : {
@@ -40103,6 +40071,7 @@
         }
       }
     },
+    "Loading earlier commits…" : {},
     "Loading earlier messages" : {
       "localizations" : {
         "ja" : {
@@ -42892,6 +42861,7 @@
         }
       }
     },
+    "No Commits Yet" : {},
     "No Conversations Found" : {
       "localizations" : {
         "ja" : {
@@ -47275,6 +47245,7 @@
         }
       }
     },
+    "Open Commit %@" : {},
     "Open Devin’s message field in this terminal to send." : {},
     "Open Devin’s terminal for this action." : {},
     "Open Devin’s terminal to review this prompt." : {},
@@ -47346,6 +47317,7 @@
         }
       }
     },
+    "Open Latest Commit" : {},
     "Open Mission Control in the Droid terminal to view or manage missions." : {},
     "Open Settings" : {
       "localizations" : {
@@ -50548,6 +50520,7 @@
         }
       }
     },
+    "Parent" : {},
     "Parent folder" : {
       "localizations" : {
         "ja" : {
@@ -50570,6 +50543,7 @@
         }
       }
     },
+    "Parents" : {},
     "Passing" : {
       "localizations" : {
         "ja" : {
@@ -54112,6 +54086,8 @@
         }
       }
     },
+    "Reading commits…" : {},
+    "Reading commit…" : {},
     "Reading from the Host…" : {
       "localizations" : {
         "ja" : {
@@ -60797,6 +60773,7 @@
         }
       }
     },
+    "Show History" : {},
     "Show Host Issues" : {},
     "Show More" : {
       "localizations" : {
@@ -61323,6 +61300,7 @@
         }
       }
     },
+    "Showing the latest %@ commits. Older history stays on the Host." : {},
     "Showing what was read at %@." : {
       "localizations" : {
         "ja" : {
@@ -63136,6 +63114,7 @@
         }
       }
     },
+    "Start of history" : {},
     "Start or open a thread in this Amp terminal. Chat will follow it here." : {
       "localizations" : {
         "zh-Hans" : {
@@ -69878,6 +69857,7 @@
         }
       }
     },
+    "The Host took too long to answer." : {},
     "The Host took too long to fetch the worktree's starting commit." : {
       "localizations" : {
         "ja" : {
@@ -76939,6 +76919,7 @@
         }
       }
     },
+    "This branch's first commit will show here." : {},
     "This build is missing its licence notices. Please report it." : {
       "localizations" : {
         "ja" : {
@@ -78133,6 +78114,7 @@
         }
       }
     },
+    "This is a shallow clone. Earlier commits aren't on the Host." : {},
     "This is no longer the same linked worktree. Nothing was removed." : {
       "localizations" : {
         "ja" : {
@@ -87312,6 +87294,7 @@
         }
       }
     },
+    "merge" : {},
     "mise, Volta, fnm, nvm, asdf, nodenv, nvs, nodebrew, n, proto, pnpm, Homebrew, the SSH PATH, Nix, snap, MacPorts and the login shell" : {
       "localizations" : {
         "ja" : {
@@ -87995,6 +87978,7 @@
       }
     },
     "sync issue" : {},
+    "tag %@" : {},
     "tailcat address" : {
       "localizations" : {
         "ja" : {
