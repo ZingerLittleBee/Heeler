@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import HeelerSSH
+import Testing
 
 /// Shared policy for the disposable real-sshd fixtures.
 ///
@@ -77,4 +78,142 @@ enum RealSSHFixture {
 
 enum RealSSHFixtureError: Error {
     case malformedDeviceKeySeed
+}
+
+extension RealSSHFixture {
+    static let processGate = E2EConcurrencyGate(maxShared: 6)
+    static let staleSocketGate = E2EConcurrencyGate(maxShared: 1)
+    static let notificationGate = E2EConcurrencyGate(maxShared: 1)
+    static let openCodeGate = E2EConcurrencyGate(maxShared: 1)
+}
+
+struct E2EProcessExclusiveTrait: TestTrait {}
+struct E2EStaleSocketTrait: TestTrait {}
+struct E2ENotificationFilesTrait: TestTrait {}
+struct E2EOpenCodeStoreTrait: TestTrait {}
+
+struct E2ESuiteScope: SuiteTrait, TestTrait, TestScoping {
+    var isRecursive: Bool { true }
+
+    func provideScope(
+        for test: Test,
+        testCase: Test.Case?,
+        performing function: @Sendable () async throws -> Void
+    ) async throws {
+        guard testCase != nil else {
+            try await function()
+            return
+        }
+        if test.traits.contains(where: { $0 is E2EProcessExclusiveTrait }) {
+            try await RealSSHFixture.processGate.withExclusive {
+                try await function()
+            }
+            return
+        }
+        try await RealSSHFixture.processGate.withShared {
+            if test.traits.contains(where: { $0 is E2EStaleSocketTrait }) {
+                try await RealSSHFixture.staleSocketGate.withExclusive {
+                    try await function()
+                }
+            } else if test.traits.contains(where: { $0 is E2ENotificationFilesTrait }) {
+                try await RealSSHFixture.notificationGate.withExclusive {
+                    try await function()
+                }
+            } else if test.traits.contains(where: { $0 is E2EOpenCodeStoreTrait }) {
+                try await RealSSHFixture.openCodeGate.withExclusive {
+                    try await function()
+                }
+            } else {
+                try await function()
+            }
+        }
+    }
+}
+
+actor E2EConcurrencyGate {
+    private let maxShared: Int
+    private var activeShared = 0
+    private var activeExclusive = false
+    private var sharedWaiters: [CheckedContinuation<Void, Never>] = []
+    private var exclusiveWaiters: [CheckedContinuation<Void, Never>] = []
+
+    init(maxShared: Int = 4) {
+        self.maxShared = max(1, maxShared)
+    }
+
+    func acquireShared() async {
+        if !activeExclusive && exclusiveWaiters.isEmpty && activeShared < maxShared {
+            activeShared += 1
+            return
+        }
+        await withCheckedContinuation { continuation in
+            sharedWaiters.append(continuation)
+        }
+    }
+
+    func releaseShared() {
+        activeShared -= 1
+        drainWaiters()
+    }
+
+    func acquireExclusive() async {
+        if !activeExclusive && activeShared == 0 {
+            activeExclusive = true
+            return
+        }
+        await withCheckedContinuation { continuation in
+            exclusiveWaiters.append(continuation)
+        }
+    }
+
+    func releaseExclusive() {
+        activeExclusive = false
+        drainWaiters()
+    }
+
+    func withShared<T>(
+        isolation: isolated (any Actor)? = #isolation,
+        _ operation: () async throws -> T
+    ) async throws -> T {
+        await acquireShared()
+        do {
+            let value = try await operation()
+            await releaseShared()
+            return value
+        } catch {
+            await releaseShared()
+            throw error
+        }
+    }
+
+    func withExclusive<T>(
+        isolation: isolated (any Actor)? = #isolation,
+        _ operation: () async throws -> T
+    ) async throws -> T {
+        await acquireExclusive()
+        do {
+            let value = try await operation()
+            await releaseExclusive()
+            return value
+        } catch {
+            await releaseExclusive()
+            throw error
+        }
+    }
+
+    private func drainWaiters() {
+        if !activeExclusive && activeShared == 0 && !exclusiveWaiters.isEmpty {
+            activeExclusive = true
+            let next = exclusiveWaiters.removeFirst()
+            next.resume()
+            return
+        }
+        if !activeExclusive && exclusiveWaiters.isEmpty {
+            while activeShared < maxShared && !sharedWaiters.isEmpty {
+                activeShared += 1
+                let next = sharedWaiters.removeFirst()
+                next.resume()
+            }
+        }
+    }
 }

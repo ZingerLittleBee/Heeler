@@ -207,7 +207,7 @@ extension TmuxTransportE2ETests {
     /// after asking for bracketed paste and, for `mok2`, modifyOtherKeys 2.
     private func probePane(asking mode: String, on fixture: TmuxSSHFixture) async throws -> (pane: String, file: String) {
         let home = fixture.configuration.homePath
-        let program = "\(home)/bin/read-typed"
+        let program = "\(home)/bin/read-typed-\(fixture.socketName)"
         try await fixture.writeProgram(
             at: program,
             """
@@ -364,7 +364,7 @@ extension TmuxTransportE2ETests {
         to target: String, windowColumns: Int, windowRows: Int, on fixture: TmuxSSHFixture
     ) async throws -> DesktopClient {
         let home = fixture.configuration.homePath
-        let program = "\(home)/bin/desktop-client"
+        let program = "\(home)/bin/desktop-client-\(fixture.socketName)"
         try await fixture.writeProgram(
             at: program,
             """
@@ -481,74 +481,78 @@ extension TmuxTransportE2ETests {
             ("latest", false, false),
             ("smallest", false, false),
         ]
-        try await TmuxSSHFixture.with { fixture in
+        try await withThrowingTaskGroup(of: Void.self) { group in
             for scenario in cases {
-                try await fixture.reset()
-                try await fixture.startServer()
-                try await fixture.tmux(nil, "set-option", "-gw", "window-size", scenario.mode)
-                try await fixture.tmux(nil, "set-option", "-gw", "aggressive-resize", scenario.aggressive ? "on" : "off")
+                group.addTask {
+                    try await TmuxSSHFixture.with { fixture in
+                        try await fixture.startServer()
+                        try await fixture.tmux(nil, "set-option", "-gw", "window-size", scenario.mode)
+                        try await fixture.tmux(nil, "set-option", "-gw", "aggressive-resize", scenario.aggressive ? "on" : "off")
 
-                try await fixture.tmux(nil, "new-session", "-d", "-s", "work", "-x", "150", "-y", "44", "/bin/cat")
-                let firstOther = "work:0"
-                let (pane, file) = try await followingPane(["new-window", "-d", "-t", "work:", "-n", "watched"], on: fixture)
-                _ = try await followingPane(["split-window", "-d", "-h", "-t", pane], on: fixture)
-                try await fixture.tmux(nil, "new-window", "-d", "-t", "work:", "-n", "third", "/bin/cat")
-                let thirdOther = "work:2"
-                try await fixture.tmux(nil, "new-session", "-d", "-s", "side", "-x", "132", "-y", "38", "/bin/cat")
-                let sideOther = "side:0"
-                try await append("ready\\n", to: file, on: fixture)
-                try await waitUntilShown("ready", in: pane, on: fixture)
+                        try await fixture.tmux(nil, "new-session", "-d", "-s", "work", "-x", "150", "-y", "44", "/bin/cat")
+                        let firstOther = "work:0"
+                        let (pane, file) = try await followingPane(["new-window", "-d", "-t", "work:", "-n", "watched"], on: fixture)
+                        _ = try await followingPane(["split-window", "-d", "-h", "-t", pane], on: fixture)
+                        try await fixture.tmux(nil, "new-window", "-d", "-t", "work:", "-n", "third", "/bin/cat")
+                        let thirdOther = "work:2"
+                        try await fixture.tmux(nil, "new-session", "-d", "-s", "side", "-x", "132", "-y", "38", "/bin/cat")
+                        let sideOther = "side:0"
+                        try await append("ready\\n", to: file, on: fixture)
+                        try await waitUntilShown("ready", in: pane, on: fixture)
 
-                let desktop: DesktopClient? =
-                    scenario.desktop
-                    ? try await attachDesktopClient(to: "work", windowColumns: 150, windowRows: 44, on: fixture)
-                    : nil
-                do {
-                    if scenario.desktop {
-                        try await fixture.eventually { try await windowDimensions(firstOther, on: fixture) == "150x44" }
+                        let desktop: DesktopClient? =
+                            scenario.desktop
+                            ? try await attachDesktopClient(to: "work", windowColumns: 150, windowRows: 44, on: fixture)
+                            : nil
+                        do {
+                            if scenario.desktop {
+                                try await fixture.eventually { try await windowDimensions(firstOther, on: fixture) == "150x44" }
+                            }
+                            let beforeFirst = try await windowDimensions(firstOther, on: fixture)
+                            let beforeThird = try await windowDimensions(thirdOther, on: fixture)
+                            let beforeSide = try await windowDimensions(sideOther, on: fixture)
+                            #expect(beforeFirst == "150x44")
+                            #expect(beforeThird == "150x44")
+                            #expect(beforeSide == "132x38")
+
+                            let transport = try await fixture.connectTmux(storedPaths: try fixture.paths())
+                            do {
+                                var req = TerminalAttachRequest(
+                                    target: .terminal(pane), surfaceHasHistory: false, cols: 42, rows: 14)
+                                req.coreID = try await fixture.serverInstance().id
+                                let session = try await transport.attachPane(pane, request: req)
+                                var output = session.output.makeAsyncIterator()
+                                _ = try await read(until: "ready", from: &output)
+
+                                let watched = try await placement(of: pane, on: fixture)
+                                #expect(watched.paneWidth <= 42 && watched.paneWidth >= 41)
+                                #expect(watched.paneHeight == 14)
+                                #expect(!watched.zoomed)
+
+                                let label = "\(scenario.mode) aggressive=\(scenario.aggressive) desktop=\(scenario.desktop)"
+                                #expect(try await windowDimensions(firstOther, on: fixture) == beforeFirst, Comment(rawValue: label))
+                                #expect(try await windowDimensions(thirdOther, on: fixture) == beforeThird, Comment(rawValue: label))
+                                #expect(try await windowDimensions(sideOther, on: fixture) == beforeSide, Comment(rawValue: label))
+
+                                await session.end()
+                                try await fixture.eventually { try await attachSessions(on: fixture).isEmpty }
+                                #expect(try await windowDimensions(firstOther, on: fixture) == beforeFirst, Comment(rawValue: label))
+                                #expect(try await windowDimensions(thirdOther, on: fixture) == beforeThird, Comment(rawValue: label))
+                                #expect(try await windowDimensions(sideOther, on: fixture) == beforeSide, Comment(rawValue: label))
+                                try await transport.close()
+                            } catch {
+                                try? await transport.close()
+                                throw error
+                            }
+                            await desktop?.stop()
+                        } catch {
+                            await desktop?.stop()
+                            throw error
+                        }
                     }
-                    let beforeFirst = try await windowDimensions(firstOther, on: fixture)
-                    let beforeThird = try await windowDimensions(thirdOther, on: fixture)
-                    let beforeSide = try await windowDimensions(sideOther, on: fixture)
-                    #expect(beforeFirst == "150x44")
-                    #expect(beforeThird == "150x44")
-                    #expect(beforeSide == "132x38")
-
-                    let transport = try await fixture.connectTmux(storedPaths: try fixture.paths())
-                    do {
-                        var req = TerminalAttachRequest(
-                            target: .terminal(pane), surfaceHasHistory: false, cols: 42, rows: 14)
-                        req.coreID = try await fixture.serverInstance().id
-                        let session = try await transport.attachPane(pane, request: req)
-                        var output = session.output.makeAsyncIterator()
-                        _ = try await read(until: "ready", from: &output)
-
-                        let watched = try await placement(of: pane, on: fixture)
-                        #expect(watched.paneWidth <= 42 && watched.paneWidth >= 41)
-                        #expect(watched.paneHeight == 14)
-                        #expect(!watched.zoomed)
-
-                        let label = "\(scenario.mode) aggressive=\(scenario.aggressive) desktop=\(scenario.desktop)"
-                        #expect(try await windowDimensions(firstOther, on: fixture) == beforeFirst, Comment(rawValue: label))
-                        #expect(try await windowDimensions(thirdOther, on: fixture) == beforeThird, Comment(rawValue: label))
-                        #expect(try await windowDimensions(sideOther, on: fixture) == beforeSide, Comment(rawValue: label))
-
-                        await session.end()
-                        try await fixture.eventually { try await attachSessions(on: fixture).isEmpty }
-                        #expect(try await windowDimensions(firstOther, on: fixture) == beforeFirst, Comment(rawValue: label))
-                        #expect(try await windowDimensions(thirdOther, on: fixture) == beforeThird, Comment(rawValue: label))
-                        #expect(try await windowDimensions(sideOther, on: fixture) == beforeSide, Comment(rawValue: label))
-                        try await transport.close()
-                    } catch {
-                        try? await transport.close()
-                        throw error
-                    }
-                    await desktop?.stop()
-                } catch {
-                    await desktop?.stop()
-                    throw error
                 }
             }
+            try await group.waitForAll()
         }
     }
 
@@ -661,7 +665,7 @@ extension TmuxTransportE2ETests {
         try await TmuxSSHFixture.with { fixture in
             try await fixture.startServer()
             let home = fixture.configuration.homePath
-            let program = "\(home)/bin/claude.py"
+            let program = "\(home)/bin/\(fixture.socketName)/claude.py"
             try await fixture.writeProgram(
                 at: program,
                 """
@@ -704,7 +708,7 @@ extension TmuxTransportE2ETests {
         try await TmuxSSHFixture.with { fixture in
             try await fixture.startServer()
             let home = fixture.configuration.homePath
-            let program = "\(home)/bin/claude.py"
+            let program = "\(home)/bin/\(fixture.socketName)/claude.py"
             try await fixture.writeProgram(
                 at: program,
                 """
@@ -1537,7 +1541,7 @@ extension TmuxTransportE2ETests {
                     try await windowDimensions("main:0", on: fixture) == "112x34"
                 }
                 let home = fixture.configuration.homePath
-                let program = "\(home)/bin/claude.py"
+                let program = "\(home)/bin/\(fixture.socketName)/claude.py"
                 try await fixture.writeProgram(
                     at: program,
                     """

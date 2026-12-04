@@ -8,7 +8,7 @@ import Testing
     .enabled(
         if: RealSSHFixture.gate(HeelerSSHTransportBehaviorEnvironment.current != nil),
         "requires the disposable direct and Jump Host fixtures"),
-    .serialized,
+    E2ESuiteScope(),
     .timeLimit(.minutes(2)))
 struct ImageStagingE2ETests {
     @Test func directStagingStreamsPrivateFileAndAtomicallyRenamesThePart() async throws {

@@ -10,7 +10,7 @@ import Testing
     .enabled(
         if: RealSSHFixture.gate(HeelerSSHTestEnvironment.isAvailable),
         "requires the disposable unprivileged sshd fixture"),
-    .serialized)
+    E2ESuiteScope())
 struct HeelerSSHSessionE2ETests {
     @Test("handshake exposes the negotiated Host Key before authentication")
     func handshakeReturnsHostKeyBeforeAuthentication() async throws {
@@ -338,7 +338,7 @@ struct HeelerSSHSessionE2ETests {
     .enabled(
         if: RealSSHFixture.gate(HeelerSSHTestEnvironment.isAvailable),
         "requires the disposable unprivileged sshd fixture"),
-    .serialized,
+    E2ESuiteScope(),
     .timeLimit(.minutes(1)))
 struct HeelerSSHPTYE2ETests {
     @Test("PTY exec preserves raw IO, merged output, geometry, and exit status")

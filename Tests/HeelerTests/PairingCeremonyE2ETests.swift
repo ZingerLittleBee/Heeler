@@ -17,7 +17,8 @@ import Testing
     .enabled(
         if: RealSSHFixture.gate(PairingE2EEnvironment.isAvailable),
         "requires localhost sshd, an authorized Ed25519 test key, node, and the plugin checkout"),
-    .serialized)
+    .serialized,
+    E2ESuiteScope())
 struct PairingCeremonyE2ETests {
     @Test func fullCeremonyEnrollsTheDeviceKeyAndVerifies() async throws {
         let environment = try #require(PairingE2EEnvironment.current)

@@ -10,7 +10,6 @@ extension HeelerSSHTransportBehaviorE2ETests {
         var settings = environment.directSettings()
         settings.gitExecTimeout = .seconds(120)
         let transport = try await Self.connectTransport(settings: settings)
-        defer { Task { try? await transport.close() } }
         let root = try #require(
             RemoteShellPath.quotedAbsolute(
                 environment.homePath + "/changes-untracked-" + UUID().uuidString))
@@ -21,11 +20,13 @@ extension HeelerSSHTransportBehaviorE2ETests {
             """.utf8)
         do {
             try await listSeededDirectory(on: transport, root: root)
+            _ = try await transport.runGitScript(cleanup)
+            try await transport.close()
         } catch {
             _ = try? await transport.runGitScript(cleanup)
+            try? await transport.close()
             throw error
         }
-        _ = try await transport.runGitScript(cleanup)
     }
 
     private func listSeededDirectory(on transport: HeelerSSHTransport, root: String) async throws {

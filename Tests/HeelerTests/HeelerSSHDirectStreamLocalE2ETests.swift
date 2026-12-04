@@ -10,7 +10,7 @@ import Testing
     .enabled(
         if: RealSSHFixture.gate(DirectStreamLocalTestEnvironment.current != nil),
         "requires the disposable stream-local fixture"),
-    .serialized)
+    E2ESuiteScope())
 struct HeelerSSHDirectStreamLocalE2ETests {
     @Test("partial request writes and response reads complete one line")
     func partialReadsAndWritesComplete() async throws {
@@ -101,7 +101,7 @@ struct HeelerSSHDirectStreamLocalE2ETests {
         try await transport.close()
     }
 
-    @Test("stale socket reports the honest combined cause")
+    @Test("stale socket reports the honest combined cause", E2EStaleSocketTrait())
     func staleSocketMapsToCombinedFailure() async throws {
         let environment = try #require(DirectStreamLocalTestEnvironment.current)
         let connection = try await environment.deviceKeyConnection(to: environment.endpoint)

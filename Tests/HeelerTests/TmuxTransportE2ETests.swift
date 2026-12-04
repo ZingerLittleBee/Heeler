@@ -9,11 +9,11 @@ import Testing
 /// in the fixture account's own tmux directory. The one launch that starts a
 /// server is Linux New Workspace, and only that test lets it.
 @Suite("tmux real SSH", .enabled(if: RealSSHFixture.gate(TmuxSSHFixture.isConfigured),
-    "requires scripts/fixtures/tmux-ssh.py"), .serialized)
+    "requires scripts/fixtures/tmux-ssh.py"), E2ESuiteScope())
 struct TmuxTransportE2ETests {
     @Test("connecting and detecting start no server, with a configuration that creates a session on start")
     func neverStartsAServer() async throws {
-        try await TmuxSSHFixture.with { fixture in
+        try await TmuxSSHFixture.withExclusive { fixture in
             try await fixture.writeFile(
                 at: "\(fixture.configuration.homePath)/.tmux.conf", "new-session -d -s made-by-the-configuration")
 
@@ -43,7 +43,7 @@ struct TmuxTransportE2ETests {
 
     @Test("detection offers tmux with its version and only the sockets a server answers on")
     func detectionOffersAnsweringSockets() async throws {
-        try await TmuxSSHFixture.with { fixture in
+        try await TmuxSSHFixture.withExclusive { fixture in
             let killed = "k" + fixture.socketName.dropFirst()
             try await fixture.startServer()
             try await fixture.startServer(TmuxSocketName.defaultName)
@@ -104,7 +104,7 @@ struct TmuxTransportE2ETests {
 
     @Test("a stored executable that moved is resolved again on the next connection")
     func resolvesAgainAfterTheExecutableMoved() async throws {
-        try await TmuxSSHFixture.with { fixture in
+        try await TmuxSSHFixture.withExclusive { fixture in
             try await fixture.startServer()
             // The Host's tmux was somewhere else when it was confirmed.
             let former = "\(fixture.configuration.homePath)/former/bin/tmux"
@@ -133,7 +133,7 @@ struct TmuxTransportE2ETests {
 
     @Test("a Host with a server reads connected, and one whose server stopped or was killed reads not running")
     func readsConnectedAndNoServerRunning() async throws {
-        try await TmuxSSHFixture.with { fixture in
+        try await TmuxSSHFixture.withExclusive { fixture in
             let paths = try fixture.paths()
             try await fixture.startServer()
             let first = try await fixture.serverInstance()
@@ -163,7 +163,7 @@ struct TmuxTransportE2ETests {
 
     @Test("a tmux older than 3.3 reads Update required, naming the version found")
     func readsUpdateRequired() async throws {
-        try await TmuxSSHFixture.with { fixture in
+        try await TmuxSSHFixture.withExclusive { fixture in
             try await fixture.startServer()
             try await fixture.withStandInTmux(versionLine: "tmux 3.2a") {
                 let read = try await fixture.read()
@@ -185,7 +185,7 @@ struct TmuxTransportE2ETests {
 
     @Test("a Host with no tmux reads not installed, and finds it again once it is there")
     func readsNotInstalled() async throws {
-        try await TmuxSSHFixture.with { fixture in
+        try await TmuxSSHFixture.withExclusive { fixture in
             try await fixture.startServer()
             let paths = try fixture.paths()
             try await fixture.hidingTmux {
@@ -202,7 +202,7 @@ struct TmuxTransportE2ETests {
 
     @Test("a Host session waits for a server on the connection it has, then keeps the paths it resolved")
     func aHostSessionWaitsForAServer() async throws {
-        try await TmuxSSHFixture.with { fixture in
+        try await TmuxSSHFixture.withExclusive { fixture in
             let paths = try fixture.paths()
             let dials = Mutex(0)
             let updates = Mutex<[TmuxHostSessionUpdate]>([])
@@ -339,21 +339,18 @@ struct TmuxTransportE2ETests {
                 // The loop is one of the connection's four ordinary sessions.
                 #expect(await ssh.ordinarySessionChannelCountForTesting() == 1)
 
-                // It asks every second, and says nothing while nothing changed.
-                try await Task.sleep(for: .milliseconds(2500))
+                try await Task.sleep(for: .milliseconds(1300))
                 #expect(loop.count == 1)
 
-                // Two words, which tmux runs itself: the account's shell is not in between.
                 try await fixture.tmux(nil, "new-window", "-d", "-t", "main:", "-n", "build", "/bin/cat", "-u")
                 try await loop.eventually(fixture) {
                     $0.last?.panes.map(\.windowName) == ["first", "build"] && $0.last?.panes.last?.command == "cat"
                 }
-                // A new pane comes with what its foreground program was started as.
                 #expect(loop.last?.panes.last?.foregroundArguments == ["/bin/cat", "-u"])
                 #expect(loop.last?.panes.map(\.paneID) == ["%0", "%1"])
                 #expect(loop.last?.panes.map(\.windowIndex) == [0, 1])
                 let afterTheWindow = loop.count
-                try await Task.sleep(for: .milliseconds(2200))
+                try await Task.sleep(for: .milliseconds(1200))
                 #expect(loop.count == afterTheWindow)
 
                 try await fixture.tmux(nil, "rename-window", "-t", "main:1", "release")
@@ -428,7 +425,7 @@ struct TmuxTransportE2ETests {
 
     /// A program whose arguments name a known agent: `cat` under that name.
     private func agentProgram(_ name: String, on fixture: TmuxSSHFixture) async throws -> String {
-        let directory = "\(fixture.configuration.homePath)/agents"
+        let directory = "\(fixture.configuration.homePath)/agents-\(fixture.socketName)"
         let program = "\(directory)/\(name)"
         try await fixture.require(
             "mkdir -p \(GitProbe.singleQuoted(directory)) && ln -sf /bin/cat \(GitProbe.singleQuoted(program))")
@@ -547,7 +544,7 @@ struct TmuxTransportE2ETests {
 
     @Test("a variable set in the global and session environment is found by name")
     func aVariableSetInTheGlobalAndSessionEnvironmentIsFoundByName() async throws {
-        try await TmuxSSHFixture.with { fixture in
+        try await TmuxSSHFixture.withExclusive { fixture in
             try await fixture.startServer()
             let session = trimmed(
                 try await fixture.tmux(nil, "display-message", "-p", "-t", "main", "#{session_id}"))
@@ -666,7 +663,7 @@ struct TmuxTransportE2ETests {
 
     /// A directory that exists, which `new-window -c` and `new-session -c` require.
     private func workDirectory(on fixture: TmuxSSHFixture) async throws -> String {
-        let path = "\(fixture.configuration.homePath)/work"
+        let path = "\(fixture.configuration.homePath)/work-\(fixture.socketName)"
         try await fixture.require("mkdir -p \(GitProbe.singleQuoted(path))")
         return path
     }
@@ -730,7 +727,7 @@ struct TmuxTransportE2ETests {
 
     @Test("a new agent opens a detached window and the window ends when the agent exits")
     func aNewAgentLeavesTheCurrentWindowAndEndsWhenItExits() async throws {
-        try await TmuxSSHFixture.with { fixture in
+        try await TmuxSSHFixture.withExclusive { fixture in
             try await fixture.startServer()
             try await agentOnLoginPath(on: fixture)
             let directory = try await workDirectory(on: fixture)
@@ -906,7 +903,7 @@ struct TmuxTransportE2ETests {
 
     @Test("New Workspace on a stopped server follows the actual Host kernel")
     func newWorkspaceOnAStoppedServer() async throws {
-        try await TmuxSSHFixture.with { fixture in
+        try await TmuxSSHFixture.withExclusive { fixture in
             let kernel = trimmed(try await fixture.require("uname -s"))
             let directory = try await workDirectory(on: fixture)
             print("tmux New Workspace on a stopped server: \(kernel)")
@@ -956,7 +953,7 @@ struct TmuxTransportE2ETests {
 
     @Test("rename and close reach the session, the window and the pane")
     func renameAndCloseEndWhatTheyName() async throws {
-        try await TmuxSSHFixture.with { fixture in
+        try await TmuxSSHFixture.withExclusive { fixture in
             try await fixture.startServer()
             try await agentOnLoginPath(on: fixture)
             let directory = try await workDirectory(on: fixture)
@@ -1071,7 +1068,7 @@ struct TmuxTransportE2ETests {
     /// is the numbered one, found afterwards by `@heeler-worktree`.
     @Test("a named branch checks out under .heeler, numbers the session, and removal ends only that session")
     func aNamedBranchChecksOutUnderHeelerAndRemovalEndsOnlyThatSession() async throws {
-        try await TmuxSSHFixture.with { fixture in
+        try await TmuxSSHFixture.withExclusive { fixture in
             try await fixture.startServer()
             try await agentOnLoginPath(on: fixture)
             let home = fixture.configuration.homePath

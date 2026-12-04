@@ -7,11 +7,11 @@ import Testing
 /// The framed transport against a real core. The app never starts a core, so
 /// each test starts its own through the fixture's explicit, isolated start.
 @Suite("herdr-core real SSH", .enabled(if: RealSSHFixture.gate(CoreSSHFixture.isConfigured),
-    "requires scripts/fixtures/herdr-core-ssh.py"), .serialized)
+    "requires scripts/fixtures/herdr-core-ssh.py"), E2ESuiteScope())
 struct HerdrCoreTransportE2ETests {
     @Test("connecting never starts a core: unused, stopped and killed cores read not running")
     func neverStartsACoreAndReadsNotRunning() async throws {
-        try await CoreSSHFixture.with { fixture in
+        try await CoreSSHFixture.withExclusive { fixture in
             let processes = try await fixture.coreProcesses()
 
             // A session nobody has used.
@@ -96,7 +96,7 @@ struct HerdrCoreTransportE2ETests {
 
     @Test("no outcome falls back to the Herdr TUI server on the same machine")
     func noLegacyFallback() async throws {
-        try await CoreSSHFixture.with { fixture in
+        try await CoreSSHFixture.withExclusive { fixture in
             // The session name hc refuses goes nowhere, not to the other Server Kind.
             let refused = try await SSHTransportConnector().connectCore(
                 settings: fixture.settings(session: "../invalid-session"))
@@ -131,14 +131,7 @@ struct HerdrCoreTransportE2ETests {
             // A kept Terminal, so its holder brings the core back; then enough
             // events that a restarted core's count starts below this one's.
             let terminal = try await fixture.runTerminal(["/bin/sleep", "600"], keep: true)
-            for index in 0..<40 {
-                _ = try await fixture.rpc(
-                    "terminal.label",
-                    params: .object([
-                        "terminal": .string(terminal),
-                        "labels": .object(["heeler-e2e": .string("\(index)")]),
-                    ]))
-            }
+            try await fixture.labelMany(terminal, count: 40)
 
             let dials = CoreDialCount()
             let session = HerdrCoreHostSession(
@@ -262,7 +255,7 @@ struct HerdrCoreTransportE2ETests {
                 let programHears: @Sendable ([String]) async throws -> Void = { answers in
                     try await eventually {
                         session.send(Data("\n".utf8))
-                        try await Task.sleep(for: .milliseconds(200))
+                        try await Task.sleep(for: .milliseconds(50))
                         for answer in answers where await !collected.contains(answer) { return false }
                         return true
                     }
@@ -800,8 +793,21 @@ private struct CoreSSHFixture: Sendable {
         let sessionPrefix: String?
     }
 
+    private static let gate = E2EConcurrencyGate(maxShared: 4)
+
+    static var rawConfig: String? {
+        let env = ProcessInfo.processInfo.environment
+        if let dedicated = env["HEELER_CORE_E2E_CONFIG"], !dedicated.isEmpty {
+            return dedicated
+        }
+        if let fallback = env["HEELER_SSH_E2E_CONFIG"], !fallback.isEmpty {
+            return fallback
+        }
+        return nil
+    }
+
     static var isConfigured: Bool {
-        guard let raw = ProcessInfo.processInfo.environment["HEELER_SSH_E2E_CONFIG"],
+        guard let raw = rawConfig,
             let data = Data(base64Encoded: raw),
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return false }
@@ -838,7 +844,19 @@ private struct CoreSSHFixture: Sendable {
     }
 
     static func with(_ body: (CoreSSHFixture) async throws -> Void) async throws {
-        let raw = try #require(ProcessInfo.processInfo.environment["HEELER_SSH_E2E_CONFIG"])
+        try await gate.withShared {
+            try await runFixture(body)
+        }
+    }
+
+    static func withExclusive(_ body: (CoreSSHFixture) async throws -> Void) async throws {
+        try await gate.withExclusive {
+            try await runFixture(body)
+        }
+    }
+
+    private static func runFixture(_ body: (CoreSSHFixture) async throws -> Void) async throws {
+        let raw = try #require(rawConfig)
         let data = try #require(Data(base64Encoded: raw))
         let config = try JSONDecoder().decode(Configuration.self, from: data)
         let connection = try await connectSetupConnection(
@@ -967,6 +985,35 @@ private struct CoreSSHFixture: Sendable {
                 "terminal": .string(terminal),
                 "labels": .object(["herdr.space": .string(space), "herdr.tab": .string(tab)]),
             ]))
+    }
+
+    func labelMany(_ terminal: String, count: Int) async throws {
+        let script = """
+            import json, os, socket, sys
+            from pathlib import Path
+            lock = Path(os.environ["HOME"]) / ".local/state/herdr-core" / sys.argv[1] / "core.lock"
+            sock_path = lock.read_text()
+            terminal = sys.argv[2]
+            count = int(sys.argv[3])
+            for i in range(count):
+                line = json.dumps({"jsonrpc": "2.0", "id": str(i), "method": "terminal.label", "params": {"terminal": terminal, "labels": {"heeler-e2e": str(i)}}})
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                    s.settimeout(10)
+                    s.connect(sock_path)
+                    s.sendall(line.encode() + b"\\n")
+                    reply = bytearray()
+                    while b"\\n" not in reply:
+                        chunk = s.recv(65536)
+                        if not chunk:
+                            break
+                        reply += chunk
+                    parsed = json.loads(bytes(reply).split(b"\\n", 1)[0])
+                    if "result" not in parsed:
+                        raise SystemExit(f"label {i} failed: {parsed}")
+            """
+        let command = ["python3", "-c", script, session, terminal, "\(count)"]
+            .map(GitProbe.singleQuoted).joined(separator: " ")
+        _ = try await require(command)
     }
 
     func setDesktopDocument(_ value: JSONValue, version: Int) async throws {

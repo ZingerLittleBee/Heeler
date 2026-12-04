@@ -37,8 +37,21 @@ struct TmuxSSHFixture: Sendable {
         let execSocketDirectory: String
     }
 
+    private static let gate = E2EConcurrencyGate(maxShared: 4)
+
+    static var rawConfig: String? {
+        let env = ProcessInfo.processInfo.environment
+        if let dedicated = env["HEELER_TMUX_E2E_CONFIG"], !dedicated.isEmpty {
+            return dedicated
+        }
+        if let fallback = env["HEELER_SSH_E2E_CONFIG"], !fallback.isEmpty {
+            return fallback
+        }
+        return nil
+    }
+
     static var isConfigured: Bool {
-        guard let raw = ProcessInfo.processInfo.environment["HEELER_SSH_E2E_CONFIG"],
+        guard let raw = rawConfig,
             let data = Data(base64Encoded: raw),
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return false }
@@ -47,7 +60,6 @@ struct TmuxSSHFixture: Sendable {
 
     let configuration: Configuration
     let connection: SSHConnection
-    /// A socket name of this test's own.
     let socketName: String
 
     init(configuration: Configuration, connection: SSHConnection) {
@@ -57,42 +69,70 @@ struct TmuxSSHFixture: Sendable {
     }
 
     static func with(_ body: (TmuxSSHFixture) async throws -> Void) async throws {
-        let raw = try #require(ProcessInfo.processInfo.environment["HEELER_SSH_E2E_CONFIG"])
+        try await gate.withShared {
+            let config = try decodeConfiguration()
+            let connection = try await openControlConnection(config: config)
+            let fixture = TmuxSSHFixture(configuration: config, connection: connection)
+            do {
+                try await body(fixture)
+                try await fixture.cleanupOwnSockets()
+                try await connection.close(timeout: .seconds(3))
+            } catch {
+                if (try? await fixture.cleanupOwnSockets()) == nil {
+                    if let fallback = try? await openControlConnection(config: config) {
+                        let cleanupFixture = TmuxSSHFixture(configuration: config, connection: fallback)
+                        try? await cleanupFixture.cleanupOwnSockets()
+                        try? await fallback.close(timeout: .seconds(3))
+                    }
+                }
+                try? await connection.close(timeout: .seconds(3))
+                throw error
+            }
+        }
+    }
+
+    static func withExclusive(_ body: (TmuxSSHFixture) async throws -> Void) async throws {
+        try await gate.withExclusive {
+            let config = try decodeConfiguration()
+            let connection = try await openControlConnection(config: config)
+            let fixture = TmuxSSHFixture(configuration: config, connection: connection)
+            var enteredBody = false
+            do {
+                try await fixture.reset()
+                enteredBody = true
+                try await body(fixture)
+                try await fixture.reset()
+                try await connection.close(timeout: .seconds(3))
+            } catch {
+                if enteredBody {
+                    if (try? await fixture.reset()) == nil {
+                        if let cleanupConnection = try? await openControlConnection(config: config) {
+                            let cleanupFixture = TmuxSSHFixture(configuration: config, connection: cleanupConnection)
+                            try? await cleanupFixture.reset()
+                            try? await cleanupConnection.close(timeout: .seconds(3))
+                        }
+                    }
+                }
+                try? await connection.close(timeout: .seconds(3))
+                throw error
+            }
+        }
+    }
+
+    private static func decodeConfiguration() throws -> Configuration {
+        let raw = try #require(rawConfig)
         let data = try #require(Data(base64Encoded: raw))
         let config = try JSONDecoder().decode(Configuration.self, from: data)
-        // The fixture script refuses to start on anything else. Nothing below
-        // runs a tmux command unless every socket is the fixture's own.
         let root = URL(fileURLWithPath: config.homePath).deletingLastPathComponent().path
         for directory in [config.socketDirectory, config.execSocketDirectory] {
             guard directory.hasPrefix(root + "/"), !directory.hasPrefix("/tmp/tmux-"),
                 !directory.hasPrefix("/private/tmp/tmux-")
             else { throw TmuxSSHFailure.fixture("\(directory) is not a directory of the fixture's own") }
         }
-        let connection = try await openControlConnection(config: config)
-        let fixture = TmuxSSHFixture(configuration: config, connection: connection)
-        var enteredBody = false
-        do {
-            try await fixture.reset()
-            enteredBody = true
-            try await body(fixture)
-            try await fixture.reset()
-            try await connection.close(timeout: .seconds(3))
-        } catch {
-            if enteredBody {
-                if (try? await fixture.reset()) == nil {
-                    if let cleanupConnection = try? await openControlConnection(config: config) {
-                        let cleanupFixture = TmuxSSHFixture(configuration: config, connection: cleanupConnection)
-                        try? await cleanupFixture.reset()
-                        try? await cleanupConnection.close(timeout: .seconds(3))
-                    }
-                }
-            }
-            try? await connection.close(timeout: .seconds(3))
-            throw error
-        }
+        return config
     }
 
-    private static func openControlConnection(
+    fileprivate static func openControlConnection(
         config: Configuration, attempts: Int = 3
     ) async throws -> SSHConnection {
         let key = DeviceKey(privateKey: try RealSSHFixture.deviceKey(seed: config.deviceKeySeed))
@@ -438,6 +478,28 @@ struct TmuxSSHFixture: Sendable {
             try await Task.sleep(for: .milliseconds(50))
         }
         return try await tmuxProcesses().isEmpty
+    }
+
+    func cleanupOwnSockets() async throws {
+        let program = GitProbe.singleQuoted(configuration.tmuxExecutable)
+        let prefix = GitProbe.singleQuoted("\(configuration.socketDirectory)/\(socketName)")
+        try await require(
+            """
+            for f in \(prefix) \(prefix)-*; do
+                [ -S "$f" ] || continue
+                \(program) -N -S "$f" kill-server </dev/null >/dev/null 2>&1 &
+                kp=$!
+                i=0
+                while kill -0 "$kp" 2>/dev/null && [ "$i" -lt 30 ]; do
+                    sleep 0.05
+                    i=$((i + 1))
+                done
+                kill -KILL "$kp" 2>/dev/null || true
+                wait "$kp" 2>/dev/null || true
+                rm -f "$f"
+            done
+            true
+            """)
     }
 
     func eventually(

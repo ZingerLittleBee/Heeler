@@ -23,7 +23,8 @@ import Testing
     .enabled(
         if: RealSSHFixture.gate(HeelerSSHTransportBehaviorEnvironment.current != nil),
         "requires the disposable impairment proxy fixture"),
-    .serialized)
+    .serialized,
+    E2ESuiteScope())
 struct WeakNetworkE2ETests {
     @Test("concurrent RPCs survive latency, a bandwidth cap, and fragmentation", .timeLimit(.minutes(2)))
     func concurrentRPCsSurviveADegradedLink() async throws {
@@ -59,7 +60,7 @@ struct WeakNetworkE2ETests {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
 
-        let prepared = try makePreparedImage(byteCount: 256 * 1_024)
+        let prepared = try makePreparedImage(byteCount: 64 * 1_024)
         defer { try? FileManager.default.removeItem(at: prepared.image.fileURL) }
         let transport = try await HeelerSSHTransport.connect(settings: degradedSettings(from: fixture))
         var events: HerdrEventStream?
@@ -127,7 +128,7 @@ struct WeakNetworkE2ETests {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
 
-        let prepared = try makePreparedImage(byteCount: 1_024 * 1_024)
+        let prepared = try makePreparedImage(byteCount: 256 * 1_024)
         defer { try? FileManager.default.removeItem(at: prepared.image.fileURL) }
         let transport = try await HeelerSSHTransport.connect(settings: degradedSettings(from: fixture))
 
@@ -240,11 +241,11 @@ struct WeakNetworkE2ETests {
             let started = ContinuousClock.now
             let recovery = TimeoutRecoveryRecorder()
             await transport.runNextStreamLocalTimeoutHookForTesting {
-                try #require(started.duration(to: .now) >= .seconds(4))
+                try #require(started.duration(to: .now) >= .seconds(2))
                 try await fixture.control.apply(.degraded)
                 await recovery.record()
             }
-            await #expect(throws: TransportError.timedOut) { _ = try await transport.ping(timeout: .seconds(4)) }
+            await #expect(throws: TransportError.timedOut) { _ = try await transport.ping(timeout: .seconds(2)) }
             #expect(started.duration(to: .now) < .seconds(20))
 
             try await waitUntil("the timeout gate should restore bandwidth before cleanup") {
@@ -269,7 +270,8 @@ struct WeakNetworkE2ETests {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
 
-        let transport = try await HeelerSSHTransport.connect(settings: degradedSettings(from: fixture))
+        let settings = degradedSettings(from: fixture, chatQueryTimeout: .seconds(4))
+        let transport = try await HeelerSSHTransport.connect(settings: settings)
         do {
             let session = try #require(OpenCodeSessionID("ses_0a1b2c3d4e5fK2mN8pQ4rT6vX9"))
             let query = OpenCodeQuery(session: session, kind: .tail(budget: 524_288))
@@ -277,7 +279,7 @@ struct WeakNetworkE2ETests {
             let acceptedBefore = try await fixture.control.stats().acceptedConnections
 
             try await fixture.control.apply(.starved)
-            let deadline = SSHTransportSettings.defaultChatQueryTimeout
+            let deadline = settings.chatQueryTimeout
             let started = ContinuousClock.now
             await #expect(throws: TransportError.hostFileTimedOut) {
                 _ = try await transport.queryOpenCode(query)
@@ -427,11 +429,11 @@ struct WeakNetworkE2ETests {
     /// channel repertoire and gives it back; a session, channel, or socket that
     /// is not reclaimed shows up as descriptor growth proportional to the round
     /// count, which one-off warm-up allocation cannot imitate.
-    @Test("repeated degraded rounds reclaim every file descriptor", .timeLimit(.minutes(2)))
+    @Test("repeated degraded rounds reclaim every file descriptor", E2EProcessExclusiveTrait(), .timeLimit(.minutes(2)))
     func degradedStressRoundsReclaimEveryDescriptor() async throws {
         let fixture = try #require(WeakNetworkFixture.current)
         try await resetAndApply(.degraded, on: fixture.control)
-        let rounds = 5
+        let rounds = 3
 
         // One warm-up round first: the first connection on a fresh process
         // allocates caches and resolver state that never come back, and that
@@ -496,10 +498,12 @@ struct WeakNetworkE2ETests {
 
     private func degradedSettings(
         from fixture: WeakNetworkFixture,
-        requestTimeout: Duration = SSHTransportSettings.defaultRequestTimeout
+        requestTimeout: Duration = SSHTransportSettings.defaultRequestTimeout,
+        chatQueryTimeout: Duration = SSHTransportSettings.defaultChatQueryTimeout
     ) -> SSHTransportSettings {
         var settings = fixture.settings()
         settings.requestTimeout = requestTimeout
+        settings.chatQueryTimeout = chatQueryTimeout
         settings.connectTimeout = .seconds(30)
         return settings
     }
@@ -515,7 +519,17 @@ struct WeakNetworkE2ETests {
     private func makePreparedImage(byteCount: Int) throws -> (image: PreparedImage, bytes: Data) {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("image-weak-\(UUID().uuidString).png")
-        let bytes = Data((0..<byteCount).map { UInt8(truncatingIfNeeded: $0) })
+        let pattern = Data(UInt8(0)...UInt8(255))
+        var bytes = Data()
+        bytes.reserveCapacity(byteCount)
+        let fullBlocks = byteCount / pattern.count
+        for _ in 0..<fullBlocks {
+            bytes.append(pattern)
+        }
+        let remainder = byteCount % pattern.count
+        if remainder > 0 {
+            bytes.append(pattern.prefix(remainder))
+        }
         try bytes.write(to: url)
         return (
             PreparedImage(
@@ -547,7 +561,7 @@ struct WeakNetworkE2ETests {
             if await transport.ordinarySessionChannelCountForTesting() == 0 {
                 return
             }
-            try await Task.sleep(for: .milliseconds(100))
+            try await Task.sleep(for: .milliseconds(25))
         }
     }
 

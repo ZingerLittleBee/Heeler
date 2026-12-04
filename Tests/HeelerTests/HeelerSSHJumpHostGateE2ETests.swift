@@ -10,7 +10,7 @@ import Testing
     .enabled(
         if: RealSSHFixture.gate(HeelerSSHJumpHostTestEnvironment.current != nil),
         "requires the disposable two-sshd Jump Host fixture"),
-    .serialized)
+    E2ESuiteScope())
 struct HeelerSSHJumpHostGateE2ETests {
     @Test("protocol 17 ping traverses independent SSH hops")
     func protocolPingTraversesBothHops() async throws {

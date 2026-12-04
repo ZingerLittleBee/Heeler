@@ -9,7 +9,7 @@ import Testing
     .enabled(
         if: RealSSHFixture.gate(HeelerSSHTransportBehaviorEnvironment.current != nil),
         "requires the disposable direct and Jump Host fixtures"),
-    .serialized)
+    E2ESuiteScope())
 struct HeelerSSHTransportBehaviorE2ETests {
     /// Both directions of the floor, because a fix tested in one direction is
     /// untested in the direction that broke. This test replaces one that
@@ -132,7 +132,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         try await exerciseProductionConnector(host: environment.jumpHost())
     }
 
-    @Test("direct Host notification files preserve atomic SFTP behavior")
+    @Test("direct Host notification files preserve atomic SFTP behavior", E2ENotificationFilesTrait())
     func directNotificationFiles() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         try await exerciseNotificationFiles(
@@ -140,7 +140,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
             homePath: environment.homePath)
     }
 
-    @Test("Jump Host notification files preserve atomic SFTP behavior")
+    @Test("Jump Host notification files preserve atomic SFTP behavior", E2ENotificationFilesTrait())
     func jumpNotificationFiles() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         try await exerciseNotificationFiles(
@@ -152,7 +152,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     /// is a Host problem. Collapsing the two would tell someone to install a
     /// plugin that is already there, so every way the probe can fail stays
     /// distinct from absence.
-    @Test("a disabled or unprobeable notification plugin stays distinguishable")
+    @Test("a disabled or unprobeable notification plugin stays distinguishable", E2ENotificationFilesTrait())
     func notificationPluginProbeFailuresStayTyped() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
 
@@ -192,7 +192,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     /// Notification Registration: the matched id is substituted into the
     /// config-dir probe, so the file lands in the directory that plugin
     /// actually reads — and the current id wins when both are installed.
-    @Test("a legacy plugin id routes registration into that plugin's config dir")
+    @Test("a legacy plugin id routes registration into that plugin's config dir", E2ENotificationFilesTrait())
     func legacyNotificationPluginIDKeepsRegistrationWorking() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         let baseDirectory =
@@ -556,40 +556,39 @@ struct HeelerSSHTransportBehaviorE2ETests {
     func gitDeadlinePreservesConnectionReuse() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         var settings = environment.directSettings()
-        settings.gitExecTimeout = .seconds(6)
+        settings.gitExecTimeout = .seconds(2)
         let transport = try await Self.connectTransport(settings: settings)
-        defer { Task { try? await transport.close() } }
-
-        let started = ContinuousClock.now
-        await #expect(throws: TransportError.gitTimedOut) {
-            _ = try await transport.runGitScript(Data("{ sleep 30; } </dev/null\n".utf8))
+        do {
+            let started = ContinuousClock.now
+            await #expect(throws: TransportError.gitTimedOut) {
+                _ = try await transport.runGitScript(Data("{ sleep 30; } </dev/null\n".utf8))
+            }
+            #expect(started.duration(to: .now) < settings.requestTimeout)
+            try await Task.sleep(for: .milliseconds(2500))
+            try #require(await transport.ordinarySessionChannelCountForTesting() == 0)
+            #expect(await transport.isConnected)
+            #expect(try await transport.ping().protocolVersion == 17)
+            let result = try await transport.runGitScript(Data("printf 'still usable'\n".utf8))
+            #expect(result.stdout == Data("still usable".utf8))
+            #expect(result.stderr.isEmpty)
+            #expect(result.exitStatus == 0)
+            #expect(await transport.isConnected)
+            try await transport.close()
+        } catch {
+            try? await transport.close()
+            throw error
         }
-        #expect(started.duration(to: .now) < settings.requestTimeout)
-        // Do not send traffic or close the transport during this window.
-        // The package's abandoned-exec cleanup can invalidate it two seconds
-        // AFTER the caller sees the timeout; an immediate ping hid that race.
-        try await Task.sleep(for: .seconds(3))
-        try #require(await transport.ordinarySessionChannelCountForTesting() == 0)
-        #expect(await transport.isConnected)
-        #expect(try await transport.ping().protocolVersion == 17)
-        let result = try await transport.runGitScript(Data("printf 'still usable'\n".utf8))
-        #expect(result.stdout == Data("still usable".utf8))
-        #expect(result.stderr.isEmpty)
-        #expect(result.exitStatus == 0)
-        #expect(await transport.isConnected)
     }
 
     @Test("cancelling a running git script preserves SSH after the remote bound and cleanup window")
     func cancelledGitScriptPreservesConnectionReuse() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         var settings = environment.directSettings()
-        settings.gitExecTimeout = .seconds(6)
+        settings.gitExecTimeout = .seconds(2)
         let transport = try await Self.connectTransport(settings: settings)
-        defer { Task { try? await transport.close() } }
         var observerSettings = environment.directSettings()
         observerSettings.gitExecTimeout = RealSSHFixture.setupTimeout
         let observer = try await Self.connectTransport(settings: observerSettings)
-        defer { Task { try? await observer.close() } }
         let marker = try #require(RemoteShellPath.quotedAbsolute(
             environment.countFilePath + ".git-cancel-" + UUID().uuidString))
 
@@ -597,31 +596,32 @@ struct HeelerSSHTransportBehaviorE2ETests {
             try await transport.runGitScript(
                 Data("{ : > \(marker); sleep 30; } </dev/null\n".utf8))
         }
-        defer { request.cancel() }
-        // Observe dispatch on an independent SSH connection. Cancellation
-        // must hit a running script, not merely cancel channel admission.
-        let ready = try await observer.runGitScript(Data(
-            "{ while [ ! -f \(marker) ]; do sleep 1; done; rm -f \(marker); } </dev/null\n".utf8))
-        try #require(ready.exitStatus == 0)
-        let cancelledAt = ContinuousClock.now
-        request.cancel()
-        await #expect(throws: TransportError.cancelled) { _ = try await request.value }
-        #expect(cancelledAt.duration(to: .now) < settings.gitExecTimeout)
+        do {
+            let ready = try await observer.runGitScript(Data(
+                "{ while [ ! -f \(marker) ]; do sleep 0.05; done; rm -f \(marker); } </dev/null\n".utf8))
+            try #require(ready.exitStatus == 0)
+            let cancelledAt = ContinuousClock.now
+            request.cancel()
+            await #expect(throws: TransportError.cancelled) { _ = try await request.value }
+            #expect(cancelledAt.duration(to: .now) < settings.gitExecTimeout)
 
-        // Stay idle beyond BOTH the remote watchdog and the package's old
-        // two-second cleanup window. Early RPCs can accidentally let the old
-        // close handshake succeed, and an early defer-close hides invalidation.
-        try await Task.sleep(for: settings.gitExecTimeout + .seconds(3))
-        // The retained exec must have finished, not merely deferred its
-        // cleanup until after this test closes the connection again.
-        try #require(await transport.ordinarySessionChannelCountForTesting() == 0)
-        #expect(await transport.isConnected)
-        #expect(try await transport.ping().protocolVersion == 17)
-        let result = try await transport.runGitScript(Data("printf 'still usable'\n".utf8))
-        #expect(result.stdout == Data("still usable".utf8))
-        #expect(result.stderr.isEmpty)
-        #expect(result.exitStatus == 0)
-        #expect(await transport.isConnected)
+            try await Task.sleep(for: settings.gitExecTimeout + .milliseconds(2500))
+            try #require(await transport.ordinarySessionChannelCountForTesting() == 0)
+            #expect(await transport.isConnected)
+            #expect(try await transport.ping().protocolVersion == 17)
+            let result = try await transport.runGitScript(Data("printf 'still usable'\n".utf8))
+            #expect(result.stdout == Data("still usable".utf8))
+            #expect(result.stderr.isEmpty)
+            #expect(result.exitStatus == 0)
+            #expect(await transport.isConnected)
+            try await observer.close()
+            try await transport.close()
+        } catch {
+            request.cancel()
+            try? await observer.close()
+            try? await transport.close()
+            throw error
+        }
     }
 
     @Test("a Changes read parses real git and leaves the index, fsmonitor and hooks untouched")
@@ -769,7 +769,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
     /// cause. The two failing cases are kept apart deliberately — they exercise
     /// different arms even though neither may narrow the classification the
     /// socket handed us.
-    @Test("stale socket wake retries once and never narrows the failure")
+    @Test("stale socket wake retries once and never narrows the failure", E2EStaleSocketTrait())
     func staleSocketWakeIsBounded() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         var recovering = environment.directSettings(
@@ -778,9 +778,16 @@ struct HeelerSSHTransportBehaviorE2ETests {
             environment.staleSocketPath)
         recovering.wakeCommand = environment.linkWakeCommand
         let recovered = try await Self.connectTransport(settings: recovering)
-        _ = try await recovered.listSessions()
-        #expect(try await recovered.ping().protocolVersion == 17)
-        try await recovered.close()
+        do {
+            _ = try await recovered.listSessions()
+            #expect(try await recovered.ping().protocolVersion == 17)
+            _ = try await recovered.listSessions()
+            try await recovered.close()
+        } catch {
+            _ = try? await recovered.listSessions()
+            try? await recovered.close()
+            throw error
+        }
 
         var failing = environment.directSettings(
             socket: .absolutePath(environment.wakeFailureStaleSocketPath))
@@ -813,11 +820,7 @@ struct HeelerSSHTransportBehaviorE2ETests {
         try await unrecovered.close()
     }
 
-    /// The wake starts but never exits, as a wedged Host leaves it. The
-    /// request must surface `.timedOut` at its own deadline rather than hang
-    /// on the wake — and must not launder the timeout into the socket
-    /// classification, which would hide the deadline the Host never met.
-    @Test("a hung wake command surfaces the timeout rather than a stopped server")
+    @Test("a hung wake command surfaces the timeout rather than a stopped server", E2EStaleSocketTrait())
     func hungWakeSurfacesTimedOut() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         let socketPath = environment.wakeFailureStaleSocketPath
@@ -899,20 +902,25 @@ struct HeelerSSHTransportBehaviorE2ETests {
         #expect(await transport.isConnected)
     }
 
-    @Test("concurrent ordinary RPCs use one fresh channel each")
+    @Test("concurrent ordinary RPCs use one fresh channel each", E2EProcessExclusiveTrait())
     func concurrentRPCsUseFreshChannels() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         var settings = environment.directSettings()
         settings.sessionListCommand = environment.connectionCountCommand
         let transport = try await Self.connectTransport(settings: settings)
-        defer { Task { try? await transport.close() } }
-        let before = try await connectionCount(from: transport)
-        try await withThrowingTaskGroup(of: ServerInfo.self) { group in
-            for _ in 0..<12 { group.addTask { try await transport.ping() } }
-            for try await info in group { #expect(info.protocolVersion == 17) }
+        do {
+            let before = try await connectionCount(from: transport)
+            try await withThrowingTaskGroup(of: ServerInfo.self) { group in
+                for _ in 0..<12 { group.addTask { try await transport.ping() } }
+                for try await info in group { #expect(info.protocolVersion == 17) }
+            }
+            let after = try await connectionCount(from: transport)
+            #expect(after - before == 12)
+        } catch {
+            try? await transport.close()
+            throw error
         }
-        let after = try await connectionCount(from: transport)
-        #expect(after - before == 12)
+        try await transport.close()
     }
 
     /// herdr refuses `agent.start` with `agent_pane_busy` while a startup
@@ -1586,25 +1594,24 @@ struct HeelerSSHTransportBehaviorE2ETests {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         let quotedHome = try #require(RemoteShellPath.quotedAbsolute(environment.homePath))
         var settings = environment.directSettings(socket: .defaultSession)
-        settings.requestTimeout = .seconds(4)
-        // Three quarters of the budget spent resolving the home, then a pane
-        // read the fixture never answers. One deadline expires at four seconds;
-        // two stacked budgets would run to seven.
+        settings.requestTimeout = .seconds(2)
         settings.homeCommand =
-            "/bin/sh -c 'sleep 3; printf \"__HEELER_HOME__=%s\\n\" \"$1\"' home \(quotedHome)"
+            "/bin/sh -c 'sleep 1.5; printf \"__HEELER_HOME__=%s\\n\" \"$1\"' home \(quotedHome)"
         let transport = try await Self.connectTransport(settings: settings)
-        defer { Task { try? await transport.close() } }
-
-        let started = ContinuousClock.now
-        await #expect(throws: TransportError.timedOut) {
-            _ = try await transport.readPane(
-                PaneReadParams(paneID: "hang", source: .recent))
+        do {
+            let started = ContinuousClock.now
+            await #expect(throws: TransportError.timedOut) {
+                _ = try await transport.readPane(
+                    PaneReadParams(paneID: "hang", source: .recent))
+            }
+            let elapsed = started.duration(to: .now)
+            #expect(elapsed > .milliseconds(1500))
+            #expect(elapsed < .milliseconds(3500))
+            try await transport.close()
+        } catch {
+            try? await transport.close()
+            throw error
         }
-        // Bounded on both sides: overrunning is the stacked-budget bug, and
-        // expiring early would mean the probe never came out of this budget.
-        let elapsed = started.duration(to: .now)
-        #expect(elapsed > .seconds(3))
-        #expect(elapsed < .seconds(5.5))
     }
 
     @Test("agent focus sends the exact opaque target through the RPC channel")

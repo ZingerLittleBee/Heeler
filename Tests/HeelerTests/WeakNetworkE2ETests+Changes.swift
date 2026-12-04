@@ -33,18 +33,40 @@ extension WeakNetworkE2ETests {
                 "seed failed: \(String(decoding: seeded.stderr, as: UTF8.self))")
             let topLevel = try #require(
                 Self.markedValue("TOP", in: seeded.stdout), "the seed printed no top level")
-            let routes = [
+            let loopbackRoutes = [
                 LinkRoute(label: "loopback-direct", settings: environment.directSettings()),
                 LinkRoute(label: "loopback-jump", settings: environment.jumpSettings()),
+            ]
+            try await fixture.control.reset()
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for (index, route) in loopbackRoutes.enumerated() {
+                    group.addTask {
+                        try await readLargeChanges(
+                            over: route,
+                            fixture: fixture,
+                            topLevel: topLevel,
+                            reportSizes: index == 0)
+                    }
+                }
+                try await group.waitForAll()
+            }
+            let cellularRoutes = [
                 LinkRoute(label: "cellular-direct", settings: fixture.settings(), profile: .degraded),
                 LinkRoute(label: "cellular-jump", settings: fixture.jumpSettings(), profile: .degraded),
             ]
-            for (index, route) in routes.enumerated() {
-                try await readLargeChanges(
-                    over: route,
-                    fixture: fixture,
-                    topLevel: topLevel,
-                    reportSizes: index == 0)
+            try await fixture.control.reset()
+            try await fixture.control.apply(.degraded)
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for route in cellularRoutes {
+                    group.addTask {
+                        try await readLargeChanges(
+                            over: route,
+                            fixture: fixture,
+                            topLevel: topLevel,
+                            reportSizes: false)
+                    }
+                }
+                try await group.waitForAll()
             }
             try await fixture.control.reset()
             #expect(try await seeder.runGitScript(cleanup).exitStatus == 0)
@@ -81,6 +103,7 @@ extension WeakNetworkE2ETests {
         try await fixture.control.apply(.degraded)
         var settings = fixture.settings()
         settings.connectTimeout = .seconds(30)
+        settings.gitExecTimeout = .seconds(3)
         let capturedSettings = settings
         let dials = DialCounter()
         let session = EventsSession(
@@ -124,7 +147,7 @@ extension WeakNetworkE2ETests {
                     try await session.withTransport { try await $0.readChanges(request) }
                 },
                 gate: GitExecGate())
-            let deadline = SSHTransportSettings.defaultGitExecTimeout
+            let deadline = capturedSettings.gitExecTimeout
             let started = ContinuousClock.now
             await store.appear()
             let elapsed = started.duration(to: .now)
@@ -139,7 +162,7 @@ extension WeakNetworkE2ETests {
                     await (transport as? HeelerSSHTransport)?.ordinarySessionChannelCountForTesting()
                 }
                 if openExecs == 0 { break }
-                try await Task.sleep(for: .milliseconds(100))
+                try await Task.sleep(for: .milliseconds(25))
             }
             #expect(openExecs == 0, "the watchdog should have ended the git exec")
             #expect(await dials.count == 1, "the Host was redialed")
@@ -188,8 +211,6 @@ extension WeakNetworkE2ETests {
         topLevel: String,
         reportSizes: Bool
     ) async throws {
-        try await fixture.control.reset()
-        if let profile = route.profile { try await fixture.control.apply(profile) }
         var settings = route.settings
         settings.gitExecTimeout = .seconds(60)
         if route.profile != nil {

@@ -9,7 +9,7 @@ import Testing
 /// to the fixture account's default path; a Host that already has a store
 /// there is refused rather than touched.
 extension HeelerSSHTransportBehaviorE2ETests {
-    @Test("an OpenCode query reads a scratch store read-only through a real exec")
+    @Test("an OpenCode query reads a scratch store read-only through a real exec", E2EOpenCodeStoreTrait())
     func openCodeQueryReadsAScratchStoreReadOnly() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         let fixture = try OpenCodeStoreFixture.named("steer")
@@ -22,32 +22,37 @@ extension HeelerSSHTransportBehaviorE2ETests {
         try #require(Set(files.keys) == ["opencode.db", "opencode.db-wal", "opencode.db-shm"])
         try await OpenCodeScratchStore.with(files, environment: environment) { store in
             let transport = try await Self.connectTransport(settings: environment.directSettings())
-            defer { Task { try? await transport.close() } }
-            let before = try await store.snapshot()
+            do {
+                let before = try await store.snapshot()
 
-            let response = try await transport.queryOpenCode(tail)
-            guard case .records(let records) = response else {
-                Issue.record("expected records, read \(response)")
-                return
+                let response = try await transport.queryOpenCode(tail)
+                guard case .records(let records) = response else {
+                    Issue.record("expected records, read \(response)")
+                    try? await transport.close()
+                    return
+                }
+                try OpenCodeScratchStore.expect(records, matches: harness.records(tail))
+                try OpenCodeScratchStore.expectRefusedCompaction(in: records)
+                let cursor = OpenCodePollCursor(
+                    eventSeq: records.eventSeq, lowSeq: try #require(records.rows.first?.seq),
+                    highSeq: try #require(records.rows.last?.seq), knownInWindow: records.rows.count,
+                    openRows: [], updatedSince: 0, budget: 524_288)
+                let poll = OpenCodeQuery(session: tail.session, kind: .poll(cursor))
+                #expect(try await transport.queryOpenCode(poll) == .unchanged(eventSeq: records.eventSeq))
+
+                let after = try await store.snapshot()
+                #expect(after.names == before.names)
+                #expect(after.database == before.database, "the query changed opencode.db")
+                #expect(after.wal == before.wal, "the query changed opencode.db-wal")
+                try await transport.close()
+            } catch {
+                try? await transport.close()
+                throw error
             }
-            try OpenCodeScratchStore.expect(records, matches: harness.records(tail))
-            try OpenCodeScratchStore.expectRefusedCompaction(in: records)
-            let cursor = OpenCodePollCursor(
-                eventSeq: records.eventSeq, lowSeq: try #require(records.rows.first?.seq),
-                highSeq: try #require(records.rows.last?.seq), knownInWindow: records.rows.count,
-                openRows: [], updatedSince: 0, budget: 524_288)
-            let poll = OpenCodeQuery(session: tail.session, kind: .poll(cursor))
-            #expect(try await transport.queryOpenCode(poll) == .unchanged(eventSeq: records.eventSeq))
-
-            // A reader may rewrite the `-shm` index; nothing else changes.
-            let after = try await store.snapshot()
-            #expect(after.names == before.names)
-            #expect(after.database == before.database, "the query changed opencode.db")
-            #expect(after.wal == before.wal, "the query changed opencode.db-wal")
         }
     }
 
-    @Test("a closed OpenCode store reads as closed")
+    @Test("a closed OpenCode store reads as closed", E2EOpenCodeStoreTrait())
     func aClosedOpenCodeStoreReadsAsClosed() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         let fixture = try OpenCodeStoreFixture.named("pong")
@@ -59,22 +64,27 @@ extension HeelerSSHTransportBehaviorE2ETests {
         let database = try #require(try harness.storeFiles()["opencode.db"])
         try await OpenCodeScratchStore.with(["opencode.db": database], environment: environment) { store in
             let transport = try await Self.connectTransport(settings: environment.directSettings())
-            defer { Task { try? await transport.close() } }
-            let before = try await store.snapshot()
+            do {
+                let before = try await store.snapshot()
 
-            #expect(try await transport.queryOpenCode(tail) == .unavailable(.storeClosed))
-            #expect(try await transport.queryOpenCode(tail, reader: .pythonOnly) == .unavailable(.storeClosed))
+                #expect(try await transport.queryOpenCode(tail) == .unavailable(.storeClosed))
+                #expect(try await transport.queryOpenCode(tail, reader: .pythonOnly) == .unavailable(.storeClosed))
 
-            let after = try await store.snapshot()
-            #expect(after.names == ["opencode.db"], "a reader created \(after.names)")
-            #expect(after.database == before.database)
+                let after = try await store.snapshot()
+                #expect(after.names == ["opencode.db"], "a reader created \(after.names)")
+                #expect(after.database == before.database)
+                try await transport.close()
+            } catch {
+                try? await transport.close()
+                throw error
+            }
         }
     }
 
     /// Reads only where the Host has a `python3` that is not Darwin's
     /// install shim; elsewhere the Python-only script finds no reader, and
     /// the test says so and stops.
-    @Test("an OpenCode query reads through python3")
+    @Test("an OpenCode query reads through python3", E2EOpenCodeStoreTrait())
     func openCodeQueryReadsThroughPython() async throws {
         let environment = try #require(HeelerSSHTransportBehaviorEnvironment.current)
         let fixture = try OpenCodeStoreFixture.named("patch")
@@ -86,31 +96,39 @@ extension HeelerSSHTransportBehaviorE2ETests {
         let files = try harness.storeFiles()
         try await OpenCodeScratchStore.with(files, environment: environment) { store in
             let transport = try await Self.connectTransport(settings: environment.directSettings())
-            defer { Task { try? await transport.close() } }
-            let before = try await store.snapshot()
+            do {
+                let before = try await store.snapshot()
 
-            let response = try await transport.queryOpenCode(tail, reader: .pythonOnly)
-            if response == .unavailable(.noReader) {
-                print("[opencode-store] no python3 but Darwin's shim on the fixture Host; Python not exercised")
-                return
-            }
-            guard case .records(let records) = response else {
-                Issue.record("expected records, read \(response)")
-                return
-            }
-            try OpenCodeScratchStore.expect(records, matches: harness.records(tail))
-            try OpenCodeScratchStore.expectRefusedCompaction(in: records)
-            let fetched = try await transport.queryOpenCode(row, reader: .pythonOnly)
-            guard case .records(let single) = fetched else {
-                Issue.record("expected the row, read \(fetched)")
-                return
-            }
-            try OpenCodeScratchStore.expect(single, matches: harness.records(row))
+                let response = try await transport.queryOpenCode(tail, reader: .pythonOnly)
+                if response == .unavailable(.noReader) {
+                    print("[opencode-store] no python3 but Darwin's shim on the fixture Host; Python not exercised")
+                    try await transport.close()
+                    return
+                }
+                guard case .records(let records) = response else {
+                    Issue.record("expected records, read \(response)")
+                    try? await transport.close()
+                    return
+                }
+                try OpenCodeScratchStore.expect(records, matches: harness.records(tail))
+                try OpenCodeScratchStore.expectRefusedCompaction(in: records)
+                let fetched = try await transport.queryOpenCode(row, reader: .pythonOnly)
+                guard case .records(let single) = fetched else {
+                    Issue.record("expected the row, read \(fetched)")
+                    try? await transport.close()
+                    return
+                }
+                try OpenCodeScratchStore.expect(single, matches: harness.records(row))
 
-            let after = try await store.snapshot()
-            #expect(after.names == before.names)
-            #expect(after.database == before.database)
-            #expect(after.wal == before.wal)
+                let after = try await store.snapshot()
+                #expect(after.names == before.names)
+                #expect(after.database == before.database)
+                #expect(after.wal == before.wal)
+                try await transport.close()
+            } catch {
+                try? await transport.close()
+                throw error
+            }
         }
     }
 }

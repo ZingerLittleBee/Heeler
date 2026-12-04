@@ -16,18 +16,22 @@ import Testing
     .enabled(
         if: RealSSHFixture.gate(!ChangesFieldHost.configured.isEmpty),
         "requires the disposable direct and Jump Host fixtures or the Linux Host container"),
-    .serialized)
+    E2ESuiteScope())
 struct ChangesFieldHostE2ETests {
     @Test("Changes, file patches and an untracked directory read correctly on every configured field Host")
     func everyFieldHostReadsChanges() async throws {
         if RealSSHFixture.isRequired {
-            // The merge gate always provisions both of its fixture routes.
             try #require(HeelerSSHTransportBehaviorEnvironment.current != nil)
         }
         let hosts = ChangesFieldHost.configured
         try #require(!hosts.isEmpty)
-        for host in hosts {
-            try await ChangesFieldCheckout.verifyReads(on: host)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for host in hosts {
+                group.addTask {
+                    try await ChangesFieldCheckout.verifyReads(on: host)
+                }
+            }
+            try await group.waitForAll()
         }
     }
 }
@@ -160,12 +164,35 @@ enum ChangesFieldCheckout {
         #expect(changes.totals.added == hostileNames.count + 2, "\(host.label)")
         #expect(changes.totals.removed == 1, "\(host.label)")
 
+        let patchFiles = changes.files.filter { !$0.isUntrackedDirectory }
         var patchDurations: [Duration] = []
-        for file in changes.files where !file.isUntrackedDirectory {
-            let request = try #require(FilePatchRequest(file: file, checkout: changes.checkout))
-            let (patch, elapsed) = try await timed { try await reader.readFilePatch(request) }
-            patchDurations.append(elapsed)
-            expectPatch(patch, for: file, host: host)
+        patchDurations.reserveCapacity(patchFiles.count)
+        let maxConcurrentPatches = min(4, HeelerSSHTransport.maxConcurrentExecChannels)
+        try await withThrowingTaskGroup(of: Duration.self) { group in
+            var nextIndex = 0
+            while nextIndex < min(maxConcurrentPatches, patchFiles.count) {
+                let file = patchFiles[nextIndex]
+                nextIndex += 1
+                group.addTask {
+                    let request = try #require(FilePatchRequest(file: file, checkout: changes.checkout))
+                    let (patch, elapsed) = try await timed { try await reader.readFilePatch(request) }
+                    expectPatch(patch, for: file, host: host)
+                    return elapsed
+                }
+            }
+            while let elapsed = try await group.next() {
+                patchDurations.append(elapsed)
+                if nextIndex < patchFiles.count {
+                    let file = patchFiles[nextIndex]
+                    nextIndex += 1
+                    group.addTask {
+                        let request = try #require(FilePatchRequest(file: file, checkout: changes.checkout))
+                        let (patch, elapsed) = try await timed { try await reader.readFilePatch(request) }
+                        expectPatch(patch, for: file, host: host)
+                        return elapsed
+                    }
+                }
+            }
         }
 
         let directory = try #require(changes.files.first { $0.isUntrackedDirectory })
