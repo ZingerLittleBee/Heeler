@@ -668,11 +668,17 @@ plugin asks Claude Code itself, as it asks Codex, once for each Account
   the token to `claude-reading.json`. The worker waits up to 25 seconds
   (a `timeout` error after that). The hooks record herdr's path
   (`HERDR_BIN_PATH`) in `runtime.json`; without it, or when herdr cannot
-  invoke the action, the worker reads in place.
+  invoke the action, the worker reads in place. The Host Helper's worker on
+  macOS writes the same request and answers it through a one-shot
+  `gui/<uid>` launchd job that runs `usage-limits-reader.js --program claude`
+  in the desktop session, as it does for Antigravity CLI (ADR 0067); it reads
+  in place only when its own session can use the keychain or no desktop
+  session takes the job.
 - A `noPlanLimits` answer on macOS is checked with `security
   show-keychain-info`, which reads no item. When the session cannot use the
-  default keychain (herdr's server was itself started over SSH, or the read
-  ran in place), the reading is `unavailable` with `keychainUnavailable`.
+  default keychain (herdr's server was itself started over SSH, nobody is
+  logged in at the Mac's desktop, or the read ran in place), the reading is
+  `unavailable` with `keychainUnavailable`.
 - `get_usage` throttles its own endpoint: reading every 13 seconds, answers
   after about 3 minutes carried `rate_limits_available: true` without
   `rate_limits` (an `invalidResponse` error, so the last good reading is
@@ -891,7 +897,7 @@ run at once, and until it ends the report already leaves the Account out.
   its token from the login Keychain opens a browser sign-in on the Mac's
   desktop and waits for it, so elsewhere the reading is `keychainUnavailable`
   without starting `agy`. The Host Helper's worker on macOS first reads through
-  a one-shot `gui/<uid>` launchd job that runs `usage-agy-reader.js` in the
+  a one-shot `gui/<uid>` launchd job that runs `usage-limits-reader.js --program agy` in the
   desktop session, and reads in place only when no desktop session takes the
   job (ADR 0067). Per-Host Antigravity limits are on by default and can be
   turned off (`--no-agy-limits`). A bucket whose `reset_time` is the Unix epoch
@@ -1307,7 +1313,7 @@ tests and decoded by the Swift tests.
 | Reset time of a reading has passed | Window shown expired, usage unknown |
 | Claude Code too old for `get_usage` | `unavailable`, `programTooOld` |
 | Claude sign-in without plan limits | `unavailable`, `noPlanLimits` |
-| Claude Code on macOS cannot use the login keychain (herdr's server started over SSH, or the action unavailable) | `unavailable`, `keychainUnavailable` |
+| Claude Code on macOS cannot use the login keychain (herdr's server started over SSH, the action unavailable, or nobody logged in at the desktop for the Host Helper's job) | `unavailable`, `keychainUnavailable` |
 | `get_usage` fails otherwise or times out | `throttled` with last good reading, retry after 5 minutes |
 | Unknown model | Tokens shown, cost marked unpriced |
 | Query exceeds 10 s | Bounded-script timeout; shown as a failed request |
