@@ -3849,13 +3849,34 @@ final class ConsoleStore {
 
     func invalidateHostIntegrationCaches(for hostID: Host.ID? = nil) {
         let cache = integrationReadCache
+        let machine = hostID.flatMap { id in
+            catalog.first(where: { $0.id == id }).map(HostMachine.Connection.init)
+        }
         Task {
             if let hostID {
-                await cache.invalidate(hostID: hostID)
+                await cache.invalidate(hostID: hostID, machine: machine)
             } else {
                 await cache.invalidateAll()
             }
         }
+    }
+
+    func invalidateHostIntegrationCaches(for machine: HostMachine.ID) {
+        let cache = integrationReadCache
+        let hostIDs = Set(catalog.filter { HostMachine.Connection($0) == machine }.map(\.id))
+        Task {
+            await cache.invalidate(machine: machine, hostIDs: hostIDs)
+        }
+    }
+
+    func invalidateHostIntegrationCachesNow(for machine: HostMachine.ID) async {
+        let hostIDs = Set(catalog.filter { HostMachine.Connection($0) == machine }.map(\.id))
+        await integrationReadCache.invalidate(machine: machine, hostIDs: hostIDs)
+    }
+
+    func noteHostHelperReading(_ reading: HostHelperReading, for machine: HostMachine.ID) async {
+        let hostIDs = Set(catalog.filter { HostMachine.Connection($0) == machine }.map(\.id))
+        await integrationReadCache.storeHelper(reading, for: machine, invalidatingPluginsFor: hostIDs)
     }
 
     func agentUsageStore(for hostID: Host.ID) -> AgentUsageStore {
@@ -5692,6 +5713,67 @@ extension ConsoleStore: NotificationTransportProvider {
             throw error
         }
     }
+
+    func liveHostHelperConnection(
+        for machine: HostMachine.ID,
+        preferring hostID: Host.ID? = nil
+    ) async -> (any HostHelperConnection)? {
+        var candidates = catalog.filter { HostMachine.Connection($0) == machine }
+        if let hostID, let index = candidates.firstIndex(where: { $0.id == hostID }), index != 0 {
+            let preferred = candidates.remove(at: index)
+            candidates.insert(preferred, at: 0)
+        }
+        for candidate in candidates {
+            switch candidate.serverKind {
+            case .herdrCore:
+                if let session = (projections[candidate.id] as? HerdrCoreConsoleProjection)?.session,
+                    let live = try? await session.withTransport({ $0 }),
+                    await live.isConnected
+                {
+                    return BorrowedHostHelperConnection(
+                        hostServices: live.hostServices,
+                        hostHelperHost: live.hostHelperHost)
+                }
+            case .tmux:
+                if let session = (projections[candidate.id] as? TmuxConsoleProjection)?.session,
+                    let live = try? await session.withTransport({ $0 }),
+                    await live.isConnected
+                {
+                    return BorrowedHostHelperConnection(
+                        hostServices: live.hostServices,
+                        hostHelperHost: live.hostHelperHost)
+                }
+            case .rex:
+                if let session = (projections[candidate.id] as? RexConsoleProjection)?.session,
+                    let live = (try? await session.withConnection({ connection -> BorrowedHostHelperConnection? in
+                        guard await connection.transport.isConnected,
+                            let helperHost = connection.transport.hostHelperHost,
+                            let services = connection.transport.hostServices
+                        else { return nil }
+                        return BorrowedHostHelperConnection(
+                            hostServices: services,
+                            hostHelperHost: helperHost)
+                    })) ?? nil
+                {
+                    return live
+                }
+            case .herdrTUI, .unconfirmed:
+                continue
+            }
+        }
+        return nil
+    }
+
+    func withLiveHostHelperConnection<Value: Sendable>(
+        for machine: HostMachine.ID,
+        preferring hostID: Host.ID? = nil,
+        _ operation: @escaping @Sendable (any HostHelperConnection) async throws -> Value
+    ) async throws -> Value? {
+        guard let connection = await liveHostHelperConnection(for: machine, preferring: hostID) else {
+            return nil
+        }
+        return try await operation(connection)
+    }
 }
 
 extension ConsoleStore {
@@ -5974,13 +6056,18 @@ private actor HostIntegrationReadCache {
     }
 
     private static let pluginTTL: Duration = .seconds(60)
+    private static let helperTTL: Duration = .seconds(5)
     private var helperInFlight: [HelperKey: (id: UUID, task: Task<HostHelperReading?, any Error>)] = [:]
+    private var recentHelpers: [HostMachine.ID: (reading: HostHelperReading, notedAt: ContinuousClock.Instant)] = [:]
     private var resolvedPlugins: [PluginKey: (plugin: AgentUsageStore.ResolvedPlugin, resolvedAt: ContinuousClock.Instant)] = [:]
 
     func coalesceHostHelper(
         key: HelperKey,
         fetch: @escaping @Sendable () async throws -> HostHelperReading?
     ) async throws -> HostHelperReading? {
+        if let cached = recentHelpers[key.machine], cached.notedAt.duration(to: .now) < Self.helperTTL {
+            return cached.reading
+        }
         if let existing = helperInFlight[key] {
             return try await existing.task.value
         }
@@ -5993,6 +6080,16 @@ private actor HostIntegrationReadCache {
             }
         }
         return try await task.value
+    }
+
+    func storeHelper(
+        _ reading: HostHelperReading,
+        for machine: HostMachine.ID,
+        invalidatingPluginsFor hostIDs: Set<Host.ID>
+    ) {
+        resolvedPlugins = resolvedPlugins.filter { !hostIDs.contains($0.key.hostID) }
+        helperInFlight = helperInFlight.filter { $0.key.machine != machine }
+        recentHelpers[machine] = (reading, .now)
     }
 
     func resolvedPlugin(for key: PluginKey) -> AgentUsageStore.ResolvedPlugin? {
@@ -6010,14 +6107,32 @@ private actor HostIntegrationReadCache {
         }
     }
 
-    func invalidate(hostID: Host.ID) {
+    func invalidate(hostID: Host.ID, machine: HostMachine.ID? = nil) {
         resolvedPlugins = resolvedPlugins.filter { $0.key.hostID != hostID }
+        if let machine {
+            helperInFlight = helperInFlight.filter { $0.key.machine != machine }
+            recentHelpers[machine] = nil
+        }
+    }
+
+    func invalidate(machine: HostMachine.ID, hostIDs: Set<Host.ID>) {
+        resolvedPlugins = resolvedPlugins.filter { !hostIDs.contains($0.key.hostID) }
+        helperInFlight = helperInFlight.filter { $0.key.machine != machine }
+        recentHelpers[machine] = nil
     }
 
     func invalidateAll() {
         resolvedPlugins.removeAll()
         helperInFlight.removeAll()
+        recentHelpers.removeAll()
     }
+}
+
+private struct BorrowedHostHelperConnection: HostHelperConnection {
+    let hostServices: any HostServices
+    let hostHelperHost: any HostHelperHost
+
+    func close() async throws {}
 }
 
 private struct CoalescingNotificationFiles: HostNotificationFiles {
