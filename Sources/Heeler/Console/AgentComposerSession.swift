@@ -165,6 +165,27 @@ final class AgentSettingOverrides {
     /// Shared by all Chat windows while a menu reads or changes the terminal.
     var switchingSetting: Setting?
     var isSwitchingConversation = false
+    var pendingModel: String?
+    var pendingEffort: String?
+    var inFlightModel: String?
+    var inFlightEffort: String?
+
+    var hasPendingModelOrEffort: Bool {
+        pendingModel != nil || pendingEffort != nil
+    }
+
+    var targetModel: String? {
+        pendingModel ?? inFlightModel
+    }
+
+    var targetEffort: String? {
+        pendingEffort ?? inFlightEffort
+    }
+
+    func clearPendingModelAndEffort() {
+        pendingModel = nil
+        pendingEffort = nil
+    }
 
     private(set) var permissionLaunch: ClaudePermissionMode.Launch?
     private var livePermissionMode: String?
