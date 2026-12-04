@@ -16,6 +16,15 @@ struct AgentUsageScope: Equatable {
         var pluginVersion: PluginVersion? = nil
         var isLoading = false
         var isShowingCachedData = false
+
+        var isRefreshingLimits: Bool {
+            guard refreshFailure == nil else { return false }
+            if isLoading { return true }
+            guard isConnected else { return false }
+            if isShowingCachedData { return true }
+            if case .available(let report) = state, report.refreshing == true { return true }
+            return false
+        }
     }
 
     struct IncludedHost: Equatable, Identifiable {
@@ -32,6 +41,12 @@ struct AgentUsageScope: Equatable {
         let isShowingCachedData: Bool
 
         var programs: [AgentUsageReport.Program] { report.programs ?? [] }
+
+        var isRefreshingLimits: Bool {
+            guard refreshFailure == nil else { return false }
+            if isLoading { return true }
+            return isConnected && (report.refreshing == true || isShowingCachedData)
+        }
     }
 
     /// A Host the scope leaves out, and why.
