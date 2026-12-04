@@ -1012,7 +1012,6 @@ struct RexAntigravityChatLiveTests {
                 willReadScreen: { chat.updateSends(ChatComposerEchoes.sentMessages(composer.messages, rules: rules)) },
                 conversation: { chat.conversationGeneration })
             result.sessionWrite = chat.composerWriteCheck(for: composer)
-            result.restrictAntigravityToMessages()
             return result
         }
         func put(_ text: String) {

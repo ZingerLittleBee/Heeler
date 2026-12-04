@@ -1182,16 +1182,12 @@ struct AgentChatSurfaceView: View {
 
     /// What every Skills entry here reads: nil hides them, the `/` menu's included.
     private var skills: SkillsPaneStore? {
-        !isCheckedAntigravity && console.capabilities(for: agent.hostID).readsProjects ? skillsStore : nil
+        console.capabilities(for: agent.hostID).readsProjects ? skillsStore : nil
     }
 
     /// The `/` menu: the Host's skills once loaded, plus `/compact`.
     private var commands: [ChatCommand] {
         let agentIsIdle = ChatAgentActivity(agent.agent.status) == .idle
-        guard !isCheckedAntigravity else {
-            return offersConversationSwitch
-                ? [ChatCommandMenu.conversationSwitch(agentIsIdle: agentIsIdle, program: program)] : []
-        }
         return ChatCommandMenu.commands(
             skills: skills?.skills ?? [],
             agentIsIdle: agentIsIdle,
@@ -1223,9 +1219,6 @@ struct AgentChatSurfaceView: View {
         policy.sessionWrite = chat?.composerWriteCheck(for: composer)
         if let chat, chat.tracksConversationDraft, !program.pinsComposerToSession {
             policy.shownDraftOwner = { chat.composerSessionID }
-        }
-        if isCheckedAntigravity {
-            policy.restrictAntigravityToMessages()
         }
         if offersConversationSwitch {
             let switchRules = sendRules

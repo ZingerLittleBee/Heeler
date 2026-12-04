@@ -174,15 +174,6 @@ struct ComposerDeliveryPolicy: Sendable {
         return await preflight?(text)
     }
 
-    mutating func restrictAntigravityToMessages() {
-        prependingPreflight { text in
-            if ChatSendRules.isLeadingSlashCommand(text) {
-                return .inputNotReady(String(localized: "Use the Antigravity terminal for commands."))
-            }
-            return nil
-        }
-    }
-
     /// Prepends a guard that runs before both the regular preflight and the
     /// Send Anyway unconfirmed-input-box preflight.
     mutating func prependingPreflight(
