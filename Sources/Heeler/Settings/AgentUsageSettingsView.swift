@@ -66,6 +66,7 @@ struct AgentUsageSettingsView: View {
                 }
             }
         }
+        .readableColumnPage()
         .navigationTitle(ConsoleTab.usage.title)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -113,6 +114,7 @@ struct AgentUsageHostSettingsView: View {
             form(host)
         } else {
             Form {}
+                .readableColumnPage()
         }
     }
 
@@ -145,6 +147,7 @@ struct AgentUsageHostSettingsView: View {
                 }
             }
         }
+        .readableColumnPage()
         .navigationTitle(host.name)
         .navigationBarTitleDisplayMode(.inline)
     }

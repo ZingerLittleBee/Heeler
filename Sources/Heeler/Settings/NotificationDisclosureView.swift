@@ -104,6 +104,7 @@ struct NotificationPrivacyDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
+        .readableColumnPage()
         .navigationTitle("Notification Privacy")
         .navigationBarTitleDisplayMode(.inline)
     }

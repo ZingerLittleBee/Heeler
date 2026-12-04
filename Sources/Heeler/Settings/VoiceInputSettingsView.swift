@@ -81,6 +81,7 @@ struct VoiceInputSettingsView: View {
                 }
             }
         }
+        .readableColumnPage()
         .onChange(of: keywords) { syncVocabulary() }
         .onChange(of: connection.service) { syncVocabulary() }
         .navigationTitle("Voice Input")

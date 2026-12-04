@@ -73,6 +73,7 @@ struct AgentsAndAccountsSettingsView: View {
                     String(localized: "Each harness’s config folders on a Host, such as a second Claude Code or Codex sign-in. Kept on the Host for every device; Usage, Chat and Launch Presets read them."))
             }
         }
+        .readableColumnPage()
         .navigationTitle("Agents & Accounts")
         .sheet(item: $editing) { editing in
             NavigationStack {
