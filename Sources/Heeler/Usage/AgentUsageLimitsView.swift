@@ -18,6 +18,7 @@ struct AgentUsageLimitsView: View {
     /// The Usage Limits sheet names the section itself.
     var showsTitle = true
     var style = Style.detailed
+    var isRefreshing = false
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -28,12 +29,28 @@ struct AgentUsageLimitsView: View {
         }
     }
 
+    private func hasLiveWindow(now: Date) -> Bool {
+        (limits.windows ?? []).contains { window in
+            !window.expired && window.usedPercent != nil
+                && date(window.resetsAt).map { $0 > now } != false
+        }
+    }
+
     private func content(now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let showsLoading = (limits.state == "unavailable" && limits.reason == "notReadYet")
+            || (isRefreshing && limits.state != "disabled" && limits.reason != "singleSignIn"
+                && !((limits.state == "ok" || limits.state == "throttled") && hasLiveWindow(now: now)))
+        return VStack(alignment: .leading, spacing: 8) {
             if showsTitle {
                 Text("Usage Limits").font(.subheadline.weight(.semibold))
             }
-            if limits.state == "ok" || limits.state == "throttled" {
+            if showsLoading {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Reading Usage Limits…")
+                }
+                .font(.subheadline).foregroundStyle(.secondary)
+            } else if limits.state == "ok" || limits.state == "throttled" {
                 if limits.state == "throttled" {
                     Text("Last reading · \(retrySummary)")
                         .font(.caption).foregroundStyle(.secondary)
@@ -66,13 +83,6 @@ struct AgentUsageLimitsView: View {
                         }
                     }
                 }
-            } else if limits.state == "unavailable" && limits.reason == "notReadYet" {
-                // Readings follow the Token Usage scan; nothing is known yet.
-                HStack(spacing: 8) {
-                    ProgressView()
-                    Text("Reading Usage Limits…")
-                }
-                .font(.subheadline).foregroundStyle(.secondary)
             } else {
                 Text(unavailableMessage)
                     .font(.subheadline).foregroundStyle(.secondary)
