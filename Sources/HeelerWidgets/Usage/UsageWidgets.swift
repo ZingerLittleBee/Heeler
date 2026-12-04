@@ -79,25 +79,29 @@ struct UsageWidgetProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: UsageWidgetIntent, in context: Context) async -> UsageWidgetEntry {
-        entry(configuration, at: .now)
+        entry(configuration, snapshot: UsageWidgetSnapshotStore().read(), at: .now)
     }
 
-    /// Redrawn when the snapshot turns stale; otherwise the app's next write
-    /// reloads it.
     func timeline(for configuration: UsageWidgetIntent, in context: Context) async -> Timeline<UsageWidgetEntry> {
         let now = Date.now
-        let first = entry(configuration, at: now)
+        let snapshot = UsageWidgetSnapshotStore().read()
         var dates = [now]
-        if let readAt = first.snapshot?.hosts.compactMap(\.readAt).min() {
-            let stale = readAt.addingTimeInterval(UsageWidgetText.staleAfter)
-            if stale > now { dates.append(stale) }
+        if let snapshot {
+            let scope = UsageWidgetScope(snapshot: snapshot, hostID: configuration.scope?.hostID)
+                ?? UsageWidgetScope(snapshot: snapshot, hostID: nil)
+            if let readAt = scope?.updatedAt {
+                let stale = readAt.addingTimeInterval(UsageWidgetText.staleAfter)
+                if stale > now { dates.append(stale) }
+            }
         }
-        return Timeline(entries: dates.map { entry(configuration, at: $0) }, policy: .never)
+        return Timeline(entries: dates.map { entry(configuration, snapshot: snapshot, at: $0) }, policy: .never)
     }
 
-    private func entry(_ configuration: UsageWidgetIntent, at date: Date) -> UsageWidgetEntry {
+    private func entry(
+        _ configuration: UsageWidgetIntent, snapshot: UsageWidgetSnapshot?, at date: Date
+    ) -> UsageWidgetEntry {
         UsageWidgetEntry(
-            date: date, snapshot: UsageWidgetSnapshotStore().read(),
+            date: date, snapshot: snapshot,
             hostID: configuration.scope?.hostID, metric: configuration.metric, range: configuration.range)
     }
 }
@@ -117,21 +121,26 @@ struct UsageLimitsWidgetProvider: AppIntentTimelineProvider {
     func timeline(for configuration: UsageLimitsWidgetIntent, in context: Context) async -> Timeline<UsageLimitsWidgetEntry> {
         let now = Date.now
         let snapshot = UsageWidgetSnapshotStore().read()
-        let host = configuration.host.flatMap { snapshot?.host($0.id) }
-            ?? snapshot?.defaultLimitsHost
+        let host: UsageWidgetSnapshot.Host? =
+            if let hostID = configuration.host?.id {
+                snapshot?.host(hostID)
+            } else {
+                snapshot?.defaultLimitsHost
+            }
+        let staleDate = host?.readAt.map { $0.addingTimeInterval(UsageWidgetText.staleAfter) }
         let resets = (host?.limits ?? []).flatMap(\.windows).compactMap(\.resetsAt).filter { $0 > now }
         guard let soonest = resets.min() else {
-            return Timeline(entries: [entry(configuration, snapshot: snapshot, at: now)], policy: .never)
+            var dates = [now]
+            if let staleDate, staleDate > now { dates.append(staleDate) }
+            return Timeline(entries: dates.map { entry(configuration, snapshot: snapshot, at: $0) }, policy: .never)
         }
         let step: TimeInterval = soonest.timeIntervalSince(now) < 86_400 ? 60 : 3_600
-        // Aligned to the soonest reset, so its countdown turns over on time.
         let offset = soonest.timeIntervalSince(now).truncatingRemainder(dividingBy: step)
         var dates = [now] + (0..<60).map { now.addingTimeInterval(offset + Double($0) * step) }
         let end = dates.last ?? now
         dates += resets.filter { $0 <= end }
-        if let readAt = host?.readAt {
-            let stale = readAt.addingTimeInterval(UsageWidgetText.staleAfter)
-            if stale > now && stale <= end { dates.append(stale) }
+        if let staleDate, staleDate > now && staleDate <= end {
+            dates.append(staleDate)
         }
         let entries = Array(Set(dates)).sorted().map { entry(configuration, snapshot: snapshot, at: $0) }
         return Timeline(entries: entries, policy: .atEnd)
