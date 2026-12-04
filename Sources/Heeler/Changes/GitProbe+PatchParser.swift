@@ -264,24 +264,21 @@ private struct PatchFileBuilder {
     }
 
     func document(id: Int, isComplete: Bool = true) -> DiffFile {
-        var notes: [String] = []
-        if isBinary { notes.append(String(localized: "Binary file.")) }
+        var notes: [DiffFile.Note] = []
+        if isBinary { notes.append(.binary) }
         if isRename, let oldPath, let newPath {
-            let old = ChangedFile.displayText(oldPath)
-            let new = ChangedFile.displayText(newPath)
-            notes.append(String(localized: "Renamed from \(old) to \(new)."))
+            notes.append(.renamed(from: ChangedFile.displayText(oldPath), to: ChangedFile.displayText(newPath)))
         }
         if let oldMode, let newMode {
-            notes.append(String(localized: "File mode changed from \(oldMode) to \(newMode)."))
+            notes.append(.modeChanged(from: oldMode, to: newMode))
         }
         if isComplete && hunks.isEmpty && !isBinary {
-            if isNew { notes.append(String(localized: "New empty file.")) }
-            if isDeleted { notes.append(String(localized: "Deleted empty file.")) }
+            if isNew { notes.append(.newEmpty) }
+            if isDeleted { notes.append(.deletedEmpty) }
         }
         return DiffFile(
             id: id, oldPath: oldPath.map { String(decoding: $0, as: UTF8.self) },
             newPath: newPath.map { String(decoding: $0, as: UTF8.self) },
-            summary: notes.isEmpty ? nil : notes.joined(separator: " "),
-            isBinary: isBinary, hunks: hunks)
+            notes: notes, isBinary: isBinary, hunks: hunks)
     }
 }

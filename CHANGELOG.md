@@ -42,6 +42,7 @@ Entries reference the pull request that made the change.
 ### Fixed
 
 - Read where an Agent is now in **Changes** after its shell moves to another directory with `cd` on a Herdr TUI Host: opening Changes, pulling to refresh or **Try Again** checks the Agent's directory, where Changes kept reading the old one until Heeler restarted. (PR #TBD)
+- Stop a renamed file's diff from saying twice where it was renamed from. (PR #TBD)
 - Stop multiline Snippets from truncating with "…" right after the first line break in the **Snippets** sheet and tools keyboard; untitled Snippets now wrap across up to three lines in the sheet and two in the keyboard pane. (PR #994)
 - Stop the **Agents** list from flipping running Agents to **Saved** and jumping them to the bottom during weak-network drops or background suspension; recovering Hosts now hold their rows in place for 15 seconds, keep each Agent's last status and order if reconnecting takes longer, and refresh automatically once the connection returns. (PR #995)
 - Show Claude Code's Usage Limits for a Mac reached as a Herdr Core, tmux or Rex Host. They said they needed your own login on the Mac, even while you were logged in there. Needs the updated Host Helper (0.5.18), and someone logged in at the Mac's desktop. (PR #993)
