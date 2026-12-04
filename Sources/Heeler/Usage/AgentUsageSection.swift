@@ -48,7 +48,9 @@ struct AgentUsageContent: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(program.displayName)
                         .font(.headline)
-                    AgentUsageLimitsView(program: program.program, limits: program.usageLimits)
+                    AgentUsageLimitsView(
+                        program: program.program, limits: program.usageLimits,
+                        isRefreshing: report.refreshing == true)
                     if program.tokenUsage.state == "ok", let totals = program.tokenUsage.totals {
                         Text("Token Usage on this Host")
                             .font(.subheadline)
@@ -325,6 +327,9 @@ struct AgentUsageLimitRow: View {
                         .stroke(AgentUsageStyle.color(for: chip.program),
                             style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
+                } else if chip.isLoading {
+                    ProgressView()
+                        .controlSize(.small)
                 }
             }
             .frame(width: 28, height: 28)

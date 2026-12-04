@@ -205,6 +205,12 @@ struct AgyScreen: Sendable {
         }
     }
 
+    struct ShellCommand: Equatable, Sendable {
+        var command: String
+        var output: String?
+        var isRunning: Bool
+    }
+
     let composer: Composer?
     /// The `/tasks` panel under the box, when it shows.
     let taskPanel: TaskPanel?
@@ -258,6 +264,7 @@ struct AgyScreen: Sendable {
     let runningTaskStripRows: [RunningTaskStripRow]
     /// The running task count in the footer (`· N task(s)`), when visible.
     let footerRunningTaskCount: Int?
+    let trailingShellCommands: [ShellCommand]
 
     /// Footer hints of an idle box Enter sends from. Ctrl+C or Ctrl+D on an
     /// idle box arms an exit with no timeout, and a paste disarms it before
@@ -383,6 +390,9 @@ struct AgyScreen: Sendable {
         self.showsRunningTasks = showsRunningTasks
         self.runningTaskStripRows = exited ? [] : runningTaskStripRows
         self.footerRunningTaskCount = exited ? nil : footerRunningTaskCount
+        self.trailingShellCommands = exited
+            ? []
+            : composer.map { Self.trailingShellCommands(in: rows, from: live, upTo: $0.topRule) } ?? []
     }
 
     // MARK: Box
@@ -726,10 +736,133 @@ struct AgyScreen: Sendable {
     /// A braille spinner (U+2801 to U+28FF), a blank and more text leading
     /// one of the bottom non-blank rows, as herdr's `spinner_working` rule
     /// reads it. agy replaces the spinner's row once the turn ends.
+    private static func isSpinnerRow(_ row: ScreenRow) -> Bool {
+        row.trimmedText.range(of: #"^[\x{2801}-\x{28FF}]+\s+\S"#, options: .regularExpression) != nil
+    }
+
     private static func showsSpinner(_ rows: [ScreenRow]) -> Bool {
-        rows.filter { !$0.isBlank }.suffix(spinnerRows).contains { row in
-            row.trimmedText.range(of: #"^[\x{2801}-\x{28FF}]+\s+\S"#, options: .regularExpression) != nil
+        rows.filter { !$0.isBlank }.suffix(spinnerRows).contains(where: isSpinnerRow)
+    }
+
+    private static func trailingShellCommands(
+        in rows: [ScreenRow], from start: Int, upTo end: Int
+    ) -> [ShellCommand] {
+        guard start < end, end <= rows.count else { return [] }
+        let above = Array(rows[start..<end])
+        var cursor = above.count - 1
+        while cursor >= 0 {
+            if above[cursor].isBlank || isSpinnerRow(above[cursor]) {
+                cursor -= 1
+            } else {
+                break
+            }
         }
+        guard cursor >= 0 else { return [] }
+        var reversed: [ShellCommand] = []
+        while cursor >= 0 {
+            while cursor >= 0, above[cursor].isBlank {
+                cursor -= 1
+            }
+            guard cursor >= 0 else { break }
+            var header = cursor
+            while header >= 0 {
+                let row = above[header]
+                if row.indent == 0, row.trimmedText.hasPrefix("● ! ") {
+                    break
+                }
+                if !row.isBlank, (row.indent ?? 0) < 2 {
+                    header = -1
+                    break
+                }
+                if !row.isBlank, isNonShellBlockBoundary(row) {
+                    header = -1
+                    break
+                }
+                header -= 1
+            }
+            guard header >= 0,
+                let parsed = parseShellCommandBlock(in: above, header: header, end: cursor)
+            else {
+                break
+            }
+            reversed.append(parsed)
+            cursor = header - 1
+        }
+        return reversed.reversed()
+    }
+
+    private static func isNonShellBlockBoundary(_ row: ScreenRow) -> Bool {
+        let text = row.trimmedText
+        if text.hasPrefix("● ! ") { return false }
+        return text.hasPrefix("●") || text.hasPrefix("○") || text.hasPrefix(">")
+            || text.hasPrefix("─") || text.hasPrefix("⚠") || text.hasPrefix("▸")
+            || isSpinnerRow(row)
+    }
+
+    private static func parseShellCommandBlock(
+        in rows: [ScreenRow], header: Int, end: Int
+    ) -> ShellCommand? {
+        let headerRow = rows[header]
+        guard headerRow.indent == 0, headerRow.trimmedText.hasPrefix("● ! ") else { return nil }
+        let firstCommand = String(headerRow.trimmedText.dropFirst("● ! ".count))
+            .trimmingCharacters(in: .whitespaces)
+        var commandParts = [firstCommand]
+        var index = header + 1
+        var outputLines: [String] = []
+        var sawOutputMarker = false
+
+        while index <= end {
+            let row = rows[index]
+            if row.isBlank {
+                if sawOutputMarker {
+                    outputLines.append("")
+                }
+                index += 1
+                continue
+            }
+            let text = row.trimmedText
+            if !sawOutputMarker {
+                if text.hasPrefix("⎿") {
+                    sawOutputMarker = true
+                    let firstOutput = String(text.dropFirst()).trimmingCharacters(in: .whitespaces)
+                    if !firstOutput.isEmpty {
+                        outputLines.append(firstOutput)
+                    }
+                } else if (row.indent ?? 0) >= 2, !isNonShellBlockBoundary(row) {
+                    commandParts.append(text)
+                } else {
+                    return nil
+                }
+            } else {
+                guard (row.indent ?? 0) >= 4, !text.hasPrefix("⎿"), !isNonShellBlockBoundary(row) else {
+                    return nil
+                }
+                outputLines.append(text)
+            }
+            index += 1
+        }
+
+        while outputLines.last?.isEmpty == true {
+            outputLines.removeLast()
+        }
+        let command = commandParts.filter { !$0.isEmpty }.joined(separator: " ")
+        guard !command.isEmpty else { return nil }
+
+        let bulletColor = headerRow.visibleRuns.first?.style.foreground
+        let bulletRunning = bulletColor == .indexed(3) || bulletColor == .indexed(11)
+        let rawOutput = outputLines.joined(separator: "\n")
+        let trimmedOutput = rawOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let outputSaysRunning = trimmedOutput == "Running…" || trimmedOutput == "Running..."
+        let isRunning = bulletRunning || outputSaysRunning
+
+        let output: String?
+        if trimmedOutput.isEmpty || trimmedOutput == "(no output)" || outputSaysRunning {
+            output = nil
+        } else {
+            let capped = ChatToolPreview(capping: rawOutput, limits: ChatToolPreview.expandedLimits).text
+            output = capped.isEmpty ? nil : capped
+        }
+        return ShellCommand(command: command, output: output, isRunning: isRunning)
     }
 
     /// How many of the bottom non-blank rows herdr's rule looks in.
