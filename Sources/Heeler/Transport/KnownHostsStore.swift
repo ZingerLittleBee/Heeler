@@ -16,11 +16,18 @@ protocol KnownHostsStore: Sendable {
     /// step: no connection meets the Host with no key, or with a retired one
     /// beside the new.
     func replaceTrust(ofHost id: UUID, with fingerprints: [HostKeyFingerprint]) async
+    func replaceTrust(host: String, port: Int, with fingerprints: [HostKeyFingerprint]) async
 }
 
 extension KnownHostsStore {
     func fingerprint(host: String, port: Int) async -> HostKeyFingerprint? {
         await fingerprints(host: host, port: port).first
+    }
+
+    func replaceTrust(host: String, port: Int, with fingerprints: [HostKeyFingerprint]) async {
+        for fingerprint in fingerprints {
+            await setFingerprint(fingerprint, host: host, port: port)
+        }
     }
 }
 
@@ -60,10 +67,15 @@ actor InMemoryKnownHostsStore: KnownHostsStore {
     }
 
     func replaceTrust(ofHost id: UUID, with fingerprints: [HostKeyFingerprint]) {
-        forgetHost(id)
         let key = HostKeyTrust.hostKey(id)
+        replaceTrust(host: key.host, port: key.port, with: fingerprints)
+    }
+
+    func replaceTrust(host: String, port: Int, with fingerprints: [HostKeyFingerprint]) {
+        let prefix = Self.algorithmKeyPrefix(host: host, port: port)
+        storedFingerprints = storedFingerprints.filter { !$0.key.hasPrefix(prefix) }
         for fingerprint in fingerprints {
-            setFingerprint(fingerprint, host: key.host, port: key.port)
+            setFingerprint(fingerprint, host: host, port: port)
         }
     }
 
@@ -150,16 +162,24 @@ actor UserDefaultsKnownHostsStore: KnownHostsStore {
 
     func replaceTrust(ofHost id: UUID, with fingerprints: [HostKeyFingerprint]) {
         let key = HostKeyTrust.hostKey(id)
-        let prefix = InMemoryKnownHostsStore.algorithmKeyPrefix(host: key.host, port: key.port)
+        replaceTrust(host: key.host, port: key.port, with: fingerprints)
+    }
+
+    func replaceTrust(host: String, port: Int, with fingerprints: [HostKeyFingerprint]) {
+        let prefix = InMemoryKnownHostsStore.algorithmKeyPrefix(host: host, port: port)
         var stored = storedValues().filter { !$0.key.hasPrefix(prefix) }
-        stored[InMemoryKnownHostsStore.endpointKey(host: key.host, port: key.port)] = nil
+        stored[InMemoryKnownHostsStore.endpointKey(host: host, port: port)] = nil
         for fingerprint in fingerprints {
             stored[
                 InMemoryKnownHostsStore.algorithmKey(
-                    host: key.host, port: key.port, algorithm: fingerprint.algorithm)] =
+                    host: host, port: port, algorithm: fingerprint.algorithm)] =
                 fingerprint.digest.base64EncodedString()
         }
-        defaults.set(stored, forKey: Self.defaultsKey)
+        if stored.isEmpty {
+            defaults.removeObject(forKey: Self.defaultsKey)
+        } else {
+            defaults.set(stored, forKey: Self.defaultsKey)
+        }
     }
 
     private func storedValues() -> [String: String] {

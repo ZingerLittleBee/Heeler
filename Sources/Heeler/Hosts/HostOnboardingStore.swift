@@ -841,14 +841,13 @@ final class HostOnboardingStore {
     /// for all.
     func trustPresentedHostKey(sharedWith siblings: [Host.ID] = []) async {
         guard phase != .running, let replacement = pendingHostKeyReplacement else { return }
-        let keys =
-            if let jumpHost = replacement.jumpHost {
-                [HostKeyTrust.endpoint.storageKey(host: jumpHost.address, port: jumpHost.port)]
-            } else {
-                ([host.id] + siblings).map { HostKeyTrust.hostKey($0) }
+        if let jumpHost = replacement.jumpHost {
+            let key = HostKeyTrust.endpoint.storageKey(host: jumpHost.address, port: jumpHost.port)
+            await knownHosts.replaceTrust(host: key.host, port: key.port, with: [replacement.presented])
+        } else {
+            for id in [host.id] + siblings {
+                await knownHosts.replaceTrust(ofHost: id, with: [replacement.presented])
             }
-        for key in keys {
-            await knownHosts.setFingerprint(replacement.presented, host: key.host, port: key.port)
         }
         pendingHostKeyReplacement = nil
         await runChecks()
