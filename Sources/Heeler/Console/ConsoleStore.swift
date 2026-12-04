@@ -111,6 +111,7 @@ final class ConsoleStore {
     /// readiness, so its row reads as saved rather than as an Agent that is
     /// running. Live Agents have no entry.
     private(set) var savedChatEntries: [ConsoleAgent.ID: HostReadiness] = [:]
+    private(set) var recoveryGraceHostIDs: Set<Host.ID> = []
     /// The Workspace structure each Host's last snapshot reported, for the
     /// Hosts whose rows may be saved Chat entries, so By Workspace groups
     /// those entries as it grouped the live Agents.
@@ -302,6 +303,10 @@ final class ConsoleStore {
     }
     @ObservationIgnored private var networkPausedHostIDs: Set<Host.ID> = []
     @ObservationIgnored private var foregroundResumingHostIDs: Set<Host.ID> = []
+    @ObservationIgnored private let weakNetworkGracePeriod: Duration
+    @ObservationIgnored private var retainedLiveAgentsByHost: [Host.ID: [ConsoleAgent]] = [:]
+    @ObservationIgnored private var recoveryGraceTasks: [Host.ID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var recoveryGraceExpiredHosts: Set<Host.ID> = []
     @ObservationIgnored private var chatSessionEventRevisions: [ConsoleAgent.ID: UInt64] = [:]
     @ObservationIgnored private var terminalSnapshotRevisions: [Host.ID: UInt64] = [:]
     @ObservationIgnored private var terminalTransportGenerations: [Host.ID: UInt64] = [:]
@@ -377,8 +382,10 @@ final class ConsoleStore {
         coreMacOSChatPrograms: Set<ChatProgram> = HostCapabilities.confirmedMacOSCoreChatPrograms,
         coreWindowsChatPrograms: Set<ChatProgram> = HostCapabilities.confirmedWindowsCoreChatPrograms,
         chatTiming: AgentChatStore.Timing = AgentChatStore.Timing(),
-        chatNow: @escaping @Sendable () -> Date = { Date() }
+        chatNow: @escaping @Sendable () -> Date = { Date() },
+        weakNetworkGracePeriod: Duration = .seconds(15)
     ) {
+        self.weakNetworkGracePeriod = weakNetworkGracePeriod
         self.coreLinuxChatPrograms = coreLinuxChatPrograms
         self.coreMacOSChatPrograms = coreMacOSChatPrograms
         self.coreWindowsChatPrograms = coreWindowsChatPrograms
@@ -520,6 +527,7 @@ final class ConsoleStore {
             resumeAllForegroundChatLoadWaiters(on: id)
             networkPausedHostIDs.remove(id)
             foregroundResumingHostIDs.remove(id)
+            clearRecoveryGrace(for: id)
             dismissedLaunchNotices.removeHost(id)
             followRecords.removeHost(id)
             sidebarSnapshots.invalidate(id)
@@ -651,6 +659,7 @@ final class ConsoleStore {
             isActive = false
             networkPausedHostIDs.removeAll()
             foregroundResumingHostIDs.removeAll()
+            clearAllRecoveryGrace()
             resumeAllForegroundChatLoadWaiters()
             coreHostMemory.flush()
             for refresh in widgetUsageRefreshes.values { refresh.task.cancel() }
@@ -3955,6 +3964,7 @@ final class ConsoleStore {
         if agents != nextAgents { agents = nextAgents }
         let listed = Set(unsorted.map(\.id))
         if listedAgentIDs != listed { listedAgentIDs = listed }
+        reconcileRecoveryGrace(liveAgents: nextAgents)
         rebuildChatDisplayAgents()
     }
 
@@ -4038,8 +4048,105 @@ final class ConsoleStore {
         }
     }
 
+    private func clearRecoveryGrace(for hostID: Host.ID) {
+        recoveryGraceTasks.removeValue(forKey: hostID)?.cancel()
+        recoveryGraceExpiredHosts.remove(hostID)
+        retainedLiveAgentsByHost.removeValue(forKey: hostID)
+        if recoveryGraceHostIDs.contains(hostID) {
+            recoveryGraceHostIDs.remove(hostID)
+        }
+    }
+
+    private func clearAllRecoveryGrace() {
+        for task in recoveryGraceTasks.values {
+            task.cancel()
+        }
+        recoveryGraceTasks.removeAll()
+        recoveryGraceExpiredHosts.removeAll()
+        retainedLiveAgentsByHost.removeAll()
+        if !recoveryGraceHostIDs.isEmpty {
+            recoveryGraceHostIDs.removeAll()
+        }
+    }
+
+    private func isRecoveringHost(_ projection: any ConsoleHostProjection) -> Bool {
+        let hostID = projection.host.id
+        switch hostStatuses[hostID] ?? projection.status {
+        case .reconnecting, .connecting:
+            return true
+        case .connected:
+            return projection.isAwaitingSnapshot
+        case .suspended:
+            return networkPausedHostIDs.contains(hostID)
+        case .failed, .ended, nil:
+            return false
+        }
+    }
+
+    private func isWithinRecoveryGrace(for hostID: Host.ID) -> Bool {
+        guard let projection = projections[hostID],
+            isRecoveringHost(projection),
+            !recoveryGraceExpiredHosts.contains(hostID),
+            let retained = retainedLiveAgentsByHost[hostID],
+            !retained.isEmpty
+        else { return false }
+        return true
+    }
+
+    private func reconcileRecoveryGrace(liveAgents: [ConsoleAgent]) {
+        let liveByHost = Dictionary(grouping: liveAgents, by: \.hostID)
+        var nextGraceHosts: Set<Host.ID> = []
+        for projection in projections.values {
+            let hostID = projection.host.id
+            if projection.status == .connected && !projection.isAwaitingSnapshot {
+                recoveryGraceTasks.removeValue(forKey: hostID)?.cancel()
+                recoveryGraceExpiredHosts.remove(hostID)
+                if let rows = liveByHost[hostID], !rows.isEmpty {
+                    retainedLiveAgentsByHost[hostID] = rows
+                } else {
+                    retainedLiveAgentsByHost.removeValue(forKey: hostID)
+                }
+            } else if isRecoveringHost(projection),
+                let retained = retainedLiveAgentsByHost[hostID],
+                !retained.isEmpty
+            {
+                if projection.lastKnownAgentsByPane.isEmpty {
+                    recoveryGraceTasks.removeValue(forKey: hostID)?.cancel()
+                    recoveryGraceExpiredHosts.remove(hostID)
+                    retainedLiveAgentsByHost.removeValue(forKey: hostID)
+                    continue
+                }
+                if !recoveryGraceExpiredHosts.contains(hostID) {
+                    if weakNetworkGracePeriod <= .zero {
+                        recoveryGraceExpiredHosts.insert(hostID)
+                    } else {
+                        nextGraceHosts.insert(hostID)
+                        if recoveryGraceTasks[hostID] == nil {
+                            let delay = weakNetworkGracePeriod
+                            recoveryGraceTasks[hostID] = Task { [weak self] in
+                                try? await Task.sleep(for: delay)
+                                guard !Task.isCancelled, let self else { return }
+                                self.recoveryGraceTasks[hostID] = nil
+                                self.recoveryGraceExpiredHosts.insert(hostID)
+                                self.rebuildAgentOrder()
+                            }
+                        }
+                    }
+                }
+            } else {
+                recoveryGraceTasks.removeValue(forKey: hostID)?.cancel()
+                recoveryGraceExpiredHosts.remove(hostID)
+                retainedLiveAgentsByHost.removeValue(forKey: hostID)
+            }
+        }
+        if recoveryGraceHostIDs != nextGraceHosts {
+            recoveryGraceHostIDs = nextGraceHosts
+        }
+    }
+
     private func showsSavedChats(for projection: any ConsoleHostProjection) -> Bool {
         guard projection.status != .connected || projection.isAwaitingSnapshot else { return false }
+        guard !recoveryGraceHostIDs.contains(projection.host.id) else { return false }
         let host = projection.host
         return capabilities(for: host.id).chat || !cachedChats.agents(on: host).isEmpty
     }
@@ -4048,29 +4155,54 @@ final class ConsoleStore {
         let span = PerfTrace.begin("console.chat-display-agents")
         defer { PerfTrace.end(span) }
         let live = listedAgentIDs
-        let savedPairs = projections.values.flatMap {
-            projection -> [(agent: ConsoleAgent, readiness: HostReadiness)] in
-            guard showsSavedChats(for: projection) else { return [] }
+        var inGraceAgents: [ConsoleAgent] = []
+        var recoveringSavedPairs: [(agent: ConsoleAgent, readiness: HostReadiness)] = []
+        var offlineSavedPairs: [(agent: ConsoleAgent, readiness: HostReadiness)] = []
+        var retainedBuckets: [ConsoleAgent.ID: Int] = [:]
+        for projection in projections.values {
+            let hostID = projection.host.id
+            if isWithinRecoveryGrace(for: hostID), let retained = retainedLiveAgentsByHost[hostID] {
+                for row in retained where !live.contains(row.id) {
+                    inGraceAgents.append(applyingClientTitles(to: row))
+                }
+                continue
+            }
+            guard showsSavedChats(for: projection) else { continue }
             let saved = cachedChats.agents(on: projection.host)
                 .filter { !live.contains($0.id) }
                 .map { pendingTitleRenames.applying(to: $0) }
-            guard !saved.isEmpty else { return [] }
+            guard !saved.isEmpty else { continue }
             let hostReadiness = readiness(of: projection.host)
-            return saved.map { ($0, hostReadiness) }
+            let pairs = saved.map { ($0, hostReadiness) }
+            if isRecoveringHost(projection), let retained = retainedLiveAgentsByHost[hostID], !retained.isEmpty {
+                for row in retained {
+                    retainedBuckets[row.id] = row.agent.status.consoleSortBucket
+                }
+                recoveringSavedPairs.append(contentsOf: pairs)
+            } else {
+                offlineSavedPairs.append(contentsOf: pairs)
+            }
         }
+        let allSavedPairs = recoveringSavedPairs + offlineSavedPairs
         let nextDisplay: [ConsoleAgent]
         let nextSavedEntries: [ConsoleAgent.ID: HostReadiness]
-        if savedPairs.isEmpty {
+        if inGraceAgents.isEmpty && allSavedPairs.isEmpty {
             nextDisplay = agents
             nextSavedEntries = [:]
         } else {
             let serverOrder = catalogServerOrder()
-            nextDisplay =
-                agents
-                + savedPairs.map(\.agent).consoleSorted(serverOrder: serverOrder) { [pins] in
-                    pins.pinRank(hostID: $0.id.hostID, paneID: $0.id.paneID)
-                }
-            nextSavedEntries = Dictionary(savedPairs.map { ($0.agent.id, $0.readiness) }) {
+            let anchoredUnsorted = agents + inGraceAgents + recoveringSavedPairs.map(\.agent)
+            let anchored = anchoredUnsorted.consoleSorted(
+                serverOrder: serverOrder,
+                statusBuckets: retainedBuckets
+            ) { [pins] in
+                pins.pinRank(hostID: $0.id.hostID, paneID: $0.id.paneID)
+            }
+            let offline = offlineSavedPairs.map(\.agent).consoleSorted(serverOrder: serverOrder) { [pins] in
+                pins.pinRank(hostID: $0.id.hostID, paneID: $0.id.paneID)
+            }
+            nextDisplay = anchored + offline
+            nextSavedEntries = Dictionary(allSavedPairs.map { ($0.agent.id, $0.readiness) }) {
                 first, _ in first
             }
         }

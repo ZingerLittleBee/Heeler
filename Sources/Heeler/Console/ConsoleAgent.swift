@@ -318,6 +318,7 @@ extension [ConsoleAgent] {
     /// Server's listed snapshot order so equal-status rows stay stable.
     func consoleSorted(
         serverOrder: [Host.ID: Int] = [:],
+        statusBuckets: [ConsoleAgent.ID: Int] = [:],
         pinRank: (ConsoleAgent) -> Int? = { _ in nil }
     ) -> [ConsoleAgent] {
         sorted { lhs, rhs in
@@ -333,8 +334,8 @@ extension [ConsoleAgent] {
             case (nil, nil):
                 break
             }
-            let lhsBucket = lhs.agent.status.consoleSortBucket
-            let rhsBucket = rhs.agent.status.consoleSortBucket
+            let lhsBucket = statusBuckets[lhs.id] ?? lhs.agent.status.consoleSortBucket
+            let rhsBucket = statusBuckets[rhs.id] ?? rhs.agent.status.consoleSortBucket
             if lhsBucket != rhsBucket { return lhsBucket < rhsBucket }
             if lhs.hostName != rhs.hostName { return lhs.hostName < rhs.hostName }
             if lhs.hostID != rhs.hostID {
