@@ -487,16 +487,12 @@ final class AttachTerminalStore {
     func didBecomeActive() {
         guard status == .live, let session, let cols, let rows, cols > 1 else { return }
         if session.isCoreViewer {
-            // A core keeps painting to a viewer that went away for a moment;
-            // what it needs to hear is that this one is back.
             if isViewed { session.setPresence(.viewed(feed.displayFacts)) }
             return
         }
-        // A window-change only reaches the remote when the size actually
-        // changes, so the nudge is a shrink followed by a restore. Both ride
-        // the reliable input queue, in order, on the live channel; the
-        // store's own geometry is untouched, so a later real resize still
-        // compares against what the view last reported.
+        if session.sizeOwnership != nil {
+            return
+        }
         session.resize(cols: cols - 1, rows: rows)
         session.resize(cols: cols, rows: rows)
     }

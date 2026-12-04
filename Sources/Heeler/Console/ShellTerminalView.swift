@@ -488,6 +488,7 @@ struct ShellTerminalView: View {
                     || store.pasteErrorMessage != nil || passwordRequest != nil))
             .onChange(of: activity.activationCount, initial: true) { _, _ in
                 store.didBecomeActive(
+                    activation: activity.activationCount,
                     afterPossibleSuspension: activity.lastAbsenceMayHaveSuspended)
             }
             // A recovered terminal is a fresh surface that starts in Text and

@@ -140,6 +140,7 @@ final class TerminalKeyboardInset {
     /// Where this inset hears the keyboard: UIKit's center in the app, and a
     /// test's own where the test posts the keyboard's notifications.
     let notificationCenter: NotificationCenter
+    @ObservationIgnored private var observerTokens: [KeyboardNotificationObserver] = []
 
     /// `measure` and `measureWindowKeyboard` replace the window measurements
     /// in tests; production leaves them nil and attaches the terminal's
@@ -165,10 +166,9 @@ final class TerminalKeyboardInset {
             UIResponder.keyboardWillShowNotification,
             UIResponder.keyboardWillChangeFrameNotification,
         ] {
-            notificationCenter.addObserver(
+            let token = notificationCenter.addObserver(
                 forName: name, object: nil, queue: .main
             ) { [weak self] notification in
-                // Notification is not Sendable; the values it carries are.
                 let endFrame = notification.userInfo?[
                     UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
                 let animates = Self.keyboardAnimates(notification.userInfo)
@@ -176,30 +176,47 @@ final class TerminalKeyboardInset {
                     self?.keyboardWillPresent(endFrame: endFrame, animates: animates)
                 }
             }
+            observerTokens.append(KeyboardNotificationObserver(center: notificationCenter, token: token))
         }
-        notificationCenter.addObserver(
-            forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main
-        ) { [weak self] notification in
-            let animates = Self.keyboardAnimates(notification.userInfo)
-            MainActor.assumeIsolated {
-                self?.keyboardWillDismiss(animates: animates)
-            }
-        }
-        notificationCenter.addObserver(
-            forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.keyboardDidShow()
-            }
-        }
-        notificationCenter.addObserver(
-            forName: UIScene.didActivateNotification, object: nil, queue: .main
-        ) { [weak self] notification in
-            let scene = notification.object.map { ObjectIdentifier($0 as AnyObject) }
-            MainActor.assumeIsolated {
-                self?.sceneDidActivate(scene)
-            }
-        }
+        observerTokens.append(
+            KeyboardNotificationObserver(
+                center: notificationCenter,
+                token: notificationCenter.addObserver(
+                    forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main
+                ) { [weak self] notification in
+                    let animates = Self.keyboardAnimates(notification.userInfo)
+                    MainActor.assumeIsolated {
+                        self?.keyboardWillDismiss(animates: animates)
+                    }
+                }))
+        observerTokens.append(
+            KeyboardNotificationObserver(
+                center: notificationCenter,
+                token: notificationCenter.addObserver(
+                    forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.keyboardDidShow()
+                    }
+                }))
+        observerTokens.append(
+            KeyboardNotificationObserver(
+                center: notificationCenter,
+                token: notificationCenter.addObserver(
+                    forName: UIScene.didActivateNotification, object: nil, queue: .main
+                ) { [weak self] notification in
+                    let scene = notification.object.map { ObjectIdentifier($0 as AnyObject) }
+                    MainActor.assumeIsolated {
+                        self?.sceneDidActivate(scene)
+                    }
+                }))
+    }
+
+    deinit {
+        coalesceTask?.cancel()
+        dismissalConfirmationTask?.cancel()
+        keyboardRideSkipTask?.cancel()
+        responderHandoffFallbackTask?.cancel()
     }
 
     /// Measures against the window the terminal is mounted in, which its view
@@ -918,5 +935,19 @@ private struct KeyboardLiftPadding: ViewModifier {
     func body(content: Content) -> some View {
         content.padding(
             .bottom, inset.keyboardLift(restingInset: restingInset, isEnabled: isEnabled))
+    }
+}
+
+private final class KeyboardNotificationObserver {
+    private let center: NotificationCenter
+    private let token: any NSObjectProtocol
+
+    init(center: NotificationCenter, token: any NSObjectProtocol) {
+        self.center = center
+        self.token = token
+    }
+
+    deinit {
+        center.removeObserver(token)
     }
 }

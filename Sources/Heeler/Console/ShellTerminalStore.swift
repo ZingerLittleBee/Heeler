@@ -290,12 +290,13 @@ final class ShellTerminalStore {
     @ObservationIgnored private let runTerminal: TerminalSessionRunner
     @ObservationIgnored private let isOnStage: @MainActor () -> Bool
     @ObservationIgnored private var transportGeneration: UInt64?
-    @ObservationIgnored private var lifecycleState = LifecycleState.active
+    private var lifecycleState = LifecycleState.active
     @ObservationIgnored private var lifecycleTask: Task<Void, Never>?
     @ObservationIgnored private var lifecycleID: UInt64 = 0
-    @ObservationIgnored private var isReplacing = false
+    private var isReplacing = false
     @ObservationIgnored private var replacementID: UInt64 = 0
     @ObservationIgnored private var activationRecovery = TerminalRecoveryGenerationLatch()
+    @ObservationIgnored private var answeredActivation: UInt64?
 
     init(
         identity: ShellTerminalIdentity,
@@ -402,13 +403,20 @@ final class ShellTerminalStore {
         replaceTerminal()
     }
 
-    func didBecomeActive(afterPossibleSuspension: Bool) {
+    func didBecomeActive(activation: UInt64? = nil, afterPossibleSuspension: Bool = false) {
         guard isOnStage() else { return }
         if lifecycleState == .rejoinRequired {
+            if let activation {
+                answeredActivation = activation
+            }
             rejoin()
             return
         }
         guard lifecycleState == .active else { return }
+        if let activation {
+            guard activation != answeredActivation else { return }
+            answeredActivation = activation
+        }
         if afterPossibleSuspension {
             if activationRecovery.isActive { return }
             if isReplacing {
