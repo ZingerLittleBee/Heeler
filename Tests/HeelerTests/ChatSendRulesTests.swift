@@ -279,11 +279,12 @@ struct ChatSendRulesTests {
     }
 
     @Test(arguments: ["/model", "/", "/ review", "/Review"])
-    func aCommandOutsideTheMenuIsNotSent(draft: String) {
-        guard case .unknownCommand = Self.rules(.claude).validate(draft) else {
-            Issue.record("\(draft) was not refused")
-            return
-        }
+    func aCommandOutsideTheMenuIsSentAsText(draft: String) {
+        let rules = Self.rules(.claude)
+
+        #expect(rules.read(draft) == .text)
+        #expect(rules.validate(draft) == nil)
+        #expect(rules.outgoingText(draft) == draft + " ")
     }
 
     @Test func aSlashWordMidMessageIsText() {
@@ -354,8 +355,11 @@ struct ChatSendRulesTests {
     }
 
     @Test(arguments: [ChatProgram.pi, .omp])
-    func aPiTemplateNamedLikeABuiltinIsRefused(program: ChatProgram) {
-        #expect(Self.catalogRules(program).validate("/share") == .unknownCommand("share"))
+    func aPiTemplateNamedLikeABuiltinIsSentAsText(program: ChatProgram) {
+        let rules = Self.catalogRules(program)
+
+        #expect(rules.read("/share") == .text)
+        #expect(rules.validate("/share") == nil)
     }
 
     @Test func piSkillSendsInSkillForm() {
@@ -372,8 +376,8 @@ struct ChatSendRulesTests {
         #expect(rules.outgoingText("/skill:pdf x") == "/skill:pdf x ")
         #expect(ChatCommandMenu.suggestions(for: "/skill:", in: rules.commands)?.map(\.name) == ["pdf", "deploy"])
         #expect(ChatCommandMenu.suggestions(for: "/skill:p", in: rules.commands)?.map(\.name) == ["pdf"])
-        #expect(rules.validate("/skill:share") == .unknownCommand("skill:share"))
-        #expect(rules.validate("/skill:compact") == .unknownCommand("skill:compact"))
+        #expect(rules.read("/skill:share") == .text)
+        #expect(rules.read("/skill:compact") == .text)
     }
 
     /// Claude Code answers "Unknown command" for a `user-invocable: false`
@@ -397,7 +401,7 @@ struct ChatSendRulesTests {
         switch program {
         case .claude, .grok:
             #expect(names == ["compact", "review"])
-            #expect(rules.validate("/e2e-hidden") == .unknownCommand("e2e-hidden"))
+            #expect(rules.read("/e2e-hidden") == .text)
         case .codex, .pi, .omp, .agy:
             #expect(names == ["compact", "review", "e2e-hidden"])
         case .droid, .devin, .amp:
@@ -410,7 +414,7 @@ struct ChatSendRulesTests {
     @Test func aSkillFormIsOnlyReadForSkillCommands() {
         let rules = Self.rules(.claude)
 
-        #expect(rules.validate("/skill:review") == .unknownCommand("skill:review"))
+        #expect(rules.read("/skill:review") == .text)
         #expect(ChatCommandMenu.suggestions(for: "/skill:", in: rules.commands)?.isEmpty == true)
     }
 
@@ -455,12 +459,11 @@ struct ChatSendRulesTests {
         #expect(Self.rules(.codex).validate(text) == nil, "only Grok Build reads them mid-text")
     }
 
-    /// A leading command is the menu's to read, as for any program.
-    @Test func grokLeavesALeadingGoalToTheMenuRule() {
+    @Test func grokAllowsALeadingGoalAndBtw() {
         let rules = Self.rules(.grok)
 
-        #expect(rules.validate("/goal x") == .unknownCommand("goal"))
-        #expect(rules.validate("  /btw why") == .unknownCommand("btw"))
+        #expect(rules.validate("/goal x") == nil)
+        #expect(rules.validate("  /btw why") == nil)
     }
 
     /// A token starts at `/` after whitespace and runs to the next
@@ -496,7 +499,7 @@ struct ChatSendRulesTests {
             program: .grok, commands: ChatCommandMenu.commands(skills: catalog, agentIsIdle: true, program: .grok))
 
         #expect(rules.commands.map(\.name) == ["compact", "review"])
-        #expect(rules.validate("/\(name)") == .unknownCommand(name))
+        #expect(rules.read("/\(name)") == .text)
     }
 
     /// Grok Build 1.0.62 answers `/compact` with text after it with the
@@ -560,7 +563,7 @@ struct ChatSendRulesTests {
             program: .agy, commands: ChatCommandMenu.commands(skills: catalog, agentIsIdle: true, program: .agy))
 
         #expect(rules.commands.map(\.name) == ["compact", "review"])
-        #expect(rules.validate("/\(name)") == .unknownCommand(name))
+        #expect(rules.read("/\(name)") == .text)
     }
 
     /// Antigravity CLI hides a skill marked `disable-slash-command: true`
@@ -583,7 +586,7 @@ struct ChatSendRulesTests {
         switch program {
         case .agy:
             #expect(names == ["compact", "review"])
-            #expect(rules.validate("/swarm-monitor") == .unknownCommand("swarm-monitor"))
+            #expect(rules.read("/swarm-monitor") == .text)
         case .claude, .codex, .pi, .omp, .grok:
             #expect(names == ["compact", "review", "swarm-monitor"])
         case .droid, .devin, .amp:
@@ -628,9 +631,9 @@ struct ChatSendRulesTests {
         let rules = Self.rules(.opencode)
 
         #expect(rules.commands.map(\.name) == ["compact"])
-        #expect(rules.validate("/review the diff") == .unknownCommand("review"))
+        #expect(rules.read("/review the diff") == .text)
         for name in ["new", "sessions", "undo", "btw", "cd", "rename"] {
-            #expect(rules.validate("/\(name)") == .unknownCommand(name))
+            #expect(rules.read("/\(name)") == .text)
         }
     }
 

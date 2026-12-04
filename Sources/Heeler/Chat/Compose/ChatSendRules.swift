@@ -325,7 +325,7 @@ struct ChatSendRules: Sendable {
         if name.contains("/") { return .text }
         if program == .amp { return .refused(.unsafeText(String(localized: "Run Amp commands in the terminal."))) }
         guard let command = ChatCommandMenu.command(named: name, in: commands) else {
-            return .refused(.unknownCommand(name))
+            return .text
         }
         guard command.isEnabled else {
             return .refused(.commandAwaitsIdle(name))

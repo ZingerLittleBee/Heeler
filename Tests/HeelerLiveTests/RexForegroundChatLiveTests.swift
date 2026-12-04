@@ -1018,11 +1018,6 @@ struct RexAntigravityChatLiveTests {
             composer.replaceDraft(with: text)
             chat.draftDidChange(to: text)
         }
-        put("/clear")
-        guard case .refused = await composer.send(policy: policy()) else {
-            Issue.record("Chat accepted a command reserved for the terminal")
-            return
-        }
         let local = FileManager.default.temporaryDirectory.appendingPathComponent("heeler-lab-agy-" + UUID().uuidString + ".txt")
         defer { try? FileManager.default.removeItem(at: local) }
         let bytes = Data(held.utf8)

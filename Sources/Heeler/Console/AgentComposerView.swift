@@ -723,27 +723,16 @@ struct AgentComposerView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
         }
-        // A command outside the menu may still be one the program runs
-        // without a picker, such as Claude Code's /clear. The send still
-        // reads the input box first, and the terminal is one tap away if
-        // the command opens a menu.
         if store.canSendAnyway {
             Button("Send Anyway") {
                 Task { await deliverDraft { await store.sendAnyway(policy: sendPolicy) } }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .accessibilityHint(sendAnywayAccessibilityHint(for: notice.refusal))
+            .accessibilityHint(
+                String(localized: "Sends the message even though Heeler couldn't confirm the input box is clear")
+            )
             .accessibilityIdentifier("composer.sendAnyway")
-        }
-    }
-
-    private func sendAnywayAccessibilityHint(for refusal: ComposerRefusal) -> String {
-        switch refusal {
-        case .unconfirmedInputBox:
-            String(localized: "Sends the message even though Heeler couldn't confirm the input box is clear")
-        default:
-            String(localized: "Sends the command as typed, though Chat's menu doesn't offer it")
         }
     }
 
