@@ -15,8 +15,6 @@ enum ComposerRefusal: Equatable, Sendable {
     /// The text would make the Agent do something other than read a
     /// message: run a shell command, exit, or interpret control bytes.
     case unsafeText(String)
-    /// A leading `/command` the menu does not offer.
-    case unknownCommand(String)
     /// A command the menu offers only while the Agent is idle.
     case commandAwaitsIdle(String)
     /// A command the menu offers, but not in the form typed.
@@ -40,8 +38,6 @@ enum ComposerRefusal: Equatable, Sendable {
             String(localized: "The Agent is waiting for an answer. Answer it first.")
         case .unsafeText(let reason):
             reason
-        case .unknownCommand(let name):
-            String(localized: "/\(name) is not in the menu. Pick a command from the menu, or open the terminal to run it.")
         case .commandAwaitsIdle(let name):
             String(localized: "/\(name) is available once the Agent is idle.")
         case .commandUnavailable(let reason):
@@ -59,7 +55,7 @@ enum ComposerRefusal: Equatable, Sendable {
     var suggestsTerminal: Bool {
         switch self {
         case .agentBlocked, .commandAwaitsIdle, .commandUnavailable, .programNotAcceptingPaste, .notSubmitted: false
-        case .unsafeText, .unknownCommand, .inputNotReady, .unconfirmedInputBox: true
+        case .unsafeText, .inputNotReady, .unconfirmedInputBox: true
         }
     }
 
@@ -68,7 +64,7 @@ enum ComposerRefusal: Equatable, Sendable {
     var clearsOnConversationChange: Bool {
         switch self {
         case .inputNotReady, .unconfirmedInputBox: true
-        case .agentBlocked, .unsafeText, .unknownCommand, .commandAwaitsIdle, .commandUnavailable,
+        case .agentBlocked, .unsafeText, .commandAwaitsIdle, .commandUnavailable,
             .programNotAcceptingPaste, .notSubmitted:
             false
         }
@@ -84,7 +80,7 @@ enum ComposerRefusal: Equatable, Sendable {
         case .agentBlocked: ChatAgentActivity(status) != .blocked
         case .commandAwaitsIdle: ChatAgentActivity(status) == .idle
         case .inputNotReady, .unconfirmedInputBox, .programNotAcceptingPaste: true
-        case .unsafeText, .unknownCommand, .commandUnavailable, .notSubmitted: false
+        case .unsafeText, .commandUnavailable, .notSubmitted: false
         }
     }
 }
@@ -174,15 +170,6 @@ struct ComposerDeliveryPolicy: Sendable {
         return await preflight?(text)
     }
 
-    mutating func restrictAntigravityToMessages() {
-        prependingPreflight { text in
-            if ChatSendRules.isLeadingSlashCommand(text) {
-                return .inputNotReady(String(localized: "Use the Antigravity terminal for commands."))
-            }
-            return nil
-        }
-    }
-
     /// Prepends a guard that runs before both the regular preflight and the
     /// Send Anyway unconfirmed-input-box preflight.
     mutating func prependingPreflight(
@@ -199,19 +186,6 @@ struct ComposerDeliveryPolicy: Sendable {
                 return await override(text)
             }
         }
-    }
-
-    /// This policy with `/name` let past the menu, for a Send Anyway the
-    /// user chose after `unknownCommand(name)`. Every other refusal, the
-    /// input box read and the delivery check still apply.
-    func admitting(unknownCommand name: String) -> ComposerDeliveryPolicy {
-        var policy = self
-        let validate = self.validate
-        policy.validate = { text in
-            let refusal = validate(text)
-            return refusal == .unknownCommand(name) ? nil : refusal
-        }
-        return policy
     }
 
     /// This policy with an `.unconfirmedInputBox` screen-recognition hold
@@ -245,7 +219,4 @@ struct ComposerNotice: Equatable {
     /// The failed message whose Retry was refused, or nil when the draft
     /// was. Send Anyway sends what was refused.
     var retried: UUID?
-    /// The `/command` already admitted by a prior Send Anyway on this draft,
-    /// carried forward if preflight then held with `.unconfirmedInputBox`.
-    var admittedCommand: String? = nil
 }

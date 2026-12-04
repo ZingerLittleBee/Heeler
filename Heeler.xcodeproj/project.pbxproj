@@ -264,6 +264,7 @@
 		2ED8DE18C27F4EBA914666B5 /* HerdrCoreFirstPaintTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A777E3AFA0AB7A8DC84F614 /* HerdrCoreFirstPaintTests.swift */; };
 		2F46124BDF2DA0AFC14260FA /* AgentListFieldsEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9B369B42301D8ACC286AC50 /* AgentListFieldsEditor.swift */; };
 		2F8905E394BC4A4E59B5C4B0 /* HerdrCoreDoneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11F7EC7F75CCE0247D02EC9A /* HerdrCoreDoneTests.swift */; };
+		2F965D1624DC274E9046F138 /* ChatShellCommandSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43E40B1C64B542C309F359A7 /* ChatShellCommandSender.swift */; };
 		30B4AE6E1D79A04C047C0808 /* ScriptedCoreTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = D910F5434F8DFA0276AF3875 /* ScriptedCoreTransport.swift */; };
 		30D6475F160DC39FA807C98A /* NewTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CA18FC9DB67FF92D19A1C29 /* NewTerminalView.swift */; };
 		30EA29136C0C9819C05F71DB /* AgyToolCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = F032B827C9B69FC29FC83DC1 /* AgyToolCall.swift */; };
@@ -1872,6 +1873,7 @@
 		43289E51134F9FF8625A1EF1 /* HostProcessReaderWindowsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostProcessReaderWindowsTests.swift; sourceTree = "<group>"; };
 		43DBDC36219EC8CE67638835 /* TmuxOrganization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxOrganization.swift; sourceTree = "<group>"; };
 		43DC74615D7A661E18B7C9BA /* ClaudeTranscriptRecordTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeTranscriptRecordTests.swift; sourceTree = "<group>"; };
+		43E40B1C64B542C309F359A7 /* ChatShellCommandSender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatShellCommandSender.swift; sourceTree = "<group>"; };
 		43F3283223330283DE52DF1C /* AgentChatToolsKeyboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentChatToolsKeyboard.swift; sourceTree = "<group>"; };
 		440965738343EF834868115A /* HerdrCoreProgramBinderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HerdrCoreProgramBinderTests.swift; sourceTree = "<group>"; };
 		442A5127B47FF6FF8840B0B9 /* WorktreeDetailStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorktreeDetailStoreTests.swift; sourceTree = "<group>"; };
@@ -3486,6 +3488,7 @@
 				9EB941A8CD753FAEDEA1741A /* ChatComposerEchoes.swift */,
 				A4718DCBF1F1C5E8C6E9AAD4 /* ChatDeliveryPolicy.swift */,
 				610E09C50B3599AF347D1E5D /* ChatSendRules.swift */,
+				43E40B1C64B542C309F359A7 /* ChatShellCommandSender.swift */,
 				C3C566D947C5E39608EEC199 /* ChatStopPlan.swift */,
 				8DCD9B83B089F33680BDAFD3 /* ClaudeStopWithdrawal.swift */,
 			);
@@ -5393,6 +5396,7 @@
 				BE514EA5DE00BF97731E245E /* ChatSendRules.swift in Sources */,
 				7AE6192AFC124330E8A619E3 /* ChatSendWitness.swift in Sources */,
 				54888AFC62E07E5AEB509C2D /* ChatSheetSection.swift in Sources */,
+				2F965D1624DC274E9046F138 /* ChatShellCommandSender.swift in Sources */,
 				D7BEA631DB97FB856F02B610 /* ChatStepsStrip.swift in Sources */,
 				91386D52E541ABB78FA4F39C /* ChatStopPlan.swift in Sources */,
 				529A33DD861882A86316682C /* ChatSwarmLiveBar.swift in Sources */,

@@ -95,9 +95,6 @@ final class RexComposerSend: CheckedComposerSend {
 
         if route == .chat, held.kind == ChatProgram.agy.rawValue {
             guard verifying?.session != nil else { return .refused(.inputNotReady(AgentChatStore.rexReadOnlyConversation)) }
-            if ChatSendRules.isLeadingSlashCommand(text), !Self.isAllowedAgySlashCommand(text) {
-                return .refused(.inputNotReady(String(localized: "Send commands from the Antigravity terminal.")))
-            }
         }
         let modes: TerminalModeTracker
         do {
@@ -287,17 +284,6 @@ final class RexComposerSend: CheckedComposerSend {
         case .agentLeft: return .refused(.inputNotReady(Self.agentLeft))
         case .holds, .notSampledYet: return .refused(.inputNotReady(Self.lastSendMayRemain))
         }
-    }
-
-    private static func isAllowedAgySlashCommand(_ text: String) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed == "/rename" || trimmed.hasPrefix("/rename ") { return true }
-        for prefix in ["/model ", "/effort "] {
-            guard trimmed.hasPrefix(prefix) else { continue }
-            let argument = trimmed.dropFirst(prefix.count).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !argument.isEmpty, !argument.contains(where: \.isNewline) { return true }
-        }
-        return false
     }
 
     private static func beforePaste(_ error: any Error) -> Outcome {

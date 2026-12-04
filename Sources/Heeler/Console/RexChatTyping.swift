@@ -102,6 +102,37 @@ final class RexChatTyping: CheckedChatTyping {
         return screen
     }
 
+    func shellCommandScreen(verifying: ComposerWriteVerification?) -> BlockedScreenIO {
+        var screen = blockedScreen
+        screen.typeWhileShowing = { [weak self] typing, stillShows in
+            guard let self else { throw TransportError.cancelled }
+            let pickCheck: PickCheck = verifying?.session != nil ? .sameForeground : .sameConversation
+            let check: InputCheck = { [weak self] _, holder in
+                guard let self else { throw TransportError.cancelled }
+                if self.projection?.agentStatus(at: self.address, heldBy: holder) == .blocked {
+                    throw Refusal(message: ComposerRefusal.agentBlocked.message)
+                }
+                if holder.kind == ChatProgram.agy.rawValue, verifying?.session == nil {
+                    throw Refusal(message: AgentChatStore.rexReadOnlyConversation)
+                }
+                if let verifying, let refusal = await verifying.refusal() {
+                    throw Refusal(message: refusal.message)
+                }
+            }
+            switch typing {
+            case .keys(let keys):
+                try await self.press(
+                    keys, heldSinceScreenRead: true, pickCheck: pickCheck,
+                    confirming: check, whileShowing: stillShows)
+            case .paste(let text):
+                try await self.paste(
+                    text, heldSinceScreenRead: true, pickCheck: pickCheck,
+                    requiresBracketedPaste: true, confirming: check, whileShowing: stillShows)
+            }
+        }
+        return screen
+    }
+
     // MARK: Reading
 
     /// The screen now, colors kept, with the holder read just before it.
@@ -165,13 +196,16 @@ final class RexChatTyping: CheckedChatTyping {
     /// so text with one is refused then, as read in the lane.
     func paste(
         _ text: String, heldSinceScreenRead: Bool = false, pickCheck: PickCheck = .sameConversation,
+        requiresBracketedPaste: Bool = false,
+        confirming check: InputCheck? = nil,
         whileShowing stillShows: (@Sendable (ANSIScreen) async -> Bool)? = nil
     ) async throws {
         let (requests, holder) = try await checkedRequests(heldSinceScreenRead: heldSinceScreenRead)
         guard requests.fitsOnePaste(text) else { throw Refusal(message: Self.pasteTooLarge) }
         try await send(
-            [.paste(text)], on: requests, holder: holder, needsBracketedPaste: text.contains(where: \.isNewline),
-            pickCheck: pickCheck, stillShows: stillShows)
+            [.paste(text)], on: requests, holder: holder,
+            needsBracketedPaste: requiresBracketedPaste || text.contains(where: \.isNewline),
+            pickCheck: pickCheck, confirming: check, stillShows: stillShows)
     }
 
     /// The block's requests, with the Agent that holds it now.

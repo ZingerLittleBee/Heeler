@@ -455,29 +455,16 @@ struct AgentComposerChatRouteTests {
             validate: { rules.validate($0) }, outgoingText: { rules.outgoingText($0) }, preflight: preflight)
     }
 
-    @Test func sendAnywaySendsACommandOutsideTheMenuAsTyped() async {
+    @Test func commandOutsideTheMenuSendsDirectlyAsTyped() async {
         let transport = ScriptedTransport()
         let store = Self.store(transport)
         store.replaceDraft(with: "/clear")
         let policy = Self.claudeRulesPolicy()
 
-        #expect(await store.send(policy: policy) == .refused(.unknownCommand("clear")))
-        #expect(store.notice?.refusal == .unknownCommand("clear"))
-        #expect(store.canSendAnyway)
-
-        #expect(await store.sendAnyway(policy: policy) == .deliveredViaPrompt)
+        #expect(await store.send(policy: policy) == .deliveredViaPrompt)
         #expect(await transport.agentPromptParams.map(\.text) == ["/clear "])
         #expect(store.draft.isEmpty)
         #expect(store.notice == nil)
-    }
-
-    @Test func sendAnywayAdmitsOnlyTheCommandItWasOfferedFor() {
-        let policy = Self.claudeRulesPolicy().admitting(unknownCommand: "clear")
-
-        #expect(policy.validate("/clear") == nil)
-        #expect(policy.validate("/restart") == .unknownCommand("restart"))
-        #expect(policy.validate("!ls") != nil)
-        #expect(policy.validate("exit") != nil)
     }
 
     @Test func sendAnywayDoesNothingForOtherRefusals() async {
@@ -496,41 +483,26 @@ struct AgentComposerChatRouteTests {
         #expect(await transport.agentPromptParams.isEmpty)
     }
 
-    /// Send Anyway skips only the menu check: the input box is still read
-    /// first, and a hold returns the draft.
-    @Test func sendAnywayStillWaitsForAnEmptyInputBox() async {
-        let transport = ScriptedTransport()
-        let store = Self.store(transport)
-        store.replaceDraft(with: "/clear")
-        let hold = ComposerRefusal.inputNotReady("A menu is open over the Agent's input box.")
-        let policy = Self.claudeRulesPolicy(preflight: { _ in hold })
-
-        _ = await store.send(policy: policy)
-        #expect(await store.sendAnyway(policy: policy) == .refused(hold))
-        #expect(store.draft == "/clear")
-        #expect(store.notice?.refusal == hold)
-        #expect(await transport.agentPromptParams.isEmpty)
-    }
-
-    /// A Retry refused as outside the menu is what Send Anyway sends, not
-    /// the draft typed since.
     @Test func sendAnywayRetriesTheRefusedMessageNotTheDraft() async throws {
         let transport = ScriptedTransport()
         let store = Self.store(transport)
-        let policy = Self.claudeRulesPolicy()
+        let hold = ComposerRefusal.unconfirmedInputBox(
+            "A menu is open over the Agent's input box. Close it in the terminal first.")
+        var shouldHold = false
+        let policy = Self.claudeRulesPolicy(preflight: { _ in shouldHold ? hold : nil })
         store.replaceDraft(with: "/clear")
-        _ = await store.send(policy: policy)
         await transport.setAgentPromptFailure(TransportError.sshUnreachable(detail: "offline"))
-        _ = await store.sendAnyway(policy: policy)
+        _ = await store.send(policy: policy)
         let failed = try #require(store.messages.first)
         guard case .failed = failed.state else {
             Issue.record("the send should have failed: \(failed.state)")
             return
         }
         await transport.setAgentPromptFailure(nil)
+        shouldHold = true
         store.replaceDraft(with: "next step")
 
-        #expect(await store.retry(failed.id, policy: policy) == .refused(.unknownCommand("clear")))
+        #expect(await store.retry(failed.id, policy: policy) == .refused(hold))
         #expect(store.canSendAnyway)
         #expect(await store.sendAnyway(policy: policy) == .deliveredViaPrompt)
 
@@ -540,19 +512,19 @@ struct AgentComposerChatRouteTests {
         #expect(store.notice == nil)
     }
 
-    /// Send Anyway waits for what Send or Retry would, and a tap meanwhile
-    /// keeps the notice.
     @Test func sendAnywayWaitsUntilTheComposerCanSend() async throws {
         let transport = ScriptedTransport()
         let store = Self.store(transport)
-        let policy = Self.claudeRulesPolicy()
+        let hold = ComposerRefusal.unconfirmedInputBox(
+            "A menu is open over the Agent's input box. Close it in the terminal first.")
+        let policy = Self.claudeRulesPolicy(preflight: { _ in hold })
         store.replaceDraft(with: "/clear")
         _ = await store.send(policy: policy)
 
         store.isConnectionAvailable = false
         #expect(!store.canSendAnyway)
         #expect(await store.sendAnyway(policy: policy) == .ignored)
-        #expect(store.notice?.refusal == .unknownCommand("clear"))
+        #expect(store.notice?.refusal == hold)
         #expect(await transport.agentPromptParams.isEmpty)
 
         store.isConnectionAvailable = true
@@ -573,38 +545,13 @@ struct AgentComposerChatRouteTests {
         #expect(store.canSendAnyway)
         #expect(store.notice == ComposerNotice(refusal: hold, route: .chat, conversation: 2))
 
-        // Switching conversations clears an unconfirmed-input-box notice.
         store.conversationDidChange(to: 3)
         #expect(store.notice == nil)
         #expect(!store.canSendAnyway)
 
-        // Tapping Send Anyway delivers the draft past the unconfirmed check.
         #expect(await store.send(policy: policy) == .refused(hold))
         #expect(await store.sendAnyway(policy: policy) == .deliveredViaPrompt)
         #expect(await transport.agentPromptParams.map(\.text) == ["follow recommendation "])
-        #expect(store.draft.isEmpty)
-        #expect(store.notice == nil)
-    }
-
-    @Test func sendAnywayAfterUnknownCommandDoesNotSkipUnconfirmedInputBoxInOneTap() async {
-        let transport = ScriptedTransport()
-        let store = Self.store(transport)
-        let hold = ComposerRefusal.unconfirmedInputBox(
-            "A menu is open over the Agent's input box. Close it in the terminal first.")
-        let policy = Self.claudeRulesPolicy(preflight: { _ in hold })
-        store.replaceDraft(with: "/clear")
-
-        #expect(await store.send(policy: policy) == .refused(.unknownCommand("clear")))
-        #expect(store.canSendAnyway)
-
-        // First Send Anyway admits `/clear`, then surfaces the screen check.
-        #expect(await store.sendAnyway(policy: policy) == .refused(hold))
-        #expect(store.canSendAnyway)
-        #expect(await transport.agentPromptParams.isEmpty)
-
-        // Second Send Anyway overrides the screen check while keeping `/clear` admitted.
-        #expect(await store.sendAnyway(policy: policy) == .deliveredViaPrompt)
-        #expect(await transport.agentPromptParams.map(\.text) == ["/clear "])
         #expect(store.draft.isEmpty)
         #expect(store.notice == nil)
     }

@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Run a single-line shell command from **Chat** on Antigravity CLI, Claude Code, and Codex Agents: tap the **!** button beside **+** in the expanded Composer to enter Command Mode, type the command in monospaced text without leading `!`, and send it directly to the Agent's shell mode while preserving any normal chat draft. (PR #1000)
 - See a Checkout's commits in **Changes**: switch to **History** at the top to scroll its latest 500 commits, newest first, and open one to read its message and the files it changed, with each file's diff. Long-press a commit, or use **More** in its detail, to copy its hash or message or to insert a reference to it into the Composer. The latest commit under the Checkout's name opens too. (PR #997)
 - See Antigravity CLI's live step checklist (`update_steps`) over the Composer in **Chat**, with each step's progress and status (`done`, `in_progress`, `pending`, `skipped`, `failed`), fold it to one line, or tap to open the full list; `update_steps` rows in the timeline also show their progress and checklist. (PR #991)
 - See what each project cost on one day: a day opened from the **Usage** calendar lists its directories and models, one row per directory with a bar split by program, and **Breakdown** on the Usage tab follows **Today**, **7 Days** or **30 Days** like **Programs**, with its rows sorted by Est. Cost or Tokens, whichever you show. On an iPad's wide layout, the breakdown table follows the selected day. Needs the updated Heeler plugin, or the updated Host Helper on herdr-core, tmux and Rex Hosts; until then Usage keeps the 30-day lists and says which update they need. (PR #982)
@@ -27,6 +28,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Send slash commands directly from **Chat** even when they are not in the `/` menu, and unlock `/compact`, Host skills (including `/swarm`), and direct slash commands for Antigravity CLI on macOS and Linux Rex Hosts without requiring **Send Anyway** or switching to the terminal. (PR #1000)
 - See what each of a Workspace's terminals and Agents shows when you tap the handle on a terminal's edge or choose **Terminals** from the **More** menu at the top of an Agent or terminal: a full-screen grid shows each one's screen, read again every few seconds while the grid is open, with an Agent's status or a shell's directory or running command under it, and a **Chat** mark on each Agent that opens on Chat. Tap one to open it, or **+** for a new terminal. It replaces the small list that grew out of the handle or dropped down from the header. (PR #998)
 - Hide the **Connecting to the Host…** banner below the **Chat** header while a Host is connecting or reconnecting, since the header title already shows the reconnecting spinner and status. (PR #996)
 - Tap a Snippet in the **Snippets** sheet to insert it into the active input and close the sheet, and touch and hold a Snippet for **Edit** and **Delete**. Tapping a row while **Edit** mode is active still opens its editor. (PR #994)

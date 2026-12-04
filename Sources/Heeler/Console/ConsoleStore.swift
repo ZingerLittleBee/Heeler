@@ -1383,6 +1383,23 @@ final class ConsoleStore {
         return await sender.send(command, route: .chat, attach: nil, verifying: verifying)
     }
 
+    func shellCommandScreenIO(
+        for agent: ConsoleAgent,
+        fallback: BlockedScreenIO,
+        keepingTo corePin: TerminalCorePin,
+        verifying: ComposerWriteVerification?
+    ) -> BlockedScreenIO {
+        guard let rex = projections[agent.hostID] as? RexConsoleProjection else {
+            return fallback
+        }
+        guard rex.admits(corePin), let typing = try? rex.chatTyping(at: agent.agent.paneID) else {
+            var unavailable = BlockedScreenIO.unavailable
+            unavailable.readScreen = { throw TransportError.rexServerGone }
+            return unavailable
+        }
+        return typing.shellCommandScreen(verifying: verifying)
+    }
+
     /// Whether this Host keeps Program Status on its own tmux socket, so a
     /// decline or another answer from Heeler can write it.
     func recordsHeelerAnswers(on hostID: Host.ID) -> Bool {
