@@ -131,29 +131,8 @@ struct ChatDeliveryPolicyTests {
         #expect(calls.names == ["check", "check", "read"])
     }
 
-    /// While herdr reports Working, a program Chat never sends to during a
-    /// turn is held before the session check and the screen read, which on
-    /// herdr-core kept the message showing as Sending. The idle screen says
-    /// the report alone held it.
-    @Test(arguments: [ChatProgram.omp, .opencode])
-    func reportedWorkingHoldsBeforeTheChecks(program: ChatProgram) async throws {
-        let holds: [ChatProgram: String] = [
-            .omp: "The Agent isn't taking messages: Oh My Pi is working. Send once it's idle, or steer from the terminal.",
-            .opencode:
-                "The Agent isn't taking messages: OpenCode is working. Send once it's idle, or steer from the terminal.",
-        ]
-        let hold = try #require(holds[program])
-        let calls = Calls()
-        let preflight = try Self.checkedPreflight(program, activity: .working, calls: calls)
-
-        #expect(await preflight("hello") == .inputNotReady(hold))
-        #expect(calls.names.isEmpty)
-    }
-
-    /// A program that queues or steers a message sent during a turn still
-    /// gets every check while herdr reports Working, and its screen decides.
-    @Test(arguments: [ChatProgram.claude, .codex, .pi, .grok, .agy])
-    func reportedWorkingStillChecksAProgramThatQueues(program: ChatProgram) async throws {
+    @Test(arguments: ChatProgram.allCases)
+    func reportedWorkingStillChecksEveryProgram(program: ChatProgram) async throws {
         let calls = Calls()
         let preflight = try Self.checkedPreflight(program, activity: .working, calls: calls)
 

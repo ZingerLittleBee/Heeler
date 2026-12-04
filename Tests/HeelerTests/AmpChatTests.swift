@@ -78,13 +78,13 @@ struct AmpChatTests {
         func policy(_ value: String) -> ComposerDeliveryPolicy {
             .chat(rules: rules, activity: { .working }, readScreen: { ANSIScreenDecoder.decode(value) })
         }
-        for value in ["Unknown screen", streaming] {
-            let delivery = policy(value)
-            guard case .unconfirmedInputBox = await delivery.preflight?("hello") else {
-                Issue.record("An unconfirmed Amp input box must offer Send Anyway"); continue
-            }
-            #expect(await delivery.admittingUnconfirmedInputBox().preflight?("hello") == nil)
+        #expect(await policy(streaming).preflight?("hello") == nil)
+        let unknownDelivery = policy("Unknown screen")
+        guard case .unconfirmedInputBox = await unknownDelivery.preflight?("hello") else {
+            Issue.record("An unconfirmed Amp input box must offer Send Anyway")
+            return
         }
+        #expect(await unknownDelivery.admittingUnconfirmedInputBox().preflight?("hello") == nil)
         for value in [
             ready.replacingOccurrences(of: "│        ", with: "│ draft  "),
             streaming.replacingOccurrences(of: "│        ", with: "│ draft  "),

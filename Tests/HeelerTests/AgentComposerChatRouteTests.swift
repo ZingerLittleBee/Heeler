@@ -126,55 +126,6 @@ struct AgentComposerChatRouteTests {
         var echoes: [[AgentComposerStore.DeliveryState]] = []
     }
 
-    /// The herdr-core run: a Send while a program that holds on Working ran
-    /// showed "Sending" for 1.5 to 2.5 s, while the session check's exec and
-    /// the screen read's paint ran, before the same hold took it back. A
-    /// reported Working now holds before either, so the echo leaves in the
-    /// main-actor turn it came in: a job queued behind the Send never sees
-    /// it, and nothing renders it.
-    @Test func aWorkingHoldNeverShowsTheEcho() async throws {
-        let transport = ScriptedTransport()
-        let store = Self.store(transport, status: .working)
-        let ready = try ScreenFixture.screen("opencode-02-session-empty-180")
-        let seen = Seen()
-        let policy = ComposerDeliveryPolicy.chat(
-            rules: ChatSendRules(
-                program: .opencode,
-                commands: ChatCommandMenu.commands(skills: [], agentIsIdle: false, program: .opencode)),
-            activity: { .working },
-            readScreen: {
-                seen.steps.append("read")
-                // Each is a Host round trip on herdr-core.
-                await Task.yield()
-                return ready
-            },
-            confirmSession: {
-                seen.steps.append("check")
-                await Task.yield()
-                return nil
-            },
-            pause: { _ in })
-        let hold = ComposerRefusal.inputNotReady(
-            "The Agent isn't taking messages: OpenCode is working. Send once it's idle, or steer from the terminal."
-        )
-        store.replaceDraft(with: "hello")
-
-        let send = Task { await store.send(policy: policy) }
-        let look = Task { seen.echoes.append(store.messages.map(\.state)) }
-        let result = await send.value
-        await look.value
-
-        #expect(result == .refused(hold))
-        #expect(seen.echoes == [[]])
-        #expect(seen.steps.isEmpty)
-        #expect(store.draft == "hello")
-        #expect(store.messages.isEmpty)
-        #expect(await transport.agentPromptParams.isEmpty)
-        #expect(store.notice == ComposerNotice(refusal: hold, route: .chat))
-        store.agentStatusDidChange(.idle)
-        #expect(store.notice == nil)
-    }
-
     /// The herdr-core runs: a Send from a Chat that couldn't tell showed the
     /// timeline with the message as Sending through the session check's exec,
     /// then the Can't Tell page again. Chat knows that check would refuse, so

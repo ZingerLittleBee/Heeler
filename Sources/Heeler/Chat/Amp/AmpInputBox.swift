@@ -20,9 +20,8 @@ enum AmpInputBox {
             if !value.isEmpty { draft.append(value) }
         }
         if !draft.isEmpty { return .text(draft.joined(separator: "\n")) }
-        // Amp replaces the start of this border with its streaming status during a turn.
-        // A visible draft still holds above, even when the footer cannot confirm an idle box.
-        guard footer.hasPrefix("╰─"), footer.contains("/") || footer.contains("~") else { return unknown }
+        let hasBorder = footer.hasPrefix("╰─") || (footer.hasPrefix("╰ ") && footer.contains("─"))
+        guard hasBorder, footer.contains("/") || footer.contains("~") else { return unknown }
         return .empty(placeholder: nil)
     }
 

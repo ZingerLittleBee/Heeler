@@ -1,18 +1,18 @@
 import Foundation
 
 enum DroidInputBox {
-    static let working = String(localized: "Wait for Droid to finish this turn before sending another message.")
     private static let openComposer = String(localized: "Open Droid's message box in the terminal to send a message.")
 
     private enum Reading {
         case held(InputBoxState)
-        case composer(rows: [String], columns: Int, cursor: (row: Int, column: Int)?)
+        case composer(rows: [String], columns: Int, cursor: (row: Int, column: Int)?, workingPlaceholder: String? = nil)
     }
 
     static func read(_ screen: ANSIScreen) -> InputBoxState {
         switch inspect(screen) {
         case .held(let state): return state
-        case .composer(let rows, _, let cursor):
+        case .composer(let rows, _, let cursor, let workingPlaceholder):
+            if let workingPlaceholder { return .empty(placeholder: workingPlaceholder) }
             let text = rows.joined(separator: "\n")
             if !text.isEmpty { return .text(text) }
             if let cursor, cursor.column > 0 { return .text(String(repeating: " ", count: cursor.column)) }
@@ -51,12 +51,10 @@ enum DroidInputBox {
                     .contains(status.replacing(#/^\[⏱ [0-9hms ]+\] /#, with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ")) else {
             return .held(.noComposer(openComposer))
         }
-        // The steering hint and the stop instruction appear together during a turn.
-        if draft.first?.hasPrefix("Enter to steer") == true,
+        if draft.count == 1, let hint = draft.first, hint.hasPrefix("Enter to steer"),
            rows[max(0, top - 6)..<top].contains(where: { $0.hasSuffix("(Press ESC to stop)") }) {
-            return .held(.disabled(working))
+            return .composer(rows: [], columns: rows[top].count - 10, cursor: cursor, workingPlaceholder: hint)
         }
-        // Droid 1.21.1 wraps ten cells inside the frame width, at every pane size.
         return .composer(rows: draft, columns: rows[top].count - 10, cursor: cursor)
     }
 
@@ -119,7 +117,7 @@ enum DroidInputBox {
     }
 
     static func showsPaste(_ text: String, on screen: ANSIScreen) -> Bool {
-        guard !text.isEmpty, case .composer(let visible, let columns, let cursor) = inspect(screen), columns > 0 else { return false }
+        guard !text.isEmpty, case .composer(let visible, let columns, let cursor, nil) = inspect(screen), columns > 0 else { return false }
         let expected = wrappedRows(text, columns: columns)
         guard expected.map({ withoutFramePadding($0[...]) }) == visible else { return false }
         // Captures that retain Droid's reverse-video caret distinguish trailing input spaces from frame padding.
@@ -158,7 +156,9 @@ enum DroidInputBox {
     }
 
     static func stop(_ context: ChatStopContext) -> ChatStopVerdict {
-        guard context.activity == .working, read(context.screen) == .disabled(working) else {
+        guard context.activity == .working,
+              case .composer(_, _, _, let workingPlaceholder) = inspect(context.screen),
+              workingPlaceholder != nil else {
             return .refuse(String(localized: "Open the terminal to stop Droid. Its interrupt prompt is not visible."))
         }
         return .press

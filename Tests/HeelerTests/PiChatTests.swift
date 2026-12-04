@@ -1703,11 +1703,10 @@ struct PiChatTests {
     }
 
     @Test(arguments: ["omp-05-qa-working-1s", "omp-09-tool-working-3s"])
-    func ompWorkingBandHoldsWithReason(stem: String) throws {
+    func ompWorkingBandIsSendable(stem: String) throws {
         let screen = try ScreenFixture.screen(stem)
-        let state = InputBoxStateDetector.detect(screen, program: .omp)
-        #expect(state == .disabled("Oh My Pi is working. Send once it's idle, or steer from the terminal."))
-        #expect(PreSendGate.check(screen, program: .omp, activity: .working) == .hold(state))
+        #expect(InputBoxStateDetector.detect(screen, program: .omp) == .empty(placeholder: nil))
+        #expect(PreSendGate.check(screen, program: .omp, activity: .working) == .send)
     }
 
     @Test(arguments: [
