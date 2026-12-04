@@ -3811,6 +3811,76 @@ actor HeelerSSHTransport: Transport {
         }
     }
 
+    func runBoundedBinaryScript(
+        command: String, input: Data, feature: String, deadline: Duration, remoteSeconds: Int64,
+        timeoutMarkerPrefix: String, timedOut: TransportError, lane: GitExecGate? = nil,
+        priority: SSHChannelAdmission.Priority = .normal, dispatched: (@Sendable () -> Void)? = nil
+    ) async throws -> GitExecResult {
+        try await requirePOSIXHost(feature: feature)
+        try requireConnected()
+        do {
+            try Task.checkCancellation()
+            let timeoutMarker = "\(timeoutMarkerPrefix)\(UUID().uuidString)__"
+            let wrapped = Self.boundedBinaryCommand(
+                command, remoteSeconds: remoteSeconds, timeoutMarker: timeoutMarker)
+            let exchangeTimeout = Duration.seconds(remoteSeconds)
+                + max(requestTimeout, SSHTransportSettings.defaultRequestTimeout)
+            return try await Self.runInLane(deadline: deadline, lane: lane) {
+                try await self.channelAdmission.withChannel(.ordinarySession, priority: priority) {
+                    try Task.checkCancellation()
+                    try await self.requireConnected()
+                    dispatched?()
+                    let execution = Task.detached {
+                        do {
+                            return try await self.connection.execute(
+                                wrapped, input: input, timeout: exchangeTimeout)
+                        } catch {
+                            throw await self.mapOperationError(error)
+                        }
+                    }
+                    let result = try await execution.value
+                    if result.stderr.range(of: Data(timeoutMarker.utf8)) != nil {
+                        throw timedOut
+                    }
+                    return GitExecResult(
+                        stdout: result.stdout, stderr: result.stderr, exitStatus: result.exitStatus)
+                }
+            }
+        } catch AsyncDeadlineError.timedOut {
+            throw timedOut
+        } catch TransportError.timedOut {
+            throw timedOut
+        } catch is CancellationError {
+            throw TransportError.cancelled
+        }
+    }
+
+    static func boundedBinaryCommand(
+        _ command: String, remoteSeconds: Int64, timeoutMarker: String
+    ) -> String {
+        let script = """
+            {
+            (
+                trap '' PIPE
+                sleep \(remoteSeconds) 3>&-
+                printf '\\n%s\\n' '\(timeoutMarker)' >&3
+                kill -KILL 0
+            ) </dev/null >/dev/null 3>&2 2>/dev/null &
+            __heeler_git_watchdog=$!
+            (
+            \(command)
+            )
+            __heeler_git_status=$?
+            {
+                kill -KILL "$__heeler_git_watchdog"
+                wait "$__heeler_git_watchdog"
+            } >/dev/null 2>&1
+            exit "$__heeler_git_status"
+            }
+            """
+        return "/bin/sh -c \(HostHelperScript.quote(script))"
+    }
+
     /// sshd gives each exec its own process group; non-interactive POSIX sh
     /// keeps its children in that group. The watchdog ends only this exec.
     /// Its marker descriptor is closed in sleep so a surviving timer cannot
@@ -4865,6 +4935,19 @@ extension HeelerSSHTransport: HostHelperHost {
             timeoutMarkerPrefix: "__HEELER_HOST_HELPER_TIMEOUT_", timedOut: .timedOut)
     }
 
+    func runHostHelperBinaryScript(_ script: HostHelperBinaryScript, input: Data) async throws -> GitExecResult {
+        invalidateHostHelperProbeCache()
+        defer { invalidateHostHelperProbeCache() }
+        return try await runBoundedBinaryScript(
+            command: script.command,
+            input: input,
+            feature: String(localized: "The Host Helper"),
+            deadline: .seconds(40),
+            remoteSeconds: 30,
+            timeoutMarkerPrefix: "__HEELER_HOST_HELPER_TIMEOUT_",
+            timedOut: .timedOut)
+    }
+
     func readHostHelperFile(at path: String, privateDirectory: String) async throws -> Data? {
         try await withNotificationFileRequestDeadline {
             guard await self.notificationConnectionIsAvailable() else {
@@ -4882,71 +4965,6 @@ extension HeelerSSHTransport: HostHelperHost {
         defer { invalidateHostHelperProbeCache() }
         try await replaceHostFile(
             contents, at: path, privateDirectory: privateDirectory, enforcesPermissions: true)
-    }
-
-    func writeHostHelperStagingFiles(
-        _ files: [(relativePath: String, contents: Data)],
-        into stagingDirectory: String
-    ) async throws {
-        guard !files.isEmpty else { return }
-        invalidateHostHelperProbeCache()
-        defer { invalidateHostHelperProbeCache() }
-        guard await notificationConnectionIsAvailable() else {
-            throw NotificationRegistrationError.writeFailed(
-                detail: String(localized: "The SSH connection is unavailable."))
-        }
-        let operationID = UUID()
-        do {
-            try await channelAdmission.withChannel(.ordinarySession) {
-                try await self.performHostHelperStagingFilesWrite(
-                    files,
-                    into: stagingDirectory,
-                    operationID: operationID)
-            }
-        } catch {
-            try Self.notificationWriteError(error)
-        }
-    }
-
-    private func performHostHelperStagingFilesWrite(
-        _ files: [(relativePath: String, contents: Data)],
-        into stagingDirectory: String,
-        operationID: UUID
-    ) async throws {
-        let sftp: SSHSFTPClient
-        do {
-            sftp = try await openSFTP()
-        } catch {
-            try Self.notificationWriteError(error)
-        }
-        notificationFileClients[operationID] = sftp
-
-        do {
-            for file in files {
-                try Task.checkCancellation()
-                let path = "\(stagingDirectory)/\(file.relativePath)"
-                let handle = try await sftp.openFileForWriting(
-                    at: path,
-                    permissions: 0o600,
-                    timeout: requestTimeout)
-                do {
-                    if !file.contents.isEmpty {
-                        try await handle.write(file.contents, timeout: requestTimeout)
-                    }
-                    try await handle.close(timeout: requestTimeout)
-                } catch {
-                    try? await handle.close(timeout: .seconds(2))
-                    throw error
-                }
-            }
-            try await sftp.close(timeout: .seconds(2))
-            notificationFileClients[operationID] = nil
-        } catch {
-            try? await sftp.close(timeout: .seconds(2))
-            notificationFileClients[operationID] = nil
-            if !(await connection.isConnected) { connected = false }
-            try Self.notificationWriteError(error)
-        }
     }
 
     private func replaceHostFile(
