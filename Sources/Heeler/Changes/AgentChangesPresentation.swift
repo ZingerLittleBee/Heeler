@@ -168,6 +168,14 @@ extension ConsoleStore {
                 guard let self else { throw TransportError.cancelled }
                 return try await self.listUntrackedDirectory(request, on: hostID)
             },
+            readCommitLog: { [weak self] request in
+                guard let self else { throw TransportError.cancelled }
+                return try await self.readCommitLog(request, on: hostID)
+            },
+            readCommit: { [weak self] request in
+                guard let self else { throw TransportError.cancelled }
+                return try await self.readCommit(request, on: hostID)
+            },
             gate: gitExecGate(for: hostID),
             agentStatus: { [weak self] in
                 self?.agentStatusUpdates(for: agentID) ?? AsyncStream { $0.finish() }

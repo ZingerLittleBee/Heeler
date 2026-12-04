@@ -3488,6 +3488,19 @@ actor HeelerSSHTransport: Transport {
             stdout: result.stdout, stderr: result.stderr, nonce: nonce, request: request)
     }
 
+    func readCommitLog(_ request: CommitLogRequest) async throws -> CommitLogPage {
+        let nonce = GitProbe.makeNonce()
+        let result = try await runGitScript(GitProbe.logScript(request, nonce: nonce))
+        return try GitProbe.parseLog(
+            stdout: result.stdout, stderr: result.stderr, nonce: nonce, request: request)
+    }
+
+    func readCommit(_ request: CommitDetailRequest) async throws -> CommitDetail {
+        let nonce = GitProbe.makeNonce()
+        let result = try await runGitScript(GitProbe.commitScript(request, nonce: nonce))
+        return try GitProbe.parseCommit(stdout: result.stdout, stderr: result.stderr, nonce: nonce)
+    }
+
     /// One script, one bounded exec, however many directories it was given.
     func checkouts(for directories: [String]) async throws -> [String: HostCheckout] {
         guard !GitProbe.checkoutRootDirectories(directories).isEmpty else { return [:] }
