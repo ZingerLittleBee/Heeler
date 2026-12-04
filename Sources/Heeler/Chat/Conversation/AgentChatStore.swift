@@ -459,10 +459,8 @@ final class AgentChatStore {
         return { [weak self] in
             guard let self, let session, let turn, self.composerSessionID == session,
                   self.activeRecordedTurn == turn, await self.confirmSessionBeforeSend() == nil else { return false }
-            let previousRead = self.readsBegun
-            await self.step()
-            return !Task.isCancelled && self.lastAppliedRead > previousRead
-                && self.composerSessionID == session && self.activeRecordedTurn == turn
+            guard await self.performVerifiedStep() else { return false }
+            return self.composerSessionID == session && self.activeRecordedTurn == turn
         }
     }
 
@@ -538,9 +536,7 @@ final class AgentChatStore {
                   self.followed?.namesSameSession(as: shown) == true, self.activeRecordedTurn == turn,
                   !self.program.pinsComposerToSession || (pinnedSession != nil && self.composerSessionID == pinnedSession)
             else { return false }
-            let previousRead = self.readsBegun
-            await self.step()
-            guard self.lastAppliedRead > previousRead, self.activeRecordedTurn == turn,
+            guard await self.performVerifiedStep(), self.activeRecordedTurn == turn,
                   let id = Self.stopSessionID(in: try? await evidence(), admitsPick: admitsPick) else { return false }
             return !Task.isCancelled && ConversationReference(program: self.program, sessionID: id).namesSameSession(as: shown)
                 && self.followed?.namesSameSession(as: shown) == true && self.activeRecordedTurn == turn
@@ -746,6 +742,8 @@ final class AgentChatStore {
     /// conversation, numbered in order (`readAgain(within:until:)`).
     @ObservationIgnored private var readsBegun = 0
     @ObservationIgnored private var lastAppliedRead = 0
+    @ObservationIgnored private var stepGateOccupied = false
+    @ObservationIgnored private var stepGateWaiters: [(id: UUID, continuation: CheckedContinuation<Bool, Never>)] = []
     /// When herdr last reported the Agent idle, while it still is.
     @ObservationIgnored private var idleSince: Date?
     /// When herdr last reported a turn starting. Esc puts back only the
@@ -1591,6 +1589,58 @@ final class AgentChatStore {
     /// worked, a few reads of Workflow journals. Internal for tests, which
     /// drive turns directly.
     func step() async {
+        guard await acquireStepGate() else { return }
+        defer { releaseStepGate() }
+        await performStep()
+    }
+
+    private func performVerifiedStep() async -> Bool {
+        guard await acquireStepGate() else { return false }
+        defer { releaseStepGate() }
+        let previousRead = readsBegun
+        await performStep()
+        return !Task.isCancelled && lastAppliedRead > previousRead
+    }
+
+    private func acquireStepGate() async -> Bool {
+        if Task.isCancelled { return false }
+        if !stepGateOccupied {
+            stepGateOccupied = true
+            return true
+        }
+        let waiterID = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                if Task.isCancelled {
+                    continuation.resume(returning: false)
+                } else if !stepGateOccupied {
+                    stepGateOccupied = true
+                    continuation.resume(returning: true)
+                } else {
+                    stepGateWaiters.append((id: waiterID, continuation: continuation))
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in
+                self.cancelStepWaiter(waiterID)
+            }
+        }
+    }
+
+    private func cancelStepWaiter(_ id: UUID) {
+        guard let index = stepGateWaiters.firstIndex(where: { $0.id == id }) else { return }
+        stepGateWaiters.remove(at: index).continuation.resume(returning: false)
+    }
+
+    private func releaseStepGate() {
+        if stepGateWaiters.isEmpty {
+            stepGateOccupied = false
+        } else {
+            stepGateWaiters.removeFirst().continuation.resume(returning: true)
+        }
+    }
+
+    private func performStep() async {
         let runningVisible = isVisible
         if runningVisible {
             isPerformingVisibleStep = true
