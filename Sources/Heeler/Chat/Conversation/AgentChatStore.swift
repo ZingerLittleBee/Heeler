@@ -778,7 +778,7 @@ final class AgentChatStore {
     /// conversation keeps following offline, but its outputs cannot be read.
     @ObservationIgnored private var isHostConnected = true
     /// The latest read for each row, kept so tests can wait for them.
-    @ObservationIgnored private var outputReads: [ChatEntryID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var outputReads: [ChatEntryID: (token: UUID, task: Task<Void, Never>)] = [:]
     /// What each listed Workflow's journal showed, by the Workflow's id.
     @ObservationIgnored private var workflowProgress: [String: ChatWorkflowProgress] = [:]
     /// Live SFTP end-of-run evidence for Claude Code Workflows.
@@ -1011,6 +1011,7 @@ final class AgentChatStore {
         isVisible = false
         warmedPrefetchKey = nil
         stopLoop()
+        cancelOutputReads()
         timeline.reset()
         swarmBoard.reset()
         blocked.end()
@@ -1208,12 +1209,26 @@ final class AgentChatStore {
         }
         waitingOutputs.remove(id)
         outputs.begin(id, at: reference)
+        outputReads.removeValue(forKey: id)?.task.cancel()
+        let token = UUID()
         let generation = conversationGeneration
-        outputReads[id] = Task { [weak self] in
+        let task = Task { [weak self] in
             let result = await engine.output(of: tool)
-            guard let self, conversationGeneration == generation else { return }
+            guard let self else { return }
+            if outputReads[id]?.token == token {
+                outputReads.removeValue(forKey: id)
+            }
+            guard !Task.isCancelled, conversationGeneration == generation else { return }
             outputs.finish(id, at: reference, with: result)
         }
+        outputReads[id] = (token: token, task: task)
+    }
+
+    private func cancelOutputReads() {
+        for entry in outputReads.values {
+            entry.task.cancel()
+        }
+        outputReads.removeAll()
     }
 
     /// Reads the tail window of one Antigravity CLI Swarm member's full
@@ -1274,7 +1289,8 @@ final class AgentChatStore {
 
     /// Resolves once every output read so far has finished, for tests.
     func outputReadsSettled() async {
-        for read in outputReads.values {
+        let reads = Array(outputReads.values.map(\.task))
+        for read in reads {
             await read.value
         }
     }
@@ -2660,7 +2676,7 @@ final class AgentChatStore {
         nextOpen = nil
         failedOpens = 0
         timeoutRetry = nil
-        // Reads still running for the last conversation drop their results.
+        cancelOutputReads()
         outputs = ChatToolOutputs()
         waitingOutputs = []
         workflowProgress = [:]
