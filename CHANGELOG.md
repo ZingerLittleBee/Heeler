@@ -26,6 +26,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Tap a Snippet in the **Snippets** sheet to insert it into the active input and close the sheet, and touch and hold a Snippet for **Edit** and **Delete**. Tapping a row while **Edit** mode is active still opens its editor. (PR #994)
 - Price `gpt-6-astra-healthcare`, `gpt-6.1-sol-healthcare`, `gpt-6.2-astra-healthcare` and `gpt-6.2-sol-healthcare` in Token Usage, and use the current, higher rates for `gemini-4-argon`, `gemini-4-carbon`, `gpt-5.6`, `gpt-5.6-sol` and `gpt-daybreak-blue-latest`. `claude-opus-4-8` Fast mode, which Anthropic removed, is no longer priced (price table 2026-12-03, in plugin 0.11.0 and Host Helper 0.5.17). (PR #984)
 - Find **New Agent**, **Rename Agent**, **Rename Workspace**, **Worktree Details** and **Close Agent** under **Agent** in the **More** menu at the top of an Agent's detail, so **Chat** offers them without bringing up the keyboard. The Composer's own **More** button is gone: its **Skills** and **Snippets** are in the Composer's **+** menu, and **Terminals** in the top **More** menu takes the place of **Open Terminal**. **Terminals**, **Changes** and **Files** sit side by side at the top of that menu, so it fits without scrolling.
 - Show the Terminals and Agents lists waiting for a Host to connect, reconnect or list what it runs as the link from your iPhone or iPad to the Host that an Agent detail shows, with no buttons under it and no search field above it, where they showed a spinner with **Show Host Issues** and **Retry**. Tap the Host's status in the corner to see what went wrong or retry. (PR #968)
@@ -38,6 +39,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Stop multiline Snippets from truncating with "…" right after the first line break in the **Snippets** sheet and tools keyboard; untitled Snippets now wrap across up to three lines in the sheet and two in the keyboard pane. (PR #994)
 - Stop the **Terminals** list from briefly flashing **Connection Paused** when returning to the app after background suspension, or flashing **No Terminals** while a newly added Host or another Server on the same Host is still connecting; it now stays on the Host connecting state until terminals arrive or every Server settles. (PR #992)
 - Keep **Chat** open for every Chat-supported Agent when **Chat** is chosen, even while a Host is still connecting or slow to answer, when a conversation cannot be identified (including Antigravity CLI on a Rex Host), or after a core restarts. **Chat** now shows the matching status screen with **Retry Now** / **Check Again** and **Show Agent Terminal** instead of falling back to the terminal or getting stuck on **Looking for the conversation…**. (PR #990)
 - Show an Agent's terminal when its detail opens on the terminal and switches to **Chat** and back before the terminal appears, such as a new Antigravity CLI Agent while Heeler looks for its conversation. It stayed on **Connecting…** until you left the Agent and came back. (PR #990)
