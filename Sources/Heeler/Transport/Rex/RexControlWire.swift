@@ -11,11 +11,11 @@ enum RexControlProtocol {
     static let path = "/api/control"
     static let subprotocol = "rex.control.v1"
     /// The newest API revision this build speaks, offered in each hello.
-    static let apiRevision = 24
+    static let apiRevision = TransportConstants.rexAPIRevision
     /// The oldest API revision this build speaks. A server picks the newest
     /// revision both sides speak, so a server whose newest is older than this
     /// one, or whose oldest is newer than `apiRevision`, is refused.
-    static let minimumAPIRevision = 12
+    static let minimumAPIRevision = TransportConstants.rexMinimumAPIRevision
     static let apiRevisions = minimumAPIRevision...apiRevision
     static let undoableCloseMinimumRevision = 20
     static let transferWindowMinimumRevision = 22

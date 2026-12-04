@@ -1023,3 +1023,10 @@ extension ChatMarkdown {
         .joined(separator: "\n")
     }
 }
+
+extension ChatDivider {
+    static func compaction(summary: String?) -> ChatDivider {
+        let preview = summary.map { ChatToolPreview(capping: ChatMarkdown.plainText($0)).text }
+        return ChatDivider(kind: .compaction, detail: preview?.isEmpty == false ? preview : nil)
+    }
+}

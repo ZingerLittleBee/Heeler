@@ -32,13 +32,7 @@ struct TmuxPaneFeed: Sendable {
         case paintFailed
     }
 
-    enum BracketedPaste: Equatable, Sendable {
-        case enabled
-        case disabled
-        /// tmux before 3.7 reports no `bracket_paste_flag`, and the Pane's
-        /// `%output` on this Attach has not turned DECSET 2004 off.
-        case unreportedAndNotTurnedOff
-    }
+    typealias BracketedPaste = TmuxBracketedPaste
 
     private enum Purpose: Equatable, Sendable {
         case paint(generation: UInt64, step: TmuxPanePaint.Step)

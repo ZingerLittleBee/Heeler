@@ -789,7 +789,7 @@ actor HerdrCoreLink {
     /// What a link says when its channel reached the end of its stream. A
     /// plain token, not copy: `HerdrCoreSSHTransport` matches on it, and
     /// `TransportError.displayedChannelDetail(_:)` localizes it where it is shown.
-    static let closedDetail = "The herdr-core link closed."
+    static let closedDetail = TransportConstants.herdrCoreLinkClosedDetail
 
     private static func linkFailure(_ error: any Error) -> any Error {
         if error is TransportError { return error }

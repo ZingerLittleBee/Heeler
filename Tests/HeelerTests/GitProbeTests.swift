@@ -10,12 +10,7 @@ import Testing
 struct GitProbeScriptTests {
     /// The hostile names from docs/research/mobile-git-changes.md, plus the
     /// ones a directory can also carry.
-    static let hostileNames = [
-        "--", "-dash.txt", "sp ace.txt", "quo\"te.txt", "sq'uote.txt",
-        #"two\\bs.txt"#, #"trail\"#, "bang!.txt", "$HOME.txt", "*.txt",
-        "[ab].txt", "ünï.txt", "中文.txt", "line\nbreak.txt", "tab\tname.txt",
-        "''", "$(touch pwned)", "`id`", "; rm -rf ~ #", "a'\\''b",
-    ]
+    static let hostileNames = GitProbeHostileNames.all
 
     private static func text(_ script: Data) -> String {
         String(decoding: script, as: UTF8.self)
@@ -453,42 +448,3 @@ struct GitProbeChangesParsingTests {
     }
 }
 
-/// Just enough POSIX sh word parsing to check quoting: single-quoted spans,
-/// backslash escapes outside quotes, and the word's end at unquoted blank.
-struct ShellWord {
-    let value: String
-    /// True when nothing but `\'` sits outside single quotes.
-    let isQuotedOnly: Bool
-    let end: String.Index
-
-    static func parse(_ text: Substring) -> ShellWord? {
-        var value = ""
-        var quotedOnly = true
-        var index = text.startIndex
-        var inQuotes = false
-        while index < text.endIndex {
-            let character = text[index]
-            if inQuotes {
-                if character == "'" { inQuotes = false } else { value.append(character) }
-            } else if character == "'" {
-                inQuotes = true
-            } else if character == "\\" {
-                let next = text.index(after: index)
-                guard next < text.endIndex else { return nil }
-                if text[next] != "'" { quotedOnly = false }
-                value.append(text[next])
-                index = next
-            } else if character == " " || character == "\n" || character == "\t"
-                || character == ";"
-            {
-                break
-            } else {
-                quotedOnly = false
-                value.append(character)
-            }
-            index = text.index(after: index)
-        }
-        guard !inQuotes, !value.isEmpty else { return nil }
-        return ShellWord(value: value, isQuotedOnly: quotedOnly, end: index)
-    }
-}

@@ -216,22 +216,4 @@ struct HeelerPluginActionRunner: Sendable {
     }
 }
 
-extension HeelerPluginPresentation {
-    /// The update Update All runs without showing its commands first
-    /// (ADR 0048): an enabled plugin with a version herdr read from a fresh
-    /// manifest, older than the app's, whose notice already offers an install
-    /// Heeler can run. A first install, a disabled plugin, a linked checkout
-    /// and a plugin under its former name stay with the notice's sheet.
-    static func unattendedUpdate(
-        for status: HeelerPluginStatus, on host: Host,
-        bundled: PluginVersion = HeelerPluginCompatibility.bundled
-    ) -> Notice.Action? {
-        guard let version = status.confirmedVersion, version < bundled,
-            let action = HeelerPluginPresentation(
-                status, session: host.sessionName, endpoint: host.herdrEndpoint, bundled: bundled
-            ).notice?.action,
-            action.steps.contains(.install)
-        else { return nil }
-        return action
-    }
-}
+

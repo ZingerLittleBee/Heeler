@@ -377,18 +377,6 @@ final class HeelerSSHAttachOutputGate: Sendable {
 
 /// Raw script output owned by the app transport layer. GitProbe interprets
 /// framing and command statuses; a nonzero channel status is still a result.
-struct GitExecResult: Sendable, Equatable {
-    let stdout: Data
-    let stderr: Data
-    let exitStatus: Int32
-}
-
-struct RemoteFileHeadAndTail: Sendable, Equatable {
-    let status: RemoteFileStatus
-    let head: Data
-    let tail: Data
-}
-
 /// The libssh2-backed app Transport. Unix API traffic uses direct-streamlocal
 /// and terminals use PTY exec. Native Windows uses official API and terminal
 /// controller exec streams with a shared session-channel budget (ADR 0018).

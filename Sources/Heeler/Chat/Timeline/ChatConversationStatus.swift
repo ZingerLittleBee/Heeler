@@ -660,23 +660,6 @@ extension ChatConversationSnapshot {
 }
 
 extension ChatProgram {
-    /// The program's name in what Chat says about its conversation: a
-    /// product name, the same in every language.
-    var chatName: String {
-        switch self {
-        case .amp: "Amp"
-        case .devin: "Devin"
-        case .droid: "Droid"
-        case .claude: "Claude Code"
-        case .codex: "Codex"
-        case .pi: "Pi"
-        case .omp: "Oh My Pi"
-        case .grok: "Grok Build"
-        case .opencode: "OpenCode"
-        case .agy: "Antigravity CLI"
-        }
-    }
-
     /// What Chat's "can't tell" says about this program on herdr-core, tmux, and Rex,
     /// where the evidence is what the Host shows of its process (ADR 0034).
     fileprivate var sessionEvidenceHelp: String {

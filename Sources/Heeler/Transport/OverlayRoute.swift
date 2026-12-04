@@ -15,39 +15,6 @@ struct OverlayRoute: Sendable {
         -> OverlayDialedStream
 }
 
-/// Why an Overlay Network could not carry a connection. See
-/// `TransportError.overlayFailed`.
-enum OverlayFailure: Sendable, Equatable {
-    /// The Host names an Overlay Network that no longer exists.
-    case notConfigured
-    /// The saved Overlay Network catalog could not be read, so no network
-    /// can be resolved (typically one written by a newer Heeler).
-    case catalogUnreadable
-    /// The network's settings or stored secret are incomplete or malformed.
-    case misconfigured(String)
-    /// The route names an address or port the network never reaches: a name
-    /// on ZeroTier, another machine through a tailcat tunnel. The network is
-    /// sound; the Host's route is what needs the edit.
-    case invalidDestination(String)
-    /// Tailscale wants an interactive sign-in at this URL first.
-    case loginRequired(URL)
-    /// The user signed this device out of the Tailscale network; it stays
-    /// out until they connect it again in Settings.
-    case signedOut
-    /// The node has not come online yet for a reason that can clear on its
-    /// own: awaiting an admin's approval, no address assigned, a controller
-    /// briefly unreachable. Retried with the usual backoff, up to
-    /// `OverlayNetworkRuntime.startFailureLimit` consecutive attempts.
-    case notReady(String)
-    /// The node kept failing to start or join (rejected key, wrong
-    /// controller…); automatic retries have stopped.
-    case startFailed(String)
-    /// The node is up, but the peer did not accept the connection.
-    case unreachable(String)
-    /// The node did not come up or connect in time.
-    case timedOut
-}
-
 extension TransportError {
     /// Maps a node failure into the app taxonomy. Cancellation stays plain
     /// `.cancelled`: it says nothing about the overlay. A start failure is

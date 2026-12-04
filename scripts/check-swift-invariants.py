@@ -46,17 +46,14 @@ TARGET_SOURCE_DIRS: dict[str, tuple[str, ...]] = {
     "Heeler": (
         "Sources/Heeler",
         "Sources/HeelerActivityCore",
-        "Sources/HeelerNotificationCore",
         "Sources/HeelerUsageCore",
     ),
     "HeelerNotificationService": (
         "Sources/HeelerNotificationService",
-        "Sources/HeelerNotificationCore",
     ),
     "HeelerWidgets": (
         "Sources/HeelerWidgets",
         "Sources/HeelerActivityCore",
-        "Sources/HeelerNotificationCore",
         "Sources/HeelerUsageCore",
     ),
 }
@@ -161,25 +158,26 @@ def check_force_unwraps(root: Path) -> list[Violation]:
 
 def check_ssh_layer_boundary(root: Path) -> list[Violation]:
     violations: list[Violation] = []
-    sources_dir = root / "Sources"
-    if not sources_dir.is_dir():
-        return violations
-    for path in sorted(sources_dir.rglob("*.swift")):
-        rel = path.relative_to(root).as_posix()
-        if rel in ALLOWED_HEELER_SSH_FILES or rel.startswith(ALLOWED_HEELER_SSH_PREFIXES):
+    scan_roots = [root / "Sources", root / "Packages" / "HeelerKit" / "Sources"]
+    for scan_root in scan_roots:
+        if not scan_root.is_dir():
             continue
-        raw = path.read_text(encoding="utf-8", errors="replace")
-        cleaned = strip_nested_block_comments(raw)
-        for match in HEELER_SSH_IMPORT_RE.finditer(cleaned):
-            lineno = cleaned.count("\n", 0, match.start()) + 1
-            violations.append(
-                Violation(
-                    "ui-transport-boundary",
-                    path,
-                    lineno,
-                    "UI and domain layers must depend on Transport, not import HeelerSSH",
+        for path in sorted(scan_root.rglob("*.swift")):
+            rel = path.relative_to(root).as_posix()
+            if rel in ALLOWED_HEELER_SSH_FILES or rel.startswith(ALLOWED_HEELER_SSH_PREFIXES):
+                continue
+            raw = path.read_text(encoding="utf-8", errors="replace")
+            cleaned = strip_nested_block_comments(raw)
+            for match in HEELER_SSH_IMPORT_RE.finditer(cleaned):
+                lineno = cleaned.count("\n", 0, match.start()) + 1
+                violations.append(
+                    Violation(
+                        "ui-transport-boundary",
+                        path,
+                        lineno,
+                        "UI and domain layers must depend on Transport, not import HeelerSSH",
+                    )
                 )
-            )
     return violations
 
 

@@ -7,37 +7,6 @@ import UserNotifications
 /// field of the Notification Registration file contract. Debug builds run
 /// under development provisioning, whose tokens only exist on the sandbox
 /// APNs host; Release builds (TestFlight, App Store) get production tokens.
-enum APNSEnvironment: String, Sendable, Codable {
-    case sandbox
-    case production
-
-    static var current: APNSEnvironment {
-        #if DEBUG
-            .sandbox
-        #else
-            .production
-        #endif
-    }
-}
-
-/// A captured APNs device token in the wire form the registration file
-/// wants: lowercase hex plus the environment it belongs to.
-struct APNSDeviceToken: Sendable, Equatable {
-    let hex: String
-    let environment: APNSEnvironment
-
-    init(hex: String, environment: APNSEnvironment) {
-        self.hex = hex
-        self.environment = environment
-    }
-
-    init(tokenData: Data, environment: APNSEnvironment) {
-        self.init(
-            hex: tokenData.map { String(format: "%02x", $0) }.joined(),
-            environment: environment)
-    }
-}
-
 /// The system boundary of push bootstrap: iOS permission state and APNs
 /// registration. A protocol so the store's state machine is testable; the
 /// token itself still arrives through `UIApplicationDelegate` callbacks,

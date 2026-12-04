@@ -13,19 +13,6 @@ struct AgentNotificationBanner: Equatable, Sendable {
 
 /// A restored session can reuse its block address. Bind a local Rex banner
 /// to the answering server, the connection and the foreground that reported.
-struct RexBannerRecipient: Equatable, Sendable {
-    let instanceID: String
-    let connectionGeneration: UInt64
-    let followID: UUID
-    let pid: Int
-    let kind: String
-
-    static func isSupported(on host: Host, kernel: String?) -> Bool {
-        host.serverKind == .rex && host.rexSocket?.isWindowsPipe != true &&
-            (kernel == HerdrCoreLocator.macOSKernel || kernel == HerdrCoreLocator.linuxKernel)
-    }
-}
-
 /// Announces foreground Blocked/Error/Done Agent transitions from the Console's
 /// live Agent list (#77), replacing system push banners while the app is
 /// foregrounded (`willPresent` is always `[]`). Error

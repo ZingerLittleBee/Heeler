@@ -13,11 +13,11 @@ struct SSHTransportSettings: Sendable {
     static let defaultHomeCommand =
         "/bin/sh -c 'printf \"__HEELER_HOME__=%s\\n\" \"$HOME\"'"
     static let defaultPluginListCommand = "herdr plugin list --json"
-    static let agentAvailabilityMarker = "__HEELER_AGENT_KIND__="
+    static let agentAvailabilityMarker = HeelerPluginConstants.agentAvailabilityMarker
 
     /// The Heeler plugin (ADR 0007/0008) whose config dir holds the
     /// Notification Registration file.
-    static let notificationPluginID = "heeler"
+    static let notificationPluginID = HeelerPluginConstants.notificationPluginID
     /// Ids the plugin shipped under before, newest first. A Host still running
     /// one keeps accepting Notification Registration: the matched id decides
     /// which config dir the registration file lands in, so it is the directory
@@ -25,10 +25,10 @@ struct SSHTransportSettings: Sendable {
     /// substituted into the probe command; ids reported by the Host are not.
     /// (`heeler.pairing` existed only inside one unreleased cycle — no Host
     /// ever installed it, so it is deliberately absent.)
-    static let legacyNotificationPluginIDs = ["herdr-mobile.pairing"]
+    static let legacyNotificationPluginIDs = HeelerPluginConstants.legacyNotificationPluginIDs
     /// Replaced with the matched plugin id before the config-dir probe runs.
     /// A command injected without the token is used verbatim.
-    static let notificationPluginIDToken = "__HEELER_PLUGIN_ID__"
+    static let notificationPluginIDToken = HeelerPluginConstants.notificationPluginIDToken
 
     static let defaultNotificationConfigDirCommand =
         "/bin/sh -c '\(HerdrHostPath.pathExport); "

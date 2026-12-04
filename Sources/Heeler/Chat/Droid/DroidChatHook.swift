@@ -1,23 +1,8 @@
 import Foundation
 import CryptoKit
 
-/// The only Droid files a Rex connection can place. New Agent on other
-/// backends requests runtime settings; only the Chat install action registers
-/// the hook in the SSH account's Factory settings.
-protocol DroidChatHookHost: Sendable {
-    func prepareDroidChatHook(_ action: DroidChatHook.Action) async throws -> String
-}
-
-extension DroidChatHookHost {
-    func prepareDroidChatHook(_ action: DroidChatHook.Action) async throws -> String {
-        throw TransportError.hostFeatureUnavailable(feature: String(localized: "Droid Chat hooks"))
-    }
-}
-
 enum DroidChatHook: CommandHookSettings {
-    enum Action: Sendable {
-        case launch, register, removeRegistration
-    }
+    typealias Action = DroidChatHookAction
 
     static let fileName = "heeler-droid.py"
     static let marker = "/.factory/hooks/" + fileName

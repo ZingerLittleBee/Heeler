@@ -296,8 +296,15 @@ struct LicenseNoticeInventoryTests {
         #expect(try loadBinaryTargets(package: "HeelerOverlay").isEmpty,
                 "HeelerOverlay's native libraries come from heeler-overlay-natives")
 
+        #expect(
+            try loadBinaryTargets(package: "HeelerKit").isEmpty,
+            "HeelerKit is first-party pure Swift and must declare no binaryTarget")
+        #expect(
+            try loadExternalPackageURLs(package: "HeelerKit").isEmpty,
+            "HeelerKit is first-party pure Swift and must declare no external package dependencies")
+
         try assertCoverage(
-            discovered: Set(try loadHeelerAppProjectPackageNames()),
+            discovered: Set(try loadHeelerAppProjectPackageNames()).subtracting(Self.firstPartyPurePackages),
             mapped: coverage.projectPackages,
             inventoryIDs: inventoryIDs,
             source: "project.yml Heeler package dependency")
@@ -512,6 +519,15 @@ struct LicenseNoticeInventoryTests {
     }
 
     private static let nativesPackage = "heeler-overlay-natives"
+    private static let firstPartyPurePackages: Set<String> = ["HeelerKit"]
+
+    private func loadExternalPackageURLs(package: String) throws -> [String] {
+        let source = try String(
+            contentsOf: repositoryRoot.appendingPathComponent("Packages/\(package)/Package.swift"),
+            encoding: .utf8)
+        let pattern = #/\.package\(\s*url:\s*"([^"]+)"/#
+        return source.matches(of: pattern).map { String($0.1) }
+    }
 
     private func loadInventoryCoverage() throws -> LicenseInventory.DependencyCoverage {
         try LicenseNoticeCatalog.loadInventory().dependencyCoverage
