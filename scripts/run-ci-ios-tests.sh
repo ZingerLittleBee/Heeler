@@ -1,5 +1,4 @@
 #!/bin/bash
-# Unprivileged loopback SSH fixtures and iOS Simulator test runner for CI and local parity.
 
 set -euo pipefail
 
@@ -21,6 +20,8 @@ esac
 
 app_products_archive="${HEELER_CI_APP_PRODUCTS_ARCHIVE:-}"
 package_products_archive="${HEELER_CI_PACKAGE_PRODUCTS_ARCHIVE:-}"
+ordinary_workers="${HEELER_CI_ORDINARY_WORKERS:-1}"
+ordinary_in_process_parallel="${HEELER_CI_ORDINARY_IN_PROCESS_PARALLEL:-false}"
 
 fixture_dir="$(mktemp -d /tmp/heeler-ci.XXXXXX)"
 app_derived_data_path="${HEELER_CI_APP_DERIVED_DATA_PATH:-$fixture_dir/AppDerivedData}"
@@ -44,11 +45,30 @@ unprivileged_sshd_pids=()
 stall_pid=""
 fake_herdr_pid=""
 weak_network_pid=""
+sim_boot_pid=""
+app_unpack_pid=""
+package_unpack_pid=""
+core_setup_pid=""
+tmux_setup_pid=""
 core_fixture_dir=""
 tmux_fixture_dir=""
 tmux_fixture_executable=""
 app_base_xctestrun=""
 package_base_xctestrun=""
+
+e2e_suite_names=(
+    HeelerSSHSessionE2ETests
+    HeelerSSHPTYE2ETests
+    HeelerSSHDirectStreamLocalE2ETests
+    HeelerSSHJumpHostGateE2ETests
+    HeelerSSHTransportBehaviorE2ETests
+    ChangesFieldHostE2ETests
+    ImageStagingE2ETests
+    WeakNetworkE2ETests
+    PairingCeremonyE2ETests
+    HerdrCoreTransportE2ETests
+    TmuxTransportE2ETests
+)
 
 clear_simulator_environment() {
     [[ -n "$simulator_udid" && "${#simulator_environment_variables[@]}" -gt 0 ]] || return 0
@@ -66,10 +86,19 @@ clear_simulator_environment() {
 }
 
 push_simulator_environment() {
-    simulator_environment_variables=("$@")
-    local variable pid status=0
+    local variable existing already pid status=0
     local -a pids=()
     for variable in "$@"; do
+        already=0
+        for existing in "${simulator_environment_variables[@]:-}"; do
+            if [[ "$existing" == "$variable" ]]; then
+                already=1
+                break
+            fi
+        done
+        if [[ "$already" -eq 0 ]]; then
+            simulator_environment_variables+=("$variable")
+        fi
         xcrun simctl spawn "$simulator_udid" launchctl setenv "$variable" "${!variable}" &
         pids+=("$!")
     done
@@ -82,14 +111,22 @@ push_simulator_environment() {
 stop_core_fixture() {
     [[ -n "$core_fixture_dir" ]] || return 0
     [[ ! -f "$core_fixture_dir/logs/sshd.log" ]] || cp "$core_fixture_dir/logs/sshd.log" "$fixture_dir/herdr-core-sshd.log" 2>/dev/null || true
-    "$fixture_python" "$repo_root/scripts/fixtures/herdr-core-ssh.py" stop --root "$core_fixture_dir" || true
+    if [[ -f "$core_fixture_dir/state.json" ]]; then
+        "$fixture_python" "$repo_root/scripts/fixtures/herdr-core-ssh.py" stop --root "$core_fixture_dir" || true
+    else
+        rm -rf -- "$core_fixture_dir"
+    fi
     core_fixture_dir=""
 }
 
 stop_tmux_fixture() {
     [[ -n "$tmux_fixture_dir" ]] || return 0
     [[ ! -f "$tmux_fixture_dir/logs/sshd.log" ]] || cp "$tmux_fixture_dir/logs/sshd.log" "$fixture_dir/tmux-sshd.log" 2>/dev/null || true
-    "$fixture_python" "$repo_root/scripts/fixtures/tmux-ssh.py" stop --root "$tmux_fixture_dir" || true
+    if [[ -f "$tmux_fixture_dir/state.json" ]]; then
+        "$fixture_python" "$repo_root/scripts/fixtures/tmux-ssh.py" stop --root "$tmux_fixture_dir" || true
+    else
+        rm -rf -- "$tmux_fixture_dir"
+    fi
     tmux_fixture_dir=""
 }
 
@@ -124,10 +161,16 @@ cleanup() {
     local status=$?
     trap - EXIT INT TERM
     set +e
+    local pid
+    for pid in "$core_setup_pid" "$tmux_setup_pid" "$app_unpack_pid" "$package_unpack_pid" "$sim_boot_pid"; do
+        if [[ -n "$pid" ]]; then
+            kill "$pid" >/dev/null 2>&1 || true
+            wait "$pid" 2>/dev/null || true
+        fi
+    done
     clear_simulator_environment
     stop_core_fixture
     stop_tmux_fixture
-    local pid
     for pid in "$stall_pid" "$fake_herdr_pid" "$weak_network_pid" "${unprivileged_sshd_pids[@]:-}"; do
         if [[ -n "$pid" ]]; then
             kill "$pid" >/dev/null 2>&1
@@ -174,6 +217,42 @@ print(matching[-1])
 PYSIM
 }
 
+extract_products_archive() {
+    local archive=$1 dest=$2
+    mkdir -p "$dest"
+    case "$archive" in
+        *.tar.zst | *.tzst)
+            if command -v zstd >/dev/null 2>&1; then
+                zstd -dc -- "$archive" | tar -xf - -C "$dest"
+            else
+                tar --zstd -xf "$archive" -C "$dest"
+            fi
+            ;;
+        *.tar.gz | *.tgz)
+            tar -xzf "$archive" -C "$dest"
+            ;;
+        *)
+            local magic
+            magic=$(LC_ALL=C od -An -tx1 -N4 -- "$archive" 2>/dev/null | tr -d ' \n')
+            case "$magic" in
+                28b52ffd)
+                    if command -v zstd >/dev/null 2>&1; then
+                        zstd -dc -- "$archive" | tar -xf - -C "$dest"
+                    else
+                        tar --zstd -xf "$archive" -C "$dest"
+                    fi
+                    ;;
+                1f8b*)
+                    tar -xzf "$archive" -C "$dest"
+                    ;;
+                *)
+                    tar -xf "$archive" -C "$dest"
+                    ;;
+            esac
+            ;;
+    esac
+}
+
 find_app_xctestrun() {
     local candidate
     app_base_xctestrun=""
@@ -199,21 +278,48 @@ find_package_xctestrun() {
     return 1
 }
 
+wait_for_app_products() {
+    if [[ -n "$app_unpack_pid" ]]; then
+        wait "$app_unpack_pid"
+        app_unpack_pid=""
+        find_app_xctestrun
+    fi
+}
+
+wait_for_package_products() {
+    if [[ -n "$package_unpack_pid" ]]; then
+        wait "$package_unpack_pid"
+        package_unpack_pid=""
+        find_package_xctestrun
+    fi
+}
+
 prepare_active_xctestrun() {
+    local parallelizable=${1:-}
+    local in_process_parallel=${2:-}
     local output="$app_derived_data_path/Build/Products/Heeler-ci-active.xctestrun"
-    "$fixture_python" - "$app_base_xctestrun" "$output" "${HEELER_SSH_E2E_REQUIRED:-}" <<'PYXCTESTRUN'
+    "$fixture_python" - "$app_base_xctestrun" "$output" "${HEELER_SSH_E2E_REQUIRED:-}" "$parallelizable" "$in_process_parallel" <<'PYXCTESTRUN'
 import os, plistlib, sys
 from pathlib import Path
 
-source, dest, required = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+source, dest, required, parallelizable, in_process_parallel = (
+    Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
+)
 data = plistlib.loads(source.read_bytes())
-for key, value in data.items():
-    if key == "__xctestrun_metadata__" or not isinstance(value, dict):
-        continue
-    env = dict(value.get("EnvironmentVariables") or {})
+
+def patch_target(target):
+    env = dict(target.get("EnvironmentVariables") or {})
     env["HEELER_SSH_E2E_REQUIRED"] = required
-    value["EnvironmentVariables"] = env
-    test_env = dict(value.get("TestingEnvironmentVariables") or {})
+    target["EnvironmentVariables"] = env
+    if parallelizable == "true":
+        target["Parallelizable"] = True
+    elif parallelizable == "false":
+        target["Parallelizable"] = False
+    if in_process_parallel == "true":
+        target["InProcessParallelizationEnabled"] = True
+    elif in_process_parallel == "false":
+        target["InProcessParallelizationEnabled"] = False
+    test_env = dict(target.get("TestingEnvironmentVariables") or {})
     dyld = test_env.get("DYLD_INSERT_LIBRARIES")
     if isinstance(dyld, str) and dyld:
         kept = [
@@ -221,16 +327,34 @@ for key, value in data.items():
             if not entry.startswith("/var/run/com.apple.security.cryptexd/") or os.path.exists(entry)
         ]
         test_env["DYLD_INSERT_LIBRARIES"] = ":".join(kept)
-        value["TestingEnvironmentVariables"] = test_env
+        target["TestingEnvironmentVariables"] = test_env
+
+if isinstance(data.get("TestConfigurations"), list):
+    for config in data["TestConfigurations"]:
+        for target in config.get("TestTargets") or []:
+            if isinstance(target, dict):
+                patch_target(target)
+else:
+    for key, value in data.items():
+        if key == "__xctestrun_metadata__" or not isinstance(value, dict):
+            continue
+        patch_target(value)
+
 dest.write_bytes(plistlib.dumps(data))
 PYXCTESTRUN
     printf '%s\n' "$output"
 }
 
 boot_simulator() {
-    xcrun simctl boot "$simulator_udid" >/dev/null 2>&1 || true
+    local need_accessibility=${1:-0}
+    if [[ -n "$sim_boot_pid" ]]; then
+        wait "$sim_boot_pid" 2>/dev/null || true
+        sim_boot_pid=""
+    else
+        xcrun simctl boot "$simulator_udid" >/dev/null 2>&1 || true
+    fi
     xcrun simctl bootstatus "$simulator_udid" -b
-    if [[ "${CI:-}" == "true" || "${CI:-}" == "1" ]]; then
+    if [[ "$need_accessibility" == "1" && ( "${CI:-}" == "true" || "${CI:-}" == "1" ) ]]; then
         xcrun simctl spawn "$simulator_udid" defaults write com.apple.Accessibility AccessibilityEnabled -bool true &
         local p1=$!
         xcrun simctl spawn "$simulator_udid" defaults write com.apple.Accessibility ApplicationAccessibilityEnabled -int 1 &
@@ -258,7 +382,9 @@ run_xcodebuild() {
 run_app_test_bundle() {
     local label=$1
     local log=$2
-    shift 2
+    local parallelizable=$3
+    local in_process_parallel=$4
+    shift 4
     local safe_label
     safe_label=$(printf '%s' "$label" | tr -cs 'A-Za-z0-9._-' '-')
     mkdir -p "$app_derived_data_path/Logs/Test"
@@ -266,7 +392,7 @@ run_app_test_bundle() {
     rm -rf -- "$bundle"
     if [[ -n "$app_base_xctestrun" ]]; then
         local active_xctestrun
-        active_xctestrun=$(prepare_active_xctestrun)
+        active_xctestrun=$(prepare_active_xctestrun "$parallelizable" "$in_process_parallel")
         run_xcodebuild "$label" "$log" \
             test-without-building \
             -xctestrun "$active_xctestrun" \
@@ -289,26 +415,43 @@ run_app_test_bundle() {
     fi
 }
 
+run_ordinary_lane() {
+    local -a args=()
+    local suite
+    for suite in "${e2e_suite_names[@]}"; do
+        args+=("-skip-testing:HeelerTests/$suite")
+    done
+    local parallelizable="false"
+    if [[ "$ordinary_workers" =~ ^[0-9]+$ ]] && (( ordinary_workers > 1 )); then
+        parallelizable="true"
+        args+=(
+            -parallel-testing-enabled YES
+            -parallel-testing-worker-count "$ordinary_workers"
+            -maximum-concurrent-test-simulator-destinations "$ordinary_workers"
+        )
+    fi
+    run_app_test_bundle "Full app test lane" "$fixture_dir/full-lane.log" "$parallelizable" "$ordinary_in_process_parallel" "${args[@]}"
+}
+
 simulator_udid="$(select_simulator)"
 simulator_destination="platform=iOS Simulator,id=$simulator_udid"
 echo "==> Selected simulator $simulator_udid"
 
-# Unpack prebuilt archives before booting the Simulator to avoid cold-boot disk contention.
+xcrun simctl boot "$simulator_udid" >/dev/null 2>&1 &
+sim_boot_pid=$!
+
 if [[ -n "$app_products_archive" ]]; then
-    mkdir -p "$app_derived_data_path"
-    tar -xf "$app_products_archive" -C "$app_derived_data_path"
-    find_app_xctestrun
+    extract_products_archive "$app_products_archive" "$app_derived_data_path" &
+    app_unpack_pid=$!
 fi
 if [[ -n "$package_products_archive" ]]; then
-    mkdir -p "$package_derived_data_path"
-    tar -xf "$package_products_archive" -C "$package_derived_data_path"
-    find_package_xctestrun
+    extract_products_archive "$package_products_archive" "$package_derived_data_path" &
+    package_unpack_pid=$!
 fi
 
-# Ordinary unit/integration shard needs no SSH fixtures.
 if [[ "$ci_lane" == app && "$ci_app_shard" == ordinary ]]; then
     export HEELER_SSH_E2E_REQUIRED=0
-    xcrun simctl boot "$simulator_udid" >/dev/null 2>&1 || true
+    wait_for_app_products
     if [[ -z "$app_products_archive" ]]; then
         mkdir -p "$source_packages_dir"
         run_xcodebuild "Build for testing" "$fixture_dir/build-for-testing.log" \
@@ -319,14 +462,73 @@ if [[ "$ci_lane" == app && "$ci_app_shard" == ordinary ]]; then
             -collect-test-diagnostics never COMPILER_INDEX_STORE_ENABLE=NO
         find_app_xctestrun || true
     fi
-    boot_simulator
+    boot_simulator 1
     push_simulator_environment HEELER_SSH_E2E_REQUIRED
-    run_app_test_bundle "Full app test lane" "$fixture_dir/full-lane.log"
+    run_ordinary_lane
     exit 0
 fi
 
-# Provision unprivileged loopback SSH fixtures.
-read -r base_port core_port < <("$fixture_python" - "${HEELER_CI_PORT_BASE:-55222}" <<'PYPORTS'
+need_pq=0
+need_legacy=0
+need_restricted=0
+need_stall=0
+need_streamlocal_policy=0
+need_jump=0
+need_jump_denied=0
+need_pairing=0
+need_weak_network=0
+need_rsa_client_key=0
+need_usage_plugin=0
+need_core_fixture=0
+need_tmux_fixture=0
+
+if [[ "$ci_lane" == package ]]; then
+    need_pq=1
+    need_restricted=1
+    need_weak_network=1
+else
+    case "$ci_app_shard" in
+        session-weak)
+            need_legacy=1
+            need_restricted=1
+            need_stall=1
+            need_jump=1
+            need_weak_network=1
+            need_rsa_client_key=1
+            need_core_fixture=1
+            if [[ -n "$package_products_archive" ]]; then
+                need_pq=1
+            fi
+            ;;
+        transport)
+            need_stall=1
+            need_streamlocal_policy=1
+            need_jump=1
+            need_jump_denied=1
+            need_pairing=1
+            need_rsa_client_key=1
+            need_usage_plugin=1
+            need_tmux_fixture=1
+            ;;
+        all)
+            need_pq=1
+            need_legacy=1
+            need_restricted=1
+            need_stall=1
+            need_streamlocal_policy=1
+            need_jump=1
+            need_jump_denied=1
+            need_pairing=1
+            need_weak_network=1
+            need_rsa_client_key=1
+            need_usage_plugin=1
+            need_core_fixture=1
+            need_tmux_fixture=1
+            ;;
+    esac
+fi
+
+read -r base_port core_port tmux_port < <("$fixture_python" - "${HEELER_CI_PORT_BASE:-55222}" <<'PYPORTS'
 import socket, sys
 
 def free(port: int) -> bool:
@@ -346,13 +548,15 @@ base = next(
 )
 if base is None:
     raise SystemExit("Could not find 12 contiguous free loopback ports")
-core = next(
-    (cand for cand in range(55400, 55464) if not (base <= cand < base + 12) and free(cand)),
-    None,
-)
-if core is None:
-    raise SystemExit("Could not find a free core fixture port")
-print(base, core)
+extra = []
+for cand in range(55400, 55464):
+    if not (base <= cand < base + 12) and free(cand):
+        extra.append(cand)
+        if len(extra) == 2:
+            break
+if len(extra) < 2:
+    raise SystemExit("Could not find two free auxiliary fixture ports")
+print(base, extra[0], extra[1])
 PYPORTS
 )
 
@@ -378,7 +582,7 @@ for candidate in /usr/libexec/sftp-server /usr/lib/openssh/sftp-server; do
 done
 [[ -n "$sftp_server" ]] || { echo "No sftp-server binary found" >&2; exit 1; }
 
-if [[ "$ci_lane" == app && ( "$ci_app_shard" == all || "$ci_app_shard" == transport ) ]]; then
+if [[ "$need_tmux_fixture" -eq 1 ]]; then
     for candidate in "${HEELER_CI_TMUX:-}" "$(command -v tmux 2>/dev/null || true)" /opt/homebrew/bin/tmux /usr/local/bin/tmux; do
         if [[ -n "$candidate" && -x "$candidate" ]]; then
             tmux_fixture_executable="$candidate"
@@ -386,6 +590,44 @@ if [[ "$ci_lane" == app && ( "$ci_app_shard" == all || "$ci_app_shard" == transp
         fi
     done
     [[ -n "$tmux_fixture_executable" ]] || { echo "tmux is required for transport E2E" >&2; exit 1; }
+fi
+
+start_core_fixture_async() {
+    local release_dir="$fixture_dir/herdr-core-0.1.13" target checksum archive cached
+    case "$(uname -m)" in
+        x86_64) target=macos-x86_64 ;;
+        *) target=macos-aarch64 ;;
+    esac
+    checksum=$(awk -v target="$target" '$2 == target { print $1 }' "$repo_root/scripts/fixtures/herdr-core-archive.sha256")
+    mkdir -p "$release_dir" "$core_archive_cache_dir"
+    archive="$release_dir/core.tar.gz"
+    cached="$core_archive_cache_dir/herdr-core-$checksum.tar.gz"
+    if [[ -f "$cached" && "$(shasum -a 256 "$cached" | awk '{print $1}')" == "$checksum" ]]; then
+        cp "$cached" "$archive"
+    else
+        curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 120 \
+            "https://releases.herdr.dev/core/0.1.13/herdr-core-$target.tar.gz" -o "$archive"
+        [[ "$(shasum -a 256 "$archive" | awk '{print $1}')" == "$checksum" ]] || { echo "herdr-core checksum mismatch" >&2; return 1; }
+        cp "$archive" "$cached"
+    fi
+    tar -xzf "$archive" -C "$release_dir" herdr-core
+    chmod 700 "$release_dir/herdr-core"
+    "$fixture_python" "$repo_root/scripts/fixtures/herdr-core-ssh.py" start \
+        --root "$core_fixture_dir" --port "$core_port" --core "$release_dir/herdr-core"
+}
+
+if [[ "$need_core_fixture" -eq 1 ]]; then
+    core_fixture_dir=$(mktemp -d /tmp/hc-ci.XXXXXX)
+    start_core_fixture_async > "$fixture_dir/core-setup.log" 2>&1 &
+    core_setup_pid=$!
+fi
+
+if [[ "$need_tmux_fixture" -eq 1 ]]; then
+    tmux_fixture_dir=$(mktemp -d /tmp/ht-ci.XXXXXX)
+    "$fixture_python" "$repo_root/scripts/fixtures/tmux-ssh.py" start \
+        --root "$tmux_fixture_dir" --port "$tmux_port" --tmux "$tmux_fixture_executable" \
+        > "$fixture_dir/tmux-setup.log" 2>&1 &
+    tmux_setup_pid=$!
 fi
 
 chmod 755 "$fixture_dir"
@@ -398,7 +640,6 @@ mkdir -p \
 printf '%s\n' '---' 'name: fixture' 'description: Real SSH fixture skill.' '---' 'Fixture body.' \
     > "$fixture_home/.codex/skills/fixture/SKILL.md"
 
-# shellcheck disable=SC2016
 printf '%s\n' \
     '#!/bin/sh' \
     'stty -echo' \
@@ -424,8 +665,10 @@ chmod 755 "$fixture_home/.heeler-ci/fake-attach"
 ln -s "$fixture_python" "$fixture_home/.heeler-ci/python3"
 
 pairing_node_path=""
-if [[ "$ci_lane" == app ]]; then
+if [[ "$need_usage_plugin" -eq 1 || "$need_pairing" -eq 1 ]]; then
     pairing_node_path="$(command -v node)" || { echo "Node is required for app SSH E2E" >&2; exit 1; }
+fi
+if [[ "$need_usage_plugin" -eq 1 ]]; then
     mkdir -p "$fixture_home/.heeler-ci/usage-plugin"
     cp -R "$repo_root/plugin/src" "$fixture_home/.heeler-ci/usage-plugin/src"
     cp "$repo_root/plugin/package.json" "$fixture_home/.heeler-ci/usage-plugin/package.json"
@@ -440,28 +683,55 @@ for entry in "$fixture_dir/bin" /usr/bin /bin /usr/sbin /sbin; do
     [[ ! -x "$entry/socat" ]] || { echo "socat must not exist in $entry" >&2; exit 1; }
 done
 
-ssh-keygen -q -t ed25519 -N '' -f "$fixture_dir/host_ed25519"
-ssh-keygen -q -t rsa -b 3072 -N '' -f "$fixture_dir/host_rsa"
-ssh-keygen -q -t ed25519 -N '' -f "$fixture_dir/host_jump_target_ed25519"
-ssh-keygen -q -t ed25519 -N '' -C heeler-ci-device-key -f "$fixture_dir/device_key"
+keygen_pids=()
+ssh-keygen -q -t ed25519 -N '' -f "$fixture_dir/host_ed25519" &
+keygen_pids+=("$!")
+ssh-keygen -q -t ed25519 -N '' -C heeler-ci-device-key -f "$fixture_dir/device_key" &
+keygen_pids+=("$!")
+if [[ "$need_legacy" -eq 1 ]]; then
+    ssh-keygen -q -t rsa -b 3072 -N '' -f "$fixture_dir/host_rsa" &
+    keygen_pids+=("$!")
+fi
+if [[ "$need_jump" -eq 1 || "$need_pairing" -eq 1 ]]; then
+    ssh-keygen -q -t ed25519 -N '' -f "$fixture_dir/host_jump_target_ed25519" &
+    keygen_pids+=("$!")
+fi
+if [[ "$need_rsa_client_key" -eq 1 ]]; then
+    (
+        /usr/bin/openssl genrsa -out "$fixture_dir/rsa_key.pem" 3072 >/dev/null 2>&1
+        chmod 600 "$fixture_dir/rsa_key.pem"
+        /usr/bin/openssl rsa -in "$fixture_dir/rsa_key.pem" -outform DER -out "$fixture_dir/rsa_key.der" >/dev/null 2>&1
+    ) &
+    keygen_pids+=("$!")
+fi
+for pid in "${keygen_pids[@]}"; do
+    wait "$pid"
+done
+
 device_key_seed="$("$fixture_python" "$repo_root/scripts/fixtures/openssh-ed25519-seed.py" "$fixture_dir/device_key")"
 cp "$fixture_dir/device_key.pub" "$fixture_dir/authorized_keys"
 
-/usr/bin/openssl genrsa -out "$fixture_dir/rsa_key.pem" 3072 >/dev/null 2>&1
-chmod 600 "$fixture_dir/rsa_key.pem"
-/usr/bin/openssl rsa -in "$fixture_dir/rsa_key.pem" -outform DER -out "$fixture_dir/rsa_key.der" >/dev/null 2>&1
-printf '%s heeler-ci-rsa-key\n' "$(ssh-keygen -y -f "$fixture_dir/rsa_key.pem")" >> "$fixture_dir/authorized_keys"
-rsa_key_der="$(base64 < "$fixture_dir/rsa_key.der" | tr -d '\n')"
-printf 'no-port-forwarding %s\n' "$(<"$fixture_dir/device_key.pub")" > "$fixture_dir/authorized_keys-no-forwarding"
-cp "$fixture_dir/authorized_keys" "$fixture_dir/authorized_keys-jump-target"
+rsa_key_der=""
+if [[ "$need_rsa_client_key" -eq 1 ]]; then
+    printf '%s heeler-ci-rsa-key\n' "$(ssh-keygen -y -f "$fixture_dir/rsa_key.pem")" >> "$fixture_dir/authorized_keys"
+    rsa_key_der="$(base64 < "$fixture_dir/rsa_key.der" | tr -d '\n')"
+fi
+if [[ "$need_streamlocal_policy" -eq 1 ]]; then
+    printf 'no-port-forwarding %s\n' "$(<"$fixture_dir/device_key.pub")" > "$fixture_dir/authorized_keys-no-forwarding"
+fi
+if [[ "$need_jump" -eq 1 ]]; then
+    cp "$fixture_dir/authorized_keys" "$fixture_dir/authorized_keys-jump-target"
+fi
 
 pairing_home="$fixture_dir/pairing-home"
 pairing_authorized_keys="$pairing_home/.ssh/authorized_keys"
 pairing_state_root="$fixture_dir/pairing-state"
-mkdir -p "$pairing_home/.ssh" "$pairing_state_root"
-cp "$fixture_dir/authorized_keys" "$pairing_authorized_keys"
-chmod 700 "$pairing_home/.ssh"
-chmod 600 "$pairing_authorized_keys"
+if [[ "$need_pairing" -eq 1 ]]; then
+    mkdir -p "$pairing_home/.ssh" "$pairing_state_root"
+    cp "$fixture_dir/authorized_keys" "$pairing_authorized_keys"
+    chmod 700 "$pairing_home/.ssh"
+    chmod 600 "$pairing_authorized_keys"
+fi
 
 force_command_script="$fixture_dir/force-command.sh"
 cat > "$force_command_script" <<EOF
@@ -537,16 +807,47 @@ start_sshd() {
     unprivileged_sshd_pids+=("$!")
 }
 
+started_sshds=(modern)
+wait_v4_ports=()
+
 { write_common_config "$modern_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-modern.pid"; echo "KexAlgorithms curve25519-sha256"; } > "$fixture_dir/sshd-modern.conf"
-{ write_common_config "$post_quantum_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-pq.pid"; echo "KexAlgorithms mlkem768x25519-sha256"; } > "$fixture_dir/sshd-pq.conf"
-{ write_common_config "$legacy_port" "$fixture_dir/host_rsa" "$fixture_dir/sshd-legacy.pid"; echo "HostKeyAlgorithms ssh-rsa"; } > "$fixture_dir/sshd-legacy.conf"
-{ write_common_config "$restricted_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-restricted.pid"; printf '%s\n' "KexAlgorithms curve25519-sha256" "MaxSessions 0"; } > "$fixture_dir/sshd-restricted.conf"
-{ write_common_config "$streamlocal_global_policy_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-sl-global.pid"; printf '%s\n' "AllowTcpForwarding yes" "AllowStreamLocalForwarding no"; } > "$fixture_dir/sshd-sl-global.conf"
-{ write_common_config "$streamlocal_key_policy_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-sl-key.pid" "$fixture_dir/authorized_keys-no-forwarding"; printf '%s\n' "AllowTcpForwarding yes" "AllowStreamLocalForwarding yes"; } > "$fixture_dir/sshd-sl-key.conf"
-{ write_common_config "$jump_target_port" "$fixture_dir/host_jump_target_ed25519" "$fixture_dir/sshd-jump.pid" "$fixture_dir/authorized_keys-jump-target"; printf '%s\n' "AllowTcpForwarding yes" "AllowStreamLocalForwarding yes"; } > "$fixture_dir/sshd-jump.conf"
-{ write_common_config "$jump_forwarding_denied_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-jump-denied.pid"; printf '%s\n' "AllowTcpForwarding no" "AllowStreamLocalForwarding yes"; } > "$fixture_dir/sshd-jump-denied.conf"
-write_pairing_config 127.0.0.1 "$fixture_dir/host_ed25519" "$fixture_dir/sshd-pairing.pid" > "$fixture_dir/sshd-pairing.conf"
-write_pairing_config ::1 "$fixture_dir/host_jump_target_ed25519" "$fixture_dir/sshd-pairing-v6.pid" > "$fixture_dir/sshd-pairing-v6.conf"
+
+if [[ "$need_pq" -eq 1 ]]; then
+    { write_common_config "$post_quantum_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-pq.pid"; echo "KexAlgorithms mlkem768x25519-sha256"; } > "$fixture_dir/sshd-pq.conf"
+    started_sshds+=(pq)
+    wait_v4_ports+=("$post_quantum_port")
+fi
+if [[ "$need_legacy" -eq 1 ]]; then
+    { write_common_config "$legacy_port" "$fixture_dir/host_rsa" "$fixture_dir/sshd-legacy.pid"; echo "HostKeyAlgorithms ssh-rsa"; } > "$fixture_dir/sshd-legacy.conf"
+    started_sshds+=(legacy)
+    wait_v4_ports+=("$legacy_port")
+fi
+if [[ "$need_restricted" -eq 1 ]]; then
+    { write_common_config "$restricted_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-restricted.pid"; printf '%s\n' "KexAlgorithms curve25519-sha256" "MaxSessions 0"; } > "$fixture_dir/sshd-restricted.conf"
+    started_sshds+=(restricted)
+    wait_v4_ports+=("$restricted_port")
+fi
+if [[ "$need_streamlocal_policy" -eq 1 ]]; then
+    { write_common_config "$streamlocal_global_policy_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-sl-global.pid"; printf '%s\n' "AllowTcpForwarding yes" "AllowStreamLocalForwarding no"; } > "$fixture_dir/sshd-sl-global.conf"
+    { write_common_config "$streamlocal_key_policy_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-sl-key.pid" "$fixture_dir/authorized_keys-no-forwarding"; printf '%s\n' "AllowTcpForwarding yes" "AllowStreamLocalForwarding yes"; } > "$fixture_dir/sshd-sl-key.conf"
+    started_sshds+=(sl-global sl-key)
+    wait_v4_ports+=("$streamlocal_global_policy_port" "$streamlocal_key_policy_port")
+fi
+if [[ "$need_jump" -eq 1 ]]; then
+    { write_common_config "$jump_target_port" "$fixture_dir/host_jump_target_ed25519" "$fixture_dir/sshd-jump.pid" "$fixture_dir/authorized_keys-jump-target"; printf '%s\n' "AllowTcpForwarding yes" "AllowStreamLocalForwarding yes"; } > "$fixture_dir/sshd-jump.conf"
+    started_sshds+=(jump)
+    wait_v4_ports+=("$jump_target_port")
+fi
+if [[ "$need_jump_denied" -eq 1 ]]; then
+    { write_common_config "$jump_forwarding_denied_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-jump-denied.pid"; printf '%s\n' "AllowTcpForwarding no" "AllowStreamLocalForwarding yes"; } > "$fixture_dir/sshd-jump-denied.conf"
+    started_sshds+=(jump-denied)
+    wait_v4_ports+=("$jump_forwarding_denied_port")
+fi
+if [[ "$need_pairing" -eq 1 ]]; then
+    write_pairing_config 127.0.0.1 "$fixture_dir/host_ed25519" "$fixture_dir/sshd-pairing.pid" > "$fixture_dir/sshd-pairing.conf"
+    write_pairing_config ::1 "$fixture_dir/host_jump_target_ed25519" "$fixture_dir/sshd-pairing-v6.pid" > "$fixture_dir/sshd-pairing-v6.conf"
+    started_sshds+=(pairing pairing-v6)
+fi
 
 streamlocal_socket="$fixture_home/.config/herdr/herdr.sock"
 streamlocal_stale_socket="$fixture_home/.heeler-ci/stale.sock"
@@ -563,15 +864,19 @@ ln -s "$streamlocal_socket" "$fixture_home/.config/herdr/sessions/fixture/herdr.
     > "$fixture_dir/fake-herdr.log" 2>&1 &
 fake_herdr_pid=$!
 
-"$fixture_python" -u "$repo_root/scripts/fixtures/weak-network-proxy.py" \
-    --listen-port "$weak_network_port" \
-    --control-port "$weak_network_control_port" \
-    --target-host 127.0.0.1 \
-    --target-port "$modern_port" \
-    > "$fixture_dir/weak-network.log" 2>&1 &
-weak_network_pid=$!
+if [[ "$need_weak_network" -eq 1 ]]; then
+    "$fixture_python" -u "$repo_root/scripts/fixtures/weak-network-proxy.py" \
+        --listen-port "$weak_network_port" \
+        --control-port "$weak_network_control_port" \
+        --target-host 127.0.0.1 \
+        --target-port "$modern_port" \
+        > "$fixture_dir/weak-network.log" 2>&1 &
+    weak_network_pid=$!
+    wait_v4_ports+=("$weak_network_port")
+fi
 
-"$fixture_python" -u -c '
+if [[ "$need_stall" -eq 1 ]]; then
+    "$fixture_python" -u -c '
 import socket, sys
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -582,31 +887,38 @@ while True:
     c, _ = s.accept()
     conns.append(c)
 ' "$stall_port" > "$fixture_dir/stall-server.log" 2>&1 &
-stall_pid=$!
+    stall_pid=$!
+    wait_v4_ports+=("$stall_port")
+fi
 
-for name in modern pq legacy restricted sl-global sl-key jump jump-denied pairing pairing-v6; do
+for name in "${started_sshds[@]}"; do
     start_sshd "$fixture_dir/sshd-$name.conf" "$fixture_dir/sshd-$name.log"
 done
 
-"$fixture_python" - "$pairing_port" \
+wait_pairing_arg=""
+if [[ "$need_pairing" -eq 1 ]]; then
+    wait_pairing_arg="$pairing_port"
+fi
+wait_weak_control_arg=""
+if [[ "$need_weak_network" -eq 1 ]]; then
+    wait_weak_control_arg="$weak_network_control_port"
+fi
+
+"$fixture_python" - "$modern_port" "$wait_pairing_arg" "$wait_weak_control_arg" \
     "$streamlocal_socket" "$streamlocal_stale_socket" "$streamlocal_wake_failure_socket" \
-    "$modern_port" "$post_quantum_port" "$legacy_port" "$restricted_port" "$stall_port" \
-    "$streamlocal_global_policy_port" "$streamlocal_key_policy_port" "$jump_target_port" \
-    "$jump_forwarding_denied_port" "$weak_network_port" "$weak_network_control_port" <<'PYWAIT'
+    "${wait_v4_ports[@]}" <<'PYWAIT'
 import json, os, socket, sys, time
 
-pairing_port = int(sys.argv[1])
-pending_paths = set(sys.argv[2:5])
-ports = [int(p) for p in sys.argv[5:]]
-modern_port = ports[0]
-weak_control_port = ports[-1]
-pending_v4 = set(ports[1:-1])
-pending_weak_control = True
-pending_banners = {
-    (socket.AF_INET, "127.0.0.1", modern_port),
-    (socket.AF_INET, "127.0.0.1", pairing_port),
-    (socket.AF_INET6, "::1", pairing_port),
-}
+modern_port = int(sys.argv[1])
+pairing_port = int(sys.argv[2]) if sys.argv[2] else None
+weak_control_port = int(sys.argv[3]) if sys.argv[3] else None
+pending_paths = set(sys.argv[4:7])
+pending_v4 = {int(p) for p in sys.argv[7:] if p}
+pending_weak_control = weak_control_port is not None
+pending_banners = {(socket.AF_INET, "127.0.0.1", modern_port)}
+if pairing_port is not None:
+    pending_banners.add((socket.AF_INET, "127.0.0.1", pairing_port))
+    pending_banners.add((socket.AF_INET6, "::1", pairing_port))
 
 def probe_banner(family: int, host: str, port: int, timeout: float) -> bool:
     try:
@@ -670,11 +982,24 @@ export HEELER_SSH_E2E_STREAMLOCAL_SOCKET="$streamlocal_socket"
 export HEELER_SSH_E2E_WEAK_PORT="$weak_network_port"
 export HEELER_SSH_E2E_WEAK_CONTROL_PORT="$weak_network_control_port"
 
+json_legacy_port=null
+[[ "$need_legacy" -eq 1 ]] && json_legacy_port="$legacy_port"
+json_restricted_port=null
+[[ "$need_restricted" -eq 1 ]] && json_restricted_port="$restricted_port"
+json_stall_port=null
+[[ "$need_stall" -eq 1 ]] && json_stall_port="$stall_port"
+json_weak_port=null
+json_weak_control_port=null
+if [[ "$need_weak_network" -eq 1 ]]; then
+    json_weak_port="$weak_network_port"
+    json_weak_control_port="$weak_network_control_port"
+fi
+
 fixture_configuration_base64=$(printf \
     '{"host":"127.0.0.1","port":%s,"legacyPort":%s,"restrictedPort":%s,"stallPort":%s,"globalPolicyPort":%s,"keyPolicyPort":%s,"weakNetworkPort":%s,"weakNetworkControlPort":%s,"username":"%s","deviceKeySeed":"%s","rsaKeyDER":"%s","passwordFixture":null,"streamLocalSocketPath":"%s","socketPath":"%s","staleSocketPath":"%s","wakeFailureStaleSocketPath":"%s","missingSocketPath":"%s","countFilePath":"%s","homePath":"%s"}' \
-    "$modern_port" "$legacy_port" "$restricted_port" "$stall_port" \
+    "$modern_port" "$json_legacy_port" "$json_restricted_port" "$json_stall_port" \
     "$streamlocal_global_policy_port" "$streamlocal_key_policy_port" \
-    "$weak_network_port" "$weak_network_control_port" \
+    "$json_weak_port" "$json_weak_control_port" \
     "$fixture_username" "$device_key_seed" "$rsa_key_der" \
     "$streamlocal_socket" "$streamlocal_socket" "$streamlocal_stale_socket" \
     "$streamlocal_wake_failure_socket" "$streamlocal_missing_socket" \
@@ -686,7 +1011,7 @@ jump_fixture_configuration_base64=$(printf \
     "$stall_port" "$stall_port" "$fixture_username" "$device_key_seed" "$streamlocal_socket" | base64 | tr -d '\n')
 
 pairing_fixture_configuration_base64=""
-if [[ "$ci_lane" == app ]]; then
+if [[ "$need_pairing" -eq 1 ]]; then
     pairing_fixture_configuration_base64=$(printf \
         '{"host":"127.0.0.1","port":%s,"mismatchedHostAddress":"::1","username":"%s","deviceKeySeed":"%s","nodePath":"%s","acceptScriptPath":"%s","homePath":"%s","authorizedKeysPath":"%s","localStateRoot":"%s","remoteStateRoot":"%s"}' \
         "$pairing_port" "$fixture_username" "$device_key_seed" "$pairing_node_path" \
@@ -698,12 +1023,12 @@ run_suite() {
     local lane=$1 expected_skips=$2
     shift 2
     local log="$fixture_dir/$lane.log"
-    local -a selectors=()
+    local -a args=()
     local suite
     for suite in "$@"; do
-        selectors+=("-only-testing:HeelerTests/$suite")
+        args+=("-only-testing:HeelerTests/$suite")
     done
-    run_app_test_bundle "$lane" "$log" -parallel-testing-enabled NO "${selectors[@]}"
+    run_app_test_bundle "$lane" "$log" "false" "true" "${args[@]}"
     local skips
     skips=$(grep -cE '(Test|Suite) .* skipped' "$log" || true)
     if [[ "$skips" != "$expected_skips" ]]; then
@@ -712,50 +1037,30 @@ run_suite() {
     fi
 }
 
-run_core_fixture_suite() {
-    local release_dir="$fixture_dir/herdr-core-0.1.13" target checksum archive cached
-    case "$(uname -m)" in
-        x86_64) target=macos-x86_64 ;;
-        *) target=macos-aarch64 ;;
-    esac
-    checksum=$(awk -v target="$target" '$2 == target { print $1 }' "$repo_root/scripts/fixtures/herdr-core-archive.sha256")
-    mkdir -p "$release_dir" "$core_archive_cache_dir"
-    archive="$release_dir/core.tar.gz"
-    cached="$core_archive_cache_dir/herdr-core-$checksum.tar.gz"
-    if [[ -f "$cached" && "$(shasum -a 256 "$cached" | awk '{print $1}')" == "$checksum" ]]; then
-        cp "$cached" "$archive"
-    else
-        curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 120 \
-            "https://releases.herdr.dev/core/0.1.13/herdr-core-$target.tar.gz" -o "$archive"
-        [[ "$(shasum -a 256 "$archive" | awk '{print $1}')" == "$checksum" ]] || { echo "herdr-core checksum mismatch" >&2; return 1; }
-        cp "$archive" "$cached"
+wait_for_core_fixture() {
+    if [[ -n "$core_setup_pid" ]]; then
+        if ! wait "$core_setup_pid"; then
+            cat "$fixture_dir/core-setup.log" >&2 || true
+            return 1
+        fi
+        cat "$fixture_dir/core-setup.log"
+        core_setup_pid=""
     fi
-    tar -xzf "$archive" -C "$release_dir" herdr-core
-    chmod 700 "$release_dir/herdr-core"
-    core_fixture_dir=$(mktemp -d /tmp/hc-ci.XXXXXX)
-    "$fixture_python" "$repo_root/scripts/fixtures/herdr-core-ssh.py" start \
-        --root "$core_fixture_dir" --port "$core_port" --core "$release_dir/herdr-core"
-    HEELER_SSH_E2E_CONFIG=$(<"$core_fixture_dir/core-test-config")
-    push_simulator_environment HEELER_SSH_E2E_CONFIG HEELER_SSH_JUMP_E2E_CONFIG HEELER_PAIRING_E2E_CONFIG
-    run_suite HerdrCoreTransportE2ETests 0 HerdrCoreTransportE2ETests
-    HEELER_SSH_E2E_CONFIG="$fixture_configuration_base64"
-    push_simulator_environment HEELER_SSH_E2E_CONFIG HEELER_SSH_JUMP_E2E_CONFIG HEELER_PAIRING_E2E_CONFIG
-    stop_core_fixture
 }
 
-run_tmux_fixture_suite() {
-    tmux_fixture_dir=$(mktemp -d /tmp/ht-ci.XXXXXX)
-    "$fixture_python" "$repo_root/scripts/fixtures/tmux-ssh.py" start \
-        --root "$tmux_fixture_dir" --port "$core_port" --tmux "$tmux_fixture_executable"
-    HEELER_SSH_E2E_CONFIG=$(<"$tmux_fixture_dir/tmux-test-config")
-    push_simulator_environment HEELER_SSH_E2E_CONFIG HEELER_SSH_JUMP_E2E_CONFIG HEELER_PAIRING_E2E_CONFIG
-    run_suite TmuxTransportE2ETests 0 TmuxTransportE2ETests
-    HEELER_SSH_E2E_CONFIG="$fixture_configuration_base64"
-    push_simulator_environment HEELER_SSH_E2E_CONFIG HEELER_SSH_JUMP_E2E_CONFIG HEELER_PAIRING_E2E_CONFIG
-    stop_tmux_fixture
+wait_for_tmux_fixture() {
+    if [[ -n "$tmux_setup_pid" ]]; then
+        if ! wait "$tmux_setup_pid"; then
+            cat "$fixture_dir/tmux-setup.log" >&2 || true
+            return 1
+        fi
+        cat "$fixture_dir/tmux-setup.log"
+        tmux_setup_pid=""
+    fi
 }
 
 run_package_e2e_suite() {
+    wait_for_package_products
     mkdir -p "$package_derived_data_path/Logs/Test"
     local log="$fixture_dir/package-e2e.log"
     local bundle="$package_derived_data_path/Logs/Test/package-e2e.xcresult"
@@ -784,9 +1089,8 @@ run_package_e2e_suite() {
     fi
 }
 
-xcrun simctl boot "$simulator_udid" >/dev/null 2>&1 || true
-
 if [[ "$ci_lane" == package ]]; then
+    wait_for_package_products
     if [[ -z "$package_products_archive" ]]; then
         (
             cd "$repo_root/Packages/HeelerSSH"
@@ -797,11 +1101,12 @@ if [[ "$ci_lane" == package ]]; then
         ) 2>&1 | tee "$fixture_dir/package-build.log"
         find_package_xctestrun || true
     fi
-    boot_simulator
+    boot_simulator 0
     run_package_e2e_suite
     exit 0
 fi
 
+wait_for_app_products
 if [[ -z "$app_products_archive" ]]; then
     mkdir -p "$source_packages_dir"
     run_xcodebuild "Build for testing" "$fixture_dir/build-for-testing.log" \
@@ -813,44 +1118,57 @@ if [[ -z "$app_products_archive" ]]; then
     find_app_xctestrun || true
 fi
 
-boot_simulator
+if [[ "$ci_app_shard" == all ]]; then
+    boot_simulator 1
+else
+    boot_simulator 0
+fi
 
-# shellcheck disable=SC2034
-{
-    HEELER_SSH_E2E_CONFIG="$fixture_configuration_base64"
-    HEELER_SSH_JUMP_E2E_CONFIG="$jump_fixture_configuration_base64"
+HEELER_SSH_E2E_CONFIG="$fixture_configuration_base64"
+HEELER_SSH_JUMP_E2E_CONFIG="$jump_fixture_configuration_base64"
+push_vars=(HEELER_SSH_E2E_CONFIG HEELER_SSH_JUMP_E2E_CONFIG)
+
+if [[ "$need_pairing" -eq 1 ]]; then
     HEELER_PAIRING_E2E_CONFIG="$pairing_fixture_configuration_base64"
-}
-push_simulator_environment HEELER_SSH_E2E_CONFIG HEELER_SSH_JUMP_E2E_CONFIG HEELER_PAIRING_E2E_CONFIG
+    push_vars+=(HEELER_PAIRING_E2E_CONFIG)
+fi
+if [[ "$need_core_fixture" -eq 1 ]]; then
+    wait_for_core_fixture
+    HEELER_CORE_E2E_CONFIG=$(<"$core_fixture_dir/core-test-config")
+    push_vars+=(HEELER_CORE_E2E_CONFIG)
+fi
+if [[ "$need_tmux_fixture" -eq 1 ]]; then
+    wait_for_tmux_fixture
+    HEELER_TMUX_E2E_CONFIG=$(<"$tmux_fixture_dir/tmux-test-config")
+    push_vars+=(HEELER_TMUX_E2E_CONFIG)
+fi
+
+push_simulator_environment "${push_vars[@]}"
 
 case "$ci_app_shard" in
     session-weak)
-        run_suite HeelerSSHSessionE2ETests 2 HeelerSSHSessionE2ETests
-        run_suite WeakNetworkE2ETests 0 WeakNetworkE2ETests
-        run_core_fixture_suite
+        run_suite SessionWeakE2ETests 2 \
+            HeelerSSHSessionE2ETests WeakNetworkE2ETests HerdrCoreTransportE2ETests
+        stop_core_fixture
         if [[ -n "$package_products_archive" ]]; then
             run_package_e2e_suite
         fi
         ;;
     transport)
-        run_suite HeelerSSHDirectStreamLocalE2ETests 0 HeelerSSHDirectStreamLocalE2ETests
-        run_suite SharedFixtureE2ETests 0 \
-            HeelerSSHPTYE2ETests HeelerSSHJumpHostGateE2ETests \
-            HeelerSSHTransportBehaviorE2ETests ChangesFieldHostE2ETests \
-            ImageStagingE2ETests PairingCeremonyE2ETests
-        run_tmux_fixture_suite
+        run_suite TransportE2ETests 0 \
+            HeelerSSHDirectStreamLocalE2ETests HeelerSSHPTYE2ETests \
+            HeelerSSHJumpHostGateE2ETests HeelerSSHTransportBehaviorE2ETests \
+            ChangesFieldHostE2ETests ImageStagingE2ETests \
+            PairingCeremonyE2ETests TmuxTransportE2ETests
+        stop_tmux_fixture
         ;;
     all)
-        run_suite HeelerSSHSessionE2ETests 2 HeelerSSHSessionE2ETests
-        run_suite HeelerSSHDirectStreamLocalE2ETests 0 HeelerSSHDirectStreamLocalE2ETests
-        run_suite SharedFixtureE2ETests 0 \
-            HeelerSSHPTYE2ETests HeelerSSHJumpHostGateE2ETests \
-            HeelerSSHTransportBehaviorE2ETests ChangesFieldHostE2ETests \
-            ImageStagingE2ETests WeakNetworkE2ETests PairingCeremonyE2ETests
-        run_core_fixture_suite
-        run_tmux_fixture_suite
+        run_suite AllE2ETests 2 "${e2e_suite_names[@]}"
+        stop_core_fixture
+        stop_tmux_fixture
+        clear_simulator_environment
         export HEELER_SSH_E2E_REQUIRED=0
         push_simulator_environment HEELER_SSH_E2E_REQUIRED
-        run_app_test_bundle "Full app test lane" "$fixture_dir/full-lane.log"
+        run_ordinary_lane
         ;;
 esac
