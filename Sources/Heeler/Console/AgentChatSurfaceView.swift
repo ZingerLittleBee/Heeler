@@ -388,7 +388,9 @@ struct AgentChatSurfaceView: View {
                 revision: feed.revision,
                 history: feed.history,
                 outputs: feed.outputs,
-                rawEntries: transcript?.entries ?? [])
+                shellCommands: feed.shellCommands,
+                rawEntries: transcript?.entries ?? [],
+                rawTurns: transcript?.turns ?? [])
             activeTimeline.updateIfNeeded(
                 conversation: feed.generation,
                 input: ChatTimelineInput(
@@ -396,7 +398,7 @@ struct AgentChatSurfaceView: View {
                     pending: feed.pending,
                     older: feed.older,
                     entriesRevision: resolved.entriesRevision),
-                turns: transcript?.turns ?? [], precedingTurnEnd: transcript?.precedingTurnEnd, signals: feed.signals,
+                turns: resolved.turns, precedingTurnEnd: transcript?.precedingTurnEnd, signals: feed.signals,
                 isReady: feed.isReady)
         }
         .onChange(of: sentMessages, initial: true) { previous, messages in
@@ -405,9 +407,7 @@ struct AgentChatSurfaceView: View {
             let earlier = Set(previous.map(\.id))
             if messages.contains(where: { !earlier.contains($0.id) }) { followRequest += 1 }
         }
-        .onChange(of: composer.composedDraft) { _, draft in
-            chat?.draftDidChange(to: draft)
-        }
+        .modifier(ComposerDraftWatch(chat: chat, composer: composer, skills: skills))
         .onChange(of: chat.map(ObjectIdentifier.init)) {
             ChatStageEntry.chatDidChange(to: chat, viewer: viewerID, isOnStage: isOnStage())
             // A wait after a disappear holds the Chat it began with, so it
@@ -451,10 +451,6 @@ struct AgentChatSurfaceView: View {
             if !supported, composer.isCommandMode {
                 composer.setCommandMode(false)
             }
-        }
-        .onChange(of: composer.draft.hasPrefix("/"), initial: true) { _, opensMenu in
-            guard opensMenu, !composer.isCommandMode, let skills else { return }
-            Task { await skills.loadIfNeeded() }
         }
         .onChange(of: skillNames, initial: true) { _, names in
             chat?.skillsDidLoad(names)
@@ -501,9 +497,12 @@ struct AgentChatSurfaceView: View {
     }
 
     private var supportsCommandMode: Bool {
-        (program == .agy || program == .claude || program == .codex)
-            && !console.isSavedChat(agent.id)
-            && showsChatInput
+        switch program {
+        case .agy, .claude, .codex, .pi, .omp, .grok, .opencode:
+            !console.isSavedChat(agent.id) && showsChatInput
+        case .amp, .droid, .devin:
+            false
+        }
     }
 
     private var chatSurface: some View {
@@ -956,7 +955,8 @@ struct AgentChatSurfaceView: View {
     private var bannerContent: [Banner] {
         let lines = ChatBannerLine.lines(
             hostStatus: console.hostStatuses[agent.hostID], conversation: chat?.conversation,
-            hasPendingEchoes: !pendingEchoes.isEmpty, launchNotice: chat?.visibleLaunchNotice,
+            hasPendingEchoes: !pendingEchoes.isEmpty || !(chat?.shellCommands.isEmpty ?? true),
+            launchNotice: chat?.visibleLaunchNotice,
             departure: chatDeparture
         )
         var banners = lines.map { line in
@@ -1046,7 +1046,8 @@ struct AgentChatSurfaceView: View {
 
     private var livePresentation: ChatSurfacePresentation {
         ChatSurfacePresentation(
-            conversation: chat?.conversation, hasPendingEchoes: !pendingEchoes.isEmpty,
+            conversation: chat?.conversation,
+            hasPendingEchoes: !pendingEchoes.isEmpty || !(chat?.shellCommands.isEmpty ?? true),
             isHostConnected: isHostConnected, checkingLaunch: chat?.isCheckingLaunch ?? false,
             departure: chatDeparture)
     }
@@ -1117,7 +1118,7 @@ struct AgentChatSurfaceView: View {
         var history: BlockedHistory
         /// Output expanded rows read again.
         var outputs: ChatToolOutputs
-        /// What decides whether a turn runs or folds.
+        var shellCommands: ChatShellCommandHistory
         var signals: ChatTurnSignals
         var isReady: Bool
     }
@@ -1128,16 +1129,13 @@ struct AgentChatSurfaceView: View {
         guard let chat else {
             return TimelineFeed(
                 generation: 0, revision: 0, older: .reachedStart, pending: [], history: BlockedHistory(),
-                outputs: ChatToolOutputs(), signals: ChatTurnSignals(), isReady: false)
+                outputs: ChatToolOutputs(), shellCommands: ChatShellCommandHistory(),
+                signals: ChatTurnSignals(), isReady: false)
         }
         let conversation = chat.conversation
         let pending = pendingEchoes
-        var isReady = !conversation.transcript.entries.isEmpty || !pending.isEmpty
+        var isReady = !conversation.transcript.entries.isEmpty || !pending.isEmpty || !chat.shellCommands.isEmpty
         if case .locating = conversation.phase {} else { isReady = true }
-        // Work that has shown no sign of itself for hours keeps no turn open.
-        // Use the Host's underlying foreground activity so a completed or
-        // earlier interrupted turn does not sprout a foreground Working timer
-        // while Background Work promotes the Console row.
         let signals = ChatTurnSignals(
             activity: ChatAgentActivity(chat.agent.status),
             isBackgroundWorkRunning: chat.isBackgroundWorkRunningForTurns,
@@ -1147,6 +1145,7 @@ struct AgentChatSurfaceView: View {
         return TimelineFeed(
             generation: chat.conversationGeneration, revision: conversation.revision,
             older: conversation.older, pending: pending, history: chat.blocked.history, outputs: chat.outputs,
+            shellCommands: chat.shellCommands,
             signals: signals, isReady: isReady)
     }
 
@@ -1238,43 +1237,54 @@ struct AgentChatSurfaceView: View {
     }
 
     private var sendPolicy: ComposerDeliveryPolicy {
-        var policy: ComposerDeliveryPolicy
         if composer.isCommandMode, supportsCommandMode {
-            policy = shellCommandPolicy
-        } else {
-            policy = ComposerDeliveryPolicy.chat(
-                rules: sendRules, activity: agentActivity, readScreen: readAgentScreen, droidTarget: chat?.droidScreen.droidTarget,
-                displayedDroidTarget: { [chat] in chat?.displayedDroidTarget }, confirmSession: confirmSession,
-                heldSession: heldSession, sendConcern: sendConcern, willReadScreen: registerSends,
-                conversation: conversationStamp)
-            policy.sessionWrite = chat?.composerWriteCheck(for: composer)
-            if let chat, chat.tracksConversationDraft, !program.pinsComposerToSession {
-                policy.shownDraftOwner = { chat.composerSessionID }
-            }
-            if offersConversationSwitch {
-                let switchRules = sendRules
-                policy.opensPicker = { draft in
-                    guard case .command(let command, let arguments) = switchRules.read(draft),
-                        command.kind == .conversationSwitch
-                    else { return false }
-                    conversationSwitch = ChatSwitchRequest(query: arguments)
-                    return true
-                }
-            }
-            if program == .amp {
-                let connection = chat?.ampConnection
-                let displayed = chat?.displayedAmpBinding
-                policy.submitChat = { id, text in
-                    guard let connection else { return .refused(.inputNotReady(AmpChatProblem.changed.explanation)) }
-                    return await connection.send(id: id, text: text, target: displayed)
-                }
-                policy.verify = nil
-                let hasFiles = !composer.imageAttachments.isEmpty
-                policy.prependingPreflight { _ in
-                    hasFiles ? .inputNotReady(String(localized: "Send attachments from the Amp terminal.")) : nil
-                }
+            return commandSendPolicy
+        }
+        return chatSendPolicy
+    }
+
+    private var chatSendPolicy: ComposerDeliveryPolicy {
+        var policy = ComposerDeliveryPolicy.chat(
+            rules: sendRules, activity: agentActivity, readScreen: readAgentScreen, droidTarget: chat?.droidScreen.droidTarget,
+            displayedDroidTarget: { [chat] in chat?.displayedDroidTarget }, confirmSession: confirmSession,
+            heldSession: heldSession, sendConcern: sendConcern, willReadScreen: registerSends,
+            conversation: conversationStamp)
+        policy.sessionWrite = chat?.composerWriteCheck(for: composer)
+        if let chat, chat.tracksConversationDraft, !program.pinsComposerToSession {
+            policy.shownDraftOwner = { chat.composerSessionID }
+        }
+        if offersConversationSwitch {
+            let switchRules = sendRules
+            policy.opensPicker = { draft in
+                guard case .command(let command, let arguments) = switchRules.read(draft),
+                    command.kind == .conversationSwitch
+                else { return false }
+                conversationSwitch = ChatSwitchRequest(query: arguments)
+                return true
             }
         }
+        if program == .amp {
+            let connection = chat?.ampConnection
+            let displayed = chat?.displayedAmpBinding
+            policy.submitChat = { id, text in
+                guard let connection else { return .refused(.inputNotReady(AmpChatProblem.changed.explanation)) }
+                return await connection.send(id: id, text: text, target: displayed)
+            }
+            policy.verify = nil
+            let hasFiles = !composer.imageAttachments.isEmpty
+            policy.prependingPreflight { _ in
+                hasFiles ? .inputNotReady(String(localized: "Send attachments from the Amp terminal.")) : nil
+            }
+        }
+        return wrapSendPolicy(policy)
+    }
+
+    private var commandSendPolicy: ComposerDeliveryPolicy {
+        wrapSendPolicy(shellCommandPolicy)
+    }
+
+    private func wrapSendPolicy(_ policy: ComposerDeliveryPolicy) -> ComposerDeliveryPolicy {
+        var policy = policy
         let isSwitching = { isSwitchingSetting }
         let settle = settleUnansweredSwitch
         let session = session
@@ -1315,6 +1325,7 @@ struct AgentChatSurfaceView: View {
         let io = console.shellCommandScreenIO(
             for: agent, fallback: fallbackIO, keepingTo: session.corePin, verifying: verifying)
         let conversation = conversationStamp
+        let baseline = ShellCommandBaseline()
         let runPreflight: @MainActor (String) async -> ComposerRefusal? = { text in
             let reported = activity()
             if reported == .blocked { return .agentBlocked }
@@ -1336,6 +1347,9 @@ struct AgentChatSurfaceView: View {
                         String(localized: "Heeler couldn't check the Agent's input box. \(error.presentation.explanation)"))
                 }
                 return .inputNotReady(String(localized: "Heeler couldn't check the Agent's input box."))
+            }
+            if program == .agy {
+                baseline.count = AgyScreen(screen).trailingShellCommands.count
             }
             switch PreSendGate.check(screen, program: program, activity: activity()) {
             case .send:
@@ -1359,8 +1373,17 @@ struct AgentChatSurfaceView: View {
         if let chat, chat.tracksConversationDraft, !program.pinsComposerToSession {
             policy.shownDraftOwner = { chat.composerSessionID }
         }
+        let chatStore = chat
         policy.submitChat = { _, command in
-            await ChatShellCommandSender.send(command, program: program, io: io, activity: activity)
+            let outcome = await ChatShellCommandSender.send(command, program: program, io: io, activity: activity)
+            if outcome == .submitted, program == .agy, let chatStore {
+                let clean = ChatShellCommandSender.outgoingText(command)
+                let recordID = chatStore.recordSentShellCommand(clean)
+                followRequest += 1
+                chatStore.pollShellCommandOutput(
+                    id: recordID, baselineCount: baseline.count, readScreen: readScreen)
+            }
+            return outcome
         }
         return policy
     }
@@ -1529,8 +1552,7 @@ struct AgentChatSurfaceView: View {
             focusRequest: chat?.blocked.composerFocusRequest ?? 0,
             keyboardDismissRequest: composerKeyboardDismissRequest,
             keyboardIsLeaving: keyboardIsLeaving,
-            supportsCommandMode: supportsCommandMode,
-            isCommandMode: composer.isCommandMode)
+            supportsCommandMode: supportsCommandMode)
     }
 
     private var composerStatus: AgentStatus {
@@ -1572,8 +1594,9 @@ struct AgentChatSurfaceView: View {
             skills: nil,
             keyboardPresentation: $composerKeyboardPresentation,
             prepareKeyboardPresentation: prepareComposerKeyboardPresentation,
-            sendPolicy: sendPolicy,
-            commandMenu: composer.isCommandMode ? nil : commands,
+            sendPolicy: chatSendPolicy,
+            commandSendPolicy: supportsCommandMode ? { commandSendPolicy } : nil,
+            commandMenu: commands,
             openAgentTerminal: { showAgentTerminal() },
             inputReplacement: blockedCard,
             focusRequest: chat?.blocked.composerFocusRequest ?? 0,
@@ -2351,6 +2374,7 @@ struct AgentChatSurfaceView: View {
                 let screen = try? await readAgentScreen()
                 guard !Task.isCancelled, !isSwitchingSetting, isOnStage() else { return }
                 if let screen {
+                    chat?.updateShellCommands(from: screen)
                     let agy = AgyScreen(screen)
                     if let welcome = agy.welcomeModel {
                         welcomeModel = welcome.model
@@ -3201,16 +3225,23 @@ private final class ChatFloatingControlsState {
 /// across `timelineFeed` updates so signal-only or pending-echo-only ticks skip
 /// O(N) entry marking and O(N) `ChatTimelineInput` equality on `@MainActor`.
 @MainActor
+private final class ShellCommandBaseline {
+    var count = 0
+}
+
+@MainActor
 private final class ChatTimelineEntriesMemo {
     private struct Key: Equatable {
         var generation: Int
         var revision: Int
         var history: BlockedHistory
         var outputs: ChatToolOutputs
+        var shellCommands: ChatShellCommandHistory
     }
 
     private var lastKey: Key?
     private var lastEntries: [ChatEntry] = []
+    private var lastTurns: [ChatTurn] = []
     private var entriesRevision = 0
 
     func resolve(
@@ -3218,17 +3249,23 @@ private final class ChatTimelineEntriesMemo {
         revision: Int,
         history: BlockedHistory,
         outputs: ChatToolOutputs,
-        rawEntries: [ChatEntry]
-    ) -> (entries: [ChatEntry], entriesRevision: Int) {
-        let key = Key(generation: generation, revision: revision, history: history, outputs: outputs)
-        if lastKey == key, lastEntries.count == rawEntries.count {
-            return (lastEntries, entriesRevision)
+        shellCommands: ChatShellCommandHistory,
+        rawEntries: [ChatEntry],
+        rawTurns: [ChatTurn]
+    ) -> (entries: [ChatEntry], turns: [ChatTurn], entriesRevision: Int) {
+        let key = Key(
+            generation: generation, revision: revision, history: history,
+            outputs: outputs, shellCommands: shellCommands)
+        if lastKey == key, lastEntries.count == rawEntries.count + shellCommands.records.count {
+            return (lastEntries, lastTurns, entriesRevision)
         }
         entriesRevision &+= 1
         let marked = outputs.marking(history.marking(rawEntries))
+        let merged = shellCommands.merging(into: marked, turns: rawTurns)
         lastKey = key
-        lastEntries = marked
-        return (marked, entriesRevision)
+        lastEntries = merged.entries
+        lastTurns = merged.turns
+        return (merged.entries, merged.turns, entriesRevision)
     }
 }
 
@@ -3296,7 +3333,6 @@ private struct ComposerChromeKey: Equatable, Sendable {
     var keyboardDismissRequest: Int
     var keyboardIsLeaving: Bool
     var supportsCommandMode: Bool
-    var isCommandMode: Bool
 }
 
 private struct ChatFloatingTimelineControlsOverlay: View {
@@ -3334,6 +3370,23 @@ private struct ChatFloatingTimelineControlsOverlay: View {
         .padding(.trailing, max(0, ChatTimelineMetrics.horizontalPadding - ChatMessageJumpControl.hitInset))
         .frame(maxWidth: ChatTimelineMetrics.maximumContentWidth)
         .frame(maxWidth: .infinity)
+    }
+}
+
+private struct ComposerDraftWatch: ViewModifier {
+    let chat: AgentChatStore?
+    let composer: AgentComposerStore
+    let skills: SkillsPaneStore?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: composer.composedDraft) { _, draft in
+                chat?.draftDidChange(to: draft)
+            }
+            .onChange(of: composer.draft.hasPrefix("/"), initial: true) { _, opensMenu in
+                guard opensMenu, !composer.isCommandMode, let skills else { return }
+                Task { await skills.loadIfNeeded() }
+            }
     }
 }
 

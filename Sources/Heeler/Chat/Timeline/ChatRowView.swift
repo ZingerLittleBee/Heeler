@@ -198,6 +198,43 @@ private struct ChatBubble<Content: View>: View {
     }
 }
 
+private struct ChatCommandBubble: View {
+    let prefix: String
+    let command: String
+    let accessibilityText: String
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 48)
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text(verbatim: prefix)
+                    .font(.caption.monospaced().weight(.bold))
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(
+                        Color.accentColor.opacity(0.16),
+                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                Text(verbatim: command)
+                    .font(.subheadline.monospaced())
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(
+                Color(uiColor: .secondarySystemFill),
+                in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 0.75)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityText)
+        }
+    }
+}
+
 private struct ChatUserBubble: View {
     let message: ChatUserMessage
     var precomputedMarked: AttributedString? = nil
@@ -370,14 +407,24 @@ private struct ChatPendingBubble: View {
     var body: some View {
         let marked = precomputedMarked ?? ChatImageLink.marking(echo.text, stagedImagePaths: echo.stagedImagePaths)
         VStack(alignment: .trailing, spacing: 4) {
-            ChatBubble {
-                ChatMarkdownView.text(
-                    marked,
-                    in: .body, opensImages: imageOpener != nil)
-                    .font(.body)
-                    .chatMessageLinks(opener: imageOpener)
+            if echo.text.hasPrefix("!"), echo.text.count > 1 {
+                let command = String(echo.text.dropFirst()).trimmingCharacters(in: .whitespaces)
+                let spoken = "! \(command)"
+                ChatCommandBubble(
+                    prefix: "!",
+                    command: command,
+                    accessibilityText: String(localized: "You: \(spoken)"))
+                    .opacity(echo.state == .sending ? 0.6 : 1)
+            } else {
+                ChatBubble {
+                    ChatMarkdownView.text(
+                        marked,
+                        in: .body, opensImages: imageOpener != nil)
+                        .font(.body)
+                        .chatMessageLinks(opener: imageOpener)
+                }
+                .opacity(echo.state == .sending ? 0.6 : 1)
             }
-            .opacity(echo.state == .sending ? 0.6 : 1)
             if let status {
                 Label(status.text, systemImage: status.symbol)
                     .font(.caption)
@@ -1288,22 +1335,32 @@ private struct ChatNoticeRow: View {
     let toggle: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.themeColors) private var themeColors
     @State private var detailIsTruncated = false
 
     private static let collapsedDetailLines = 6
     private static let chevronAllowance: CGFloat = 16
 
     private var isUserCommand: Bool { notice.userCommandText != nil }
+    private var isShellLikeCommand: Bool { notice.kind == .shellCommand || notice.kind == .pythonCommand }
     private var isInformation: Bool { notice.kind == .information }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: isUserCommand ? 4 : (isInformation ? 2 : 6)) {
+        VStack(alignment: .leading, spacing: isShellLikeCommand ? 8 : (isUserCommand ? 4 : (isInformation ? 2 : 6))) {
             if let command = notice.userCommandText {
-                ChatBubble {
-                    Text(verbatim: command)
-                        .font(.body)
-                        .foregroundStyle(.primary)
-                        .accessibilityLabel("You: \(command)")
+                if isShellLikeCommand {
+                    ChatCommandBubble(
+                        prefix: notice.kind == .pythonCommand ? "$" : "!",
+                        command: notice.title,
+                        accessibilityText: String(localized: "You: \(command)"))
+                } else {
+                    ChatBubble {
+                        Text(verbatim: command)
+                            .font(.body)
+                            .fontDesign(.monospaced)
+                            .foregroundStyle(.tint)
+                            .accessibilityLabel("You: \(command)")
+                    }
                 }
             } else if isInformation {
                 HStack(alignment: .firstTextBaseline, spacing: ChatTimelineMetrics.inlineIconSpacing) {
@@ -1321,8 +1378,12 @@ private struct ChatNoticeRow: View {
                 .font(.subheadline)
             }
             if let detail = notice.detail, !detail.isEmpty {
-                detailBlock(detail)
-                    .padding(.leading, isUserCommand ? 0 : ChatTimelineMetrics.inlineDetailLeadingIndent)
+                if isShellLikeCommand {
+                    shellOutputBlock(detail)
+                } else {
+                    detailBlock(detail)
+                        .padding(.leading, isUserCommand ? 0 : ChatTimelineMetrics.inlineDetailLeadingIndent)
+                }
             }
             if !notice.questions.isEmpty {
                 ChatQuestionsView(questions: notice.questions)
@@ -1331,6 +1392,65 @@ private struct ChatNoticeRow: View {
         }
         .foregroundStyle(notice.kind == .error ? AnyShapeStyle(.errorInk) : AnyShapeStyle(.secondary))
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func shellOutputBlock(_ detail: String) -> some View {
+        let hasMoreLines = Self.exceedsCollapsedLines(detail)
+        let isRunningPlaceholder = detail == String(localized: "Running…")
+        let isCollapsible = isExpanded || hasMoreLines || detailIsTruncated
+        let card = VStack(alignment: .leading, spacing: 6) {
+            shellOutputText(detail, isPlaceholder: isRunningPlaceholder, probes: !hasMoreLines)
+            if isCollapsible {
+                HStack(spacing: 4) {
+                    Text(isExpanded ? String(localized: "Collapse") : String(localized: "Expand"))
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: isExpanded)
+                }
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(themeColors.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color(uiColor: .separator).opacity(0.45), lineWidth: 0.5)
+        }
+
+        if isCollapsible {
+            Button(action: toggle) {
+                card
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isExpanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+            .accessibilityHint(hint)
+        } else {
+            card
+        }
+    }
+
+    @ViewBuilder
+    private func shellOutputText(_ detail: String, isPlaceholder: Bool, probes: Bool) -> some View {
+        let text = Text(verbatim: detail)
+            .font(.caption.monospaced())
+            .foregroundStyle(isPlaceholder ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary.opacity(0.88)))
+            .lineLimit(isExpanded ? nil : Self.collapsedDetailLines)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        if probes {
+            text.modifier(
+                ChatTextTruncationProbe(
+                    text: detail, font: .caption.monospaced(), isCode: true, lineLimit: Self.collapsedDetailLines,
+                    trailingAllowance: 0,
+                    isTruncated: $detailIsTruncated))
+        } else {
+            text
+        }
     }
 
     @ViewBuilder
