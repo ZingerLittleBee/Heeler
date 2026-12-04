@@ -226,15 +226,13 @@ struct AgentTerminalView: View {
     private let chatDepartures: AgentChatDepartures<AgentDeparture>?
 
     /// Another Agent's screen this one leaves for: one picked in the switcher
-    /// strip or started from the new-agent sheet, or an Agent row picked in
-    /// the Workspace drawer.
+    /// strip or started from the new-agent sheet.
     enum AgentDeparture: Equatable {
         case switched(ConsoleAgent.ID)
-        case drawer(ConsoleTerminal, agentID: ConsoleAgent.ID)
 
         var agentID: ConsoleAgent.ID {
             switch self {
-            case .switched(let id), .drawer(_, agentID: let id): id
+            case .switched(let id): id
             }
         }
     }
@@ -298,8 +296,8 @@ struct AgentTerminalView: View {
     /// Folded until the user shows it, so it covers no output by default,
     /// then remembered across Agents as a reading preference.
     @AppStorage("agent.back-header-expanded") private var isBackHeaderExpanded = false
-    /// The Workspace drawer's panel, while the back header's menu owns it.
-    @State private var isHeaderDrawerOpen = false
+    @State private var isShowingTerminalOverview = false
+    @State private var terminalOverviewKeyboard: TerminalKeyboardMode?
     /// Where a terminal that keeps its own size, a Rex Agent's, shows the
     /// notice that another device set it (ADR 0053): away from where the
     /// output ends.
@@ -630,6 +628,7 @@ struct AgentTerminalView: View {
             agentID: agent.id,
             isFocused: keyboardControl.isFirstResponder,
             isPresenting: sharedModals.isPresenting
+                || isShowingTerminalOverview
                 || isConfirmingClose
                 || isShowingWorktree
                 || attachLinksOrigin != nil
@@ -638,6 +637,10 @@ struct AgentTerminalView: View {
                 || attach.attachLinkOpenFailure != nil,
             isOnStage: { @MainActor in isCommandOnStage() },
             toggleInputMode: { selectInputMode(inputMode.isDirect ? .composer : .direct) }))
+        .workspaceTerminalOverview(
+            isPresented: $isShowingTerminalOverview, drawer: workspaceDrawer,
+            screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
+            onPick: pickFromTerminalOverview)
         .task { composer.open() }
     }
 
@@ -652,6 +655,7 @@ struct AgentTerminalView: View {
             session: session,
             skills: skills,
             onInsertSkill: { composer.insertIntoDraft($0.insertionText) },
+            onInsertSnippet: { insertToolsText($0.body) },
             onSwitchAgent: { switchToAgent($0) },
             onDismissCloseFailure: { attach.close.dismissFailure() }))
         .sheet(isPresented: $isShowingWorktree, onDismiss: {
@@ -1047,7 +1051,7 @@ struct AgentTerminalView: View {
                 .chromeColorScheme(for: themeAppearance),
             edge: sizeNoticeEdge,
             top: max(backHeaderTop + AgentDetailHeader.controlSize, terminalTopInset) + 8 - terminalTopInset,
-            bottom: 8, isHidden: isHeaderDrawerOpen))
+            bottom: 8))
         // Above alternateScreenBottomRegion; only the buttons take hits —
         // see MessageJumpChromeContainer.
         .overlay {
@@ -1062,18 +1066,9 @@ struct AgentTerminalView: View {
         // meant for the handle, when the next step is often another of the
         // Workspace's terminals.
         .overlay {
-            if let workspaceDrawer {
-                let drawer = keyboardCarryingDrawer(workspaceDrawer).palette(themePalette)
+            if let workspaceDrawer, !isBackHeaderExpanded {
+                workspaceDrawer.opening(openTerminalOverview).palette(themePalette)
                     .clearing([messageJumpFrame, attachLinksFrame].compactMap { $0.map { $0.minY...$0.maxY } })
-                // The back header's menu stands in for the edge handle
-                // while the header is out; folded, the handle comes back.
-                if isBackHeaderExpanded {
-                    drawer.openedFromHeader(
-                        $isHeaderDrawerOpen,
-                        panelTop: backHeaderTop + AgentDetailHeader.controlSize + 8)
-                } else {
-                    drawer
-                }
             }
         }
         .coordinateSpace(.named(Self.surfaceSpace))
@@ -1160,9 +1155,6 @@ struct AgentTerminalView: View {
                     terminal.themes.selection(for: themeAppearance).chromeColorScheme(for: themeAppearance))
                 .padding(.horizontal, 12)
                 .padding(.top, backHeaderTop)
-                .onChange(of: isBackHeaderExpanded) { _, expanded in
-                    if !expanded { isHeaderDrawerOpen = false }
-                }
             }
         }
         .onWindowControlsHeightChange { windowControlsHeight = $0 }
@@ -1243,10 +1235,7 @@ struct AgentTerminalView: View {
                 id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle",
                 showsInRow: true
             ) {
-                withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
-                    isBackHeaderExpanded = true
-                    isHeaderDrawerOpen.toggle()
-                }
+                openTerminalOverview()
             })
         }
         if let showChanges {
@@ -1871,8 +1860,6 @@ struct AgentTerminalView: View {
         switch departure {
         case .switched(let id):
             onSwitch(id)
-        case .drawer(let target, _):
-            workspaceDrawer?.onSelect(target)
         }
     }
 
@@ -1916,34 +1903,46 @@ struct AgentTerminalView: View {
     /// A Shell Terminal opened from here comes up with the keyboard in the
     /// state this screen leaves it: up stays up, down stays down.
     private func armShellTerminalKeyboardHandoffIfKeyboardIsUp() {
-        if keyboardIsUpForHandoff {
+        armShellTerminalKeyboardHandoff(keyboardIsUpForHandoff)
+    }
+
+    private func armShellTerminalKeyboardHandoff(_ carriesKeyboard: Bool) {
+        if carriesKeyboard {
             keyboardHandoff.armShellTerminal()
         } else {
             keyboardHandoff.cancelShellTerminal()
         }
     }
 
-    /// The drawer's routes rebuild this screen or replace it with a Shell
-    /// Terminal; each captures the keyboard state before it leaves, and an
-    /// Agent leaves as a switch does (`leave(_:)`).
-    private func keyboardCarryingDrawer(_ drawer: WorkspaceTerminalDrawer) -> WorkspaceTerminalDrawer {
-        var carrying = drawer
-        let onSelect = drawer.onSelect
-        carrying.onSelect = { target in
+    private func openTerminalOverview() {
+        terminalOverviewKeyboard = keyboardIsUpForHandoff
+            ? (isDirectInput && usesDirectToolsKeyboard ? .controls : .text) : nil
+        hideKeyboard()
+        isShowingTerminalOverview = true
+    }
+
+    private func pickFromTerminalOverview(_ pick: TerminalOverviewPick) {
+        guard let workspaceDrawer else { return }
+        let keyboard = terminalOverviewKeyboard
+        switch pick {
+        case .terminal(let target):
             if let agentID = target.agentID {
-                leave(.drawer(target, agentID: agentID))
-                return
+                if let keyboard, agentID != agent.id {
+                    if chatDepartures?.opensOnChat(agentID) == true {
+                        keyboardHandoff.cancel(for: agentID)
+                    } else {
+                        keyboardHandoff.arm(for: agentID, mode: keyboard)
+                    }
+                }
+            } else {
+                armShellTerminalKeyboardHandoff(keyboard != nil)
             }
-            armShellTerminalKeyboardHandoffIfKeyboardIsUp()
-            onSelect(target)
+            workspaceDrawer.onSelect(target)
+        case .newTerminal:
+            guard let onNewTerminal = workspaceDrawer.onNewTerminal else { return }
+            armShellTerminalKeyboardHandoff(keyboard != nil)
+            onNewTerminal()
         }
-        if let onNewTerminal = drawer.onNewTerminal {
-            carrying.onNewTerminal = {
-                armShellTerminalKeyboardHandoffIfKeyboardIsUp()
-                onNewTerminal()
-            }
-        }
-        return carrying
     }
 
     private func performClose() async {

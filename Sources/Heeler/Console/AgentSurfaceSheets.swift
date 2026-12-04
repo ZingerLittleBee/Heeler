@@ -46,6 +46,7 @@ struct AgentSurfaceSheetsModifier: ViewModifier {
     let session: AgentComposerSession
     let skills: SkillsPaneStore?
     let onInsertSkill: (AgentSkill) -> Void
+    let onInsertSnippet: (Snippet) -> Void
     let onSwitchAgent: (ConsoleAgent.ID) -> Void
     let onDismissCloseFailure: () -> Void
 
@@ -95,7 +96,7 @@ struct AgentSurfaceSheetsModifier: ViewModifier {
                     fitsContent: true))
             }
             .sheet(isPresented: $modals.isManagingSnippets) {
-                SnippetsManagementView(store: terminal.snippets)
+                SnippetsManagementView(store: terminal.snippets, onInsert: onInsertSnippet)
                     .modifier(ConsoleSheetPresentationModifier(
                         presentation: ConsoleSheetPresentation(horizontalSizeClass: horizontalSizeClass)))
             }

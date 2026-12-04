@@ -335,6 +335,13 @@ same Checkout shows the same Changes, never "what this Agent changed". Viewing
 Changes never modifies the Checkout.
 _Avoid_: diff, source control, Agent's changes, project changes
 
+**Commit History**:
+The commits reachable from a Checkout's HEAD, newest first, as read from the
+Host and shown beside its Changes. Heeler lists at most the latest 500. A
+commit opens to its message and the files it changed against its first
+parent. Reading Commit History never modifies the Checkout.
+_Avoid_: log, timeline, Agent's commits
+
 **Files**:
 A read-only look at the folders and files on an Agent's Host, opened from
 Agent detail and starting in the Agent's directory. It belongs to the Host, as
@@ -784,12 +791,13 @@ terminal pane view
 **Workspace Terminal**:
 A Pane listed with its Host, Workspace, Tab title and current directory.
 Includes Agent panes, which open Agent detail, and ordinary panes, which open
-Shell Terminal. The detail drawer includes every Tab in the current Workspace
-with a New Terminal button pinned below them that opens a fresh shell tab in
-the current pane's directory (in a herdr-core derived Workspace, the
-Workspace's own directory, so the new Terminal stays in it), and its handle,
-like the message-jump buttons, is long-pressed to slide it along the terminal's edge and rests where it was
-left;
+Shell Terminal. A detail's edge handle and the Terminals item in its top More
+menu open every Tab in the current Workspace as a full-screen grid of screen
+previews, read only while the grid is open, with a New Terminal button that
+opens a fresh shell tab in the current pane's directory (in a herdr-core
+derived Workspace, the Workspace's own directory, so the new Terminal stays in
+it); the handle, like the message-jump buttons, is long-pressed to slide it
+along the terminal's edge and rests where it was left;
 the Console's Terminals tab shows the ordinary panes of the same inventory as
 Workspace cards, By Workspace or By Host, with New Terminal on each card.
 Discovery is independent of loading: only selecting a terminal opens its PTY.

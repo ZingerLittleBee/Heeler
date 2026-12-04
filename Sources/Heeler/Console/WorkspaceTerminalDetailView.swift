@@ -251,8 +251,6 @@ struct WorkspaceTerminalDetailView: View {
             // The Agent may have ended while the keyboard went down.
             guard startedAgentID == id else { return }
             onSelectAgent(id)
-        case .drawer(let target, _):
-            workspaceDrawer?.onSelect(target)
         }
     }
 
@@ -268,7 +266,12 @@ struct WorkspaceTerminalDetailView: View {
                 else if target.id != terminal.id { onSelectTerminal(target) }
             },
             onNewTerminal: creationRequest == nil ? nil : { createTerminal() },
-            isCreatingTerminal: isCreatingTerminal)
+            isCreatingTerminal: isCreatingTerminal,
+            readScreen: { [console, hostID = terminal.hostID] paneID in
+                try await console.readTerminalScreen(paneID, on: hostID)
+            },
+            agentStatus: { [console] target in console.agentStatus(of: target) },
+            opensOnChat: { target in target.agentID.map(opensOnChat) ?? false })
     }
 
     /// A new tab opens beside this one, in its directory.

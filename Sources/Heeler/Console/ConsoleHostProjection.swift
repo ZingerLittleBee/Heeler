@@ -139,6 +139,7 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
     func processInfo(paneID: String) async throws -> PaneProcessInfo
     func promptAgent(_ params: AgentPromptParams) async throws -> Agent
     func readAgentScreen(_ paneID: String) async throws -> ANSIScreen
+    func readTerminalScreen(_ paneID: String) async throws -> ANSIScreen
     func sendAgentKeys(_ keys: [String], to paneID: String) async throws
     func pasteIntoAgent(_ text: String, paneID: String) async throws
 

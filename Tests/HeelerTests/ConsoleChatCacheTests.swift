@@ -39,7 +39,8 @@ struct ConsoleChatCacheTests {
         let banner = ChatBannerLine.lines(
             hostStatus: console.hostStatuses[host.id], conversation: chat.conversation,
             hasPendingEchoes: false)
-        #expect(banner.map(\.text) == ["Connecting to the Host… Showing saved messages."])
+        #expect(banner.isEmpty)
+        #expect(console.connectionRecoveryTitle(for: host.id) == "Reconnecting…")
         #expect(console.composerStore(for: displayed) === composer)
         #expect(composer.draft == "Keep this lime draft while connecting.")
         #expect(console.agents.isEmpty)
