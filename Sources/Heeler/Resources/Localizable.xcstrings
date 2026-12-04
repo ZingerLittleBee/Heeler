@@ -35173,28 +35173,6 @@
         }
       }
     },
-    "Hide Workspace terminals" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワークスペースのターミナルを隠す"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隐藏工作区终端"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隱藏工作區終端機"
-          }
-        }
-      }
-    },
     "Hide shortcut row" : {
       "localizations" : {
         "ja" : {
@@ -48905,28 +48883,6 @@
         }
       }
     },
-    "Opens a new shell tab in this Workspace" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このワークスペースに新しいシェルのタブを開きます"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在此工作区中打开新的 Shell 标签页"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在此工作區開啟新的 shell 分頁"
-          }
-        }
-      }
-    },
     "Opens a preview" : {
       "localizations" : {
         "ja" : {
@@ -48989,6 +48945,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟欄位動作"
+          }
+        }
+      }
+    },
+    "Opens in Chat" : {
+      "comment" : "VoiceOver value of an Agent in the Terminals grid whose detail opens on Chat.",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットで開きます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在对话中打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在對話中開啟"
           }
         }
       }

@@ -1271,6 +1271,15 @@ final class ConsoleStore {
         return try await projection(for: hostID).readAgentScreen(paneID)
     }
 
+    func readTerminalScreen(_ paneID: String, on hostID: Host.ID) async throws -> ANSIScreen {
+        try await projection(for: hostID).readTerminalScreen(paneID)
+    }
+
+    func agentStatus(of terminal: ConsoleTerminal) -> AgentStatus? {
+        guard let id = terminal.agentID else { return nil }
+        return agents.first { $0.id == id }?.agent.status
+    }
+
     /// Presses keys in the Agent's program (`agent.send_keys`): a Blocked
     /// card's answers and the Agent controls, never through the Attach PTY.
     func sendAgentKeys(
