@@ -64,6 +64,13 @@ final class ConsoleStore {
     /// A detail open on one waits as it does for a first snapshot: nothing
     /// says its Agent went.
     private(set) var panesAwaitingForeground: Set<ConsoleAgent.ID> = []
+    var hostsAwaitingAgentSnapshot: Set<Host.ID> {
+        var result = hostsAwaitingSnapshot
+        for id in panesAwaitingForeground where hostStatuses[id.hostID] == .connected {
+            result.insert(id.hostID)
+        }
+        return result
+    }
     /// Hosts whose inventory predates their current connection, including one
     /// replaced silently. Their rows stay listed, but input waits.
     private(set) var hostsAwaitingFreshSnapshot: Set<Host.ID> = []
@@ -1704,7 +1711,9 @@ final class ConsoleStore {
                     self.agyTitles.knownTitle(for: fresh, id: agent.id)
                     ?? (self.agyTitles.hasResolvedState(for: snapshot)
                         ? nil
-                        : self.cachedChats.cachedConversationTitle(for: fresh, on: projection.host))
+                        : self.cachedChats.cachedConversationTitle(
+                            for: fresh, on: projection.host,
+                            coreScope: scope ?? projection.chatCacheScope))
                 let cachedFresh = resolvedTitle.map(fresh.applyingConversationTitle) ?? fresh
                 self.cachedChats.confirm(
                     cachedFresh, for: snapshot, conversationTitle: resolvedTitle,
@@ -2349,7 +2358,8 @@ final class ConsoleStore {
                 agyTitles.knownTitle(for: fresh, id: agentID)
                 ?? (agyTitles.hasResolvedState(for: freshRow)
                     ? nil
-                    : cachedChats.cachedConversationTitle(for: fresh, on: origin.host))
+                    : cachedChats.cachedConversationTitle(
+                        for: fresh, on: origin.host, coreScope: origin.chatCacheScope))
             let cachedFresh = resolvedTitle.map(fresh.applyingConversationTitle) ?? fresh
             cachedChats.confirm(
                 cachedFresh, for: snapshot, conversationTitle: resolvedTitle, on: origin.host)
@@ -2931,8 +2941,9 @@ final class ConsoleStore {
         {
             return resolved
         }
-        guard let host = projections[row.hostID]?.host,
-            let saved = cachedChats.cachedConversationTitle(for: row.agent, on: host)
+        guard let projection = projections[row.hostID],
+            let saved = cachedChats.cachedConversationTitle(
+                for: row.agent, on: projection.host, coreScope: projection.chatCacheScope)
         else { return row }
         var copy = row
         copy.agent = copy.agent.applyingConversationTitle(saved)
@@ -3636,7 +3647,10 @@ final class ConsoleStore {
         reconcilePendingTitleRenames()
         let liveAgents = Set(agents.map(\.id))
         let awaiting = hostsAwaitingSnapshot
-        rowChanges.retain { liveAgents.contains($0) || awaiting.contains($0.hostID) }
+        let awaitingForeground = panesAwaitingForeground
+        rowChanges.retain {
+            liveAgents.contains($0) || awaiting.contains($0.hostID) || awaitingForeground.contains($0)
+        }
         notifyRebuildWaiters()
     }
 
@@ -4269,13 +4283,14 @@ final class ConsoleStore {
     }
 
     private func rebuildHostIssues() {
+        let awaiting = hostsAwaitingAgentSnapshot
         let next = PerfTrace.span("console.host-issues") {
             catalog.compactMap { host in
                 ConsoleHostStatusPresentation(
                     host: host,
                     status: hostStatuses[host.id],
                     standingFailure: hostStandingFailures[host.id],
-                    isAwaitingSnapshot: hostsAwaitingSnapshot.contains(host.id),
+                    isAwaitingSnapshot: awaiting.contains(host.id),
                     syncError: hostSyncErrors[host.id])
             }
         }
@@ -4288,33 +4303,31 @@ final class ConsoleStore {
         }
     }
 
-    /// One condition for each Host among `hosts`, reusing `machineIssues`
-    /// when `hosts` matches the synced `catalog`.
     func machineIssues(for hosts: [Host]) -> [ConsoleHostStatusPresentation] {
         hosts == catalog ? machineIssues : perHostIssues(for: hosts)
     }
 
     private func perHostIssues(for hosts: [Host]) -> [ConsoleHostStatusPresentation] {
-        PerfTrace.span("console.machine-issues") {
+        let awaiting = hostsAwaitingAgentSnapshot
+        return PerfTrace.span("console.machine-issues") {
             ConsoleHostStatusPresentation.perHost(
                 hosts, statuses: hostStatuses, standingFailures: hostStandingFailures,
-                awaitingSnapshot: hostsAwaitingSnapshot, syncErrors: hostSyncErrors)
+                awaitingSnapshot: awaiting, syncErrors: hostSyncErrors)
         }
     }
 
-    /// Actionable status presentations for `hosts`, reusing `hostIssues` when
-    /// `hosts` matches the synced `catalog`.
     func hostIssues(for hosts: [Host]) -> [ConsoleHostStatusPresentation] {
         if hosts == catalog {
             return hostIssues
         }
+        let awaiting = hostsAwaitingAgentSnapshot
         return PerfTrace.span("console.host-issues") {
             hosts.compactMap { host in
                 ConsoleHostStatusPresentation(
                     host: host,
                     status: hostStatuses[host.id],
                     standingFailure: hostStandingFailures[host.id],
-                    isAwaitingSnapshot: hostsAwaitingSnapshot.contains(host.id),
+                    isAwaitingSnapshot: awaiting.contains(host.id),
                     syncError: hostSyncErrors[host.id])
             }
         }
@@ -4343,7 +4356,7 @@ final class ConsoleStore {
         case .reconnecting, .connecting:
             return true
         case .connected:
-            return projection.isAwaitingSnapshot
+            return projection.isAwaitingSnapshot || !projection.panesAwaitingForeground.isEmpty
         case .suspended:
             return !isActive || networkPausedHostIDs.contains(hostID) || foregroundResumingHostIDs.contains(hostID)
         case .failed, .ended, nil:
@@ -4366,7 +4379,10 @@ final class ConsoleStore {
         var nextGraceHosts: Set<Host.ID> = []
         for projection in projections.values {
             let hostID = projection.host.id
-            if projection.status == .connected && !projection.isAwaitingSnapshot {
+            if projection.status == .connected
+                && !projection.isAwaitingSnapshot
+                && projection.panesAwaitingForeground.isEmpty
+            {
                 recoveryGraceTasks.removeValue(forKey: hostID)?.cancel()
                 recoveryGraceExpiredHosts.remove(hostID)
                 if let rows = liveByHost[hostID], !rows.isEmpty {
@@ -4415,10 +4431,22 @@ final class ConsoleStore {
         }
     }
 
+    private func isAwaitingAgentForegrounds(for projection: any ConsoleHostProjection) -> Bool {
+        projection.status == .connected
+            && !projection.isAwaitingSnapshot
+            && !projection.panesAwaitingForeground.isEmpty
+    }
+
     private func showsSavedChats(for projection: any ConsoleHostProjection) -> Bool {
-        guard projection.status != .connected || projection.isAwaitingSnapshot else { return false }
+        let awaitingSnapshot = projection.status != .connected || projection.isAwaitingSnapshot
+        let awaitingForegrounds = isAwaitingAgentForegrounds(for: projection)
+        guard awaitingSnapshot || awaitingForegrounds else { return false }
         guard !recoveryGraceHostIDs.contains(projection.host.id) else { return false }
         let host = projection.host
+        if awaitingForegrounds {
+            let awaiting = projection.panesAwaitingForeground
+            return cachedChats.agents(on: host).contains { awaiting.contains($0.agent.paneID) }
+        }
         return capabilities(for: host.id).chat || !cachedChats.agents(on: host).isEmpty
     }
 
@@ -4429,6 +4457,7 @@ final class ConsoleStore {
         var inGraceAgents: [ConsoleAgent] = []
         var recoveringSavedPairs: [(agent: ConsoleAgent, readiness: HostReadiness)] = []
         var offlineSavedPairs: [(agent: ConsoleAgent, readiness: HostReadiness)] = []
+        var savedSortBuckets: [ConsoleAgent.ID: Int] = [:]
         for projection in projections.values {
             let hostID = projection.host.id
             if isWithinRecoveryGrace(for: hostID), let retained = retainedLiveAgentsByHost[hostID] {
@@ -4438,10 +4467,17 @@ final class ConsoleStore {
                 continue
             }
             guard showsSavedChats(for: projection) else { continue }
+            let awaitingOnly = isAwaitingAgentForegrounds(for: projection)
+            let awaitingPanes = projection.panesAwaitingForeground
             let saved = cachedChats.agents(on: projection.host)
-                .filter { !live.contains($0.id) }
+                .filter { entry in
+                    !live.contains(entry.id) && (!awaitingOnly || awaitingPanes.contains(entry.agent.paneID))
+                }
                 .map { pendingTitleRenames.applying(to: $0) }
             guard !saved.isEmpty else { continue }
+            for (agentID, bucket) in cachedChats.sortBuckets(on: projection.host) {
+                savedSortBuckets[agentID] = bucket
+            }
             let hostReadiness = readiness(of: projection.host)
             if isRecoveringHost(projection), let retained = retainedLiveAgentsByHost[hostID], !retained.isEmpty {
                 let retainedStatusByID = Dictionary(uniqueKeysWithValues: retained.map { ($0.id, $0.agent.status) })
@@ -4452,6 +4488,8 @@ final class ConsoleStore {
                     return copy
                 }
                 recoveringSavedPairs.append(contentsOf: preserved.map { ($0, hostReadiness) })
+            } else if isRecoveringHost(projection) {
+                recoveringSavedPairs.append(contentsOf: saved.map { ($0, hostReadiness) })
             } else {
                 offlineSavedPairs.append(contentsOf: saved.map { ($0, hostReadiness) })
             }
@@ -4465,10 +4503,23 @@ final class ConsoleStore {
         } else {
             let serverOrder = catalogServerOrder()
             let anchoredUnsorted = agents + inGraceAgents + recoveringSavedPairs.map(\.agent)
-            let anchored = anchoredUnsorted.consoleSorted(serverOrder: serverOrder) { [pins] in
+            let anchored = Self.sortConsoleAgents(
+                anchoredUnsorted,
+                serverOrder: serverOrder,
+                sortBucket: { agent in
+                    if agent.agent.status != .unknown { return agent.agent.status.consoleSortBucket }
+                    return savedSortBuckets[agent.id] ?? agent.agent.status.consoleSortBucket
+                }
+            ) { [pins] in
                 pins.pinRank(hostID: $0.id.hostID, paneID: $0.id.paneID)
             }
-            let offline = offlineSavedPairs.map(\.agent).consoleSorted(serverOrder: serverOrder) { [pins] in
+            let offline = Self.sortConsoleAgents(
+                offlineSavedPairs.map(\.agent),
+                serverOrder: serverOrder,
+                sortBucket: { agent in
+                    savedSortBuckets[agent.id] ?? agent.agent.status.consoleSortBucket
+                }
+            ) { [pins] in
                 pins.pinRank(hostID: $0.id.hostID, paneID: $0.id.paneID)
             }
             nextDisplay = anchored + offline
@@ -4482,13 +4533,53 @@ final class ConsoleStore {
         }
         if savedChatEntries != nextSavedEntries { savedChatEntries = nextSavedEntries }
         var nextStructures: [Host.ID: [ChatCachedWorkspace]] = [:]
-        for projection in projections.values where showsSavedChats(for: projection) {
+        for projection in projections.values
+        where showsSavedChats(for: projection) || projection.isAwaitingCheckouts {
             let structure = cachedChats.structure(on: projection.host)
             if !structure.isEmpty { nextStructures[projection.host.id] = structure }
         }
         if savedWorkspaceStructures != nextStructures {
             savedWorkspaceStructures = nextStructures
             savedWorkspaceStructuresRevision &+= 1
+        }
+    }
+
+    private static func sortConsoleAgents(
+        _ list: [ConsoleAgent],
+        serverOrder: [Host.ID: Int],
+        sortBucket: (ConsoleAgent) -> Int,
+        pinRank: (ConsoleAgent) -> Int?
+    ) -> [ConsoleAgent] {
+        list.sorted { lhs, rhs in
+            let lhsRank = pinRank(lhs)
+            let rhsRank = pinRank(rhs)
+            switch (lhsRank, rhsRank) {
+            case (let lhsRank?, let rhsRank?):
+                if lhsRank != rhsRank { return lhsRank < rhsRank }
+            case (_?, nil):
+                return true
+            case (nil, _?):
+                return false
+            case (nil, nil):
+                break
+            }
+            let lhsBucket = sortBucket(lhs)
+            let rhsBucket = sortBucket(rhs)
+            if lhsBucket != rhsBucket { return lhsBucket < rhsBucket }
+            if lhs.hostName != rhs.hostName { return lhs.hostName < rhs.hostName }
+            if lhs.hostID != rhs.hostID {
+                let lhsServer = serverOrder[lhs.hostID] ?? Int.max
+                let rhsServer = serverOrder[rhs.hostID] ?? Int.max
+                if lhsServer != rhsServer { return lhsServer < rhsServer }
+                return lhs.hostID.uuidString < rhs.hostID.uuidString
+            }
+            let lhsOrder = lhs.snapshotOrder ?? Int.max
+            let rhsOrder = rhs.snapshotOrder ?? Int.max
+            if lhsOrder != rhsOrder { return lhsOrder < rhsOrder }
+            let lhsWorkspace = lhs.workspaceLabel ?? ""
+            let rhsWorkspace = rhs.workspaceLabel ?? ""
+            if lhsWorkspace != rhsWorkspace { return lhsWorkspace < rhsWorkspace }
+            return lhs.agent.paneID < rhs.agent.paneID
         }
     }
 
@@ -4567,20 +4658,21 @@ final class ConsoleStore {
         guard let projection = projections[id.hostID], showsSavedChats(for: projection),
             !listedAgentIDs.contains(id)
         else { return false }
+        if isAwaitingAgentForegrounds(for: projection),
+            !projection.panesAwaitingForeground.contains(id.paneID)
+        {
+            return false
+        }
         return cachedChats.agents(on: projection.host).contains { $0.id == id }
     }
 
-    /// The branch the latest Changes read of the Host's checkout at `path`
-    /// found, saved with the Workspace structure, so a card titles the
-    /// checkout as it last did until a read of this launch lands.
     func savedBranch(on hostID: Host.ID, atCheckoutPath path: String?) -> CheckoutHead.Branch? {
         guard let path, let host = projections[hostID]?.host else { return nil }
         return cachedChats.structure(on: host).first { $0.checkout.checkoutPath == path }?.branch
     }
 
-    /// What the Host's section header says of it, from the same inputs.
     private func readiness(of host: Host) -> HostReadiness {
-        let isAwaitingSnapshot = hostsAwaitingSnapshot.contains(host.id)
+        let isAwaitingSnapshot = hostsAwaitingAgentSnapshot.contains(host.id)
         let issue = ConsoleHostStatusPresentation(
             host: host, status: hostStatuses[host.id],
             standingFailure: hostStandingFailures[host.id],
@@ -5049,7 +5141,8 @@ final class ConsoleStore {
                 cachedChats.revalidate(on: host)
             }
             var conversationTitles: [ConsoleAgent.ID: String] = [:]
-            let observed = projection.agentsByPane.values.map { row -> ConsoleAgent in
+            let observed = projection.agentsByPane.values.map { rawRow -> ConsoleAgent in
+                let row = applyingBackgroundWork(to: rawRow)
                 if let title = agyTitles.knownTitle(for: row.agent, id: row.id) {
                     conversationTitles[row.id] = title
                     var copy = row
@@ -5057,7 +5150,8 @@ final class ConsoleStore {
                     return copy
                 }
                 if row.agent.kind == ChatProgram.agy.rawValue, !agyTitles.hasResolvedState(for: row),
-                    let saved = cachedChats.cachedConversationTitle(for: row.agent, on: host)
+                    let saved = cachedChats.cachedConversationTitle(
+                        for: row.agent, on: host, coreScope: projection.chatCacheScope)
                 {
                     conversationTitles[row.id] = saved
                     var copy = row
@@ -5069,7 +5163,9 @@ final class ConsoleStore {
             cachedChats.observe(
                 observed, conversationTitles: conversationTitles,
                 coreScope: projection.chatCacheScope,
-                awaitingPaneIDs: projection.panesAwaitingForeground, on: host)
+                awaitingPaneIDs: projection.panesAwaitingForeground,
+                preservingWorkspaceStructure: projection.isAwaitingCheckouts,
+                on: host)
         }
     }
 

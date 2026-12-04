@@ -53,6 +53,7 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// `.connected` precedes the subscribe snapshot, so an empty projection in
     /// this window means "unknown", not "no Terminals".
     private(set) var isAwaitingSnapshot = true
+    var isAwaitingCheckouts: Bool { checkoutTask != nil || !queuedCheckouts.isEmpty }
 
     let syncError: String? = nil
     /// What a removed Worktree's Agents show. An address is never reused, so no
@@ -881,13 +882,14 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         guard !Task.isCancelled else { return }
         guard let transport else {
             checkoutTask = nil
+            queuedCheckouts = []
+            if !hasEnded { publish() }
             return
         }
         if !hasAskedHome {
             hasAskedHome = true
             home = try? await transport.homeDirectory()
             guard !Task.isCancelled else { return }
-            // The desktop app does not ask git about the home folder either.
             queuedCheckouts.removeAll { $0 == home }
         }
         while !queuedCheckouts.isEmpty {
@@ -900,11 +902,12 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                     checkouts[directory] = answers[directory] ?? HostCheckout(root: directory)
                 }
             }
-            rebuildRows()
-            publish()
+            if !queuedCheckouts.isEmpty {
+                rebuildRows()
+                publish()
+            }
         }
         checkoutTask = nil
-        // A name that only the home folder changed still has to show.
         rebuildRows()
         publish()
     }
