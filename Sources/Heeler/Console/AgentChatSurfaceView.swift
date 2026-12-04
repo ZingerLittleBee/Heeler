@@ -74,6 +74,8 @@ struct AgentChatSurfaceView: View {
     @State private var previewedFile: HostFilePreview?
     @State private var previewPace = HostFilePace()
     @State private var switchQuestion: SwitchQuestion?
+    @State private var switchTask: Task<Void, Never>?
+    @State private var switchTaskID: UUID?
     private var switchingSetting: AgentSettingOverrides.Setting? {
         get { session.settingOverrides.switchingSetting }
         nonmutating set { session.settingOverrides.switchingSetting = newValue }
@@ -333,6 +335,7 @@ struct AgentChatSurfaceView: View {
             isHoldingTopJump = false
             chat?.hide(viewerID)
             composer.voice.composerDidLeaveScreen()
+            switchTask?.cancel()
             answerSwitch(false)
             cancelCheckAgain()
             stageExit = nil
@@ -1655,8 +1658,19 @@ struct AgentChatSurfaceView: View {
         else { return }
         switchingSetting = setting
         let settle = settleUnansweredSwitch
-        Task {
-            defer { switchingSetting = nil }
+        let overrides = session.settingOverrides
+        let taskID = UUID()
+        switchTaskID = taskID
+        switchTask = Task {
+            defer {
+                if overrides.switchingSetting == setting {
+                    overrides.switchingSetting = nil
+                }
+                if switchTaskID == taskID {
+                    switchTask = nil
+                    switchTaskID = nil
+                }
+            }
             if await settle() != nil {
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
             } else {
@@ -1953,13 +1967,11 @@ struct AgentChatSurfaceView: View {
                 }
                 if !asked, let question = SwitchQuestion(screen) {
                     asked = true
-                    let yes = await withCheckedContinuation { switchQuestion = question.answering(with: $0) }
-                    // Another client may have answered it meanwhile; keys
-                    // then would land on whatever replaced it.
+                    let yes = await askSwitchQuestion(question)
+                    try Task.checkCancellation()
+                    guard isOnStage(), chat.conversationGeneration == generation else { throw CancellationError() }
                     _ = try await io.readScreen()
                     guard isOnStage(), chat.conversationGeneration == generation else { throw CancellationError() }
-                    // Yes is the highlighted first option; Esc is the TUI's go back.
-                    // Enter picks Yes only while the selection is still on it.
                     try await typeSwitchStep(io, .keys([yes ? "enter" : "esc"]), whileShowing: { screen in
                         guard let now = SwitchQuestion(screen) else { return false }
                         return now == question && (!yes || now.yesIsFocused)
@@ -1968,7 +1980,9 @@ struct AgentChatSurfaceView: View {
                 }
             }
         } catch {}
-        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        if !Task.isCancelled, isOnStage() {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
         return nil
     }
 
@@ -2128,10 +2142,44 @@ struct AgentChatSurfaceView: View {
         Binding(get: { switchQuestion != nil }, set: { if !$0 { answerSwitch(false) } })
     }
 
-    private func answerSwitch(_ yes: Bool) {
-        guard let question = switchQuestion else { return }
+    private func askSwitchQuestion(_ question: SwitchQuestion) async -> Bool {
+        guard !Task.isCancelled, isOnStage() else { return false }
+        let (answers, continuation) = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let pending = question.answering(with: continuation)
+        let questionID = pending.id
+        switchQuestion = pending
+        let watchdog = Task { @MainActor in
+            let deadline = ContinuousClock.now + .seconds(60)
+            while !Task.isCancelled {
+                if !isOnStage() || ContinuousClock.now >= deadline {
+                    answerSwitch(false, id: questionID)
+                    return
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+        defer {
+            watchdog.cancel()
+            if switchQuestion?.id == questionID {
+                switchQuestion = nil
+            }
+            continuation.finish()
+        }
+        return await withTaskCancellationHandler {
+            for await accepted in answers {
+                return accepted
+            }
+            return false
+        } onCancel: {
+            continuation.finish()
+        }
+    }
+
+    private func answerSwitch(_ yes: Bool, id: UUID? = nil) {
+        guard let question = switchQuestion, id == nil || question.id == id else { return }
         switchQuestion = nil
-        question.answer?.resume(returning: yes)
+        question.answer?.yield(yes)
+        question.answer?.finish()
     }
 
     /// Chat's Stop: the program's Stop plan, in line with the Agent page's
@@ -2843,12 +2891,12 @@ enum ChatStageExit {
 
 /// Claude Code's "Switch model?" dialog as the screen shows it (2.1.319).
 private struct SwitchQuestion: Equatable, Sendable {
+    let id = UUID()
     let title: String
     let detail: String
     let yes: String
-    /// Whether the selection (`❯`) is on Yes, which Enter then picks.
     let yesIsFocused: Bool
-    var answer: CheckedContinuation<Bool, Never>?
+    var answer: AsyncStream<Bool>.Continuation?
 
     init?(_ screen: ANSIScreen) {
         let rows = screen.rows.map { $0.text.trimmingCharacters(in: .whitespaces) }
@@ -2857,7 +2905,6 @@ private struct SwitchQuestion: Equatable, Sendable {
         else { return nil }
         title = rows[top]
         detail = rows[(top + 1)..<option].filter { !$0.isEmpty }.joined(separator: " ")
-        // "❯ 1. Yes, switch to Sonnet 5.5" → "Yes, switch to Sonnet 5.5"
         yes = rows[option].range(of: "Yes, switch to").map { String(rows[option][$0.lowerBound...]) } ?? "Yes"
         yesIsFocused = rows[option].hasPrefix("❯")
     }
@@ -2866,7 +2913,7 @@ private struct SwitchQuestion: Equatable, Sendable {
         (a.title, a.detail, a.yes, a.yesIsFocused) == (b.title, b.detail, b.yes, b.yesIsFocused)
     }
 
-    func answering(with continuation: CheckedContinuation<Bool, Never>) -> SwitchQuestion {
+    func answering(with continuation: AsyncStream<Bool>.Continuation) -> SwitchQuestion {
         var copy = self
         copy.answer = continuation
         return copy
