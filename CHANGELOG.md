@@ -27,6 +27,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- See what each of a Workspace's terminals and Agents shows when you tap the handle on a terminal's edge or choose **Terminals** from the **More** menu at the top of an Agent or terminal: a full-screen grid shows each one's screen, read again every few seconds while the grid is open, with an Agent's status or a shell's directory or running command under it, and a **Chat** mark on each Agent that opens on Chat. Tap one to open it, or **+** for a new terminal. It replaces the small list that grew out of the handle or dropped down from the header. (PR #998)
 - Hide the **Connecting to the Host…** banner below the **Chat** header while a Host is connecting or reconnecting, since the header title already shows the reconnecting spinner and status. (PR #996)
 - Tap a Snippet in the **Snippets** sheet to insert it into the active input and close the sheet, and touch and hold a Snippet for **Edit** and **Delete**. Tapping a row while **Edit** mode is active still opens its editor. (PR #994)
 - Price `gpt-6-astra-healthcare`, `gpt-6.1-sol-healthcare`, `gpt-6.2-astra-healthcare` and `gpt-6.2-sol-healthcare` in Token Usage, and use the current, higher rates for `gemini-4-argon`, `gemini-4-carbon`, `gpt-5.6`, `gpt-5.6-sol` and `gpt-daybreak-blue-latest`. `claude-opus-4-8` Fast mode, which Anthropic removed, is no longer priced (price table 2026-12-03, in plugin 0.11.0 and Host Helper 0.5.17). (PR #984)

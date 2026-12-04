@@ -86,8 +86,8 @@ struct AgentChatSurfaceView: View {
     @State private var agyModels: [AgyModelCatalog.Choice] = []
     private var codexModelCatalog: CodexModelCatalog { chat?.codexModelCatalog ?? .fallback }
     @State private var permissionErrorMessage: String?
-    /// The Workspace drawer's panel, while the back header's menu owns it.
-    @State private var isHeaderDrawerOpen = false
+    @State private var isShowingTerminalOverview = false
+    @State private var terminalOverviewCarriesKeyboard = false
     /// The Background Work strip's height over the staging bar; zero while
     /// it lists nothing.
     @State private var backgroundWorkHeight: CGFloat = 0
@@ -235,6 +235,7 @@ struct AgentChatSurfaceView: View {
                 || isChoosingConversation
                 || conversationSwitch != nil
                 || previewedFile != nil
+                || isShowingTerminalOverview
                 || permissionErrorMessage != nil,
             isOnStage: { @MainActor in isOnStage() },
             toggleInputMode: nil,
@@ -301,6 +302,10 @@ struct AgentChatSurfaceView: View {
         .fullScreenCover(item: $previewedFile) { preview in
             filePreview(preview)
         }
+        .workspaceTerminalOverview(
+            isPresented: $isShowingTerminalOverview, drawer: workspaceDrawer,
+            screenColors: terminal.themes.selection(for: themeAppearance).screenColors(for: themeAppearance),
+            onPick: pickFromTerminalOverview)
         .alert("Couldn't Change Setting", isPresented: Binding(
             get: { permissionErrorMessage != nil },
             set: { if !$0 { permissionErrorMessage = nil } })
@@ -481,17 +486,8 @@ struct AgentChatSurfaceView: View {
             }
         }
         .overlay {
-            if let workspaceDrawer {
-                let drawer = keyboardCarryingDrawer(workspaceDrawer).palette(themePalette)
-                // The back header's menu stands in for the edge handle
-                // while the header is out; folded, the handle comes back.
-                if isBackHeaderExpanded {
-                    drawer.openedFromHeader(
-                        $isHeaderDrawerOpen,
-                        panelTop: backHeaderTop + AgentDetailHeader.controlSize + 8)
-                } else {
-                    drawer
-                }
+            if let workspaceDrawer, !isBackHeaderExpanded {
+                workspaceDrawer.opening(openTerminalOverview).palette(themePalette)
             }
         }
         // Above the staging bar, which stays next to the Composer it feeds.
@@ -583,9 +579,7 @@ struct AgentChatSurfaceView: View {
             .padding(.horizontal, 12)
             .padding(.top, backHeaderTop)
             .onChange(of: isBackHeaderExpanded) { _, expanded in
-                if !expanded {
-                    isHeaderDrawerOpen = false
-                } else if (sessionSettings?.model ?? "").isEmpty {
+                if expanded, (sessionSettings?.model ?? "").isEmpty {
                     Task { await readSessionSettingsFromScreen() }
                 }
             }
@@ -2385,32 +2379,36 @@ struct AgentChatSurfaceView: View {
         onSwitch(id)
     }
 
-    private func armShellTerminalKeyboardHandoffIfKeyboardIsUp() {
-        if keyboardIsUp {
+    private func armShellTerminalKeyboardHandoff(_ carriesKeyboard: Bool) {
+        if carriesKeyboard {
             keyboardHandoff.armShellTerminal()
         } else {
             keyboardHandoff.cancelShellTerminal()
         }
     }
 
-    private func keyboardCarryingDrawer(_ drawer: WorkspaceTerminalDrawer) -> WorkspaceTerminalDrawer {
-        var carrying = drawer
-        let onSelect = drawer.onSelect
-        carrying.onSelect = { target in
+    private func openTerminalOverview() {
+        terminalOverviewCarriesKeyboard = keyboardIsUp
+        composerKeyboardDismissRequest += 1
+        isShowingTerminalOverview = true
+    }
+
+    private func pickFromTerminalOverview(_ pick: TerminalOverviewPick) {
+        guard let workspaceDrawer else { return }
+        let carriesKeyboard = terminalOverviewCarriesKeyboard
+        switch pick {
+        case .terminal(let target):
             if let agentID = target.agentID {
-                if agentID != agent.id, keyboardIsUp { keyboardHandoff.arm(for: agentID, mode: .text) }
+                if carriesKeyboard, agentID != agent.id { keyboardHandoff.arm(for: agentID, mode: .text) }
             } else {
-                armShellTerminalKeyboardHandoffIfKeyboardIsUp()
+                armShellTerminalKeyboardHandoff(carriesKeyboard)
             }
-            onSelect(target)
+            workspaceDrawer.onSelect(target)
+        case .newTerminal:
+            guard let onNewTerminal = workspaceDrawer.onNewTerminal else { return }
+            armShellTerminalKeyboardHandoff(carriesKeyboard)
+            onNewTerminal()
         }
-        if let onNewTerminal = drawer.onNewTerminal {
-            carrying.onNewTerminal = {
-                armShellTerminalKeyboardHandoffIfKeyboardIsUp()
-                onNewTerminal()
-            }
-        }
-        return carrying
     }
 
     // MARK: Chrome
@@ -2448,10 +2446,7 @@ struct AgentChatSurfaceView: View {
                 id: "terminals", title: "Terminals", systemImage: "apple.terminal.on.rectangle",
                 showsInRow: true
             ) {
-                withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
-                    isBackHeaderExpanded = true
-                    isHeaderDrawerOpen.toggle()
-                }
+                openTerminalOverview()
             })
         }
         if let showChanges {

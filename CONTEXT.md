@@ -791,12 +791,13 @@ terminal pane view
 **Workspace Terminal**:
 A Pane listed with its Host, Workspace, Tab title and current directory.
 Includes Agent panes, which open Agent detail, and ordinary panes, which open
-Shell Terminal. The detail drawer includes every Tab in the current Workspace
-with a New Terminal button pinned below them that opens a fresh shell tab in
-the current pane's directory (in a herdr-core derived Workspace, the
-Workspace's own directory, so the new Terminal stays in it), and its handle,
-like the message-jump buttons, is long-pressed to slide it along the terminal's edge and rests where it was
-left;
+Shell Terminal. A detail's edge handle and the Terminals item in its top More
+menu open every Tab in the current Workspace as a full-screen grid of screen
+previews, read only while the grid is open, with a New Terminal button that
+opens a fresh shell tab in the current pane's directory (in a herdr-core
+derived Workspace, the Workspace's own directory, so the new Terminal stays in
+it); the handle, like the message-jump buttons, is long-pressed to slide it
+along the terminal's edge and rests where it was left;
 the Console's Terminals tab shows the ordinary panes of the same inventory as
 Workspace cards, By Workspace or By Host, with New Terminal on each card.
 Discovery is independent of loading: only selecting a terminal opens its PTY.
