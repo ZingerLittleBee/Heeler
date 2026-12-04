@@ -59,7 +59,7 @@ struct AgentCardView: View {
 
     /// A saved entry has no status of its own, and a status without a title
     /// has no capsule.
-    private var showsStatusBadge: Bool { saved == nil && agent.agent.status.displayTitle != nil }
+    private var showsStatusBadge: Bool { agent.agent.status.displayTitle != nil }
 
     var body: some View {
         let _ = PerfTrace.count("AgentCardView.body")
@@ -114,7 +114,7 @@ struct AgentCardView: View {
     /// `speaksStatus`, the status.
     private func markView(side: CGFloat, speaksStatus: Bool) -> some View {
         let mark = mark
-        let status = saved == nil ? agent.agent.status : .unknown
+        let status = agent.agent.status
         let spoken = speaksStatus ? status.displayTitle : nil
         return AgentStatusAvatar(mark: mark, status: status, diameter: side)
             .accessibilityElement(children: .ignore)
