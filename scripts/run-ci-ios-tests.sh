@@ -8,30 +8,30 @@ fixture_python="$(command -v python3)"
 
 ci_lane="${HEELER_CI_LANE:-app}"
 case "$ci_lane" in
-    app | package) ;;
-    *) echo "HEELER_CI_LANE must be app or package, got: $ci_lane" >&2; exit 2 ;;
+    app | package | macos-unit | macos-session-weak | macos-transport | ios-simulator) ;;
+    *) echo "HEELER_CI_LANE must be app, package, macos-unit, macos-session-weak, macos-transport, or ios-simulator, got: $ci_lane" >&2; exit 2 ;;
 esac
 
 ci_app_shard="${HEELER_CI_APP_SHARD:-all}"
-case "$ci_app_shard" in
-    all | session-weak | transport | ordinary) ;;
-    *) echo "Invalid HEELER_CI_APP_SHARD: $ci_app_shard" >&2; exit 2 ;;
-esac
+if [[ "$ci_lane" == app ]]; then
+    case "$ci_app_shard" in
+        all | ordinary) ;;
+        *) echo "Invalid HEELER_CI_APP_SHARD for app lane: $ci_app_shard (use HEELER_CI_LANE=macos-session-weak or macos-transport for migrated E2E suites)" >&2; exit 2 ;;
+    esac
+fi
 
 app_products_archive="${HEELER_CI_APP_PRODUCTS_ARCHIVE:-}"
-package_products_archive="${HEELER_CI_PACKAGE_PRODUCTS_ARCHIVE:-}"
 ordinary_workers="${HEELER_CI_ORDINARY_WORKERS:-1}"
 ordinary_in_process_parallel="${HEELER_CI_ORDINARY_IN_PROCESS_PARALLEL:-false}"
 
 fixture_dir="$(mktemp -d /tmp/heeler-ci.XXXXXX)"
 app_derived_data_path="${HEELER_CI_APP_DERIVED_DATA_PATH:-$fixture_dir/AppDerivedData}"
 owned_app_build_directory=""
-if [[ "$ci_lane" == app && -n "${HEELER_CI_APP_DERIVED_DATA_PATH:-}" ]]; then
+if [[ ( "$ci_lane" == app || "$ci_lane" == ios-simulator ) && -n "$app_products_archive" && -n "${HEELER_CI_APP_DERIVED_DATA_PATH:-}" && ! -e "$app_derived_data_path" ]]; then
     mkdir -p "$(dirname "$app_derived_data_path")"
     mkdir "$app_derived_data_path"
     owned_app_build_directory="$app_derived_data_path"
 fi
-package_derived_data_path="$fixture_dir/PackageDerivedData"
 source_packages_dir="${HEELER_CI_SOURCE_PACKAGES_DIR:-$repo_root/.ci/source-packages}"
 core_archive_cache_dir="${HEELER_CI_CORE_ARCHIVE_DIR:-$repo_root/.ci/herdr-core-archive}"
 diagnostic_root="${RUNNER_TEMP:-/tmp}/heeler-ci-diagnostics-${GITHUB_RUN_ID:-local-$$}-${GITHUB_RUN_ATTEMPT:-1}"
@@ -47,28 +47,21 @@ fake_herdr_pid=""
 weak_network_pid=""
 sim_boot_pid=""
 app_unpack_pid=""
-package_unpack_pid=""
 core_setup_pid=""
 tmux_setup_pid=""
 core_fixture_dir=""
 tmux_fixture_dir=""
 tmux_fixture_executable=""
 app_base_xctestrun=""
-package_base_xctestrun=""
 
 e2e_suite_names=(
-    HeelerSSHSessionE2ETests
-    HeelerSSHPTYE2ETests
-    HeelerSSHDirectStreamLocalE2ETests
-    HeelerSSHJumpHostGateE2ETests
-    HeelerSSHTransportBehaviorE2ETests
-    ChangesFieldHostE2ETests
-    ImageStagingE2ETests
-    WeakNetworkE2ETests
-    PairingCeremonyE2ETests
-    HerdrCoreTransportE2ETests
-    TmuxTransportE2ETests
+    TmuxAttachE2ETests
 )
+
+macos_e2e_target_regex='^Heeler(Transport|Domain)E2ETests(/|\.|$)'
+macos_session_weak_transport_filter='^HeelerTransportE2ETests\.(HeelerSSHSessionE2ETests|WeakNetworkE2ETests)(/|$)'
+macos_session_weak_domain_filter='^HeelerDomainE2ETests\.(WeakNetworkChangesE2ETests|HerdrCoreTransportE2ETests)(/|$)'
+macos_session_weak_filter='^(HeelerTransportE2ETests\.(HeelerSSHSessionE2ETests|WeakNetworkE2ETests)|HeelerDomainE2ETests\.(WeakNetworkChangesE2ETests|HerdrCoreTransportE2ETests))(/|$)'
 
 clear_simulator_environment() {
     [[ -n "$simulator_udid" && "${#simulator_environment_variables[@]}" -gt 0 ]] || return 0
@@ -141,14 +134,12 @@ preserve_failure_diagnostics() {
         [[ -f "$log" ]] || continue
         cp "$log" "$dest/logs/" 2>/dev/null || true
     done
-    for dir in "$app_derived_data_path/Logs/Test" "$package_derived_data_path/Logs/Test"; do
-        if [[ -d "$dir" ]]; then
-            local name
-            name="$(basename "$(dirname "$(dirname "$dir")")")-Logs-Test"
-            mkdir -p "$dest/$name"
-            cp -R "$dir/." "$dest/$name/" 2>/dev/null || true
-        fi
-    done
+    if [[ -d "$app_derived_data_path/Logs/Test" ]]; then
+        local name
+        name="$(basename "$app_derived_data_path")-Logs-Test"
+        mkdir -p "$dest/$name"
+        cp -R "$app_derived_data_path/Logs/Test/." "$dest/$name/" 2>/dev/null || true
+    fi
     for log in "$fixture_dir"/sshd-*.log "$fixture_dir"/weak-network.log "$fixture_dir"/fake-herdr.log \
         "$fixture_dir"/herdr-core-sshd.log "$fixture_dir"/tmux-sshd.log "$fixture_dir"/stall-server.log; do
         [[ -s "$log" ]] || continue
@@ -162,7 +153,7 @@ cleanup() {
     trap - EXIT INT TERM
     set +e
     local pid
-    for pid in "$core_setup_pid" "$tmux_setup_pid" "$app_unpack_pid" "$package_unpack_pid" "$sim_boot_pid"; do
+    for pid in "$core_setup_pid" "$tmux_setup_pid" "$app_unpack_pid" "$sim_boot_pid"; do
         if [[ -n "$pid" ]]; then
             kill "$pid" >/dev/null 2>&1 || true
             wait "$pid" 2>/dev/null || true
@@ -187,6 +178,42 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+find_tmux_executable() {
+    local candidate
+    tmux_fixture_executable=""
+    for candidate in "${HEELER_CI_TMUX:-}" "$(command -v tmux 2>/dev/null || true)" /opt/homebrew/bin/tmux /usr/local/bin/tmux; do
+        if [[ -n "$candidate" && -x "$candidate" ]]; then
+            tmux_fixture_executable="$candidate"
+            return 0
+        fi
+    done
+    echo "tmux is required for tmux E2E" >&2
+    exit 1
+}
+
+pick_free_port() {
+    "$fixture_python" - "${1:-55400}" <<'PYPORT'
+import socket, sys
+
+def free(port: int) -> bool:
+    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        with socket.socket(family, socket.SOCK_STREAM) as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind((host, port))
+            except OSError:
+                return False
+    return True
+
+start = int(sys.argv[1])
+for cand in range(start, start + 128):
+    if free(cand):
+        print(cand)
+        raise SystemExit(0)
+raise SystemExit("Could not find a free loopback port")
+PYPORT
+}
 
 select_simulator() {
     "$fixture_python" - "${HEELER_CI_SIMULATOR_UDID:-}" "${HEELER_CI_SIMULATOR_NAME:-iPhone 17}" "${HEELER_CI_SIMULATOR_OS:-}" <<'PYSIM'
@@ -266,18 +293,6 @@ find_app_xctestrun() {
     return 1
 }
 
-find_package_xctestrun() {
-    local candidate
-    package_base_xctestrun=""
-    for candidate in "$package_derived_data_path"/Build/Products/HeelerSSH_*.xctestrun; do
-        if [[ -f "$candidate" ]]; then
-            package_base_xctestrun="$candidate"
-            return 0
-        fi
-    done
-    return 1
-}
-
 wait_for_app_products() {
     if [[ -n "$app_unpack_pid" ]]; then
         wait "$app_unpack_pid"
@@ -286,11 +301,17 @@ wait_for_app_products() {
     fi
 }
 
-wait_for_package_products() {
-    if [[ -n "$package_unpack_pid" ]]; then
-        wait "$package_unpack_pid"
-        package_unpack_pid=""
-        find_package_xctestrun
+prepare_app_products() {
+    wait_for_app_products
+    if [[ -z "$app_base_xctestrun" ]] && ! find_app_xctestrun; then
+        mkdir -p "$source_packages_dir"
+        run_xcodebuild "Build for testing" "$fixture_dir/build-for-testing.log" \
+            build-for-testing -project Heeler.xcodeproj -scheme Heeler \
+            -derivedDataPath "$app_derived_data_path" \
+            -clonedSourcePackagesDirPath "$source_packages_dir" \
+            -destination "$simulator_destination" \
+            -collect-test-diagnostics never COMPILER_INDEX_STORE_ENABLE=NO
+        find_app_xctestrun || true
     fi
 }
 
@@ -379,6 +400,41 @@ run_xcodebuild() {
     return "$status"
 }
 
+run_swift_test() {
+    local label=$1
+    local package_path=$2
+    local log=$3
+    local expected_skips=$4
+    local min_runs=$5
+    shift 5
+    local started=$SECONDS status=0
+    echo "::group::$label"
+    if (cd "$repo_root" && swift test --package-path "$package_path" "$@") 2>&1 | tee "$log"; then
+        status=0
+    else
+        status=$?
+    fi
+    echo "::endgroup::"
+    echo "==> $label: $((SECONDS - started))s (status $status)"
+    if [[ "$status" -ne 0 ]]; then
+        return "$status"
+    fi
+    if [[ "$expected_skips" != "-" ]]; then
+        local skips
+        skips=$(grep -cE '(Test|Suite) .* skipped' "$log" || true)
+        if [[ "$skips" != "$expected_skips" ]]; then
+            echo "$label skipped $skips tests; expected $expected_skips skips" >&2
+            return 1
+        fi
+    fi
+    local passed_runs
+    passed_runs=$(grep -cE 'Test run with [1-9][0-9]* tests in .* passed after ' "$log" || true)
+    if (( passed_runs < min_runs )); then
+        echo "$label printed $passed_runs passing test runs; expected at least $min_runs" >&2
+        return 1
+    fi
+}
+
 run_app_test_bundle() {
     local label=$1
     local log=$2
@@ -433,38 +489,96 @@ run_ordinary_lane() {
     run_app_test_bundle "Full app test lane" "$fixture_dir/full-lane.log" "$parallelizable" "$ordinary_in_process_parallel" "${args[@]}"
 }
 
-simulator_udid="$(select_simulator)"
-simulator_destination="platform=iOS Simulator,id=$simulator_udid"
-echo "==> Selected simulator $simulator_udid"
-
-xcrun simctl boot "$simulator_udid" >/dev/null 2>&1 &
-sim_boot_pid=$!
-
-if [[ -n "$app_products_archive" ]]; then
-    extract_products_archive "$app_products_archive" "$app_derived_data_path" &
-    app_unpack_pid=$!
-fi
-if [[ -n "$package_products_archive" ]]; then
-    extract_products_archive "$package_products_archive" "$package_derived_data_path" &
-    package_unpack_pid=$!
-fi
-
-if [[ "$ci_lane" == app && "$ci_app_shard" == ordinary ]]; then
-    export HEELER_SSH_E2E_REQUIRED=0
-    wait_for_app_products
-    if [[ -z "$app_products_archive" ]]; then
-        mkdir -p "$source_packages_dir"
-        run_xcodebuild "Build for testing" "$fixture_dir/build-for-testing.log" \
-            build-for-testing -project Heeler.xcodeproj -scheme Heeler \
-            -derivedDataPath "$app_derived_data_path" \
-            -clonedSourcePackagesDirPath "$source_packages_dir" \
-            -destination "$simulator_destination" \
-            -collect-test-diagnostics never COMPILER_INDEX_STORE_ENABLE=NO
-        find_app_xctestrun || true
+run_suite() {
+    local lane=$1 expected_skips=$2
+    shift 2
+    local log="$fixture_dir/$lane.log"
+    local -a args=()
+    local suite
+    for suite in "$@"; do
+        args+=("-only-testing:HeelerTests/$suite")
+    done
+    run_app_test_bundle "$lane" "$log" "false" "true" "${args[@]}"
+    local skips
+    skips=$(grep -cE '(Test|Suite) .* skipped' "$log" || true)
+    if [[ "$skips" != "$expected_skips" ]]; then
+        echo "$lane skipped $skips tests; expected $expected_skips skips" >&2
+        return 1
     fi
+}
+
+wait_for_core_fixture() {
+    if [[ -n "$core_setup_pid" ]]; then
+        if ! wait "$core_setup_pid"; then
+            cat "$fixture_dir/core-setup.log" >&2 || true
+            return 1
+        fi
+        cat "$fixture_dir/core-setup.log"
+        core_setup_pid=""
+    fi
+}
+
+wait_for_tmux_fixture() {
+    if [[ -n "$tmux_setup_pid" ]]; then
+        if ! wait "$tmux_setup_pid"; then
+            cat "$fixture_dir/tmux-setup.log" >&2 || true
+            return 1
+        fi
+        cat "$fixture_dir/tmux-setup.log"
+        tmux_setup_pid=""
+    fi
+}
+
+if [[ "$ci_lane" == macos-unit ]]; then
+    run_swift_test "HeelerKit macOS unit tests" "$repo_root/Packages/HeelerKit" \
+        "$fixture_dir/macos-unit.log" 0 4 \
+        --parallel --skip "$macos_e2e_target_regex"
+    exit 0
+fi
+
+if [[ "$ci_lane" == ios-simulator || "$ci_lane" == app ]]; then
+    simulator_udid="$(select_simulator)"
+    simulator_destination="platform=iOS Simulator,id=$simulator_udid"
+    echo "==> Selected simulator $simulator_udid"
+
+    xcrun simctl boot "$simulator_udid" >/dev/null 2>&1 &
+    sim_boot_pid=$!
+
+    if [[ -n "$app_products_archive" ]]; then
+        extract_products_archive "$app_products_archive" "$app_derived_data_path" &
+        app_unpack_pid=$!
+    fi
+
+    if [[ "$ci_lane" == app && "$ci_app_shard" == ordinary ]]; then
+        export HEELER_SSH_E2E_REQUIRED=0
+        prepare_app_products
+        boot_simulator 1
+        push_simulator_environment HEELER_SSH_E2E_REQUIRED
+        run_ordinary_lane
+        exit 0
+    fi
+
+    find_tmux_executable
+    tmux_port="$(pick_free_port 55400)"
+    tmux_fixture_dir=$(mktemp -d /tmp/ht-ci.XXXXXX)
+    "$fixture_python" "$repo_root/scripts/fixtures/tmux-ssh.py" start \
+        --root "$tmux_fixture_dir" --port "$tmux_port" --tmux "$tmux_fixture_executable" \
+        > "$fixture_dir/tmux-setup.log" 2>&1 &
+    tmux_setup_pid=$!
+
+    prepare_app_products
     boot_simulator 1
+
+    export HEELER_SSH_E2E_REQUIRED=0
     push_simulator_environment HEELER_SSH_E2E_REQUIRED
     run_ordinary_lane
+
+    wait_for_tmux_fixture
+    export HEELER_SSH_E2E_REQUIRED=1
+    HEELER_TMUX_E2E_CONFIG=$(<"$tmux_fixture_dir/tmux-test-config")
+    push_simulator_environment HEELER_SSH_E2E_REQUIRED HEELER_TMUX_E2E_CONFIG
+    run_suite TmuxAttachE2ETests 0 TmuxAttachE2ETests
+    stop_tmux_fixture
     exit 0
 fi
 
@@ -482,51 +596,33 @@ need_usage_plugin=0
 need_core_fixture=0
 need_tmux_fixture=0
 
-if [[ "$ci_lane" == package ]]; then
-    need_pq=1
-    need_restricted=1
-    need_weak_network=1
-else
-    case "$ci_app_shard" in
-        session-weak)
-            need_legacy=1
-            need_restricted=1
-            need_stall=1
-            need_jump=1
-            need_weak_network=1
-            need_rsa_client_key=1
-            need_core_fixture=1
-            if [[ -n "$package_products_archive" ]]; then
-                need_pq=1
-            fi
-            ;;
-        transport)
-            need_stall=1
-            need_streamlocal_policy=1
-            need_jump=1
-            need_jump_denied=1
-            need_pairing=1
-            need_rsa_client_key=1
-            need_usage_plugin=1
-            need_tmux_fixture=1
-            ;;
-        all)
-            need_pq=1
-            need_legacy=1
-            need_restricted=1
-            need_stall=1
-            need_streamlocal_policy=1
-            need_jump=1
-            need_jump_denied=1
-            need_pairing=1
-            need_weak_network=1
-            need_rsa_client_key=1
-            need_usage_plugin=1
-            need_core_fixture=1
-            need_tmux_fixture=1
-            ;;
-    esac
-fi
+case "$ci_lane" in
+    package)
+        need_pq=1
+        need_restricted=1
+        need_weak_network=1
+        ;;
+    macos-session-weak)
+        need_pq=1
+        need_legacy=1
+        need_restricted=1
+        need_stall=1
+        need_jump=1
+        need_weak_network=1
+        need_rsa_client_key=1
+        need_core_fixture=1
+        ;;
+    macos-transport)
+        need_stall=1
+        need_streamlocal_policy=1
+        need_jump=1
+        need_jump_denied=1
+        need_pairing=1
+        need_rsa_client_key=1
+        need_usage_plugin=1
+        need_tmux_fixture=1
+        ;;
+esac
 
 read -r base_port core_port tmux_port < <("$fixture_python" - "${HEELER_CI_PORT_BASE:-55222}" <<'PYPORTS'
 import socket, sys
@@ -583,13 +679,7 @@ done
 [[ -n "$sftp_server" ]] || { echo "No sftp-server binary found" >&2; exit 1; }
 
 if [[ "$need_tmux_fixture" -eq 1 ]]; then
-    for candidate in "${HEELER_CI_TMUX:-}" "$(command -v tmux 2>/dev/null || true)" /opt/homebrew/bin/tmux /usr/local/bin/tmux; do
-        if [[ -n "$candidate" && -x "$candidate" ]]; then
-            tmux_fixture_executable="$candidate"
-            break
-        fi
-    done
-    [[ -n "$tmux_fixture_executable" ]] || { echo "tmux is required for transport E2E" >&2; exit 1; }
+    find_tmux_executable
 fi
 
 start_core_fixture_async() {
@@ -1019,156 +1109,37 @@ if [[ "$need_pairing" -eq 1 ]]; then
         "$pairing_state_root" "$pairing_state_root" | base64 | tr -d '\n')
 fi
 
-run_suite() {
-    local lane=$1 expected_skips=$2
-    shift 2
-    local log="$fixture_dir/$lane.log"
-    local -a args=()
-    local suite
-    for suite in "$@"; do
-        args+=("-only-testing:HeelerTests/$suite")
-    done
-    run_app_test_bundle "$lane" "$log" "false" "true" "${args[@]}"
-    local skips
-    skips=$(grep -cE '(Test|Suite) .* skipped' "$log" || true)
-    if [[ "$skips" != "$expected_skips" ]]; then
-        echo "$lane skipped $skips tests; expected $expected_skips skips" >&2
-        return 1
-    fi
-}
-
-wait_for_core_fixture() {
-    if [[ -n "$core_setup_pid" ]]; then
-        if ! wait "$core_setup_pid"; then
-            cat "$fixture_dir/core-setup.log" >&2 || true
-            return 1
-        fi
-        cat "$fixture_dir/core-setup.log"
-        core_setup_pid=""
-    fi
-}
-
-wait_for_tmux_fixture() {
-    if [[ -n "$tmux_setup_pid" ]]; then
-        if ! wait "$tmux_setup_pid"; then
-            cat "$fixture_dir/tmux-setup.log" >&2 || true
-            return 1
-        fi
-        cat "$fixture_dir/tmux-setup.log"
-        tmux_setup_pid=""
-    fi
-}
-
-run_package_e2e_suite() {
-    wait_for_package_products
-    mkdir -p "$package_derived_data_path/Logs/Test"
-    local log="$fixture_dir/package-e2e.log"
-    local bundle="$package_derived_data_path/Logs/Test/package-e2e.xcresult"
-    rm -rf -- "$bundle"
-    push_simulator_environment \
-        HEELER_SSH_E2E_REQUIRED HEELER_SSH_E2E_HOST HEELER_SSH_E2E_PORT HEELER_SSH_E2E_PQ_PORT \
-        HEELER_SSH_E2E_RESTRICTED_PORT HEELER_SSH_E2E_USERNAME HEELER_SSH_E2E_DEVICE_KEY_SEED \
-        HEELER_SSH_E2E_WEAK_PORT HEELER_SSH_E2E_WEAK_CONTROL_PORT HEELER_SSH_E2E_STREAMLOCAL_SOCKET
-    if [[ -n "$package_base_xctestrun" ]]; then
-        run_xcodebuild "HeelerSSH package E2E" "$log" \
-            test-without-building -xctestrun "$package_base_xctestrun" \
-            -destination "$simulator_destination" -resultBundlePath "$bundle" \
-            -collect-test-diagnostics never
-    else
-        (
-            cd "$repo_root/Packages/HeelerSSH"
-            xcodebuild test-without-building -scheme HeelerSSH \
-                -derivedDataPath "$package_derived_data_path" \
-                -destination "$simulator_destination" -resultBundlePath "$bundle" \
-                -collect-test-diagnostics never
-        ) 2>&1 | tee "$log"
-    fi
-    if [[ "$(grep -cE '(Test|Suite) .* skipped' "$log" || true)" != "0" ]]; then
-        echo "HeelerSSH package E2E had unexpected skips" >&2
-        return 1
-    fi
-}
-
-if [[ "$ci_lane" == package ]]; then
-    wait_for_package_products
-    if [[ -z "$package_products_archive" ]]; then
-        (
-            cd "$repo_root/Packages/HeelerSSH"
-            xcodebuild build-for-testing -scheme HeelerSSH \
-                -derivedDataPath "$package_derived_data_path" \
-                -destination "$simulator_destination" \
-                -collect-test-diagnostics never COMPILER_INDEX_STORE_ENABLE=NO
-        ) 2>&1 | tee "$fixture_dir/package-build.log"
-        find_package_xctestrun || true
-    fi
-    boot_simulator 0
-    run_package_e2e_suite
-    exit 0
-fi
-
-wait_for_app_products
-if [[ -z "$app_products_archive" ]]; then
-    mkdir -p "$source_packages_dir"
-    run_xcodebuild "Build for testing" "$fixture_dir/build-for-testing.log" \
-        build-for-testing -project Heeler.xcodeproj -scheme Heeler \
-        -derivedDataPath "$app_derived_data_path" \
-        -clonedSourcePackagesDirPath "$source_packages_dir" \
-        -destination "$simulator_destination" \
-        -collect-test-diagnostics never COMPILER_INDEX_STORE_ENABLE=NO
-    find_app_xctestrun || true
-fi
-
-if [[ "$ci_app_shard" == all ]]; then
-    boot_simulator 1
-else
-    boot_simulator 0
-fi
-
-HEELER_SSH_E2E_CONFIG="$fixture_configuration_base64"
-HEELER_SSH_JUMP_E2E_CONFIG="$jump_fixture_configuration_base64"
-push_vars=(HEELER_SSH_E2E_CONFIG HEELER_SSH_JUMP_E2E_CONFIG)
-
-if [[ "$need_pairing" -eq 1 ]]; then
-    HEELER_PAIRING_E2E_CONFIG="$pairing_fixture_configuration_base64"
-    push_vars+=(HEELER_PAIRING_E2E_CONFIG)
-fi
-if [[ "$need_core_fixture" -eq 1 ]]; then
-    wait_for_core_fixture
-    HEELER_CORE_E2E_CONFIG=$(<"$core_fixture_dir/core-test-config")
-    push_vars+=(HEELER_CORE_E2E_CONFIG)
-fi
-if [[ "$need_tmux_fixture" -eq 1 ]]; then
-    wait_for_tmux_fixture
-    HEELER_TMUX_E2E_CONFIG=$(<"$tmux_fixture_dir/tmux-test-config")
-    push_vars+=(HEELER_TMUX_E2E_CONFIG)
-fi
-
-push_simulator_environment "${push_vars[@]}"
-
-case "$ci_app_shard" in
-    session-weak)
-        run_suite SessionWeakE2ETests 2 \
-            HeelerSSHSessionE2ETests WeakNetworkE2ETests HerdrCoreTransportE2ETests
-        stop_core_fixture
-        if [[ -n "$package_products_archive" ]]; then
-            run_package_e2e_suite
-        fi
+case "$ci_lane" in
+    package)
+        run_swift_test "HeelerSSH package E2E" "$repo_root/Packages/HeelerSSH" \
+            "$fixture_dir/package-e2e.log" 0 1
         ;;
-    transport)
-        run_suite TransportE2ETests 0 \
-            HeelerSSHDirectStreamLocalE2ETests HeelerSSHPTYE2ETests \
-            HeelerSSHJumpHostGateE2ETests HeelerSSHTransportBehaviorE2ETests \
-            ChangesFieldHostE2ETests ImageStagingE2ETests \
-            PairingCeremonyE2ETests TmuxTransportE2ETests
-        stop_tmux_fixture
-        ;;
-    all)
-        run_suite AllE2ETests 2 "${e2e_suite_names[@]}"
+    macos-session-weak)
+        export HEELER_SSH_E2E_CONFIG="$fixture_configuration_base64"
+        export HEELER_SSH_JUMP_E2E_CONFIG="$jump_fixture_configuration_base64"
+        run_swift_test "HeelerSSH package E2E" "$repo_root/Packages/HeelerSSH" \
+            "$fixture_dir/package-e2e.log" 0 1
+        run_swift_test "HeelerTransport session and weak-network E2E" "$repo_root/Packages/HeelerKit" \
+            "$fixture_dir/session-weak-transport.log" 2 1 \
+            --filter "$macos_session_weak_transport_filter"
+        wait_for_core_fixture
+        export HEELER_CORE_E2E_CONFIG="$(<"$core_fixture_dir/core-test-config")"
+        run_swift_test "HeelerDomain weak-network and herdr-core E2E" "$repo_root/Packages/HeelerKit" \
+            "$fixture_dir/session-weak-domain.log" 0 1 \
+            --filter "$macos_session_weak_domain_filter"
         stop_core_fixture
+        ;;
+    macos-transport)
+        export HEELER_SSH_E2E_CONFIG="$fixture_configuration_base64"
+        export HEELER_SSH_JUMP_E2E_CONFIG="$jump_fixture_configuration_base64"
+        export HEELER_PAIRING_E2E_CONFIG="$pairing_fixture_configuration_base64"
+        wait_for_tmux_fixture
+        export HEELER_TMUX_E2E_CONFIG="$(<"$tmux_fixture_dir/tmux-test-config")"
+        run_swift_test "HeelerKit transport E2E" "$repo_root/Packages/HeelerKit" \
+            "$fixture_dir/transport-e2e.log" 0 2 \
+            --parallel \
+            --filter '^Heeler(Transport|Domain)E2ETests\.' \
+            --skip "$macos_session_weak_filter"
         stop_tmux_fixture
-        clear_simulator_environment
-        export HEELER_SSH_E2E_REQUIRED=0
-        push_simulator_environment HEELER_SSH_E2E_REQUIRED
-        run_ordinary_lane
         ;;
 esac

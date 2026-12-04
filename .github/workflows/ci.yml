@@ -159,7 +159,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ci/app-compilation-cache
-          key: ios-deps-cas-v4-${{ runner.arch }}-${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/NativeSupport/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS', 'Packages/HeelerOverlay/Sources/**', 'Packages/HeelerOverlay/NativeSupport/**') }}
+          key: ios-deps-cas-v4-${{ runner.arch }}-${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
           restore-keys: |
             ${{ github.ref != 'refs/heads/main' && format('ios-deps-cas-v4-{0}-', runner.arch) || '' }}
 
@@ -172,10 +172,10 @@ jobs:
           make build-ci-app-only
           wait "$verify_pid"
 
-      - name: Build HeelerSSH tests
+      - name: Run HeelerSSH package tests
         if: steps.scope.outputs.pkg == 'true'
-        timeout-minutes: 15
-        run: make build-ci-package
+        timeout-minutes: 10
+        run: bash scripts/run-heelerssh-package-tests.sh
 
       - name: Save compilation cache
         if: ${{ success() && steps.scope.outputs.app == 'true' && github.ref == 'refs/heads/main' && steps.compilation-cache.outputs.cache-hit != 'true' }}
