@@ -463,21 +463,25 @@ final class AgentComposerStore: ComposerDraftOperations {
         guard enabled != isCommandMode else { return }
         if enabled {
             guard agentStatus != .working && agentStatus != .blocked else { return }
-            voice.cancel()
+            if voice.phase != .idle {
+                voice.cancel()
+            }
             savedChatDraft = (draft, draftSelection)
             isCommandMode = true
             let restored = savedCommandDraft ?? (text: "", selection: NSRange(location: 0, length: 0))
-            draft = restored.text
-            draftSelection = Self.clamped(restored.selection, to: restored.text)
-            notice = nil
+            let clamped = Self.clamped(restored.selection, to: restored.text)
+            if draft != restored.text { draft = restored.text }
+            if draftSelection != clamped { draftSelection = clamped }
+            if notice != nil { notice = nil }
         } else {
             savedCommandDraft = (draft, draftSelection)
             let restored = savedChatDraft ?? (text: "", selection: NSRange(location: 0, length: 0))
             savedChatDraft = nil
             isCommandMode = false
-            draft = restored.text
-            draftSelection = Self.clamped(restored.selection, to: restored.text)
-            notice = nil
+            let clamped = Self.clamped(restored.selection, to: restored.text)
+            if draft != restored.text { draft = restored.text }
+            if draftSelection != clamped { draftSelection = clamped }
+            if notice != nil { notice = nil }
         }
     }
 
@@ -491,9 +495,10 @@ final class AgentComposerStore: ComposerDraftOperations {
         let restored = savedChatDraft ?? (text: "", selection: NSRange(location: 0, length: 0))
         savedChatDraft = nil
         isCommandMode = false
-        draft = restored.text
-        draftSelection = Self.clamped(restored.selection, to: restored.text)
-        notice = nil
+        let clamped = Self.clamped(restored.selection, to: restored.text)
+        if draft != restored.text { draft = restored.text }
+        if draftSelection != clamped { draftSelection = clamped }
+        if notice != nil { notice = nil }
     }
 
     func replaceDraft(with text: String) {

@@ -282,6 +282,7 @@ struct AgentComposerView: View {
     var inputMode: AgentInputMode = .composer
     /// How Send, Retry and ⌘↩ deliver. Chat passes its own.
     var sendPolicy: ComposerDeliveryPolicy = .terminal
+    var commandSendPolicy: (@MainActor () -> ComposerDeliveryPolicy)? = nil
     /// Chat's `/` menu, in place of the inline Skill suggestions; nil
     /// outside Chat.
     var commandMenu: [ChatCommand]? = nil
@@ -328,6 +329,7 @@ struct AgentComposerView: View {
     @State private var isDropTargeted = false
     @Environment(\.themeColors) private var themeColors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var keyboardPull: CGFloat = 0
 
     private var isToolsKeyboardPresented: Bool {
@@ -393,7 +395,7 @@ struct AgentComposerView: View {
             agentID: switcher.selectedID,
             isFocused: isInputFocused,
             hasDraft: { offersSend && store.canSend },
-            send: { await deliverDraft { await store.send(policy: sendPolicy) } }))
+            send: { await deliverDraft { await store.send(policy: activeSendPolicy) } }))
         .sheet(isPresented: $isVoiceSetupPresented) {
             if let voiceInput {
                 NavigationStack {
@@ -645,15 +647,26 @@ struct AgentComposerView: View {
                         onComposingChange: { store.setEditorComposing($0) },
                         onPasteImage: (actions.canBegin && !store.isCommandMode) ? actions.pasteImage : nil)
                     if store.draft.isEmpty {
+                        let _ = dynamicTypeSize
                         Text(
                             store.isCommandMode
                                 ? String(localized: "Run shell command…")
                                 : String(localized: "Message Agent")
                         )
-                        .font(store.isCommandMode ? .system(.subheadline, design: .monospaced) : .body)
+                        .font(
+                            store.isCommandMode
+                                ? Font(AgentComposerUITextView.typographyMetrics(for: .current).monoFont)
+                                : .body
+                        )
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
-                        .padding(.top, 8)
+                        .contentTransition(.identity)
+                        .padding(
+                            .top,
+                            AgentComposerUITextView.verticalTextInset(
+                                isMonospaced: store.isCommandMode,
+                                traits: .current)
+                        )
                         .allowsHitTesting(false)
                     }
                 }
@@ -707,7 +720,7 @@ struct AgentComposerView: View {
                 Button("Retry") {
                     Task {
                         await deliverDraft {
-                            await store.retry(failure.id, policy: sendPolicy)
+                            await store.retry(failure.id, policy: activeSendPolicy)
                         }
                     }
                 }
@@ -760,7 +773,7 @@ struct AgentComposerView: View {
         }
         if store.canSendAnyway {
             Button("Send Anyway") {
-                Task { await deliverDraft { await store.sendAnyway(policy: sendPolicy) } }
+                Task { await deliverDraft { await store.sendAnyway(policy: activeSendPolicy) } }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -933,9 +946,16 @@ struct AgentComposerView: View {
         .accessibilityIdentifier("composer.commandMode")
     }
 
+    private var activeSendPolicy: ComposerDeliveryPolicy {
+        if store.isCommandMode, let commandSendPolicy {
+            return commandSendPolicy()
+        }
+        return sendPolicy
+    }
+
     private func sendDraft() {
         guard offersSend else { return }
-        Task { await deliverDraft { await store.send(policy: sendPolicy) } }
+        Task { await deliverDraft { await store.send(policy: activeSendPolicy) } }
     }
 
     /// Send, or Stop while the Agent works and the draft is blank.
@@ -1670,8 +1690,14 @@ private struct AgentComposerTextEditor: UIViewRepresentable {
         guard let width = proposal.width else { return nil }
         let span = PerfTrace.begin("chat.composer.size")
         defer { PerfTrace.end(span) }
-        let measured = uiView.draftSize(fitting: width)
         let minimumHeight = uiView.bodySingleLineHeight
+        if uiView.text.isEmpty {
+            if uiView.isScrollEnabled {
+                uiView.isScrollEnabled = false
+            }
+            return CGSize(width: width, height: minimumHeight)
+        }
+        let measured = uiView.draftSize(fitting: width)
         let maximumHeight = max(
             minimumHeight,
             uiView.draftLineHeight * CGFloat(lineLimit)
@@ -1802,6 +1828,7 @@ final class AgentComposerUITextView: UITextView {
     var onHardwareEscape: (() -> Void)?
     var onPasteImage: (() -> Void)?
     private var isMonospaced = false
+    private var hasAppliedTypography = false
 
     private var pastesAttachment: Bool {
         let board = UIPasteboard.general
@@ -1938,26 +1965,23 @@ final class AgentComposerUITextView: UITextView {
         installTypographyTraitObserver()
     }
 
-    private struct TypographyMetrics {
+    struct TypographyMetrics {
         let bodyFont: UIFont
         let monoFont: UIFont
         let scale: CGFloat
         let bodySingleLineHeight: CGFloat
         let monoVerticalExtraInset: CGFloat
+        let bodyLineHeight: CGFloat
+        let monoLineHeight: CGFloat
     }
 
     private static var cachedTypography: TypographyMetrics?
 
-    private func installTypographyTraitObserver() {
-        registerForTraitChanges([
-            UITraitPreferredContentSizeCategory.self,
-            UITraitDisplayScale.self,
-        ]) { (self: Self, _: UITraitCollection) in
-            self.applyTypography()
-        }
+    static func verticalTextInset(isMonospaced: Bool, traits: UITraitCollection) -> CGFloat {
+        8 + (isMonospaced ? typographyMetrics(for: traits).monoVerticalExtraInset : 0)
     }
 
-    private func typographyMetrics() -> TypographyMetrics {
+    static func typographyMetrics(for traitCollection: UITraitCollection) -> TypographyMetrics {
         let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection)
         let scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 2
         if let cached = Self.cachedTypography, cached.bodyFont == body, cached.scale == scale {
@@ -1988,9 +2012,37 @@ final class AgentComposerUITextView: UITextView {
             monoFont: mono,
             scale: scale,
             bodySingleLineHeight: max(36, bodyHeight),
-            monoVerticalExtraInset: extra)
+            monoVerticalExtraInset: extra,
+            bodyLineHeight: Self.measuredLineHeight(for: body, scale: scale),
+            monoLineHeight: Self.measuredLineHeight(for: mono, scale: scale))
         Self.cachedTypography = metrics
         return metrics
+    }
+
+    private static func measuredLineHeight(for font: UIFont, scale: CGFloat) -> CGFloat {
+        func pitch(_ sample: String) -> CGFloat {
+            func height(_ text: String) -> CGFloat {
+                NSAttributedString(string: text, attributes: [.font: font]).boundingRect(
+                    with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil
+                ).height
+            }
+            return height(sample + "\n" + sample) - height(sample)
+        }
+        return (max(font.lineHeight, pitch("Ag"), pitch("中")) * scale).rounded(.up) / scale
+    }
+
+    private func installTypographyTraitObserver() {
+        registerForTraitChanges([
+            UITraitPreferredContentSizeCategory.self,
+            UITraitDisplayScale.self,
+        ]) { (self: Self, _: UITraitCollection) in
+            self.applyTypography()
+        }
+    }
+
+    private func typographyMetrics() -> TypographyMetrics {
+        Self.typographyMetrics(for: traitCollection)
     }
 
     var bodySingleLineHeight: CGFloat {
@@ -1998,11 +2050,13 @@ final class AgentComposerUITextView: UITextView {
     }
 
     func updateMonospaced(_ monospaced: Bool) {
+        if hasAppliedTypography, monospaced == isMonospaced { return }
         isMonospaced = monospaced
         applyTypography()
     }
 
     private func applyTypography() {
+        hasAppliedTypography = true
         let metrics = typographyMetrics()
         let targetFont = isMonospaced ? metrics.monoFont : metrics.bodyFont
         let verticalInset: CGFloat = 8 + (isMonospaced ? metrics.monoVerticalExtraInset : 0)
@@ -2016,6 +2070,12 @@ final class AgentComposerUITextView: UITextView {
         var changed = false
         if font != targetFont {
             font = targetFont
+            changed = true
+        }
+        if (typingAttributes[.font] as? UIFont) != targetFont {
+            var attrs = typingAttributes
+            attrs[.font] = targetFont
+            typingAttributes = attrs
             changed = true
         }
         if textContainerInset != targetInset {
@@ -2112,20 +2172,14 @@ final class AgentComposerUITextView: UITextView {
     /// body font, so a limit counted in body lines cut its lines short.
     var draftLineHeight: CGFloat {
         guard let font else { return 20 }
+        let metrics = typographyMetrics()
+        if font == metrics.bodyFont { return metrics.bodyLineHeight }
+        if font == metrics.monoFont { return metrics.monoLineHeight }
         let scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 2
         if let lineHeight, lineHeight.font == font, lineHeight.scale == scale {
             return lineHeight.height
         }
-        func pitch(_ sample: String) -> CGFloat {
-            func height(_ text: String) -> CGFloat {
-                NSAttributedString(string: text, attributes: [.font: font]).boundingRect(
-                    with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude),
-                    options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil
-                ).height
-            }
-            return height(sample + "\n" + sample) - height(sample)
-        }
-        let height = (max(font.lineHeight, pitch("Ag"), pitch("中")) * scale).rounded(.up) / scale
+        let height = Self.measuredLineHeight(for: font, scale: scale)
         lineHeight = (font, scale, height)
         return height
     }

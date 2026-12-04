@@ -293,6 +293,7 @@ final class AgentChatStore {
     let blocked: BlockedCardStore
     /// Output read again for expanded tool rows in this conversation.
     private(set) var outputs = ChatToolOutputs()
+    private(set) var shellCommands = ChatShellCommandHistory()
     /// The Subagents, Workflows, and background commands the conversation's
     /// program runs beside it, as last read.
     private(set) var backgroundWork = ChatBackgroundWork()
@@ -700,6 +701,7 @@ final class AgentChatStore {
     @ObservationIgnored private var lastReportedRunningBackgroundWork = false
     @ObservationIgnored private var finishing: Task<Void, Never>?
     @ObservationIgnored private var postOpenSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var shellCommandPollTask: Task<Void, Never>?
     @ObservationIgnored private var postOpenSecondaryTask: Task<Void, Never>?
     @ObservationIgnored private var postOpenSecondaryToken: UUID?
     @ObservationIgnored private var postOpenSecondaryNeedsRefresh = false
@@ -1030,6 +1032,9 @@ final class AgentChatStore {
         warmedPrefetchKey = nil
         postOpenSaveTask?.cancel()
         postOpenSaveTask = nil
+        shellCommandPollTask?.cancel()
+        shellCommandPollTask = nil
+        shellCommands = ChatShellCommandHistory()
         cancelPostOpenSecondary()
         stopLoop()
         cancelOutputReads()
@@ -2951,6 +2956,11 @@ final class AgentChatStore {
         pickGuardTurnEnd = nil
         transcriptReadFailure = nil
         conversationGeneration += 1
+        shellCommandPollTask?.cancel()
+        shellCommandPollTask = nil
+        if !shellCommands.isEmpty {
+            shellCommands = ChatShellCommandHistory()
+        }
         noteFollow()
         // herdr reports another session: whatever went astray, Chat follows
         // the one the Agent is in now.
@@ -3282,6 +3292,82 @@ final class AgentChatStore {
     private struct Follow: Equatable {
         let generation: Int
         let follows: Bool
+    }
+
+    @discardableResult
+    func recordSentShellCommand(_ command: String) -> UUID {
+        let anchor = conversation.transcript.entries.last?.id
+        var updated = shellCommands
+        let id = updated.appendSent(command: command, anchor: anchor)
+        shellCommands = updated
+        return id
+    }
+
+    func updateShellCommands(from screen: ANSIScreen) {
+        guard program == .agy else { return }
+        let trailing = AgyScreen(screen).trailingShellCommands
+        guard !trailing.isEmpty else { return }
+        let anchor = conversation.transcript.entries.last?.id
+        var updated = shellCommands
+        if updated.merge(trailing: trailing, anchor: anchor) {
+            shellCommands = updated
+        }
+    }
+
+    func pollShellCommandOutput(
+        id: UUID,
+        baselineCount: Int,
+        readScreen: @escaping @MainActor () async throws -> ANSIScreen
+    ) {
+        guard program == .agy else { return }
+        shellCommandPollTask?.cancel()
+        let generation = conversationGeneration
+        let delays: [Duration] = [
+            .milliseconds(150),
+            .milliseconds(250),
+            .milliseconds(400),
+            .milliseconds(600),
+            .milliseconds(800),
+            .milliseconds(1_000),
+            .milliseconds(1_000),
+            .milliseconds(1_500),
+            .milliseconds(1_500),
+            .milliseconds(2_000),
+            .milliseconds(2_000),
+            .milliseconds(2_000),
+            .milliseconds(2_000),
+        ]
+        shellCommandPollTask = Task { @MainActor [weak self] in
+            defer {
+                if let self, !Task.isCancelled {
+                    self.shellCommandPollTask = nil
+                }
+            }
+            for delay in delays {
+                do {
+                    try await Task.sleep(for: delay)
+                } catch {
+                    return
+                }
+                guard let self, !Task.isCancelled, self.conversationGeneration == generation else { return }
+                guard let screen = try? await readScreen() else { continue }
+                guard !Task.isCancelled, self.conversationGeneration == generation else { return }
+                let trailing = AgyScreen(screen).trailingShellCommands
+                var updated = self.shellCommands
+                let outcome = updated.updateSent(id: id, from: trailing, baselineCount: baselineCount)
+                if outcome.changed {
+                    self.shellCommands = updated
+                }
+                if outcome.finished {
+                    return
+                }
+            }
+            guard let self, !Task.isCancelled, self.conversationGeneration == generation else { return }
+            var updated = self.shellCommands
+            if updated.finishRunning(id: id) {
+                self.shellCommands = updated
+            }
+        }
     }
 
     private func noteFollow() {
@@ -4698,5 +4784,148 @@ extension ChatProgram {
         case .codex: true
         case .claude, .pi, .omp, .grok, .opencode, .agy, .droid, .devin, .amp: false
         }
+    }
+}
+
+struct ChatShellCommandHistory: Equatable, Sendable {
+    struct Record: Equatable, Sendable {
+        var id: UUID
+        var command: String
+        var output: String?
+        var isRunning: Bool
+        var anchorEntryID: ChatEntryID?
+    }
+
+    private(set) var records: [Record] = []
+
+    var isEmpty: Bool { records.isEmpty }
+
+    mutating func appendSent(command: String, anchor: ChatEntryID?) -> UUID {
+        let id = UUID()
+        records.append(
+            Record(id: id, command: command, output: nil, isRunning: true, anchorEntryID: anchor))
+        return id
+    }
+
+    mutating func updateSent(
+        id: UUID,
+        from trailing: [AgyScreen.ShellCommand],
+        baselineCount: Int
+    ) -> (changed: Bool, finished: Bool) {
+        guard let index = records.firstIndex(where: { $0.id == id }) else {
+            return (false, true)
+        }
+        let target = records[index].command
+        let candidate: AgyScreen.ShellCommand?
+        if baselineCount < trailing.count,
+            let matched = trailing[baselineCount...].first(where: { Self.commandsMatch($0.command, target) })
+        {
+            candidate = matched
+        } else {
+            candidate = trailing.last(where: { Self.commandsMatch($0.command, target) })
+        }
+        guard let matched = candidate else {
+            return (false, false)
+        }
+        let previous = records[index]
+        records[index].output = matched.output
+        records[index].isRunning = matched.isRunning
+        return (records[index] != previous, !matched.isRunning)
+    }
+
+    mutating func finishRunning(id: UUID) -> Bool {
+        guard let index = records.firstIndex(where: { $0.id == id }), records[index].isRunning else {
+            return false
+        }
+        records[index].isRunning = false
+        return true
+    }
+
+    mutating func merge(trailing: [AgyScreen.ShellCommand], anchor: ChatEntryID?) -> Bool {
+        guard !trailing.isEmpty else { return false }
+        let before = records
+        let anchoredIndices = records.indices.filter { records[$0].anchorEntryID == anchor }
+        var existingCursor = 0
+        for item in trailing {
+            var matchedIndex: Int?
+            while existingCursor < anchoredIndices.count {
+                let candidateIndex = anchoredIndices[existingCursor]
+                existingCursor += 1
+                if Self.commandsMatch(records[candidateIndex].command, item.command) {
+                    matchedIndex = candidateIndex
+                    break
+                }
+            }
+            if let matchedIndex {
+                if item.output != nil || !item.isRunning {
+                    records[matchedIndex].output = item.output
+                }
+                records[matchedIndex].isRunning = item.isRunning
+            } else {
+                records.append(
+                    Record(
+                        id: UUID(), command: item.command, output: item.output,
+                        isRunning: item.isRunning, anchorEntryID: anchor))
+            }
+        }
+        return records != before
+    }
+
+    func merging(
+        into entries: [ChatEntry], turns: [ChatTurn]
+    ) -> (entries: [ChatEntry], turns: [ChatTurn]) {
+        guard !records.isEmpty else { return (entries, turns) }
+        var leading: [Record] = []
+        var byAnchor: [ChatEntryID: [Record]] = [:]
+        for record in records {
+            if let anchor = record.anchorEntryID {
+                byAnchor[anchor, default: []].append(record)
+            } else {
+                leading.append(record)
+            }
+        }
+        var mergedEntries: [ChatEntry] = []
+        mergedEntries.reserveCapacity(entries.count + records.count)
+        var mergedTurns = turns
+        mergedTurns.reserveCapacity(turns.count + records.count)
+
+        func emit(_ record: Record, sourceOffset: UInt64) {
+            let entryID = ChatEntryID("shell:\(record.id.uuidString)")
+            let detail = record.output ?? (record.isRunning ? String(localized: "Running…") : nil)
+            mergedEntries.append(
+                ChatEntry(
+                    id: entryID,
+                    sourceOffset: sourceOffset,
+                    content: .notice(ChatNotice(kind: .shellCommand, title: record.command, detail: detail))))
+            mergedTurns.append(
+                ChatTurn(firstEntryID: entryID, startedAt: nil, endedAt: nil, ending: .completed))
+        }
+
+        for record in leading {
+            emit(record, sourceOffset: 0)
+        }
+        var consumedAnchors: Set<ChatEntryID> = []
+        for entry in entries {
+            mergedEntries.append(entry)
+            if let anchored = byAnchor[entry.id] {
+                consumedAnchors.insert(entry.id)
+                for record in anchored {
+                    emit(record, sourceOffset: entry.sourceOffset)
+                }
+            }
+        }
+        let tailOffset = entries.last?.sourceOffset ?? 0
+        for record in records {
+            guard let anchor = record.anchorEntryID, !consumedAnchors.contains(anchor) else { continue }
+            emit(record, sourceOffset: tailOffset)
+        }
+        return (mergedEntries, mergedTurns)
+    }
+
+    private static func commandsMatch(_ lhs: String, _ rhs: String) -> Bool {
+        let a = lhs.filter { !$0.isWhitespace }
+        let b = rhs.filter { !$0.isWhitespace }
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        return a == b
     }
 }

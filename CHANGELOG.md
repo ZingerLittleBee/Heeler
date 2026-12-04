@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Show Antigravity CLI shell commands (`!`) and their terminal output directly in **Chat** as expandable command entries, both right after running a command from Command Mode and when returning from the terminal, and extend **Chat** Command Mode (`!`) to Pi, Oh My Pi, Grok Build, and OpenCode Agents. (PR #1018)
 - Send messages from **Chat** while **Oh My Pi**, **OpenCode**, **Droid**, **Devin CLI**, or **Amp** is working, instead of waiting for the turn to finish or switching to the terminal to steer. (PR #1011)
 - Run a single-line shell command from **Chat** on Antigravity CLI, Claude Code, and Codex Agents: tap the **!** button beside **+** in the expanded Composer to enter Command Mode, type the command in monospaced text without leading `!`, and send it directly to the Agent's shell mode while preserving any normal chat draft. (PR #1000)
 - See a Checkout's commits in **Changes**: switch to **History** at the top to scroll its latest 500 commits, newest first, and open one to read its message and the files it changed, with each file's diff. Long-press a commit, or use **More** in its detail, to copy its hash or message or to insert a reference to it into the Composer. The latest commit under the Checkout's name opens too. (PR #997)
@@ -52,6 +53,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep the system keyboard up and responsive when toggling Command Mode (`!`) in **Chat**, avoiding composer view teardown, keyboard dismiss-and-reappear flicker, and full chat surface redraws on each switch. (PR #1018)
 - Preserve cached **Usage Limits** across refreshes instead of overwriting them with mid-refresh snapshots, and show a loading state (**Reading…** with a spinner) instead of **Unavailable** while unread or expired limits are refreshing. (PR #1017)
 - Read where an Agent is now in **Changes** after its shell moves to another directory with `cd` on a Herdr TUI Host: opening Changes, pulling to refresh or **Try Again** checks the Agent's directory, where Changes kept reading the old one until Heeler restarted. (PR #1004)
 - Stop a renamed file's diff from saying twice where it was renamed from. (PR #1004)
