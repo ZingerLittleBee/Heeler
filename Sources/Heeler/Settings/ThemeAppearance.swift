@@ -48,6 +48,7 @@ private struct AppAppearanceModifier: ViewModifier {
 final class SceneAppearance {
     private(set) var system: ColorScheme
     @ObservationIgnored private weak var window: UIWindow?
+    @ObservationIgnored private weak var registeredScene: UIWindowScene?
     @ObservationIgnored private var drawn: ColorScheme?
     @ObservationIgnored private var registration: (any UITraitChangeRegistration)?
 
@@ -61,9 +62,15 @@ final class SceneAppearance {
         guard window !== self.window, let scene = window.windowScene else { return }
         self.window = window
         applyDrawn()
-        registration = scene.registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
-            [weak self] (scene: UIWindowScene, _: UITraitCollection) in
-            self?.readSystem(scene.traitCollection)
+        if scene !== registeredScene {
+            if let registration, let registeredScene {
+                registeredScene.unregisterForTraitChanges(registration)
+            }
+            registeredScene = scene
+            registration = scene.registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
+                [weak self] (scene: UIWindowScene, _: UITraitCollection) in
+                self?.readSystem(scene.traitCollection)
+            }
         }
         Task { @MainActor [weak self] in self?.readSystem(scene.traitCollection) }
     }
