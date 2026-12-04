@@ -48,85 +48,22 @@ struct ChatMarkdownView: View {
         return blankLineGap
     }
 
-    /// The content with its strong emphasis bold in `font`.
-    ///
-    /// `Text` draws the strong intent with `Font.bold()`, which gives a text
-    /// style only semibold: Chinese strokes gain about a third of a point,
-    /// and with Bold Text on, strong text looks the same as the rest. A run
-    /// font of an explicit bold weight draws real bold, which the intent
-    /// would override, so the intent goes. Emphasis, code and strikethrough
-    /// stay intents.
     nonisolated static func boldingStrongEmphasis(_ content: AttributedString, in font: Font) -> AttributedString {
-        guard content.runs.contains(where: { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }) else {
-            return content
-        }
-        var result = AttributedString()
-        for run in content.runs {
-            var piece = AttributedString(content[run.range])
-            if var intent = run.inlinePresentationIntent, intent.contains(.stronglyEmphasized) {
-                intent.remove(.stronglyEmphasized)
-                piece.inlinePresentationIntent = intent.isEmpty ? nil : intent
-                piece.font = font.weight(.bold)
-            }
-            result.append(piece)
-        }
-        return result
+        ChatMarkdown.boldingStrongEmphasis(content, in: font)
     }
 
-    /// The content with its inline code on a tinted background.
-    ///
-    /// The monospaced design has no CJK glyphs, so code in Chinese would
-    /// read as body text. The tint marks it in every script. Code that
-    /// opens an image is a link instead (see `styled`).
     nonisolated static func tintingCode(_ content: AttributedString, opensImages: Bool = false) -> AttributedString {
-        var result = content
-        for run in content.runs where run.inlinePresentationIntent?.contains(.code) == true {
-            if opensImages, run[ChatImageLink.PathAttribute.self] != nil { continue }
-            result[run.range].backgroundColor = Color(uiColor: .tertiarySystemFill)
-        }
-        return result
+        ChatMarkdown.tintingCode(content, opensImages: opensImages)
     }
 
-    /// Every level is bold, as Claude Code's terminal draws them, and the
-    /// top two are larger than the text.
     nonisolated static func headingFont(_ level: Int) -> Font {
-        switch level {
-        case 1: .title2.weight(.bold)
-        case 2: .title3.weight(.bold)
-        default: .body.weight(.bold)
-        }
+        ChatMarkdown.headingFont(level)
     }
 
-    /// The content as a text block draws it in `font`.
-    ///
-    /// Chat's font sets a design on the whole conversation, which outranks
-    /// the code intent's monospaced one; a run font outranks the design, so
-    /// code keeps its face in every Chat font. Where Chat can open images,
-    /// a path to one is a link in the tint color (`ChatImageLink`).
     nonisolated static func styled(_ content: AttributedString, in font: Font, opensImages: Bool = false)
         -> AttributedString
     {
-        let needsTransform = content.runs.contains { run in
-            if let intent = run.inlinePresentationIntent,
-                intent.contains(.stronglyEmphasized) || intent.contains(.code)
-            {
-                return true
-            }
-            return opensImages && run[ChatImageLink.PathAttribute.self] != nil
-        }
-        guard needsTransform else { return content }
-        var result = tintingCode(boldingStrongEmphasis(content, in: font), opensImages: opensImages)
-        for run in result.runs {
-            if run.inlinePresentationIntent?.contains(.code) == true {
-                let runFont = run[AttributeScopes.SwiftUIAttributes.FontAttribute.self] ?? font
-                result[run.range].font = runFont.monospaced()
-            }
-            if opensImages, let path = run[ChatImageLink.PathAttribute.self] {
-                result[run.range].link = ChatImageLink.url(
-                    for: path, title: run[ChatImageLink.TitleAttribute.self])
-            }
-        }
-        return result
+        ChatMarkdown.styled(content, in: font, opensImages: opensImages)
     }
 
     /// A code block's content as its box draws it: as written, and where

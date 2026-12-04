@@ -4591,22 +4591,6 @@ final class AgentChatStore {
     private static func squeezed(_ text: String) -> [Character] { Array(text.filter { !$0.isWhitespace }) }
 }
 
-extension ChatAgentActivity {
-    /// What herdr's Agent Status says about the Agent's turn.
-    init(_ status: AgentStatus?) {
-        guard let status else {
-            self = .unknown
-            return
-        }
-        switch status {
-        case .idle, .done: self = .idle
-        case .working: self = .working
-        case .blocked: self = .blocked
-        default: self = .unknown
-        }
-    }
-}
-
 extension ChatProgram {
     /// Whether Stop puts the steers its turn had not taken back into the
     /// input box, unrecorded (Pi's and Oh My Pi's Esc). Opting in reads

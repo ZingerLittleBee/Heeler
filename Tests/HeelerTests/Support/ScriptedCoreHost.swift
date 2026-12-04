@@ -519,7 +519,7 @@ actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConnection {
 
     private func runWindowsCoreProbe(_ command: String) throws -> GitExecResult {
         log.append("windows-probe")
-        scripts.append(try HerdrCoreWindowsLocatorTests.decoded(command))
+        scripts.append(try WindowsPowerShellTestSupport.decoded(command))
         if !nextLocatorAnswers.isEmpty { return nextLocatorAnswers.removeFirst() }
         let lines = windowsLocator ?? []
         let output = (["\(Self.nonce) begin"] + lines + ["\(Self.nonce) end"]).joined(separator: "\n") + "\n"
@@ -529,7 +529,7 @@ actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConnection {
     /// Prints what its script would: one line for each directory git answers for.
     private func runWindowsCheckoutRead(_ command: String) throws -> GitExecResult {
         log.append("windows-checkouts")
-        let body = try HerdrCoreWindowsLocatorTests.decoded(command)
+        let body = try WindowsPowerShellTestSupport.decoded(command)
         scripts.append(body)
         if let windowsCheckoutAnswer { return windowsCheckoutAnswer }
         let lines = Self.windowsCheckoutDirectories(in: body).enumerated().compactMap { index, directory in
@@ -542,7 +542,7 @@ actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConnection {
     /// Prints what its script would for the processes set on this Host.
     private func runWindowsProcessRead(_ command: String) throws -> GitExecResult {
         log.append("windows-process-read")
-        let body = try HerdrCoreWindowsLocatorTests.decoded(command)
+        let body = try WindowsPowerShellTestSupport.decoded(command)
         scripts.append(body)
         if let windowsProcessAnswer { return windowsProcessAnswer }
         return GitExecResult(
@@ -635,7 +635,7 @@ actor ScriptedCoreHost: HerdrCoreHostConnection, ServerKindDetectionConnection {
 
     private func runWindowsServerKindDetection(_ command: String) throws -> GitExecResult {
         log.append("windows-detection")
-        let body = try HerdrCoreWindowsLocatorTests.decoded(command)
+        let body = try WindowsPowerShellTestSupport.decoded(command)
         scripts.append(body)
         if let detectionFailure { throw detectionFailure }
         let (status, output): (Int32, String) =

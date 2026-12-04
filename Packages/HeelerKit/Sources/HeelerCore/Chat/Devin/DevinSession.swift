@@ -87,7 +87,7 @@ package struct DevinSessionQuery: Encodable, Sendable {
     package func script() throws -> Data {
         guard listing != nil || DevinSession.id(session) != nil, RemoteFilePath.isAcceptable(root),
               root.hasSuffix("/devin/cli"),
-              let file = Bundle.main.url(forResource: "read-session", withExtension: "py", subdirectory: "devin")
+              let file = HeelerBundledScript.url(subdirectory: "devin", name: "read-session", extension: "py")
         else { throw TransportError.hostStoreUnreadable(detail: "Invalid Devin session store") }
         let argument = try JSONEncoder().encode(self).base64EncodedString()
         var script = Data("python3 - '\(argument)' <<'HEELER_DEVIN_STORE'\n".utf8)

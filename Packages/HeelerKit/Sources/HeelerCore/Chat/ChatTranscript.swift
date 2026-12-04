@@ -46,6 +46,19 @@ package enum ChatAgentActivity: Sendable, Equatable {
     case working
     case blocked
     case unknown
+
+    package init(_ status: AgentStatus?) {
+        guard let status else {
+            self = .unknown
+            return
+        }
+        switch status {
+        case .idle, .done: self = .idle
+        case .working: self = .working
+        case .blocked: self = .blocked
+        default: self = .unknown
+        }
+    }
 }
 
 /// A stable identity for one item in a conversation. Adapters derive it from

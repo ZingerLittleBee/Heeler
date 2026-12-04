@@ -21,7 +21,7 @@ struct HostProcessReaderWindowsTests {
         descendantsOf: "7868")
 
     private func decoded(_ request: HostProcessReader.Request) throws -> String {
-        try HerdrCoreWindowsLocatorTests.decoded(HostProcessReader.windowsCommand(request, nonce: Self.nonce))
+        try WindowsPowerShellTestSupport.decoded(HostProcessReader.windowsCommand(request, nonce: Self.nonce))
     }
 
     @Test("The largest read a binder asks for fits what cmd.exe takes, and a larger one is refused")

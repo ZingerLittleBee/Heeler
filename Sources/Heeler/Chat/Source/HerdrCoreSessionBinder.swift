@@ -1,33 +1,5 @@
 import Foundation
 
-/// What a check of a herdr-core Agent's process found (ADR 0034).
-enum ChatSessionEvidence: Equatable, Sendable {
-    /// `transcriptRoot` is the Agent's own config dir, which its Transcript and
-    /// session folders are under, or the exact session folder Droid's hook reported. `directory` is where the program says it
-    /// started the session, when it says. A program that keeps no Transcript
-    /// file has no root.
-    case bound(sessionID: String, transcriptRoot: String?, directory: String?)
-    /// The user confirmed this conversation from candidates, with nothing on the
-    /// Host showing it, so a send guard watches it. A Pi Heeler started with
-    /// `--session-id` reads the same: its launch hint keeps that id after `/new`
-    /// moves Pi on in the same process, which nothing on the Host shows either.
-    case picked(sessionID: String, transcriptRoot: String?)
-    /// A pick's label or a Pi's launch hint stands, and this check could not see
-    /// the process to hold it against. Nothing says the pick is wrong, so a Chat
-    /// following it keeps the conversation and sends nothing until a check can say.
-    case pickUnconfirmed(ChatUnavailableReason)
-    /// A Chat following a pick takes this as the pick's end.
-    case unavailable(ChatUnavailableReason)
-    /// Heeler's own launch has not shown the core its program yet, so there is
-    /// nothing to bind or to say about it. Chat keeps looking, and the core's sample
-    /// of the program, a foreground event, brings the next check.
-    case launching
-
-    var leavesItToAPick: Bool {
-        if case .unavailable(let reason) = self { reason.leavesItToAPick } else { false }
-    }
-}
-
 /// A `heeler.*` label naming a session (ADR 0034). It is a hint: anything may
 /// write a label, and one outlives the process that wrote it, so it counts only
 /// for the process it names, by pid and process start.

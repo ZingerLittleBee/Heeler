@@ -123,7 +123,7 @@ final actor ScriptedRexHost: RexHostConnection {
     /// Only the Rex probe's PowerShell, which prints `probe` as a Windows Host would.
     func runWindowsCommand(_ command: String, for purpose: WindowsHostExec) async throws -> GitExecResult {
         log.append("windows")
-        guard let probe, let body = try? HerdrCoreWindowsLocatorTests.decoded(command),
+        guard let probe, let body = try? WindowsPowerShellTestSupport.decoded(command),
             let nonce = Self.nonce(in: body, before: " rex begin'")
         else { throw TransportError.hostFeatureUnavailable(feature: "Windows commands") }
         let printed = (["", "\(nonce) rex begin"] + probe + ["", "\(nonce) rex end"]).joined(separator: "\n") + "\n"

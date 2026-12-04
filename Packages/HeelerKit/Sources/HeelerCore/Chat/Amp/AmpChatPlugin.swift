@@ -180,7 +180,7 @@ package struct AmpPluginLocation: Identifiable, Equatable, Sendable {
     package var pluginPath: String { "\(directory)/heeler-chat.js" }
 
     package static func bundledContents() throws -> Data {
-        guard let url = Bundle.main.url(forResource: "heeler-chat", withExtension: "js", subdirectory: "amp") else {
+        guard let url = HeelerBundledScript.url(subdirectory: "amp", name: "heeler-chat", extension: "js") else {
             throw AmpChatProblem.incompatible
         }
         return try Data(contentsOf: url)

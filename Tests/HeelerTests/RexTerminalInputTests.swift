@@ -229,9 +229,9 @@ struct RexTerminalInputTests {
         let store = try await openPainted(rig, session: session, input: input)
 
         type("l", into: input)
-        for answer in RexTerminalKeyReaderTests.labAnswers { _ = input.send(Data(answer.utf8)) }
+        for answer in RexTerminalQueryAnswerFixtures.labAnswers { _ = input.send(Data(answer.utf8)) }
         type("s", into: input)
-        for answer in RexTerminalKeyReaderTests.otherAnswers { _ = input.send(Data(answer.utf8)) }
+        for answer in RexTerminalQueryAnswerFixtures.otherAnswers { _ = input.send(Data(answer.utf8)) }
         type("\r", into: input)
         try await waitUntil("the keys") { await sent(control) == [.text("ls\r")] }
         try await Task.sleep(for: .milliseconds(50))

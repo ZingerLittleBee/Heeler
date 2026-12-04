@@ -235,17 +235,6 @@ protocol ConsoleHostProjection: AnyObject, Sendable {
 }
 
 /// What a checked Composer Send came to. The Composer shows each case itself.
-enum CheckedSendOutcome: Equatable, Sendable {
-    /// The paste and the submit key both left, in that order.
-    case submitted
-    /// Nothing more goes out, and the draft comes back with this.
-    case refused(ComposerRefusal)
-    /// Nothing left Heeler, so sending again is safe.
-    case failed(String)
-    /// A step got no answer and may still reach the program.
-    case outcomeUnknown
-}
-
 /// Composer Send a projection checks itself, in place of `promptAgent`.
 @MainActor
 protocol CheckedComposerSend: AnyObject {

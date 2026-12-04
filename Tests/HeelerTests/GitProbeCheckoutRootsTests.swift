@@ -130,7 +130,7 @@ struct GitProbeCheckoutRootsTests {
     // MARK: Native Windows
 
     private func windowsScript(_ directories: [String]) throws -> String {
-        try HerdrCoreWindowsLocatorTests.decoded(
+        try WindowsPowerShellTestSupport.decoded(
             GitProbe.windowsCheckoutRootsCommand(directories: directories, nonce: nonce))
     }
 

@@ -63,7 +63,7 @@ struct HerdrCoreWindowsSessionBinderTests {
                     let nonce = "0123456789abcdef01234567"
                     let command = try HostProcessReader.windowsCommand(request, nonce: nonce)
                     #expect(command.utf8.count <= HostProcessReader.windowsCommandLimit)
-                    let script = try HerdrCoreWindowsLocatorTests.decoded(command)
+                    let script = try WindowsPowerShellTestSupport.decoded(command)
                     await execs.add(script)
                     return try HostProcessReader.parseWindows(
                         stdout: Data(table.output(forScript: script).utf8), nonce: nonce, request: request)

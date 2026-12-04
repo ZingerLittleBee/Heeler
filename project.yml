@@ -170,6 +170,8 @@ targets:
     dependencies:
       - package: HeelerKit
         product: HeelerCore
+      - package: HeelerKit
+        product: HeelerChatCore
       - package: HeelerSSH
       - package: HeelerOverlay
       - package: GhosttyTerminal
@@ -277,6 +279,7 @@ targets:
         type: folder
         buildPhase: resources
       - path: Packages/HeelerKit/Tests/HeelerCoreTestSupport
+      - path: Packages/HeelerKit/Tests/HeelerChatCoreTestSupport
       # Shared Pairing Code vectors (ADR 0007): the same file the Node plugin
       # tests consume, bundled so the Swift tests cannot drift from it.
       - path: plugin/test-vectors/pairing-code-v1.json
@@ -349,6 +352,8 @@ targets:
       - target: Heeler
       - package: HeelerKit
         product: HeelerCore
+      - package: HeelerKit
+        product: HeelerChatCore
       - package: HeelerSSH
       - package: HeelerOverlay
       - package: GhosttyTerminal
@@ -371,6 +376,8 @@ targets:
       - target: Heeler
       - package: HeelerKit
         product: HeelerCore
+      - package: HeelerKit
+        product: HeelerChatCore
       - package: HeelerSSH
       # Rex terminal streams are compared through Heeler's own emulator.
       - package: GhosttyTerminal

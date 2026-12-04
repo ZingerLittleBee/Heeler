@@ -194,16 +194,7 @@ enum HerdrCoreLaunch {
 
     /// From OpenCode's own words, `opencode v2.0.32` or `1.19.5`.
     static func openCodeRelease(version: String?) -> (major: Int, minor: Int)? {
-        guard let version else { return nil }
-        for word in version.split(whereSeparator: \.isWhitespace) {
-            let number = word.drop { $0 == "v" || $0 == "V" }
-            let parts = number.split(separator: ".", omittingEmptySubsequences: false)
-            guard parts.count >= 2, let major = Int(parts[0]),
-                let minor = Int(parts[1].prefix(while: \.isNumber))
-            else { continue }
-            return (major, minor)
-        }
-        return nil
+        OpenCodePluginEdit.openCodeRelease(version: version)
     }
 
     /// OpenCode's own form, `ses_` with an inverted time so newer sorts first.
