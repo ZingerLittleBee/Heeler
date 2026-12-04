@@ -53,6 +53,8 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep **Chat**'s Composer resting at the bottom of the screen when no keyboard is shown by ignoring non-local keyboard notifications, settling zero-height and completed keyboard frame/hide transitions, re-checking keyboard geometry after scene activation, and avoiding an extra input-view reload while dismissing the Composer keyboard. (PR #1016)
+- Stop switching from a focused **Chat** session to a **Blocked** session via the bottom switcher from leaving the keyboard grabber, tools, and dismiss buttons visible with no keyboard on screen. (PR #1016)
 - Keep the system keyboard up and responsive when toggling Command Mode (`!`) in **Chat**, avoiding composer view teardown, keyboard dismiss-and-reappear flicker, and full chat surface redraws on each switch. (PR #1018)
 - Preserve cached **Usage Limits** across refreshes instead of overwriting them with mid-refresh snapshots, and show a loading state (**Reading…** with a spinner) instead of **Unavailable** while unread or expired limits are refreshing. (PR #1017)
 - Read where an Agent is now in **Changes** after its shell moves to another directory with `cd` on a Herdr TUI Host: opening Changes, pulling to refresh or **Try Again** checks the Agent's directory, where Changes kept reading the old one until Heeler restarted. (PR #1004)
