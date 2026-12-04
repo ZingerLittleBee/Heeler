@@ -700,8 +700,9 @@ extension ConsoleView {
                         onShowsChanges: { shows in
                             if shows {
                                 agentShowingChanges = id
-                            } else if agentShowingChanges == id {
-                                agentShowingChanges = nil
+                            } else {
+                                if agentShowingChanges == id { agentShowingChanges = nil }
+                                changesDidClose(in: tab)
                             }
                         },
                         onShowsChat: { shows in

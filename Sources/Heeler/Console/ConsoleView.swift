@@ -579,6 +579,11 @@ struct ConsoleView: View {
             })
     }
 
+    func changesDidClose(in tab: ConsoleTab) {
+        guard compactPop.leaving?.tab == tab else { return }
+        compactPop.leaving = nil
+    }
+
     func detailColumnDidDisappear(in tab: ConsoleTab) {
         let leaving = compactPop.leaving
         compactPop.leaving = nil
