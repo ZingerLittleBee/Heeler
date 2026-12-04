@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The Host Helper version this app build bundles.
 enum HostHelperCompatibility {
@@ -35,7 +36,9 @@ struct HostHelperManifest: Codable, Sendable, Equatable {
 /// The Helper's files as the app carries them, a folder resource of the bundle.
 struct HostHelperBundle: Sendable, Equatable {
     static let resourceName = "helper"
-    static let archiveExtension = "lzma"
+    static let archiveExtension = "zlib"
+
+    private static let loadCache = OSAllocatedUnfairLock<[URL: HostHelperBundle]>(initialState: [:])
 
     enum LoadError: Error, Equatable {
         case missing
@@ -45,41 +48,72 @@ struct HostHelperBundle: Sendable, Equatable {
     let manifest: HostHelperManifest
     let manifestData: Data
     let files: [String: Data]
+    let compressedArchive: Data?
 
-    init(manifest: HostHelperManifest, manifestData: Data, files: [String: Data]) {
+    init(
+        manifest: HostHelperManifest,
+        manifestData: Data,
+        files: [String: Data],
+        compressedArchive: Data? = nil
+    ) {
         self.manifest = manifest
         self.manifestData = manifestData
         self.files = files
+        self.compressedArchive = compressedArchive
+    }
+
+    static func == (lhs: HostHelperBundle, rhs: HostHelperBundle) -> Bool {
+        lhs.manifest == rhs.manifest && lhs.manifestData == rhs.manifestData && lhs.files == rhs.files
+    }
+
+    func encodedCompressedArchive() throws -> Data {
+        if let compressedArchive {
+            return compressedArchive
+        }
+        var entries = files
+        entries[HostHelperScript.manifestFileName] = manifestData
+        guard let packed = PackedResourceArchive.packZlib(entries) else {
+            throw LoadError.unreadable("\(Self.resourceName).\(Self.archiveExtension)")
+        }
+        return packed
     }
 
     static func load(from bundle: Bundle = .main) throws -> HostHelperBundle {
+        let cacheKey = bundle.bundleURL.standardizedFileURL
+        if let cached = loadCache.withLock({ $0[cacheKey] }) {
+            return cached
+        }
+        let loaded: HostHelperBundle
         if let archiveURL = bundle.url(forResource: resourceName, withExtension: archiveExtension) {
-            return try loadArchive(at: archiveURL)
-        }
-        guard let root = bundle.url(forResource: resourceName, withExtension: nil) else {
-            throw LoadError.missing
-        }
-        let manifestData: Data
-        let manifest: HostHelperManifest
-        do {
-            manifestData = try Data(contentsOf: root.appendingPathComponent(HostHelperScript.manifestFileName))
-            manifest = try JSONDecoder().decode(HostHelperManifest.self, from: manifestData)
-        } catch {
-            throw LoadError.unreadable(HostHelperScript.manifestFileName)
-        }
-        var files: [String: Data] = [:]
-        for file in manifest.files {
-            guard let data = try? Data(contentsOf: root.appendingPathComponent(file.path)) else {
-                throw LoadError.unreadable(file.path)
+            loaded = try loadArchive(at: archiveURL)
+        } else {
+            guard let root = bundle.url(forResource: resourceName, withExtension: nil) else {
+                throw LoadError.missing
             }
-            files[file.path] = data
+            let manifestData: Data
+            let manifest: HostHelperManifest
+            do {
+                manifestData = try Data(contentsOf: root.appendingPathComponent(HostHelperScript.manifestFileName))
+                manifest = try JSONDecoder().decode(HostHelperManifest.self, from: manifestData)
+            } catch {
+                throw LoadError.unreadable(HostHelperScript.manifestFileName)
+            }
+            var files: [String: Data] = [:]
+            for file in manifest.files {
+                guard let data = try? Data(contentsOf: root.appendingPathComponent(file.path)) else {
+                    throw LoadError.unreadable(file.path)
+                }
+                files[file.path] = data
+            }
+            loaded = HostHelperBundle(manifest: manifest, manifestData: manifestData, files: files)
         }
-        return HostHelperBundle(manifest: manifest, manifestData: manifestData, files: files)
+        loadCache.withLock { $0[cacheKey] = loaded }
+        return loaded
     }
 
     private static func loadArchive(at url: URL) throws -> HostHelperBundle {
         guard let compressed = try? Data(contentsOf: url),
-            let archive = PackedResourceArchive.unpack(compressed)
+            let archive = PackedResourceArchive.unpackZlib(compressed)
         else {
             throw LoadError.unreadable("\(resourceName).\(archiveExtension)")
         }
@@ -95,7 +129,11 @@ struct HostHelperBundle: Sendable, Equatable {
             }
             files[file.path] = data
         }
-        return HostHelperBundle(manifest: manifest, manifestData: manifestData, files: files)
+        return HostHelperBundle(
+            manifest: manifest,
+            manifestData: manifestData,
+            files: files,
+            compressedArchive: compressed)
     }
 
     /// The subfolders the files sit in, relative to the Helper's root.

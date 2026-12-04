@@ -36,11 +36,13 @@ final class HostHelperStore {
     /// count may hold the Host as it was before that action, whose own read back
     /// has the last word.
     @ObservationIgnored private var actionsDone = 0
-    /// An action has run and the Host has been read back: what else follows the
-    /// Helper should look again.
+    @ObservationIgnored private var syncedTmuxPaths: TmuxPaths?
+    @ObservationIgnored private var syncedRexSocket: RexSocket?
     @ObservationIgnored var onChanged: (@MainActor () -> Void)?
+    @ObservationIgnored var onReadingChanged: (@MainActor (HostHelperReading?) -> Void)?
 
     @ObservationIgnored private let connect: @Sendable () async throws -> any HostHelperConnection
+    @ObservationIgnored private let borrowConnection: @Sendable () async -> (any HostHelperConnection)?
     @ObservationIgnored private let tmuxPaths: @MainActor @Sendable () -> TmuxPaths?
     @ObservationIgnored private let rexSocket: @MainActor @Sendable () -> RexSocket?
     @ObservationIgnored private let bundle: @Sendable () throws -> HostHelperBundle
@@ -50,6 +52,7 @@ final class HostHelperStore {
 
     init(
         connect: @escaping @Sendable () async throws -> any HostHelperConnection,
+        borrowConnection: @escaping @Sendable () async -> (any HostHelperConnection)? = { nil },
         tmuxPaths: @escaping @MainActor @Sendable () -> TmuxPaths? = { nil },
         rexSocket: @escaping @MainActor @Sendable () -> RexSocket? = { nil },
         bundle: @escaping @Sendable () throws -> HostHelperBundle = { try HostHelperBundle.load() },
@@ -60,6 +63,7 @@ final class HostHelperStore {
         undoEdits: @escaping @MainActor @Sendable (any HostServices) async throws -> String? = { _ in nil }
     ) {
         self.connect = connect
+        self.borrowConnection = borrowConnection
         self.tmuxPaths = tmuxPaths
         self.rexSocket = rexSocket
         self.bundle = bundle
@@ -68,8 +72,12 @@ final class HostHelperStore {
         self.undoEdits = undoEdits
     }
 
+    var currentReading: HostHelperReading? {
+        if case .read(let reading) = reading { reading } else { nil }
+    }
+
     var status: HostHelperStatus? {
-        if case .read(let reading) = reading { reading.status } else { nil }
+        currentReading?.status
     }
 
     /// What Host detail's row says.
@@ -144,7 +152,7 @@ final class HostHelperStore {
         let installer = installer(transport)
         do {
             let first = try await installer.readLoadingAgent()
-            await syncTmuxPathsIfInstalled(first, with: installer)
+            await syncTmuxPathsIfInstalled(first, with: installer, over: transport.hostHelperHost)
             guard first.awaitsSecondHealthRead else {
                 if answers(began) { adopt(first) }
                 return nil
@@ -164,46 +172,34 @@ final class HostHelperStore {
         }
     }
 
-    /// Checks the Host over a connection of its own.
     func refresh() async {
         if running == nil { failure = nil }
         let began = actionsDone
         do {
-            let transport = try await connect()
+            let (transport, shouldClose) = try await openConnection()
             await read(over: transport, began: began)
-            try? await transport.close()
+            if shouldClose {
+                try? await transport.close()
+            }
         } catch {
             if answers(began) { forgetReading(.unavailable(message: Self.message(for: error))) }
         }
     }
 
-    /// Writes nothing until the sheet has listed what it will write. With no list
-    /// showing, this only tries again to make one.
     func install() async {
         guard plan != nil else {
             await listInstall()
             return
         }
-        let readPaths = tmuxPaths
-        let readSocket = rexSocket
-        await perform(.install) { installer, reading, bundle, _ in
-            let paths = await readPaths()
-            let socket = await readSocket()
-            _ = try await installer.install(
-                over: reading, bundle: try bundle(), tmuxPaths: paths, rexSocket: socket)
-        }
+        _ = await performInstall(over: currentReading, requireUpdate: false, repairing: false)
     }
 
-    func updateInstalled(repairing: Bool = false) async {
-        let readPaths = tmuxPaths
-        let readSocket = rexSocket
-        await perform(.install) { installer, reading, bundle, _ in
-            guard reading.installAction == .update || (repairing && reading.installAction == .repair) else { return }
-            let paths = await readPaths()
-            let socket = await readSocket()
-            _ = try await installer.install(
-                over: reading, bundle: try bundle(), tmuxPaths: paths, rexSocket: socket)
-        }
+    @discardableResult
+    func updateInstalled(
+        repairing: Bool = false,
+        over knownReading: HostHelperReading? = nil
+    ) async -> HostHelperReading? {
+        await performInstall(over: knownReading ?? currentReading, requireUpdate: true, repairing: repairing)
     }
 
     func remove() async {
@@ -213,7 +209,11 @@ final class HostHelperStore {
                 try await self.undoEditsGoingWithTheHelper(over: services)
             }
         }
-        if failure == nil { failure = editsLeft }
+        if failure == nil {
+            syncedTmuxPaths = nil
+            syncedRexSocket = nil
+            failure = editsLeft
+        }
     }
 
     private func undoEditsGoingWithTheHelper(over services: any HostServices) async throws {
@@ -232,9 +232,11 @@ final class HostHelperStore {
         failure = nil
         defer { running = nil }
         do {
-            let transport = try await connect()
+            let (transport, shouldClose) = try await openConnection()
             await read(over: transport)
-            try? await transport.close()
+            if shouldClose {
+                try? await transport.close()
+            }
             failure = planFailure
         } catch {
             failure = String(localized: "Heeler could not connect to the Host, so nothing changed. \(Self.message(for: error))")
@@ -246,21 +248,134 @@ final class HostHelperStore {
         do {
             let installer = installer(transport)
             let read = try await installer.check()
-            await syncTmuxPathsIfInstalled(read, with: installer)
+            await syncTmuxPathsIfInstalled(read, with: installer, over: transport.hostHelperHost)
             if answers(began) { adopt(read) }
         } catch {
             if answers(began) { forgetReading(.unavailable(message: Self.message(for: error))) }
         }
     }
 
-    private func syncTmuxPathsIfInstalled(_ reading: HostHelperReading, with installer: HostHelperInstaller) async {
-        guard running == nil, reading.hasInstalledHelper else { return }
-        if let paths = tmuxPaths() {
-            try? await installer.writeTmuxPaths(paths, over: reading)
+    private func readAfterFailure(over transport: any HostHelperConnection) async {
+        let began = actionsDone
+        do {
+            let read = try await installer(transport).readLoadingAgent()
+            if answers(began) { adopt(read) }
+        } catch {
+            if answers(began) { forgetReading(.unavailable(message: Self.message(for: error))) }
         }
-        if let socket = rexSocket(), !socket.isWindowsPipe {
-            try? await installer.writeRexSocket(socket, over: reading)
+    }
+
+    private func syncTmuxPathsIfInstalled(
+        _ reading: HostHelperReading,
+        with installer: HostHelperInstaller,
+        over host: any HostHelperHost
+    ) async {
+        guard running == nil, reading.hasInstalledHelper, let layout = reading.layout else { return }
+        if let paths = tmuxPaths(), paths != syncedTmuxPaths,
+            let dataHome = reading.probe?.locations.dataHome, !dataHome.isEmpty
+        {
+            let file = TmuxClaudeCodeHooks.storedPathsFile(dataHome: dataHome, paths: paths)
+            let expected = TmuxClaudeCodeHooks.storedPaths(paths)
+            if (try? await host.readHostHelperFile(at: file, privateDirectory: layout.directory)) == expected {
+                syncedTmuxPaths = paths
+            } else {
+                do {
+                    try await installer.writeTmuxPaths(paths, over: reading)
+                    syncedTmuxPaths = paths
+                } catch {}
+            }
         }
+        if let socket = rexSocket(), !socket.isWindowsPipe, socket != syncedRexSocket,
+            let expected = HostHelperScript.storedRexSocket(socket)
+        {
+            let file = "\(layout.directory)/rex/socket.json"
+            if (try? await host.readHostHelperFile(at: file, privateDirectory: layout.directory)) == expected {
+                syncedRexSocket = socket
+            } else {
+                do {
+                    try await installer.writeRexSocket(socket, over: reading)
+                    syncedRexSocket = socket
+                } catch {}
+            }
+        }
+    }
+
+    private func openConnection() async throws -> (transport: any HostHelperConnection, shouldClose: Bool) {
+        if let borrowed = await borrowConnection() {
+            return (borrowed, false)
+        }
+        return (try await connect(), true)
+    }
+
+    private func performInstall(
+        over knownReading: HostHelperReading?,
+        requireUpdate: Bool,
+        repairing: Bool
+    ) async -> HostHelperReading? {
+        guard running == nil else { return currentReading }
+        if requireUpdate, let knownReading,
+            knownReading.installAction != .update && !(repairing && knownReading.installAction == .repair)
+        {
+            adopt(knownReading)
+            return knownReading
+        }
+        running = .install
+        failure = nil
+        defer { running = nil }
+        let transport: any HostHelperConnection
+        let shouldClose: Bool
+        do {
+            (transport, shouldClose) = try await openConnection()
+        } catch {
+            failure = String(localized: "Heeler could not connect to the Host, so nothing changed. \(Self.message(for: error))")
+            return nil
+        }
+        let installer = installer(transport)
+        let paths = tmuxPaths()
+        let socket = rexSocket()
+        var effectiveReading = knownReading
+        var installedReading: HostHelperReading?
+        var didInstall = false
+        do {
+            if requireUpdate, effectiveReading == nil {
+                var current = try await installer.read()
+                if current.installAction != .update && !(repairing && current.installAction == .repair) {
+                    current = try await installer.confirmingHealth(of: current)
+                }
+                effectiveReading = current
+                if current.installAction != .update && !(repairing && current.installAction == .repair) {
+                    installedReading = current
+                }
+            }
+            if installedReading == nil {
+                let installed = try await installer.install(
+                    over: effectiveReading,
+                    bundle: try bundle(),
+                    tmuxPaths: paths,
+                    rexSocket: socket)
+                installedReading = try await installer.confirmingHealth(of: installed)
+                didInstall = true
+            }
+        } catch {
+            failure = Self.message(for: error)
+        }
+        actionsDone += 1
+        if let installedReading {
+            if didInstall {
+                syncedTmuxPaths = paths
+                syncedRexSocket = socket.flatMap { $0.isWindowsPipe ? nil : $0 }
+            }
+            adopt(installedReading)
+        } else {
+            await readAfterFailure(over: transport)
+        }
+        if shouldClose {
+            try? await transport.close()
+        }
+        let result = currentReading
+        onChanged?()
+        onReadingChanged?(result)
+        return result
     }
 
     private func answers(_ began: Int) -> Bool {
@@ -280,16 +395,12 @@ final class HostHelperStore {
         }
     }
 
-    /// The file list came from the reading, so it goes with it.
     private func forgetReading(_ replacement: Reading) {
         reading = replacement
         plan = nil
         planFailure = nil
     }
 
-    /// Works from what the Host says now, not what the sheet last read: another
-    /// device may have installed a newer Helper since. The Host is read again
-    /// afterwards either way, since a failed step may have changed it.
     private func perform(
         _ action: Action,
         _ work: @escaping @Sendable (
@@ -301,8 +412,9 @@ final class HostHelperStore {
         failure = nil
         defer { running = nil }
         let transport: any HostHelperConnection
+        let shouldClose: Bool
         do {
-            transport = try await connect()
+            (transport, shouldClose) = try await openConnection()
         } catch {
             failure = String(localized: "Heeler could not connect to the Host, so nothing changed. \(Self.message(for: error))")
             return
@@ -315,8 +427,12 @@ final class HostHelperStore {
         }
         actionsDone += 1
         await read(over: transport)
-        try? await transport.close()
+        if shouldClose {
+            try? await transport.close()
+        }
+        let result = currentReading
         onChanged?()
+        onReadingChanged?(result)
     }
 
     private func installer(_ transport: any HostHelperConnection) -> HostHelperInstaller {

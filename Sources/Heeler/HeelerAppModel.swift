@@ -116,12 +116,24 @@ final class HeelerAppModel {
             ceremony: NotificationRegistrationCeremony(gate: registrationGate), rexBannerDefaults: .standard)
         self.notificationPreferences = notificationPreferences
         notificationPreferences.followSeenMarks(of: console)
+        let refreshHelperMachine: @MainActor @Sendable (HostMachine.ID, HostHelperReading?) -> Void = {
+            [weak hostStore, weak console, weak notificationPreferences] machine, reading in
+            let affectedIDs = (hostStore?.hosts ?? [])
+                .filter { HostMachine.Connection($0) == machine && $0.serverKind.usesHostHelper }
+                .map(\.id)
+            Task {
+                if let reading {
+                    await console?.noteHostHelperReading(reading, for: machine)
+                } else {
+                    await console?.invalidateHostIntegrationCachesNow(for: machine)
+                }
+                guard !affectedIDs.isEmpty else { return }
+                await notificationPreferences?.refresh(affectedIDs)
+            }
+        }
         var hostUpdatesWork = HostUpdatesStore.Work.app(
             console: console,
-            helperDidChange: { [weak console, weak notificationPreferences] in
-                console?.invalidateHostIntegrationCaches()
-                Task { await notificationPreferences?.refresh() }
-            })
+            helperDidChange: refreshHelperMachine)
         let baseUpdatePlugin = hostUpdatesWork.updatePlugin
         hostUpdatesWork.updatePlugin = { [weak console] host in
             let outcome = await baseUpdatePlugin(host)
@@ -139,10 +151,9 @@ final class HeelerAppModel {
             hostUpdates?.noteHelper(reading, for: id)
         }
         hostOnboarding = HostOnboardingDependencies(
-            hostHelperDidChange: { [weak console, weak notificationPreferences, weak hostUpdates] in
-                console?.invalidateHostIntegrationCaches()
-                Task { await notificationPreferences?.refresh() }
-                hostUpdates?.helpersDidChange()
+            hostHelperDidChange: { [weak hostUpdates] machine, reading in
+                hostUpdates?.helperDidChange(on: machine, reading: reading)
+                refreshHelperMachine(machine, reading)
             },
             harnessEdits: console.harnessEdits,
             noteWindowsCore: { [weak console] in console?.noteWindowsCore(on: $0) },
@@ -156,7 +167,11 @@ final class HeelerAppModel {
                 console?.invalidateHostIntegrationCaches(for: id)
                 hostUpdates?.notePlugin(status, for: id)
             },
-            noteRexSocket: { [weak hostStore] id, socket in try? hostStore?.noteRexSocket(socket, for: id) })
+            noteRexSocket: { [weak hostStore] id, socket in try? hostStore?.noteRexSocket(socket, for: id) },
+            borrowHostHelperConnection: { [weak console] host in
+                await console?.liveHostHelperConnection(
+                    for: HostMachine.Connection(host), preferring: host.id)
+            })
         // The in-app foreground banner (#77): presented-Agent suppression
         // reads the key window's Agent at fire time; the preference gate
         // reads the device's opt-in for Rex and the Host's confirmed notify

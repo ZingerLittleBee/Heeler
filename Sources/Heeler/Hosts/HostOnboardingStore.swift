@@ -36,7 +36,7 @@ struct HostOnboardingDependencies: Sendable {
     var knownHosts: any KnownHostsStore = UserDefaultsKnownHostsStore.shared
     var credentials = HostCredentialsProvider()
     /// An action on a Host's Helper has run, so what follows it should look again.
-    var hostHelperDidChange: @MainActor @Sendable () -> Void = {}
+    var hostHelperDidChange: @MainActor @Sendable (HostMachine.ID, HostHelperReading?) -> Void = { _, _ in }
     /// What this device applied, for removing the Helper to undo what goes with it.
     var harnessEdits: HarnessConfigEditStore?
     /// Add Host's detection found a native Windows machine behind this Host, which
@@ -53,6 +53,7 @@ struct HostOnboardingDependencies: Sendable {
     var notePlugin: @MainActor @Sendable (Host.ID, HeelerPluginStatus) -> Void = { _, _ in }
     /// A Rex Host's checks looked its socket up, for the catalog to keep.
     var noteRexSocket: @MainActor @Sendable (Host.ID, RexSocket) -> Void = { _, _ in }
+    var borrowHostHelperConnection: @Sendable (Host) async -> (any HostHelperConnection)? = { _ in nil }
 }
 
 /// Drives one Host's onboarding preflight (#14): resolve credentials,
@@ -130,14 +131,13 @@ final class HostOnboardingStore {
     @ObservationIgnored private var checks: Task<Void, Never>?
     /// Identifies the run whose trust prompts may still be shown.
     @ObservationIgnored private var currentRun = UUID()
-    @ObservationIgnored private let hostHelperDidChange: @MainActor () -> Void
+    @ObservationIgnored private let hostHelperDidChange: @MainActor (HostMachine.ID, HostHelperReading?) -> Void
+    @ObservationIgnored private let borrowHostHelperConnection: @Sendable (Host) async -> (any HostHelperConnection)?
     @ObservationIgnored private let noteTmuxPaths: @MainActor (Host.ID, TmuxPaths) -> Void
     @ObservationIgnored private let notePlugin: @MainActor (Host.ID, HeelerPluginStatus) -> Void
     @ObservationIgnored private let noteRexSocket: @MainActor (Host.ID, RexSocket) -> Void
     @ObservationIgnored private let hostHelperHealthGap: @Sendable () async throws -> Void
     @ObservationIgnored private let harnessEdits: HarnessConfigEditStore?
-    /// A Mac's second health read, which outlives the run that began it and owns
-    /// that run's connection until it ends.
     @ObservationIgnored private(set) var hostHelperConfirmation: Task<Void, Never>?
 
     init(
@@ -149,14 +149,15 @@ final class HostOnboardingStore {
         fingerprintTimeout: Duration = .seconds(60),
         coreHolderRestart: HerdrCoreHolderRestartPolicy = .default,
         sleep: @escaping HerdrCoreHostSession.Sleep = { try await Task.sleep(for: $0) },
-        hostHelperDidChange: @escaping @MainActor () -> Void = {},
+        hostHelperDidChange: @escaping @MainActor (HostMachine.ID, HostHelperReading?) -> Void = { _, _ in },
         hostHelperHealthGap: @escaping @Sendable () async throws -> Void = {
             try await Task.sleep(for: HostHelperLaunchAgent.healthGap)
         },
         harnessEdits: HarnessConfigEditStore? = nil,
         noteTmuxPaths: @escaping @MainActor (Host.ID, TmuxPaths) -> Void = { _, _ in },
         notePlugin: @escaping @MainActor (Host.ID, HeelerPluginStatus) -> Void = { _, _ in },
-        noteRexSocket: @escaping @MainActor (Host.ID, RexSocket) -> Void = { _, _ in }
+        noteRexSocket: @escaping @MainActor (Host.ID, RexSocket) -> Void = { _, _ in },
+        borrowHostHelperConnection: @escaping @Sendable (Host) async -> (any HostHelperConnection)? = { _ in nil }
     ) {
         self.noteTmuxPaths = noteTmuxPaths
         self.notePlugin = notePlugin
@@ -172,6 +173,44 @@ final class HostOnboardingStore {
         self.overlays = overlays
         self.fingerprintTimeout = fingerprintTimeout
         self.hostHelperDidChange = hostHelperDidChange
+        self.borrowHostHelperConnection = borrowHostHelperConnection
+    }
+
+    convenience init(
+        host: Host,
+        connector: any TransportConnector = SSHTransportConnector(),
+        knownHosts: any KnownHostsStore = UserDefaultsKnownHostsStore.shared,
+        credentials: HostCredentialsProvider = HostCredentialsProvider(),
+        overlays: OverlayNetworkRuntime = .shared,
+        fingerprintTimeout: Duration = .seconds(60),
+        coreHolderRestart: HerdrCoreHolderRestartPolicy = .default,
+        sleep: @escaping HerdrCoreHostSession.Sleep = { try await Task.sleep(for: $0) },
+        hostHelperDidChange: @escaping @MainActor () -> Void,
+        hostHelperHealthGap: @escaping @Sendable () async throws -> Void = {
+            try await Task.sleep(for: HostHelperLaunchAgent.healthGap)
+        },
+        harnessEdits: HarnessConfigEditStore? = nil,
+        noteTmuxPaths: @escaping @MainActor (Host.ID, TmuxPaths) -> Void = { _, _ in },
+        notePlugin: @escaping @MainActor (Host.ID, HeelerPluginStatus) -> Void = { _, _ in },
+        noteRexSocket: @escaping @MainActor (Host.ID, RexSocket) -> Void = { _, _ in },
+        borrowHostHelperConnection: @escaping @Sendable (Host) async -> (any HostHelperConnection)? = { _ in nil }
+    ) {
+        self.init(
+            host: host,
+            connector: connector,
+            knownHosts: knownHosts,
+            credentials: credentials,
+            overlays: overlays,
+            fingerprintTimeout: fingerprintTimeout,
+            coreHolderRestart: coreHolderRestart,
+            sleep: sleep,
+            hostHelperDidChange: { _, _ in hostHelperDidChange() },
+            hostHelperHealthGap: hostHelperHealthGap,
+            harnessEdits: harnessEdits,
+            noteTmuxPaths: noteTmuxPaths,
+            notePlugin: notePlugin,
+            noteRexSocket: noteRexSocket,
+            borrowHostHelperConnection: borrowHostHelperConnection)
     }
 
     /// Runs the preflight once: connect + ping, rendered into `report`.
@@ -530,6 +569,8 @@ final class HostOnboardingStore {
         let knownHosts = knownHosts
         let credentials = credentials
         let overlays = overlays
+        let borrow = borrowHostHelperConnection
+        let onChanged = hostHelperDidChange
         let store = HostHelperStore(
             connect: { [weak self] in
                 let host = await MainActor.run { self?.host ?? initialHost }
@@ -553,13 +594,20 @@ final class HostOnboardingStore {
                 }
                 return try await connector.connectCore(settings: settings)
             },
+            borrowConnection: { [weak self] in
+                let host = await MainActor.run { self?.host ?? initialHost }
+                return await borrow(host)
+            },
             tmuxPaths: { [weak self] in self?.host.tmuxPaths ?? initialHost.tmuxPaths },
             rexSocket: { [weak self] in self?.host.rexSocket ?? initialHost.rexSocket },
             healthGap: hostHelperHealthGap,
             undoEdits: { [harnessEdits, hostID = initialHost.id] services in
                 try await harnessEdits?.undoEditsGoingWithTheHelper(on: hostID, over: services)
             })
-        store.onChanged = hostHelperDidChange
+        store.onReadingChanged = { [weak self] reading in
+            let machine = HostMachine.Connection(self?.host ?? initialHost)
+            onChanged(machine, reading)
+        }
         return store
     }
 

@@ -488,11 +488,11 @@ struct HostHelperScript: Sendable, Equatable {
         ]
     }
 
-    /// Prints `$__h_print` without its nested dictionaries, whose values, the
-    /// service's environment among them, never leave the Host.
     private static func ownFieldsOfPrint(prefix: String) -> String {
-        "printf '%s\\n' \"$__h_print\" | while IFS= read -r __h_line; do "
-            + "case \"$__h_line\" in \"\t\t\"*) ;; *) printf '\(prefix)%s\\n' \"$__h_line\" ;; esac; done"
+        if prefix.isEmpty {
+            return "printf '%s\\n' \"$__h_print\" | sed '/^\t\t/d'"
+        }
+        return "printf '%s\\n' \"$__h_print\" | sed -e '/^\t\t/d' -e 's/^/\(prefix)/'"
     }
 
     /// The Node.js a loaded LaunchAgent would start next, from `launchctl print`.
@@ -529,7 +529,6 @@ struct HostHelperScript: Sendable, Equatable {
         "__h_user=$(id -un)",
         "printf 'user %s\\n' \"$__h_user\"",
     ] + locations + [
-        "( \(NodeToolchainProbe.nodeOnlyScript) )",
         nodeGoneFunction,
         "if [ \"$__h_kernel\" = Darwin ]; then",
         "__h_uid=$(id -u)",
@@ -540,8 +539,6 @@ struct HostHelperScript: Sendable, Equatable {
         ownFieldsOfPrint(prefix: "launchd "),
         "__h_service_node=$(printf '%s\\n' \"$__h_print\" | \(programOfPrint))",
         "else",
-        // A user who has never logged in through logind has no record to show,
-        // and the file is what logind itself keeps.
         "__h_linger=$(loginctl show-user \"$__h_user\" -p Linger 2>/dev/null)",
         "case \"$__h_linger\" in Linger=yes) printf 'linger yes\\n';; Linger=no) printf 'linger no\\n';; "
             + "*) if [ -e \"/var/lib/systemd/linger/$__h_user\" ]; then printf 'linger yes\\n'; "
@@ -553,10 +550,12 @@ struct HostHelperScript: Sendable, Equatable {
         "__h_service_node=$(\(programOfUnit))",
         "fi",
         "if __h_node_gone \"$__h_service_node\"; then printf '\(serviceNodeGoneLine)\\n'; fi",
+        "( \(NodeToolchainProbe.nodeOnlyScript(preferredPathVars: ["__h_service_node"])) )",
         "__h_dir=\"$__h_data/\(helperDirectorySuffix)\"",
         "__h_app=\"$__h_dir/\(appFolderName)\"",
         "__h_hex() { od -An -v -tx1 \"$1\" | tr -d ' \\n'; }",
         "if [ -f \"$__h_dir/\(recordFileName)\" ]; then printf 'record %s\\n' \"$(__h_hex \"$__h_dir/\(recordFileName)\")\"; fi",
+        "if [ -f \"$__h_dir/ready.json\" ]; then printf 'ready %s\\n' \"$(tr -d '\\r\\n' < \"$__h_dir/ready.json\" 2>/dev/null)\"; fi",
         "for __h_left in \"$__h_dir\"/\(stagingPrefix)* \"$__h_dir\"/\(appFolderName).old-* "
             + "\"$__h_dir\"/\(recordFileName)\(temporarySuffix)*; do "
             + "if [ -e \"$__h_left\" ] || [ -h \"$__h_left\" ]; then printf '\(leftoverLine)\\n'; break; fi; done",
@@ -565,6 +564,16 @@ struct HostHelperScript: Sendable, Equatable {
         "if [ -d \"$__h_app\" ]; then",
     ] + hashes(under: "\"$__h_app\"") + [
         "fi",
+        "__h_ext() { if [ -e \"$1/\(extensionFileName)\" ]; then printf 'ext 1 %s\\n' \"$1\"; else printf 'ext 0 %s\\n' \"$1\"; fi; }",
+        "__h_ext \"$HOME/.pi/agent/\(extensionFolderName)\"",
+        "__h_ext \"$HOME/.omp/agent/\(extensionFolderName)\"",
+        "if [ -d \"$HOME/.omp/profiles\" ]; then "
+            + "for __h_pd in \"$HOME/.omp/profiles\"/*; do "
+            + "[ -d \"$__h_pd\" ] || continue; "
+            + "__h_pn=\"${__h_pd##*/}\"; "
+            + "case \"$__h_pn\" in default|*[!a-z0-9._-]*|*.) continue ;; [a-z0-9]*) ;; *) continue ;; esac; "
+            + "[ \"${#__h_pn}\" -le 64 ] || continue; "
+            + "__h_ext \"$__h_pd/agent/\(extensionFolderName)\"; done; fi",
     ]
 }
 
@@ -736,12 +745,22 @@ struct HostHelperProbe: Sendable, Equatable {
     }
 
     init(stdout: Data, nonce: String) throws {
+        struct ReadyMarker: Decodable {
+            let pid: Int
+            let version: String
+        }
+        struct ManifestHeader: Decodable {
+            let version: String
+        }
         let lines = try Self.framedLines(stdout: stdout, nonce: nonce)
         self.init(locations: try Self.parseLocations(lines))
         var unit: [String: String] = [:]
         var unitReachable = false
         var launchdExit: Int32?
         var launchdLines: [String] = []
+        var launchdReady = false
+        var readyMarker: ReadyMarker?
+        var parsedExtensionFolders: [ExtensionFolder] = []
         for line in lines {
             let (key, value) = Self.split(line)
             switch key {
@@ -751,6 +770,9 @@ struct HostHelperProbe: Sendable, Equatable {
             case "launch-agent-file": launchAgentFilePresent = true
             case "launchd-exit": launchdExit = Int32(value)
             case "launchd": launchdLines.append(value)
+            case "launchd-ready": launchdReady = value == "1"
+            case "ready":
+                readyMarker = try? JSONDecoder().decode(ReadyMarker.self, from: Data(value.utf8))
             case "node": node = .found(path: value)
             case "node-old": node = .tooOld(version: value)
             case "node-missing": node = .missing
@@ -769,8 +791,19 @@ struct HostHelperProbe: Sendable, Equatable {
             case "hash":
                 let pair = value.split(separator: " ", maxSplits: 1)
                 if pair.count == 2 { hashes[String(pair[1])] = String(pair[0]) }
+            case "ext":
+                let pair = value.split(separator: " ", maxSplits: 1)
+                if pair.count == 2 {
+                    let path = String(pair[1])
+                    if path.hasPrefix("/") {
+                        parsedExtensionFolders.append(ExtensionFolder(path: path, installed: pair[0] == "1"))
+                    }
+                }
             default: break
             }
+        }
+        if !parsedExtensionFolders.isEmpty {
+            extensionFolders = parsedExtensionFolders
         }
         if unitReachable {
             health = HostHelperHealth(
@@ -780,8 +813,21 @@ struct HostHelperProbe: Sendable, Equatable {
                 restarts: Int(unit["NRestarts"] ?? "") ?? 0)
         }
         if let launchdExit {
-            health = HostHelperHealth(
+            var launchdHealth = HostHelperHealth(
                 launchctlPrint: launchdLines.joined(separator: "\n"), exitStatus: launchdExit)
+            if launchdHealth.activeState == "running", let pid = launchdHealth.launchd?.pid {
+                if launchdReady {
+                    launchdHealth.launchd?.staysRunning = true
+                } else if let ready = readyMarker,
+                    ready.pid == pid,
+                    let manifestData = manifest,
+                    let manifestHeader = try? JSONDecoder().decode(ManifestHeader.self, from: manifestData),
+                    manifestHeader.version == ready.version
+                {
+                    launchdHealth.launchd?.staysRunning = true
+                }
+            }
+            health = launchdHealth
         }
     }
 
@@ -897,4 +943,593 @@ enum HostHelperUnit {
             .replacingOccurrences(of: "$", with: "$$")
         return "\"\(escaped)\""
     }
+}
+
+struct HostHelperFastInstallHeader: Codable, Sendable, Equatable {
+    var nonce: String
+    var bundledVersion: String
+    var hintNodePath: String?
+    var tmuxSocketName: String?
+    var tmuxPathsJSON: String?
+    var rexSocketJSON: String?
+}
+
+struct HostHelperBinaryScript: Sendable, Equatable {
+    enum Step: Sendable, Equatable {
+        case fastInstall
+    }
+
+    let step: Step
+    let nonce: String
+    let command: String
+
+    static func fastInstall(nonce: String, hintNodePath: String?) -> HostHelperBinaryScript {
+        let qNonce = HostHelperScript.quote(nonce)
+        let qHint = HostHelperScript.quote(hintNodePath ?? "")
+        let qUnit = HostHelperScript.unitName
+        let qLabel = HostHelperLaunchAgent.label
+        let nodeSearch = NodeToolchainProbe.nodeOnlyScript(preferredPathVars: ["__h_hint", "__h_service_node"])
+        let lines = [
+            "LC_ALL=C; export LC_ALL",
+            "umask 077",
+            "printf '%s begin\\n' \(qNonce)",
+            "__h_kernel=$(uname -s </dev/null)",
+            "case \"$__h_kernel\" in Darwin|Linux) ;; *) cat >/dev/null 2>&1; printf 'fast-error unsupported-platform %s\\n' \"$__h_kernel\"; printf '%s end\\n' \(qNonce); exit 0 ;; esac",
+            "if [ \"$__h_kernel\" = Linux ] && ! command -v systemctl >/dev/null 2>&1; then cat >/dev/null 2>&1; printf 'fast-error no-systemd\\n'; printf '%s end\\n' \(qNonce); exit 0; fi",
+            "__h_hint=\(qHint)",
+            "if [ \"$__h_kernel\" = Darwin ]; then "
+                + "__h_service_node=$(launchctl print \"user/$(id -u </dev/null)/\(qLabel)\" </dev/null 2>/dev/null | sed -n 's/^\tprogram = //p'); "
+                + "else case \"$XDG_CONFIG_HOME\" in /*) __h_config=\"$XDG_CONFIG_HOME\";; *) __h_config=\"$HOME/.config\";; esac; "
+                + "__h_service_node=$(sed -n 's/^ExecStart=\"\\(.*\\)\" \".*$/\\1/p' \"$__h_config/systemd/user/\(qUnit)\" </dev/null 2>/dev/null | sed 's/%%/%/g; s/\\$\\$/$/g'); fi",
+            "__h_find_node() ( \(nodeSearch) )",
+            "__h_node_line=$(__h_find_node </dev/null)",
+            "case \"$__h_node_line\" in "
+                + "\"node \"*) __h_node=\"${__h_node_line#node }\" ;; "
+                + "\"node-old \"*) cat >/dev/null 2>&1; printf 'fast-error node-old %s\\n' \"${__h_node_line#node-old }\"; printf '%s end\\n' \(qNonce); exit 0 ;; "
+                + "*) cat >/dev/null 2>&1; printf 'fast-error node-missing\\n'; printf '%s end\\n' \(qNonce); exit 0 ;; esac",
+            "__H_NODE=\"$__h_node\" \"$__h_node\" -e \(HostHelperScript.quote(fastInstallNodeSource))",
+            "__h_status=$?",
+            "printf '%s end\\n' \(qNonce)",
+            "exit \"$__h_status\"",
+        ]
+        return HostHelperBinaryScript(step: .fastInstall, nonce: nonce, command: lines.joined(separator: "\n"))
+    }
+
+    static func fastInstallInput(header: HostHelperFastInstallHeader, compressedArchive: Data) throws -> Data {
+        let headerData = try JSONEncoder().encode(header)
+        var payload = Data(capacity: 4 + headerData.count + compressedArchive.count)
+        var headerLength = UInt32(headerData.count).bigEndian
+        withUnsafeBytes(of: &headerLength) { payload.append(contentsOf: $0) }
+        payload.append(headerData)
+        payload.append(compressedArchive)
+        return payload
+    }
+
+    private static let fastInstallNodeSource = ###"""
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const crypto = require('node:crypto');
+const cp = require('node:child_process');
+
+const rawIn = fs.readFileSync(0);
+
+(async () => {
+  process.umask(0o077);
+  if (rawIn.length < 4) throw new Error('truncated header');
+  const hdrLen = rawIn.readUInt32BE(0);
+  if (rawIn.length < 4 + hdrLen) throw new Error('truncated payload');
+  const cfg = JSON.parse(rawIn.subarray(4, 4 + hdrLen).toString('utf8'));
+  const archiveZlib = rawIn.subarray(4 + hdrLen);
+
+  const sanitize = (s) => String(s || '').replace(/[\r\n]+/g, ' ').trim();
+  const fail = (kind, detail) => {
+    const msg = sanitize(detail);
+    process.stdout.write(msg ? 'fast-error ' + kind + ' ' + msg + '\n' : 'fast-error ' + kind + '\n');
+    process.exit(0);
+  };
+
+  const isDarwin = process.platform === 'darwin';
+  const isLinux = process.platform === 'linux';
+  if (!isDarwin && !isLinux) fail('unsupported-platform', process.platform);
+
+  const nodePath = process.env.__H_NODE || process.execPath;
+  const home = process.env.HOME || os.homedir();
+  const dataHome = isDarwin
+    ? path.join(home, 'Library', 'Application Support')
+    : (process.env.XDG_DATA_HOME && process.env.XDG_DATA_HOME.startsWith('/') ? process.env.XDG_DATA_HOME : path.join(home, '.local', 'share'));
+  const configHome = (process.env.XDG_CONFIG_HOME && process.env.XDG_CONFIG_HOME.startsWith('/'))
+    ? process.env.XDG_CONFIG_HOME
+    : path.join(home, '.config');
+
+  const helperDir = path.join(dataHome, 'heeler', 'host-helper');
+  const appDir = path.join(helperDir, 'app');
+  const recordFile = path.join(helperDir, 'installed.json');
+  const readyFile = path.join(helperDir, 'ready.json');
+  const logFile = path.join(helperDir, 'helper.log');
+  const unitName = 'heeler-host-helper.service';
+  const unitDir = path.join(configHome, 'systemd', 'user');
+  const unitFile = path.join(unitDir, unitName);
+  const wantsDir = path.join(unitDir, 'default.target.wants');
+  const wantsLink = path.join(wantsDir, unitName);
+  const launchAgentLabel = 'dev.bybee.heeler.host-helper';
+  const launchAgentDir = path.join(home, 'Library', 'LaunchAgents');
+  const launchAgentFile = path.join(launchAgentDir, launchAgentLabel + '.plist');
+  const uid = String(process.getuid());
+  let user = '';
+  try { user = os.userInfo().username; } catch { user = process.env.USER || ''; }
+  const launchdEnv = { ...process.env, LC_ALL: 'C' };
+  const systemdEnv = { ...process.env, LC_ALL: 'C', XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || ('/run/user/' + uid) };
+  const launchdDomain = 'user/' + uid;
+  const launchdService = launchdDomain + '/' + launchAgentLabel;
+
+  const runCmd = (cmd, args, env) => cp.spawnSync(cmd, args, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const parseVer = (s) => {
+    if (typeof s !== 'string') return null;
+    const p = s.split('.');
+    if (p.length !== 3) return null;
+    const n = p.map((x) => (/^\d+$/.test(x) ? Number(x) : -1));
+    return n.every((x) => Number.isSafeInteger(x) && x >= 0) ? n : null;
+  };
+  const cmpVer = (a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]);
+  const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+  const existsOrLink = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
+  const deepestFirst = (a, b) => {
+    const da = a.split('/').filter(Boolean).length;
+    const db = b.split('/').filter(Boolean).length;
+    return da === db ? (a < b ? -1 : a > b ? 1 : 0) : db - da;
+  };
+  const takeBack = (dirs) => {
+    for (const d of [...dirs].sort(deepestFirst)) {
+      try { fs.rmdirSync(d); } catch {}
+    }
+  };
+  let tmpSeq = 0;
+  const writeAtomic = (filePath, buf, mode = 0o600) => {
+    const tmp = filePath + '.tmp-' + cfg.nonce + '-' + (++tmpSeq);
+    try {
+      fs.writeFileSync(tmp, buf, { mode });
+      fs.chmodSync(tmp, mode);
+      fs.renameSync(tmp, filePath);
+    } catch (err) {
+      try { fs.unlinkSync(tmp); } catch {}
+      throw err;
+    }
+  };
+  const writeIfChanged = (filePath, buf, mode = 0o600) => {
+    try {
+      const existing = fs.readFileSync(filePath);
+      if (existing.equals(buf)) {
+        try { fs.chmodSync(filePath, mode); } catch {}
+        return false;
+      }
+    } catch {}
+    writeAtomic(filePath, buf, mode);
+    return true;
+  };
+  const walkHashes = (rootDir) => {
+    const map = new Map();
+    const walk = (dir, prefix) => {
+      let entries;
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const e of entries) {
+        const rel = prefix ? prefix + '/' + e.name : e.name;
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walk(full, rel);
+        else if (e.isFile() && rel !== 'manifest.json') map.set(rel, sha256(fs.readFileSync(full)));
+      }
+    };
+    walk(rootDir, '');
+    return map;
+  };
+  const matchesManifest = (map, m) => {
+    if (!m || !Array.isArray(m.files) || map.size !== m.files.length) return false;
+    for (const f of m.files) {
+      if (map.get(f.path) !== f.sha256) return false;
+    }
+    return true;
+  };
+
+  const bundledVer = parseVer(cfg.bundledVersion);
+  if (!bundledVer) throw new Error('invalid bundled version');
+
+  const appExisted = existsOrLink(appDir);
+  let previousRecord = null;
+  try { previousRecord = JSON.parse(fs.readFileSync(recordFile, 'utf8')); } catch {}
+
+  let existingManifestBuf = null;
+  let existingManifest = null;
+  try {
+    existingManifestBuf = fs.readFileSync(path.join(appDir, 'manifest.json'));
+    existingManifest = JSON.parse(existingManifestBuf.toString('utf8'));
+  } catch {}
+
+  const installedVer = existingManifest ? parseVer(existingManifest.version) : null;
+  if (installedVer && cmpVer(installedVer, bundledVer) > 0) {
+    fail('newer', existingManifest.version);
+  }
+
+  let entries;
+  try {
+    const inflated = zlib.inflateRawSync(archiveZlib);
+    entries = new Map();
+    let off = 0;
+    while (off < inflated.length) {
+      if (off + 4 > inflated.length) throw new Error('corrupt archive');
+      const nLen = inflated.readUInt32BE(off); off += 4;
+      if (off + nLen > inflated.length) throw new Error('corrupt archive');
+      const name = inflated.subarray(off, off + nLen).toString('utf8'); off += nLen;
+      if (off + 4 > inflated.length) throw new Error('corrupt archive');
+      const dLen = inflated.readUInt32BE(off); off += 4;
+      if (off + dLen > inflated.length) throw new Error('corrupt archive');
+      const data = inflated.subarray(off, off + dLen); off += dLen;
+      if (!name || name.startsWith('/') || name.split('/').includes('..')) throw new Error('unsafe archive path');
+      entries.set(name, data);
+    }
+  } catch (err) {
+    fail('step staging', err.message);
+  }
+
+  const bundledManifestBuf = entries.get('manifest.json');
+  const extensionBytes = entries.get('extensions/heeler-session.js');
+  if (!bundledManifestBuf || !extensionBytes) {
+    fail('step staging', 'missing archive entries');
+  }
+  const bundledManifest = JSON.parse(bundledManifestBuf.toString('utf8'));
+
+  let replacesHelper = true;
+  let finalHashes = null;
+  let finalManifestBuf = null;
+  if (installedVer && cmpVer(installedVer, bundledVer) === 0) {
+    const currentHashes = walkHashes(appDir);
+    if (matchesManifest(currentHashes, bundledManifest)) {
+      replacesHelper = false;
+      finalHashes = currentHashes;
+      finalManifestBuf = existingManifestBuf;
+    }
+  }
+
+  const profileRe = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+  const profilesDir = path.join(home, '.omp', 'profiles');
+  let profileNames = [];
+  try {
+    profileNames = fs.readdirSync(profilesDir)
+      .filter((n) => profileRe.test(n) && !n.endsWith('.') && n !== 'default')
+      .filter((n) => { try { return fs.statSync(path.join(profilesDir, n)).isDirectory(); } catch { return false; } })
+      .sort();
+  } catch {}
+  const extensionFolders = [
+    path.join(home, '.pi', 'agent', 'extensions'),
+    path.join(home, '.omp', 'agent', 'extensions'),
+    ...profileNames.map((n) => path.join(profilesDir, n, 'agent', 'extensions')),
+  ];
+  const extensionFiles = extensionFolders.map((f) => path.join(f, 'heeler-session.js'));
+  const tmuxPathsFile = (cfg.tmuxSocketName && cfg.tmuxPathsJSON)
+    ? path.join(helperDir, 'tmux', cfg.tmuxSocketName, 'paths.json')
+    : null;
+  const rexSocketFile = cfg.rexSocketJSON
+    ? path.join(helperDir, 'rex', 'socket.json')
+    : null;
+
+  const deepestTargets = [helperDir, isDarwin ? launchAgentDir : wantsDir, ...extensionFolders];
+  if (tmuxPathsFile) deepestTargets.push(path.dirname(tmuxPathsFile));
+  if (rexSocketFile) deepestTargets.push(path.dirname(rexSocketFile));
+  const chain = [];
+  const seenChain = new Set();
+  for (const target of deepestTargets) {
+    let cur = '';
+    for (const part of target.split('/').filter(Boolean)) {
+      cur += '/' + part;
+      if (!seenChain.has(cur)) {
+        seenChain.add(cur);
+        chain.push(cur);
+      }
+    }
+  }
+
+  const createdFolders = [];
+  try {
+    for (const dir of chain) {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { mode: 0o700 });
+        createdFolders.push(dir);
+      }
+    }
+    fs.chmodSync(helperDir, 0o700);
+  } catch (err) {
+    takeBack(createdFolders);
+    fail('step folders', err.message);
+  }
+
+  const serviceFiles = isDarwin ? [launchAgentFile] : [unitFile, wantsLink];
+  const outsideFiles = [...serviceFiles, ...extensionFiles];
+  const outsideCreated = createdFolders.filter((f) => f !== helperDir && !f.startsWith(helperDir + '/'));
+  const prevFiles = Array.isArray(previousRecord && previousRecord.files) ? previousRecord.files : [];
+  const prevFolders = Array.isArray(previousRecord && previousRecord.folders) ? previousRecord.folders : [];
+  const recordObj = {
+    files: Array.from(new Set([...prevFiles, ...outsideFiles])).sort(),
+    folders: Array.from(new Set([...prevFolders, ...outsideCreated])).sort(),
+    version: 1,
+  };
+  if (isDarwin) recordObj.launchAgentLabel = launchAgentLabel;
+  else if (previousRecord && typeof previousRecord.launchAgentLabel === 'string') recordObj.launchAgentLabel = previousRecord.launchAgentLabel;
+  const recordBuf = Buffer.from(JSON.stringify(recordObj, null, 2) + '\n', 'utf8');
+  try {
+    writeAtomic(recordFile, recordBuf, 0o600);
+  } catch (err) {
+    takeBack(createdFolders);
+    fail('step record', err.message);
+  }
+
+  const rollbackFirstInstall = () => {
+    if (previousRecord === null && !appExisted) {
+      takeBack(createdFolders.filter((f) => f.startsWith(helperDir + '/')));
+      try {
+        const rem = fs.readdirSync(helperDir).filter((n) => n !== 'installed.json' && n !== 'tmux');
+        if (rem.length === 0 && !existsOrLink(appDir)) {
+          try { fs.unlinkSync(recordFile); } catch {}
+          takeBack([...createdFolders, helperDir]);
+        }
+      } catch {}
+    }
+  };
+
+  let isLoaded = false;
+  if (isDarwin) {
+    isLoaded = runCmd('launchctl', ['print', launchdService], launchdEnv).status === 0;
+  } else {
+    const preShow = runCmd('systemctl', ['--user', 'show', unitName, '-p', 'LoadState'], systemdEnv);
+    isLoaded = preShow.status === 0 && (preShow.stdout || '').includes('LoadState=loaded');
+  }
+  let stoppedAlready = false;
+
+  if (replacesHelper) {
+    const stagingDir = path.join(helperDir, 'staging-' + cfg.nonce);
+    try {
+      for (const name of fs.readdirSync(helperDir)) {
+        if (name.startsWith('staging-') || name.startsWith('app.old-')) {
+          fs.rmSync(path.join(helperDir, name), { recursive: true, force: true });
+        }
+      }
+      fs.mkdirSync(stagingDir, { mode: 0o700 });
+      const madeDirs = new Set([stagingDir]);
+      for (const [rel, data] of entries) {
+        const dest = path.join(stagingDir, rel);
+        const dir = path.dirname(dest);
+        if (!madeDirs.has(dir)) {
+          fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+          madeDirs.add(dir);
+        }
+        fs.writeFileSync(dest, data, { mode: 0o600 });
+      }
+    } catch (err) {
+      try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch {}
+      rollbackFirstInstall();
+      fail('step staging', err.message);
+    }
+
+    const stagedHashes = walkHashes(stagingDir);
+    if (!matchesManifest(stagedHashes, bundledManifest)) {
+      try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch {}
+      rollbackFirstInstall();
+      fail('verification-failed');
+    }
+
+    if (isLoaded) {
+      if (isDarwin) {
+        const bo = runCmd('launchctl', ['bootout', launchdService], launchdEnv);
+        if (![0, 3, 113].includes(bo.status)) {
+          try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch {}
+          rollbackFirstInstall();
+          fail('step stop', bo.stderr || bo.stdout);
+        }
+        stoppedAlready = true;
+      } else {
+        const st = runCmd('systemctl', ['--user', 'stop', unitName], systemdEnv);
+        if (st.status !== 0) {
+          try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch {}
+          rollbackFirstInstall();
+          fail('step stop', st.stderr || st.stdout);
+        }
+      }
+    }
+
+    const oldApp = path.join(helperDir, 'app.old-' + cfg.nonce);
+    const hadApp = existsOrLink(appDir);
+    try {
+      if (hadApp) fs.renameSync(appDir, oldApp);
+      fs.renameSync(stagingDir, appDir);
+    } catch (err) {
+      if (hadApp && existsOrLink(oldApp) && !existsOrLink(appDir)) {
+        try { fs.renameSync(oldApp, appDir); } catch {}
+      }
+      try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch {}
+      fail('step promote', err.message);
+    }
+    if (hadApp) {
+      try { fs.rmSync(oldApp, { recursive: true, force: true }); } catch {}
+    }
+    finalHashes = stagedHashes;
+    finalManifestBuf = bundledManifestBuf;
+  }
+
+  if (tmuxPathsFile) {
+    try {
+      fs.chmodSync(path.dirname(tmuxPathsFile), 0o700);
+      writeIfChanged(tmuxPathsFile, Buffer.from(cfg.tmuxPathsJSON, 'utf8'), 0o600);
+    } catch (err) {
+      fail('step tmux', err.message);
+    }
+  }
+  if (rexSocketFile) {
+    try {
+      fs.chmodSync(path.dirname(rexSocketFile), 0o700);
+      writeIfChanged(rexSocketFile, Buffer.from(cfg.rexSocketJSON, 'utf8'), 0o600);
+    } catch (err) {
+      fail('step rex', err.message);
+    }
+  }
+  for (const extFile of extensionFiles) {
+    try {
+      writeIfChanged(extFile, extensionBytes, 0o600);
+    } catch (err) {
+      fail('step extensions', err.message);
+    }
+  }
+
+  try { fs.rmSync(readyFile, { force: true }); } catch {}
+
+  let launchdExit = null;
+  let launchdOutput = '';
+  let launchdReady = false;
+  let lingerYes = false;
+  let unitLines = null;
+
+  if (isDarwin) {
+    if (!stoppedAlready && isLoaded) {
+      runCmd('launchctl', ['bootout', launchdService], launchdEnv);
+      stoppedAlready = true;
+    }
+    try {
+      writeAtomic(logFile, Buffer.alloc(0), 0o600);
+    } catch (err) {
+      fail('step log', err.message);
+    }
+    const xmlEsc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const plistText = '<?xml version="1.0" encoding="UTF-8"?>\n'
+      + '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+      + '<plist version="1.0">\n<dict>\n'
+      + '\t<key>KeepAlive</key>\n\t<true/>\n'
+      + '\t<key>Label</key>\n\t<string>' + xmlEsc(launchAgentLabel) + '</string>\n'
+      + '\t<key>LimitLoadToSessionType</key>\n\t<string>Background</string>\n'
+      + '\t<key>ProgramArguments</key>\n\t<array>\n'
+      + '\t\t<string>' + xmlEsc(nodePath) + '</string>\n'
+      + '\t\t<string>' + xmlEsc(path.join(appDir, 'main.js')) + '</string>\n'
+      + '\t</array>\n'
+      + '\t<key>RunAtLoad</key>\n\t<true/>\n'
+      + '\t<key>StandardErrorPath</key>\n\t<string>' + xmlEsc(logFile) + '</string>\n'
+      + '\t<key>StandardOutPath</key>\n\t<string>' + xmlEsc(logFile) + '</string>\n'
+      + '</dict>\n</plist>\n';
+    try {
+      writeIfChanged(launchAgentFile, Buffer.from(plistText, 'utf8'), 0o600);
+    } catch (err) {
+      fail('step plist', err.message);
+    }
+    let bs = runCmd('launchctl', ['bootstrap', launchdDomain, launchAgentFile], launchdEnv);
+    if ((bs.status === 5 || bs.status === 37) && !stoppedAlready) {
+      runCmd('launchctl', ['bootout', launchdService], launchdEnv);
+      stoppedAlready = true;
+    }
+    const bootstrapDeadline = Date.now() + 1500;
+    while ((bs.status === 5 || bs.status === 37) && Date.now() < bootstrapDeadline) {
+      await new Promise((r) => setTimeout(r, 50));
+      bs = runCmd('launchctl', ['bootstrap', launchdDomain, launchAgentFile], launchdEnv);
+    }
+    if (bs.status !== 0) {
+      fail('bootstrap ' + bs.status, bs.stderr || bs.stdout);
+    }
+    let lastPrint = runCmd('launchctl', ['print', launchdService], launchdEnv);
+    const deadline = Date.now() + 2500;
+    while (true) {
+      if (lastPrint.status === 0) {
+        let st = '';
+        let pid = 0;
+        for (const line of (lastPrint.stdout || '').split('\n')) {
+          if (line.startsWith('\t') && !line.startsWith('\t\t')) {
+            if (line.startsWith('\tstate = ')) st = line.slice(9).trim();
+            else if (line.startsWith('\tpid = ')) pid = Number(line.slice(7).trim()) || 0;
+          }
+        }
+        if (st === 'running' && pid > 0) {
+          try {
+            const rd = JSON.parse(fs.readFileSync(readyFile, 'utf8'));
+            if (rd && rd.pid === pid && rd.version === cfg.bundledVersion) {
+              process.kill(pid, 0);
+              launchdReady = true;
+              break;
+            }
+          } catch {}
+        }
+      }
+      if (Date.now() >= deadline) break;
+      await new Promise((r) => setTimeout(r, 25));
+      lastPrint = runCmd('launchctl', ['print', launchdService], launchdEnv);
+    }
+    launchdExit = lastPrint.status === null ? 1 : lastPrint.status;
+    launchdOutput = ((lastPrint.stdout || '') + (lastPrint.stderr || '')).replace(/\n$/, '');
+  } else {
+    const sdArg = (w) => '"' + w.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%').replace(/\$/g, () => '$$') + '"';
+    const unitText = '[Unit]\nDescription=Heeler Host Helper\nStartLimitIntervalSec=10\nStartLimitBurst=5\n\n'
+      + '[Service]\nExecStart=' + sdArg(nodePath) + ' ' + sdArg(path.join(appDir, 'main.js')) + '\nRestart=always\nRestartSec=1\n\n'
+      + '[Install]\nWantedBy=default.target\n';
+    let unitChanged = false;
+    try {
+      unitChanged = writeIfChanged(unitFile, Buffer.from(unitText, 'utf8'), 0o600);
+    } catch (err) {
+      fail('step unit', err.message);
+    }
+    if (unitChanged || !isLoaded) {
+      const dr = runCmd('systemctl', ['--user', 'daemon-reload'], systemdEnv);
+      if (dr.status !== 0) fail('step reload', dr.stderr || dr.stdout);
+    }
+    runCmd('systemctl', ['--user', 'reset-failed', unitName], systemdEnv);
+    if (!existsOrLink(wantsLink)) {
+      const en = runCmd('systemctl', ['--user', 'enable', unitName], systemdEnv);
+      if (en.status !== 0) fail('step enable', en.stderr || en.stdout);
+    }
+    const rs = runCmd('systemctl', ['--user', 'restart', unitName], systemdEnv);
+    if (rs.status !== 0) fail('step start', rs.stderr || rs.stdout);
+
+    const lr = runCmd('loginctl', ['show-user', user, '-p', 'Linger'], systemdEnv);
+    const lt = (lr.stdout || '').trim();
+    if (lt === 'Linger=yes') lingerYes = true;
+    else if (lt === 'Linger=no') lingerYes = false;
+    else lingerYes = fs.existsSync('/var/lib/systemd/linger/' + user);
+
+    const sr = runCmd('systemctl', ['--user', 'show', unitName, '-p', 'LoadState', '-p', 'ActiveState', '-p', 'Result', '-p', 'NRestarts'], systemdEnv);
+    if (sr.status === 0) {
+      unitLines = (sr.stdout || '').replace(/\n$/, '').split('\n');
+    }
+  }
+
+  const out = [];
+  out.push('kernel ' + (isDarwin ? 'Darwin' : 'Linux'));
+  out.push('user ' + user);
+  out.push('home ' + home);
+  out.push('data ' + dataHome);
+  out.push('config ' + configHome);
+  out.push('node ' + nodePath);
+  if (isDarwin) {
+    out.push('uid ' + uid);
+    if (fs.existsSync(launchAgentFile)) out.push('launch-agent-file');
+    out.push('launchd-exit ' + launchdExit);
+    for (const line of launchdOutput.split('\n')) {
+      if (!line.startsWith('\t\t')) out.push('launchd ' + line);
+    }
+    if (launchdReady) out.push('launchd-ready 1');
+  } else {
+    out.push('linger ' + (lingerYes ? 'yes' : 'no'));
+    if (unitLines) {
+      for (const line of unitLines) out.push('unit ' + line);
+    } else {
+      out.push('unit-unreachable');
+    }
+  }
+  out.push('record ' + recordBuf.toString('hex'));
+  out.push('app-present');
+  out.push('manifest ' + finalManifestBuf.toString('hex'));
+  for (const [rel, sum] of finalHashes) {
+    out.push('hash ' + sum + ' ' + rel);
+  }
+  for (const folder of extensionFolders) {
+    const installed = fs.existsSync(path.join(folder, 'heeler-session.js')) ? '1' : '0';
+    out.push('ext ' + installed + ' ' + folder);
+  }
+  process.stdout.write(out.join('\n') + '\n');
+})().catch((err) => {
+  process.stderr.write(String((err && err.message) || err) + '\n');
+  process.exit(1);
+});
+"""###
 }

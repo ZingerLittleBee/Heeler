@@ -96,27 +96,54 @@ enum NodeToolchainProbe {
     /// (mise, Volta, asdf, nodenv, proto) cannot run under a service, and any
     /// other directory from `PATH` or the login shell can be one shell's own,
     /// as fnm's per-shell links are.
-    static let nodeOnlyScript = ([
-        "__h_npm=",
-        "__h_old=",
-        "__h_at=",
-        "__h_try() { [ -z \"$__h_npm\" ] || return 0; [ -n \"$1\" ] && [ -x \"$1/node\" ] || return 1; "
-            + "__h_p=\"$1${2:+:$2}\"; "
-            + "__h_e=$(PATH=\"$__h_p:$PATH\"; node -p process.execPath </dev/null 2>/dev/null) || return 1; "
-            + "case \"${__h_e%/*}\" in /*/bin) ;; *) return 1 ;; esac; "
-            + "case \"${__h_e##*/}\" in node|nodejs|node[0-9]*|node-[0-9]*|nodejs[0-9]*|nodejs-[0-9]*) ;; "
-            + "*) return 1 ;; esac; "
-            + "__h_v=$(PATH=\"$__h_p:$PATH\"; node -p process.versions.node </dev/null 2>/dev/null) "
-            + "|| return 1; "
-            + "if ! [ \"${__h_v%%.*}\" -ge \(minimumMajorVersion) ] 2>/dev/null; then "
-            + "[ -n \"$__h_old\" ] || __h_old=\"$__h_v\"; return 1; fi; "
-            + "__h_npm=\"$__h_p\"; __h_at=\"$__h_e\"; "
-            + "if [ \"$3\" = keep ]; then case \"$1\" in /*) __h_at=\"$1/node\" ;; esac; fi; }",
-    ] + searches + [
-        "if [ -n \"$__h_npm\" ]; then printf \"node %s\\n\" \"$__h_at\"; "
-            + "elif [ -n \"$__h_old\" ]; then printf \"node-old %s\\n\" \"$__h_old\"; "
-            + "else printf \"node-missing\\n\"; fi",
-    ]).map { $0 + "; " }.joined()
+    static let nodeOnlyScript = nodeOnlyScript(preferredPathVars: [])
+
+    static func nodeOnlyScript(preferredPathVars: [String]) -> String {
+        let setup = [
+            "__h_nl=$(printf \"\\nx\"); __h_nl=\"${__h_nl%x}\"",
+            "__h_npm=",
+            "__h_old=",
+            "__h_at=",
+            "__h_chk() { [ -n \"$1\" ] && [ -f \"$1\" ] && [ -x \"$1\" ] || return 1; "
+                + "__h_ev=$(PATH=\"$2\" \"$1\" -p \"process.execPath + \\\"\\n\\\" + process.versions.node\" </dev/null 2>/dev/null) || return 1; "
+                + "__h_v=\"${__h_ev##*\"$__h_nl\"}\"; __h_e=\"${__h_ev%\"$__h_nl\"*}\"; "
+                + "[ \"$__h_e\" != \"$__h_ev\" ] || return 1; "
+                + "case \"${__h_e%/*}\" in /*/bin) ;; *) return 1 ;; esac; "
+                + "case \"${__h_e##*/}\" in node|nodejs|node[0-9]*|node-[0-9]*|nodejs[0-9]*|nodejs-[0-9]*) ;; *) return 1 ;; esac; "
+                + "if ! [ \"${__h_v%%.*}\" -ge \(minimumMajorVersion) ] 2>/dev/null; then "
+                + "[ -n \"$__h_old\" ] || __h_old=\"$__h_v\"; return 1; fi; return 0; }",
+            "__h_try() { [ -z \"$__h_npm\" ] || return 0; [ -n \"$1\" ] && [ -x \"$1/node\" ] || return 1; "
+                + "__h_p=\"$1${2:+:$2}\"; "
+                + "__h_chk \"$1/node\" \"$__h_p:$PATH\" || return 1; "
+                + "__h_npm=\"$__h_p\"; __h_at=\"$__h_e\"; "
+                + "if [ \"$3\" = keep ]; then case \"$1\" in /*) __h_at=\"$1/node\" ;; esac; fi; }",
+        ]
+        var body = setup
+        if !preferredPathVars.isEmpty {
+            let stablePattern = (stableDirectories + [
+                "*/aliases/default/bin", "*/.nvs/default/bin", "*/.nodebrew/current/bin", "*/n/bin", "*/pnpm",
+            ]).joined(separator: "|")
+            body.append(
+                "__h_fast() { [ -z \"$__h_npm\" ] || return 0; case \"$1\" in /*) ;; *) return 1 ;; esac; "
+                    + "__h_chk \"$1\" \"${1%/*}:$PATH\" || return 1; "
+                    + "__h_npm=\"${1%/*}\"; __h_at=\"$__h_e\"; "
+                    + "case \"${1%/*}\" in \(stablePattern)) __h_at=\"$1\" ;; esac; "
+                    + "if [ \"$1\" = \"$__h_e\" ]; then __h_at=\"$1\"; fi; }"
+            )
+            for variable in preferredPathVars {
+                body.append("__h_fast \"$\(variable)\"")
+            }
+            body.append("if [ -z \"$__h_npm\" ]; then " + searches.map { $0 + "; " }.joined() + "fi")
+        } else {
+            body += searches
+        }
+        body.append(
+            "if [ -n \"$__h_npm\" ]; then printf \"node %s\\n\" \"$__h_at\"; "
+                + "elif [ -n \"$__h_old\" ]; then printf \"node-old %s\\n\" \"$__h_old\"; "
+                + "else printf \"node-missing\\n\"; fi"
+        )
+        return body.map { $0 + "; " }.joined()
+    }
 
     static let globalBinScript = ([
         "__h_npm=",
