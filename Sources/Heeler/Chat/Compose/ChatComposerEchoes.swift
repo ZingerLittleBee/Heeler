@@ -11,10 +11,9 @@ enum ChatComposerEchoes {
     ) -> [AgentChatStore.SentMessage] {
         messages.compactMap { message in
             guard message.route == .chat else { return nil }
+            if message.isCommandMode, rules.program != .claude { return nil }
             let isDelivered =
                 switch message.state {
-                // A step with no answer may still have reached the program,
-                // and the Transcript is what can show that it did.
                 case .delivered, .undelivered, .outcomeUnknown: true
                 case .sending, .failed: false
                 }
@@ -23,8 +22,11 @@ enum ChatComposerEchoes {
                 case .undelivered, .outcomeUnknown: true
                 case .sending, .delivered, .failed: false
                 }
+            let text = message.isCommandMode
+                ? "!\(ChatShellCommandSender.outgoingText(message.text))"
+                : rules.outgoingText(message.text)
             return AgentChatStore.SentMessage(
-                id: message.id, text: rules.outgoingText(message.text), isDelivered: isDelivered,
+                id: message.id, text: text, isDelivered: isDelivered,
                 mayNotHaveGone: mayNotHaveGone)
         }
     }
@@ -92,9 +94,12 @@ enum ChatComposerEchoes {
                 // Only the program's log naming another session says more.
                 state = status == .misdirected ? .misdirected : .outcomeUnknown
             }
+            let displayText = message.isCommandMode
+                ? "!\(ChatShellCommandSender.outgoingText(message.text))"
+                : message.text
             return ChatPendingEcho(
                 id: message.id,
-                text: message.text,
+                text: displayText,
                 state: state,
                 stagedImagePaths: message.stagedImagePaths)
         }
