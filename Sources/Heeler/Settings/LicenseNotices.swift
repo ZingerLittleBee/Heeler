@@ -6,7 +6,36 @@ enum PackedResourceArchive {
         guard let raw = try? (compressed as NSData).decompressed(using: .lzma) as Data else {
             return nil
         }
-        return raw.withUnsafeBytes { buffer -> [String: Data]? in
+        return decodeEntries(raw)
+    }
+
+    static func unpackZlib(_ compressed: Data) -> [String: Data]? {
+        guard let raw = try? (compressed as NSData).decompressed(using: .zlib) as Data else {
+            return nil
+        }
+        return decodeEntries(raw)
+    }
+
+    static func packZlib(_ files: [String: Data]) -> Data? {
+        var raw = Data()
+        for name in files.keys.sorted() {
+            guard let data = files[name] else { continue }
+            let nameBytes = Data(name.utf8)
+            guard nameBytes.count <= Int(UInt32.max), data.count <= Int(UInt32.max) else {
+                return nil
+            }
+            var nameLength = UInt32(nameBytes.count).bigEndian
+            withUnsafeBytes(of: &nameLength) { raw.append(contentsOf: $0) }
+            raw.append(nameBytes)
+            var dataLength = UInt32(data.count).bigEndian
+            withUnsafeBytes(of: &dataLength) { raw.append(contentsOf: $0) }
+            raw.append(data)
+        }
+        return try? (raw as NSData).compressed(using: .zlib) as Data
+    }
+
+    private static func decodeEntries(_ raw: Data) -> [String: Data]? {
+        raw.withUnsafeBytes { buffer -> [String: Data]? in
             let count = buffer.count
             var offset = 0
             var table: [String: Data] = [:]
