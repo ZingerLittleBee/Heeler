@@ -19,6 +19,7 @@ import { scanFilesInPool } from "./scan-worker.js";
 import {
   buildLimitsSnapshot,
   codexFallbackFromFileStates,
+  normalizeLimits,
   overlayUsageLimits,
   readLimitsPrefs,
   readRuntimeDirectories,
@@ -210,11 +211,18 @@ export async function runUsageWorker() {
     const updateCodexFallback = fileStates => {
       const codexFallback = codexFallbackFromFileStates(fileStates, addedCodexAccounts);
       writeCodexFallback(directory, codexFallback);
-      const limitsLock = activeLimitsLock(directory);
-      if (!limitsLock) {
-        const latestLimits = readJSON(join(directory, "limits.json")) || {};
+      const rawLimits = readJSON(join(directory, "limits.json"));
+      const normalizedLimits = normalizeLimits(rawLimits || {}, accountsByProgram);
+      if (rawLimits && !activeLimitsLock(directory)) {
+        const claudeChanged = Object.keys(rawLimits.claude || {}).length !== Object.keys(normalizedLimits.claude || {}).length;
+        const codexChanged = Object.keys(rawLimits.codexAccounts || {}).length !== Object.keys(normalizedLimits.codexAccounts || {}).length;
+        if (claudeChanged || codexChanged) {
+          cacheWrite(() => writeJSON(join(directory, "limits.json"), normalizedLimits));
+        }
+      }
+      if (!activeLimitsLock(directory)) {
         const snapshot = buildLimitsSnapshot({
-          limits: latestLimits,
+          limits: normalizedLimits,
           accountsByProgram,
           codexFallback,
           prefs: readLimitsPrefs(directory),
@@ -814,7 +822,11 @@ export async function runUsageWorker() {
     const codexFallback = updateCodexFallback(fileStates);
     heartbeat();
     const finalProgress = buildProgress(!pendingPrefix, true, [...buckets.values()], fileStates, rebuilding, codexFallback);
-    cacheWrite(() => saveCheckpoint(directory, fileStates, log, { ...finalProgress, rebuilding: false }, { earliestLogAt }));
+    cacheWrite(() => saveCheckpoint(directory, fileStates, log, preserveSnapshot && !finalProgress.complete
+      ? { ...previousSnapshot, complete: false, rebuilding: true, limitsVersion: 1, claudeCandidates, codexCandidates, agyCandidates,
+        usageLimits: finalProgress.usageLimits, nextLimitsAt: finalProgress.nextLimitsAt, nextClaudeLimitsAt: finalProgress.nextClaudeLimitsAt,
+        nextAgyLimitsAt: finalProgress.nextAgyLimitsAt }
+      : { ...finalProgress, rebuilding: false }, { earliestLogAt }));
     log.close();
     clearFailures(directory);
   } catch (error) {

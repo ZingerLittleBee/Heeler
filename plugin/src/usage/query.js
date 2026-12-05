@@ -137,6 +137,8 @@ export function usageReport({
   const rawLimits = readJSON(join(directory, "limits.json")) || {};
   const normalizedLimits = normalizeLimits(rawLimits, programs);
   const codexFallback = readCodexFallback(directory);
+  const snapshot = limitsOnly ? null : readJSON(join(directory, "buckets.json"));
+  const failures = limitsOnly ? { paused: false, failing: false } : refreshFailures(directory);
   const due = hasDueLimits({
     limits: normalizedLimits,
     accountsByProgram: programs,
@@ -145,6 +147,7 @@ export function usageReport({
     agyLimits,
     forceRefresh,
     now,
+    snapshot,
   });
 
   let limitsRefreshing = false;
@@ -153,7 +156,7 @@ export function usageReport({
   if (activeLimits) {
     limitsRefreshing = true;
     refreshingProviders = Array.isArray(activeLimits.providers) ? activeLimits.providers : [];
-  } else if (due.anyDue && limitsWorker) {
+  } else if (due.anyDue && limitsWorker && !failures.paused) {
     try {
       const writeSnapshotState = (isRefreshing, providers) => {
         const persisted = buildLimitsSnapshot({
@@ -212,8 +215,6 @@ export function usageReport({
     return response;
   }
 
-  const snapshot = readJSON(join(directory, "buckets.json"));
-  const failures = refreshFailures(directory);
   const countedOf = program => programs[program].filter(account => account.state === "ok").map(account => account.id);
   const counted = countedOf("claude");
   const codexCounted = countedOf("codex");
@@ -240,7 +241,7 @@ export function usageReport({
   const overlay = overlayUsageLimits(snapshot, normalizedLimits, codexFallback, programs);
   const withLimits = snapshot
     ? { ...snapshot, usageLimits: overlay.usageLimits }
-    : { usageLimits: overlay.usageLimits };
+    : failed ? {} : { usageLimits: overlay.usageLimits };
   const served = failed ? {
     ...withLimits,
     errors: {
@@ -272,5 +273,5 @@ export function usageReport({
       agy: { accounts: programs.agy, suggestions: suggestions.agy },
     },
   });
-  return { ...report, limitsRefreshing, refreshingProviders };
+  return refreshing ? { ...report, limitsRefreshing, refreshingProviders } : report;
 }

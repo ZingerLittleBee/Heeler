@@ -199,7 +199,7 @@
     },
     {
       "path": "shared/usage/limits-snapshot.js",
-      "sha256": "357ceb8382526a29b73c42389470fa9c1e80b318ae5577d6fd2552b945a121f3"
+      "sha256": "b98dfcf1ffc84d740a776f32624207e3b32ff3c9071c6d48830218fb1435a875"
     },
     {
       "path": "shared/usage/limits-worker.js",
@@ -227,7 +227,7 @@
     },
     {
       "path": "shared/usage/query.js",
-      "sha256": "fc388da02af9df54c89b2b1e6a9e28bdff94ef8f4c60cd9173e4e8f7a3ec8eda"
+      "sha256": "2230660f1e47eb61684cf1ddb886cfd3115fccd3453d0c438076e53b54942da3"
     },
     {
       "path": "shared/usage/runtime-record.js",
@@ -239,7 +239,7 @@
     },
     {
       "path": "shared/usage/worker.js",
-      "sha256": "ae6b3d8474ad4bab485593ef3efc244b68278af97d95b0174cc7001a07c88c4a"
+      "sha256": "e59ad22c65d8292cb74e2ccda577dfd4a1c2862f07ece77826f5b737d6651108"
     },
     {
       "path": "tmux/client.js",

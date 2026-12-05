@@ -114,21 +114,31 @@ export function normalizeLimits(raw, accountsByProgram) {
   return limits;
 }
 
-export function hasDueLimits({ limits, accountsByProgram, claudeLimits, codexLimits, agyLimits, forceRefresh = false, now = Date.now() }) {
+export function hasDueLimits({ limits, accountsByProgram, claudeLimits, codexLimits, agyLimits, forceRefresh = false, now = Date.now(), snapshot = null }) {
   const claudeOk = accountsByProgram.claude.filter(account => account.state === "ok");
   const codexAddedOk = accountsByProgram.codex.filter(account => account.state === "ok" && !account.isDefault);
   const dueCodexDefault = Boolean(codexLimits)
-    && (forceRefresh || !limits.codex || !Number.isFinite(limits.codex.nextAllowedAt) || now >= limits.codex.nextAllowedAt);
+    && (forceRefresh || (
+      limits.codex
+        ? !Number.isFinite(limits.codex.nextAllowedAt) || now >= limits.codex.nextAllowedAt
+        : !(Number.isFinite(snapshot?.nextLimitsAt) && now < snapshot.nextLimitsAt)
+    ));
   const dueCodexAdded = codexLimits ? codexAddedOk.filter(account => {
     const entry = limits.codexAccounts?.[account.id];
     return forceRefresh || !Number.isFinite(entry?.nextAllowedAt) || now >= entry.nextAllowedAt;
   }) : [];
   const dueClaudeAccounts = claudeLimits ? claudeOk.filter(account => {
     const entry = limits.claude?.[account.id];
-    return forceRefresh || !Number.isFinite(entry?.nextAllowedAt) || now >= entry.nextAllowedAt;
+    if (forceRefresh) return true;
+    if (entry) return !Number.isFinite(entry.nextAllowedAt) || now >= entry.nextAllowedAt;
+    return !(Number.isFinite(snapshot?.nextClaudeLimitsAt) && now < snapshot.nextClaudeLimitsAt);
   }) : [];
   const dueAgy = Boolean(agyLimits)
-    && (forceRefresh || !limits.agy || !Number.isFinite(limits.agy.nextAllowedAt) || now >= limits.agy.nextAllowedAt);
+    && (forceRefresh || (
+      limits.agy
+        ? !Number.isFinite(limits.agy.nextAllowedAt) || now >= limits.agy.nextAllowedAt
+        : !(Number.isFinite(snapshot?.nextAgyLimitsAt) && now < snapshot.nextAgyLimitsAt)
+    ));
   const dueProviders = [];
   if (dueClaudeAccounts.length > 0) dueProviders.push("claude");
   if (dueCodexDefault || dueCodexAdded.length > 0) dueProviders.push("codex");
