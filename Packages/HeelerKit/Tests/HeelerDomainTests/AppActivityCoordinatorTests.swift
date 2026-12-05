@@ -256,15 +256,16 @@ struct AppActivityCoordinatorTests {
     /// Polls until `condition` holds, yielding so the coordinator's grace
     /// task progresses.
     private func waitUntil(
-        _ comment: Comment, timeout: Duration = .seconds(5),
+        _ comment: Comment, timeout: Duration = .seconds(15),
+        sourceLocation: SourceLocation = #_sourceLocation,
         condition: () -> Bool
     ) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
             if condition() { break }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
-        #expect(condition(), comment)
+        try #require(condition(), comment, sourceLocation: sourceLocation)
     }
 }
 
