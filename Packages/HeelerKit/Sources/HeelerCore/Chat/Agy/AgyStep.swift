@@ -87,6 +87,16 @@ package struct AgyStep: Sendable {
     package let error: String?
     package let media: [Media]
 
+    package var trimmedError: String? {
+        guard let error else { return nil }
+        let trimmed = error.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    package var isPlannerError: Bool {
+        kind == .plannerResponse && (status == .error || trimmedError != nil)
+    }
+
     package static func decode(_ line: ChatLine) -> AgyStep? {
         decode(line, using: JSONDecoder())
     }
@@ -134,7 +144,7 @@ package struct AgyStep: Sendable {
         switch text {
         case "DONE": .done
         case "RUNNING": .running
-        case "ERROR": .error
+        case "ERROR", "INVALID": .error
         default: .other(text ?? "")
         }
     }
