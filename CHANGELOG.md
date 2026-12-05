@@ -42,6 +42,7 @@ Entries reference the pull request that made the change.
 
 - Install and update the **Host Helper** on a Host whose login shell is fish, which failed with `Unexpected ')' for unopened parenthesis`. (PR #TBD)
 - Show costs of $10,000 or more in full in the iPad **Usage** **Breakdown** table instead of cutting them off. (PR #TBD)
+- Stop showing the terminal keypad or unreadable waiting card in **Chat** while a newly started Antigravity CLI Agent is signing in or a Rex Host is confirming its initial session before presenting the folder trust prompt. (PR #1061)
 - Keep a card in **Chat** for a Claude Code question too tall for the terminal, as with the keyboard up, instead of dropping it for the Composer. Its top is off screen, so the card shows the rows that are on screen with a button per option, or keys while **Type something.** has the focus. (PR #1039)
 - Tap a Host file path in the question or plan a **Chat** card shows to open it, as in a message. (PR #1040)
 - Keep the software keyboard open, match the Composer card height, and offload audio/speech setup off the main thread when starting or stopping on-device **Voice Input** in **Chat**, eliminating the mid-air freeze and sudden height jump. (PR #1042)
