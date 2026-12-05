@@ -133,6 +133,9 @@ package final class DeviceKeyCertificateRenewer {
             principals: principals,
             keyID: keyID)
 
+        guard profileStore.profile(id: profile.id) != nil else {
+            throw DeviceKeyCertificateRenewalError.cancelled
+        }
         try credentials.saveDeviceCertificate(cert, for: profile.id)
         profileStore.notifyCertificateChanged(profileID: profile.id)
         return cert
