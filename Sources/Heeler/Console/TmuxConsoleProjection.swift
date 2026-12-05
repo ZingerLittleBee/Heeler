@@ -1435,30 +1435,42 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         if let pin, !admits(pin) {
             throw TransportError.tmuxServerGone
         }
-        let paths = try runningPaths()
-        let command = TmuxLaunch.capturePaneScreen(pane: paneID, paths: paths)
-        let result = try await session.withTransport { transport in
-            try await transport.runTmuxScript(command.script, throughLoginShell: command.throughLoginShell)
+        let expectedCore = pin?.joined ?? inventoryCore
+        let capturedFromControl = try await SSHOperationContext.withInteractive {
+            try await self.session.withTransport { transport in
+                try await transport.capturePaneScreen(paneID, keepingTo: expectedCore)
+            }
         }
-        guard result.exitStatus == 0 else {
-            let stderr = String(decoding: result.stderr, as: UTF8.self)
-            if stderr.contains("can't find pane") {
-                throw TransportError.tmuxPaneGone
+        let captured: (instance: TmuxServerInstance, text: String)
+        if let capturedFromControl {
+            captured = (capturedFromControl.instance, capturedFromControl.text)
+        } else {
+            let paths = try runningPaths()
+            let command = TmuxLaunch.capturePaneScreen(pane: paneID, paths: paths)
+            let result = try await session.withTransport { transport in
+                try await transport.runTmuxScript(command.script, throughLoginShell: command.throughLoginShell)
             }
-            if stderr.contains("no server running") || stderr.contains("error connecting") {
-                throw TransportError.tmuxServerGone
+            guard result.exitStatus == 0 else {
+                let stderr = String(decoding: result.stderr, as: UTF8.self)
+                if stderr.contains("can't find pane") {
+                    throw TransportError.tmuxPaneGone
+                }
+                if stderr.contains("no server running") || stderr.contains("error connecting") {
+                    throw TransportError.tmuxServerGone
+                }
+                let detail = stderr
+                    .split(whereSeparator: \.isNewline)
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .last { !$0.isEmpty }
+                if let detail {
+                    throw TransportError.malformedResponse(String(localized: "Tmux: \(detail)"))
+                }
+                throw TransportError.malformedResponse(String(localized: "Tmux: The command failed."))
             }
-            let detail = stderr
-                .split(whereSeparator: \.isNewline)
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .last { !$0.isEmpty }
-            if let detail {
-                throw TransportError.malformedResponse(String(localized: "Tmux: \(detail)"))
+            guard let parsed = TmuxLaunch.capturedPaneScreen(from: result.stdout) else {
+                throw TransportError.malformedResponse(String(localized: "Tmux: The Pane's screen could not be read."))
             }
-            throw TransportError.malformedResponse(String(localized: "Tmux: The command failed."))
-        }
-        guard let captured = TmuxLaunch.capturedPaneScreen(from: result.stdout) else {
-            throw TransportError.malformedResponse(String(localized: "Tmux: The Pane's screen could not be read."))
+            captured = parsed
         }
         if let pin, !pin.admits(captured.instance.id) {
             throw TransportError.tmuxServerGone
@@ -1551,20 +1563,36 @@ final class TmuxConsoleProjection: ConsoleHostProjection {
         if let pin, !admits(pin) {
             throw TransportError.tmuxServerGone
         }
-        return try await session.withAttachTransport { transport, _, server in
-            if let pin, !(await pin.admits(server.instance.id)) {
-                throw TransportError.tmuxServerGone
+        return try await SSHOperationContext.withInteractive {
+            try await self.session.withAttachTransport { transport, _, server in
+                if let pin, !(await pin.admits(server.instance.id)) {
+                    throw TransportError.tmuxServerGone
+                }
+                if let handle = try await transport.openChatSend(for: paneID, keepingTo: server.instance.id) {
+                    return TmuxChatAttach.open(
+                        tmuxSend: handle.tmuxSend, wasWarm: handle.wasWarm, onClose: handle.release)
+                }
+                var request = TerminalAttachRequest(
+                    target: .agentPane(paneID),
+                    viewer: .observe,
+                    isViewed: false,
+                    surfaceHasHistory: true,
+                    cols: 0,
+                    rows: 0)
+                request.coreID = server.instance.id
+                let attached = try await transport.attachPane(paneID, request: request)
+                return try await TmuxChatAttach.open(session: attached)
             }
-            var request = TerminalAttachRequest(
-                target: .agentPane(paneID),
-                viewer: .observe,
-                isViewed: false,
-                surfaceHasHistory: true,
-                cols: 0,
-                rows: 0)
-            request.coreID = server.instance.id
-            let attached = try await transport.attachPane(paneID, request: request)
-            return try await TmuxChatAttach.open(session: attached)
+        }
+    }
+
+    func settleChatControlClient(sleep: @escaping TmuxAttachSend.Sleep) async -> TmuxSendWriteOutcome {
+        do {
+            return try await session.withTransport { transport in
+                await transport.settleChatControlClient(sleep: sleep)
+            }
+        } catch {
+            return .left
         }
     }
 

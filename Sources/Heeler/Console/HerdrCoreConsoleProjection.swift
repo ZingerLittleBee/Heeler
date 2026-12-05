@@ -1,5 +1,17 @@
 import Foundation
 
+enum HerdrCoreFreshTerminalContext {
+    @TaskLocal static var record: HerdrCoreTerminalRecord?
+
+    static func withRecord<T>(
+        _ record: HerdrCoreTerminalRecord,
+        isolation: isolated (any Actor)? = #isolation,
+        _ operation: () async throws -> T
+    ) async rethrows -> T {
+        try await $record.withValue(record, operation: operation, isolation: isolation)
+    }
+}
+
 /// What an event says of a Terminal's program.
 enum HerdrCoreProgramChange: Equatable, Sendable {
     /// A sample of its foreground; nil when the core can no longer name one.
@@ -1717,14 +1729,16 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// A viewer of Chat's own on the Host's one link, joining at the size the
     /// Terminal has. It reports no display facts and takes no focus.
     func openChatViewer(at address: String, as role: TerminalViewerRole) async throws -> TerminalAttachSession {
-        var record = terminalRecord(at: address)
-        if record == nil { record = try await readTerminalRecord(at: address) }
-        guard let record else { throw TransportError.cancelled }
-        let request = TerminalAttachRequest(
-            target: .terminal(address), viewer: role, surfaceHasHistory: true,
-            cols: record.columns, rows: record.rows)
-        return try await session.withTerminalTransport { transport, _, _ in
-            try await transport.attachTerminal(request)
+        try await SSHOperationContext.withInteractive {
+            var record = self.terminalRecord(at: address)
+            if record == nil { record = try await self.readTerminalRecord(at: address) }
+            guard let record else { throw TransportError.cancelled }
+            let request = TerminalAttachRequest(
+                target: .terminal(address), viewer: role, surfaceHasHistory: true,
+                cols: record.columns, rows: record.rows)
+            return try await self.session.withTerminalTransport { transport, _, _ in
+                try await transport.attachTerminal(request)
+            }
         }
     }
 
@@ -1800,7 +1814,9 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// The Terminal's record as the core knows it now. Waits for a link, and
     /// refuses one whose core is not the one these records came from.
     func readTerminalRecord(at address: String) async throws -> HerdrCoreTerminalRecord {
-        try await inventoryTransport().terminalRecord(address)
+        try await SSHOperationContext.withInteractive {
+            try await self.inventoryTransport().terminalRecord(address)
+        }
     }
 
     /// For anything sent to an address this inventory lists, which means another
@@ -2077,7 +2093,12 @@ final class HerdrCoreConsoleProjection: ConsoleHostProjection {
 
     func chatInputTarget(paneID: String, program: ChatProgram) async throws -> DroidDialogTarget? {
         guard program.pinsComposerToSession, hasInventory, departedAgentsByPane[paneID] == nil, let scope = chatCacheScope else { return nil }
-        let record = try await inventoryTransport().terminalRecord(paneID)
+        let record: HerdrCoreTerminalRecord
+        if let fresh = HerdrCoreFreshTerminalContext.record, fresh.address == paneID {
+            record = fresh
+        } else {
+            record = try await readTerminalRecord(at: paneID)
+        }
         let target = try await chatBinder(paneID: paneID, program: program, core: inventoryCore)
             .droidDialogTarget(record, scope: scope + "/" + paneID)
         return chatCacheScope == scope ? target : nil

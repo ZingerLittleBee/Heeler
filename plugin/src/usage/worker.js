@@ -248,13 +248,8 @@ export async function runUsageWorker({ readClaudeLimitsElsewhere = null, readAgy
             const reading = elsewhere ?? await readClaudeLimits(accountRuntime(runtime, account), directory, version?.version);
             return { id: account.id, reading };
           };
-          let readings;
-          if (readClaudeLimitsElsewhere) {
-            readings = [];
-            for (const account of dueClaudeAccounts) readings.push(await readOne(account));
-          } else {
-            readings = await Promise.all(dueClaudeAccounts.map(readOne));
-          }
+          const readings = [];
+          for (const account of dueClaudeAccounts) readings.push(await readOne(account));
           return { kind: "claude", version, readings };
         })());
       }

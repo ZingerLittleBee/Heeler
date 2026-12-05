@@ -1774,7 +1774,16 @@ final class ConsoleStore {
         let store = AgentChatStore(
             agentID: agent.id, agent: rawAgent, program: program, source: source,
             dismissedLaunchNotices: dismissedLaunchNotices, timing: chatTiming, now: chatNow)
-        store.blocked.unsentAnswers = unsentText.text(of: agent.id)
+        let agentID = agent.id
+        store.blocked.unsentAnswers = unsentText.text(of: agentID)
+        store.blocked.onRecoverUnsentAnswer = { [weak self] text in
+            guard let self else { return }
+            if let session = self.composerSessions[agentID] {
+                session.composer.recoverUnsentAnswer(text)
+            } else {
+                self.unsentText.text(of: agentID).appendToDraft(text)
+            }
+        }
         store.hostConnectionChanged(hostStatuses[hostID] == .connected)
         if let hold = restoredSwitchHolds[agent.id] { store.restoreSwitchHold(hold) }
         if !isActive { store.suspend() }
