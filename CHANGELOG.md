@@ -32,6 +32,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Move unsent text typed into a **Chat** question or prompt card into the Composer draft (preserving any existing draft) if the card disappears without being answered through the card. (PR #1044)
 - Keep an Agent's explanation written before a question visible above the question in **Chat** instead of folding it below, and keep a turn with an unanswered question from folding while the Host reports it idle. (PR #1043)
 - Stop herdr requests over SSH from waiting an extra round trip for their forwarded channel to close before returning the reply, cutting one RTT per request while still closing channels cleanly in the background. (PR #1045)
 - Hide the **Back** button at the top of an Agent, its **Chat** or a terminal along with the header when you choose **Collapse** from its **More** menu, and bring it back with **Expand**. It stayed on screen, so on a terminal **Collapse** seemed to do nothing. Swiping from the edge still goes back, and so does a terminal's **More** menu beside the input row. (PR #1041)

@@ -348,4 +348,47 @@ package struct UnsentText {
             return false
         }
     }
+
+    package func takeAnswers(otherThan question: String? = nil) -> [String] {
+        var matching: [(question: String, field: Int, text: String)] = []
+        for (place, kept) in store.places(of: agent) {
+            if case .answer(let candidate, let field) = place, candidate != question {
+                matching.append((candidate, field, kept.text))
+            }
+        }
+        guard !matching.isEmpty else { return [] }
+        store.keep([:], of: agent) {
+            if case .answer(let candidate, _) = $0 { return candidate != question }
+            return false
+        }
+        matching.sort { lhs, rhs in
+            lhs.question != rhs.question ? lhs.question < rhs.question : lhs.field < rhs.field
+        }
+        return matching.map(\.text).filter {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    package static func mergingRecoveredAnswer(_ answer: String, into existing: String) -> String {
+        if existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return answer
+        }
+        if existing.hasSuffix("\n\n") {
+            return existing + answer
+        }
+        if existing.hasSuffix("\n") {
+            return existing + "\n" + answer
+        }
+        return existing + "\n\n" + answer
+    }
+
+    package func appendToDraft(_ text: String, owner: String? = nil) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let existing = store.kept(.draft(owner: owner), of: agent)?.text ?? ""
+        let merged = Self.mergingRecoveredAnswer(text, into: existing)
+        let selection = NSRange(location: (merged as NSString).length, length: 0)
+        store.keep([.draft(owner: owner): UnsentTextStore.Kept(text: merged, selection: selection)], of: agent) { _ in
+            false
+        }
+    }
 }
