@@ -47,14 +47,22 @@ final class TmuxChatAttach: Sendable {
     }
 
     let tmuxSend: TmuxAttachSend
-    private let session: TerminalAttachSession
-    private let drain: Task<Void, Never>
+    let wasWarm: Bool
+    private let onClose: @Sendable () async -> Void
     private let closed = Mutex(false)
 
-    private init(tmuxSend: TmuxAttachSend, session: TerminalAttachSession, drain: Task<Void, Never>) {
+    private init(tmuxSend: TmuxAttachSend, wasWarm: Bool, onClose: @escaping @Sendable () async -> Void) {
         self.tmuxSend = tmuxSend
-        self.session = session
-        self.drain = drain
+        self.wasWarm = wasWarm
+        self.onClose = onClose
+    }
+
+    static func open(
+        tmuxSend: TmuxAttachSend,
+        wasWarm: Bool,
+        onClose: @escaping @Sendable () async -> Void = {}
+    ) -> TmuxChatAttach {
+        TmuxChatAttach(tmuxSend: tmuxSend, wasWarm: wasWarm, onClose: onClose)
     }
 
     static func open(session: TerminalAttachSession) async throws -> TmuxChatAttach {
@@ -87,7 +95,10 @@ final class TmuxChatAttach: Sendable {
             _ = await drain.value
             throw error
         }
-        return TmuxChatAttach(tmuxSend: tmuxSend, session: session, drain: drain)
+        return TmuxChatAttach(tmuxSend: tmuxSend, wasWarm: false) {
+            await session.end()
+            _ = await drain.value
+        }
     }
 
     func close() async {
@@ -97,8 +108,7 @@ final class TmuxChatAttach: Sendable {
             return true
         }
         guard shouldClose else { return }
-        await session.end()
-        _ = await drain.value
+        await onClose()
     }
 }
 

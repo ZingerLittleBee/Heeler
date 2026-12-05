@@ -17,7 +17,7 @@ import Foundation
 /// ended, so turns record when they started only, and Chat shows no time
 /// worked rather than one that leaves out the reply.
 struct AgyTranscriptReducer: ChatTranscriptReducer {
-    static let revision = 10
+    static let revision = 11
 
     private var steps: [UInt64: AgyStep] = [:]
     private var orderedSteps: [AgyStep] = []
@@ -307,6 +307,8 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
         /// A `swarm_wait` call finished with `DONE` in the latest batch,
         /// parking the turn cleanly on the swarm board without a text reply.
         var isParkedOnSwarmWait = false
+        var endedInError = false
+        var lastPlannerError: (entryID: ChatEntryID, detail: String?)?
         let isCompact: Bool
         /// The calls it made, by position in `calls`.
         var calls: [Int] = []
@@ -440,8 +442,12 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
             if open.hasSettled {
                 close(open, ending: .completed, interruptedNotice: false)
             } else if open.hasSteps {
-                let declined = open.calls.last.map { calls[$0].isDeclined } ?? false
-                close(open, ending: .interrupted, interruptedNotice: !declined)
+                if open.endedInError {
+                    close(open, ending: .failed, interruptedNotice: false)
+                } else {
+                    let declined = open.calls.last.map { calls[$0].isDeclined } ?? false
+                    close(open, ending: .interrupted, interruptedNotice: !declined)
+                }
             }
             self.open = nil
         }
@@ -484,6 +490,22 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
             if let text = step.content, !text.isEmpty {
                 place(.assistant(ChatAssistantMessage(text: text)), id: Self.id(step, "text"), step)
             }
+            if step.isPlannerError {
+                let entryID = Self.id(step, "error")
+                let errorText = step.trimmedError
+                place(
+                    .notice(
+                        Self.notice(
+                            kind: .error, title: String(localized: "Antigravity CLI hit an error"), text: errorText)),
+                    id: entryID, step)
+                open?.hasReply = false
+                open?.isParkedOnSwarmWait = false
+                open?.endedInError = true
+                open?.lastPlannerError = (entryID: entryID, detail: errorText)
+                return
+            }
+            open?.endedInError = false
+            open?.lastPlannerError = nil
             for (position, call) in step.calls.enumerated() {
                 if AgyToolCall.swarmTools.contains(call.name) {
                     transcript.hasSwarmActivity = true
@@ -513,6 +535,8 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
             guard !pending.isEmpty else { return }
             ensureOpen()
             note(step)
+            open?.lastPlannerError = nil
+            open?.endedInError = false
             let index = pending.removeFirst()
             calls[index].result = step
             if step.status == .error, let entry = stepCallHistory[index], transcript.steps == entry.applied {
@@ -860,6 +884,7 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
             }
             ensureOpen()
             note(step)
+            open?.lastPlannerError = nil
             addNotice(
                 ChatNotice(
                     kind: .system,
@@ -952,6 +977,7 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
                 open = OpenTurn(turn: nil, isAboveWindow: false, startedAt: step.createdAt, isCompact: false)
             }
             note(step)
+            open?.lastPlannerError = nil
             addNotice(notice, step)
         }
 
@@ -959,6 +985,7 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
             let opensWindow = open.map { $0.isAboveWindow && !$0.hasSteps } ?? false
             ensureOpen()
             note(step)
+            open?.lastPlannerError = nil
             place(.divider(.compaction(summary: Self.summary(in: step.content))), id: Self.id(step), step)
             // `/compact` is answered by its checkpoint; one agy makes by
             // itself comes mid-turn, between a result and a planner
@@ -967,18 +994,39 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
             // off above it, so it counts as the reply too: a planner
             // response after it takes that back, and only a prompt right
             // after it, as `/compact` gets, keeps it.
-            if open?.isCompact == true || opensWindow { open?.hasReply = true }
+            if open?.isCompact == true || opensWindow {
+                open?.hasReply = true
+                open?.endedInError = false
+            }
         }
 
         private mutating func readError(_ step: AgyStep) {
             ensureOpen()
             note(step)
-            let text = step.error ?? step.content.map { $0.hasPrefix("Error: ") ? String($0.dropFirst(7)) : $0 }
-            addNotice(
-                Self.notice(kind: .error, title: String(localized: "Antigravity CLI hit an error"), text: text), step)
-            // agy carries on after one (1.5.1): only a later reply ends the
-            // turn.
+            let rawText = step.error ?? step.content.map { $0.hasPrefix("Error: ") ? String($0.dropFirst(7)) : $0 }
+            let trimmed = rawText?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = (trimmed?.isEmpty == false) ? trimmed : nil
+            if let previous = open?.lastPlannerError,
+                Self.isFollowUpError(text, of: previous.detail),
+                let entryIndex = transcript.entries.lastIndex(where: { $0.id == previous.entryID })
+            {
+                transcript.entries[entryIndex].content = .notice(
+                    Self.notice(
+                        kind: .error, title: String(localized: "Antigravity CLI hit an error"),
+                        text: text ?? previous.detail))
+            } else {
+                addNotice(
+                    Self.notice(kind: .error, title: String(localized: "Antigravity CLI hit an error"), text: text),
+                    step)
+            }
+            open?.lastPlannerError = nil
             open?.hasReply = false
+            open?.endedInError = true
+        }
+
+        private static func isFollowUpError(_ errorText: String?, of plannerError: String?) -> Bool {
+            guard let errorText, let plannerError, !plannerError.isEmpty else { return false }
+            return errorText == plannerError || errorText.hasSuffix(": \(plannerError)")
         }
 
         // MARK: Tools
