@@ -104,6 +104,7 @@ package struct HostHelperScript: Sendable, Equatable {
     package static let extensionPath = "extensions/\(extensionFileName)"
     /// The script that finds those folders, in the Helper's tree.
     package static let extensionFoldersPath = "extensions/extension-folders.js"
+    package static let limitsOnlyUnsupportedLine = "limits-only-unsupported"
 
     package struct UsageQueryOptions: Sendable, Equatable {
         package var forceRefresh: Bool = false
@@ -394,7 +395,7 @@ package struct HostHelperScript: Sendable, Equatable {
         if options.limitsOnly {
             if !options.skipFlagProbes {
                 setupExtra.append(
-                    "  grep -q 'limits-only' \"$__h_app/usage-query.js\" 2>/dev/null || { printf '\(AgentUsageProbe.limitsOnlyUnsupportedLine)\\n'; return 0; }"
+                    "  grep -q 'limits-only' \"$__h_app/usage-query.js\" 2>/dev/null || { printf '\(Self.limitsOnlyUnsupportedLine)\\n'; return 0; }"
                 )
             }
             runRecorded = ["  \"$__h_node\" \(query)"]

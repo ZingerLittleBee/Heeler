@@ -81,7 +81,7 @@ struct AgentUsageBackgroundRefresh {
         let staleByID = Dictionary(uniqueKeysWithValues: stale.map { ($0.id, $0) })
         let read = self.readHost
         var readings: [Host.ID: AgentUsageWidgetReading] = [:]
-        await withTaskGroup(of: (Host.ID, [Int: Answer]).self) { group in
+        await withTaskGroup(of: HostAnswers.self) { group in
             for host in stale {
                 let limits = AgentUsageSettings.choice(for: host.records.map(\.id), in: defaults).limits
                 let claudeLimits = limits.claude
@@ -90,7 +90,7 @@ struct AgentUsageBackgroundRefresh {
                 group.addTask {
                     var landed: [Int: Answer] = [:]
                     for (index, record) in host.records.enumerated() {
-                        guard !Task.isCancelled else { return (host.id, [:]) }
+                        guard !Task.isCancelled else { return HostAnswers(hostID: host.id, landed: [:]) }
                         if let state = await read(record, claudeLimits, codexLimits, agyLimits) {
                             let filtered: AgentUsageStore.State =
                                 if case .available(var report) = state {
@@ -113,10 +113,12 @@ struct AgentUsageBackgroundRefresh {
                             }
                         }
                     }
-                    return (host.id, landed)
+                    return HostAnswers(hostID: host.id, landed: landed)
                 }
             }
-            for await (hostID, landed) in group {
+            for await result in group {
+                let hostID = result.hostID
+                let landed = result.landed
                 guard isUsageEnabled() else {
                     group.cancelAll()
                     return
@@ -133,6 +135,11 @@ struct AgentUsageBackgroundRefresh {
     }
 
     /// What one of a Host's Servers answered.
+    private struct HostAnswers: Sendable {
+        let hostID: Host.ID
+        let landed: [Int: Answer]
+    }
+
     private struct Answer: Sendable {
         let state: AgentUsageStore.State
         let isConnected: Bool

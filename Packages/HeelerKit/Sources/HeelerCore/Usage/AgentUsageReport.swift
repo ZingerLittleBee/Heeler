@@ -966,12 +966,28 @@ package struct AgentUsageLimitsSnapshot: Codable, Equatable, Sendable {
         package let claude: Bool
         package let codex: Bool
         package let agy: Bool
+
+        package init(claude: Bool, codex: Bool, agy: Bool) {
+            self.claude = claude
+            self.codex = codex
+            self.agy = agy
+        }
     }
 
     package struct Program: Codable, Equatable, Sendable {
         package let program: String
         package var usageLimits: AgentUsageReport.Program.UsageLimits
         package var accounts: [AgentUsageReport.Account]?
+
+        package init(
+            program: String,
+            usageLimits: AgentUsageReport.Program.UsageLimits,
+            accounts: [AgentUsageReport.Account]? = nil
+        ) {
+            self.program = program
+            self.usageLimits = usageLimits
+            self.accounts = accounts
+        }
     }
 
     package let version: Int
@@ -981,6 +997,24 @@ package struct AgentUsageLimitsSnapshot: Codable, Equatable, Sendable {
     package let refreshingProviders: [String]?
     package let prefs: Prefs?
     package var programs: [Program]?
+
+    package init(
+        version: Int,
+        runtime: String,
+        generatedAt: String?,
+        limitsRefreshing: Bool?,
+        refreshingProviders: [String]?,
+        prefs: Prefs?,
+        programs: [Program]?
+    ) {
+        self.version = version
+        self.runtime = runtime
+        self.generatedAt = generatedAt
+        self.limitsRefreshing = limitsRefreshing
+        self.refreshingProviders = refreshingProviders
+        self.prefs = prefs
+        self.programs = programs
+    }
 
     package static func decode(_ data: Data) throws -> Self {
         let snapshot = try JSONDecoder().decode(Self.self, from: data)

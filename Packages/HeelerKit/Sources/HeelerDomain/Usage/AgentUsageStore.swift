@@ -1239,13 +1239,18 @@ extension AgentUsageStore {
     }
 }
 
-enum AgentUsageActiveCache {
-    struct Context: Sendable {
-        let hostID: Host.ID
-        let cache: AgentUsageDiskCache
+package enum AgentUsageActiveCache {
+    package struct Context: Sendable {
+        package let hostID: Host.ID
+        package let cache: AgentUsageDiskCache
+
+        package init(hostID: Host.ID, cache: AgentUsageDiskCache) {
+            self.hostID = hostID
+            self.cache = cache
+        }
     }
 
-    @TaskLocal static var context: Context?
+    @TaskLocal package static var context: Context?
 }
 
 package final class AgentUsageDiskCache: Sendable {

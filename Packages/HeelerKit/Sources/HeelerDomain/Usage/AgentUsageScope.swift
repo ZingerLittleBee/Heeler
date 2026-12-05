@@ -86,7 +86,7 @@ package struct AgentUsageScope: Equatable {
             return isConnected && (report.isLimitsRefreshing || isShowingCachedData)
         }
 
-        func isRefreshingLimits(for program: String) -> Bool {
+        package func isRefreshingLimits(for program: String) -> Bool {
             guard refreshFailure == nil else { return false }
             if report.limitsRefreshing != nil || report.refreshingProviders != nil {
                 return isConnected && (report.isProgramLimitsRefreshing(program) || (isLoading && !report.hasReadyLimits))

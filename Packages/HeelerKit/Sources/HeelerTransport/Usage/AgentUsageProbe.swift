@@ -30,7 +30,7 @@ package enum AgentUsageHostHelperNeed: Error, Equatable, Sendable {
 /// Transcript paths and credentials never enter this protocol.
 package enum AgentUsageProbe {
     package static let limitsSnapshotFileName = "limits-snapshot.json"
-    package static let limitsOnlyUnsupportedLine = "limits-only-unsupported"
+    package static var limitsOnlyUnsupportedLine: String { HostHelperScript.limitsOnlyUnsupportedLine }
 
     package static func script(
         pluginRoot: String, timeZone: String, claudeLimits: Bool,
