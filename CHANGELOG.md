@@ -40,6 +40,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Install and update the **Host Helper** on a Host whose login shell is fish, which failed with `Unexpected ')' for unopened parenthesis`. (PR #TBD)
 - Show costs of $10,000 or more in full in the iPad **Usage** **Breakdown** table instead of cutting them off. (PR #TBD)
 - Keep a card in **Chat** for a Claude Code question too tall for the terminal, as with the keyboard up, instead of dropping it for the Composer. Its top is off screen, so the card shows the rows that are on screen with a button per option, or keys while **Type something.** has the focus. (PR #1039)
 - Tap a Host file path in the question or plan a **Chat** card shows to open it, as in a message. (PR #1040)
