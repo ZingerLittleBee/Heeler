@@ -294,6 +294,7 @@ package struct AgyScreen: Sendable {
     package let showsDialog: Bool
     /// agy's full-screen `/swarm board` view (`alt+s`) in the box's place.
     package let showsSwarmBoard: Bool
+    package let showsSigningIn: Bool
     /// agy has exited: its last frame stays above `Resume with -c (or
     /// command below):` and the shell's prompt.
     package let hasExited: Bool
@@ -354,8 +355,7 @@ package struct AgyScreen: Sendable {
             // summary (`● Swarm(…)` or `● Swarm  Done · …`), running subagents,
             // or future tray items — structurally bounded by a closing
             // full-width rule drawn as the box's are, with no selection cursor.
-            if let ink = Self.ruleInk(rows[box.topRule], width: ruleWidth),
-                let closing = Self.passiveStatusTrayEnd(in: rows, from: index, ink: ink, ruleWidth: ruleWidth)
+            if let closing = Self.passiveStatusTrayEnd(in: rows, from: index, palette: box.palette, ruleWidth: ruleWidth)
             {
                 for row in rows[index..<closing] where Self.isTaskRow(row) {
                     showsRunningTasks = true
@@ -428,6 +428,7 @@ package struct AgyScreen: Sendable {
         hasExited = exited
         showsDialog = dialog
         showsSwarmBoard = swarmBoard
+        showsSigningIn = composer == nil && !dialog && !exited && Self.showsSigningIn(rows)
         if footerRow == nil, dialog, live < rows.count {
             footerRow = rows[live...].last { !$0.isBlank }
         }
@@ -488,30 +489,29 @@ package struct AgyScreen: Sendable {
     /// draft grows.
     private static let maximumBoxRows = 40
 
-    /// How a `─` rule is drawn: in which palette and, in colors, in which
-    /// color. A box's two rules and the closing rule of the tray under it
-    /// are drawn alike.
     package struct RuleInk: Equatable, Sendable {
         package let palette: Palette
-        package let color: ScreenColor?
+        package let colors: [ScreenColor]
 
-        package init(palette: Palette, color: ScreenColor?) {
+        package init(palette: Palette, colors: [ScreenColor]) {
             self.palette = palette
-            self.color = color
+            self.colors = colors
         }
     }
 
-    /// How a `─` rule from column 0 at least `width` cells wide is drawn:
-    /// in one color throughout, whichever the scheme gives rules, or
-    /// without any style. Nil for any other row. The box's rules span the
-    /// screen; the rule over a past prompt is at most 60 columns, and three
-    /// short of the width on narrower screens.
     package static func ruleInk(_ row: ScreenRow, width: Int) -> RuleInk? {
         guard row.indent == 0, DialogRowScanner.isRule(row, of: "─", minimumWidth: width) else { return nil }
         let styles = row.visibleRuns.map(\.style)
-        if styles.allSatisfy({ $0 == .plain }) { return RuleInk(palette: .colorless, color: nil) }
-        guard let color = styles.first?.foreground, styles.allSatisfy({ $0.foreground == color }) else { return nil }
-        return RuleInk(palette: .colored, color: color)
+        if styles.allSatisfy({ $0 == .plain }) { return RuleInk(palette: .colorless, colors: []) }
+        var colors: [ScreenColor] = []
+        for style in styles {
+            guard let color = style.foreground else { return nil }
+            if colors.last != color {
+                colors.append(color)
+            }
+        }
+        guard !colors.isEmpty else { return nil }
+        return RuleInk(palette: .colored, colors: colors)
     }
 
     /// The palette of a `─` rule from column 0 at least `width` cells wide
@@ -581,18 +581,12 @@ package struct AgyScreen: Sendable {
         row.trimmedText.range(of: #"^(?:> )?\S \[\d{1,2}:\d{2}:\d{2}\] "#, options: .regularExpression) != nil
     }
 
-    /// Returns the row index of the closing full-width rule when `rows[from...]`
-    /// starts with an unfocused active-items tray (background tasks, Swarm,
-    /// subagents, or future tray rows) bounded by a rule drawn as the box's
-    /// are (`ink`). No interactive popup or panel draws a closing full-width
-    /// rule, and a tray row focused by Down (`> `) is excluded because Enter
-    /// acts on it.
     private static func passiveStatusTrayEnd(
-        in rows: [ScreenRow], from start: Int, ink: RuleInk, ruleWidth: Int
+        in rows: [ScreenRow], from start: Int, palette: Palette, ruleWidth: Int
     ) -> Int? {
         guard start < rows.count else { return nil }
         let limit = min(rows.count, start + maximumStatusTrayRows + 1)
-        guard let closing = (start..<limit).first(where: { ruleInk(rows[$0], width: ruleWidth) == ink }),
+        guard let closing = (start..<limit).first(where: { rulePalette(rows[$0], width: ruleWidth) == palette }),
             closing > start
         else { return nil }
         let slice = rows[start..<closing]
@@ -794,6 +788,12 @@ package struct AgyScreen: Sendable {
 
     private static func showsSpinner(_ rows: [ScreenRow]) -> Bool {
         rows.filter { !$0.isBlank }.suffix(spinnerRows).contains(where: isSpinnerRow)
+    }
+
+    private static func showsSigningIn(_ rows: [ScreenRow]) -> Bool {
+        rows.filter { !$0.isBlank }.suffix(spinnerRows).contains {
+            $0.trimmedText.range(of: #"^[\x{2801}-\x{28FF}]+\s+Signing in"#, options: .regularExpression) != nil
+        }
     }
 
     private static func trailingShellCommands(

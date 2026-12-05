@@ -160,6 +160,7 @@ package struct AgentUsageScope: Equatable {
         package let hostName: String
         package let path: String
         package let parts: [ProgramPart]
+        package let paths: [DirectoryUsage]
         package var summary: AgentUsageReport.Summary { AgentUsageScope.sum(parts.map(\.summary)) }
         package var id: String { "\(hostID)\u{0}\(path)" }
 
@@ -167,12 +168,14 @@ package struct AgentUsageScope: Equatable {
             hostID: Host.ID,
             hostName: String,
             path: String,
-            parts: [ProgramPart]
+            parts: [ProgramPart],
+            paths: [DirectoryUsage] = []
         ) {
             self.hostID = hostID
             self.hostName = hostName
             self.path = path
             self.parts = parts
+            self.paths = paths
         }
     }
 
@@ -337,27 +340,51 @@ package struct AgentUsageScope: Equatable {
 
     package func directories(in period: AgentUsagePeriod) -> [DirectoryUsage] {
         let order = programs.map(\.program)
+        let programParts = { (parts: [String: [AgentUsageReport.Summary]]) in
+            order.compactMap { program in
+                parts[program].map { ProgramPart(program: program, summary: Self.sum($0)) }
+            }
+        }
         var keys: [String] = []
-        var rows: [String: (host: IncludedHost, path: String, parts: [String: [AgentUsageReport.Summary]])] = [:]
+        var rows: [String: DirectoryTally] = [:]
         for host in included {
             for program in host.programs where program.okTotals != nil {
                 for part in program.tokenUsage.directoryParts(in: period) ?? [] {
                     let key = "\(host.id)\u{0}\(part.name)"
                     if rows[key] == nil {
                         keys.append(key)
-                        rows[key] = (host, part.name, [:])
+                        rows[key] = DirectoryTally(host: host, path: part.name)
                     }
-                    rows[key]?.parts[program.program, default: []].append(part.summary)
+                    rows[key]?.add(part, program: program.program)
                 }
             }
         }
         return keys.compactMap { key in
             guard let row = rows[key] else { return nil }
+            let members = row.memberOrder.compactMap { path in
+                row.members[path].map {
+                    DirectoryUsage(hostID: row.host.id, hostName: row.host.name, path: path, parts: programParts($0))
+                }
+            }
             return DirectoryUsage(
-                hostID: row.host.id, hostName: row.host.name, path: row.path,
-                parts: order.compactMap { program in
-                    row.parts[program].map { ProgramPart(program: program, summary: Self.sum($0)) }
-                })
+                hostID: row.host.id, hostName: row.host.name, path: row.path, parts: programParts(row.parts),
+                paths: members.count == 1 && members[0].path == row.path ? [] : members)
+        }
+    }
+
+    private struct DirectoryTally {
+        let host: IncludedHost
+        let path: String
+        var parts: [String: [AgentUsageReport.Summary]] = [:]
+        var memberOrder: [String] = []
+        var members: [String: [String: [AgentUsageReport.Summary]]] = [:]
+
+        mutating func add(_ part: AgentUsageReport.Part, program: String) {
+            parts[program, default: []].append(part.summary)
+            for member in part.paths ?? [part] {
+                if members[member.name] == nil { memberOrder.append(member.name) }
+                members[member.name, default: [:]][program, default: []].append(member.summary)
+            }
         }
     }
 

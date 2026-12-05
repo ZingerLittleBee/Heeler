@@ -100,3 +100,31 @@ package extension ChatProgram {
         }
     }
 }
+
+package extension ClaudeImagePaste {
+    static let longestInputWait: Duration = .milliseconds(1500)
+    static let inputLookInterval: Duration = .milliseconds(50)
+
+    static func mayDropEnter(after text: String) -> Bool {
+        parse(text) != nil
+    }
+
+    @MainActor
+    static func waitUntilInputShows(
+        since pasteStart: ContinuousClock.Instant,
+        within submitWindow: Duration,
+        clock: BlockedCardClock,
+        readScreen: @MainActor () async throws -> ANSIScreen
+    ) async {
+        var roundTrip = clock.now() - pasteStart
+        while true {
+            let elapsed = clock.now() - pasteStart
+            guard elapsed < longestInputWait, elapsed + roundTrip * 3 < submitWindow else { return }
+            let lookStart = clock.now()
+            guard let screen = try? await readScreen() else { return }
+            roundTrip = max(roundTrip, (clock.now() - lookStart) / 2)
+            guard case .empty = InputBoxStateDetector.detect(screen, program: .claude) else { return }
+            guard (try? await clock.sleep(inputLookInterval)) != nil else { return }
+        }
+    }
+}

@@ -4156,8 +4156,8 @@ package actor HeelerSSHTransport: Transport {
         do {
             try Task.checkCancellation()
             let timeoutMarker = "\(timeoutMarkerPrefix)\(UUID().uuidString)__"
-            let wrapped = Self.boundedBinaryCommand(
-                command, remoteSeconds: remoteSeconds, timeoutMarker: timeoutMarker)
+            let wrapped = Self.boundedBinaryExec(
+                command, input: input, remoteSeconds: remoteSeconds, timeoutMarker: timeoutMarker)
             let exchangeTimeout = Duration.seconds(remoteSeconds)
                 + max(requestTimeout, SSHTransportSettings.defaultRequestTimeout)
             return try await Self.runInLane(deadline: deadline, lane: lane) {
@@ -4168,8 +4168,8 @@ package actor HeelerSSHTransport: Transport {
                     let execution = Task.detached {
                         do {
                             return try await self.connection.execute(
-                                wrapped,
-                                input: input,
+                                wrapped.command,
+                                input: wrapped.input,
                                 timeout: exchangeTimeout,
                                 interactive: isInteractive)
                         } catch {
@@ -4193,10 +4193,10 @@ package actor HeelerSSHTransport: Transport {
         }
     }
 
-    package static func boundedBinaryCommand(
-        _ command: String, remoteSeconds: Int64, timeoutMarker: String
-    ) -> String {
-        let script = """
+    package static func boundedBinaryExec(
+        _ command: String, input: Data, remoteSeconds: Int64, timeoutMarker: String
+    ) -> (command: String, input: Data) {
+        let script = Data("""
             {
             (
                 trap '' PIPE
@@ -4215,8 +4215,8 @@ package actor HeelerSSHTransport: Transport {
             } >/dev/null 2>&1
             exit "$__heeler_git_status"
             }
-            """
-        return "/bin/sh -c \(HostHelperScript.quote(script))"
+            """.utf8)
+        return ("/bin/sh -c 'eval \"$(dd bs=1 count=\(script.count) 2>/dev/null)\"'", script + input)
     }
 
     /// sshd gives each exec its own process group; non-interactive POSIX sh
