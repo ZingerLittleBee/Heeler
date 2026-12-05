@@ -40,7 +40,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
-- Deliver an image sent on its own from **Chat** or the Composer to Claude Code on a Rex or tmux Host, and a message with a line that ends in an image file name such as `logo.png`. Claude Code reads such a paste for images before showing it in its input box and dropped the Enter that arrived meanwhile, so the image stayed there unsent and **Chat** said **Not delivered**. Heeler now waits for the paste to show before pressing Enter. (PR #TBD)
+- Deliver an image sent on its own from **Chat** or the Composer to Claude Code on a Rex or tmux Host, and a message with a line that ends in an image file name such as `logo.png`. Claude Code reads such a paste for images before showing it in its input box and dropped the Enter that arrived meanwhile, so the image stayed there unsent and **Chat** said **Not delivered**. Heeler now waits for the paste to show before pressing Enter. (PR #1065)
 - Install and update the **Host Helper** on a Host whose login shell is fish, which failed with `Unexpected ')' for unopened parenthesis`. (PR #1062)
 - Show costs of $10,000 or more in full in the iPad **Usage** **Breakdown** table instead of cutting them off. (PR #1062)
 - Stop showing the terminal keypad or unreadable waiting card in **Chat** while a newly started Antigravity CLI Agent is signing in or a Rex Host is confirming its initial session before presenting the folder trust prompt. (PR #1061)
