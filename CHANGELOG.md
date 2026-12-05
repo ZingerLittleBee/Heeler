@@ -34,6 +34,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Keep the floating Back, Chat, Terminal, and More header controls visible and tappable on iOS 18 across Agent terminal, Chat, shell terminal, and loading detail screens by hiding the overlapping navigation bar when controls float while preserving status-bar contrast and iOS 26+ behavior. (PR #1048)
 - Show the Antigravity CLI folder trust prompt immediately in **Chat** when starting a new Agent on a Rex Host, instead of falling back to the unavailable terminal prompt or an unreadable waiting card while waiting for initial status. (PR #1049)
 - Show errors recorded on Antigravity CLI `PLANNER_RESPONSE` steps (such as provider stop or stream EOF failures) and invalid tool call results in **Chat**, keep failed turns and subagents from being marked completed or interrupted, and allow screen checks to retire finished background tasks when an Agent reports an error. (PR #1047)
 - Move unsent text typed into a **Chat** question or prompt card into the Composer draft (preserving any existing draft) if the card disappears without being answered through the card. (PR #1044)
