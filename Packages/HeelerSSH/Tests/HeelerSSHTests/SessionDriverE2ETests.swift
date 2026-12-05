@@ -2077,7 +2077,9 @@ struct SessionDriverE2ETests {
                     comment: "\(site.rawValue) held the session while a live PTY was waiting")
                 await hold.release()
                 try await site.finish(rpc)
-                #expect(await connection.oneShotRegistryCountForTesting() == 0)
+                try await requireEventually("\(site.rawValue) should finish one-shot teardown") {
+                    await connection.oneShotRegistryCountForTesting() == 0
+                }
             } catch {
                 rpc.cancel()
                 await hold.release()
@@ -2916,7 +2918,6 @@ private enum OneShotYieldSite: String, CaseIterable {
 enum InterruptedCloseSite: String, CaseIterable, CustomTestStringConvertible, Sendable {
     case execute
     case executeResponseLine
-    case exchangeStreamLocal
     case ptyExitStatus
 
     var testDescription: String { rawValue }
@@ -2943,15 +2944,6 @@ enum InterruptedCloseSite: String, CaseIterable, CustomTestStringConvertible, Se
                         "IFS= read -r line; printf 'accepted:%s\\n' \"$line\"",
                         input: Data("device-key-line\n".utf8),
                         maximumResponseBytes: 64,
-                        timeout: .seconds(15))
-                },
-                afterwards: {})
-        case .exchangeStreamLocal:
-            return Started(
-                operation: Task {
-                    _ = try await connection.exchangeStreamLocal(
-                        socketPath: socketPath,
-                        request: Data(#"{"id":"closed","method":"ping"}\#n"#.utf8),
                         timeout: .seconds(15))
                 },
                 afterwards: {})

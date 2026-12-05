@@ -32,6 +32,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Stop herdr requests over SSH from waiting an extra round trip for their forwarded channel to close before returning the reply, cutting one RTT per request while still closing channels cleanly in the background. (PR #1045)
 - Hide the **Back** button at the top of an Agent, its **Chat** or a terminal along with the header when you choose **Collapse** from its **More** menu, and bring it back with **Expand**. It stayed on screen, so on a terminal **Collapse** seemed to do nothing. Swiping from the edge still goes back, and so does a terminal's **More** menu beside the input row. (PR #1041)
 - Close a Rex Workspace along with its last Agent or terminal, instead of leaving an empty session behind in Rex. (PR #1033)
 - Keep the open **Chat** header **Model** and **Effort** menu from refreshing or jumping back to the top when the title pill or a Rex terminal title updates in the background. (PR #1024)
