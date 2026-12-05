@@ -259,7 +259,7 @@ final class HeelerAppModel {
             NotificationObserverToken(
                 center: protectedDataNotificationCenter,
                 name: UIApplication.protectedDataDidBecomeAvailableNotification
-            ) { [weak self] in
+            ) { [weak self] _ in
                 self?.protectedDataDidBecomeAvailable()
             }
         )
@@ -267,9 +267,10 @@ final class HeelerAppModel {
             NotificationObserverToken(
                 name: SSHCertificateProfileStore.certificateDidChangeNotification,
                 object: SSHCertificateProfileStore.shared
-            ) { [weak console] in
+            ) { [weak console] userInfo in
                 guard let console else { return }
-                Task { await console.retryHostsWithRenewedCertificates() }
+                let profileID = userInfo["profileID"]
+                Task { await console.retryHostsWithRenewedCertificates(profileID: profileID) }
             }
         )
     }
@@ -370,12 +371,12 @@ final class HeelerAppModel {
             settleTask?.cancel()
         }
         observers.append(
-            NotificationObserverToken(name: UIApplication.didReceiveMemoryWarningNotification) { [weak console] in
+            NotificationObserverToken(name: UIApplication.didReceiveMemoryWarningNotification) { [weak console] _ in
                 console?.handleMemoryWarning()
             }
         )
         observers.append(
-            NotificationObserverToken(name: UIApplication.willEnterForegroundNotification) { [weak console] in
+            NotificationObserverToken(name: UIApplication.willEnterForegroundNotification) { [weak console] _ in
                 console?.prepareForForegroundActivation()
             }
         )
@@ -613,12 +614,13 @@ private final class NotificationObserverToken {
         center: NotificationCenter = .default,
         name: Notification.Name,
         object: AnyObject? = nil,
-        onReceive: @escaping @MainActor @Sendable () -> Void
+        onReceive: @escaping @MainActor @Sendable ([String: String]) -> Void
     ) {
         self.center = center
-        token = center.addObserver(forName: name, object: object, queue: .main) { _ in
+        token = center.addObserver(forName: name, object: object, queue: .main) { notification in
+            let userInfo = notification.userInfo as? [String: String] ?? [:]
             MainActor.assumeIsolated {
-                onReceive()
+                onReceive(userInfo)
             }
         }
     }

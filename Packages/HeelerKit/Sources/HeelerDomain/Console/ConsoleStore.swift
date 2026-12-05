@@ -926,22 +926,23 @@ package final class ConsoleStore {
     }
 
     /// Retries every Host whose connection failed due to a missing, expired, or corrupt
-    /// SSH certificate once its assigned Certificate Profile holds a valid certificate.
+    /// SSH certificate, or whose server rejected the certificate of the changed profile,
+    /// once its assigned Certificate Profile holds a valid certificate.
     package func retryHostsWithRenewedCertificates(
+        profileID changedProfileID: String? = nil,
         profileStore: SSHCertificateProfileStore = .shared
     ) async {
         for (hostID, status) in hostStatuses {
-            let isCertFailure: Bool = {
-                switch status {
-                case .failed(let error):
-                    return error.isDeviceCertificateFailure
-                case .reconnecting(_, _, let error):
-                    return error.isDeviceCertificateFailure
-                default:
-                    return false
-                }
-            }()
-            guard isCertFailure, let host = projections[hostID]?.host else { continue }
+            let failure: TransportError? = switch status {
+            case .failed(let error): error
+            case .reconnecting(_, _, let error): error
+            default: nil
+            }
+            guard let failure, let host = projections[hostID]?.host else { continue }
+            let rejectedChangedCertificate = changedProfileID != nil
+                && host.certificateProfileID == changedProfileID
+                && Self.isAuthenticationRejection(failure)
+            guard failure.isDeviceCertificateFailure || rejectedChangedCertificate else { continue }
             let canRetryNow: Bool
             if let profileID = host.certificateProfileID, !profileID.isEmpty {
                 canRetryNow = profileStore.cachedCertificate(for: profileID)?.isValid() == true
@@ -952,6 +953,19 @@ package final class ConsoleStore {
             if canRetryNow {
                 await retryHost(hostID)
             }
+        }
+    }
+
+    private static func isAuthenticationRejection(_ error: TransportError) -> Bool {
+        switch error {
+        case .authenticationFailed:
+            true
+        case .jumpHostFailed(let underlying):
+            isAuthenticationRejection(underlying)
+        case .noRouteReached(let failures):
+            !failures.isEmpty && failures.allSatisfy { isAuthenticationRejection($0.error) }
+        default:
+            false
         }
     }
 
