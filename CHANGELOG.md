@@ -32,6 +32,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Show errors recorded on Antigravity CLI `PLANNER_RESPONSE` steps (such as provider stop or stream EOF failures) and invalid tool call results in **Chat**, keep failed turns and subagents from being marked completed or interrupted, and allow screen checks to retire finished background tasks when an Agent reports an error. (PR #1047)
 - Move unsent text typed into a **Chat** question or prompt card into the Composer draft (preserving any existing draft) if the card disappears without being answered through the card. (PR #1044)
 - Keep an Agent's explanation written before a question visible above the question in **Chat** instead of folding it below, and keep a turn with an unanswered question from folding while the Host reports it idle. (PR #1043)
 - Stop herdr requests over SSH from waiting an extra round trip for their forwarded channel to close before returning the reply, cutting one RTT per request while still closing channels cleanly in the background. (PR #1045)
