@@ -392,7 +392,7 @@ struct ShellTerminalView: View {
                 AgentDetailHeader(
                     palette: themePalette,
                     isExpanded: $isBackHeaderExpanded,
-                    onBack: showsBackButton && !usesVerticalToolbar && isBackHeaderExpanded
+                    onBack: showsBackButton && !usesVerticalToolbar
                         ? {
                             guard !isReturning else { return }
                             Task { await goBack() }
