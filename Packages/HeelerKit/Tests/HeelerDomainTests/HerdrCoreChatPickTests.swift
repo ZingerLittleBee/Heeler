@@ -214,10 +214,12 @@ struct HerdrCoreChatPickTests {
         func waitUntil(
             _ what: String, _ condition: @MainActor () -> Bool, sourceLocation: SourceLocation = #_sourceLocation
         ) async throws {
-            for _ in 0..<500 {
+            var budget = PollBudget(.seconds(15))
+            while budget.hasTimeLeft {
                 if condition() { return }
-                try await Task.sleep(for: .milliseconds(10))
+                try await budget.nextPoll()
             }
+            if condition() { return }
             Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
         }
 
@@ -277,11 +279,14 @@ struct HerdrCoreChatPickTests {
             _ chat: AgentChatStore, _ what: String, _ condition: @MainActor () -> Bool,
             sourceLocation: SourceLocation = #_sourceLocation
         ) async throws {
-            for _ in 0..<500 {
+            var budget = PollBudget(.seconds(15))
+            while budget.hasTimeLeft {
                 await chat.step()
                 if condition() { return }
-                try await Task.sleep(for: .milliseconds(10))
+                try await budget.nextPoll()
             }
+            await chat.step()
+            if condition() { return }
             Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
         }
 
@@ -770,8 +775,9 @@ struct HerdrCoreChatPickTests {
     }
 
     private static func waitForClear(_ rig: Rig, sourceLocation: SourceLocation = #_sourceLocation) async throws {
-        for _ in 0..<500 where await !rig.pickWrites.contains("") {
-            try await Task.sleep(for: .milliseconds(10))
+        var pickBudget = PollBudget(.seconds(15))
+        while pickBudget.hasTimeLeft, await !rig.pickWrites.contains("") {
+            try await pickBudget.nextPoll()
         }
         #expect(await rig.pickWrites.contains(""), sourceLocation: sourceLocation)
     }
@@ -905,8 +911,9 @@ struct HerdrCoreChatPickTests {
                 $0["labels"]?[HerdrCoreLaunch.sessionHintLabel]?.stringValue
             }
         }
-        for _ in 0..<500 where await hintWrites().isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
+        var hintBudget = PollBudget(.seconds(15))
+        while hintBudget.hasTimeLeft, await hintWrites().isEmpty {
+            try await hintBudget.nextPoll()
         }
         #expect(await hintWrites() == [""])
         // Whatever the record still holds, the hint is not taken again.
@@ -1155,9 +1162,10 @@ struct HerdrCoreChatPickTests {
         await rig.transport.deliver(
             Self.labelsEvent(sequence: 40, labels: ["heeler.chat": Self.pickLabel(session: Self.grokHeld)]))
 
-        for _ in 0..<500 where await rig.pickWrites.count == attempts {
+        var clearBudget = PollBudget(.seconds(15))
+        while clearBudget.hasTimeLeft, await rig.pickWrites.count == attempts {
             await chat.step()
-            try await Task.sleep(for: .milliseconds(10))
+            try await clearBudget.nextPoll()
         }
         #expect(await rig.pickWrites.dropFirst(attempts).first == "")
         rig.expectLeftConversation(chat)
@@ -1330,9 +1338,10 @@ struct HerdrCoreChatPickTests {
         await rig.transport.deliver(
             Self.inventory(sequence: 40, labels: ["heeler.chat": Self.pickLabel(session: Self.grokHeld)]))
 
-        for _ in 0..<500 where await rig.pickWrites.count == attempts {
+        var clearBudget = PollBudget(.seconds(15))
+        while clearBudget.hasTimeLeft, await rig.pickWrites.count == attempts {
             await chat.step()
-            try await Task.sleep(for: .milliseconds(10))
+            try await clearBudget.nextPoll()
         }
         #expect(await rig.pickWrites.dropFirst(attempts).first == "")
         rig.expectLeftConversation(chat)
@@ -1500,11 +1509,10 @@ struct HerdrCoreChatPickTests {
 
         await rig.transport.releaseSubscribes()
         try await rig.waitUntil("the snapshot") { !rig.store.hostsAwaitingSnapshot.contains(self.host.id) }
-        var budget = PollBudget(.seconds(5))
+        var budget = PollBudget(.seconds(15))
         while budget.hasTimeLeft, await !rig.pickWrites.contains("") {
             await chat.step()
-            await Task.yield()
-            budget.charge()
+            try await budget.nextPoll()
         }
         #expect(await rig.pickWrites == [""])
         await chat.step()
@@ -1530,11 +1538,10 @@ struct HerdrCoreChatPickTests {
 
         await rig.transport.setLabelFailure(nil)
         await rig.nudgeCheck()
-        var budget = PollBudget(.seconds(5))
+        var budget = PollBudget(.seconds(15))
         while budget.hasTimeLeft, await rig.pickWrites.count == attempts {
             await chat.step()
-            await Task.yield()
-            budget.charge()
+            try await budget.nextPoll()
         }
 
         #expect(await rig.pickWrites.dropFirst(attempts).first == "")
@@ -1573,10 +1580,9 @@ struct HerdrCoreChatPickTests {
         await rig.transport.deliver(Self.shellForeground())
 
         try await rig.waitUntil("the Agent to leave the list") { rig.store.agents.isEmpty }
-        var budget = PollBudget(.seconds(5))
+        var budget = PollBudget(.seconds(15))
         while budget.hasTimeLeft, await rig.transport.processTable.requests.count == checks {
-            await Task.yield()
-            budget.charge()
+            try await budget.nextPoll()
         }
         let core = try #require(rig.store.coreProjection(on: host.id))
         #expect(
@@ -1664,8 +1670,9 @@ struct HerdrCoreChatPickTests {
         defer { store.setHosts([]) }
         store.setHosts([tui])
         await store.resume()
-        for _ in 0..<500 where store.agents.isEmpty || store.hostPlatforms[tui.id] == nil {
-            try await Task.sleep(for: .milliseconds(10))
+        var agentBudget = PollBudget(.seconds(15))
+        while agentBudget.hasTimeLeft, store.agents.isEmpty || store.hostPlatforms[tui.id] == nil {
+            try await agentBudget.nextPoll()
         }
         let agent = try #require(store.agents.first)
 

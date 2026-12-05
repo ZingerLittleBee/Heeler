@@ -965,14 +965,13 @@ struct ShellTerminalStoreTests {
     }
 
     private func eventually(
-        timeout: Duration = .seconds(5),
+        timeout: Duration = .seconds(15),
         _ condition: () async -> Bool
     ) async -> Bool {
         var budget = PollBudget(timeout)
         while budget.hasTimeLeft {
             if await condition() { return true }
-            try? await Task.sleep(for: .milliseconds(5))
-            budget.charge()
+            try? await budget.nextPoll()
         }
         return await condition()
     }

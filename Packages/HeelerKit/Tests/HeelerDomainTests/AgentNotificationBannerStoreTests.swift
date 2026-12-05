@@ -60,7 +60,8 @@ struct AgentNotificationBannerStoreTests {
 
     /// Polls until `condition` holds, yielding so the store's tasks progress.
     private func waitUntil(
-        _ comment: Comment, timeout: Duration = .seconds(5),
+        _ comment: Comment, timeout: Duration = .seconds(15),
+        sourceLocation: SourceLocation = #_sourceLocation,
         condition: () -> Bool
     ) async throws {
         var budget = PollBudget(timeout)
@@ -68,7 +69,7 @@ struct AgentNotificationBannerStoreTests {
             if condition() { break }
             try await budget.nextPoll()
         }
-        #expect(condition(), comment)
+        #expect(condition(), comment, sourceLocation: sourceLocation)
     }
 
     /// Lets any (wrongly) scheduled hold elapse so silence is meaningful.

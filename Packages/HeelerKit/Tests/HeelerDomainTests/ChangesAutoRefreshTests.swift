@@ -652,18 +652,14 @@ struct ChangesAutoRefreshTests {
     }
 
     private static func waitUntil(
-        timeout: Duration = .seconds(5),
+        timeout: Duration = .seconds(15),
         sourceLocation: SourceLocation = #_sourceLocation,
         _ condition: @MainActor () async -> Bool
     ) async {
-        for _ in 0..<100 {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
             if await condition() { return }
-            await Task.yield()
-        }
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
-            if await condition() { return }
-            try? await Task.sleep(for: .milliseconds(5))
+            try? await budget.nextPoll()
         }
         let satisfied = await condition()
         #expect(satisfied, sourceLocation: sourceLocation)

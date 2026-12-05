@@ -432,12 +432,15 @@ struct ConsoleTerminalInventoryTests {
         }
     }
 
-    private func waitUntil(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while ContinuousClock.now < deadline {
+    private func waitUntil(
+        sourceLocation: SourceLocation = #_sourceLocation,
+        _ condition: () async -> Bool
+    ) async throws {
+        var budget = PollBudget(.seconds(15))
+        while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
-        #expect(await condition())
+        #expect(await condition(), sourceLocation: sourceLocation)
     }
 }

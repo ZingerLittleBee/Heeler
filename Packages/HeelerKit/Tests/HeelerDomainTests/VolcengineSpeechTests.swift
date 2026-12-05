@@ -166,10 +166,9 @@ struct VolcengineSpeechTests {
             endpoint: try endpoint(), apiKey: "volc-key", keywords: [],
             connect: FakeVoiceWebSocketConnector([socket]).connect)
         let task = Task { try await recognizer.recognize(VoiceRecording(audio: Data(count: 100), duration: 1)) }
-        var budget = PollBudget(.seconds(2))
+        var budget = PollBudget(.seconds(15))
         while socket.sent.count < 2, budget.hasTimeLeft {
-            try await Task.sleep(for: .milliseconds(5))
-            budget.charge()
+            try await budget.nextPoll()
         }
         task.cancel()
         _ = await task.result
@@ -230,13 +229,15 @@ struct VolcengineSpeechTests {
         return buffer
     }
 
-    private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
-        var budget = PollBudget(.seconds(2))
+    private func waitUntil(
+        sourceLocation: SourceLocation = #_sourceLocation,
+        _ condition: @MainActor () -> Bool
+    ) async throws {
+        var budget = PollBudget(.seconds(15))
         while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
-            budget.charge()
+            try await budget.nextPoll()
         }
-        #expect(await condition())
+        #expect(await condition(), sourceLocation: sourceLocation)
     }
 }

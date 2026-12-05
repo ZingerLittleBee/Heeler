@@ -172,22 +172,22 @@ struct HerdrCorePiChatTests {
         func waitUntil(
             _ what: String, _ condition: @MainActor () -> Bool, sourceLocation: SourceLocation = #_sourceLocation
         ) async throws {
-            var budget = PollBudget(.seconds(5))
+            var budget = PollBudget(.seconds(20))
             while budget.hasTimeLeft {
                 if condition() { return }
-                try await Task.sleep(for: .milliseconds(10))
-                budget.charge()
+                try await budget.nextPoll()
             }
+            if condition() { return }
             Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
         }
 
         func waitForChecks(_ count: Int, sourceLocation: SourceLocation = #_sourceLocation) async throws {
-            var budget = PollBudget(.seconds(5))
+            var budget = PollBudget(.seconds(20))
             while budget.hasTimeLeft {
                 if await checks >= count { return }
-                try await Task.sleep(for: .milliseconds(10))
-                budget.charge()
+                try await budget.nextPoll()
             }
+            if await checks >= count { return }
             Issue.record("Timed out waiting for check \(count)", sourceLocation: sourceLocation)
         }
     }

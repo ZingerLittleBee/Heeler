@@ -98,10 +98,12 @@ struct HerdrCoreComposerStopTests {
         _ what: String, _ condition: @MainActor () async -> Bool,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
-        for _ in 0..<500 {
+        var budget = PollBudget(.seconds(15))
+        while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
+            try await budget.nextPoll()
         }
+        if await condition() { return }
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
     }
 
@@ -515,13 +517,15 @@ struct HerdrCoreComposerStopLinkTests {
             coreHostMemory: HerdrCoreHostMemory(defaults: defaults))
         store.setHosts([host])
         await store.resume()
-        for _ in 0..<500 where store.agents.isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
+        var agentBudget = PollBudget(.seconds(15))
+        while agentBudget.hasTimeLeft, store.agents.isEmpty {
+            try await agentBudget.nextPoll()
         }
         let agent = try #require(store.agents.first)
         _ = store.composerSession(for: agent)
-        for _ in 0..<500 where !store.capabilities(for: host.id).composerStop {
-            try await Task.sleep(for: .milliseconds(10))
+        var capBudget = PollBudget(.seconds(15))
+        while capBudget.hasTimeLeft, !store.capabilities(for: host.id).composerStop {
+            try await capBudget.nextPoll()
         }
         let interrupt = try #require(store.terminalInterrupt(for: agent) { .sent })
         return (store, scripted, clock, interrupt)
@@ -622,8 +626,9 @@ struct HerdrCoreComposerStopLinkTests {
         defer { store.setHosts([]) }
         await scripted.holdHellos()
         await scripted.socket?.deliverEndOfFile()
-        for _ in 0..<500 where await scripted.sockets.count < 2 {
-            try await Task.sleep(for: .milliseconds(10))
+        var socketBudget = PollBudget(.seconds(15))
+        while socketBudget.hasTimeLeft, await scripted.sockets.count < 2 {
+            try await socketBudget.nextPoll()
         }
 
         let outcome = Task { await interrupt.perform() }

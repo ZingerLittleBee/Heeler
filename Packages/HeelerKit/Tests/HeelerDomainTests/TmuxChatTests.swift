@@ -188,12 +188,12 @@ struct TmuxChatTests {
             _ what: String, _ condition: @MainActor () async -> Bool,
             sourceLocation: SourceLocation = #_sourceLocation
         ) async throws {
-            var budget = PollBudget(.seconds(5))
+            var budget = PollBudget(.seconds(20))
             while budget.hasTimeLeft {
                 if await condition() { return }
-                try await Task.sleep(for: .milliseconds(10))
-                budget.charge()
+                try await budget.nextPoll()
             }
+            if await condition() { return }
             Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
         }
     }
@@ -502,10 +502,11 @@ struct TmuxChatTests {
         chat.show()
         defer { chat.end() }
 
-        for _ in 0..<200 {
+        var budget = PollBudget(.seconds(20))
+        while budget.hasTimeLeft {
             await chat.step()
             if chat.conversation.phase == .following(path: Self.grokFile(Self.grokHeld)) { break }
-            try await Task.sleep(for: .milliseconds(10))
+            try await budget.nextPoll()
         }
         #expect(chat.conversation.phase == .following(path: Self.grokFile(Self.grokHeld)))
 

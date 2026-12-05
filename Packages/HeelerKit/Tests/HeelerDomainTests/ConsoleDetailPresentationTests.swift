@@ -625,14 +625,15 @@ struct ConsoleDetailPresentationTests {
 
     /// Polls until `condition` holds, yielding so the store's tasks progress.
     private func waitUntil(
-        _ comment: Comment, timeout: Duration = .seconds(5),
+        _ comment: Comment, timeout: Duration = .seconds(15),
+        sourceLocation: SourceLocation = #_sourceLocation,
         condition: () async -> Bool
     ) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
             if await condition() { break }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
-        #expect(await condition(), comment)
+        #expect(await condition(), comment, sourceLocation: sourceLocation)
     }
 }

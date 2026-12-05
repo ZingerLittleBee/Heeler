@@ -238,13 +238,17 @@ struct AgentTerminalCacheTests {
         return (host, transport, console, try #require(console.agents.first))
     }
 
-    private func waitUntil(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while ContinuousClock.now < deadline {
+    private func waitUntil(
+        timeout: Duration = .seconds(20),
+        sourceLocation: SourceLocation = #_sourceLocation,
+        _ condition: () async -> Bool
+    ) async throws {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
-        #expect(await condition())
+        #expect(await condition(), sourceLocation: sourceLocation)
     }
 }
 

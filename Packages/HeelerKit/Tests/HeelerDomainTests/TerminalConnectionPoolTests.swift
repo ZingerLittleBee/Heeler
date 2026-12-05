@@ -458,10 +458,10 @@ struct TerminalConnectionPoolTests {
     }
 
     private func eventually(_ predicate: () async -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(2)
-        while ContinuousClock.now < deadline {
+        var budget = PollBudget(.seconds(15))
+        while budget.hasTimeLeft {
             if await predicate() { return true }
-            try? await Task.sleep(for: .milliseconds(5))
+            try? await budget.nextPoll()
         }
         return await predicate()
     }

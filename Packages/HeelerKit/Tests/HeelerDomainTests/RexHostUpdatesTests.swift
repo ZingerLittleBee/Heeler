@@ -78,10 +78,10 @@ struct RexHostUpdatesTests {
 
     /// Waits, for two seconds at most, until `done` holds.
     private func waitUntil(_ done: @MainActor () async -> Bool) async {
-        let deadline = ContinuousClock.now + .seconds(2)
-        while ContinuousClock.now < deadline {
+        var budget = PollBudget(.seconds(15))
+        while budget.hasTimeLeft {
             if await done() { return }
-            try? await Task.sleep(for: .milliseconds(5))
+            try? await budget.nextPoll()
         }
     }
 

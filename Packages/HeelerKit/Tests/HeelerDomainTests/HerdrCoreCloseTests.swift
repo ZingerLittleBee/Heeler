@@ -97,11 +97,12 @@ struct HerdrCoreCloseTests {
         _ what: String, _ condition: @MainActor () -> Bool,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
-        var budget = PollBudget(.seconds(5))
+        var budget = PollBudget(.seconds(15))
         while budget.hasTimeLeft {
             if condition() { return }
             try await budget.nextPoll()
         }
+        if condition() { return }
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
     }
 

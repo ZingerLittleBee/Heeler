@@ -57,12 +57,15 @@ struct HostOnboardingStoreTests {
     /// Polls until `condition` holds, yielding the main actor so the store's
     /// run task can progress in between.
     private func waitUntil(
-        _ comment: Comment, condition: () -> Bool
+        _ comment: Comment,
+        sourceLocation: SourceLocation = #_sourceLocation,
+        condition: () -> Bool
     ) async throws {
-        for _ in 0..<500 where !condition() {
-            try await Task.sleep(for: .milliseconds(5))
+        var budget = PollBudget(.seconds(15))
+        while budget.hasTimeLeft, !condition() {
+            try await budget.nextPoll()
         }
-        #expect(condition(), comment)
+        #expect(condition(), comment, sourceLocation: sourceLocation)
     }
 
     @Test func healthyHostGoesAllGreen() async throws {

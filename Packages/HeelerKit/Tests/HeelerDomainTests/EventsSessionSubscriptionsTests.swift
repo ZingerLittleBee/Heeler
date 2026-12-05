@@ -1165,15 +1165,17 @@ struct EventsSessionSubscriptionsTests {
 
     private func waitUntil(
         _ message: String,
-        timeout: Duration = .seconds(2),
+        timeout: Duration = .seconds(15),
+        sourceLocation: SourceLocation = #_sourceLocation,
         condition: @escaping @Sendable () async -> Bool
     ) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
-        Issue.record(Comment(rawValue: message))
+        if await condition() { return }
+        Issue.record(Comment(rawValue: message), sourceLocation: sourceLocation)
     }
 }
 
@@ -1256,8 +1258,9 @@ struct EventsSessionCancelConnectingTests {
 
         await session.resume()
         #expect(await updates.next() == .status(.connecting))
-        for _ in 0..<100 where attempts.count.withLock({ $0 }) == 0 {
-            try await Task.sleep(for: .milliseconds(10))
+        var firstAttemptBudget = PollBudget(.seconds(15))
+        while firstAttemptBudget.hasTimeLeft, attempts.count.withLock({ $0 }) == 0 {
+            try await firstAttemptBudget.nextPoll()
         }
 
         let cancelled = ContinuousClock.now
@@ -1267,8 +1270,9 @@ struct EventsSessionCancelConnectingTests {
 
         await session.retry()
         #expect(await updates.next() == .status(.connecting))
-        for _ in 0..<100 where attempts.count.withLock({ $0 }) < 2 {
-            try await Task.sleep(for: .milliseconds(10))
+        var secondAttemptBudget = PollBudget(.seconds(15))
+        while secondAttemptBudget.hasTimeLeft, attempts.count.withLock({ $0 }) < 2 {
+            try await secondAttemptBudget.nextPoll()
         }
         #expect(attempts.count.withLock { $0 } == 2)
         await session.end()

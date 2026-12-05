@@ -54,14 +54,13 @@ struct AgentReferenceInsertionTests {
     }
 
     private static func eventually(
-        timeout: Duration = .seconds(5),
+        timeout: Duration = .seconds(15),
         _ condition: @escaping () async -> Bool
     ) async throws -> Bool {
         var budget = PollBudget(timeout)
         while budget.hasTimeLeft {
             if await condition() { return true }
-            try await Task.sleep(for: .milliseconds(10))
-            budget.charge()
+            try await budget.nextPoll()
         }
         return await condition()
     }

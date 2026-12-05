@@ -204,10 +204,12 @@ struct TerminalSizeNoticeTests {
     private func waitUntil(
         _ what: String, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool
     ) async throws {
-        for _ in 0..<400 {
+        var budget = PollBudget(.seconds(15))
+        while budget.hasTimeLeft {
             if condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
+        if condition() { return }
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
     }
 

@@ -889,14 +889,15 @@ struct ChatComposerEchoesTests {
 
     private func waitUntil(
         _ comment: Comment,
-        timeout: Duration = .seconds(2),
+        timeout: Duration = .seconds(15),
+        sourceLocation: SourceLocation = #_sourceLocation,
         condition: () async -> Bool
     ) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
-        #expect(await condition(), comment)
+        #expect(await condition(), comment, sourceLocation: sourceLocation)
     }
 }

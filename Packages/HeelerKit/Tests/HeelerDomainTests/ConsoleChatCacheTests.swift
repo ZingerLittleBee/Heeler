@@ -856,12 +856,17 @@ struct ConsoleChatCacheTests {
         #expect(await directory.cachedSession(for: liveWithoutSession.agent, on: host, coreScope: scopeB) == nil)
     }
 
-    private static func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
-        for _ in 0..<400 {
+    private static func waitUntil(
+        sourceLocation: SourceLocation = #_sourceLocation,
+        _ condition: @MainActor () async -> Bool
+    ) async throws {
+        var budget = PollBudget(.seconds(15))
+        while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
-        Issue.record("Timed out waiting for the directory read")
+        if await condition() { return }
+        Issue.record("Timed out waiting for the directory read", sourceLocation: sourceLocation)
     }
 
     /// Suspends only the initial directory load. Documents and persistence

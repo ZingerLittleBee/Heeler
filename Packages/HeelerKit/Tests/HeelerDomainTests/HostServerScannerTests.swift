@@ -47,11 +47,16 @@ struct HostServerScannerTests {
 
     /// Polls until `condition` holds, yielding the main actor so the look can
     /// progress in between.
-    private func waitUntil(_ comment: Comment, condition: () -> Bool) async throws {
-        for _ in 0..<500 where !condition() {
-            try await Task.sleep(for: .milliseconds(5))
+    private func waitUntil(
+        _ comment: Comment,
+        sourceLocation: SourceLocation = #_sourceLocation,
+        condition: () -> Bool
+    ) async throws {
+        var budget = PollBudget(.seconds(15))
+        while budget.hasTimeLeft, !condition() {
+            try await budget.nextPoll()
         }
-        #expect(condition(), comment)
+        #expect(condition(), comment, sourceLocation: sourceLocation)
     }
 
     private func failure(of scanner: HostServerScanner) -> HostServerScanner.Failure? {

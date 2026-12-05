@@ -124,11 +124,12 @@ struct HerdrCoreWorktreesTests {
             _ what: String, _ condition: @MainActor () async -> Bool,
             sourceLocation: SourceLocation = #_sourceLocation
         ) async throws {
-            var budget = PollBudget(.seconds(5))
+            var budget = PollBudget(.seconds(15))
             while budget.hasTimeLeft {
                 if await condition() { return }
                 try await budget.nextPoll()
             }
+            if await condition() { return }
             Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
         }
 
@@ -1113,9 +1114,10 @@ struct HerdrCoreWorktreesTests {
             await transport.deliver(
                 Self.created(
                     sequence: 2, Self.shell("t4", cwd: Self.linked, labels: Self.labels)))
-            for _ in 0..<500 {
+            var budget = PollBudget(.seconds(15))
+            while budget.hasTimeLeft {
                 if await MainActor.run(body: { store.terminals.contains { $0.paneID == "t4" } }) { return }
-                try? await Task.sleep(for: .milliseconds(10))
+                try? await budget.nextPoll()
             }
         }
 

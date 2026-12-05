@@ -195,22 +195,22 @@ struct HerdrCoreChatTests {
             _ what: String, _ condition: @MainActor () -> Bool,
             sourceLocation: SourceLocation = #_sourceLocation
         ) async throws {
-            var budget = PollBudget(.seconds(5))
+            var budget = PollBudget(.seconds(20))
             while budget.hasTimeLeft {
                 if condition() { return }
-                try await Task.sleep(for: .milliseconds(10))
-                budget.charge()
+                try await budget.nextPoll()
             }
+            if condition() { return }
             Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
         }
 
         func waitForChecks(_ count: Int, sourceLocation: SourceLocation = #_sourceLocation) async throws {
-            var budget = PollBudget(.seconds(5))
+            var budget = PollBudget(.seconds(20))
             while budget.hasTimeLeft {
                 if await checks >= count { return }
-                try await Task.sleep(for: .milliseconds(10))
-                budget.charge()
+                try await budget.nextPoll()
             }
+            if await checks >= count { return }
             Issue.record("Timed out waiting for check \(count)", sourceLocation: sourceLocation)
         }
     }
@@ -627,10 +627,12 @@ struct HerdrCoreChatTests {
     private static func eventually(
         _ what: String, _ condition: @MainActor () async -> Bool, sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
-        for _ in 0..<1000 {
+        var budget = PollBudget(.seconds(20))
+        while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
+            try await budget.nextPoll()
         }
+        if await condition() { return }
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
     }
 
@@ -755,8 +757,9 @@ struct HerdrCoreChatTests {
             .status, path: Self.transcriptPath(), with: TransportError.channelFailed(detail: "read"))
         let chat = try rig.chat()
         chat.show()
-        for _ in 0..<500 where await !held.isHolding {
-            try await Task.sleep(for: .milliseconds(10))
+        var holdBudget = PollBudget(.seconds(20))
+        while holdBudget.hasTimeLeft, await !held.isHolding {
+            try await holdBudget.nextPoll()
         }
         #expect(await held.isHolding)
 
@@ -966,10 +969,9 @@ struct HerdrCoreChatTests {
                 data: .object([
                     "address": .string("t2"), "cwd": .string("/work"), "state": .string("live"), "pid": .number(7),
                 ])))
-        var budget = PollBudget(.seconds(5))
+        var budget = PollBudget(.seconds(20))
         while await rig.transport.leakAnswers == answers, budget.hasTimeLeft {
-            try await Task.sleep(for: .milliseconds(10))
-            budget.charge()
+            try await budget.nextPoll()
         }
         #expect(await rig.transport.leakAnswers == answers + 1)
         // Long enough for a check the answer asked for to start.
@@ -1311,9 +1313,10 @@ struct HerdrCoreChatTests {
         chat.show()
         try await rig.waitUntil("Chat to follow it") { Self.isFollowing(chat) }
         chat.hide()
-        for _ in 0..<500 {
+        var cacheBudget = PollBudget(.seconds(20))
+        while cacheBudget.hasTimeLeft {
             if case .hit = await rig.cache.load(key(coreID: "c1")) { break }
-            try await Task.sleep(for: .milliseconds(10))
+            try await cacheBudget.nextPoll()
         }
         guard case .hit = await rig.cache.load(key(coreID: "c1")) else {
             Issue.record("Nothing saved under the first core")

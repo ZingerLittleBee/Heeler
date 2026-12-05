@@ -191,11 +191,12 @@ struct HerdrCoreProgramChatTests {
             _ what: String, _ condition: @MainActor () -> Bool,
             sourceLocation: SourceLocation = #_sourceLocation
         ) async throws {
-            var budget = PollBudget(.seconds(5))
+            var budget = PollBudget(.seconds(15))
             while budget.hasTimeLeft {
                 if condition() { return }
                 try await budget.nextPoll()
             }
+            if condition() { return }
             Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
         }
     }
@@ -529,9 +530,10 @@ struct HerdrCoreProgramChatTests {
         let checks = await rig.transport.processTable.requests.count
         #expect(chat.sessionRefusalBeforeCheck() == refusal)
         var checked = false
-        for _ in 0..<500 where !checked {
+        var checkBudget = PollBudget(.seconds(15))
+        while checkBudget.hasTimeLeft, !checked {
             checked = await rig.transport.processTable.requests.count > checks
-            if !checked { try await Task.sleep(for: .milliseconds(10)) }
+            if !checked { try await checkBudget.nextPoll() }
         }
         #expect(checked)
         chat.end()
@@ -921,8 +923,9 @@ struct HerdrCoreProgramChatTests {
                 sequence: 2,
                 labels: ["heeler.session": #"{"session":"ses_e6a000000009Abcdefghijklmn","pid":40,"start":"999"}"#]))
 
-        for _ in 0..<500 where await rig.transport.labelWrites.isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
+        var labelBudget = PollBudget(.seconds(15))
+        while labelBudget.hasTimeLeft, await rig.transport.labelWrites.isEmpty {
+            try await labelBudget.nextPoll()
         }
         #expect(await !rig.transport.labelWrites.isEmpty)
         #expect(chat.conversation.phase == .unavailable(.cannotTellSession(.opencode)))

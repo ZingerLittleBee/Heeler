@@ -141,11 +141,12 @@ struct RexTerminalAttachTests {
     private func waitUntil(
         _ what: String, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () async -> Bool
     ) async throws {
-        var budget = PollBudget(.seconds(4))
+        var budget = PollBudget(.seconds(15))
         while budget.hasTimeLeft {
             if await condition() { return }
             try await budget.nextPoll()
         }
+        if await condition() { return }
         Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
     }
 

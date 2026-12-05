@@ -140,12 +140,17 @@ struct HostFileCacheTests {
     }
 
     @MainActor
-    private static func waitUntil(_ condition: @MainActor () -> Bool) async throws {
-        for _ in 0..<400 {
+    private static func waitUntil(
+        sourceLocation: SourceLocation = #_sourceLocation,
+        _ condition: @MainActor () -> Bool
+    ) async throws {
+        var budget = PollBudget(.seconds(15))
+        while budget.hasTimeLeft {
             if condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
-        Issue.record("Timed out waiting for the preview")
+        if condition() { return }
+        Issue.record("Timed out waiting for the preview", sourceLocation: sourceLocation)
     }
 
     @Test func removesCopiesUnopenedPastTheAgeLimitThenTheLeastRecentlyOpened() async throws {

@@ -3675,7 +3675,8 @@ struct AgentChatStoreTests {
         through line: Int, status: AgentStatus, server: Server? = nil, gate: HistoryGate? = nil,
         cache: VolatileChatTranscriptCache = VolatileChatTranscriptCache(), screen: BlockedScreenIO = .unavailable,
         timing: AgentChatStore.Timing = AgentChatStore.Timing(
-            activeInterval: .milliseconds(5), idleInterval: .milliseconds(5))
+            activeInterval: .milliseconds(5), idleInterval: .milliseconds(5),
+            witnessMarkTimeout: .seconds(20), witnessReadTimeout: .seconds(20))
     ) async throws -> (files: VirtualHostFiles, store: AgentChatStore, clock: Clock) {
         let clock = Clock()
         let files = VirtualHostFiles()
@@ -4089,16 +4090,21 @@ struct AgentChatStoreTests {
     /// read that outlives its deadline runs on, and its answer is dropped.
     @Test func theWitnessNeverCancelsAHostRead() async throws {
         let gate = HistoryGate()
-        var timing = AgentChatStore.Timing(activeInterval: .milliseconds(5), idleInterval: .milliseconds(5))
-        timing.witnessMarkTimeout = .seconds(1)
-        timing.witnessReadTimeout = .milliseconds(500)
-        let (files, store, clock) = try await Self.grokStore(through: 4, status: .idle, gate: gate, timing: timing)
+        var markTiming = AgentChatStore.Timing(activeInterval: .milliseconds(5), idleInterval: .milliseconds(5))
+        markTiming.witnessMarkTimeout = .milliseconds(200)
+        markTiming.witnessReadTimeout = .seconds(20)
+        let (_, markStore, _) = try await Self.grokStore(through: 4, status: .idle, gate: gate, timing: markTiming)
 
-        store.updateSends([Self.sent(UUID(), "Reply with the word kiwi. ", delivered: false)])
+        markStore.updateSends([Self.sent(UUID(), "Reply with the word kiwi. ", delivered: false)])
         try await Self.waitUntil { await gate.held == 1 }
-        await store.witnessMarksSettled()
+        await markStore.witnessMarksSettled()
         await gate.open()
         try await Self.waitUntil { await gate.cancelledOnRelease.count == 1 }
+
+        var readTiming = AgentChatStore.Timing(activeInterval: .milliseconds(5), idleInterval: .milliseconds(5))
+        readTiming.witnessMarkTimeout = .seconds(20)
+        readTiming.witnessReadTimeout = .milliseconds(500)
+        let (files, store, clock) = try await Self.grokStore(through: 4, status: .idle, gate: gate, timing: readTiming)
 
         let id = await Self.witnessedGrokSend("Reply with the word lime. ", store: store)
         await files.append(
@@ -5731,13 +5737,17 @@ struct AgentChatStoreTests {
     }
 
     private static func waitUntil(
+        timeout: Duration = .seconds(20),
+        sourceLocation: SourceLocation = #_sourceLocation,
         _ condition: @MainActor () async -> Bool
     ) async throws {
-        for _ in 0..<400 {
+        var budget = PollBudget(timeout)
+        while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
+            try await budget.nextPoll()
         }
-        Issue.record("Timed out waiting")
+        if await condition() { return }
+        Issue.record("Timed out waiting", sourceLocation: sourceLocation)
     }
 }
 

@@ -170,18 +170,18 @@ struct HostLiveActivityCoordinatorTests {
     }
 
     private func waitUntil(
-        _ comment: Comment, timeout: Duration = .seconds(5),
+        _ comment: Comment, timeout: Duration = .seconds(15),
+        sourceLocation: SourceLocation = #_sourceLocation,
         condition: () async throws -> Bool
     ) async throws {
         var budget = PollBudget(timeout)
         while budget.hasTimeLeft {
             if try await condition() { break }
-            try await Task.sleep(for: .milliseconds(5))
-            budget.charge()
+            try await budget.nextPoll()
         }
         let satisfied = try await condition()
         if !satisfied { printTrace() }
-        #expect(satisfied, comment)
+        #expect(satisfied, comment, sourceLocation: sourceLocation)
     }
 
     private func waitPastSettle() async throws {

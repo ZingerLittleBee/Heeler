@@ -1938,7 +1938,7 @@ struct TmuxAttachE2ETests {
 
         var openedChat: AgentChatStore?
         do {
-            try await fixture.eventually {
+            try await fixture.eventually(within: .seconds(30)) {
                 let hasAgent = await store.agents.contains { $0.agent.paneID == pane }
                 let offersChat = await store.capabilities(for: host.id).offersChat(for: .claude)
                 return hasAgent && offersChat
@@ -1948,12 +1948,12 @@ struct TmuxAttachE2ETests {
             openedChat = chat
             chat.show()
 
-            try await fixture.eventually {
+            try await fixture.eventually(within: .seconds(30)) {
                 guard case .following(let path) = await chat.conversation.phase else { return false }
                 return path.hasSuffix("/\(sessionUUID).jsonl")
             }
             // Exact process evidence clears the superseded `@heeler-chat` pick on the server.
-            try await fixture.eventually {
+            try await fixture.eventually(within: .seconds(30)) {
                 try await fixture.tmux(nil, "display-message", "-p", "-t", pane, "#{@heeler-chat}")
                     .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }

@@ -43,10 +43,12 @@ struct RexHostSessionTests {
             _ what: String, sourceLocation: SourceLocation = #_sourceLocation,
             _ condition: (RexHostSessionUpdateLog) async -> Bool
         ) async throws {
-            for _ in 0..<500 {
+            var budget = PollBudget(.seconds(15))
+            while budget.hasTimeLeft {
                 if await condition(snapshot) { return }
-                try await Task.sleep(for: .milliseconds(10))
+                try await budget.nextPoll()
             }
+            if await condition(snapshot) { return }
             Issue.record("Timed out waiting for \(what)", sourceLocation: sourceLocation)
         }
     }
@@ -216,7 +218,8 @@ struct RexHostSessionTests {
         ) { inventory in published.inventories.withLock { $0.append(inventory) } }
         let following = Task { await follower.run() }
         func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
-            for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+            var budget = PollBudget(.seconds(15))
+            while budget.hasTimeLeft, !condition() { try await budget.nextPoll() }
             #expect(condition(), "Timed out waiting for \(what)")
         }
         try await waitUntil("the inventory with details") {
@@ -263,7 +266,8 @@ struct RexHostSessionTests {
         #expect(await clock.parks(for: .seconds(2)))
         #expect(published.all.isEmpty)
         clock.advance(.seconds(2))
-        for _ in 0..<500 where published.all.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        var publishBudget = PollBudget(.seconds(15))
+        while publishBudget.hasTimeLeft, published.all.isEmpty { try await publishBudget.nextPoll() }
         #expect(published.all.first?.sessions.map(\.id) == [studio.id])
         #expect(await server.requests.count(where: { $0.method == "session.view" }) == 2)
 
@@ -300,7 +304,8 @@ struct RexHostSessionTests {
         }
         let following = Task { await follower.run() }
         func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
-            for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+            var budget = PollBudget(.seconds(15))
+            while budget.hasTimeLeft, !condition() { try await budget.nextPoll() }
             #expect(condition(), "Timed out waiting for \(what)")
         }
 
@@ -698,8 +703,9 @@ struct RexHostSessionTests {
         projection.start(isActive: true)
         defer { projection.end() }
 
-        for _ in 0..<500 where projection.inventory == nil || projection.kernel == nil {
-            try await Task.sleep(for: .milliseconds(10))
+        var projectionBudget = PollBudget(.seconds(15))
+        while projectionBudget.hasTimeLeft, projection.inventory == nil || projection.kernel == nil {
+            try await projectionBudget.nextPoll()
         }
         try #require(projection.inventory != nil)
         try #require(projection.kernel != nil)
@@ -915,8 +921,9 @@ struct RexHostSessionTests {
         projection.start(isActive: true)
         defer { projection.end() }
 
-        for _ in 0..<500 where projection.inventory == nil || projection.kernel == nil || projection.apiRevision != 24 {
-            try await Task.sleep(for: .milliseconds(10))
+        var projectionBudget = PollBudget(.seconds(15))
+        while projectionBudget.hasTimeLeft, projection.inventory == nil || projection.kernel == nil || projection.apiRevision != 24 {
+            try await projectionBudget.nextPoll()
         }
         try #require(projection.inventory != nil)
         try #require(projection.kernel != nil)

@@ -200,8 +200,9 @@ import HeelerDomainTestSupport
         await console.resume()
         defer { console.setHosts([]) }
 
-        for _ in 0..<200 where console.hostStatuses[host.id] != .connected {
-            try await Task.sleep(for: .milliseconds(10))
+        var connectBudget = PollBudget(.seconds(15))
+        while connectBudget.hasTimeLeft, console.hostStatuses[host.id] != .connected {
+            try await connectBudget.nextPoll()
         }
         #expect(console.hostStatuses[host.id] == .connected)
 

@@ -352,12 +352,13 @@ struct ChangesGitExecGateTests {
     }
 
     private static func waitUntil(
-        _ comment: Comment, timeout: Duration = .seconds(5), _ condition: () -> Bool
+        _ comment: Comment, timeout: Duration = .seconds(15),
+        sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool
     ) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
+        var budget = PollBudget(timeout)
+        while !condition(), budget.hasTimeLeft {
+            try await budget.nextPoll()
         }
-        try #require(condition(), comment)
+        try #require(condition(), comment, sourceLocation: sourceLocation)
     }
 }

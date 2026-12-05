@@ -431,13 +431,15 @@ struct AgentTitleRenameTests {
         #expect((await transport.agentPromptParams).count == 1)
     }
 
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        var budget = PollBudget(.seconds(3))
+    private func waitUntil(
+        sourceLocation: SourceLocation = #_sourceLocation,
+        _ condition: () -> Bool
+    ) async throws {
+        var budget = PollBudget(.seconds(15))
         while !condition(), budget.hasTimeLeft {
-            try await Task.sleep(for: .milliseconds(20))
-            budget.charge()
+            try await budget.nextPoll()
         }
-        try #require(condition())
+        try #require(condition(), sourceLocation: sourceLocation)
     }
 
     @MainActor

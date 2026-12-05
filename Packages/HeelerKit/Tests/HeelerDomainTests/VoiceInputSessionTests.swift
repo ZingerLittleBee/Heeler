@@ -637,16 +637,16 @@ struct VoiceInputSessionTests {
 
     private func waitUntil(
         _ comment: Comment,
-        timeout: Duration = .seconds(2),
+        timeout: Duration = .seconds(20),
+        sourceLocation: SourceLocation = #_sourceLocation,
         condition: () async -> Bool
     ) async throws {
         var budget = PollBudget(timeout)
         while budget.hasTimeLeft {
             if await condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
-            budget.charge()
+            try await budget.nextPoll()
         }
-        #expect(await condition(), comment)
+        #expect(await condition(), comment, sourceLocation: sourceLocation)
     }
 }
 

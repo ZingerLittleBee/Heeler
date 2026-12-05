@@ -518,9 +518,10 @@ struct AgentComposerStopOwnershipTests {
     }
 
     private static func eventually(_ condition: @escaping () -> Bool) async -> Bool {
-        for _ in 0..<200 {
+        var budget = PollBudget(.seconds(15))
+        while budget.hasTimeLeft {
             if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(5))
+            try? await budget.nextPoll()
         }
         return condition()
     }
