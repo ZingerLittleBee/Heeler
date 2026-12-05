@@ -247,6 +247,7 @@ struct ChatArtifactDirectoryFollower: Sendable {
         var metadataEntries: [String: RemoteFileEntry] = [:]
         var regularEntries: [RemoteFileEntry] = []
         var subdirs: [RemoteFileEntry] = []
+        var scratchDir: RemoteFileEntry?
 
         for entry in listing.entries {
             let name = entry.name
@@ -265,7 +266,9 @@ struct ChatArtifactDirectoryFollower: Sendable {
                 continue
             }
             if entry.status.kind == .directory {
-                if name != "scratch" {
+                if name == "scratch" {
+                    scratchDir = entry
+                } else {
                     subdirs.append(entry)
                 }
             } else if entry.status.kind == .regular {
@@ -388,6 +391,42 @@ struct ChatArtifactDirectoryFollower: Sendable {
             }
         }
 
+        if let scratchDir {
+            let scratchPath = RemoteFilePath.join(directory, scratchDir.name)
+            if RemoteFilePath.isAcceptable(scratchPath), scratchPath.hasPrefix(prefix),
+               let scratchListing = try await files.list(
+                   RemoteFileListingRequest(
+                       directory: scratchPath,
+                       kinds: [.regular],
+                       maximumEntries: limits.agySubdirMaximumEntries,
+                       maximumScanned: limits.agySubdirMaximumEntries * 2))
+            {
+                let scratchPrefix = scratchPath + "/"
+                for entry in scratchListing.entries {
+                    let name = entry.name
+                    guard entry.status.kind == .regular, !name.isEmpty, !name.hasPrefix(".") else { continue }
+                    let lower = name.lowercased()
+                    if lower.hasSuffix(".metadata.json") || Self.isAgyResolvedSidecar(lower) {
+                        continue
+                    }
+                    guard Self.isAgyScratchDeliverable(lower) else { continue }
+                    let fullPath = RemoteFilePath.join(scratchPath, name)
+                    guard RemoteFilePath.isAcceptable(fullPath), fullPath.hasPrefix(scratchPrefix) else { continue }
+                    let modifiedAt = entry.status.modificationTime.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+                    result.append(
+                        ChatArtifact(
+                            id: ChatArtifact.hostFileID(for: fullPath),
+                            title: name,
+                            subtitle: "scratch",
+                            kind: ChatArtifact.Kind.fromFileName(name),
+                            target: .hostFile(path: fullPath, size: entry.status.size, modifiedAt: modifiedAt),
+                            source: .sessionDirectory,
+                            updatedAt: modifiedAt,
+                            displayPath: "scratch/\(name)"))
+                }
+            }
+        }
+
         return (result, false, hasPendingMetadata)
     }
 
@@ -469,6 +508,13 @@ struct ChatArtifactDirectoryFollower: Sendable {
 
     static func isAgyResolvedSidecar(_ lowerName: String) -> Bool {
         lowerName.hasSuffix(".resolved") || lowerName.contains(".resolved.")
+    }
+
+    static func isAgyScratchDeliverable(_ lowerName: String) -> Bool {
+        lowerName.hasSuffix(".html")
+            || lowerName.hasSuffix(".htm")
+            || lowerName.hasSuffix(".md")
+            || lowerName.hasSuffix(".markdown")
     }
 
     static func isOMPExcludedFileName(_ name: String) -> Bool {

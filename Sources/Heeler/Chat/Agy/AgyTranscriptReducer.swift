@@ -1000,6 +1000,22 @@ struct AgyTranscriptReducer: ChatTranscriptReducer {
                 if call.isOpen {
                     transcript.pendingRequests.append(call.pendingRequest(for: tool))
                 }
+                if call.name == "exit_plan_mode",
+                   let plan = call.args?["plan"]?.stringValue,
+                   !plan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                {
+                    let title = ChatArtifact.planTitle(in: plan) ?? String(localized: "Plan")
+                    transcript.artifacts.append(
+                        ChatArtifact(
+                            id: ChatArtifact.transcriptEntryID(for: call.entryID),
+                            title: title,
+                            subtitle: nil,
+                            kind: .plan,
+                            target: .transcriptEntry(entryID: call.entryID, markdown: plan),
+                            source: .transcript,
+                            sourceOffset: call.callOffset,
+                            updatedAt: call.result?.createdAt ?? call.callCreatedAt))
+                }
             }
         }
 
@@ -1127,6 +1143,7 @@ extension ChatTranscriptAdapter {
             makeReducer: { _ in AgyTranscriptReducer() },
             echoKey: { AgyTranscriptReducer.echoKey($0) },
             echoClockStopsWhileWorking: true,
-            sendWitness: AgyPromptHistoryWitness.witness)
+            sendWitness: AgyPromptHistoryWitness.witness,
+            extractsTranscriptArtifacts: true)
     }
 }

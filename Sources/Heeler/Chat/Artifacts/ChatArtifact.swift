@@ -139,6 +139,23 @@ struct ChatArtifact: Identifiable, Equatable, Codable, Sendable {
         }
         return nil
     }
+
+    static func planTitle(in markdown: String) -> String? {
+        if let heading = markdownHeadingTitle(in: markdown) {
+            return heading
+        }
+        for rawLine in markdown.split(separator: "\n", omittingEmptySubsequences: true).prefix(12) {
+            var trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("```"), !trimmed.hasPrefix("---") else { continue }
+            while let first = trimmed.first, first == "-" || first == "*" || first == ">" {
+                trimmed = trimmed.dropFirst().trimmingCharacters(in: .whitespaces)
+            }
+            if !trimmed.isEmpty {
+                return String(trimmed.prefix(72))
+            }
+        }
+        return nil
+    }
 }
 
 struct ChatArtifactSnapshot: Equatable, Sendable {
