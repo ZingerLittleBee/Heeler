@@ -117,6 +117,8 @@ package struct ChatCacheDocument: Codable, Equatable, Sendable {
     /// an explicit user pull/tap instead of re-downloading the tail to search
     /// again automatically.
     package var olderAwaitsUser: Bool?
+    package var artifacts: [ChatArtifact]?
+    package var artifactScanCoverageStart: UInt64?
     /// The app localization the entries' own words are in. Reducers word
     /// notices, tool rows and Background Work as they read, so a document
     /// saved under another language is discarded rather than shown beside
@@ -141,6 +143,8 @@ package struct ChatCacheDocument: Codable, Equatable, Sendable {
         precedingTurnEnd: ChatTurnEnd? = nil, model: String? = nil, effort: String? = nil,
         permissionMode: String? = nil, tailAnchor: Data? = nil, hadTransientState: Bool? = nil,
         olderAwaitsUser: Bool? = nil,
+        artifacts: [ChatArtifact]? = nil,
+        artifactScanCoverageStart: UInt64? = nil,
         localization: String? = ChatCacheDocument.currentLocalization
     ) {
         formatVersion = Self.currentFormatVersion
@@ -165,6 +169,8 @@ package struct ChatCacheDocument: Codable, Equatable, Sendable {
         self.tailAnchor = tailAnchor
         self.hadTransientState = hadTransientState
         self.olderAwaitsUser = olderAwaitsUser
+        self.artifacts = artifacts
+        self.artifactScanCoverageStart = artifactScanCoverageStart
         self.localization = localization
     }
 

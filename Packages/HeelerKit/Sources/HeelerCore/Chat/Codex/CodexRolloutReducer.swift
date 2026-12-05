@@ -227,6 +227,7 @@ package struct CodexRolloutReducer: ChatTranscriptReducer {
             diagnostics: combinedDiagnostics, turns: output.chatTurns, precedingTurnEnd: output.precedingTurnEnd)
         transcript.model = timeline.model
         transcript.effort = timeline.effort
+        transcript.artifacts = ChatArtifactMerger.merge(transcript: output.artifacts, earlier: [], directory: [])
         return CodexProjection(
             transcript: transcript, turns: output.turns, echoCandidates: output.echoCandidates, ordinals: built.ordinals)
     }

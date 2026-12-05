@@ -57,58 +57,6 @@ package enum HostFileSort: String, CaseIterable, Sendable {
     }
 }
 
-/// Why a folder or a file could not be read.
-package enum HostFilesFailure: Equatable, Sendable {
-    /// The Host's SSH server offers no SFTP.
-    case unavailable
-    case missing
-    case denied
-    case other(String)
-
-    /// SFTP's own status codes.
-    private static let noSuchFile: UInt64 = 2
-    private static let permissionDenied: UInt64 = 3
-
-    package init(_ error: any Error) {
-        switch error {
-        case TransportError.hostFeatureUnavailable:
-            self = .unavailable
-        case TransportError.hostFileUnreadable(Self.noSuchFile):
-            self = .missing
-        case TransportError.hostFileUnreadable(Self.permissionDenied):
-            self = .denied
-        case TransportError.hostFileUnreadable(let status):
-            self = .other(String(localized: "The Host refused the read (SFTP status \(status))."))
-        case TransportError.hostFileTimedOut, TransportError.timedOut:
-            self = .other(String(localized: "The Host did not answer in time."))
-        case TransportError.channelFailed:
-            // The detail names the transport's own failure, which says
-            // nothing to someone reading a file.
-            self = .other(String(localized: "The connection to the Host dropped."))
-        case let error as TransportError:
-            self = .other(error.presentation.message)
-        default:
-            self = .other(error.localizedDescription)
-        }
-    }
-
-    /// The failure in one sentence, for a file.
-    package var fileMessage: String {
-        switch self {
-        case .unavailable: String(localized: "This Host's SSH server offers no SFTP, which Files reads through.")
-        case .missing: String(localized: "This file is no longer on the Host.")
-        case .denied: String(localized: "The Host's account is not allowed to read this file.")
-        case .other(let message): message
-        }
-    }
-
-    package static func isCancellation(_ error: any Error) -> Bool {
-        if error is CancellationError { return true }
-        if case TransportError.cancelled = error { return true }
-        return false
-    }
-}
-
 /// One Host folder's listing. Read once when its page first shows, again
 /// when asked, by a pull or a button, and once more when the Host's
 /// connection returns under a listing. A failed read is never repeated on
@@ -495,31 +443,5 @@ package final class HostFilesBrowser: Identifiable {
                 self.notice = HostFilesFailure(error).fileMessage
             }
         }
-    }
-}
-
-extension ChatHostFiles {
-    /// These reads with every request finished once it is asked, for Files,
-    /// which cancels often: a download's Cancel, a preview closed while it
-    /// loads. A request dropped before the Host answers leaves its answer on
-    /// the Host's shared SFTP channel, and the next request of its kind takes
-    /// it, so one file's size showed for another. A cancelled Files task
-    /// therefore stops between requests, never inside one.
-    package var finishingEachRequest: ChatHostFiles {
-        ChatHostFiles(
-            status: { path in try await Self.finished { try await status(path) } },
-            list: { request in try await Self.finished { try await list(request) } },
-            read: { range in try await Self.finished { try await read(range) } },
-            home: { try await Self.finished { try await home() } },
-            retrySFTP: retrySFTP)
-    }
-
-    private static func finished<Value: Sendable>(
-        _ request: @escaping @Sendable () async throws -> Value
-    ) async throws -> Value {
-        // A task of its own, which the asker's cancellation does not reach.
-        let value = try await Task { try await request() }.value
-        try Task.checkCancellation()
-        return value
     }
 }
