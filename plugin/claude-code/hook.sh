@@ -26,10 +26,6 @@ DONE_REPORTERS="claude-code codex pi omp grok-build droid antigravity"
 # Characters, as the Pi extension keeps a message.
 MESSAGE_LIMIT=512
 
-# Top-level members of a JSON object read from stdin: one line of
-# `name<TAB>raw value` for each member named in `want`, raw values with their
-# own line breaks as spaces. It stops at the member named `stop`, past which
-# nothing is wanted. Anything it can't read ends the output there.
 JSON_MEMBERS='
 function blank(c) { return c == " " || c == "\t" || c == "\n" || c == "\r" }
 function skip_blanks() { while (at <= n && blank(substr(text, at, 1))) at++ }
@@ -64,35 +60,48 @@ function skip_value(   c, depth) {
   }
   return 1
 }
-BEGIN { count = split(want, names, " "); for (k = 1; k <= count; k++) wanted[names[k]] = 1 }
-{ text = NR == 1 ? $0 : text "\n" $0 }
-END {
-  n = length(text); at = 1
+function parse_obj(src, wlist, stop_k, pref,   count, k, names, wanted, start, key, value) {
+  split("", wanted)
+  count = split(wlist, names, " ")
+  for (k = 1; k <= count; k++) wanted[names[k]] = 1
+  text = src; n = length(text); at = 1
   skip_blanks()
-  if (substr(text, at, 1) != "{") exit
+  if (substr(text, at, 1) != "{") return
   at++
   while (1) {
     skip_blanks()
-    if (substr(text, at, 1) != "\"") exit
+    if (substr(text, at, 1) != "\"") return
     start = at
-    if (!skip_string()) exit
+    if (!skip_string()) return
     key = substr(text, start + 1, at - start - 2)
-    if (key == stop) exit
+    if (stop_k != "" && key == stop_k) return
     skip_blanks()
-    if (substr(text, at, 1) != ":") exit
+    if (substr(text, at, 1) != ":") return
     at++
     skip_blanks()
     start = at
-    if (!skip_value()) exit
+    if (!skip_value()) return
     if (key in wanted) {
       value = substr(text, start, at - start)
       gsub(/[\t\n\r]/, " ", value)
-      print key "\t" value
+      print pref key "\t" value
     }
     skip_blanks()
-    if (substr(text, at, 1) != ",") exit
+    if (substr(text, at, 1) != ",") return
     at++
   }
+}
+BEGIN {
+  if (paths_file != "") {
+    pt = ""
+    while ((getline pl < paths_file) > 0) pt = pt == "" ? pl : pt "\n" pl
+    close(paths_file)
+    parse_obj(pt, "executable socket", "", "__p_")
+  }
+}
+{ body = NR == 1 ? $0 : body "\n" $0 }
+END {
+  parse_obj(body, want, stop, "")
 }'
 
 # Five fields from `#{pid} #{q:pane_tty} #{q:@heeler-status} #{q:@heeler-ask} #{q:@heeler-session} .`,
@@ -157,19 +166,20 @@ END {
   print "."
 }'
 
-# A JSON string's text from its literal, for the plain strings a path or a name
-# is, or nothing for one this does not read.
-json_text() {
+json_text_val() {
+  jt_val=
   case $1 in
     \"*\") ;;
     *) return 1 ;;
   esac
-  text=${1#\"}
-  text=${text%\"}
-  case $text in
+  jt_raw=${1#\"}
+  jt_raw=${jt_raw%\"}
+  case $jt_raw in
     *\\u*) return 1 ;;
+    *\\*) jt_val=$(printf '%s' "$jt_raw" | sed -e 's/\\"/"/g' -e 's/\\\//\//g' -e 's/\\\\/\\/g') ;;
+    *) jt_val=$jt_raw ;;
   esac
-  printf '%s' "$text" | sed -e 's/\\"/"/g' -e 's/\\\//\//g' -e 's/\\\\/\\/g'
+  return 0
 }
 
 # OSC 7501's message from a JSON string literal: its first line, control
@@ -242,24 +252,21 @@ status_message() {
   printf '%s' "$1" | od -An -v -tu1 | awk -v limit="$MESSAGE_LIMIT" "$JSON_MESSAGE"
 }
 
-# A whole number with no leading zeros, as `Number` reads one, or 0.
-count_of() {
+count_of_val() {
   case $1 in
-    '' | *[!0-9]*) printf '0' ;;
+    '' | *[!0-9]*) count_val=0 ;;
     *)
       number=${1#"${1%%[!0]*}"}
-      printf '%s' "${number:-0}"
+      count_val=${number:-0}
       ;;
   esac
 }
 
-# Reads a `@heeler-status` value into s_state, s_app, s_turn and s_blocked.
 read_status() {
   s_state= s_app= s_turn=0 s_blocked=0
   saved_ifs=$IFS
   IFS=:
   set -f
-  # shellcheck disable=SC2086 # the words are the point
   set -- $1
   set +f
   IFS=$saved_ifs
@@ -271,8 +278,8 @@ read_status() {
     case ${word%%=*} in
       state) s_state=${word#*=} ;;
       app) s_app=${word#*=} ;;
-      turn) s_turn=$(count_of "${word#*=}") ;;
-      blocked) s_blocked=$(count_of "${word#*=}") ;;
+      turn) count_of_val "${word#*=}"; s_turn=$count_val ;;
+      blocked) count_of_val "${word#*=}"; s_blocked=$count_val ;;
     esac
   done
 }
@@ -284,16 +291,11 @@ reports_done() {
   return 1
 }
 
-# What `@heeler-status` holds after a report of `state` from `app`, with an
-# optional `kind` and base64 `msg`, continuing the counts of `previous`: a turn
-# ends when done or error follows working or blocked, or idle follows working
-# for a program not known to report done, and each entry into blocked is one
-# more question. A report from another program than the last ends nothing of its.
-continue_status() {
+continue_status_val() {
   read_status "$1"
   state=$2 app=$3 kind=${4-} msg=${5-}
   if [ "$state" = clear ]; then
-    printf 'turn=%s:blocked=%s\n' "$s_turn" "$s_blocked"
+    cs_out="turn=$s_turn:blocked=$s_blocked"
     return
   fi
   same=0
@@ -312,64 +314,52 @@ continue_status() {
   words="state=$state:app=$app"
   [ -z "$kind" ] || words="$words:kind=$kind"
   [ -z "$msg" ] || words="$words:msg=$msg"
-  printf '%s:turn=%s:blocked=%s\n' "$words" "$turn" "$blocked"
+  cs_out="$words:turn=$turn:blocked=$blocked"
 }
 
-# The directory Heeler keeps its own files in: Application Support on a Mac,
-# whatever `XDG_DATA_HOME` says, as the Host Helper's install has it.
-data_home() {
+continue_status() {
+  continue_status_val "$@"
+  printf '%s\n' "$cs_out"
+}
+
+os_name=
+detect_os() {
+  [ -n "$os_name" ] && return 0
+  if [ -d /proc/self ]; then
+    os_name=Linux
+  else
+    os_name=$(uname -s)
+  fi
+}
+
+data_home_val() {
   [ -n "${HOME-}" ] || return 1
-  case $(uname -s) in
-    Darwin) printf '%s\n' "$HOME/Library/Application Support" ;;
+  detect_os
+  case $os_name in
+    Darwin) data_dir="$HOME/Library/Application Support" ;;
     *)
       case ${XDG_DATA_HOME-} in
-        /*) printf '%s\n' "$XDG_DATA_HOME" ;;
-        *) printf '%s\n' "$HOME/.local/share" ;;
+        /*) data_dir=$XDG_DATA_HOME ;;
+        *) data_dir="$HOME/.local/share" ;;
       esac
       ;;
   esac
 }
 
-# A path with its folder's links resolved.
 resolved() {
-  folder=$(cd -P -- "$(dirname -- "$1")" 2>/dev/null && pwd -P) || return 1
+  dir=${1%/*}
+  [ -n "$dir" ] || dir=/
+  folder=$(cd -P -- "$dir" 2>/dev/null && pwd -P) || return 1
   printf '%s/%s\n' "$folder" "${1##*/}"
 }
 
-# The tmux the app stored for the server on `socket` (the Helper's
-# `tmux/<socket name>/paths.json`, the executable and socket of `TmuxPaths`),
-# or nothing when it stored none, or stored another server's.
-stored_tmux() {
-  data=$(data_home) || return 1
-  file="$data/heeler/host-helper/tmux/${1##*/}/paths.json"
-  [ -r "$file" ] || return 1
-  stored_executable= stored_socket=
-  while IFS="$(printf '\t')" read -r key value; do
-    case $key in
-      executable) stored_executable=$(json_text "$value") ;;
-      socket) stored_socket=$(json_text "$value") ;;
-    esac
-  done <<EOF
-$(awk -v want="executable socket" -v stop="" "$JSON_MEMBERS" <"$file")
-EOF
-  case $stored_executable in
-    /*) ;;
-    *) return 1 ;;
-  esac
-  [ -n "$stored_socket" ] || return 1
-  [ "$(resolved "$stored_socket")" = "$(resolved "$1")" ] || return 1
-  printf '%s\n' "$stored_executable"
-}
-
-# What the app's process reader reads for a process's start (ADR 0034).
 process_start() {
-  case $(uname -s) in
+  detect_os
+  case $os_name in
     Linux)
       stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
-      # The command name may hold spaces and parentheses; the last ") " ends it.
       fields=${stat##*') '}
       set -f
-      # shellcheck disable=SC2086 # the fields after the command name
       set -- $fields
       set +f
       [ "$#" -ge 20 ] || return 1
@@ -389,7 +379,6 @@ process_start() {
   esac
 }
 
-# Characters a value may hold to sit in a tmux format and command unquoted.
 plain_value() {
   case $1 in
     *[!A-Za-z0-9=:+/._\ -]*) return 1 ;;
@@ -397,8 +386,49 @@ plain_value() {
   return 0
 }
 
+parse_pane_fields() {
+  live_pid= pane_tty= status= open= saved_session=
+  case $1 in
+    *\\* | *"$NL"*) ;;
+    *' .')
+      body=${1%' .'}
+      case $body in
+        *'|'* | *'&'* | *';'* | *'<'* | *'>'* | *'('* | *')'* | *'$'* | *'`'* | *'"'* | *"'"* | *'*'* | *'?'* | *'['* | *'#'* | *'='* | *'%'*) ;;
+        *)
+          px=$body
+          live_pid=${px%%' '*}; [ "$live_pid" != "$px" ] || return 1; px=${px#*' '}
+          pane_tty=${px%%' '*}; [ "$pane_tty" != "$px" ] || return 1; px=${px#*' '}
+          status=${px%%' '*}; [ "$status" != "$px" ] || return 1; px=${px#*' '}
+          open=${px%%' '*}; [ "$open" != "$px" ] || return 1; px=${px#*' '}
+          saved_session=$px
+          case $live_pid in '' | *[!0-9]*) return 1 ;; esac
+          case $saved_session in *' '*) return 1 ;; esac
+          return 0
+          ;;
+      esac
+      ;;
+  esac
+  parsed=$(printf '%s\n' "$1" | awk "$PANE_FIELDS")
+  [ -n "$parsed" ] || return 1
+  end_mark=
+  {
+    IFS= read -r live_pid
+    IFS= read -r pane_tty
+    IFS= read -r status
+    IFS= read -r open
+    IFS= read -r saved_session
+    IFS= read -r end_mark
+  } <<EOF
+$parsed
+EOF
+  [ "$end_mark" = . ]
+}
+
+NL='
+'
+TAB='	'
+
 hook() {
-  payload=$(cat) || return
   pane=${TMUX_PANE-}
   case $pane in
     %*) ;;
@@ -407,7 +437,6 @@ hook() {
   case ${pane#%} in
     '' | *[!0-9]*) return ;;
   esac
-  # `TMUX` is `<socket>,<server pid>,<session>`, and a socket may hold commas.
   environment=${TMUX-}
   socket=${environment%,*,*}
   [ "$socket" != "$environment" ] || return
@@ -420,14 +449,21 @@ hook() {
   case $server_pid in
     '' | *[!0-9]*) return ;;
   esac
-  tmux=$(stored_tmux "$socket") || return
+  data_home_val || return
+  paths_file="$data_dir/heeler/host-helper/tmux/${socket##*/}/paths.json"
+  [ -r "$paths_file" ] || return
 
+  parsed_in=$(awk -v paths_file="$paths_file" -v want="hook_event_name source notification_type tool_name tool_input session_id transcript_path last_assistant_message" -v stop="tool_response" "$JSON_MEMBERS") || return
+
+  stored_executable= stored_socket=
   event= source= notification= tool= input= session= transcript= message=
-  while IFS="$(printf '\t')" read -r key value; do
+  while IFS="$TAB" read -r key value; do
     case $key in
-      hook_event_name) event=$(json_text "$value") ;;
-      source) source=$(json_text "$value") ;;
-      notification_type) notification=$(json_text "$value") ;;
+      __p_executable) json_text_val "$value" && stored_executable=$jt_val ;;
+      __p_socket) json_text_val "$value" && stored_socket=$jt_val ;;
+      hook_event_name) json_text_val "$value" && event=$jt_val ;;
+      source) json_text_val "$value" && source=$jt_val ;;
+      notification_type) json_text_val "$value" && notification=$jt_val ;;
       tool_name) tool=$value ;;
       tool_input) input=$value ;;
       session_id) session=$value ;;
@@ -435,10 +471,19 @@ hook() {
       last_assistant_message) message=$value ;;
     esac
   done <<EOF
-$(printf '%s\n' "$payload" | awk -v want="hook_event_name source notification_type tool_name tool_input session_id transcript_path last_assistant_message" -v stop="tool_response" "$JSON_MEMBERS")
+$parsed_in
 EOF
 
-  # The word this event reports, and what it does to the open questions.
+  case $stored_executable in
+    /*) ;;
+    *) return ;;
+  esac
+  [ -n "$stored_socket" ] || return
+  if [ "$stored_socket" != "$socket" ]; then
+    [ "$(resolved "$stored_socket")" = "$(resolved "$socket")" ] || return
+  fi
+  tmux=$stored_executable
+
   report= kind= msg= settles= asks=
   case $event in
     SessionStart)
@@ -460,10 +505,15 @@ EOF
     StopFailure) report=error settles=1 msg=$(status_message "$message") ;;
     SessionEnd) report=clear settles=1 ;;
   esac
+  [ -n "$report" ] || [ -n "$session" ] || return
+
   question=
   case $event in
     PermissionRequest | PostToolUse | PostToolUseFailure)
-      question=$(printf '%s\n%s' "$tool" "$input" | cksum | awk '{ print $1 "-" $2 }')
+      set -f
+      set -- $(printf '%s\n%s' "$tool" "$input" | cksum)
+      set +f
+      question="${1-}-${2-}"
       ;;
   esac
   [ "$asks" = u ] && question=u
@@ -474,27 +524,10 @@ EOF
     attempt=$((attempt + 1))
     read=$("$tmux" -N -u -S "$socket" display-message -p -t "$pane" \
       "#{pid} #{q:pane_tty} #{q:$STATUS_OPTION} #{q:$ASK_OPTION} #{q:$SESSION_OPTION} ." 2>/dev/null) || return
-    parsed=$(printf '%s\n' "$read" | awk "$PANE_FIELDS")
-    [ -n "$parsed" ] || return
-    end_mark=
-    {
-      IFS= read -r live_pid
-      IFS= read -r pane_tty
-      IFS= read -r status
-      IFS= read -r open
-      IFS= read -r saved_session
-      IFS= read -r end_mark
-    } <<EOF
-$parsed
-EOF
-    [ "$end_mark" = . ] || return
+    parse_pane_fields "$read" || return
     [ "$live_pid" = "$server_pid" ] || return
     if [ "$attempt" = 1 ]; then
-      # Only the Claude Code that leads the foreground of the Pane's own
-      # terminal: not a `claude -p` a tool started, nor one in a terminal of
-      # its own inside the Pane.
       set -f
-      # shellcheck disable=SC2046 # three fields
       set -- $(ps -o pgid= -o tpgid= -o tty= -p "$claude" 2>/dev/null)
       set +f
       [ "${1-}" = "$claude" ] && [ "${2-}" = "$claude" ] && [ "/dev/${3-}" = "$pane_tty" ] || return
@@ -502,14 +535,10 @@ EOF
     fi
     [ -n "$report" ] || return
 
-    # Once blocked, only the asking tool's answer, a turn's start or end, the
-    # session's end or Heeler moves the status: a subagent's or a parallel
-    # tool's events do not hide the question.
     read_status "$status"
     holding=
     if [ "$s_state" = blocked ] && [ "$s_app" = "$APP" ]; then
       set -f
-      # shellcheck disable=SC2086 # the asker and its questions
       set -- $open
       set +f
       [ "${1-}" = "$claude" ] && holding=1
@@ -517,7 +546,8 @@ EOF
     next=$status
     next_open=$open
     if [ -n "$settles" ] || [ -z "$holding" ]; then
-      next=$(continue_status "$status" "$report" "$APP" "$kind" "$msg")
+      continue_status_val "$status" "$report" "$APP" "$kind" "$msg"
+      next=$cs_out
       if [ "$report" = blocked ]; then next_open="$claude $question"; else next_open=; fi
     elif [ "$report" = blocked ] && [ "$asks" = tool ]; then
       next_open="$open $question"
@@ -531,7 +561,8 @@ EOF
       if [ -n "$remaining" ]; then
         next_open="$claude$remaining"
       else
-        next=$(continue_status "$status" working "$APP")
+        continue_status_val "$status" working "$APP"
+        next=$cs_out
         next_open=
       fi
     else
@@ -540,8 +571,6 @@ EOF
     [ "$next" != "$status" ] || [ "$next_open" != "$open" ] || return
 
     if plain_value "$status" && plain_value "$open"; then
-      # Written only while the Pane still holds what was read, so a hook
-      # running alongside cannot undo this one, nor this one it.
       result=$("$tmux" -N -u -S "$socket" \
         if-shell -F -t "$pane" "#{&&:#{==:#{$STATUS_OPTION},$status},#{==:#{$ASK_OPTION},$open}}" \
         "set-option -p -t '$pane' $STATUS_OPTION '$next' ; set-option -p -t '$pane' $ASK_OPTION '$next_open'" \
