@@ -239,8 +239,6 @@ package final class SSHCertificateProfileStore {
     /// Cached per-profile certificate load state so SwiftUI view bodies never hit Keychain synchronously.
     package private(set) var certificateCache: [String: DeviceKeyCertificateStore.LoadResult] = [:]
     package private(set) var revision: Int = 0
-    /// True while the profiles were not read because protected data was unavailable
-    /// (a launch before first unlock). Persisting then would overwrite the stored profiles.
     package private(set) var isAwaitingProtectedData = false
     @ObservationIgnored private let isProtectedDataAvailable: @MainActor () -> Bool
 
@@ -268,8 +266,6 @@ package final class SSHCertificateProfileStore {
         }
     }
 
-    /// Loads the profiles once protected data becomes available after a deferred launch.
-    /// Returns `true` when loading ran.
     @discardableResult
     package func reloadIfAwaitingProtectedData() -> Bool {
         guard isAwaitingProtectedData, isProtectedDataAvailable() else { return false }
