@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { rmSync, statSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { readJSON, writeJSON } from "./cache.js";
 import { runLimitsRequest } from "./limits-process.js";
@@ -106,15 +107,15 @@ export function nextClaudeRead(entries, accounts) {
   return next.every(Number.isFinite) ? Math.min(...next) : undefined;
 }
 
-/** Ask Claude Code to handle its own sign-in. No prompt or user message is sent. */
-export async function readClaudeLimits(runtime, directory, version = null) {
+export async function readClaudeLimits(runtime, directory, version = null, options = {}) {
   if (typeof runtime.claude !== "string" || !runtime.claude.startsWith("/")) return unavailable("programMissing");
   if (Array.isArray(version) && atOrBefore(version, LAST_SILENT_VERSION)) return unavailable("programTooOld");
+  if (process.platform === "darwin" && options.keychainOk === false) return unavailable("keychainUnavailable");
   const reading = await requestClaudeLimits(runtime, directory);
-  // Claude Code that cannot use its keychain item answers as if the sign-in
-  // had no plan limits.
-  if (process.platform === "darwin" && reading.state === "unavailable" && reading.reason === "noPlanLimits"
-      && !(await keychainUsable(runtime, directory))) return unavailable("keychainUnavailable");
+  if (process.platform === "darwin" && reading.state === "unavailable" && reading.reason === "noPlanLimits") {
+    const usable = typeof options.keychainOk === "boolean" ? options.keychainOk : await keychainUsable(runtime, directory);
+    if (!usable) return unavailable("keychainUnavailable");
+  }
   return reading;
 }
 
@@ -151,21 +152,53 @@ function requestClaudeLimits(runtime, directory) {
 
 export const REQUEST = "claude-request.json";
 export const READING = "claude-reading.json";
+export const requestFileFor = token => `claude-request.${token}.json`;
+export const readingFileFor = token => `claude-reading.${token}.json`;
 
-/**
- * The action's side: answers the pending request once, in herdr's session.
- * Only the Default Account or an `ok` Account the Account file lists is read,
- * so a request file cannot hand Claude Code another config directory.
- */
-export async function answerClaudeLimitsRequest(runtime, directory, accounts) {
-  const path = join(directory, REQUEST);
-  const request = readJSON(path);
-  rmSync(path, { force: true });
+async function answerOneClaudeRequest(runtime, directory, accounts, requestPath, readingPath, keychainOk) {
+  const claimedPath = `${requestPath}.claimed.${process.pid}.${randomUUID()}`;
+  try {
+    renameSync(requestPath, claimedPath);
+  } catch {
+    return;
+  }
+  const request = readJSON(claimedPath);
+  rmSync(claimedPath, { force: true });
   if (typeof request?.token !== "string") return;
-  const account = accounts.find(account => account.state === "ok"
-    && (request.directory === null ? account.isDefault : !account.isDefault && account.directory === request.directory));
-  const reading = account ? await readClaudeLimits(accountRuntime(runtime, account), directory, request.version) : failed("requestFailed");
-  writeJSON(join(directory, READING), { token: request.token, reading });
+  try {
+    const account = accounts.find(entry => entry.state === "ok"
+      && (request.directory === null ? entry.isDefault : !entry.isDefault && entry.directory === request.directory));
+    const reading = account
+      ? await readClaudeLimits(accountRuntime(runtime, account), directory, request.version, { keychainOk })
+      : failed("requestFailed");
+    writeJSON(readingPath, { token: request.token, reading });
+  } catch {
+    writeJSON(readingPath, { token: request.token, reading: failed("requestFailed") });
+  }
+}
+
+export async function answerClaudeLimitsRequest(runtime, directory, accounts) {
+  const pending = [];
+  const legacyPath = join(directory, REQUEST);
+  if (readJSON(legacyPath)) {
+    pending.push({ requestPath: legacyPath, readingPath: join(directory, READING) });
+  }
+  let entries = [];
+  try { entries = readdirSync(directory); } catch {}
+  for (const name of entries) {
+    const match = /^claude-request\.([A-Za-z0-9-]+)\.json$/.exec(name);
+    if (match) {
+      pending.push({
+        requestPath: join(directory, name),
+        readingPath: join(directory, readingFileFor(match[1])),
+      });
+    }
+  }
+  if (!pending.length) return;
+  const keychainOk = process.platform === "darwin" ? await keychainUsable(runtime, directory) : true;
+  await Promise.all(pending.map(({ requestPath, readingPath }) =>
+    answerOneClaudeRequest(runtime, directory, accounts, requestPath, readingPath, keychainOk),
+  ));
 }
 
 /**

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the plugin install's Node.js probe against fake Host layouts.
 
-Compiles Sources/Heeler/Transport/NodeToolchainProbe.swift with a stub
+Compiles Packages/HeelerKit/Sources/HeelerCore/Transport/NodeToolchainProbe.swift with a stub
 HerdrHostPath, then runs the wrapped `herdr` command it produces under each
 POSIX shell found here (/bin/sh, dash, bash, ksh, busybox). Every layout is
 a fake HOME holding stand-in `node` and `npm` scripts where one install
@@ -21,7 +21,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PROBE = ROOT / "Sources/Heeler/Transport/NodeToolchainProbe.swift"
+PROBE = ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/NodeToolchainProbe.swift"
 SHIM = ROOT / "scripts/fixtures/string-localized-shim.swift"
 
 STUB = """
@@ -79,7 +79,7 @@ class ProbeTests(unittest.TestCase):
         (cls.build / "main.swift").write_text(MAIN)
         cls.binary = cls.build / "probe"
         subprocess.run(
-            ["swiftc", str(PROBE), str(SHIM), str(cls.build / "stub.swift"),
+            ["swiftc", "-package-name", "heelerkit", str(PROBE), str(SHIM), str(cls.build / "stub.swift"),
              str(cls.build / "main.swift"), "-o", str(cls.binary)],
             check=True,
         )

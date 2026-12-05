@@ -225,7 +225,7 @@ private struct ResumeHostTitle: View {
                     Section("Server") {
                         Picker("Server", selection: $store.selectedHostID) {
                             ForEach(store.serversForSelectedHost) { server in
-                                Text(LaunchHostChoice.serverLabel(for: server)).tag(Host.ID?.some(server.id))
+                                Text(LaunchHostChoice.serverLabel(for: server)).tag(Optional<Host.ID>.some(server.id))
                             }
                         }
                     }
@@ -363,7 +363,7 @@ private struct ResumeProgramFilter: View {
     }
 }
 
-private struct SystemLayoutMarginReader: UIViewRepresentable {
+struct SystemLayoutMarginReader: UIViewRepresentable {
     let onChange: @MainActor (CGFloat) -> Void
 
     func makeUIView(context: Context) -> Probe { Probe() }

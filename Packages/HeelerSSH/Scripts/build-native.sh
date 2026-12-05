@@ -6,6 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PACKAGE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 SOURCE_LOCK="${HEELER_SSH_SOURCE_LOCK:-${PACKAGE_DIR}/Sources.lock}"
 DEPLOYMENT_TARGET="18.0"
+MACOS_DEPLOYMENT_TARGET="15.0"
 FIXED_PREFIX="/usr/local/heeler-ssh/openssl-3.6.3"
 JOBS="${HEELER_SSH_JOBS:-4}"
 XCFRAMEWORK_SIGNING_IDENTITY="${HEELER_SSH_XCFRAMEWORK_SIGNING_IDENTITY:-}"
@@ -69,13 +70,20 @@ build_openssl() {
     local name="$1"
     local configure_target="$2"
     local minimum_flag="$3"
-    local output_variable="$4"
+    local deployment_target="$4"
+    local sdk_name="$5"
+    local output_variable="$6"
     local build_dir="${WORK_DIR}/openssl-${name}"
     local install_root="${WORK_DIR}/openssl-${name}-install"
 
     mkdir -p "${build_dir}" "${install_root}"
     (
         cd "${build_dir}"
+        if [[ -n "${sdk_name}" ]]; then
+            export SDKROOT="$(xcrun --sdk "${sdk_name}" --show-sdk-path)"
+        else
+            unset SDKROOT
+        fi
         env -u CPPFLAGS -u CFLAGS -u CXXFLAGS -u LDFLAGS \
             perl "${OPENSSL_SOURCE}/Configure" \
                 "${configure_target}" \
@@ -86,7 +94,7 @@ build_openssl() {
                 --prefix="${FIXED_PREFIX}" \
                 --openssldir="${FIXED_PREFIX}" \
                 --libdir=lib \
-                "${minimum_flag}=${DEPLOYMENT_TARGET}"
+                "${minimum_flag}=${deployment_target}"
         make -j"${JOBS}" build_generated libcrypto.a
     )
 
@@ -103,8 +111,9 @@ build_openssl() {
 build_libssh2() {
     local name="$1"
     local sdk="$2"
-    local openssl_install="$3"
-    local output_variable="$4"
+    local deployment_target="$3"
+    local openssl_install="$4"
+    local output_variable="$5"
     local build_dir="${WORK_DIR}/libssh2-${name}"
     local install_dir="${WORK_DIR}/libssh2-${name}-install"
     local security_defines
@@ -115,7 +124,7 @@ build_libssh2() {
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_OSX_SYSROOT="${sdk}" \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET="${DEPLOYMENT_TARGET}" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="${deployment_target}" \
             -DCMAKE_INSTALL_PREFIX="${install_dir}" \
             -DCMAKE_C_FLAGS="${security_defines}" \
             -DBUILD_SHARED_LIBS=OFF \
@@ -137,29 +146,39 @@ build_libssh2() {
 
 OPENSSL_DEVICE=""
 OPENSSL_SIMULATOR=""
+OPENSSL_MACOS=""
 LIBSSH2_DEVICE=""
 LIBSSH2_SIMULATOR=""
-build_openssl device ios64-xcrun -mios-version-min OPENSSL_DEVICE
-build_openssl simulator iossimulator-arm64-xcrun -miphonesimulator-version-min OPENSSL_SIMULATOR
-build_libssh2 device iphoneos "${OPENSSL_DEVICE}" LIBSSH2_DEVICE
-build_libssh2 simulator iphonesimulator "${OPENSSL_SIMULATOR}" LIBSSH2_SIMULATOR
+LIBSSH2_MACOS=""
+build_openssl device ios64-xcrun -mios-version-min "${DEPLOYMENT_TARGET}" "" OPENSSL_DEVICE
+build_openssl simulator iossimulator-arm64-xcrun -miphonesimulator-version-min "${DEPLOYMENT_TARGET}" "" OPENSSL_SIMULATOR
+build_openssl macos darwin64-arm64-cc -mmacosx-version-min "${MACOS_DEPLOYMENT_TARGET}" macosx OPENSSL_MACOS
+build_libssh2 device iphoneos "${DEPLOYMENT_TARGET}" "${OPENSSL_DEVICE}" LIBSSH2_DEVICE
+build_libssh2 simulator iphonesimulator "${DEPLOYMENT_TARGET}" "${OPENSSL_SIMULATOR}" LIBSSH2_SIMULATOR
+build_libssh2 macos macosx "${MACOS_DEPLOYMENT_TARGET}" "${OPENSSL_MACOS}" LIBSSH2_MACOS
 
 OPENSSL_DEVICE_HEADERS="${WORK_DIR}/headers-openssl-device"
 OPENSSL_SIMULATOR_HEADERS="${WORK_DIR}/headers-openssl-simulator"
+OPENSSL_MACOS_HEADERS="${WORK_DIR}/headers-openssl-macos"
 LIBSSH2_DEVICE_HEADERS="${WORK_DIR}/headers-libssh2-device"
 LIBSSH2_SIMULATOR_HEADERS="${WORK_DIR}/headers-libssh2-simulator"
+LIBSSH2_MACOS_HEADERS="${WORK_DIR}/headers-libssh2-macos"
 
 mkdir -p \
-    "${OPENSSL_DEVICE_HEADERS}" "${OPENSSL_SIMULATOR_HEADERS}" \
-    "${LIBSSH2_DEVICE_HEADERS}" "${LIBSSH2_SIMULATOR_HEADERS}"
+    "${OPENSSL_DEVICE_HEADERS}" "${OPENSSL_SIMULATOR_HEADERS}" "${OPENSSL_MACOS_HEADERS}" \
+    "${LIBSSH2_DEVICE_HEADERS}" "${LIBSSH2_SIMULATOR_HEADERS}" "${LIBSSH2_MACOS_HEADERS}"
 cp -R "${OPENSSL_DEVICE}/include/openssl" "${OPENSSL_DEVICE_HEADERS}/openssl"
 cp -R "${OPENSSL_SIMULATOR}/include/openssl" "${OPENSSL_SIMULATOR_HEADERS}/openssl"
+cp -R "${OPENSSL_MACOS}/include/openssl" "${OPENSSL_MACOS_HEADERS}/openssl"
 cp "${PACKAGE_DIR}/NativeSupport/COpenSSL.h" "${OPENSSL_DEVICE_HEADERS}/COpenSSL.h"
 cp "${PACKAGE_DIR}/NativeSupport/COpenSSL.h" "${OPENSSL_SIMULATOR_HEADERS}/COpenSSL.h"
+cp "${PACKAGE_DIR}/NativeSupport/COpenSSL.h" "${OPENSSL_MACOS_HEADERS}/COpenSSL.h"
 cp "${LIBSSH2_DEVICE}/include/"*.h "${LIBSSH2_DEVICE_HEADERS}/"
 cp "${LIBSSH2_SIMULATOR}/include/"*.h "${LIBSSH2_SIMULATOR_HEADERS}/"
+cp "${LIBSSH2_MACOS}/include/"*.h "${LIBSSH2_MACOS_HEADERS}/"
 cp "${PACKAGE_DIR}/NativeSupport/CLibSSH2.h" "${LIBSSH2_DEVICE_HEADERS}/CLibSSH2.h"
 cp "${PACKAGE_DIR}/NativeSupport/CLibSSH2.h" "${LIBSSH2_SIMULATOR_HEADERS}/CLibSSH2.h"
+cp "${PACKAGE_DIR}/NativeSupport/CLibSSH2.h" "${LIBSSH2_MACOS_HEADERS}/CLibSSH2.h"
 
 create_static_framework() {
     local name="$1"
@@ -203,6 +222,53 @@ create_static_framework() {
 EOF
 }
 
+create_macos_static_framework() {
+    local name="$1"
+    local library="$2"
+    local headers="$3"
+    local modulemap="$4"
+    local output="$5"
+
+    local version_dir="${output}/Versions/A"
+    mkdir -p "${version_dir}/Headers" "${version_dir}/Modules" "${version_dir}/Resources"
+    cp "${library}" "${version_dir}/${name}"
+    cp -R "${headers}/." "${version_dir}/Headers/"
+    cp "${modulemap}" "${version_dir}/Modules/module.modulemap"
+    cat > "${version_dir}/Resources/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>${name}</string>
+    <key>CFBundleIdentifier</key>
+    <string>dev.bybee.heeler.${name}</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>${name}</string>
+    <key>CFBundlePackageType</key>
+    <string>FMWK</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundleSupportedPlatforms</key>
+    <array><string>MacOSX</string></array>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>${MACOS_DEPLOYMENT_TARGET}</string>
+</dict>
+</plist>
+EOF
+    ln -s A "${output}/Versions/Current"
+    ln -s "Versions/Current/${name}" "${output}/${name}"
+    ln -s Versions/Current/Headers "${output}/Headers"
+    ln -s Versions/Current/Modules "${output}/Modules"
+    ln -s Versions/Current/Resources "${output}/Resources"
+}
+
 FRAMEWORKS="${WORK_DIR}/Frameworks"
 create_static_framework COpenSSL "${OPENSSL_DEVICE}/lib/libcrypto.a" \
     "${OPENSSL_DEVICE_HEADERS}" "${PACKAGE_DIR}/NativeSupport/COpenSSL.modulemap" \
@@ -210,12 +276,18 @@ create_static_framework COpenSSL "${OPENSSL_DEVICE}/lib/libcrypto.a" \
 create_static_framework COpenSSL "${OPENSSL_SIMULATOR}/lib/libcrypto.a" \
     "${OPENSSL_SIMULATOR_HEADERS}" "${PACKAGE_DIR}/NativeSupport/COpenSSL.modulemap" \
     iPhoneSimulator "${FRAMEWORKS}/simulator/COpenSSL.framework"
+create_macos_static_framework COpenSSL "${OPENSSL_MACOS}/lib/libcrypto.a" \
+    "${OPENSSL_MACOS_HEADERS}" "${PACKAGE_DIR}/NativeSupport/COpenSSL.modulemap" \
+    "${FRAMEWORKS}/macos/COpenSSL.framework"
 create_static_framework CLibSSH2 "${LIBSSH2_DEVICE}/lib/libssh2.a" \
     "${LIBSSH2_DEVICE_HEADERS}" "${PACKAGE_DIR}/NativeSupport/CLibSSH2.modulemap" \
     iPhoneOS "${FRAMEWORKS}/device/CLibSSH2.framework"
 create_static_framework CLibSSH2 "${LIBSSH2_SIMULATOR}/lib/libssh2.a" \
     "${LIBSSH2_SIMULATOR_HEADERS}" "${PACKAGE_DIR}/NativeSupport/CLibSSH2.modulemap" \
     iPhoneSimulator "${FRAMEWORKS}/simulator/CLibSSH2.framework"
+create_macos_static_framework CLibSSH2 "${LIBSSH2_MACOS}/lib/libssh2.a" \
+    "${LIBSSH2_MACOS_HEADERS}" "${PACKAGE_DIR}/NativeSupport/CLibSSH2.modulemap" \
+    "${FRAMEWORKS}/macos/CLibSSH2.framework"
 
 OPENSSL_PRIVACY_MANIFEST="${OPENSSL_SOURCE}/os-dep/Apple/PrivacyInfo.xcprivacy"
 [[ -f "${OPENSSL_PRIVACY_MANIFEST}" ]] || {
@@ -226,16 +298,20 @@ cp "${OPENSSL_PRIVACY_MANIFEST}" \
     "${FRAMEWORKS}/device/COpenSSL.framework/PrivacyInfo.xcprivacy"
 cp "${OPENSSL_PRIVACY_MANIFEST}" \
     "${FRAMEWORKS}/simulator/COpenSSL.framework/PrivacyInfo.xcprivacy"
+cp "${OPENSSL_PRIVACY_MANIFEST}" \
+    "${FRAMEWORKS}/macos/COpenSSL.framework/Versions/A/Resources/PrivacyInfo.xcprivacy"
 
 GENERATED_ARTIFACTS="${WORK_DIR}/Artifacts"
 mkdir -p "${GENERATED_ARTIFACTS}/Notices"
 xcodebuild -create-xcframework \
     -framework "${FRAMEWORKS}/device/COpenSSL.framework" \
     -framework "${FRAMEWORKS}/simulator/COpenSSL.framework" \
+    -framework "${FRAMEWORKS}/macos/COpenSSL.framework" \
     -output "${GENERATED_ARTIFACTS}/COpenSSL.xcframework"
 xcodebuild -create-xcframework \
     -framework "${FRAMEWORKS}/device/CLibSSH2.framework" \
     -framework "${FRAMEWORKS}/simulator/CLibSSH2.framework" \
+    -framework "${FRAMEWORKS}/macos/CLibSSH2.framework" \
     -output "${GENERATED_ARTIFACTS}/CLibSSH2.xcframework"
 codesign --timestamp --sign "${XCFRAMEWORK_SIGNING_IDENTITY}" \
     "${GENERATED_ARTIFACTS}/COpenSSL.xcframework"
@@ -282,6 +358,7 @@ XCODE_VERSION="$(xcodebuild -version | paste -sd ';' -)"
 CLANG_VERSION="$(xcrun clang --version | sed -n '1p')"
 IPHONEOS_SDK="$(xcrun --sdk iphoneos --show-sdk-version)"
 SIMULATOR_SDK="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+MACOS_SDK="$(xcrun --sdk macosx --show-sdk-version)"
 cat > "${GENERATED_ARTIFACTS}/PROVENANCE.md" <<EOF
 # Native artifact provenance
 
@@ -291,8 +368,10 @@ cat > "${GENERATED_ARTIFACTS}/PROVENANCE.md" <<EOF
 - Compiler: ${CLANG_VERSION}
 - iPhoneOS SDK: ${IPHONEOS_SDK}
 - iPhone Simulator SDK: ${SIMULATOR_SDK}
+- macOS SDK: ${MACOS_SDK}
 - Deployment target: iOS ${DEPLOYMENT_TARGET}
-- Configuration: Release, static libraries, arm64 device and arm64 Simulator
+- macOS deployment target: macOS ${MACOS_DEPLOYMENT_TARGET}
+- Configuration: Release, static libraries, arm64 device, arm64 Simulator, and arm64 macOS
 - OpenSSL features: no shared library, module, legacy provider, deprecated API, DSA, RC2, RC4, DES, CAST, Blowfish, IDEA, SEED, Camellia, ARIA, SM2, SM3, SM4, Whirlpool, or RIPEMD-160
 - OpenSSL privacy manifest: upstream os-dep/Apple/PrivacyInfo.xcprivacy
 - libssh2 crypto backend: OpenSSL; MD5, RIPEMD, RSA-SHA1, SHA-1 KEX/MACs,

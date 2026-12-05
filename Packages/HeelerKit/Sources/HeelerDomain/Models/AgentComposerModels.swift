@@ -1,0 +1,131 @@
+import CoreGraphics
+import Foundation
+import SwiftUI
+
+package enum AgentComposerKeyboardPresentation: Equatable, Sendable {
+    case hidden
+    case system
+    case tools
+}
+
+package struct AgentComposerKeyboardLayout: Equatable {
+    package static let minimumToolsHeight: CGFloat = 260
+
+    package let contentInset: CGFloat
+    package let availableToolsHeight: CGFloat
+
+    package init(
+        currentHeight: CGFloat,
+        lastPresentedHeight: CGFloat,
+        presentation: AgentComposerKeyboardPresentation,
+        softwareKeyboardDismissed: Bool = false
+    ) {
+        switch presentation {
+        case .hidden:
+            availableToolsHeight = lastPresentedHeight
+            contentInset = currentHeight
+        case .system:
+            availableToolsHeight = lastPresentedHeight
+            contentInset =
+                softwareKeyboardDismissed
+                ? currentHeight : max(currentHeight, lastPresentedHeight)
+        case .tools:
+            let toolsHeight =
+                lastPresentedHeight > 0
+                ? lastPresentedHeight : Self.minimumToolsHeight
+            availableToolsHeight = toolsHeight
+            contentInset = toolsHeight
+        }
+    }
+}
+
+package enum AgentComposerKeyboardPull {
+    package static let touchOverhang: CGFloat = 6
+    package static let touchHeight: CGFloat = 22
+    package static let touchWidth: CGFloat = 200
+
+    private static let hidingDistance: CGFloat = 44
+    private static let flickDistance: CGFloat = 120
+    private static let travel: CGFloat = 18
+    private static let resistance: CGFloat = 0.55
+
+    package static func grabberOffset(translation: CGFloat) -> CGFloat {
+        let pull = max(0, translation)
+        return (1 - 1 / (pull * resistance / travel + 1)) * travel
+    }
+
+    package static func reachesHidingDistance(translation: CGFloat) -> Bool {
+        translation >= hidingDistance
+    }
+
+    package static func isFlickDown(translation: CGFloat, predictedTranslation: CGFloat) -> Bool {
+        translation > 0 && predictedTranslation >= flickDistance
+    }
+}
+
+package enum SavedChatRemovalCopy {
+    package static let action = String(localized: "Remove Saved Chat")
+    package static let question = String(localized: "Remove Saved Chat?")
+    package static let confirm = String(localized: "Remove")
+
+    package static func message(naming name: String) -> String {
+        String(localized: "Removes \u{201C}\(name)\u{201D} and its saved messages from this device. If the Agent is still running, it returns when the Host connects.")
+    }
+}
+
+package enum AgentCloseRequest: Equatable, Sendable {
+    case closeAgent
+    case removeSavedChat
+}
+
+package struct AgentCloseConfirmation {
+    package let title: String
+    package let isPresented: Binding<Bool>
+    package let request: AgentCloseRequest
+    package let removeSavedChat: () -> Void
+    package let closeAgent: () -> Void
+
+    package init(
+        title: String,
+        isPresented: Binding<Bool>,
+        request: AgentCloseRequest,
+        removeSavedChat: @escaping () -> Void,
+        closeAgent: @escaping () -> Void
+    ) {
+        self.title = title
+        self.isPresented = isPresented
+        self.request = request
+        self.removeSavedChat = removeSavedChat
+        self.closeAgent = closeAgent
+    }
+
+    package var question: String {
+        switch request {
+        case .closeAgent: String(localized: "Close \(title)?")
+        case .removeSavedChat: SavedChatRemovalCopy.question
+        }
+    }
+
+    package var confirmLabel: String {
+        switch request {
+        case .closeAgent: String(localized: "Close Agent")
+        case .removeSavedChat: SavedChatRemovalCopy.confirm
+        }
+    }
+
+    package var message: String {
+        switch request {
+        case .closeAgent:
+            String(localized: "This closes the pane on the Host and removes the agent everywhere. This can't be undone.")
+        case .removeSavedChat:
+            SavedChatRemovalCopy.message(naming: title)
+        }
+    }
+
+    package func confirm() {
+        switch request {
+        case .closeAgent: closeAgent()
+        case .removeSavedChat: removeSavedChat()
+        }
+    }
+}

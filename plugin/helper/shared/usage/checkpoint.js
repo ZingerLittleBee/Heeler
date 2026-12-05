@@ -18,7 +18,7 @@ export function checkpointCurrent(checkpoint) {
 
 export function removeAbandonedTemporaries(directory) {
   for (const name of readdirSync(directory)) {
-    if (/^(?:keys\.log|files\.json|buckets\.json|limits\.json)\..+\.tmp$/.test(name)) rmSync(join(directory, name), { force: true });
+    if (/^(?:keys\.log|files\.json|buckets\.json)\..+\.tmp$/.test(name)) rmSync(join(directory, name), { force: true });
   }
 }
 

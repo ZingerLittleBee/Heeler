@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the Host process reader's script against fake proc trees.
 
-Compiles Sources/Heeler/Transport/HostProcessReader.swift with a small driver,
+Compiles Packages/HeelerKit/Sources/HeelerCore/Transport/HostProcessReader.swift with a small driver,
 then feeds the script it builds to each POSIX shell found here (/bin/sh, dash,
 bash, ksh, busybox), as an exec does, and hands the output to the Swift parser.
 Assertions look at the raw output when they are about what leaves the Host, and
@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-READER = ROOT / "Sources/Heeler/Transport/HostProcessReader.swift"
+READER = ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/HostProcessReader.swift"
 
 MAIN = """
 import Foundation
@@ -182,7 +182,7 @@ class ReaderTestCase(unittest.TestCase):
         (cls.build / "main.swift").write_text(MAIN)
         cls.binary = cls.build / "reader"
         subprocess.run(
-            ["swiftc", str(READER), str(cls.build / "main.swift"), "-o", str(cls.binary)],
+            ["swiftc", "-package-name", "heelerkit", str(READER), str(cls.build / "main.swift"), "-o", str(cls.binary)],
             check=True,
         )
 

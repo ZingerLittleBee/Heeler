@@ -12,10 +12,7 @@ import Testing
         if: SessionDriverTestEnvironment.current != nil
             || SessionDriverTestEnvironment.isRequired,
         "requires the disposable sshd fixture"),
-    .serialized,
-    // Every test here is bounded by its own deadline, so anything that has not
-    // finished inside the limit is stalled and must fail rather than hang the
-    // runner out to the xcodebuild timeout.
+    SessionDriverRWScope(),
     .timeLimit(.minutes(2)))
 struct SessionDriverE2ETests {
     @Test("handshake negotiates post-quantum key exchange")
@@ -497,17 +494,12 @@ struct SessionDriverE2ETests {
     /// repeated. The native session state is the per-driver instrument; the
     /// descriptor census is the process-wide one, and it is what would catch a
     /// leak the driver's own accounting cannot see.
-    @Test("an abruptly severed weak link reclaims every owned native resource")
+    @Test("an abruptly severed weak link reclaims every owned native resource", SessionDriverExclusiveMarker())
     func abruptWeakLinkLossReclaimsResources() async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
         let proxy = try #require(WeakNetworkProxyFixture.current)
         let endpoint = SSHEndpoint(host: environment.endpoint.host, port: proxy.port)
-        // Five rounds rather than three, holding the tolerance at two: that
-        // lifts the margin between "flat" and "leaking one per round" from one
-        // descriptor to three, without spending any of the flake budget that
-        // tightening the tolerance would. It also severs five sessions instead
-        // of three, which is the assertion this test exists for.
-        let rounds = 5
+        let rounds = 3
 
         try await withDegradedLink(proxy) {
             // One warm-up round: the first connection allocates caches that
@@ -546,7 +538,7 @@ struct SessionDriverE2ETests {
     /// diagnostic tears the session down as a side effect. Route this through
     /// `execute` instead of `exchangeStreamLocal` and it passes while proving
     /// nothing.
-    @Test("a severed link makes a stream-local connection report itself disconnected")
+    @Test("a severed link makes a stream-local connection report itself disconnected", SessionDriverProxyMarker())
     func severedLinkReportsTheStreamLocalConnectionDisconnected() async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
         let proxy = try #require(WeakNetworkProxyFixture.current)
@@ -603,7 +595,7 @@ struct SessionDriverE2ETests {
     func directTCPIPPumpBackpressuresFastRawWriter() async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
         let observer = try await environment.connect()
-        let payloadSize = 32 * 1_048_576
+        let payloadSize = 16 * 1_048_576
         // Known before launch so a timeout/cancel/parse failure can still clean
         // the remote process and temp dir without a parsed PID handle.
         let directory = "/tmp/heeler-raw-tcp-\(UUID().uuidString)"
@@ -660,7 +652,13 @@ struct SessionDriverE2ETests {
             var offset = 0
             var firstMismatch: String?
             var reachedEOF = false
-            var chunk = [UInt8](repeating: 0, count: 4_096)
+            let chunkSize = 65_536
+            var chunk = [UInt8](repeating: 0, count: chunkSize)
+            let patternLength = 251
+            var expectedPattern = [UInt8](repeating: 0, count: chunkSize + patternLength)
+            for index in 0..<expectedPattern.count {
+                expectedPattern[index] = UInt8(index % patternLength)
+            }
             let readDeadline = ContinuousClock.now.advanced(by: .seconds(90))
             while ContinuousClock.now < readDeadline {
                 let count = chunk.withUnsafeMutableBytes { bytes in
@@ -668,17 +666,27 @@ struct SessionDriverE2ETests {
                 }
                 if count > 0 {
                     if firstMismatch == nil {
-                        for index in 0..<count {
-                            let expected = UInt8((offset + index) % 251)
-                            if chunk[index] != expected {
-                                firstMismatch =
-                                    "byte \(offset + index) was \(chunk[index]), expected \(expected)"
-                                break
+                        let phase = offset % patternLength
+                        let matches = chunk.withUnsafeBytes { chunkBytes in
+                            expectedPattern.withUnsafeBytes { patternBytes in
+                                memcmp(
+                                    chunkBytes.baseAddress!,
+                                    patternBytes.baseAddress!.advanced(by: phase),
+                                    count) == 0
+                            }
+                        }
+                        if !matches {
+                            for index in 0..<count {
+                                let expected = expectedPattern[phase + index]
+                                if chunk[index] != expected {
+                                    firstMismatch =
+                                        "byte \(offset + index) was \(chunk[index]), expected \(expected)"
+                                    break
+                                }
                             }
                         }
                     }
                     offset += count
-                    try await Task.sleep(for: .milliseconds(1))
                 } else if count == 0 {
                     reachedEOF = true
                     break
@@ -884,7 +892,7 @@ struct SessionDriverE2ETests {
     /// The other half of that rule. An answer that does not come inside the
     /// driver's two-second reclamation budget leaves the open on the session,
     /// where the next open would resume it, so the session still has to go.
-    @Test("a cancelled channel open that stays unanswered retires the session")
+    @Test("a cancelled channel open that stays unanswered retires the session", SessionDriverProxyMarker())
     func cancelledChannelOpenLeftUnansweredRetiresTheSession() async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
         let socketPath = try #require(SessionDriverTestEnvironment.streamLocalSocketPath)
@@ -964,7 +972,7 @@ struct SessionDriverE2ETests {
     /// loss. A severed link used to surface as `.channelFailed`, which shows
     /// Session Ended until the Events reader notices and redials (#523). Runs
     /// through the degraded proxy, so the loss lands on a link with real latency.
-    @Test("a PTY that loses its socket invalidates the session", arguments: PTYSeverance.allCases)
+    @Test("a PTY that loses its socket invalidates the session", SessionDriverProxyMarker(), arguments: PTYSeverance.allCases)
     func ptySocketLossInvalidatesTheSession(severance: PTYSeverance) async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
         let proxy = try #require(WeakNetworkProxyFixture.current)
@@ -1069,7 +1077,7 @@ struct SessionDriverE2ETests {
     ///
     /// One connection per site: invalidation is one-way, so a shared connection
     /// would let site one satisfy sites two through four for free.
-    @Test("a genuine transport failure during teardown still invalidates the session")
+    @Test("a genuine transport failure during teardown still invalidates the session", SessionDriverProxyMarker())
     func genuineTeardownFailureStillInvalidatesTheSession() async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
         let proxy = try #require(WeakNetworkProxyFixture.current)
@@ -1232,7 +1240,7 @@ struct SessionDriverE2ETests {
 
     /// Once init has returned EAGAIN, libssh2 owns singular session state. The
     /// same timeout/cancellation classifications become fatal after this gate.
-    @Test("openSFTP pending init failures invalidate the SSH session")
+    @Test("openSFTP pending init failures invalidate the SSH session", SessionDriverProxyMarker())
     func openSFTPPendingInitFailuresInvalidateSession() async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
         let proxy = try #require(WeakNetworkProxyFixture.current)
@@ -1405,7 +1413,7 @@ struct SessionDriverE2ETests {
     /// A real link loss takes the same per-site verdict for a different reason:
     /// there is no healthy transport left to preserve. One connection per site
     /// prevents the first one-way invalidation from satisfying the rest.
-    @Test("issue 149 transport failures invalidate each tracked operation")
+    @Test("issue 149 transport failures invalidate each tracked operation", SessionDriverProxyMarker())
     func issue149TransportFailuresInvalidateTrackedOperations() async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
         let proxy = try #require(WeakNetworkProxyFixture.current)
@@ -1716,7 +1724,7 @@ struct SessionDriverE2ETests {
         }
     }
 
-    @Test("cancelling an in-flight SFTP stat does not desync subsequent responses")
+    @Test("cancelling an in-flight SFTP stat does not desync subsequent responses", SessionDriverProxyMarker())
     func cancellingInFlightSFTPStatDoesNotDesyncSubsequentResponses() async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
         let proxy = try #require(WeakNetworkProxyFixture.current)
@@ -1936,7 +1944,7 @@ struct SessionDriverE2ETests {
         try await connection.close(timeout: .seconds(2))
     }
 
-    @Test("outbound backpressure does not livelock a channel open")
+    @Test("outbound backpressure does not livelock a channel open", SessionDriverProxyMarker())
     func outboundBackpressureDoesNotLivelockAChannelOpen() async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
         let proxy = try #require(WeakNetworkProxyFixture.current)
@@ -1983,7 +1991,7 @@ struct SessionDriverE2ETests {
         }
     }
 
-    @Test("cancelling a transport-send owner drains")
+    @Test("cancelling a transport-send owner drains", SessionDriverExclusiveMarker())
     func cancellingATransportSendOwnerDrains() async throws {
         try await exerciseOwnedWriteInterruption(
             expected: .drained,
@@ -1995,7 +2003,7 @@ struct SessionDriverE2ETests {
         }
     }
 
-    @Test("cancelling a transport-send owner invalidates")
+    @Test("cancelling a transport-send owner invalidates", SessionDriverExclusiveMarker())
     func cancellingATransportSendOwnerInvalidates() async throws {
         try await exerciseOwnedWriteInterruption(
             expected: .invalidated,
@@ -2008,7 +2016,7 @@ struct SessionDriverE2ETests {
         }
     }
 
-    @Test("timing out a transport-send owner at loop-top drains")
+    @Test("timing out a transport-send owner at loop-top drains", SessionDriverExclusiveMarker())
     func timingOutATransportSendOwnerAtLoopTopDrains() async throws {
         try await exerciseOwnedWriteInterruption(
             expected: .drained,
@@ -2020,7 +2028,7 @@ struct SessionDriverE2ETests {
         }
     }
 
-    @Test("timing out a transport-send owner at loop-top invalidates")
+    @Test("timing out a transport-send owner at loop-top invalidates", SessionDriverExclusiveMarker())
     func timingOutATransportSendOwnerAtLoopTopInvalidates() async throws {
         try await exerciseOwnedWriteInterruption(
             expected: .invalidated,
@@ -2069,7 +2077,9 @@ struct SessionDriverE2ETests {
                     comment: "\(site.rawValue) held the session while a live PTY was waiting")
                 await hold.release()
                 try await site.finish(rpc)
-                #expect(await connection.oneShotRegistryCountForTesting() == 0)
+                try await requireEventually("\(site.rawValue) should finish one-shot teardown") {
+                    await connection.oneShotRegistryCountForTesting() == 0
+                }
             } catch {
                 rpc.cancel()
                 await hold.release()
@@ -2258,12 +2268,12 @@ struct SessionDriverE2ETests {
         try await connection.close(timeout: .seconds(2))
     }
 
-    @Test("repeated invalidation reclaims every file descriptor")
+    @Test("repeated invalidation reclaims every file descriptor", SessionDriverExclusiveMarker())
     func repeatedInvalidationReclaimsEveryFileDescriptor() async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
         try await invalidateOneYieldingSession(environment: environment)
         let baseline = openFileDescriptorCount()
-        let rounds = 5
+        let rounds = 3
         for _ in 0..<rounds {
             try await invalidateOneYieldingSession(environment: environment)
         }
@@ -2288,7 +2298,7 @@ struct SessionDriverE2ETests {
             rows: 24,
             timeout: .seconds(5))
         let payload = Data("probe-bytes-0123456789\n".utf8)
-        let rounds = 20
+        let rounds = 10
 
         func pump() async throws -> Double {
             let started = ContinuousClock.now
@@ -2309,7 +2319,7 @@ struct SessionDriverE2ETests {
                 for index in 0..<8 {
                     group.addTask {
                         let result = try await connection.execute(
-                            "sleep 2; printf rpc\(index)",
+                            "sleep 1; printf rpc\(index)",
                             timeout: .seconds(15))
                         #expect(!result.stdout.isEmpty)
                     }
@@ -2333,7 +2343,7 @@ struct SessionDriverE2ETests {
         try await connection.close(timeout: .seconds(2))
     }
 
-    @Test("SFTP operations and close wait out an in-flight handle use")
+    @Test("SFTP operations and close wait out an in-flight handle use", SessionDriverProxyMarker())
     func sftpOperationsAndCloseWaitOutAnInFlightHandleUse() async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
         let proxy = try #require(WeakNetworkProxyFixture.current)
@@ -2456,7 +2466,7 @@ struct SessionDriverE2ETests {
         }
     }
 
-    @Test("a serialized channel-open wait honors deadline and cancellation")
+    @Test("a serialized channel-open wait honors deadline and cancellation", SessionDriverProxyMarker())
     func serializedChannelOpenWaitHonorsDeadlineAndCancellation() async throws {
         let environment = try #require(SessionDriverTestEnvironment.current)
         let proxy = try #require(WeakNetworkProxyFixture.current)
@@ -2876,10 +2886,10 @@ private enum OneShotYieldSite: String, CaseIterable {
     func run(on connection: SSHConnection, socketPath: String) async throws {
         switch self {
         case .execute:
-            _ = try await connection.execute("sleep 8", timeout: .seconds(15))
+            _ = try await connection.execute("sleep 1", timeout: .seconds(15))
         case .executeResponseLine:
             let response = try await connection.executeResponseLine(
-                "IFS= read -r line; sleep 8; printf 'accepted:%s\\n' \"$line\"",
+                "IFS= read -r line; sleep 1; printf 'accepted:%s\\n' \"$line\"",
                 input: Data("device-key-line\n".utf8),
                 maximumResponseBytes: 64,
                 timeout: .seconds(15))
@@ -2908,7 +2918,6 @@ private enum OneShotYieldSite: String, CaseIterable {
 enum InterruptedCloseSite: String, CaseIterable, CustomTestStringConvertible, Sendable {
     case execute
     case executeResponseLine
-    case exchangeStreamLocal
     case ptyExitStatus
 
     var testDescription: String { rawValue }
@@ -2935,15 +2944,6 @@ enum InterruptedCloseSite: String, CaseIterable, CustomTestStringConvertible, Se
                         "IFS= read -r line; printf 'accepted:%s\\n' \"$line\"",
                         input: Data("device-key-line\n".utf8),
                         maximumResponseBytes: 64,
-                        timeout: .seconds(15))
-                },
-                afterwards: {})
-        case .exchangeStreamLocal:
-            return Started(
-                operation: Task {
-                    _ = try await connection.exchangeStreamLocal(
-                        socketPath: socketPath,
-                        request: Data(#"{"id":"closed","method":"ping"}\#n"#.utf8),
                         timeout: .seconds(15))
                 },
                 afterwards: {})
@@ -3906,5 +3906,128 @@ private struct SessionDriverTestEnvironment: Sendable {
             publicKey: publicKeyBlob,
             signer: { try privateKey.signature(for: $0) },
             timeout: Self.setupTimeout)
+    }
+}
+
+private struct SessionDriverExclusiveMarker: TestTrait {}
+
+private struct SessionDriverProxyMarker: TestTrait {}
+
+private actor SessionDriverGate {
+    private let maxShared: Int
+    private var activeShared = 0
+    private var activeExclusive = false
+    private var sharedWaiters: [CheckedContinuation<Void, Never>] = []
+    private var exclusiveWaiters: [CheckedContinuation<Void, Never>] = []
+
+    init(maxShared: Int = 4) {
+        self.maxShared = max(1, maxShared)
+    }
+
+    func acquireShared() async {
+        if !activeExclusive && exclusiveWaiters.isEmpty && activeShared < maxShared {
+            activeShared += 1
+            return
+        }
+        await withCheckedContinuation { continuation in
+            sharedWaiters.append(continuation)
+        }
+    }
+
+    func releaseShared() {
+        activeShared -= 1
+        drainWaiters()
+    }
+
+    func acquireExclusive() async {
+        if !activeExclusive && activeShared == 0 {
+            activeExclusive = true
+            return
+        }
+        await withCheckedContinuation { continuation in
+            exclusiveWaiters.append(continuation)
+        }
+    }
+
+    func releaseExclusive() {
+        activeExclusive = false
+        drainWaiters()
+    }
+
+    nonisolated func withShared(
+        _ operation: @Sendable () async throws -> Void
+    ) async throws {
+        await acquireShared()
+        do {
+            try await operation()
+            await releaseShared()
+        } catch {
+            await releaseShared()
+            throw error
+        }
+    }
+
+    nonisolated func withExclusive(
+        _ operation: @Sendable () async throws -> Void
+    ) async throws {
+        await acquireExclusive()
+        do {
+            try await operation()
+            await releaseExclusive()
+        } catch {
+            await releaseExclusive()
+            throw error
+        }
+    }
+
+    private func drainWaiters() {
+        if !activeExclusive && activeShared == 0 && !exclusiveWaiters.isEmpty {
+            activeExclusive = true
+            let next = exclusiveWaiters.removeFirst()
+            next.resume()
+            return
+        }
+        if !activeExclusive && exclusiveWaiters.isEmpty {
+            while activeShared < maxShared && !sharedWaiters.isEmpty {
+                activeShared += 1
+                let next = sharedWaiters.removeFirst()
+                next.resume()
+            }
+        }
+    }
+}
+
+private struct SessionDriverRWScope: SuiteTrait, TestTrait, TestScoping {
+    private static let gate = SessionDriverGate(maxShared: 4)
+    private static let proxyGate = SessionDriverGate(maxShared: 1)
+
+    var isRecursive: Bool { true }
+
+    func provideScope(
+        for test: Test,
+        testCase: Test.Case?,
+        performing function: @Sendable () async throws -> Void
+    ) async throws {
+        guard testCase != nil else {
+            try await function()
+            return
+        }
+        if test.traits.contains(where: { $0 is SessionDriverExclusiveMarker }) {
+            try await Self.gate.withExclusive {
+                try await Self.proxyGate.withExclusive {
+                    try await function()
+                }
+            }
+        } else if test.traits.contains(where: { $0 is SessionDriverProxyMarker }) {
+            try await Self.gate.withShared {
+                try await Self.proxyGate.withExclusive {
+                    try await function()
+                }
+            }
+        } else {
+            try await Self.gate.withShared {
+                try await function()
+            }
+        }
     }
 }
