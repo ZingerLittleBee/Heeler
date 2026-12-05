@@ -44,6 +44,8 @@ struct HostOnboardingView: View {
     @State private var isShowingHostHelper = false
     /// Asked for by whoever opened this page, until the Helper sheet first shows.
     @State private var opensHostHelperOnArrival: Bool
+    @State private var profileStore = SSHCertificateProfileStore.shared
+    @State private var certRenewal = SSHCertificateRenewalController()
 
     init(
         host: Host,
@@ -109,6 +111,12 @@ struct HostOnboardingView: View {
                 HostHelperOnArrival(
                     isReady: store.hostHelper != nil, isRequested: $opensHostHelperOnArrival,
                     isShowing: $isShowingHostHelper))
+            .sshCertificateRenewalSheets(controller: certRenewal)
+            .onChange(of: profileStore.revision) { _, _ in
+                if store.report?.isCertificateFailure == true, store.phase != .running {
+                    Task { await store.runChecks() }
+                }
+            }
     }
 
     /// Restarts onboarding for a changed Host: a selected session, or an edit
@@ -279,10 +287,63 @@ struct HostOnboardingView: View {
         .accessibilityIdentifier("hosts.rex.features")
     }
 
+    private var assignedCertificateProfile: SSHCertificateProfile? {
+        let _ = profileStore.revision
+        return profileStore.assignedProfile(for: store.host)
+    }
+
+    private var showsCertificatePreflightRow: Bool {
+        assignedCertificateProfile != nil || store.report?.isCertificateFailure == true
+    }
+
+    private var certificateCheckTitle: String {
+        if let profile = assignedCertificateProfile {
+            return String(localized: "\(profile.displayName) certificate")
+        }
+        return String(localized: "SSH certificate")
+    }
+
+    private var certificateCheckStatus: PreflightCheckStatus? {
+        guard let report = store.report else { return nil }
+        if report.isCertificateFailure {
+            return .failed(hint: report.failureHint ?? "")
+        }
+        return .passed
+    }
+
     /// The checklist of a Host whose kind is confirmed, over the version the
     /// Server reported.
     private var preflightSection: some View {
         Section {
+            if showsCertificatePreflightRow {
+                PreflightCheckRow(
+                    title: certificateCheckTitle,
+                    status: certificateCheckStatus)
+                if store.report?.isActionableCertificateFailure == true,
+                   let profile = assignedCertificateProfile
+                {
+                    let hasCert = profileStore.cachedCertificate(for: profile.id) != nil
+                    let title = SSHCertificateActionCopy.buttonTitle(
+                        profile: profile, hasCertificate: hasCert, isBusy: certRenewal.isRenewing)
+                    Button {
+                        certRenewal.startRenewal(for: profile) { _, _ in
+                            Task { await store.runChecks() }
+                        }
+                    } label: {
+                        if certRenewal.isRenewing {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text(title)
+                            }
+                        } else {
+                            Text(title)
+                        }
+                    }
+                    .disabled(certRenewal.isRenewing)
+                    .accessibilityIdentifier("hosts.preflight.renewCertificate")
+                }
+            }
             ForEach(PreflightCheck.cases(for: store.host.serverKind), id: \.self) { @Sendable check in
                 MainActorContent {
                     PreflightCheckRow(
@@ -292,6 +353,10 @@ struct HostOnboardingView: View {
         } header: {
             preflightHeader
         } footer: {
+            if let error = certRenewal.errorMessage {
+                Text(error)
+                    .foregroundStyle(.errorInk)
+            }
             if let info = store.serverInfo, store.host.serverKind == .herdrTUI {
                 // The notice is advisory and the checks still pass: a Host
                 // newer than this build is usable, just not fully known.
@@ -397,7 +462,10 @@ struct HostOnboardingView: View {
     }
 
     private func status(for check: PreflightCheck) -> PreflightCheckStatus? {
-        store.report?[check]
+        if store.report?.isCertificateFailure == true {
+            return .blocked
+        }
+        return store.report?[check]
     }
 
     /// Preflight, with Run Checks Again (Cancel Checks while running) at
@@ -419,7 +487,7 @@ struct HostOnboardingView: View {
                         store.cancelChecks()
                     }
                     .accessibilityHint("Stops connecting without waiting for the timeout")
-                } else {
+                } else if store.report?.isActionableCertificateFailure != true {
                     Button("Run Checks Again") {
                         Task { await store.runChecks() }
                     }

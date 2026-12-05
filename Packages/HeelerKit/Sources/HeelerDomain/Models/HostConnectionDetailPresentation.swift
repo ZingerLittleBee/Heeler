@@ -76,7 +76,9 @@ package struct HostConnectionDetailPresentation: Equatable {
         hostName = name ?? host.displayName
         address = host.connectionSummary
         self.failure = failure
-        let presentation = failure.presentation(usesHerdrEndpoint: host.herdrEndpoint != nil)
+        let presentation = failure.presentation(
+            usesHerdrEndpoint: host.herdrEndpoint != nil,
+            usesCertificate: host.certificateProfileID != nil)
         summary = presentation.summary
         detail = presentation.detail
         let isStopped = if case .failed = status { true } else { false }

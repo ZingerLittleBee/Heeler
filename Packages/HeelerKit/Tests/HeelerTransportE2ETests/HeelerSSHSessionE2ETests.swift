@@ -109,6 +109,77 @@ struct HeelerSSHSessionE2ETests {
         }
     }
 
+    @Test(
+        "CA-signed Device Key certificate authenticates and executes through CA-only real sshd",
+        .enabled(
+            if: RealSSHFixture.gate(HeelerSSHTestEnvironment.hasCertificateEndpoint),
+            "requires the CA-only certificate sshd fixture"))
+    func caSignedDeviceKeyCertificateAuthenticates() async throws {
+        let environment = try #require(HeelerSSHTestEnvironment.current)
+        let certEndpoint = try #require(environment.certEndpoint)
+        let certLine = try #require(environment.userCertificate)
+        let deviceKey = DeviceKey(privateKey: environment.deviceKey)
+        let cert = try DeviceKeyCertificate(openSSHLine: certLine, matching: deviceKey)
+        #expect(cert.isValid())
+
+        let connection = try await SSHConnection.connect(
+            to: certEndpoint,
+            timeout: fixtureOperationBudget)
+        try await withClosingConnection(connection) { connection in
+            try await connection.authenticate(
+                username: environment.username,
+                publicKey: cert.wireBlob,
+                signer: { data in
+                    try deviceKey.privateKey.signature(for: data)
+                },
+                timeout: fixtureOperationBudget)
+            let result = try await connection.execute(
+                "printf device-key-cert",
+                timeout: fixtureOperationBudget)
+
+            #expect(result.stdout == Data("device-key-cert".utf8))
+            #expect(result.exitStatus == 0)
+        }
+
+        // Also exercise HeelerSSHTransport's `.ed25519Certificate` authentication path.
+        var settings = SSHTransportSettings(
+            host: certEndpoint.host,
+            port: Int(certEndpoint.port),
+            username: environment.username,
+            credentials: .ed25519Certificate(deviceKey.privateKey, cert.wireBlob),
+            hostKeyPolicy: HostKeyPolicy(knownHosts: InMemoryKnownHostsStore()) { _ in true },
+            socket: .namedSession("fixture"))
+        settings.connectTimeout = fixtureOperationBudget
+        let transport = try await HeelerSSHTransport.connect(settings: settings)
+        try await transport.close()
+    }
+
+    @Test(
+        "unsigned Device Key is rejected by CA-only sshd",
+        .enabled(
+            if: RealSSHFixture.gate(HeelerSSHTestEnvironment.hasCertificateEndpoint),
+            "requires the CA-only certificate sshd fixture"))
+    func unsignedDeviceKeyRejectedByCAOnlySSHD() async throws {
+        let environment = try #require(HeelerSSHTestEnvironment.current)
+        let certEndpoint = try #require(environment.certEndpoint)
+        let deviceKey = DeviceKey(privateKey: environment.deviceKey)
+
+        let connection = try await SSHConnection.connect(
+            to: certEndpoint,
+            timeout: fixtureOperationBudget)
+        try await withClosingConnection(connection) { connection in
+            await #expect(throws: SSHError.authenticationFailed) {
+                try await connection.authenticate(
+                    username: environment.username,
+                    publicKey: deviceKey.publicKeyBlob,
+                    signer: { data in
+                        try deviceKey.privateKey.signature(for: data)
+                    },
+                    timeout: fixtureOperationBudget)
+            }
+        }
+    }
+
     @Test("unauthorized Device Key has a distinct authentication error")
     func unauthorizedDeviceKeyFailsAuthentication() async throws {
         let environment = try #require(HeelerSSHTestEnvironment.current)
@@ -459,6 +530,8 @@ private struct HeelerSSHTestEnvironment: Sendable {
     let legacyEndpoint: SSHEndpoint?
     let restrictedEndpoint: SSHEndpoint?
     let stallEndpoint: SSHEndpoint?
+    let certEndpoint: SSHEndpoint?
+    let userCertificate: String?
     let streamLocalSocketPath: String?
     let username: String
     let deviceKey: Curve25519.Signing.PrivateKey
@@ -468,6 +541,9 @@ private struct HeelerSSHTestEnvironment: Sendable {
     static var hasLegacyEndpoint: Bool { current?.legacyEndpoint != nil }
     static var hasRestrictedEndpoint: Bool { current?.restrictedEndpoint != nil }
     static var hasStallEndpoint: Bool { current?.stallEndpoint != nil }
+    static var hasCertificateEndpoint: Bool {
+        current?.certEndpoint != nil && current?.userCertificate != nil
+    }
     static var hasPasswordFixture: Bool { current?.passwordFixture != nil }
 
     /// The whole fixture arrives as one base64 JSON blob from
@@ -499,6 +575,10 @@ private struct HeelerSSHTestEnvironment: Sendable {
                 stallEndpoint: configuration.stallPort.map {
                     SSHEndpoint(host: configuration.host, port: $0)
                 },
+                certEndpoint: configuration.certPort.map {
+                    SSHEndpoint(host: configuration.host, port: $0)
+                },
+                userCertificate: configuration.userCertificate,
                 streamLocalSocketPath: configuration.streamLocalSocketPath,
                 username: configuration.username,
                 deviceKey: deviceKey,
@@ -567,6 +647,8 @@ private struct HeelerSSHTestConfiguration: Decodable {
     let legacyPort: UInt16?
     let restrictedPort: UInt16?
     let stallPort: UInt16?
+    let certPort: UInt16?
+    let userCertificate: String?
     let streamLocalSocketPath: String?
     let username: String
     let deviceKeySeed: String

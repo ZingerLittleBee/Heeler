@@ -1129,6 +1129,15 @@ package indirect enum TransportError: Error, Sendable, Equatable {
     /// The device's stored Ed25519 private key cannot be decoded. Reconnecting
     /// cannot repair it; the user must explicitly replace the Device Key.
     case deviceKeyCorrupt
+    /// The Device Key's stored OpenSSH user certificate has expired. Reconnecting
+    /// cannot succeed until the user renews the certificate or switches auth.
+    case deviceCertificateExpired(expiredAt: Date, profileName: String? = nil)
+    /// The Device Key's stored OpenSSH user certificate is not valid yet.
+    case deviceCertificateNotYetValid(validAfter: Date, profileName: String? = nil)
+    /// The Host is assigned to a Certificate Profile that does not have an active certificate yet.
+    case deviceCertificateMissing(profileName: String? = nil)
+    /// The stored OpenSSH certificate for the assigned Certificate Profile is corrupt or mismatched.
+    case deviceCertificateCorrupt(profileName: String? = nil)
     /// The stored RSA identity cannot be decoded. It must be replaced
     /// explicitly and the replacement public key registered with every Host.
     case rsaKeyCorrupt
@@ -1319,7 +1328,8 @@ package indirect enum TransportError: Error, Sendable, Equatable {
             .tmuxServerNotRunning, .rexServerNotRunning, .rexSocketUnreachable, .rexRejected:
             true
         case .authenticationFailed, .tcpForwardingUnavailable,
-            .deviceKeyCorrupt, .rsaKeyCorrupt, .rsaSignatureUnsupported,
+            .deviceKeyCorrupt, .deviceCertificateExpired, .deviceCertificateNotYetValid, .deviceCertificateMissing, .deviceCertificateCorrupt,
+            .rsaKeyCorrupt, .rsaSignatureUnsupported,
             .hostKeyRejected, .hostKeyMismatch,
             .socketNotFound, .herdrBinaryNotFound, .herdrLauncherNotFound,
             .protocolVersionMismatch,
@@ -1409,5 +1419,58 @@ package struct HerdrAPIError: Error, Sendable, Equatable {
     package init(code: String, message: String) {
         self.code = code
         self.message = message
+    }
+}
+
+extension TransportError {
+    /// Maps local key/certificate store failures that have dedicated
+    /// `TransportError` cases so every connection path surfaces them uniformly.
+    package init?(credentialStoreError error: any Error) {
+        switch error {
+        case DeviceKeyStoreError.storedKeyCorrupt:
+            self = .deviceKeyCorrupt
+        case RSAKeyStoreError.storedKeyCorrupt:
+            self = .rsaKeyCorrupt
+        case HostCredentialsError.deviceCertificateExpired(let expiredAt, let profileName):
+            self = .deviceCertificateExpired(expiredAt: expiredAt, profileName: profileName)
+        case HostCredentialsError.deviceCertificateNotYetValid(let validAfter, let profileName):
+            self = .deviceCertificateNotYetValid(validAfter: validAfter, profileName: profileName)
+        case HostCredentialsError.deviceCertificateMissing(_, let profileName):
+            self = .deviceCertificateMissing(profileName: profileName)
+        case HostCredentialsError.deviceCertificateCorrupt(_, let profileName):
+            self = .deviceCertificateCorrupt(profileName: profileName)
+        default:
+            return nil
+        }
+    }
+
+    /// True when the failure is a local SSH certificate issue (directly, on a Jump Host,
+    /// or uniformly across every attempted Route).
+    package var isDeviceCertificateFailure: Bool {
+        switch self {
+        case .deviceCertificateExpired, .deviceCertificateNotYetValid,
+             .deviceCertificateMissing, .deviceCertificateCorrupt:
+            true
+        case .jumpHostFailed(let underlying):
+            underlying.isDeviceCertificateFailure
+        case .noRouteReached(let failures):
+            !failures.isEmpty && failures.allSatisfy { $0.error.isDeviceCertificateFailure }
+        default:
+            false
+        }
+    }
+
+    /// True when renewing or pasting a certificate can resolve this failure (excludes `.notYetValid`).
+    package var isActionableCertificateFailure: Bool {
+        switch self {
+        case .deviceCertificateExpired, .deviceCertificateMissing, .deviceCertificateCorrupt:
+            true
+        case .jumpHostFailed(let underlying):
+            underlying.isActionableCertificateFailure
+        case .noRouteReached(let failures):
+            !failures.isEmpty && failures.allSatisfy { $0.error.isActionableCertificateFailure }
+        default:
+            false
+        }
     }
 }

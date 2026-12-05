@@ -11,7 +11,10 @@ struct HostAuthenticationSection: View {
     var isPasswordFocused: FocusState<Bool>.Binding? = nil
     var passwordSubmitLabel: SubmitLabel? = nil
     var onPasswordSubmit: (() -> Void)? = nil
+    var certificateProfileID: Binding<String?>? = nil
+    var credentials = HostCredentialsProvider()
 
+    @State private var profileStore = SSHCertificateProfileStore.shared
     @State private var authorizedKeysLine: String?
     @State private var rsaPublicKeyLine: String?
     @State private var didCopyKeyLine = false
@@ -21,8 +24,6 @@ struct HostAuthenticationSection: View {
     @State private var isConfirmingRSAKeyReplacement = false
     @State private var deviceKeyReplacementError: String?
     @State private var rsaKeyReplacementError: String?
-
-    private let credentials = HostCredentialsProvider()
 
     var body: some View {
         Section {
@@ -40,8 +41,18 @@ struct HostAuthenticationSection: View {
         } footer: {
             switch authMethod {
             case .deviceKey:
-                Text(
-                    String(localized: "Add this line to ~/.ssh/authorized_keys on the Host. For an administrator account on Windows, add it to C:\\ProgramData\\ssh\\administrators_authorized_keys instead, which only Administrators and SYSTEM may access. The private key never leaves this device."))
+                if let profile = selectedCertificateProfile {
+                    if profile.kind == .manual {
+                        Text(
+                            String(localized: "Authenticates with an SSH certificate from \(profile.displayName) using this Device Key."))
+                    } else {
+                        Text(
+                            String(localized: "Authenticates with a short-lived SSH certificate from \(profile.displayName) using this Device Key."))
+                    }
+                } else {
+                    Text(
+                        String(localized: "Add this line to ~/.ssh/authorized_keys on the Host. For an administrator account on Windows, add it to C:\\ProgramData\\ssh\\administrators_authorized_keys instead, which only Administrators and SYSTEM may access. The private key never leaves this device."))
+                }
             case .rsaKey:
                 Text(
                     String(localized: "Register this public key wherever the Host accepts SSH identities. The private key never leaves this device."))
@@ -91,26 +102,34 @@ struct HostAuthenticationSection: View {
                 replaceRSAKey: replaceRSAKey))
     }
 
+    private var selectedCertificateProfile: SSHCertificateProfile? {
+        guard let id = certificateProfileID?.wrappedValue, !id.isEmpty else { return nil }
+        return profileStore.profile(id: id)
+    }
+
     @ViewBuilder
     private var deviceKeyRows: some View {
         if let authorizedKeysLine {
-            Text(authorizedKeysLine)
-                .font(.caption.monospaced())
-                .lineLimit(3)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-            Button {
-                UIPasteboard.general.string = authorizedKeysLine
-                didCopyKeyLine = true
-            } label: {
-                Label {
-                    Text(didCopyKeyLine ? "Copied" : "Copy authorized_keys Line")
-                } icon: {
-                    // The tall two-page glyph otherwise outgrows the text.
-                    Image(systemName: didCopyKeyLine ? "checkmark" : "doc.on.doc")
-                        .font(.footnote)
+            if selectedCertificateProfile == nil {
+                Text(authorizedKeysLine)
+                    .font(.caption.monospaced())
+                    .lineLimit(3)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                Button {
+                    UIPasteboard.general.string = authorizedKeysLine
+                    didCopyKeyLine = true
+                } label: {
+                    Label {
+                        Text(didCopyKeyLine ? "Copied" : "Copy authorized_keys Line")
+                    } icon: {
+                        // The tall two-page glyph otherwise outgrows the text.
+                        Image(systemName: didCopyKeyLine ? "checkmark" : "doc.on.doc")
+                            .font(.footnote)
+                    }
                 }
             }
+            deviceCertificateRows
         } else {
             Label(
                 deviceKeyIsCorrupt ? "Device key is corrupted" : "Device key unavailable",
@@ -161,6 +180,27 @@ struct HostAuthenticationSection: View {
         }
     }
 
+    @ViewBuilder
+    private var deviceCertificateRows: some View {
+        if let certificateProfileID {
+            Picker("SSH Certificate", selection: Binding(
+                get: { certificateProfileID.wrappedValue ?? "" },
+                set: { certificateProfileID.wrappedValue = $0.isEmpty ? nil : $0 }
+            )) {
+                Text("None").tag("")
+                ForEach(profileStore.profiles) { @Sendable profile in
+                    Text(profile.displayName).tag(profile.id)
+                }
+                if let missing = certificateProfileID.wrappedValue,
+                   !missing.isEmpty, profileStore.profile(id: missing) == nil
+                {
+                    Text("Deleted Profile").tag(missing)
+                }
+            }
+            .accessibilityIdentifier("hosts.form.certificateProfile")
+        }
+    }
+
     private func loadDeviceKey() {
         do {
             let key = try credentials.deviceKey()
@@ -208,6 +248,71 @@ struct HostAuthenticationSection: View {
             didCopyKeyLine = false
         } catch {
             rsaKeyReplacementError = String(localized: "The replacement could not be saved to the Keychain.")
+        }
+    }
+}
+
+/// Compact certificate expiry row for Host detail's Account section.
+struct DeviceKeyCertificateAccountRow: View {
+    let certificate: DeviceKeyCertificate
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let now = context.date
+            let validity = certificate.validity(at: now)
+            let color = DeviceKeyCertificateStatusStyle.color(for: certificate, at: now)
+            let icon = DeviceKeyCertificateStatusStyle.symbolName(for: certificate, at: now)
+            VStack(alignment: .leading, spacing: 3) {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("SSH Certificate")
+                        Label(certificate.expirySummary(at: now), systemImage: icon)
+                            .font(.subheadline)
+                            .foregroundStyle(color)
+                    }
+                } else {
+                    HStack(spacing: 6) {
+                        Text("SSH Certificate")
+                        Spacer(minLength: 8)
+                        HStack(spacing: 4) {
+                            Image(systemName: icon)
+                                .accessibilityHidden(true)
+                            Text(certificate.expirySummary(at: now))
+                        }
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(color)
+                        .lineLimit(1)
+                    }
+                }
+                if let detail = detailLine(for: validity) {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(accessibilityLabel(for: validity, at: now))
+        }
+    }
+
+    private func accessibilityLabel(for validity: DeviceKeyCertificate.Validity, at now: Date) -> String {
+        let summary = certificate.expiryAccessibilitySummary(at: now)
+        if let detail = detailLine(for: validity) {
+            return String(localized: "SSH Certificate, \(summary), \(detail)")
+        }
+        return String(localized: "SSH Certificate, \(summary)")
+    }
+
+    private func detailLine(for validity: DeviceKeyCertificate.Validity) -> String? {
+        switch validity {
+        case .valid:
+            guard let expiresAt = certificate.expiresAt else { return nil }
+            return String(localized: "Valid until \(DeviceKeyCertificate.formatTimestamp(expiresAt))")
+        case .notYetValid(let validAfter):
+            return String(localized: "Valid from \(DeviceKeyCertificate.formatTimestamp(validAfter))")
+        case .expired(let expiredAt):
+            return String(localized: "Expired \(DeviceKeyCertificate.formatTimestamp(expiredAt)).")
         }
     }
 }

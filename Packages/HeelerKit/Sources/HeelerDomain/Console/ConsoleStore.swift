@@ -925,6 +925,50 @@ package final class ConsoleStore {
         await projections[id]?.retry()
     }
 
+    /// Retries every Host whose connection failed due to a missing, expired, or corrupt
+    /// SSH certificate, or whose server rejected the certificate of the changed profile,
+    /// once its assigned Certificate Profile holds a valid certificate.
+    package func retryHostsWithRenewedCertificates(
+        profileID changedProfileID: String? = nil,
+        profileStore: SSHCertificateProfileStore = .shared
+    ) async {
+        for (hostID, status) in hostStatuses {
+            let failure: TransportError? = switch status {
+            case .failed(let error): error
+            case .reconnecting(_, _, let error): error
+            default: nil
+            }
+            guard let failure, let host = projections[hostID]?.host else { continue }
+            let rejectedChangedCertificate = changedProfileID != nil
+                && host.certificateProfileID == changedProfileID
+                && Self.isAuthenticationRejection(failure)
+            guard failure.isDeviceCertificateFailure || rejectedChangedCertificate else { continue }
+            let canRetryNow: Bool
+            if let profileID = host.certificateProfileID, !profileID.isEmpty {
+                canRetryNow = profileStore.cachedCertificate(for: profileID)?.isValid() == true
+            } else {
+                // Profile was deleted or unassigned (Host returned to Device Key).
+                canRetryNow = true
+            }
+            if canRetryNow {
+                await retryHost(hostID)
+            }
+        }
+    }
+
+    private static func isAuthenticationRejection(_ error: TransportError) -> Bool {
+        switch error {
+        case .authenticationFailed:
+            true
+        case .jumpHostFailed(let underlying):
+            isAuthenticationRejection(underlying)
+        case .noRouteReached(let failures):
+            !failures.isEmpty && failures.allSatisfy { isAuthenticationRejection($0.error) }
+        default:
+            false
+        }
+    }
+
     package func cancelHostConnection(_ id: Host.ID) async {
         networkPausedHostIDs.remove(id)
         foregroundResumingHostIDs.remove(id)
@@ -6234,6 +6278,11 @@ extension ConsoleStore {
             resolved = try credentials.credentials(for: host)
         } catch HostCredentialsError.passwordNotSet {
             throw TransportError.authenticationFailed
+        } catch {
+            if let failure = TransportError(credentialStoreError: error) {
+                throw failure
+            }
+            throw error
         }
         return SSHTransportSettings(
             host: host,

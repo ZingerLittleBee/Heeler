@@ -577,6 +577,7 @@ if [[ "$ci_lane" == ios-simulator || "$ci_lane" == app ]]; then
 fi
 
 need_pq=0
+need_cert=0
 need_legacy=0
 need_restricted=0
 need_stall=0
@@ -598,6 +599,7 @@ case "$ci_lane" in
         ;;
     macos-session-weak)
         need_pq=1
+        need_cert=1
         need_legacy=1
         need_restricted=1
         need_stall=1
@@ -633,14 +635,14 @@ def free(port: int) -> bool:
 
 start = int(sys.argv[1])
 base = next(
-    (cand for cand in range(start, start + 12 * 16, 12) if all(free(cand + i) for i in range(12))),
+    (cand for cand in range(start, start + 13 * 16, 13) if all(free(cand + i) for i in range(13))),
     None,
 )
 if base is None:
-    raise SystemExit("Could not find 12 contiguous free loopback ports")
+    raise SystemExit("Could not find 13 contiguous free loopback ports")
 extra = []
 for cand in range(55400, 55464):
-    if not (base <= cand < base + 12) and free(cand):
+    if not (base <= cand < base + 13) and free(cand):
         extra.append(cand)
         if len(extra) == 2:
             break
@@ -662,6 +664,7 @@ pairing_port=$((base_port + 8))
 weak_network_port=$((base_port + 9))
 weak_network_control_port=$((base_port + 10))
 post_quantum_port=$((base_port + 11))
+cert_port=$((base_port + 12))
 
 sftp_server=""
 for candidate in /usr/libexec/sftp-server /usr/lib/openssh/sftp-server; do
@@ -838,6 +841,12 @@ done
 
 device_key_seed="$("$fixture_python" "$repo_root/scripts/fixtures/openssh-ed25519-seed.py" "$fixture_dir/device_key")"
 cp "$fixture_dir/device_key.pub" "$fixture_dir/authorized_keys"
+user_certificate=""
+if [[ "$need_cert" -eq 1 ]]; then
+    ssh-keygen -q -t ed25519 -N '' -C heeler-ci-user-ca -f "$fixture_dir/user_ca"
+    ssh-keygen -q -s "$fixture_dir/user_ca" -I heeler-ci-cert -n "$fixture_username" -V -1m:+1h "$fixture_dir/device_key.pub"
+    user_certificate="$(tr -d '\r\n' < "$fixture_dir/device_key-cert.pub")"
+fi
 
 rsa_key_der=""
 if [[ "$need_rsa_client_key" -eq 1 ]]; then
@@ -947,6 +956,11 @@ if [[ "$need_pq" -eq 1 ]]; then
     { write_common_config "$post_quantum_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-pq.pid"; echo "KexAlgorithms mlkem768x25519-sha256"; } > "$fixture_dir/sshd-pq.conf"
     started_sshds+=(pq)
     wait_v4_ports+=("$post_quantum_port")
+fi
+if [[ "$need_cert" -eq 1 ]]; then
+    { write_common_config "$cert_port" "$fixture_dir/host_ed25519" "$fixture_dir/sshd-cert.pid" none | sed '/^PubkeyAcceptedAlgorithms /d'; printf '%s\n' "KexAlgorithms curve25519-sha256" "PubkeyAcceptedAlgorithms ssh-ed25519-cert-v01@openssh.com" "TrustedUserCAKeys $fixture_dir/user_ca.pub"; } > "$fixture_dir/sshd-cert.conf"
+    started_sshds+=(cert)
+    wait_v4_ports+=("$cert_port")
 fi
 if [[ "$need_legacy" -eq 1 ]]; then
     { write_common_config "$legacy_port" "$fixture_dir/host_rsa" "$fixture_dir/sshd-legacy.pid"; echo "HostKeyAlgorithms ssh-rsa"; } > "$fixture_dir/sshd-legacy.conf"
@@ -1119,6 +1133,12 @@ json_restricted_port=null
 [[ "$need_restricted" -eq 1 ]] && json_restricted_port="$restricted_port"
 json_stall_port=null
 [[ "$need_stall" -eq 1 ]] && json_stall_port="$stall_port"
+json_cert_port=null
+json_user_certificate=null
+if [[ "$need_cert" -eq 1 ]]; then
+    json_cert_port="$cert_port"
+    json_user_certificate="\"$user_certificate\""
+fi
 json_weak_port=null
 json_weak_control_port=null
 if [[ "$need_weak_network" -eq 1 ]]; then
@@ -1127,8 +1147,9 @@ if [[ "$need_weak_network" -eq 1 ]]; then
 fi
 
 fixture_configuration_base64=$(printf \
-    '{"host":"127.0.0.1","port":%s,"legacyPort":%s,"restrictedPort":%s,"stallPort":%s,"globalPolicyPort":%s,"keyPolicyPort":%s,"weakNetworkPort":%s,"weakNetworkControlPort":%s,"username":"%s","deviceKeySeed":"%s","rsaKeyDER":"%s","passwordFixture":null,"streamLocalSocketPath":"%s","socketPath":"%s","staleSocketPath":"%s","wakeFailureStaleSocketPath":"%s","missingSocketPath":"%s","countFilePath":"%s","homePath":"%s"}' \
+    '{"host":"127.0.0.1","port":%s,"legacyPort":%s,"restrictedPort":%s,"stallPort":%s,"certPort":%s,"userCertificate":%s,"globalPolicyPort":%s,"keyPolicyPort":%s,"weakNetworkPort":%s,"weakNetworkControlPort":%s,"username":"%s","deviceKeySeed":"%s","rsaKeyDER":"%s","passwordFixture":null,"streamLocalSocketPath":"%s","socketPath":"%s","staleSocketPath":"%s","wakeFailureStaleSocketPath":"%s","missingSocketPath":"%s","countFilePath":"%s","homePath":"%s"}' \
     "$modern_port" "$json_legacy_port" "$json_restricted_port" "$json_stall_port" \
+    "$json_cert_port" "$json_user_certificate" \
     "$streamlocal_global_policy_port" "$streamlocal_key_policy_port" \
     "$json_weak_port" "$json_weak_control_port" \
     "$fixture_username" "$device_key_seed" "$rsa_key_der" \

@@ -87,6 +87,34 @@ package extension TransportError {
                 detail: nil,
                 recoverySuggestion:
                     String(localized: "Replace it and install the new public key on the Host."))
+        case .deviceCertificateExpired(let expiredAt, let profileName):
+            TransportErrorPresentation(
+                summary: profileName.map { String(localized: "\($0) certificate expired") }
+                    ?? String(localized: "SSH certificate expired"),
+                detail: String(localized: "Valid until \(DeviceKeyCertificate.formatTimestamp(expiredAt))."),
+                recoverySuggestion:
+                    String(localized: "Renew the certificate in Settings › SSH Identity, or switch this Host back to Device Key."))
+        case .deviceCertificateNotYetValid(let validAfter, let profileName):
+            TransportErrorPresentation(
+                summary: profileName.map { String(localized: "\($0) certificate is not valid yet") }
+                    ?? String(localized: "SSH certificate is not valid yet"),
+                detail: String(localized: "Valid from \(DeviceKeyCertificate.formatTimestamp(validAfter))."),
+                recoverySuggestion:
+                    String(localized: "Wait until the certificate becomes valid, check this device's clock, or manage certificates in Settings › SSH Identity."))
+        case .deviceCertificateMissing(let profileName):
+            TransportErrorPresentation(
+                summary: profileName.map { String(localized: "\($0) certificate needed") }
+                    ?? String(localized: "No SSH certificate is stored for this Host"),
+                detail: nil,
+                recoverySuggestion:
+                    String(localized: "Get a certificate in Settings › SSH Identity, or switch this Host back to Device Key."))
+        case .deviceCertificateCorrupt(let profileName):
+            TransportErrorPresentation(
+                summary: profileName.map { String(localized: "\($0) certificate is invalid") }
+                    ?? String(localized: "The stored SSH certificate is invalid"),
+                detail: nil,
+                recoverySuggestion:
+                    String(localized: "Renew or replace the certificate in Settings › SSH Identity."))
         case .rsaKeyCorrupt:
             TransportErrorPresentation(
                 summary: String(localized: "The RSA Key is corrupted"),
@@ -387,13 +415,37 @@ package extension TransportError {
     /// `presentation` for a Host. An endpoint Host's socket comes from its
     /// Pairing Code (ADR 0023): no session setting can bring a missing one
     /// back; recovery targets the configured instance.
-    func presentation(usesHerdrEndpoint: Bool) -> TransportErrorPresentation {
+    func presentation(usesHerdrEndpoint: Bool, usesCertificate: Bool = false) -> TransportErrorPresentation {
         let shared: TransportErrorPresentation = presentation
+        if usesCertificate, let rejected = Self.certificateRejectionPresentation(self) { return rejected }
         guard usesHerdrEndpoint, case .socketNotFound = self else { return shared }
         return TransportErrorPresentation(
             summary: shared.summary, detail: shared.detail,
             recoverySuggestion:
                 String(localized: "Start the Herdr instance configured for this Host and verify its socket path."))
+    }
+
+    private static func certificateRejectionPresentation(
+        _ error: TransportError
+    ) -> TransportErrorPresentation? {
+        switch error {
+        case .authenticationFailed:
+            TransportErrorPresentation(
+                summary: String(localized: "Authentication failed"),
+                detail: nil,
+                recoverySuggestion:
+                    String(localized:
+                        "Check that this Host's sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username."))
+        case .jumpHostFailed(.authenticationFailed):
+            TransportErrorPresentation(
+                summary: String(localized: "The Jump Host rejected authentication"),
+                detail: nil,
+                recoverySuggestion:
+                    String(localized:
+                        "Check that the Jump Host trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username."))
+        default:
+            nil
+        }
     }
 
     /// A `channelFailed` detail as the user reads it.
@@ -464,6 +516,11 @@ package extension TransportError {
     private static func noRouteReachedPresentation(
         _ failures: [RouteFailure]
     ) -> TransportErrorPresentation {
+        if !failures.isEmpty, failures.allSatisfy({ $0.error.isDeviceCertificateFailure }),
+           let first = failures.first
+        {
+            return first.error.presentation
+        }
         let detail = failures.map { "\($0.route): \($0.error.presentation.summary)" }
             .joined(separator: "; ")
         if let changed = failures.first(where: \.isHostKeySecurityFailure) {
@@ -596,7 +653,7 @@ package extension TransportError {
                 summary: String(localized: "The Jump Host connection dropped"),
                 detail: Self.displayedChannelDetail(detail),
                 recoverySuggestion: nil)
-        case .deviceKeyCorrupt, .rsaKeyCorrupt:
+        case .deviceKeyCorrupt, .deviceCertificateExpired, .deviceCertificateNotYetValid, .deviceCertificateMissing, .deviceCertificateCorrupt, .rsaKeyCorrupt:
             underlying.presentation
         case .rsaSignatureUnsupported:
             TransportErrorPresentation(

@@ -50,6 +50,8 @@ struct HostListView: View {
     /// Settings, pushed from a gear, where it has no tab of its own.
     private let settings: HostListSettingsLink?
     @State private var removal: HostRemovalStore
+    @State private var certProfileStore = SSHCertificateProfileStore.shared
+    @State private var certRenewal = SSHCertificateRenewalController()
     /// What each Host was last found to run.
     private let discoveries: HostServerDiscoveryStore
     @Environment(\.hostOnboardingDependencies) private var onboardingDependencies
@@ -312,6 +314,18 @@ struct HostListView: View {
         // Over whichever page is up: Host detail and a Server's page ask too.
         .modifier(HostRemovalAlerts(removal: removal))
         .modifier(HostUpdatesSheet(store: updates, request: $updatesRequest))
+        .sshCertificateRenewalSheets(controller: certRenewal)
+        .alert(
+            String(localized: "Certificate Renewal Failed"),
+            isPresented: Binding(
+                get: { certRenewal.errorMessage != nil },
+                set: { if !$0 { certRenewal.errorMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(certRenewal.errorMessage ?? "")
+        }
         // Covers Host detail too.
         .readableColumn()
     }
@@ -402,6 +416,26 @@ struct HostListView: View {
         }
     }
 
+    /// Returns the Host's assigned Certificate Profile when its stored certificate
+    /// is expired, missing, or corrupt and can be renewed directly from the row.
+    private func actionableCertificateProfile(
+        for machine: HostMachine
+    ) -> (profile: SSHCertificateProfile, hasCertificate: Bool)? {
+        let _ = certProfileStore.revision
+        guard let profile = certProfileStore.assignedProfile(for: machine) else { return nil }
+        switch certProfileStore.cachedCertificateStatus(for: profile.id) {
+        case .valid(let cert):
+            switch cert.validity() {
+            case .valid, .notYetValid:
+                return nil
+            case .expired:
+                return (profile, true)
+            }
+        case .missing, .corrupt:
+            return (profile, false)
+        }
+    }
+
     /// Over the groups: the updates the Hosts wait on, and one button for all
     /// of them (ADR 0048). Gone once every Host is up to date.
     @ViewBuilder
@@ -468,9 +502,11 @@ struct HostListView: View {
         let machine = entry.machine
         let records = machine.members.map(\.id)
         let stopped = entry.presentation.servers.filter(\.offersRetry)
+        let rowSourceID = "hosts.row.\(machine.representative.id.uuidString)"
         let isRetrying =
-            !stopped.isEmpty
-            && stopped.allSatisfy { $0.isDialing || manualReconnectInFlightHostIDs.contains($0.id) }
+            certRenewal.renewingSourceID == rowSourceID
+            || (!stopped.isEmpty
+                && stopped.allSatisfy { $0.isDialing || manualReconnectInFlightHostIDs.contains($0.id) })
         // Removal can wait on the Host for a few seconds; the row stays put
         // but inert meanwhile.
         let isRemoving = records.allSatisfy { removalDependencies.inFlight.contains($0) }
@@ -491,8 +527,15 @@ struct HostListView: View {
                         .fixedSize()
                         .accessibilityHidden(true)
                 } else if !stopped.isEmpty {
-                    HostRetryButton(isBusy: isRetrying) { retry(stopped.map(\.id)) }
-                        .fixedSize()
+                    let actionableCert = actionableCertificateProfile(for: machine)
+                    let retryLabel = actionableCert.map {
+                        SSHCertificateActionCopy.buttonTitle(
+                            profile: $0.profile, hasCertificate: $0.hasCertificate, isBusy: false)
+                    } ?? String(localized: "Retry")
+                    HostRetryButton(isBusy: isRetrying, accessibilityLabelText: retryLabel) {
+                        retry(stopped.map(\.id), machine: machine, sourceID: rowSourceID)
+                    }
+                    .fixedSize()
                 }
             }
         }
@@ -525,8 +568,13 @@ struct HostListView: View {
         }
     }
 
-    /// Dials every Server of a Host that stopped.
-    private func retry(_ records: [Host.ID]) {
+    /// Dials every Server of a Host that stopped — or renews its SSH certificate
+    /// directly when the assigned Certificate Profile's certificate is expired or missing.
+    private func retry(_ records: [Host.ID], machine: HostMachine, sourceID: String? = nil) {
+        if let actionable = actionableCertificateProfile(for: machine) {
+            certRenewal.startRenewal(for: actionable.profile, sourceID: sourceID)
+            return
+        }
         guard let retryConnection else { return }
         Task {
             await withTaskGroup(of: Void.self) { group in
@@ -878,6 +926,7 @@ struct HostRowPresentation: Equatable {
 /// detail's button, busy while it dials.
 private struct HostRetryButton: View {
     let isBusy: Bool
+    var accessibilityLabelText: String = String(localized: "Retry")
     let action: () -> Void
 
     /// The disc grows with the glyph, which follows Dynamic Type.
@@ -903,7 +952,7 @@ private struct HostRetryButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
-        .accessibilityLabel("Retry")
+        .accessibilityLabel(accessibilityLabelText)
         // The row says "Connecting" instead of offering an action that
         // would do nothing.
         .accessibilityHidden(isBusy)

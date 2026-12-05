@@ -71,6 +71,7 @@ package struct HostDraft: Equatable, Sendable {
     package var name = ""
     package var username = ""
     package var authMethod: Host.AuthMethod = .deviceKey
+    package var certificateProfileID: String? = nil
     /// A new record holds a Host with no Server on, unconfirmed until one is
     /// turned on (ADR 0047). Set from the record being edited. Nothing in the
     /// form changes it.
@@ -98,6 +99,7 @@ package struct HostDraft: Equatable, Sendable {
         name = host.name
         username = host.username
         authMethod = host.authMethod
+        certificateProfileID = host.certificateProfileID
         serverKind = host.serverKind
         sessionName = host.sessionName
         herdrEndpoint = host.herdrEndpoint
@@ -211,6 +213,7 @@ package struct HostDraft: Equatable, Sendable {
             name: name.trimmingCharacters(in: .whitespaces),
             username: username.trimmingCharacters(in: .whitespaces),
             authMethod: authMethod,
+            certificateProfileID: authMethod == .deviceKey ? certificateProfileID : nil,
             serverKind: serverKind,
             sessionName: serverKind.storedSessionName(sessionName),
             herdrEndpoint: herdrEndpoint,

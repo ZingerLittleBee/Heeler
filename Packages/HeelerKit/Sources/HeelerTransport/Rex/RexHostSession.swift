@@ -1512,8 +1512,7 @@ package actor RexHostSession {
         if let failure = error as? TransportError { return failure }
         if let failure = error as? RexControlError { return TransportError(rexControl: failure) }
         if error is CancellationError { return .cancelled }
-        if case DeviceKeyStoreError.storedKeyCorrupt = error { return .deviceKeyCorrupt }
-        if case RSAKeyStoreError.storedKeyCorrupt = error { return .rsaKeyCorrupt }
+        if let failure = TransportError(credentialStoreError: error) { return failure }
         return .channelFailed(detail: String(describing: error))
     }
 }

@@ -63,6 +63,8 @@ package struct PreflightReport: Equatable, Sendable {
     private struct Failure: Equatable, Sendable {
         let check: PreflightCheck
         let hint: String
+        var isCertificateFailure: Bool = false
+        var isActionableCertificateFailure: Bool = false
     }
 
     package static let allPassed = PreflightReport(failure: nil)
@@ -78,7 +80,8 @@ package struct PreflightReport: Equatable, Sendable {
     /// the socket and protocol hints at the configured herdr instance
     /// (ADR 0023), whose socket no session name can fix.
     package static func failure(
-        _ error: TransportError, authMethod: Host.AuthMethod, usesHerdrEndpoint: Bool = false
+        _ error: TransportError, authMethod: Host.AuthMethod, usesHerdrEndpoint: Bool = false,
+        usesCertificate: Bool = false
     ) -> PreflightReport {
         let check: PreflightCheck
         let hint: String
@@ -92,6 +95,9 @@ package struct PreflightReport: Equatable, Sendable {
         case .authenticationFailed:
             check = .connection
             switch authMethod {
+            case .deviceKey where usesCertificate:
+                hint =
+                    String(localized: "The Host rejected the SSH certificate. Check that its sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include this Host's username, then run the checks again.")
             case .deviceKey:
                 hint =
                     String(localized: "The Host rejected the device key. Copy this Host's key line into ~/.ssh/authorized_keys on the Host, or for an administrator account on Windows into C:\\ProgramData\\ssh\\administrators_authorized_keys, which only Administrators and SYSTEM may access, then run the checks again.")
@@ -105,6 +111,28 @@ package struct PreflightReport: Equatable, Sendable {
             check = .connection
             hint =
                 String(localized: "The Device Key is corrupted. Edit this Host and choose Replace Device Key, then add the new public key to ~/.ssh/authorized_keys on every Device Key Host, or C:\\ProgramData\\ssh\\administrators_authorized_keys for an administrator account on Windows.")
+        case .deviceCertificateExpired(let expiredAt, let profileName):
+            check = .connection
+            let formatted = DeviceKeyCertificate.formatTimestamp(expiredAt)
+            hint = profileName.map {
+                String(localized: "\($0) certificate expired on \(formatted). Renew it in Settings › SSH Identity, or switch this Host back to Device Key.")
+            } ?? String(localized: "SSH certificate expired on \(formatted). Renew it in Settings › SSH Identity, or switch this Host back to Device Key.")
+        case .deviceCertificateNotYetValid(let validAfter, let profileName):
+            check = .connection
+            let formatted = DeviceKeyCertificate.formatTimestamp(validAfter)
+            hint = profileName.map {
+                String(localized: "\($0) certificate is not valid until \(formatted). Wait until then, check this device's clock, or manage certificates in Settings › SSH Identity.")
+            } ?? String(localized: "SSH certificate is not valid until \(formatted). Wait until then, check this device's clock, or manage certificates in Settings › SSH Identity.")
+        case .deviceCertificateMissing(let profileName):
+            check = .connection
+            hint = profileName.map {
+                String(localized: "No \($0) certificate is stored yet. Get a certificate in Settings › SSH Identity, or switch this Host back to Device Key.")
+            } ?? String(localized: "No SSH certificate is stored yet. Get a certificate in Settings › SSH Identity, or switch this Host back to Device Key.")
+        case .deviceCertificateCorrupt(let profileName):
+            check = .connection
+            hint = profileName.map {
+                String(localized: "The stored \($0) certificate does not match this Device Key or is corrupted. Renew or replace it in Settings › SSH Identity.")
+            } ?? String(localized: "The stored SSH certificate does not match this Device Key or is corrupted. Renew or replace it in Settings › SSH Identity.")
         case .rsaKeyCorrupt:
             check = .connection
             hint =
@@ -242,7 +270,7 @@ package struct PreflightReport: Equatable, Sendable {
             // nothing about it has been disproved. Name the Jump Host as the
             // thing to fix, or the user goes and debugs the wrong machine.
             check = .connection
-            hint = Self.jumpHostHint(underlying, authMethod: authMethod)
+            hint = Self.jumpHostHint(underlying, authMethod: authMethod, usesCertificate: usesCertificate)
         case .overlayFailed(let network, let reason):
             // Like a Jump Host failure, nothing past this device was
             // contacted; the fix is the overlay, not the Host.
@@ -251,27 +279,42 @@ package struct PreflightReport: Equatable, Sendable {
         case .noRouteReached(let failures):
             // No route got as far as the Host, so the connection check is
             // what failed; each route keeps the hint for its own failure.
+            // If every route stopped on a local certificate error, surface that
+            // single hint cleanly instead of repeating it per route.
             check = .connection
-            hint = failures.map { failure in
-                let routeHint =
-                    Self.failure(failure.error, authMethod: authMethod).failure?.hint ?? ""
-                return "\(failure.route): \(routeHint)"
-            }.joined(separator: "\n")
+            if error.isDeviceCertificateFailure, let first = failures.first {
+                hint = Self.failure(first.error, authMethod: authMethod, usesCertificate: usesCertificate)
+                    .failure?.hint ?? ""
+            } else {
+                hint = failures.map { failure in
+                    let routeHint =
+                        Self.failure(failure.error, authMethod: authMethod, usesCertificate: usesCertificate)
+                        .failure?.hint ?? ""
+                    return "\(failure.route): \(routeHint)"
+                }.joined(separator: "\n")
+            }
         }
-        return PreflightReport(failure: Failure(check: check, hint: hint))
+        return PreflightReport(
+            failure: Failure(
+                check: check,
+                hint: hint,
+                isCertificateFailure: error.isDeviceCertificateFailure,
+                isActionableCertificateFailure: error.isActionableCertificateFailure))
     }
 
     /// Guidance for a first-hop failure. Deliberately not a recursive call
     /// into the Host-facing hints: every one of those tells the user to go fix
     /// something on the Host, which is exactly the wrong machine here.
     private static func jumpHostHint(
-        _ error: TransportError, authMethod: Host.AuthMethod
+        _ error: TransportError, authMethod: Host.AuthMethod, usesCertificate: Bool
     ) -> String {
         switch error {
         case .sshUnreachable(let detail):
             String(localized: "Could not reach the Jump Host. Check its address and port. (\(detail))")
         case .authenticationFailed:
             switch authMethod {
+            case .deviceKey where usesCertificate:
+                String(localized: "The Jump Host rejected the SSH certificate. Check that it trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username, then run the checks again.")
             case .deviceKey:
                 String(localized: "The Jump Host rejected the Device Key. Add this Host's key line to ~/.ssh/authorized_keys there, then run the checks again.")
             case .rsaKey:
@@ -285,6 +328,30 @@ package struct PreflightReport: Equatable, Sendable {
             String(localized: "Jump Host key changed: trusted \(known.displayString), it presented \(presented.displayString). This can be a reinstalled server or an attack — verify with its owner before trusting it.")
         case .deviceKeyCorrupt:
             String(localized: "The Device Key is corrupted, so the Jump Host could not be reached. Edit this Host and choose Replace Device Key.")
+        case .deviceCertificateExpired(let expiredAt, let profileName):
+            if let profileName {
+                String(localized: "\(profileName) certificate expired on \(DeviceKeyCertificate.formatTimestamp(expiredAt)), so the Jump Host could not be reached. Renew it in Settings › SSH Identity, or switch this Host back to Device Key.")
+            } else {
+                String(localized: "SSH certificate expired on \(DeviceKeyCertificate.formatTimestamp(expiredAt)), so the Jump Host could not be reached. Renew it in Settings › SSH Identity, or switch this Host back to Device Key.")
+            }
+        case .deviceCertificateNotYetValid(let validAfter, let profileName):
+            if let profileName {
+                String(localized: "\(profileName) certificate is not valid until \(DeviceKeyCertificate.formatTimestamp(validAfter)), so the Jump Host could not be reached. Wait until then or manage certificates in Settings › SSH Identity.")
+            } else {
+                String(localized: "SSH certificate is not valid until \(DeviceKeyCertificate.formatTimestamp(validAfter)), so the Jump Host could not be reached. Wait until then or manage certificates in Settings › SSH Identity.")
+            }
+        case .deviceCertificateMissing(let profileName):
+            if let profileName {
+                String(localized: "No \(profileName) certificate is stored yet, so the Jump Host could not be reached. Get a certificate in Settings › SSH Identity.")
+            } else {
+                String(localized: "No SSH certificate is stored yet, so the Jump Host could not be reached. Get a certificate in Settings › SSH Identity.")
+            }
+        case .deviceCertificateCorrupt(let profileName):
+            if let profileName {
+                String(localized: "The stored \(profileName) certificate is invalid, so the Jump Host could not be reached. Renew or replace it in Settings › SSH Identity.")
+            } else {
+                String(localized: "The stored SSH certificate is invalid, so the Jump Host could not be reached. Renew or replace it in Settings › SSH Identity.")
+            }
         case .rsaKeyCorrupt:
             String(localized: "The RSA Key is corrupted, so the Jump Host could not be reached. Edit this Host and choose Replace RSA Key.")
         case .rsaSignatureUnsupported:
@@ -342,5 +409,15 @@ package struct PreflightReport: Equatable, Sendable {
     /// The failed check's fix-it, for a status that went unread because of it.
     package var failureHint: String? {
         failure?.hint
+    }
+
+    /// True when preflight stopped locally on an SSH certificate problem before dialing.
+    package var isCertificateFailure: Bool {
+        failure?.isCertificateFailure == true
+    }
+
+    /// True when renewing or pasting a certificate can resolve this preflight failure.
+    package var isActionableCertificateFailure: Bool {
+        failure?.isActionableCertificateFailure == true
     }
 }
