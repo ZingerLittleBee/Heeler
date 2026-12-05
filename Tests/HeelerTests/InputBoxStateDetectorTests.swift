@@ -132,6 +132,29 @@ struct InputBoxStateDetectorTests {
                 == .empty(placeholder: suggestion))
     }
 
+    /// Oh My Pi's band and unboxed prompt row, then `after` on that row.
+    private static func ompScreen(_ after: String, above: [String] = []) -> ANSIScreen {
+        let band = SGR.bg(15, 18, 22) + " π > model > ~/project ▶──2%──────┃──1M─ " + SGR.reset
+        return ScreenFixture.synthetic(above + [band, "╰─ " + after])
+    }
+
+    @Test("Oh My Pi: a faint prediction is an empty box (synthetic)")
+    func ompPrediction() {
+        let ghost = SGR.dim + "run the tests" + SGR.reset
+        #expect(InputBoxStateDetector.detect(Self.ompScreen(ghost), program: .omp) == .empty(placeholder: nil))
+        // Typed text keeps the box a draft; only the faint rest is dropped.
+        #expect(
+            InputBoxStateDetector.detect(
+                Self.ompScreen("run" + SGR.dim + " the tests" + SGR.reset), program: .omp) == .text("run"))
+        // Without the faint attribute it can't be told from a draft.
+        #expect(
+            InputBoxStateDetector.detect(Self.ompScreen("run the tests"), program: .omp) == .text("run the tests"))
+        // Under a panel, faint text still holds Send Anyway back.
+        #expect(
+            InputBoxStateDetector.hardHold(in: Self.ompScreen(ghost, above: ["╰──────╯"]), program: .omp)
+                == .text("run the tests"))
+    }
+
     @Test("Claude: shell mode, empty or with a command (synthetic)")
     func claudeShellMode() {
         #expect(claude(["!\u{00A0}ls -la" + Self.cursor]) == .shellMode("ls -la"))
