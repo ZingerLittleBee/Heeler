@@ -176,6 +176,30 @@ struct ClaudeDialogParserTests {
         #expect(dialog.focus == DialogFocusState(focusedOrdinal: 1))
     }
 
+    @Test("A question with a `more lines` row over its footer", arguments: ["↑ 1 more line", "↑ 3 more lines"])
+    func questionOverAMoreLinesRow(marker: String) throws {
+        // The row replaces the blank one over the footer, in yellow.
+        let screen = try questionScreen(overFooter: marker)
+        let dialog = try #require(ClaudeDialogParser.parse(screen).dialog)
+        #expect(dialog.kind == .claudeQuestion)
+        #expect(dialog.title == "Which size?")
+        #expect(dialog.options.map(\.label) == ["Small", "Large", "Type something.", "Chat about this"])
+        #expect(dialog.focus == DialogFocusState(focusedOrdinal: 1))
+    }
+
+    @Test("Any other colored row over the footer is not a live question")
+    func questionOverAStrayRow() throws {
+        let screen = try questionScreen(overFooter: "3 more lines to go")
+        #expect(ClaudeDialogParser.parse(screen).dialog == nil)
+    }
+
+    private func questionScreen(overFooter text: String) throws -> ANSIScreen {
+        var rows = try ScreenFixture.text("claude-39-c8-phone-question-titled-rule").components(separatedBy: "\r\n")
+        let footer = try #require(rows.lastIndex { $0.contains("Esc to cancel") })
+        rows[footer - 1] = SGR.reset + " " + SGR.fg(229, 192, 123) + text + SGR.reset
+        return ScreenFixture.synthetic(rows)
+    }
+
     @Test("A question with previews")
     func questionWithPreviews() throws {
         // Claude Code 2.1.301 draws the focused option's preview in a box

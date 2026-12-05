@@ -772,11 +772,10 @@ private struct ClaudeDialogReader {
                 chat.number == (drafts.last { $0.number != nil }?.number ?? 0) + 1
             {
                 drafts.append(readNumbered(chat, isQuestionPage: true, isChat: true))
-            } else if var last = drafts.popLast(), !last.isButton, let indent = current.indent,
+            } else if let last = drafts.last, !last.isButton, let indent = current.indent,
                 indent >= last.labelColumn
             {
-                continueOption(&last, with: current)
-                drafts.append(last)
+                continueOption(&drafts[drafts.count - 1], with: current)
             } else {
                 break
             }
@@ -825,6 +824,12 @@ private struct ClaudeDialogReader {
         while index < rows.count, !rows[index].isBlank {
             skipSessionRule()
             if sawSessionRule { break }
+            // `↑ 3 more lines`, in a color of its own, can sit right over
+            // the footer.
+            if footerRows.isEmpty, isMoreLinesRow(rows[index]) {
+                index += 1
+                continue
+            }
             guard isInactiveRow(rows[index]) else { return nil }
             footerRows.append(rows[index])
             index += 1
@@ -1204,6 +1209,10 @@ private struct ClaudeDialogReader {
     private func isInactiveRow(_ row: ScreenRow) -> Bool {
         let visible = row.visibleRuns
         return !visible.isEmpty && visible.allSatisfy { $0.style.foreground == block.inactive }
+    }
+
+    private func isMoreLinesRow(_ row: ScreenRow) -> Bool {
+        row.trimmedText.wholeMatch(of: /↑ [0-9]+ more lines?/) != nil
     }
 
     private func isBoldRow(_ row: ScreenRow) -> Bool {
