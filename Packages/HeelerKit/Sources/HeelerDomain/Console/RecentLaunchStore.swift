@@ -25,6 +25,7 @@ package struct RecentLaunchStore {
 
     private static let hostIDsKey = "recent-host-ids"
     private static let workspaceKey = "recent-workspace-by-host"
+    private static let worktreeSourceKey = "recent-worktree-source-by-host"
     private static let directoryKey = "recent-directory-by-host"
     private static let agentKindKey = "recent-agent-kind"
     private static let presetKey = "recent-preset-by-agent-kind"
@@ -70,6 +71,17 @@ package struct RecentLaunchStore {
         var updated = workspacesByHost
         updated[hostID.uuidString] = workspaceID
         defaults.set(updated, forKey: Self.workspaceKey)
+        removeWorktreeSource(for: hostID)
+    }
+
+    package func worktreeSource(for hostID: Host.ID) -> String? {
+        worktreeSourcesByHost[hostID.uuidString]
+    }
+
+    package func rememberWorktreeSource(_ directory: String, for hostID: Host.ID) {
+        var updated = worktreeSourcesByHost
+        updated[hostID.uuidString] = directory
+        defaults.set(updated, forKey: Self.worktreeSourceKey)
     }
 
     package func directory(for connection: HostMachine.Connection) -> String? {
@@ -123,6 +135,7 @@ package struct RecentLaunchStore {
     /// Remove Host forgets its workspace. Entries left by Hosts removed before it
     /// did stay, since nothing here knows which Hosts exist.
     package func forgetWorkspace(for hostID: Host.ID) {
+        removeWorktreeSource(for: hostID)
         var updated = workspacesByHost
         guard updated.removeValue(forKey: hostID.uuidString) != nil else { return }
         if updated.isEmpty {
@@ -142,6 +155,20 @@ package struct RecentLaunchStore {
 
     private var workspacesByHost: [String: String] {
         defaults.dictionary(forKey: Self.workspaceKey) as? [String: String] ?? [:]
+    }
+
+    private var worktreeSourcesByHost: [String: String] {
+        defaults.dictionary(forKey: Self.worktreeSourceKey) as? [String: String] ?? [:]
+    }
+
+    private func removeWorktreeSource(for hostID: Host.ID) {
+        var updated = worktreeSourcesByHost
+        guard updated.removeValue(forKey: hostID.uuidString) != nil else { return }
+        if updated.isEmpty {
+            defaults.removeObject(forKey: Self.worktreeSourceKey)
+        } else {
+            defaults.set(updated, forKey: Self.worktreeSourceKey)
+        }
     }
 
     private var directoriesByHost: [RememberedDirectory] {
