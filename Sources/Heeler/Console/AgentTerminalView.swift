@@ -279,6 +279,8 @@ struct AgentTerminalView: View {
     @State private var worktreeStore: WorktreeDetailStore?
     @State private var worktreeChangesHandoff = WorktreeChangesHandoff()
     @State private var attachLinksOrigin: AttachLinksOrigin?
+    @State private var certProfileStore = SSHCertificateProfileStore.shared
+    @State private var certRenewal = SSHCertificateRenewalController()
     @Environment(\.themeAppearance) private var themeAppearance
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -644,7 +646,8 @@ struct AgentTerminalView: View {
                 || attachLinksOrigin != nil
                 || attach.pendingPaste != nil
                 || attach.pasteErrorMessage != nil
-                || attach.attachLinkOpenFailure != nil,
+                || attach.attachLinkOpenFailure != nil
+                || certRenewal.pendingManualPaste != nil,
             isOnStage: { @MainActor in isCommandOnStage() },
             toggleInputMode: { selectInputMode(inputMode.isDirect ? .composer : .direct) }))
         .workspaceTerminalOverview(
@@ -705,6 +708,7 @@ struct AgentTerminalView: View {
         ) {
             pasteReviewSheet
         }
+        .sshCertificateRenewalSheets(controller: certRenewal)
     }
 
     private var alertSurface: some View {
@@ -2109,15 +2113,33 @@ struct AgentTerminalView: View {
                     appearance: themeAppearance,
                     backdrop: true)
             case .ended:
-                TerminalStatusDialog(
-                    systemImage: "cable.connector.slash",
-                    title: presentation.title,
-                    message: presentation.message,
-                    palette: themePalette,
-                    dimsBackground: presentation.dimsBackground
-                ) {
-                    Button("Reattach") { attach.retryTerminal() }
-                        .buttonStyle(.terminalStatusPrimary)
+                if let certIssue = certProfileStore.actionableIssue(
+                    forProfileID: console.certificateProfileID(for: agent.hostID))
+                {
+                    SSHCertificateTerminalStatusDialog(
+                        issue: certIssue,
+                        controller: certRenewal,
+                        hostName: hosts.first { $0.id == agent.hostID }?.displayName,
+                        palette: themePalette,
+                        dimsBackground: presentation.dimsBackground,
+                        sourceID: "agentTerminal.\(agent.hostID.uuidString)",
+                        accessibilityID: "agentTerminal.renewCertificate",
+                        onRenewed: { _, _ in
+                            if console.hostStatuses[agent.hostID] == .connected {
+                                attach.retryTerminal()
+                            }
+                        })
+                } else {
+                    TerminalStatusDialog(
+                        systemImage: "cable.connector.slash",
+                        title: presentation.title,
+                        message: presentation.message,
+                        palette: themePalette,
+                        dimsBackground: presentation.dimsBackground
+                    ) {
+                        Button("Reattach") { attach.retryTerminal() }
+                            .buttonStyle(.terminalStatusPrimary)
+                    }
                 }
             case .finished:
                 TerminalStatusDialog(

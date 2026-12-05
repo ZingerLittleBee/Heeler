@@ -517,7 +517,9 @@ struct AgentDetailView: View {
                     },
                     hostLatency: { [console, hostID = agent.hostID] in
                         console.hostLatencies[hostID]
-                    }
+                    },
+                    certificateProfileID: console.certificateProfileID(for: agent.hostID),
+                    isHostConnected: console.hostStatuses[agent.hostID] == .connected
                 ) {
                     await openTerminal.returnToAgent()
                 }

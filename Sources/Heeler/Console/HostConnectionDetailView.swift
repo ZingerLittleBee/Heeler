@@ -51,55 +51,46 @@ struct HostConnectionDetailContent: View {
     @State private var profileStore = SSHCertificateProfileStore.shared
     @State private var renewal = SSHCertificateRenewalController()
 
-    /// Returns the Host's assigned Certificate Profile ONLY when the failure is an actionable certificate error
-    /// AND the stored certificate for that profile is still missing/expired/corrupt. If a sibling Host
-    /// already renewed the shared CA certificate, returns `nil` so the user gets `Retry Now` instead.
-    private var actionableCertificateProfile: SSHCertificateProfile? {
-        let _ = profileStore.revision
-        guard host.authMethod == .deviceKey,
-              presentation.failure.isActionableCertificateFailure,
-              let profileID = host.certificateProfileID,
-              let profile = profileStore.profile(id: profileID)
-        else {
-            return nil
-        }
-        if let cert = profileStore.cachedCertificate(for: profile.id), cert.isValid() {
-            return nil
-        }
-        return profile
+    /// Returns the Host's actionable certificate issue whenever its assigned Certificate Profile's
+    /// stored certificate is currently missing, expired, or corrupt — even if the last recorded
+    /// failure predated expiry. Once renewed, returns `nil` so the user gets `Retry Now` instead.
+    private var actionableCertificateIssue: ActionableSSHCertificateIssue? {
+        profileStore.actionableIssue(for: host)
     }
 
     var body: some View {
-        let certProfile = actionableCertificateProfile
+        let certIssue = actionableCertificateIssue
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if certProfile != nil {
-                    let isExpired: Bool = {
-                        if case .deviceCertificateExpired = presentation.failure { return true }
-                        return false
-                    }()
+                if let certIssue {
+                    let isAlertTone = certIssue.isExpired || certIssue.reason == .corrupt
                     HStack(spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill")
+                        Image(systemName: isAlertTone ? "exclamationmark.triangle.fill" : "key.fill")
                             .font(.headline)
-                            .foregroundStyle(isExpired ? Color.errorInk : DeviceKeyCertificateStatusStyle.warningInk)
+                            .foregroundStyle(isAlertTone ? Color.errorInk : DeviceKeyCertificateStatusStyle.warningInk)
                             .accessibilityHidden(true)
-                        Text(presentation.summary)
+                        Text(certIssue.headline)
                             .font(.headline)
-                            .foregroundStyle(isExpired ? Color.errorInk : Color.primary)
+                            .foregroundStyle(isAlertTone ? Color.errorInk : Color.primary)
                         Spacer(minLength: 0)
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        if let detail = presentation.detail {
+                        if presentation.failure.isActionableCertificateFailure,
+                           let detail = presentation.detail
+                        {
                             Text(detail)
                                 .font(.footnote.monospaced())
                                 .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
-                        }
-                        if let suggestion = presentation.recoverySuggestion {
-                            Text(suggestion)
-                                .font(.subheadline)
+                        } else if case .expired(let expiredAt) = certIssue.reason {
+                            Text(String(localized: "Valid until \(DeviceKeyCertificate.formatTimestamp(expiredAt))."))
+                                .font(.footnote.monospaced())
                                 .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
                         }
+                        Text(certIssue.reconnectExplanation(hostName: presentation.hostName))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
                 } else {
                     HStack(spacing: 10) {
@@ -161,8 +152,8 @@ struct HostConnectionDetailContent: View {
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: sheetPresentation == .form ? 360 : .infinity)
                 }
-                if let profile = actionableCertificateProfile {
-                    renewCertificateButton(profile: profile)
+                if let certIssue {
+                    renewCertificateButton(issue: certIssue)
                 } else {
                     retryButton
                 }
@@ -196,19 +187,12 @@ struct HostConnectionDetailContent: View {
     }
 
     @ViewBuilder
-    private func renewCertificateButton(profile: SSHCertificateProfile) -> some View {
+    private func renewCertificateButton(issue: ActionableSSHCertificateIssue) -> some View {
         let busy = renewal.isRenewing
-        let isMissing: Bool = {
-            if case .deviceCertificateMissing = presentation.failure { return true }
-            return false
-        }()
-        let title = SSHCertificateActionCopy.buttonTitle(
-            profile: profile,
-            hasCertificate: !isMissing,
-            isBusy: busy)
+        let title = issue.buttonTitle(isBusy: busy)
 
         Button {
-            renewal.startRenewal(for: profile)
+            renewal.startRenewal(for: issue.profile)
         } label: {
             Text(title)
                 .overlay(alignment: .leading) {

@@ -7,30 +7,40 @@ struct ConsoleOfflineHostsEmptyView: View {
     var onRetry: (() -> Void)? = nil
     var isRetrying = false
 
+    @State private var profileStore = SSHCertificateProfileStore.shared
+    @State private var certRenewal = SSHCertificateRenewalController()
+
     private var hasFailure: Bool {
         issues.contains {
             $0.condition == .cannotConnect || $0.condition == .syncIssue
         }
     }
 
+    /// Returns the single actionable certificate issue blocking every offline Host in `issues`,
+    /// or `nil` when any Host is offline for an unrelated reason or multiple profiles are blocked.
+    private var soleBlockingCertIssue: ActionableSSHCertificateIssue? {
+        guard !issues.isEmpty else { return nil }
+        var matched: ActionableSSHCertificateIssue?
+        for issue in issues {
+            guard issue.condition == .cannotConnect || issue.condition == .reconnecting,
+                  let certIssue = profileStore.actionableIssue(forProfileID: issue.certificateProfileID)
+            else {
+                return nil
+            }
+            if let existing = matched {
+                guard existing.profile.id == certIssue.profile.id else { return nil }
+            } else {
+                matched = certIssue
+            }
+        }
+        return matched
+    }
+
     private var canRetry: Bool {
         guard onRetry != nil else { return false }
-        let profileStore = SSHCertificateProfileStore.shared
-        let _ = profileStore.revision
         return issues.contains { issue in
             guard issue.condition == .cannotConnect || issue.condition == .reconnecting else { return false }
-            if let profileID = issue.certificateProfileID,
-               profileStore.profile(id: profileID) != nil
-            {
-                switch profileStore.cachedCertificateStatus(for: profileID) {
-                case .valid(let cert):
-                    if case .expired = cert.validity() { return false }
-                    return true
-                case .missing, .corrupt:
-                    return false
-                }
-            }
-            return true
+            return profileStore.actionableIssue(forProfileID: issue.certificateProfileID) == nil
         }
     }
 
@@ -96,52 +106,84 @@ struct ConsoleOfflineHostsEmptyView: View {
     }
 
     var body: some View {
-        if showsProgress {
-            HostLinkStatus(
-                link: hostLink, hostName: linkHostName, title: titleText,
-                detail: descriptionText.isEmpty ? nil : descriptionText)
-            .accessibilityIdentifier("console.offlineHostsEmpty")
-            .preference(key: ConsoleListHidesSearch.self, value: true)
-        } else {
-            ContentUnavailableView {
-                Label(titleText, systemImage: systemImage)
-            } description: {
-                if !descriptionText.isEmpty {
-                    Text(descriptionText)
-                }
-            } actions: {
-                if showsPrimaryIssuesAction {
-                    Button("Show Host Issues") {
-                        if issues.count == 1, let issue = issues.first {
-                            onOpenHost(issue.serverID)
-                        } else {
-                            onShowIssues()
+        Group {
+            if let certIssue = soleBlockingCertIssue {
+                SSHCertificateUnavailableView(
+                    issue: certIssue,
+                    controller: certRenewal,
+                    hostName: issues.count == 1 ? issues.first?.hostName : nil,
+                    style: .borderedProminent,
+                    sourceID: "console.offlineEmpty.\(certIssue.profile.id)",
+                    accessibilityID: "console.offlineHostsEmpty.renewCertificate",
+                    secondaryActions: {
+                        if showsPrimaryIssuesAction {
+                            Button(
+                                issues.count == 1
+                                    ? String(localized: "Show Host Details")
+                                    : String(localized: "Show Host Issues")
+                            ) {
+                                if issues.count == 1, let issue = issues.first {
+                                    onOpenHost(issue.serverID)
+                                } else {
+                                    onShowIssues()
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                            .frame(minHeight: 44)
+                            .hoverEffect(.highlight)
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .frame(minHeight: 44)
-                    .hoverEffect(.highlight)
-                }
-                if canRetry, let onRetry {
-                    Button {
-                        onRetry()
-                    } label: {
-                        if isRetrying {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Text("Retry")
-                        }
+                )
+                .accessibilityIdentifier("console.offlineHostsEmpty")
+            } else if showsProgress {
+                HostLinkStatus(
+                    link: hostLink, hostName: linkHostName, title: titleText,
+                    detail: descriptionText.isEmpty ? nil : descriptionText)
+                .accessibilityIdentifier("console.offlineHostsEmpty")
+                .preference(key: ConsoleListHidesSearch.self, value: true)
+            } else {
+                ContentUnavailableView {
+                    Label(titleText, systemImage: systemImage)
+                } description: {
+                    if !descriptionText.isEmpty {
+                        Text(descriptionText)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .disabled(isRetrying)
-                    .hoverEffect(.highlight)
+                } actions: {
+                    if showsPrimaryIssuesAction {
+                        Button("Show Host Issues") {
+                            if issues.count == 1, let issue = issues.first {
+                                onOpenHost(issue.serverID)
+                            } else {
+                                onShowIssues()
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .frame(minHeight: 44)
+                        .hoverEffect(.highlight)
+                    }
+                    if canRetry, let onRetry {
+                        Button {
+                            onRetry()
+                        } label: {
+                            if isRetrying {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Text("Retry")
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .disabled(isRetrying)
+                        .hoverEffect(.highlight)
+                    }
                 }
+                .accessibilityIdentifier("console.offlineHostsEmpty")
             }
-            .accessibilityIdentifier("console.offlineHostsEmpty")
         }
+        .sshCertificateRenewalSheets(controller: certRenewal)
     }
 }

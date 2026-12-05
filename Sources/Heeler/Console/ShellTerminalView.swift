@@ -60,6 +60,10 @@ struct ShellTerminalView: View {
     var localScreen: (@MainActor (String) -> ANSIScreen?)? = nil
     var readScreenBatch: (@MainActor @Sendable ([String]) async -> [String: ANSIScreen]?)? = nil
     var hostLatency: (@MainActor () -> Duration?)? = nil
+    /// The Host's assigned SSH Certificate Profile ID, if any, for certificate renewal in ended dialogs.
+    var certificateProfileID: String? = nil
+    /// Whether the Host's SSH connection is currently connected.
+    var isHostConnected: Bool = true
     let onBack: @MainActor () async -> Void
 
     /// An Agent's screen this one leaves for: one its shell started.
@@ -85,6 +89,8 @@ struct ShellTerminalView: View {
     /// Whether the terminal takes the keyboard back once the password sheet
     /// has gone: it had it before, or a password went in and Return is next.
     @State private var passwordReturnsKeyboard = false
+    @State private var certProfileStore = SSHCertificateProfileStore.shared
+    @State private var certRenewal = SSHCertificateRenewalController()
     @Environment(\.portPreviewOpener) private var portPreview
     @Environment(\.themeAppearance) private var themeAppearance
     /// The scene root's window, known before this screen first renders.
@@ -476,7 +482,9 @@ struct ShellTerminalView: View {
             .modifier(ConsoleDetailPresentationRegistration(
                 agentID: agentID,
                 isPresenting: isConfirmingClose || store.pendingPaste != nil
-                    || store.pasteErrorMessage != nil || passwordRequest != nil || isShowingTerminalOverview))
+                    || store.pasteErrorMessage != nil || passwordRequest != nil
+                    || isShowingTerminalOverview || certRenewal.pendingManualPaste != nil))
+            .sshCertificateRenewalSheets(controller: certRenewal)
             .workspaceTerminalOverview(
                 isPresented: $isShowingTerminalOverview,
                 drawer: workspaceDrawer,
@@ -809,19 +817,42 @@ struct ShellTerminalView: View {
                     appearance: themeAppearance,
                     backdrop: true)
             case .ended:
-                TerminalStatusDialog(
-                    systemImage: "cable.connector.slash",
-                    title: presentation.title,
-                    message: presentation.message,
-                    palette: themePalette,
-                    dimsBackground: presentation.dimsBackground
-                ) {
-                    Button("Reattach") { store.retryTerminal() }
-                        .buttonStyle(.terminalStatusPrimary)
-                    if !managesLifecycle, offersTakeOver {
-                        Button("Take Over") { store.takeOverTerminal() }
-                            .buttonStyle(.terminalStatusSecondary)
-                            .accessibilityHint("Disconnects another client's attachment to this terminal")
+                if let certIssue = certProfileStore.actionableIssue(forProfileID: certificateProfileID) {
+                    SSHCertificateTerminalStatusDialog(
+                        issue: certIssue,
+                        controller: certRenewal,
+                        hostName: hostName,
+                        palette: themePalette,
+                        dimsBackground: presentation.dimsBackground,
+                        sourceID: "shellTerminal.\(agentID.hostID.uuidString)",
+                        accessibilityID: "shellTerminal.renewCertificate",
+                        onRenewed: { _, _ in
+                            if isHostConnected {
+                                store.retryTerminal()
+                            }
+                        }
+                    ) {
+                        if !managesLifecycle, offersTakeOver {
+                            Button("Take Over") { store.takeOverTerminal() }
+                                .buttonStyle(.terminalStatusSecondary)
+                                .accessibilityHint("Disconnects another client's attachment to this terminal")
+                        }
+                    }
+                } else {
+                    TerminalStatusDialog(
+                        systemImage: "cable.connector.slash",
+                        title: presentation.title,
+                        message: presentation.message,
+                        palette: themePalette,
+                        dimsBackground: presentation.dimsBackground
+                    ) {
+                        Button("Reattach") { store.retryTerminal() }
+                            .buttonStyle(.terminalStatusPrimary)
+                        if !managesLifecycle, offersTakeOver {
+                            Button("Take Over") { store.takeOverTerminal() }
+                                .buttonStyle(.terminalStatusSecondary)
+                                .accessibilityHint("Disconnects another client's attachment to this terminal")
+                        }
                     }
                 }
             case .finished:

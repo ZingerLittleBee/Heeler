@@ -464,4 +464,40 @@ struct ConsoleHostIssueCornerPresentationTests {
         #expect(!pausedCorner.animatesBar)
         #expect(pausedCorner.action == .toggleExpanded)
     }
+
+    @Test func certificateFailuresUseSpecificCompactStatus() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let cases: [(TransportError, String)] = [
+            (.deviceCertificateExpired(expiredAt: now, profileName: "Lab"), "Certificate expired"),
+            (.deviceCertificateMissing(profileName: "Lab"), "Certificate needed"),
+            (.deviceCertificateCorrupt(profileName: "Lab"), "Certificate invalid"),
+            (.deviceCertificateNotYetValid(validAfter: now.addingTimeInterval(60), profileName: "Lab"), "Certificate not valid yet"),
+            (.jumpHostFailed(.deviceCertificateExpired(expiredAt: now, profileName: "Jump")), "Certificate expired"),
+            (
+                .noRouteReached([
+                    RouteFailure(
+                        route: "LAN",
+                        mayNameAnotherMachine: false,
+                        error: .deviceCertificateMissing(profileName: "Lab"))
+                ]),
+                "Certificate needed"
+            ),
+        ]
+
+        for (failure, expectedStatus) in cases {
+            let failed = try issue(first, .failed(failure))
+            #expect(failed.status == expectedStatus)
+            let corner = try #require(ConsoleHostIssueCornerPresentation(issues: [failed]))
+            #expect(corner.expandedStatus == expectedStatus)
+
+            let standing = try #require(
+                ConsoleHostStatusPresentation(
+                    host: first, status: .connecting, standingFailure: failure, syncError: nil))
+            #expect(standing.status == expectedStatus)
+
+            let reconnecting = try issue(
+                first, .reconnecting(attempt: 1, delay: .seconds(1), failure: failure))
+            #expect(reconnecting.status == expectedStatus)
+        }
+    }
 }
