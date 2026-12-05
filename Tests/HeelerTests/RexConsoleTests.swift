@@ -1220,9 +1220,12 @@ struct RexConsoleTests {
             "window_created", ["window_id": "window:made-1", "label": "Window 1"], session: "session:studio")
         let terminal = try #require(await console.waitForTerminal(identity, on: rex.id))
         #expect(terminal.paneID == made.paneID)
-        #expect(terminal.cwd == "/home/dev/app/src")
         #expect(terminal.workspaceLabel == "studio")
         #expect(console.terminals.count == 6)
+        try await waitUntil("the new terminal's cwd") {
+            console.terminals.first(where: { $0.hostID == rex.id && $0.terminalID == identity.terminalID })?.cwd
+                == "/home/dev/app/src"
+        }
     }
 
     /// The create answers before the server's events list the new block, so

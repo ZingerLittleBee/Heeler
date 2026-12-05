@@ -221,8 +221,14 @@ struct AgentActivityPresentationTests {
         #expect(narrow.leading == [.count("blocked", 1), .count("done", 12)])
         #expect(narrow.trailing == [.count("working", 15)])
 
+        let fittingLettered = compact(.init(working: 5, blocked: 10, done: 12), letter: "MB", width: 393)
+        #expect(fittingLettered.level == .numbersOnly)
+        #expect(fittingLettered.letter == "MB")
+
         let lettered = compact(.init(working: 15, blocked: 10, done: 12), letter: "MB", width: 393)
-        #expect(lettered.level == .numbersOnly)
+        #expect(!lettered.level.showsSymbols)
+        #expect(lettered.level.unit < Compact.Level.numbersOnly.unit)
+        #expect(lettered.sideWidth <= 47)
         #expect(lettered.letter == "MB")
     }
 

@@ -581,7 +581,7 @@ struct AgentRowChangesTests {
         let dirty = try ChangesBadgeTests.read(added: 12, removed: 7)
         let clean = try ChangesBadgeTests.read(added: 1, removed: 1)
         await transport.scriptChangesReads([
-            .success(dirty), .success(clean), .success(clean), .success(dirty),
+            .success(dirty), .success(clean), .success(dirty),
         ])
         let clock = ChangesManualSleeper()
         let feed = StatusFeed(.working)
@@ -601,6 +601,7 @@ struct AgentRowChangesTests {
         let shown = try #require(fixture.changes.store)
         await shown.appear()
         #expect(shown.phase == .loaded(clean.changes))
+        #expect(await transport.changesReadRequests.count == 2)
         await Self.exitWorking(feed, clock: clock)
         await Self.waitUntilSettled(shown, .loaded(dirty.changes))
         #expect(world.announcements == ["Checkout Changes updated."])

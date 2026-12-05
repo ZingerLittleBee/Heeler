@@ -503,7 +503,34 @@ struct ClaudeAccountsReportTests {
         #expect(accounts.map(\.state) == [.ok, .ok, .missing])
         #expect(accounts[0].name == nil)
         #expect(accounts[0].directory == "/Users/u/.claude")
-        #expect(accounts[0].tokenUsage == claude.tokenUsage)
+        let programUsage = claude.tokenUsage
+        let expectedDefaultAccountUsage = AgentUsageReport.Program.TokenUsage(
+            state: programUsage.state,
+            reason: programUsage.reason,
+            totals: programUsage.totals.map { totals in
+                func strip(_ summary: AgentUsageReport.Summary) -> AgentUsageReport.Summary {
+                    AgentUsageReport.Summary(
+                        tokens: summary.tokens,
+                        estimatedCostUSD: summary.estimatedCostUSD,
+                        unpricedTokens: summary.unpricedTokens)
+                }
+                return AgentUsageReport.Totals(
+                    today: strip(totals.today),
+                    last7Days: strip(totals.last7Days),
+                    last30Days: strip(totals.last30Days))
+            },
+            daily: programUsage.daily?.map { day in
+                AgentUsageReport.Daily(
+                    date: day.date,
+                    tokens: day.tokens,
+                    estimatedCostUSD: day.estimatedCostUSD,
+                    unpricedTokens: day.unpricedTokens)
+            },
+            models: programUsage.models,
+            directories: programUsage.directories)
+        #expect(accounts[0].tokenUsage == expectedDefaultAccountUsage)
+        #expect(programUsage.totals?.today.models?.isEmpty == false)
+        #expect(programUsage.totals?.today.directories?.isEmpty == false)
         #expect(accounts[0].usageLimits == claude.usageLimits)
         #expect(accounts[1].tokenUsage?.state == "noData")
         #expect(accounts[1].usageLimits?.windows?.first?.id == "fiveHour")

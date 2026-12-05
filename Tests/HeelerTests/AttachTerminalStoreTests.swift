@@ -661,11 +661,11 @@ struct AttachTerminalStoreTests {
         surface.read = { store.modes.usesBracketedPaste }
         store.feed.attach(surface)
 
-        // A repaint turns a mode off and on again, and can straddle chunks.
-        for chunk in ["\u{1B}[?2004h", "\u{1B}[?2004l", "\u{1B}[?20", "04hdrawn"] {
+        let chunks = ["\u{1B}[?2004h", "\u{1B}[?2004l", "\u{1B}[?20", "04hdrawn"]
+        for (index, chunk) in chunks.enumerated() {
             #expect(await transport.emitAttachOutput(Data(chunk.utf8)))
+            try await waitUntil("chunk \(index + 1) should arrive") { surface.seen.count == index + 1 }
         }
-        try await waitUntil("every chunk should arrive") { surface.seen.count == 4 }
         #expect(surface.seen == [true, false, false, true])
 
         await store.stop()
