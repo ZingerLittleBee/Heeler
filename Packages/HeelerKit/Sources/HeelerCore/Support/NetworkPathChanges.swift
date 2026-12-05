@@ -1,0 +1,51 @@
+import Foundation
+import Network
+import Synchronization
+
+/// The device's network changing under the app: Wi-Fi joined or left, the
+/// cellular link coming or going, another network on the same interface.
+package enum NetworkPathChanges {
+    /// What tells one network path from the next.
+    package struct Signature: Equatable, Sendable {
+        package let isSatisfied: Bool
+        package let interfaces: [String]
+        package let gateways: [String]
+
+        package init(isSatisfied: Bool, interfaces: [String], gateways: [String]) {
+            self.isSatisfied = isSatisfied
+            self.interfaces = interfaces
+            self.gateways = gateways
+        }
+
+        package init(_ path: NWPath) {
+            self.init(
+                isSatisfied: path.status == .satisfied,
+                interfaces: path.availableInterfaces.map { "\($0.type):\($0.name)" },
+                gateways: path.gateways.map { "\($0)" })
+        }
+    }
+
+    /// Whether `next` is a change worth acting on. The first path the monitor
+    /// reports is where the device already was.
+    package static func isChange(from previous: Signature?, to next: Signature) -> Bool {
+        guard let previous else { return false }
+        return previous != next
+    }
+
+    package static func stream() -> AsyncStream<Signature> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let monitor = NWPathMonitor()
+            let last = Mutex<Signature?>(nil)
+            monitor.pathUpdateHandler = { path in
+                let next = Signature(path)
+                let changed = last.withLock { previous in
+                    defer { previous = next }
+                    return isChange(from: previous, to: next)
+                }
+                if changed { continuation.yield(next) }
+            }
+            continuation.onTermination = { _ in monitor.cancel() }
+            monitor.start(queue: DispatchQueue(label: "dev.bybee.heeler.network-path"))
+        }
+    }
+}

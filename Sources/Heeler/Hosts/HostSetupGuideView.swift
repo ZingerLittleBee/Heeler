@@ -1,26 +1,5 @@
 import SwiftUI
 
-/// Links and commands the Setup Guide points at. The commands match the
-/// README's "Adding a machine" section.
-enum HostSetupGuide {
-    /// The README's Installation section, which flows straight into the
-    /// pairing steps.
-    static let url = URL(string: "https://github.com/ZingerLittleBee/Heeler#installation")
-    static let herdrInstallURL = URL(string: "https://herdr.dev/docs/install/")
-    static let windowsGuideURL = URL(
-        string: "https://github.com/ZingerLittleBee/Heeler/blob/main/docs/guides/windows-setup.md")
-    /// The GitHub repository the plugin installs from.
-    static let pluginRepository = "ZingerLittleBee/Heeler"
-    /// The generated branch the plugin ships from (ADR 0026).
-    static let pluginBranch = "plugin"
-    static let pluginInstallArguments = [
-        "plugin", "install", pluginRepository, "--ref", pluginBranch, "--yes",
-    ]
-    static let pluginInstallCommand = (["herdr"] + pluginInstallArguments).joined(separator: " ")
-    static let pairCommand = "herdr plugin action invoke heeler.pair"
-    /// Shows a Pairing Code on a machine without herdr (ADR 0057).
-    static let machinePairCommand = "npx -y heeler-pair@latest"
-}
 
 /// How the guide hands the user back to the Host list once the machine is
 /// ready to add.

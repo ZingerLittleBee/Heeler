@@ -1,64 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The program an Agent runs, as its row leads with it: the program's own
-/// mark (lobe-icons, see Acknowledgements) where Heeler ships one, else the
-/// first letter of the name notifications use. VoiceOver hears that name.
-struct AgentKindMark: Equatable, Sendable {
-    /// The name notifications use (`AgentNotificationIdentity.kindLabel`).
-    let label: String
-    /// Nil for a kind without a mark, which shows `monogram` instead.
-    let artwork: Artwork?
-
-    struct Artwork: Hashable, Sendable {
-        /// The one-color mark, a template image.
-        let template: String
-        /// The program's own colors, where they read on a tile; elsewhere
-        /// the tile shows `template` in the label color.
-        let art: String?
-        /// The color the status ring style tints `template` with, or nil
-        /// for the label color.
-        let tint: Tint?
-
-        fileprivate init(_ kind: SupportedAgentKind, art: Bool = false, tint: Tint? = nil) {
-            template = "AgentMark/\(kind.rawValue)"
-            self.art = art ? "AgentArt/\(kind.rawValue)" : nil
-            self.tint = tint
-        }
-    }
-
-    /// A brand color per appearance, lifted or darkened where the brand's
-    /// own sits too close to the avatar's disc.
-    struct Tint: Hashable, Sendable {
-        let light: UInt32
-        let dark: UInt32
-
-        init(_ light: UInt32, dark: UInt32? = nil) {
-            self.light = light
-            self.dark = dark ?? light
-        }
-    }
-
-    init(kind: SupportedAgentKind) {
-        label = AgentNotificationIdentity.kindLabel(kind.rawValue)
-        artwork = Self.artwork(for: kind)
-    }
-
-    init(kind: String) {
-        label = AgentNotificationIdentity.kindLabel(kind)
-        artwork = SupportedAgentKind(
-            rawValue: kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        ).flatMap(Self.artwork(for:))
-    }
-
-    /// Centered 18x18 glyph with symmetric 5pt horizontal sidebearings so a
-    /// closed `Form` `Picker` value has a space's width before the title while
-    /// `UIMenu`'s trailing icon column stays centered.
-    static let menuImageSize = CGSize(width: 28, height: 20)
-
-    /// Flattened at menu glyph size for `UIMenu` and `Picker` rows, which take
-    /// a single `UIImage`: the program's art or brand tint where available,
-    /// its template mark in the label color, or its initial in a circle.
+extension AgentKindMark {
     @MainActor
     func menuImage(style: UIUserInterfaceStyle) -> UIImage {
         let resolved: UIUserInterfaceStyle = style == .dark ? .dark : .light
@@ -142,37 +85,8 @@ struct AgentKindMark: Equatable, Sendable {
             width: size.width,
             height: size.height)
     }
-
-    /// The first letter of the name, for a kind without a mark.
-    var monogram: String { label.first.map { String($0).uppercased() } ?? "?" }
-
-    /// Whether the mark names the program itself, so a row need not spell
-    /// the kind out.
-    static func names(kind: String) -> Bool { AgentKindMark(kind: kind).artwork != nil }
-
-    /// Exhaustive, so a kind added to `SupportedAgentKind` decides on a mark.
-    static func artwork(for kind: SupportedAgentKind) -> Artwork? {
-        switch kind {
-        case .claude: Artwork(kind, art: true, tint: Tint(0xD97757))
-        case .codex: Artwork(kind, art: true, tint: Tint(0x5B6CFF))
-        case .gemini: Artwork(kind, art: true, tint: Tint(0x207CFE))
-        case .amp: Artwork(kind, art: true, tint: Tint(0xF34E3F))
-        case .antigravity: Artwork(kind, art: true, tint: Tint(0x3186FF))
-        case .devin: Artwork(kind, art: true, tint: Tint(0x0294DE))
-        // Kimi's color art is drawn for a dark ground; on a light tile only
-        // its dot shows, so the tile keeps the one-color mark.
-        case .kimi: Artwork(kind, tint: Tint(0x1783FF))
-        case .kiro: Artwork(kind, art: true, tint: Tint(0x9046FF, dark: 0x9955FF))
-        case .qwen: Artwork(kind, art: true, tint: Tint(0x6336E7, dark: 0x8866ED))
-        case .qodercli: Artwork(kind, art: true, tint: Tint(0x20A646, dark: 0x2ADB5C))
-        case .pi: Artwork(kind, art: true, tint: Tint(0x4D9ABF, dark: 0x5EB0D8))
-        case .omp: Artwork(kind, art: true, tint: Tint(0x9B4DFF, dark: 0xAD6BFF))
-        case .opencode, .cursor, .copilot, .cline, .grok, .kilo, .mastracode, .hermes:
-            Artwork(kind)
-        case .droid, .maki, .muse: nil
-        }
-    }
 }
+
 
 /// The mark at `size` points: the program's colors on a tile, its one-color
 /// mark in the ring style's tint, or the monogram.

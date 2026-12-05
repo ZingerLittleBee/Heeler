@@ -6,16 +6,6 @@ import UIKit
 
 /// Remote terminal output is untrusted. Only ordinary web links cross from
 /// Ghostty into the system URL opener; local files and executable schemes do not.
-enum TerminalLinkPolicy {
-    static func url(for link: String) -> URL? {
-        guard let url = URL(string: link), let scheme = url.scheme?.lowercased() else {
-            return nil
-        }
-        guard scheme == "http" || scheme == "https", url.host != nil else { return nil }
-        return url
-    }
-}
-
 /// The standard keyboard asks the terminal for clipboard state synchronously.
 /// Keep that system IPC behind a seam so unit tests never depend on the
 /// Simulator pasteboard service being responsive.
@@ -160,45 +150,16 @@ enum TerminalKeyboardHandoffOutcome: Equatable {
     case cancelled
 }
 
-/// Keeps the emulator, including offscreen output and scrollback, with a
-/// retained connection. A new feed always gets a new surface.
-@MainActor
-final class TerminalSurfaceRetention {
-    private var feed: TerminalByteFeed?
-    private var surface: HeelerTerminalView?
-
-    func surface(for feed: TerminalByteFeed, make: () -> HeelerTerminalView) -> HeelerTerminalView {
-        if self.feed === feed, let surface { return surface }
-        clear()
-        let surface = make()
-        self.feed = feed
-        self.surface = surface
-        return surface
-    }
-
-    func clear(keepingKeyboard: Bool = false) {
-        detachCallbacks(keepingKeyboard: keepingKeyboard)
-        surface = nil
-        feed = nil
-    }
-
-    /// Callbacks come off synchronously so a retired surface can never write
-    /// into a store it no longer belongs to; the keyboard is released a turn
-    /// later, because this runs inside `makeUIView` when a surface is
-    /// replaced (see `HeelerTerminalView.retireLocalInput`).
-    ///
-    /// `keepingKeyboard` leaves first responder with the surface for the
-    /// screen that is taking the keyboard over; see
-    /// `HeelerTerminalView.retireLocalInput(keepingKeyboard:)`.
-    func detachCallbacks(keepingKeyboard: Bool = false) {
-        surface?.updateCallbacks(
+extension HeelerTerminalView: RetainedTerminalSurface {
+    func detachForRetention(keepingKeyboard: Bool) {
+        updateCallbacks(
             onSizeChanged: nil, onViewportTextChanged: nil,
             onSend: nil, onScroll: nil, onPaste: nil)
-        surface?.onOpenLink = nil
-        surface?.onFontSizeChanged = nil
-        surface?.onKeyboardHandoffEnded = nil
-        surface?.setSurfaceVisible(false)
-        surface?.retireLocalInput(keepingKeyboard: keepingKeyboard)
+        onOpenLink = nil
+        onFontSizeChanged = nil
+        onKeyboardHandoffEnded = nil
+        setSurfaceVisible(false)
+        retireLocalInput(keepingKeyboard: keepingKeyboard)
     }
 }
 

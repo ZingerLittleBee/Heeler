@@ -30,8 +30,8 @@ struct HostHelperSheet: View {
         }
     }
 
-    static let removalMessage = String(localized: "This stops its service and deletes its files, its Pi and Oh My Pi extensions and this Host's notification registrations, and undoes the OpenCode edit this device made. Systemd linger and the Grok Build setting stay as they are.")
-    static let macOSRemovalMessage = String(localized: "This stops its service and deletes its files, its Pi and Oh My Pi extensions and this Host's notification registrations, and undoes the OpenCode edit this device made. The Grok Build setting stays as it is.")
+    static let removalMessage = HostHelperRemovalCopy.removalMessage
+    static let macOSRemovalMessage = HostHelperRemovalCopy.macOSRemovalMessage
 
     private var doneButton: some ToolbarContent {
         ToolbarItem(placement: .confirmationAction) {

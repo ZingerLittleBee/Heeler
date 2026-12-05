@@ -103,12 +103,7 @@ struct PhotosPickerVideoSelection: FileSelection {
     }
 }
 
-/// One item chosen in `PhotosPicker`, split between image pills and video file
-/// uploads.
-enum PickedMedia: Sendable {
-    case image(any ImageSelection)
-    case file(any FileSelection)
-
+extension PickedMedia {
     static func from(_ item: PhotosPickerItem) -> PickedMedia {
         if PhotosPickerMedia.videoType(in: item.supportedContentTypes) != nil {
             return .file(PhotosPickerVideoSelection(item: item))
@@ -117,64 +112,13 @@ enum PickedMedia: Sendable {
     }
 }
 
-/// Routes clipboard media to the right staging pipeline: videos go through file
-/// staging so a video copied from iOS Photos (which also places a poster
-/// thumbnail on the pasteboard) is uploaded as the original video file instead
-/// of a still `image.jpg`.
-enum ClipboardAttachment: Sendable {
-    case image(ClipboardImageSelection)
-    case file(any FileSelection)
-
-    /// Concrete movie types preferred when only abstract types appear first.
-    private static let preferredVideoTypes: [UTType] = [
-        .mpeg4Movie,
-        .quickTimeMovie,
-        .appleProtectedMPEG4Video,
-        .avi,
-        .mpeg,
-    ]
-
-    /// Whether a text-field Paste action should bypass `UITextView.paste(_:)`
-    /// and route through ``ClipboardAttachment``. Reads metadata only (`types`,
-    /// `hasImages`, `hasStrings`) so it never triggers the iOS paste prompt.
-    static func canPasteInTextView(
-        types: [String],
-        hasImages: Bool,
-        hasStrings: Bool
-    ) -> Bool {
-        if preferredVideoType(in: types) != nil { return true }
-        return hasImages && !hasStrings
+extension AgentComposerSession {
+    func pasteClipboard() {
+        pasteClipboard(.current())
     }
+}
 
-    /// Returns the video `UTType` advertised in `types`, if any. Prefers the
-    /// first concrete type with a safe filename extension (matching the source's
-    /// native format order) over abstract `public.movie` / `public.video`.
-    static func preferredVideoType(in types: [String]) -> UTType? {
-        var matched: [UTType] = []
-        for identifier in types {
-            guard let type = UTType(identifier),
-                type.conforms(to: .movie) || type.conforms(to: .video)
-            else { continue }
-            matched.append(type)
-        }
-        guard !matched.isEmpty else { return nil }
-        if let firstConcrete = matched.first(where: {
-            $0 != .movie && $0 != .video
-                && ($0.preferredFilenameExtension.map { !PreparedFile.safeExtension($0).isEmpty } ?? false)
-        }) {
-            return firstConcrete
-        }
-        if let known = preferredVideoTypes.first(where: { candidate in
-            matched.contains { $0 == candidate }
-        }) {
-            return known
-        }
-        return matched.first
-    }
-
-    /// Reads the current pasteboard on the main actor when Paste or Paste Image
-    /// is invoked. Checks video types before images so a copied video carrying
-    /// a preview thumbnail is staged as a video file.
+extension ClipboardAttachment {
     @MainActor
     static func current(pasteboard: UIPasteboard = .general) -> ClipboardAttachment {
         if let videoType = preferredVideoType(in: pasteboard.types) {
@@ -517,24 +461,7 @@ struct ClipboardVideoSelection: FileSelection {
     }
 }
 
-/// The image on the clipboard when Paste Image was tapped. The bytes are read
-/// then, on the main actor, so a later copy cannot change what is staged; an
-/// encoded image is kept as copied, and only a bare bitmap is encoded as PNG.
-struct ClipboardImageSelection: ImageSelection {
-    enum Content: Sendable {
-        case image(Data)
-        case noImage
-        /// The clipboard lists an image whose bytes did not arrive, as when
-        /// Allow Paste is declined.
-        case unreadable
-    }
-
-    private static let encodedTypes: [UTType] = [.png, .jpeg, .heic, .heif, .gif, .webP, .tiff]
-
-    let content: Content
-
-    /// `hasImages` and `types` read no content, so they never ask to paste.
-    /// Only the one chosen representation is read.
+extension ClipboardImageSelection {
     @MainActor
     static func current(pasteboard: UIPasteboard = .general) -> ClipboardImageSelection {
         guard pasteboard.hasImages else { return ClipboardImageSelection(content: .noImage) }
@@ -547,16 +474,5 @@ struct ClipboardImageSelection: ImageSelection {
             }
         guard let data, !data.isEmpty else { return ClipboardImageSelection(content: .unreadable) }
         return ClipboardImageSelection(content: .image(data))
-    }
-
-    func loadData() async throws -> Data {
-        switch content {
-        case let .image(data):
-            return data
-        case .noImage:
-            throw ImagePreparationError.clipboardHasNoImage
-        case .unreadable:
-            throw ImagePreparationError.clipboardUnreadable
-        }
     }
 }
