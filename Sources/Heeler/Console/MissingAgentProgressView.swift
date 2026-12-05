@@ -65,13 +65,8 @@ struct MissingAgentProgressView: View {
         }
         .ignoresSafeArea(.container, edges: .top)
         .toolbarColorScheme(chromeScheme, for: .navigationBar)
-        .navigationBarBackButtonHidden(true)
         .interactivePopGestureEnabled(showsBackButton)
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.clear, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbar(.visible, for: .navigationBar)
+        .detailHeaderNavigationBar(controlPlacement)
         .detailHeaderBarControls(
             usesVerticalToolbar ? .verticalToolbar : .floating,
             palette: palette,
