@@ -27,7 +27,9 @@ import argparse
 import base64
 import importlib.util
 import json
+import os
 from pathlib import Path
+import pwd
 import shlex
 import shutil
 import subprocess
@@ -160,6 +162,45 @@ fi
     }
 
 
+def fish_vendor_conf_dirs():
+    dirs = [
+        Path("/opt/homebrew/share/fish/vendor_conf.d"),
+        Path("/opt/homebrew/etc/fish/conf.d"),
+        Path("/usr/local/share/fish/vendor_conf.d"),
+        Path("/usr/local/etc/fish/conf.d"),
+        Path("/usr/share/fish/vendor_conf.d"),
+        Path("/etc/fish/conf.d"),
+    ]
+    candidates = [os.environ.get("SHELL"), shutil.which("fish")]
+    try:
+        candidates.append(pwd.getpwuid(os.getuid()).pw_shell)
+    except KeyError:
+        pass
+    for candidate in candidates:
+        if not candidate or os.path.basename(candidate) != "fish":
+            continue
+        for fish_path in (Path(candidate), Path(os.path.realpath(candidate))):
+            prefix = fish_path.parent.parent
+            dirs.append(prefix / "share/fish/vendor_conf.d")
+            dirs.append(prefix / "etc/fish/conf.d")
+    for entry in os.environ.get("XDG_DATA_DIRS", "").split(":"):
+        if entry:
+            dirs.append(Path(entry) / "fish/vendor_conf.d")
+    return dirs
+
+
+def shadow_fish_vendor_conf_d(home):
+    conf_d = home / ".config/fish/conf.d"
+    conf_d.mkdir(parents=True, exist_ok=True)
+    for directory in fish_vendor_conf_dirs():
+        if not directory.is_dir():
+            continue
+        for entry in directory.glob("*.fish"):
+            target = conf_d / entry.name
+            if not target.exists():
+                target.write_text("")
+
+
 def write_rc_files(root):
     home = root / "home"
     for relative, text in rc_files().items():
@@ -167,6 +208,7 @@ def write_rc_files(root):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     (home / ".rc-stub/bin/heeler-rc-stub").chmod(0o700)
+    shadow_fish_vendor_conf_d(home)
 
 
 def owned_core_processes(root):

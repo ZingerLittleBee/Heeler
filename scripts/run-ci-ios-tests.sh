@@ -720,12 +720,56 @@ if [[ "$need_tmux_fixture" -eq 1 ]]; then
     tmux_setup_pid=$!
 fi
 
+isolate_fish_home() {
+    local home_dir=$1
+    local conf_dir="$home_dir/.config/fish/conf.d"
+    mkdir -p "$conf_dir"
+    local -a search_dirs=(
+        /opt/homebrew/share/fish/vendor_conf.d
+        /opt/homebrew/etc/fish/conf.d
+        /usr/local/share/fish/vendor_conf.d
+        /usr/local/etc/fish/conf.d
+        /usr/share/fish/vendor_conf.d
+        /etc/fish/conf.d
+    )
+    local user_shell fish_bin prefix resolved_bin
+    user_shell="$("$fixture_python" -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_shell)' 2>/dev/null || true)"
+    for fish_bin in "$user_shell" "${SHELL:-}" "$(command -v fish 2>/dev/null || true)"; do
+        [[ -n "$fish_bin" && "$(basename "$fish_bin")" == fish && -x "$fish_bin" ]] || continue
+        prefix="$(cd "$(dirname "$fish_bin")/.." 2>/dev/null && pwd)" || continue
+        search_dirs+=("$prefix/share/fish/vendor_conf.d" "$prefix/etc/fish/conf.d")
+        resolved_bin="$("$fixture_python" -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$fish_bin" 2>/dev/null || true)"
+        if [[ -n "$resolved_bin" && "$resolved_bin" != "$fish_bin" ]]; then
+            prefix="$(cd "$(dirname "$resolved_bin")/.." 2>/dev/null && pwd)" || continue
+            search_dirs+=("$prefix/share/fish/vendor_conf.d" "$prefix/etc/fish/conf.d")
+        fi
+    done
+    local xdg_dir
+    local -a xdg_dirs=()
+    if [[ -n "${XDG_DATA_DIRS:-}" ]]; then
+        IFS=: read -r -a xdg_dirs <<< "$XDG_DATA_DIRS"
+        for xdg_dir in "${xdg_dirs[@]}"; do
+            [[ -n "$xdg_dir" ]] && search_dirs+=("$xdg_dir/fish/vendor_conf.d")
+        done
+    fi
+    local dir conf_file target
+    for dir in "${search_dirs[@]}"; do
+        [[ -d "$dir" ]] || continue
+        for conf_file in "$dir"/*.fish; do
+            [[ -e "$conf_file" ]] || continue
+            target="$conf_dir/$(basename "$conf_file")"
+            [[ -e "$target" ]] || : > "$target"
+        done
+    done
+}
+
 chmod 755 "$fixture_dir"
 mkdir -p \
     "$fixture_home/.config/herdr/sessions/fixture" \
     "$fixture_home/.codex/skills/fixture" \
     "$fixture_home/.heeler-ci" \
     "$fixture_dir/bin"
+isolate_fish_home "$fixture_home"
 
 printf '%s\n' '---' 'name: fixture' 'description: Real SSH fixture skill.' '---' 'Fixture body.' \
     > "$fixture_home/.codex/skills/fixture/SKILL.md"
@@ -818,6 +862,7 @@ pairing_authorized_keys="$pairing_home/.ssh/authorized_keys"
 pairing_state_root="$fixture_dir/pairing-state"
 if [[ "$need_pairing" -eq 1 ]]; then
     mkdir -p "$pairing_home/.ssh" "$pairing_state_root"
+    isolate_fish_home "$pairing_home"
     cp "$fixture_dir/authorized_keys" "$pairing_authorized_keys"
     chmod 700 "$pairing_home/.ssh"
     chmod 600 "$pairing_authorized_keys"
@@ -826,6 +871,7 @@ fi
 force_command_script="$fixture_dir/force-command.sh"
 cat > "$force_command_script" <<EOF
 #!/bin/sh
+unset MISE_FISH_AUTO_ACTIVATE
 PATH="$fixture_session_path"
 export PATH
 case "\$SSH_ORIGINAL_COMMAND" in
@@ -860,7 +906,7 @@ write_common_config() {
         "PrintLastLog no" \
         "LogLevel DEBUG1" \
         "Subsystem sftp $sftp_server" \
-        "SetEnv HOME=$fixture_home" \
+        "SetEnv HOME=$fixture_home MISE_FISH_AUTO_ACTIVATE=0" \
         "ForceCommand exec $force_command_script"
 }
 
@@ -885,7 +931,8 @@ write_pairing_config() {
         "PrintMotd no" \
         "PrintLastLog no" \
         "LogLevel DEBUG1" \
-        "Subsystem sftp $sftp_server"
+        "Subsystem sftp $sftp_server" \
+        "SetEnv HOME=$pairing_home MISE_FISH_AUTO_ACTIVATE=0"
 }
 
 start_sshd() {
