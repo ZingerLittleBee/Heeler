@@ -63,7 +63,6 @@ CI_APP_BUILD = -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
 	-derivedDataPath '$(CURDIR)/.ci/app-derived' \
 	-clonedSourcePackagesDirPath '$(CURDIR)/.ci/source-packages' \
 	-onlyUsePackageVersionsFromResolvedFile \
-	-enableCodeCoverage NO \
 	COMPILATION_CACHE_ENABLE_CACHING=YES \
 	'COMPILATION_CACHE_CAS_PATH=$(CURDIR)/.ci/app-compilation-cache' \
 	GCC_GENERATE_DEBUGGING_SYMBOLS=NO COMPILER_INDEX_STORE_ENABLE=NO \
@@ -75,7 +74,7 @@ build-ci-app-only: ## Compile the committed app and extensions, without the test
 
 .PHONY: build-ci-app
 build-ci-app: ## Compile the committed app, extensions and test bundle without running tests or booting a Simulator
-	xcodebuild build-for-testing $(CI_APP_BUILD)
+	xcodebuild build-for-testing -enableCodeCoverage NO $(CI_APP_BUILD)
 
 ifeq ($(strip $(TEST_XCTESTRUN)),)
 test-app: generate
