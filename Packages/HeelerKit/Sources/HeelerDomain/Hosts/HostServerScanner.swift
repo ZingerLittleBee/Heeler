@@ -241,7 +241,9 @@ extension HostServerScanner.Failure {
             return
         }
         let hint =
-            PreflightReport.failure(transportError, authMethod: host.authMethod).failureHint
+            PreflightReport.failure(
+                transportError, authMethod: host.authMethod,
+                usesCertificate: host.certificateProfileID != nil).failureHint
             ?? transportError.presentation.message
         self.init(
             summary: transportError.presentation.summary, message: hint,

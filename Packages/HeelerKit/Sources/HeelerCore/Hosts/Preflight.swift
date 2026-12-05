@@ -80,7 +80,8 @@ package struct PreflightReport: Equatable, Sendable {
     /// the socket and protocol hints at the configured herdr instance
     /// (ADR 0023), whose socket no session name can fix.
     package static func failure(
-        _ error: TransportError, authMethod: Host.AuthMethod, usesHerdrEndpoint: Bool = false
+        _ error: TransportError, authMethod: Host.AuthMethod, usesHerdrEndpoint: Bool = false,
+        usesCertificate: Bool = false
     ) -> PreflightReport {
         let check: PreflightCheck
         let hint: String
@@ -94,6 +95,9 @@ package struct PreflightReport: Equatable, Sendable {
         case .authenticationFailed:
             check = .connection
             switch authMethod {
+            case .deviceKey where usesCertificate:
+                hint =
+                    String(localized: "The Host rejected the SSH certificate. Check that its sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include this Host's username, then run the checks again.")
             case .deviceKey:
                 hint =
                     String(localized: "The Host rejected the device key. Copy this Host's key line into ~/.ssh/authorized_keys on the Host, or for an administrator account on Windows into C:\\ProgramData\\ssh\\administrators_authorized_keys, which only Administrators and SYSTEM may access, then run the checks again.")
@@ -266,7 +270,7 @@ package struct PreflightReport: Equatable, Sendable {
             // nothing about it has been disproved. Name the Jump Host as the
             // thing to fix, or the user goes and debugs the wrong machine.
             check = .connection
-            hint = Self.jumpHostHint(underlying, authMethod: authMethod)
+            hint = Self.jumpHostHint(underlying, authMethod: authMethod, usesCertificate: usesCertificate)
         case .overlayFailed(let network, let reason):
             // Like a Jump Host failure, nothing past this device was
             // contacted; the fix is the overlay, not the Host.
@@ -279,11 +283,13 @@ package struct PreflightReport: Equatable, Sendable {
             // single hint cleanly instead of repeating it per route.
             check = .connection
             if error.isDeviceCertificateFailure, let first = failures.first {
-                hint = Self.failure(first.error, authMethod: authMethod).failure?.hint ?? ""
+                hint = Self.failure(first.error, authMethod: authMethod, usesCertificate: usesCertificate)
+                    .failure?.hint ?? ""
             } else {
                 hint = failures.map { failure in
                     let routeHint =
-                        Self.failure(failure.error, authMethod: authMethod).failure?.hint ?? ""
+                        Self.failure(failure.error, authMethod: authMethod, usesCertificate: usesCertificate)
+                        .failure?.hint ?? ""
                     return "\(failure.route): \(routeHint)"
                 }.joined(separator: "\n")
             }
@@ -300,13 +306,15 @@ package struct PreflightReport: Equatable, Sendable {
     /// into the Host-facing hints: every one of those tells the user to go fix
     /// something on the Host, which is exactly the wrong machine here.
     private static func jumpHostHint(
-        _ error: TransportError, authMethod: Host.AuthMethod
+        _ error: TransportError, authMethod: Host.AuthMethod, usesCertificate: Bool
     ) -> String {
         switch error {
         case .sshUnreachable(let detail):
             String(localized: "Could not reach the Jump Host. Check its address and port. (\(detail))")
         case .authenticationFailed:
             switch authMethod {
+            case .deviceKey where usesCertificate:
+                String(localized: "The Jump Host rejected the SSH certificate. Check that it trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username, then run the checks again.")
             case .deviceKey:
                 String(localized: "The Jump Host rejected the Device Key. Add this Host's key line to ~/.ssh/authorized_keys there, then run the checks again.")
             case .rsaKey:

@@ -986,7 +986,8 @@ package final class HostOnboardingStore {
         return if let transportError = error as? TransportError {
             .failure(
                 transportError, authMethod: host.authMethod,
-                usesHerdrEndpoint: host.herdrEndpoint != nil)
+                usesHerdrEndpoint: host.herdrEndpoint != nil,
+                usesCertificate: host.certificateProfileID != nil)
         } else {
             .failure(
                 check: .connection,
