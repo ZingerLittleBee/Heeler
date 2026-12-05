@@ -11,12 +11,36 @@ const KNOWN_LABELS = new Map([
   ["orchestrator (carbon)", "gemini-pro-orchestrator"],
   ["orchestrator (argon)", "gemini-pro-orchestrator-argon"],
 ]);
+const LIST_CONCURRENCY = 64;
+const B_PLANNER = Buffer.from('"PLANNER_RESPONSE"');
+const B_CHECKPOINT = Buffer.from('"CHECKPOINT"');
+const B_USER_INPUT = Buffer.from('"USER_INPUT"');
+const B_SETTINGS = Buffer.from("USER_SETTINGS_CHANGE");
+const B_SYSTEM = Buffer.from('"SYSTEM_MESSAGE"');
+const B_SENDER = Buffer.from("sender=");
 
-/**
- * Transcripts in the window (`<root>/brain/<id>/.system_generated/logs/transcript_full.jsonl`).
- * An unreadable `brain/` root fails only when no existing root could be listed;
- * missing roots or conversations without a transcript yet are skipped quietly.
- */
+async function runBounded(items, limit, fn) {
+  if (items.length === 0) return;
+  let index = 0;
+  const count = Math.min(limit, items.length);
+  await Promise.all(Array.from({ length: count }, async () => {
+    while (index < items.length) {
+      const current = index++;
+      await fn(items[current]);
+    }
+  }));
+}
+
+export function agyLineFilter(state) {
+  return slice => {
+    if (!Number.isFinite(state.firstAt)) return true;
+    if (slice.indexOf(B_PLANNER) >= 0 || slice.indexOf(B_CHECKPOINT) >= 0) return true;
+    if (slice.indexOf(B_USER_INPUT) >= 0 && slice.indexOf(B_SETTINGS) >= 0) return true;
+    if (!state.carry.parentId && slice.indexOf(B_SYSTEM) >= 0 && slice.indexOf(B_SENDER) >= 0) return true;
+    return false;
+  };
+}
+
 export async function agyFiles(roots, cutoff) {
   const files = [];
   const unreadable = [];
@@ -40,28 +64,34 @@ export async function agyFiles(roots, cutoff) {
       continue;
     }
     listedRoot = true;
-    for (const entry of entries) {
+    const candidates = [];
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
       if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-      const candidate = join(actualBrain, entry.name, ".system_generated", "logs", "transcript_full.jsonl");
+      candidates.push(entry.name);
+    }
+    await runBounded(candidates, LIST_CONCURRENCY, async name => {
+      const candidate = join(actualBrain, name, ".system_generated", "logs", "transcript_full.jsonl");
       let metadata;
       let actualFile;
       try {
         metadata = await stat(candidate);
-        if (!metadata.isFile()) continue;
+        if (!metadata.isFile()) return;
         if (metadata.mtimeMs < cutoff) {
           older = true;
-          continue;
+          return;
         }
         actualFile = await realpath(candidate);
       } catch (error) {
         if (error.code !== "ENOENT" && error.code !== "ENOTDIR") unreadable.push(candidate);
-        continue;
+        return;
       }
-      if (seenFiles.has(actualFile)) continue;
+      if (seenFiles.has(actualFile)) return;
       seenFiles.add(actualFile);
-      const resolvedConversation = basename(resolve(actualFile, "../../..")) || entry.name;
-      files.push({ path: actualFile, conversationId: resolvedConversation.toLowerCase(), ...metadata });
-    }
+      const resolvedConversation = basename(resolve(actualFile, "../../..")) || name;
+      files.push({ path: actualFile, conversationId: resolvedConversation.toLowerCase(),
+        dev: metadata.dev, ino: metadata.ino, size: metadata.size, mtimeMs: metadata.mtimeMs });
+    });
   }
   const rootFailed = failedRoots.length > 0 && !listedRoot;
   if (!rootFailed) unreadable.push(...failedRoots);
@@ -91,7 +121,7 @@ function readHistoryDirectories(root, directories) {
       if (typeof entry?.conversationId === "string" && typeof entry.workspace === "string" && isAbsolute(entry.workspace)) {
         directories.set(entry.conversationId.toLowerCase(), entry.workspace);
       }
-    } catch { /* Ignore torn or malformed history lines. */ }
+    } catch {}
   }
 }
 
@@ -120,15 +150,10 @@ function readSummaryDatabaseDirectories(root, env, directories, parents) {
         const workspace = Array.isArray(uris) ? workspaceFromUri(uris[0]) : null;
         if (workspace) directories.set(key, workspace);
       }
-    } catch { /* Ignore unreadable summary rows. */ }
+    } catch {}
   }
 }
 
-/**
- * Best-effort map from lowercase `conversationId` to workspace path across an
- * Account's roots, walking `parent_conversation_id` so subagents inherit their
- * parent conversation's workspace.
- */
 export function agyDirectories(roots, env) {
   const directories = new Map();
   const parents = new Map();
@@ -155,10 +180,6 @@ export function agyDirectories(roots, env) {
   return directories;
 }
 
-/**
- * Normalizes a `<USER_SETTINGS_CHANGE>` `Model Selection` display label (such as
- * `"Gemini 4 Carbon (High)"` or `"Claude Opus 4.6 (Thinking)"`) to an `agy` slug.
- */
 export function normalizeAgyModelLabel(rawLabel) {
   const trimmed = rawLabel.trim();
   if (!trimmed || trimmed === "None") return null;
@@ -171,10 +192,6 @@ export function normalizeAgyModelLabel(rawLabel) {
   return slug || null;
 }
 
-/**
- * Extracts the latest `Model Selection` change outside `<USER_REQUEST>`, matching
- * `AgyStep.modelSelection` so pasted prompt text cannot spoof a model change.
- */
 function extractModelSetting(content) {
   if (typeof content !== "string") return null;
   let search = content;
@@ -215,11 +232,6 @@ function extractParentSender(content) {
   return match && UUID_PATTERN.test(match[1]) ? match[1].toLowerCase() : null;
 }
 
-/**
- * Consumes one `transcript_full.jsonl` line, updating `carry` (`model`,
- * `parentId`, `directory`) and returning a contribution for `PLANNER_RESPONSE`
- * and `CHECKPOINT` steps inside the retention window.
- */
 export function consumeAgyLine(carry, line, conversationId, account, cutoff, directories = null) {
   if (!line || typeof line !== "object") return null;
   if (line.type === "USER_INPUT") {
