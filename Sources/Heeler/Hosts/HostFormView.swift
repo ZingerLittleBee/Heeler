@@ -88,7 +88,8 @@ struct HostFormView: View {
         HostAuthenticationSection(
             authMethod: $draft.authMethod, password: $draft.password,
             passwordPrompt: String(localized: "Password (blank keeps current)"),
-            certificateProfileID: certProfileStore.profiles.isEmpty ? nil : $draft.certificateProfileID)
+            certificateProfileID: certProfileStore.profiles.isEmpty && draft.certificateProfileID == nil
+                ? nil : $draft.certificateProfileID)
     }
 
     /// Every route, one row each opening its own page, then Add Route.

@@ -627,9 +627,12 @@ struct HostMachineDetailView: View {
         let selectedProfile = assignedProfile(for: machine)
         Section {
             LabeledContent("User", value: machine.representative.username)
-            if machine.representative.authMethod == .deviceKey && !profileStore.profiles.isEmpty {
+            let assignedID = machine.representative.certificateProfileID
+            if machine.representative.authMethod == .deviceKey
+                && (!profileStore.profiles.isEmpty || assignedID != nil)
+            {
                 Picker("Authentication", selection: Binding(
-                    get: { selectedProfile?.id ?? "" },
+                    get: { assignedID ?? "" },
                     set: { newValue in
                         let assigned = newValue.isEmpty ? nil : newValue
                         try? catalog.setCertificateProfileID(assigned, forHostOf: machine.representative.id)
@@ -648,6 +651,9 @@ struct HostMachineDetailView: View {
                     Text("Device Key").tag("")
                     ForEach(profileStore.profiles) { @Sendable profile in
                         Text(profile.displayName).tag(profile.id)
+                    }
+                    if let assignedID, !assignedID.isEmpty, selectedProfile == nil {
+                        Text("Deleted Profile").tag(assignedID)
                     }
                 }
                 .disabled(renewal.isRenewing)

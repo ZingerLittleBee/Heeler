@@ -24,7 +24,6 @@ struct HostAuthenticationSection: View {
     @State private var isConfirmingRSAKeyReplacement = false
     @State private var deviceKeyReplacementError: String?
     @State private var rsaKeyReplacementError: String?
-    @State private var showingSSHIdentity = false
 
     var body: some View {
         Section {
@@ -60,17 +59,6 @@ struct HostAuthenticationSection: View {
             case .password:
                 EmptyView()
             }
-        }
-        .sheet(isPresented: $showingSSHIdentity) {
-            NavigationStack {
-                SSHIdentitySettingsView()
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showingSSHIdentity = false }
-                        }
-                    }
-            }
-            .readableColumn()
         }
     }
 
@@ -194,7 +182,7 @@ struct HostAuthenticationSection: View {
 
     @ViewBuilder
     private var deviceCertificateRows: some View {
-        if let certificateProfileID, !profileStore.profiles.isEmpty {
+        if let certificateProfileID {
             Picker("SSH Certificate", selection: Binding(
                 get: { certificateProfileID.wrappedValue ?? "" },
                 set: { certificateProfileID.wrappedValue = $0.isEmpty ? nil : $0 }
@@ -203,27 +191,13 @@ struct HostAuthenticationSection: View {
                 ForEach(profileStore.profiles) { @Sendable profile in
                     Text(profile.displayName).tag(profile.id)
                 }
+                if let missing = certificateProfileID.wrappedValue,
+                   !missing.isEmpty, profileStore.profile(id: missing) == nil
+                {
+                    Text("Deleted Profile").tag(missing)
+                }
             }
             .accessibilityIdentifier("hosts.form.certificateProfile")
-        } else if certificateProfileID != nil {
-            Button {
-                showingSSHIdentity = true
-            } label: {
-                HStack {
-                    Text("SSH Certificate")
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Text("None")
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("hosts.form.setupSSHCertificate")
         }
     }
 
