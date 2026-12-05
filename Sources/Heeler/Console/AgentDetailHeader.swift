@@ -128,6 +128,7 @@ struct AgentDetailHeader: View {
                 AgentDetailHeaderButton("Back", systemImage: "chevron.left", action: onBack)
                     .headerGlass(in: .circle)
                     .frame(width: showsTitle ? slotWidth : nil, alignment: .leading)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             } else if showsTitle {
                 Color.clear.frame(width: slotWidth)
             }
