@@ -183,7 +183,15 @@ package final class RexComposerSend: CheckedComposerSend {
         case .failure(let halt): return halt.outcome
         }
 
+        let awaitsImageRead = held.kind == ChatProgram.claude.rawValue && ClaudeImagePaste.mayDropEnter(after: text)
         let submitted = await sendInLane([.text(submit)], on: requests, check: { @MainActor in
+            if awaitsImageRead {
+                await ClaudeImagePaste.waitUntilInputShows(
+                    since: pasteStart, within: Self.submitWindow, clock: self.clock
+                ) {
+                    try await RexChatScreen.read(on: requests).screen
+                }
+            }
             if let verifying {
                 let submitCheckStart = self.clock.now()
                 async let verifyRefusal: ComposerRefusal? = RexFreshForegroundContext.withProcess(
