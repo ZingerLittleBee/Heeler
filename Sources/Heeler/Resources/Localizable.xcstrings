@@ -15431,6 +15431,7 @@
         }
       }
     },
+    "Check that the Jump Host trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username." : {},
     "Check that the machine has joined the network, then verify its overlay address and port." : {
       "localizations" : {
         "ja" : {
@@ -15453,6 +15454,7 @@
         }
       }
     },
+    "Check that this Host's sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username." : {},
     "Check that this launcher exists, is executable, and can start Herdr. Pair the Host again if its path changed." : {
       "localizations" : {
         "ja" : {

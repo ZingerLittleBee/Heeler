@@ -132,7 +132,7 @@ package struct HostRoutesPresentation: Equatable {
 
     package init(
         hostName: String, routeCount: Int, servers: [Server],
-        isManualReconnectInFlight: Bool = false
+        isManualReconnectInFlight: Bool = false, usesCertificate: Bool = false
     ) {
         let note =
             routeCount > 1
@@ -189,11 +189,17 @@ package struct HostRoutesPresentation: Equatable {
             footer = note.map(Footer.note) ?? .none
             return
         }
-        footer = .problem(Self.problem(failure, hostName: hostName, routeCount: routeCount))
+        footer = .problem(
+            Self.problem(
+                failure, hostName: hostName, routeCount: routeCount, usesCertificate: usesCertificate))
     }
 
-    private static func problem(_ failure: TransportError, hostName: String, routeCount: Int) -> String {
-        guard case .noRouteReached(let reached) = failure else { return failure.presentation.message }
+    private static func problem(
+        _ failure: TransportError, hostName: String, routeCount: Int, usesCertificate: Bool
+    ) -> String {
+        guard case .noRouteReached(let reached) = failure else {
+            return failure.presentation(usesHerdrEndpoint: false, usesCertificate: usesCertificate).message
+        }
         // A changed key leads its own presentation: it is not an outage.
         if reached.contains(where: \.isHostKeySecurityFailure) { return failure.presentation.message }
         if reached.count == routeCount, routeCount > 1 {

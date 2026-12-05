@@ -43,7 +43,8 @@ struct HostConsoleLink {
                     routes: record.routes, status: statuses[record.id], routeID: routeIDs[record.id],
                     standingFailure: standingFailures[record.id])
             },
-            isManualReconnectInFlight: machine.servers.contains { manualReconnects.contains($0.id) })
+            isManualReconnectInFlight: machine.servers.contains { manualReconnects.contains($0.id) },
+            usesCertificate: machine.representative.certificateProfileID != nil)
     }
 
     func stateLine(of record: Host, found: FoundServer?) -> HostServerStateLine {

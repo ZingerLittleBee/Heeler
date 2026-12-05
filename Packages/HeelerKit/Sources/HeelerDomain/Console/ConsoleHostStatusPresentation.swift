@@ -93,6 +93,7 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
         isConnected = if case .connected = status { true } else { false }
         certificateProfileID = host.authMethod == .deviceKey ? host.certificateProfileID : nil
         let usesHerdrEndpoint = host.herdrEndpoint != nil
+        let usesCertificate = host.authMethod == .deviceKey && host.certificateProfileID != nil
         // What follows a "studio: " prefix, where the message has one.
         var unprefixed: String?
         switch status {
@@ -106,9 +107,9 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
             if let standingFailure {
                 (message, systemImage, severity, navigates) = Self.failed(
                     standingFailure, hostName: name,
-                    usesHerdrEndpoint: usesHerdrEndpoint)
+                    usesHerdrEndpoint: usesHerdrEndpoint, usesCertificate: usesCertificate)
                 unprefixed = standingFailure.presentation(
-                    usesHerdrEndpoint: usesHerdrEndpoint).message
+                    usesHerdrEndpoint: usesHerdrEndpoint, usesCertificate: usesCertificate).message
                 (tone, condition) = Self.cannotConnect
             } else {
                 message = String(localized: "Connecting to \(name)…")
@@ -126,8 +127,10 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
             (tone, condition) = (.reconnecting, .reconnecting)
         case .failed(let failure):
             (message, systemImage, severity, navigates) = Self.failed(
-                failure, hostName: name, usesHerdrEndpoint: usesHerdrEndpoint)
-            unprefixed = failure.presentation(usesHerdrEndpoint: usesHerdrEndpoint).message
+                failure, hostName: name, usesHerdrEndpoint: usesHerdrEndpoint,
+                usesCertificate: usesCertificate)
+            unprefixed = failure.presentation(
+                usesHerdrEndpoint: usesHerdrEndpoint, usesCertificate: usesCertificate).message
             (tone, condition) = Self.cannotConnect
         case .connected:
             if let syncError {
@@ -164,10 +167,10 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
     private static let syncIssue: (HostConnectionTone, Condition) = (.warning, .syncIssue)
 
     private static func failed(
-        _ failure: TransportError, hostName: String, usesHerdrEndpoint: Bool
+        _ failure: TransportError, hostName: String, usesHerdrEndpoint: Bool, usesCertificate: Bool
     ) -> (String, String, Severity, Bool) {
         (
-            String(localized: "\(hostName): \(failure.presentation(usesHerdrEndpoint: usesHerdrEndpoint).message)"),
+            String(localized: "\(hostName): \(failure.presentation(usesHerdrEndpoint: usesHerdrEndpoint, usesCertificate: usesCertificate).message)"),
             failure.isHostKeySecurityFailure
                 ? "exclamationmark.shield.fill" : "exclamationmark.triangle.fill",
             failure.isHostKeySecurityFailure ? .critical : .warning,

@@ -415,13 +415,37 @@ package extension TransportError {
     /// `presentation` for a Host. An endpoint Host's socket comes from its
     /// Pairing Code (ADR 0023): no session setting can bring a missing one
     /// back; recovery targets the configured instance.
-    func presentation(usesHerdrEndpoint: Bool) -> TransportErrorPresentation {
+    func presentation(usesHerdrEndpoint: Bool, usesCertificate: Bool = false) -> TransportErrorPresentation {
         let shared: TransportErrorPresentation = presentation
+        if usesCertificate, let rejected = Self.certificateRejectionPresentation(self) { return rejected }
         guard usesHerdrEndpoint, case .socketNotFound = self else { return shared }
         return TransportErrorPresentation(
             summary: shared.summary, detail: shared.detail,
             recoverySuggestion:
                 String(localized: "Start the Herdr instance configured for this Host and verify its socket path."))
+    }
+
+    private static func certificateRejectionPresentation(
+        _ error: TransportError
+    ) -> TransportErrorPresentation? {
+        switch error {
+        case .authenticationFailed:
+            TransportErrorPresentation(
+                summary: String(localized: "Authentication failed"),
+                detail: nil,
+                recoverySuggestion:
+                    String(localized:
+                        "Check that this Host's sshd trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username."))
+        case .jumpHostFailed(.authenticationFailed):
+            TransportErrorPresentation(
+                summary: String(localized: "The Jump Host rejected authentication"),
+                detail: nil,
+                recoverySuggestion:
+                    String(localized:
+                        "Check that the Jump Host trusts your CA with TrustedUserCAKeys and that the certificate's principals include its username."))
+        default:
+            nil
+        }
     }
 
     /// A `channelFailed` detail as the user reads it.
