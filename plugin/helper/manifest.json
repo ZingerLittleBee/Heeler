@@ -1,5 +1,5 @@
 {
-  "version": "0.5.18",
+  "version": "0.5.19",
   "files": [
     {
       "path": "core/agent-rule.js",
@@ -159,7 +159,7 @@
     },
     {
       "path": "shared/usage/buckets.js",
-      "sha256": "db30f2bead405d2cbeb656a1f98aa52bfb3000a794a803ace695ee5f01248074"
+      "sha256": "9061e36effe9114139df3570494906e0f7fa96e2d0544861f401c733eb9737bd"
     },
     {
       "path": "shared/usage/cache.js",
@@ -230,6 +230,10 @@
       "sha256": "2230660f1e47eb61684cf1ddb886cfd3115fccd3453d0c438076e53b54942da3"
     },
     {
+      "path": "shared/usage/repositories.js",
+      "sha256": "6826dab4c0904dac14eda0fcb74f8d9901aa80dc10403d96b7d61a10baba31f1"
+    },
+    {
       "path": "shared/usage/runtime-record.js",
       "sha256": "c9d3f079f41562f7034766cf32caf0a03a49b8a9b7d9d2870f17b947fd12e9f7"
     },
@@ -239,7 +243,7 @@
     },
     {
       "path": "shared/usage/worker.js",
-      "sha256": "e59ad22c65d8292cb74e2ccda577dfd4a1c2862f07ece77826f5b737d6651108"
+      "sha256": "62575d743acd20770c36292e826b06cb9c2564b4f544fbbbaf00c401b8f9a882"
     },
     {
       "path": "tmux/client.js",
@@ -323,7 +327,7 @@
     },
     {
       "path": "version.json",
-      "sha256": "22cebb4dffc1d456b85857effe6875f8c5ab3cf09136bc4fb4d48e2dba076b46"
+      "sha256": "d95c156327d7619524f2cade43771ecd7bec9e40a81b45d567889452d495862f"
     }
   ]
 }

@@ -70,7 +70,9 @@ function calendarDays(timeZone) {
   };
 }
 
-function addPart(parts, key, name, totalTokens, estimatedCostUSD, unpricedTokens) {
+const MEMBER_LIMIT = 20;
+
+function addPart(parts, key, name, totalTokens, estimatedCostUSD, unpricedTokens, member = null) {
   let entry = parts.get(name);
   if (entry === undefined) {
     entry = { [key]: name, totalTokens: 0, estimatedCostUSD: 0, unpricedTokens: 0 };
@@ -79,15 +81,33 @@ function addPart(parts, key, name, totalTokens, estimatedCostUSD, unpricedTokens
   entry.totalTokens += totalTokens;
   entry.estimatedCostUSD += estimatedCostUSD;
   entry.unpricedTokens += unpricedTokens;
+  if (member !== null) {
+    entry.members ??= new Map();
+    addPart(entry.members, key, member, totalTokens, estimatedCostUSD, unpricedTokens);
+  }
+}
+
+function mergePart(parts, key, entry) {
+  addPart(parts, key, entry[key], entry.totalTokens, entry.estimatedCostUSD, entry.unpricedTokens);
+  if (entry.members === undefined) return;
+  const target = parts.get(entry[key]);
+  target.members ??= new Map();
+  for (const member of entry.members.values()) mergePart(target.members, key, member);
 }
 
 function finalizeParts(values, key, limit) {
   values.sort((a, b) => b.totalTokens - a.totalTokens || a[key].localeCompare(b[key]));
   const sliced = limit < values.length ? values.slice(0, limit) : values;
-  return sliced.map(entry => ({
-    ...entry,
-    estimatedCostUSD: entry.totalTokens > 0 && entry.unpricedTokens === entry.totalTokens ? null : Math.max(0, entry.estimatedCostUSD),
-  }));
+  return sliced.map(({ members, ...entry }) => {
+    const part = {
+      ...entry,
+      estimatedCostUSD: entry.totalTokens > 0 && entry.unpricedTokens === entry.totalTokens ? null : Math.max(0, entry.estimatedCostUSD),
+    };
+    if (members !== undefined && (members.size > 1 || !members.has(entry[key]))) {
+      part.paths = finalizeParts([...members.values()], key, MEMBER_LIMIT);
+    }
+    return part;
+  });
 }
 
 function periodParts(days, key, limit = Infinity) {
@@ -98,7 +118,7 @@ function periodParts(days, key, limit = Infinity) {
   }
   const merged = new Map();
   for (const parts of days) {
-    for (const [name, entry] of parts) addPart(merged, key, name, entry.totalTokens, entry.estimatedCostUSD, entry.unpricedTokens);
+    for (const entry of parts.values()) mergePart(merged, key, entry);
   }
   return finalizeParts([...merged.values()], key, limit);
 }
@@ -114,7 +134,7 @@ function stripBreakdowns(usage) {
   };
 }
 
-function tokenUsage(buckets, dates, dayInZone, breakdowns) {
+function tokenUsage(buckets, dates, dayInZone, breakdowns, repositories) {
   const daily = dates.map(date => ({ date, tokens: zeroTokens(), estimatedCostUSD: 0, unpricedTokens: 0 }));
   const byDay = new Map(daily.map(day => [day.date, day]));
   const dayParts = breakdowns ? new Map(dates.map(date => [date, { models: new Map(), directories: new Map() }])) : null;
@@ -128,7 +148,8 @@ function tokenUsage(buckets, dates, dayInZone, breakdowns) {
     const unpricedTokens = bucket.unpricedTokens ?? (typeof bucket.estimatedCostUSD === "number" ? 0 : bucket.tokens.total);
     const isDirectory = "directory" in bucket;
     const groups = isDirectory ? directories : models;
-    const name = isDirectory ? bucket.directory : bucket.model;
+    const repository = isDirectory ? repositories?.[bucket.directory] : undefined;
+    const name = isDirectory ? typeof repository === "string" ? repository : bucket.directory : bucket.model;
     let group = groups.get(name);
     if (group === undefined) {
       group = isDirectory
@@ -142,7 +163,7 @@ function tokenUsage(buckets, dates, dayInZone, breakdowns) {
     if (dayParts !== null) {
       const parts = dayParts.get(day.date);
       addPart(isDirectory ? parts.directories : parts.models, isDirectory ? "path" : "model", name,
-        bucket.tokens.total || 0, bucket.estimatedCostUSD || 0, unpricedTokens);
+        bucket.tokens.total || 0, bucket.estimatedCostUSD || 0, unpricedTokens, isDirectory ? bucket.directory : null);
     }
     if (!isDirectory) {
       addTokens(day.tokens, bucket.tokens);
@@ -181,7 +202,9 @@ export function reportFromSnapshot(snapshot, timeZone, refreshing, now = Date.no
   const today = dayInZone(now);
   const dates = Array.from({ length: 30 }, (_, index) => new Date(Date.parse(today + "T12:00:00Z") - (29 - index) * 86_400_000).toISOString().slice(0, 10));
   const errors = snapshot?.errors || {};
-  const usage = (buckets, error, breakdowns = false) => error ? { state: "error", reason: error } : tokenUsage(buckets, dates, dayInZone, breakdowns);
+  const repositories = snapshot?.repositories && typeof snapshot.repositories === "object" ? snapshot.repositories : null;
+  const usage = (buckets, error, breakdowns = false) => error ? { state: "error", reason: error }
+    : tokenUsage(buckets, dates, dayInZone, breakdowns, repositories);
   const limits = reading => expireLimitWindows(reading
     || (refreshing ? { state: "unavailable", reason: "notReadYet" } : { state: "error", reason: "requestFailed" }), now);
   const claudeLimitsOf = reading => claudeLimits ? limits(reading) : { state: "disabled" };
