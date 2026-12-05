@@ -287,8 +287,6 @@ struct HostOnboardingView: View {
         .accessibilityIdentifier("hosts.rex.features")
     }
 
-    /// The checklist of a Host whose kind is confirmed, over the version the
-    /// Server reported.
     private var assignedCertificateProfile: SSHCertificateProfile? {
         let _ = profileStore.revision
         return profileStore.assignedProfile(for: store.host)
@@ -313,6 +311,8 @@ struct HostOnboardingView: View {
         return .passed
     }
 
+    /// The checklist of a Host whose kind is confirmed, over the version the
+    /// Server reported.
     private var preflightSection: some View {
         Section {
             if showsCertificatePreflightRow {
