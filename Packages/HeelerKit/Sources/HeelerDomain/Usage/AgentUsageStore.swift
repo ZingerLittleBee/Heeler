@@ -111,28 +111,10 @@ package final class AgentUsageStore {
     package nonisolated static let maximumRetryInterval: Duration = .seconds(30)
 
     private var snapshotState: State = .idle
-    private var snapshotIncludesClaudeLimits = false
-    private var snapshotIncludesCodexLimits = true
-    private var snapshotIncludesAgyLimits = true
-    package var state: State {
-        guard case .available(var report) = snapshotState else { return snapshotState }
-        if !limits.claude {
-            report = report.hidingClaudeLimits()
-        } else if !snapshotIncludesClaudeLimits {
-            report = refreshFailure == nil ? report.readingClaudeLimits() : report.failedClaudeLimits()
-        }
-        if !limits.codex {
-            report = report.hidingCodexLimits()
-        } else if !snapshotIncludesCodexLimits {
-            report = refreshFailure == nil ? report.readingCodexLimits() : report.failedCodexLimits()
-        }
-        if !limits.agy {
-            report = report.hidingAgyLimits()
-        } else if !snapshotIncludesAgyLimits {
-            report = refreshFailure == nil ? report.readingAgyLimits() : report.failedAgyLimits()
-        }
-        return .available(report)
-    }
+    @ObservationIgnored private var snapshotIncludesClaudeLimits = false
+    @ObservationIgnored private var snapshotIncludesCodexLimits = true
+    @ObservationIgnored private var snapshotIncludesAgyLimits = true
+    package private(set) var state: State = .idle
     package private(set) var isLoading = false
     package private(set) var isShowingCachedData = false
     package private(set) var refreshFailure: String?
@@ -147,8 +129,36 @@ package final class AgentUsageStore {
     package var limits: AgentUsageLimitsChoice {
         didSet {
             guard oldValue != limits else { return }
+            syncDerivedState()
             endRefresh()
             didChange?()
+        }
+    }
+
+    private func syncDerivedState() {
+        let next: State
+        if case .available(var report) = snapshotState {
+            if !limits.claude {
+                report = report.hidingClaudeLimits()
+            } else if !snapshotIncludesClaudeLimits {
+                report = refreshFailure == nil ? report.readingClaudeLimits() : report.failedClaudeLimits()
+            }
+            if !limits.codex {
+                report = report.hidingCodexLimits()
+            } else if !snapshotIncludesCodexLimits {
+                report = refreshFailure == nil ? report.readingCodexLimits() : report.failedCodexLimits()
+            }
+            if !limits.agy {
+                report = report.hidingAgyLimits()
+            } else if !snapshotIncludesAgyLimits {
+                report = refreshFailure == nil ? report.readingAgyLimits() : report.failedAgyLimits()
+            }
+            next = .available(report)
+        } else {
+            next = snapshotState
+        }
+        if state != next {
+            state = next
         }
     }
 
@@ -329,6 +339,7 @@ package final class AgentUsageStore {
                         self.readAt = loaded.readAt
                         self.pluginVersion = self.pluginVersion ?? loaded.pluginVersion.flatMap(PluginVersion.init)
                         self.isShowingCachedData = true
+                        self.syncDerivedState()
                     }
                 }
             }
@@ -343,6 +354,7 @@ package final class AgentUsageStore {
         readAt = cached.readAt
         pluginVersion = cached.pluginVersion.flatMap(PluginVersion.init)
         isShowingCachedData = true
+        syncDerivedState()
     }
 
     package func refresh(timeZone: String = TimeZone.current.identifier, userInitiated: Bool = false) async {
@@ -650,6 +662,7 @@ package final class AgentUsageStore {
         snapshotIncludesClaudeLimits = includesClaude
         snapshotIncludesCodexLimits = includesCodex
         snapshotIncludesAgyLimits = includesAgy
+        syncDerivedState()
         if !merged.isLimitsOnlyPlaceholder {
             if readAt == nil { readAt = now }
             if changed {
@@ -705,6 +718,7 @@ package final class AgentUsageStore {
         snapshotIncludesAgyLimits = true
         isShowingCachedData = false
         refreshFailure = nil
+        syncDerivedState()
         readAt = nil
         pluginVersion = nil
         lastFullCompletedAt = nil
@@ -992,7 +1006,10 @@ package final class AgentUsageStore {
         request = id
         activeParams = params
         isLoading = true
-        if snapshotState == .idle { snapshotState = .loading }
+        if snapshotState == .idle {
+            snapshotState = .loading
+            syncDerivedState()
+        }
         return id
     }
 
@@ -1036,7 +1053,10 @@ package final class AgentUsageStore {
         let next = reading.state
         guard request == id else { return false }
         guard !Task.isCancelled else {
-            if snapshotState == .loading { snapshotState = .idle }
+            if snapshotState == .loading {
+                snapshotState = .idle
+                syncDerivedState()
+            }
             return false
         }
         readsCompleted += 1
@@ -1045,6 +1065,7 @@ package final class AgentUsageStore {
         if case .failed(let message) = next, case .available = snapshotState {
             refreshFailure = message
             consecutiveFailures += 1
+            syncDerivedState()
         } else {
             let now = Date.now
             let previousReport: AgentUsageReport? = if case .available(let existing) = snapshotState { existing } else { nil }
@@ -1074,6 +1095,7 @@ package final class AgentUsageStore {
             pluginVersion = reading.pluginVersion
             refreshFailure = nil
             readAt = now
+            syncDerivedState()
             consecutiveFailures = 0
             consecutiveWaits =
                 (resolvedNext == .hostHelper(.waitingForCore)

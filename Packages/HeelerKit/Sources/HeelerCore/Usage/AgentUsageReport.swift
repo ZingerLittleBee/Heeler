@@ -409,6 +409,8 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         }
     }
 
+    private final class Identity: Sendable {}
+
     package let version: Int
     package let runtime: String
     package let generatedAt: String?
@@ -418,7 +420,24 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
     package let refreshingProviders: [String]?
     package let pricingVersion: String?
     package let scan: Scan?
-    package var programs: [Program]?
+    package var programs: [Program]? {
+        didSet { identity = Identity() }
+    }
+    private var identity = Identity()
+
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        if lhs.identity === rhs.identity { return true }
+        return lhs.version == rhs.version
+            && lhs.runtime == rhs.runtime
+            && lhs.generatedAt == rhs.generatedAt
+            && lhs.timeZone == rhs.timeZone
+            && lhs.refreshing == rhs.refreshing
+            && lhs.limitsRefreshing == rhs.limitsRefreshing
+            && lhs.refreshingProviders == rhs.refreshingProviders
+            && lhs.pricingVersion == rhs.pricingVersion
+            && lhs.scan == rhs.scan
+            && lhs.programs == rhs.programs
+    }
 
     private enum CodingKeys: String, CodingKey {
         case version, runtime, generatedAt, timeZone, refreshing, limitsRefreshing, refreshingProviders, pricingVersion, scan, programs
@@ -497,7 +516,8 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
     }
 
     package func hasSameVisibleContent(as other: Self) -> Bool {
-        programs == other.programs
+        if identity === other.identity { return true }
+        return programs == other.programs
             && scan?.state == other.scan?.state
             && refreshing == other.refreshing
             && limitsRefreshing == other.limitsRefreshing
@@ -746,55 +766,91 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         }
     }
 
-    /// The Helper's reading of a Mac's login keychain says the same as the
-    /// plugin's, but a core Host has no herdr to start from a terminal, and only
-    /// the user's own login reaches that keychain (ADR 0033).
     package func readThroughHostHelper() -> Self {
+        guard let existingPrograms = programs else { return self }
         func named(_ limits: Program.UsageLimits) -> Program.UsageLimits {
             guard limits.reason == "keychainUnavailable" else { return limits }
             return Program.UsageLimits(
                 state: limits.state, reason: Program.UsageLimits.keychainNeedsUserLogin, source: limits.source,
                 observedAt: limits.observedAt, retryAt: limits.retryAt, plan: limits.plan, windows: limits.windows)
         }
-        var report = self
-        report.programs = programs?.map { program in
-            var replaced = program
-            replaced.usageLimits = named(program.usageLimits)
-            replaced.accounts = program.accounts?.map { account in
-                var replaced = account
-                replaced.usageLimits = account.usageLimits.map(named)
-                return replaced
+        var updatedPrograms = existingPrograms
+        var changed = false
+        for index in updatedPrograms.indices {
+            var replaced = updatedPrograms[index]
+            var programChanged = false
+            if replaced.usageLimits.reason == "keychainUnavailable" {
+                replaced.usageLimits = named(replaced.usageLimits)
+                programChanged = true
             }
-            return replaced
+            if var accounts = replaced.accounts {
+                var accountsChanged = false
+                for accountIndex in accounts.indices {
+                    if let current = accounts[accountIndex].usageLimits, current.reason == "keychainUnavailable" {
+                        accounts[accountIndex].usageLimits = named(current)
+                        accountsChanged = true
+                    }
+                }
+                if accountsChanged {
+                    replaced.accounts = accounts
+                    programChanged = true
+                }
+            }
+            if programChanged {
+                updatedPrograms[index] = replaced
+                changed = true
+            }
         }
+        guard changed else { return self }
+        var report = self
+        report.programs = updatedPrograms
         return report
     }
 
-    /// Every Account's limits follow the program's: the toggle covers them
-    /// all. An Account without limits (not `ok`) keeps none.
     private func replacingLimits(
         forProgram target: String, state: String, reason: String?,
         addedAccountState: String? = nil, addedAccountReason: String? = nil
     ) -> Self {
+        guard let existingPrograms = programs else { return self }
         let limits = Program.UsageLimits(state: state, reason: reason, source: nil,
             observedAt: nil, retryAt: nil, plan: nil, windows: nil)
         let addedLimits = addedAccountState.map {
             Program.UsageLimits(state: $0, reason: addedAccountReason, source: nil,
                 observedAt: nil, retryAt: nil, plan: nil, windows: nil)
         } ?? limits
-        var report = self
-        report.programs = programs?.map { program in
-            guard program.program == target else { return program }
-            var replaced = program
-            replaced.usageLimits = limits
-            replaced.accounts = program.accounts?.map { account in
-                guard account.isReadable || account.usageLimits != nil else { return account }
-                var replaced = account
-                replaced.usageLimits = account.isDefault ? limits : addedLimits
-                return replaced
+        var updatedPrograms = existingPrograms
+        var changed = false
+        for index in updatedPrograms.indices where updatedPrograms[index].program == target {
+            var replaced = updatedPrograms[index]
+            var programChanged = false
+            if replaced.usageLimits != limits {
+                replaced.usageLimits = limits
+                programChanged = true
             }
-            return replaced
+            if var accounts = replaced.accounts {
+                var accountsChanged = false
+                for accountIndex in accounts.indices {
+                    let account = accounts[accountIndex]
+                    guard account.isReadable || account.usageLimits != nil else { continue }
+                    let desired = account.isDefault ? limits : addedLimits
+                    if account.usageLimits != desired {
+                        accounts[accountIndex].usageLimits = desired
+                        accountsChanged = true
+                    }
+                }
+                if accountsChanged {
+                    replaced.accounts = accounts
+                    programChanged = true
+                }
+            }
+            if programChanged {
+                updatedPrograms[index] = replaced
+                changed = true
+            }
         }
+        guard changed else { return self }
+        var report = self
+        report.programs = updatedPrograms
         return report
     }
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// One Host's tightest Usage Limits window for one program, or for one of
 /// its Claude Code Accounts, as a chip.
@@ -238,24 +239,83 @@ struct AgentUsageBreakdown: View, Equatable {
         }
     }
 
-    struct Row: Identifiable {
+    struct Row: Identifiable, Equatable {
         let id: String
         let program: String?
         let title: String
         var location: [String] = []
-        /// The Host a directory is on, when the scope has several.
         var host: String? = nil
         let summary: AgentUsageReport.Summary
         let priced: Bool
         var parts: [AgentUsageScope.ProgramPart]? = nil
-        var children: [Row] = []
+        var hasChildren: Bool = false
+    }
+
+    @MainActor
+    final class FormattedCache {
+        private var localeID: String = ""
+        private var entries: [String: FormattedRow] = [:]
+
+        func entry(for rowID: String, localeID: String) -> FormattedRow? {
+            guard self.localeID == localeID else { return nil }
+            return entries[rowID]
+        }
+
+        func store(_ value: FormattedRow, for rowID: String, localeID: String) {
+            if self.localeID != localeID {
+                self.localeID = localeID
+                entries.removeAll(keepingCapacity: true)
+            }
+            entries[rowID] = value
+        }
+    }
+
+    struct FormattedRow: Equatable {
+        let valueText: String
+        let detailText: String
+        let accessibilityParts: String
+        let barShare: Double
+    }
+
+    @MainActor
+    struct RowSummary {
+        let rows: [Row]
+        let total: Double
+        let largest: Double
+        let metric: AgentUsageMetric
+        private let formattedCache = FormattedCache()
+
+        init(rows: [Row], total: Double, largest: Double, metric: AgentUsageMetric) {
+            self.rows = rows
+            self.total = total
+            self.largest = largest
+            self.metric = metric
+        }
+
+        func formatted(for row: Row, locale: Locale) -> FormattedRow {
+            let localeID = locale.identifier
+            if let cached = formattedCache.entry(for: row.id, localeID: localeID) {
+                return cached
+            }
+            let value = metric.value(of: row.summary)
+            let share = AgentUsageStyle.share(value, of: total, locale: locale)
+            let other = metric == .cost
+                ? String(localized: "\(AgentUsageStyle.tokens(row.summary.tokens.total, locale: locale)) tokens")
+                : AgentUsageStyle.cost(row.summary.estimatedCostUSD, locale: locale)
+            let built = FormattedRow(
+                valueText: AgentUsageStyle.value(row.summary, metric: metric, locale: locale),
+                detailText: "\(share) · \(other)",
+                accessibilityParts: AgentUsageBreakdown.partsDescription(row.parts, metric: metric, locale: locale),
+                barShare: largest > 0 ? value / largest : 0)
+            formattedCache.store(built, for: row.id, localeID: localeID)
+            return built
+        }
     }
 
     let scope: AgentUsageScope
     let kind: Kind
     let metric: AgentUsageMetric
     let period: AgentUsagePeriod
-    /// Rows before Show All; nil shows every row.
     var limit: Int?
     var directory: String? = nil
     var open: ((Row) -> Void)? = nil
@@ -263,15 +323,15 @@ struct AgentUsageBreakdown: View, Equatable {
     @Environment(\.calendar) private var calendar
 
     var body: some View {
-        let all = Self.rows(kind, in: scope, period: period, metric: metric, locale: locale, calendar: calendar)
-        let rows = directory.map { id in all.first { $0.id == id }?.children ?? [] } ?? all
-        let total = rows.reduce(0) { $0 + metric.value(of: $1.summary) }
-        let largest = rows.map { metric.value(of: $0.summary) }.max() ?? 0
+        let summary = Self.rowSummary(
+            kind, in: scope, period: period, metric: metric, directory: directory,
+            locale: locale, calendar: calendar)
+        let rows = summary.rows
         let shown = limit.map { Array(rows.prefix($0)) } ?? rows
         VStack(spacing: 0) {
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, row in
                 if index > 0 { Divider().padding(.leading, row.parts == nil ? 18 : 0) }
-                rowView(row, total: total, largest: largest)
+                rowView(row, summary: summary)
             }
             if shown.isEmpty {
                 Text(period.emptyText)
@@ -301,14 +361,18 @@ struct AgentUsageBreakdown: View, Equatable {
     }
 
     @ViewBuilder
-    private func rowView(_ row: Row, total: Double, largest: Double) -> some View {
-        if row.children.isEmpty {
-            rowContent(row, total: total, largest: largest, disclosure: false)
+    private func rowView(_ row: Row, summary: RowSummary) -> some View {
+        let content = AgentUsageBreakdownRowContent(
+            row: row, formatted: summary.formatted(for: row, locale: locale),
+            metric: metric, disclosure: row.hasChildren
+        ).equatable()
+        if !row.hasChildren {
+            content
         } else if let open {
             Button {
                 open(row)
             } label: {
-                rowContent(row, total: total, largest: largest, disclosure: true)
+                content
             }
             .buttonStyle(.plain)
         } else {
@@ -317,69 +381,10 @@ struct AgentUsageBreakdown: View, Equatable {
                     scope: scope, kind: kind, metric: metric, period: period, directory: row.id,
                     title: Self.directoryTitle(row.title, period: period, locale: locale, calendar: calendar))
             } label: {
-                rowContent(row, total: total, largest: largest, disclosure: true)
+                content
             }
             .buttonStyle(.plain)
         }
-    }
-
-    private func rowContent(_ row: Row, total: Double, largest: Double, disclosure: Bool) -> some View {
-        let value = metric.value(of: row.summary)
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 10) {
-                if row.parts == nil {
-                    Circle()
-                        .fill(row.program.map(AgentUsageStyle.color(for:)) ?? Color.secondary)
-                        .frame(width: 8, height: 8)
-                        .opacity(row.program == nil ? 0 : 1)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title)
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                    if !row.location.isEmpty {
-                        ViewThatFits(in: .horizontal) {
-                            ForEach(row.location, id: \.self) { location in
-                                Text(row.host.map { "\($0) · \(location)" } ?? location)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(AgentUsageStyle.value(row.summary, metric: metric, locale: locale))
-                        .font(.subheadline.weight(.semibold))
-                    Text("\(AgentUsageStyle.share(value, of: total, locale: locale)) · \(metric == .cost ? String(localized: "\(AgentUsageStyle.tokens(row.summary.tokens.total, locale: locale)) tokens") : AgentUsageStyle.cost(row.summary.estimatedCostUSD, locale: locale))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if !row.priced {
-                        Text("Includes unpriced tokens").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .monospacedDigit()
-                .layoutPriority(1)
-                if disclosure {
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
-                }
-            }
-            if let parts = row.parts {
-                AgentUsagePartsBar(parts: parts, metric: metric, share: largest > 0 ? value / largest : 0)
-            }
-        }
-        .padding(.vertical, 8)
-        .frame(minHeight: 56)
-        .contentShape(.rect)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(Self.partsDescription(row.parts, metric: metric, locale: locale))
     }
 
     static func partsDescription(
@@ -444,7 +449,27 @@ struct AgentUsageBreakdown: View, Equatable {
 
     static func rows(
         _ kind: Kind, in scope: AgentUsageScope, period: AgentUsagePeriod, metric: AgentUsageMetric,
-        locale: Locale, calendar: Calendar
+        directory: String? = nil, locale: Locale, calendar: Calendar
+    ) -> [Row] {
+        rowSummary(
+            kind, in: scope, period: period, metric: metric, directory: directory,
+            locale: locale, calendar: calendar
+        ).rows
+    }
+
+    @MainActor
+    static func rowSummary(
+        _ kind: Kind, in scope: AgentUsageScope, period: AgentUsagePeriod, metric: AgentUsageMetric,
+        directory: String? = nil, locale: Locale, calendar: Calendar
+    ) -> RowSummary {
+        BreakdownRowsMemo.summary(
+            kind: kind, scope: scope, period: period, metric: metric, directory: directory,
+            locale: locale, calendar: calendar)
+    }
+
+    static func computeRows(
+        _ kind: Kind, in scope: AgentUsageScope, period: AgentUsagePeriod, metric: AgentUsageMetric,
+        directory: String? = nil, locale: Locale, calendar: Calendar
     ) -> [Row] {
         let rows: [Row]
         switch kind {
@@ -454,11 +479,14 @@ struct AgentUsageBreakdown: View, Equatable {
                     summary: model.summary, priced: model.priced)
             }
         case .directories:
-            let showsHost = scope.included.count > 1
-            rows = scope.directories(in: period).map { entry in
-                var row = directoryRow(entry, host: showsHost ? entry.hostName : nil)
-                row.children = sorted(entry.paths.map { directoryRow($0, host: nil) }, metric: metric)
-                return row
+            if let directory {
+                let paths = scope.directory(id: directory, in: period)?.paths ?? []
+                rows = paths.map { directoryRow($0, host: nil, hasChildren: false) }
+            } else {
+                let showsHost = scope.included.count > 1
+                rows = scope.directories(in: period).map { entry in
+                    directoryRow(entry, host: showsHost ? entry.hostName : nil, hasChildren: !entry.paths.isEmpty)
+                }
             }
         case .days:
             let days: [String] = switch period {
@@ -474,12 +502,31 @@ struct AgentUsageBreakdown: View, Equatable {
         return sorted(rows, metric: metric)
     }
 
-    private static func directoryRow(_ entry: AgentUsageScope.DirectoryUsage, host: String?) -> Row {
-        let name = (entry.path as NSString).lastPathComponent
+    static func lastPathComponent(_ path: String) -> String {
+        guard !path.isEmpty else { return "" }
+        let separator: Character = path.hasPrefix("/") || !path.contains("\\") ? "/" : "\\"
+        var trimmed = path[...]
+        while trimmed.count > 1 && trimmed.last == separator {
+            if separator == "\\" && trimmed.count == 3 && trimmed.dropFirst().first == ":" {
+                break
+            }
+            trimmed = trimmed.dropLast()
+        }
+        if let slash = trimmed.lastIndex(of: separator) {
+            let after = trimmed[trimmed.index(after: slash)...]
+            return after.isEmpty ? String(trimmed) : String(after)
+        }
+        return String(trimmed)
+    }
+
+    private static func directoryRow(
+        _ entry: AgentUsageScope.DirectoryUsage, host: String?, hasChildren: Bool
+    ) -> Row {
+        let parsed = DirectoryPathCache.components(for: entry.path)
         let summary = entry.summary
-        return Row(id: entry.id, program: nil, title: name.isEmpty ? entry.path : name,
-            location: directoryLocation(entry.path), host: host,
-            summary: summary, priced: (summary.unpricedTokens ?? 0) == 0, parts: entry.parts)
+        return Row(id: entry.id, program: nil, title: parsed.title,
+            location: parsed.location, host: host,
+            summary: summary, priced: (summary.unpricedTokens ?? 0) == 0, parts: entry.parts, hasChildren: hasChildren)
     }
 
     private static func sorted(_ rows: [Row], metric: AgentUsageMetric) -> [Row] {
@@ -491,6 +538,391 @@ struct AgentUsageBreakdown: View, Equatable {
                 return left.summary.tokens.total > right.summary.tokens.total
             }
             return left.id < right.id
+        }
+    }
+}
+
+@MainActor
+private enum DirectoryPathCache {
+    private static var entries: [String: (title: String, location: [String])] = [:]
+
+    static func components(for path: String) -> (title: String, location: [String]) {
+        if let cached = entries[path] {
+            return cached
+        }
+        let name = AgentUsageBreakdown.lastPathComponent(path)
+        let built = (
+            title: name.isEmpty ? path : name,
+            location: AgentUsageBreakdown.directoryLocation(path)
+        )
+        if entries.count >= 1024 {
+            entries.removeAll(keepingCapacity: true)
+        }
+        entries[path] = built
+        return built
+    }
+}
+
+@MainActor
+private enum BreakdownRowsMemo {
+    private struct Key: Equatable {
+        let kind: AgentUsageBreakdown.Kind
+        let metric: AgentUsageMetric
+        let period: AgentUsagePeriod
+        let directory: String?
+        let localeID: String
+        let calendarID: String
+        let scope: AgentUsageScope
+    }
+
+    private static var entries: [(key: Key, summary: AgentUsageBreakdown.RowSummary)] = []
+
+    static func summary(
+        kind: AgentUsageBreakdown.Kind,
+        scope: AgentUsageScope,
+        period: AgentUsagePeriod,
+        metric: AgentUsageMetric,
+        directory: String?,
+        locale: Locale,
+        calendar: Calendar
+    ) -> AgentUsageBreakdown.RowSummary {
+        let key = Key(
+            kind: kind,
+            metric: metric,
+            period: period,
+            directory: directory,
+            localeID: kind == .days ? locale.identifier : "",
+            calendarID: kind == .days ? "\(calendar.identifier)|\(calendar.timeZone.identifier)" : "",
+            scope: scope)
+        for index in stride(from: entries.count - 1, through: 0, by: -1) {
+            if entries[index].key == key {
+                let matched = entries[index]
+                if index != entries.count - 1 {
+                    entries.remove(at: index)
+                    entries.append(matched)
+                }
+                return matched.summary
+            }
+        }
+        let rows = AgentUsageBreakdown.computeRows(
+            kind, in: scope, period: period, metric: metric, directory: directory,
+            locale: locale, calendar: calendar)
+        var total: Double = 0
+        var largest: Double = 0
+        for row in rows {
+            let value = metric.value(of: row.summary)
+            total += value
+            if value > largest { largest = value }
+        }
+        let built = AgentUsageBreakdown.RowSummary(rows: rows, total: total, largest: largest, metric: metric)
+        if entries.count >= 16 {
+            entries.removeFirst()
+        }
+        entries.append((key, built))
+        return built
+    }
+}
+
+private struct AgentUsageBreakdownRowContent: View, Equatable {
+    let row: AgentUsageBreakdown.Row
+    let formatted: AgentUsageBreakdown.FormattedRow
+    let metric: AgentUsageMetric
+    let disclosure: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 10) {
+                if row.parts == nil {
+                    Circle()
+                        .fill(row.program.map(AgentUsageStyle.color(for:)) ?? Color.secondary)
+                        .frame(width: 8, height: 8)
+                        .opacity(row.program == nil ? 0 : 1)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title)
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                    if !row.location.isEmpty {
+                        AgentUsageLocationText(candidates: row.location, host: row.host)
+                            .equatable()
+                    }
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(formatted.valueText)
+                        .font(.subheadline.weight(.semibold))
+                    Text(formatted.detailText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if !row.priced {
+                        Text("Includes unpriced tokens").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .monospacedDigit()
+                .layoutPriority(1)
+                if disclosure {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+            }
+            if let parts = row.parts {
+                AgentUsagePartsBar(parts: parts, metric: metric, share: formatted.barShare)
+                    .equatable()
+            }
+        }
+        .padding(.vertical, 8)
+        .frame(minHeight: 56)
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(formatted.accessibilityParts)
+    }
+}
+
+private struct AgentUsageLocationText: View, Equatable {
+    let candidates: [String]
+    let host: String?
+
+    private var displayCandidates: [String] {
+        guard let host else { return candidates }
+        return candidates.map { "\(host) · \($0)" }
+    }
+
+    var body: some View {
+        let items = displayCandidates
+        if items.count <= 1 {
+            Text(items.first ?? "")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        } else {
+            FittingLocationView(candidates: items)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(items.first ?? "")
+        }
+    }
+}
+
+@MainActor
+private enum LocationWidthCache {
+    private struct SizeKey: Hashable {
+        let text: String
+        let fontSize: CGFloat
+        let fontName: String
+        let symbolicTraits: UInt32
+    }
+
+    private static var sizes: [SizeKey: CGSize] = [:]
+
+    static func size(of text: String, font: UIFont) -> CGSize {
+        let key = SizeKey(
+            text: text,
+            fontSize: font.pointSize,
+            fontName: font.fontName,
+            symbolicTraits: font.fontDescriptor.symbolicTraits.rawValue)
+        if let cached = sizes[key] {
+            return cached
+        }
+        let raw = (text as NSString).size(withAttributes: [.font: font])
+        let measured = CGSize(width: ceil(raw.width), height: ceil(max(raw.height, font.lineHeight)))
+        if sizes.count >= 512 {
+            sizes.removeAll(keepingCapacity: true)
+        }
+        sizes[key] = measured
+        return measured
+    }
+
+    static func bestCandidate(in candidates: [String], maxWidth: CGFloat, font: UIFont) -> (text: String, size: CGSize) {
+        guard let first = candidates.first else {
+            return ("", CGSize(width: 0, height: ceil(font.lineHeight)))
+        }
+        let tolerance: CGFloat = 0.01
+        let firstSize = size(of: first, font: font)
+        if firstSize.width <= maxWidth + tolerance {
+            return (first, firstSize)
+        }
+        for candidate in candidates.dropFirst() {
+            let measured = size(of: candidate, font: font)
+            if measured.width <= maxWidth + tolerance {
+                return (candidate, measured)
+            }
+        }
+        let last = candidates[candidates.count - 1]
+        return (last, size(of: last, font: font))
+    }
+}
+
+private final class FittingLocationLabel: UILabel {
+    var candidates: [String] = []
+    private var lastLayoutWidth: CGFloat = -1
+    private var lastFont: UIFont?
+    var needsRefit = true
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitLegibilityWeight.self]) { (label: FittingLocationLabel, _) in
+            label.font = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: label.traitCollection)
+            label.needsRefit = true
+            label.invalidateIntrinsicContentSize()
+            label.setNeedsLayout()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard !candidates.isEmpty else { return }
+        let currentWidth = bounds.width
+        let resolvedFont = font ?? UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traitCollection)
+        guard needsRefit || abs(currentWidth - lastLayoutWidth) > 0.01 || lastFont != resolvedFont else { return }
+        lastLayoutWidth = currentWidth
+        lastFont = resolvedFont
+        needsRefit = false
+        guard currentWidth > 0 else { return }
+        let chosen = LocationWidthCache.bestCandidate(in: candidates, maxWidth: currentWidth, font: resolvedFont)
+        if text != chosen.text {
+            text = chosen.text
+        }
+    }
+
+    func updateFittedTextIfNeeded() {
+        let currentWidth = bounds.width
+        let resolvedFont = font ?? UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traitCollection)
+        if currentWidth > 0 {
+            lastLayoutWidth = currentWidth
+            lastFont = resolvedFont
+            needsRefit = false
+            let chosen = LocationWidthCache.bestCandidate(in: candidates, maxWidth: currentWidth, font: resolvedFont)
+            if text != chosen.text {
+                text = chosen.text
+            }
+        } else {
+            needsRefit = true
+            if text != candidates.first {
+                text = candidates.first
+            }
+        }
+    }
+}
+
+private struct FittingLocationView: UIViewRepresentable {
+    let candidates: [String]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.legibilityWeight) private var legibilityWeight
+
+    func makeUIView(context: Context) -> FittingLocationLabel {
+        let label = FittingLocationLabel()
+        label.numberOfLines = 1
+        label.lineBreakMode = .byTruncatingMiddle
+        label.textColor = .secondaryLabel
+        label.backgroundColor = .clear
+        label.adjustsFontForContentSizeCategory = true
+        label.isUserInteractionEnabled = false
+        label.isAccessibilityElement = false
+        label.font = UIFont.preferredFont(forTextStyle: .caption1)
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.defaultHigh, for: .vertical)
+        return label
+    }
+
+    func updateUIView(_ uiView: FittingLocationLabel, context: Context) {
+        let _ = dynamicTypeSize
+        let _ = legibilityWeight
+        let targetFont = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: uiView.traitCollection)
+        let changed = uiView.candidates != candidates || uiView.font != targetFont || uiView.needsRefit
+        guard changed else { return }
+        uiView.candidates = candidates
+        uiView.font = targetFont
+        uiView.invalidateIntrinsicContentSize()
+        uiView.updateFittedTextIfNeeded()
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: FittingLocationLabel, context: Context) -> CGSize {
+        let font = uiView.font ?? UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: uiView.traitCollection)
+        guard let first = candidates.first else {
+            return CGSize(width: 0, height: ceil(font.lineHeight))
+        }
+        let firstSize = LocationWidthCache.size(of: first, font: font)
+        guard let proposed = proposal.width, proposed.isFinite else {
+            return firstSize
+        }
+        if proposed <= 0 {
+            return CGSize(width: 0, height: firstSize.height)
+        }
+        if firstSize.width <= proposed + 0.01 {
+            return firstSize
+        }
+        let chosen = LocationWidthCache.bestCandidate(in: candidates, maxWidth: proposed, font: font)
+        return CGSize(width: min(proposed, chosen.size.width), height: chosen.size.height)
+    }
+}
+
+private struct AgentUsageBreakdownList: View, Equatable {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.scope == rhs.scope
+            && lhs.kind == rhs.kind
+            && lhs.metric == rhs.metric
+            && lhs.period == rhs.period
+            && lhs.directory == rhs.directory
+    }
+
+    let scope: AgentUsageScope
+    let kind: AgentUsageBreakdown.Kind
+    let metric: AgentUsageMetric
+    let period: AgentUsagePeriod
+    let directory: String?
+    let open: (AgentUsageBreakdown.Row) -> Void
+    @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
+
+    var body: some View {
+        let summary = AgentUsageBreakdown.rowSummary(
+            kind, in: scope, period: period, metric: metric, directory: directory,
+            locale: locale, calendar: calendar)
+        List {
+            Section {
+                if summary.rows.isEmpty {
+                    Text(period.emptyText)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                } else {
+                    ForEach(summary.rows) { row in
+                        rowView(row, summary: summary)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                            .alignmentGuide(.listRowSeparatorLeading) { dimensions in
+                                dimensions[.leading] + (row.parts == nil ? 18 : 0)
+                            }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func rowView(_ row: AgentUsageBreakdown.Row, summary: AgentUsageBreakdown.RowSummary) -> some View {
+        let content = AgentUsageBreakdownRowContent(
+            row: row, formatted: summary.formatted(for: row, locale: locale),
+            metric: metric, disclosure: row.hasChildren
+        ).equatable()
+        if row.hasChildren {
+            Button {
+                open(row)
+            } label: {
+                content
+            }
+            .buttonStyle(.plain)
+        } else {
+            content
         }
     }
 }
@@ -512,11 +944,10 @@ struct AgentUsageBreakdownPage: View {
     @Environment(\.calendar) private var calendar
 
     var body: some View {
-        List {
-            AgentUsageBreakdown(
-                scope: scope, kind: kind, metric: metric, period: period, directory: directory,
-                open: { opened = Opened(id: $0.id, title: $0.title) })
-        }
+        AgentUsageBreakdownList(
+            scope: scope, kind: kind, metric: metric, period: period, directory: directory,
+            open: { opened = Opened(id: $0.id, title: $0.title) })
+            .equatable()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
@@ -565,28 +996,46 @@ struct AgentUsageBreakdownPlaceholder: View {
     }
 }
 
-struct AgentUsagePartsBar: View {
+struct AgentUsagePartsBar: View, Equatable {
     let parts: [AgentUsageScope.ProgramPart]
     let metric: AgentUsageMetric
     let share: Double
     var height: CGFloat = 4
 
     var body: some View {
-        let values = parts.map { (program: $0.program, value: metric.value(of: $0.summary)) }.filter { $0.value > 0 }
+        let values = parts.compactMap { part -> (program: String, value: Double)? in
+            let value = metric.value(of: part.summary)
+            return value > 0 ? (part.program, value) : nil
+        }
         let sum = values.reduce(0) { $0 + $1.value }
-        GeometryReader { proxy in
-            let width = proxy.size.width * min(max(share, 0.015), 1)
-            let gaps = CGFloat(max(values.count - 1, 0)) * 1.5
-            HStack(spacing: 1.5) {
-                ForEach(values, id: \.program) { entry in
-                    AgentUsageStyle.color(for: entry.program)
-                        .frame(width: sum > 0 ? max((width - gaps) * entry.value / sum, 0) : 0)
-                }
+        Canvas { context, size in
+            let width = size.width * min(max(share, 0.015), 1)
+            guard width > 0, size.height > 0, sum > 0 else { return }
+            let barRect = CGRect(x: 0, y: 0, width: width, height: size.height)
+            let radius = min(height / 2, width / 2)
+            if values.count == 1 {
+                context.fill(
+                    Path(roundedRect: barRect, cornerRadius: radius),
+                    with: .color(AgentUsageStyle.color(for: values[0].program)))
+                return
             }
-            .frame(width: width, alignment: .leading)
-            .clipShape(.rect(cornerRadius: height / 2))
+            context.clip(to: Path(roundedRect: barRect, cornerRadius: radius))
+            let gap: CGFloat = 1.5
+            let gaps = CGFloat(values.count - 1) * gap
+            let available = max(width - gaps, 0)
+            var x: CGFloat = 0
+            for entry in values {
+                let segmentWidth = max(available * entry.value / sum, 0)
+                if segmentWidth > 0 {
+                    context.fill(
+                        Path(CGRect(x: x, y: 0, width: segmentWidth, height: size.height)),
+                        with: .color(AgentUsageStyle.color(for: entry.program)))
+                }
+                x += segmentWidth + gap
+            }
         }
         .frame(height: height)
+        .flipsForRightToLeftLayoutDirection(true)
         .accessibilityHidden(true)
     }
 }
@@ -743,6 +1192,7 @@ struct AgentUsageDaySheet: View {
             .pickerStyle(.segmented)
             .padding(.top, 20)
             AgentUsageBreakdown(scope: scope, kind: kind, metric: .cost, period: period, limit: 4)
+                .equatable()
                 .padding(.horizontal, 14)
                 .background(Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: 16, style: .continuous))
                 .padding(.top, 10)

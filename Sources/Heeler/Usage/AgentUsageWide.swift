@@ -23,9 +23,9 @@ struct AgentUsageBreakdownTable: View, Equatable {
     private var showsDisclosure: Bool { kind == .directories }
 
     var body: some View {
-        let rows = AgentUsageBreakdown.rows(
+        let summary = AgentUsageBreakdown.rowSummary(
             kind, in: scope, period: period, metric: metric, locale: locale, calendar: calendar)
-        let largest = rows.map { metric.value(of: $0.summary) }.max() ?? 0
+        let rows = summary.rows
         VStack(spacing: 0) {
             line(rank: Text("#"), name: Text(kind == .models ? "Model" : kind == .directories ? "Directory" : "Day"),
                 host: Text("Host"), cost: Text("Est. cost"), tokens: Text("Tokens"), disclosure: false)
@@ -35,7 +35,7 @@ struct AgentUsageBreakdownTable: View, Equatable {
                 .accessibilityHidden(true)
             ForEach(Array(rows.prefix(limit).enumerated()), id: \.element.id) { index, row in
                 Divider()
-                rowView(row, rank: index + 1, largest: largest)
+                rowView(row, rank: index + 1, summary: summary)
             }
             if rows.isEmpty {
                 Divider()
@@ -61,24 +61,24 @@ struct AgentUsageBreakdownTable: View, Equatable {
     }
 
     @ViewBuilder
-    private func rowView(_ row: AgentUsageBreakdown.Row, rank: Int, largest: Double) -> some View {
-        if row.children.isEmpty {
-            rowContent(row, rank: rank, largest: largest)
+    private func rowView(_ row: AgentUsageBreakdown.Row, rank: Int, summary: AgentUsageBreakdown.RowSummary) -> some View {
+        if !row.hasChildren {
+            rowContent(row, rank: rank, summary: summary)
         } else {
             NavigationLink {
                 AgentUsageBreakdownPage(
                     scope: scope, kind: kind, metric: metric, period: period, directory: row.id,
                     title: AgentUsageBreakdown.directoryTitle(row.title, period: period, locale: locale, calendar: calendar))
             } label: {
-                rowContent(row, rank: rank, largest: largest)
+                rowContent(row, rank: rank, summary: summary)
             }
             .buttonStyle(.plain)
         }
     }
 
-    private func rowContent(_ row: AgentUsageBreakdown.Row, rank: Int, largest: Double) -> some View {
-        // The bar under a name is relative to the largest row's.
-        let share = largest > 0 ? metric.value(of: row.summary) / largest : 0
+    private func rowContent(_ row: AgentUsageBreakdown.Row, rank: Int, summary: AgentUsageBreakdown.RowSummary) -> some View {
+        let formatted = summary.formatted(for: row, locale: locale)
+        let share = formatted.barShare
         let color = row.program.map(AgentUsageStyle.color(for:)) ?? Color.secondary
         let name = HStack(spacing: 8) {
             Circle().fill(color).frame(width: 8, height: 8).opacity(row.program == nil ? 0 : 1)
@@ -89,6 +89,7 @@ struct AgentUsageBreakdownTable: View, Equatable {
                     .textSelection(.enabled)
                 if let parts = row.parts {
                     AgentUsagePartsBar(parts: parts, metric: metric, share: max(share, 3 / 32), height: 2)
+                        .equatable()
                         .frame(width: 32)
                 } else {
                     color.frame(width: max(32 * share, 3), height: 2)
@@ -103,12 +104,12 @@ struct AgentUsageBreakdownTable: View, Equatable {
             host: Text(row.host ?? "").foregroundStyle(.secondary),
             cost: Text(AgentUsageStyle.cost(row.summary.estimatedCostUSD, locale: locale)).fontWeight(.semibold),
             tokens: Text(AgentUsageStyle.tokens(row.summary.tokens.total, locale: locale)).foregroundStyle(.secondary),
-            disclosure: !row.children.isEmpty)
+            disclosure: row.hasChildren)
             .font(.body)
             .frame(minHeight: 44)
             .contentShape(.rect)
             .accessibilityElement(children: .combine)
-            .accessibilityValue(AgentUsageBreakdown.partsDescription(row.parts, metric: metric, locale: locale))
+            .accessibilityValue(formatted.accessibilityParts)
     }
 
     private func line(

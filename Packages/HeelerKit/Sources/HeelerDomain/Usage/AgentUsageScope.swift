@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// What the Usage tab shows for All Hosts or one Host. Token Usage adds up
 /// across Hosts, whose Transcripts are distinct. Usage Limits never do: two
@@ -141,7 +142,7 @@ package struct AgentUsageScope: Equatable {
         }
     }
 
-    package struct ProgramPart: Equatable, Identifiable {
+    package struct ProgramPart: Equatable, Identifiable, Sendable {
         package let program: String
         package let summary: AgentUsageReport.Summary
         package var id: String { program }
@@ -155,14 +156,14 @@ package struct AgentUsageScope: Equatable {
         }
     }
 
-    package struct DirectoryUsage: Equatable, Identifiable {
+    package struct DirectoryUsage: Equatable, Identifiable, Sendable {
+        package let id: String
         package let hostID: Host.ID
         package let hostName: String
         package let path: String
         package let parts: [ProgramPart]
         package let paths: [DirectoryUsage]
-        package var summary: AgentUsageReport.Summary { AgentUsageScope.sum(parts.map(\.summary)) }
-        package var id: String { "\(hostID)\u{0}\(path)" }
+        package let summary: AgentUsageReport.Summary
 
         package init(
             hostID: Host.ID,
@@ -171,26 +172,51 @@ package struct AgentUsageScope: Equatable {
             parts: [ProgramPart],
             paths: [DirectoryUsage] = []
         ) {
+            self.id = "\(hostID)\u{0}\(path)"
             self.hostID = hostID
             self.hostName = hostName
             self.path = path
             self.parts = parts
             self.paths = paths
+            var accumulator = SummaryAccumulator()
+            for part in parts {
+                accumulator.add(part.summary)
+            }
+            self.summary = accumulator.summary
+        }
+
+        fileprivate init(
+            id: String,
+            hostID: Host.ID,
+            hostName: String,
+            path: String,
+            parts: [ProgramPart],
+            paths: [DirectoryUsage],
+            summary: AgentUsageReport.Summary
+        ) {
+            self.id = id
+            self.hostID = hostID
+            self.hostName = hostName
+            self.path = path
+            self.parts = parts
+            self.paths = paths
+            self.summary = summary
         }
     }
 
-    package struct ModelUsage: Equatable, Identifiable {
+    package struct ModelUsage: Equatable, Identifiable, Sendable {
+        package let id: String
         package let program: String
         package let model: String
         package let summary: AgentUsageReport.Summary
         package var priced: Bool { (summary.unpricedTokens ?? 0) == 0 }
-        package var id: String { "\(program)\u{0}\(model)" }
 
         package init(
             program: String,
             model: String,
             summary: AgentUsageReport.Summary
         ) {
+            self.id = "\(program)\u{0}\(model)"
             self.program = program
             self.model = model
             self.summary = summary
@@ -202,6 +228,12 @@ package struct AgentUsageScope: Equatable {
         package let totals: AgentUsageReport.Totals
         package let daily: [AgentUsageReport.Daily]
         private let dailyByDate: [String: AgentUsageReport.Daily]
+
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.program == rhs.program
+                && lhs.totals == rhs.totals
+                && lhs.daily == rhs.daily
+        }
 
         package init(program: String, totals: AgentUsageReport.Totals, daily: [AgentUsageReport.Daily]) {
             self.program = program
@@ -228,28 +260,281 @@ package struct AgentUsageScope: Equatable {
     package let loading: [HostReading]
     package let programs: [Program]
     package let dates: [String]
+    private let hostsWithoutDailyBreakdowns: [IncludedHost]
     private let dailyTotalsByDate: [String: AgentUsageReport.Summary]
     private let todayTotal: AgentUsageReport.Summary
     private let last7DaysTotal: AgentUsageReport.Summary
     private let last30DaysTotal: AgentUsageReport.Summary
+    private let cache = Cache()
+
+    private final class Cache: Sendable {
+        struct Storage: Sendable {
+            var directories: [AgentUsagePeriod: [DirectoryUsage]] = [:]
+            var directoryByID: [AgentUsagePeriod: [String: DirectoryUsage]] = [:]
+            var models: [AgentUsagePeriod: [ModelUsage]] = [:]
+            var dailyIndexes: [[[String: AgentUsageReport.Daily]]]? = nil
+            var dailyBreakdownNotes: [String]? = nil
+        }
+
+        let lock = OSAllocatedUnfairLock(initialState: Storage())
+    }
+
+    private struct SummaryAccumulator {
+        var input: Int64 = 0
+        var cacheRead: Int64 = 0
+        var cacheWrite: Int64 = 0
+        var output: Int64 = 0
+        var reasoning: Int64 = 0
+        var total: Int64 = 0
+        var cost: Double = 0
+        var hasPriced = false
+        var unpricedTokens: Int64 = 0
+        var isEmpty = true
+
+        mutating func add(_ part: AgentUsageReport.Part) {
+            isEmpty = false
+            total += part.totalTokens
+            if let estimated = part.estimatedCostUSD {
+                cost += estimated
+                hasPriced = true
+            }
+            unpricedTokens += part.unpricedTokens
+        }
+
+        mutating func add(_ summary: AgentUsageReport.Summary) {
+            isEmpty = false
+            input += summary.tokens.input
+            cacheRead += summary.tokens.cacheRead
+            cacheWrite += summary.tokens.cacheWrite
+            output += summary.tokens.output
+            reasoning += summary.tokens.reasoning
+            total += summary.tokens.total
+            if let estimated = summary.estimatedCostUSD {
+                cost += estimated
+                hasPriced = true
+            }
+            unpricedTokens += summary.unpricedTokens ?? 0
+        }
+
+        mutating func add(_ daily: AgentUsageReport.Daily) {
+            isEmpty = false
+            input += daily.tokens.input
+            cacheRead += daily.tokens.cacheRead
+            cacheWrite += daily.tokens.cacheWrite
+            output += daily.tokens.output
+            reasoning += daily.tokens.reasoning
+            total += daily.tokens.total
+            if let estimated = daily.estimatedCostUSD {
+                cost += estimated
+                hasPriced = true
+            }
+            unpricedTokens += daily.unpricedTokens ?? 0
+        }
+
+        var summary: AgentUsageReport.Summary {
+            guard !isEmpty else {
+                return AgentUsageReport.Summary(tokens: .zero, estimatedCostUSD: 0, unpricedTokens: 0)
+            }
+            return AgentUsageReport.Summary(
+                tokens: AgentUsageReport.Tokens(
+                    input: input, cacheRead: cacheRead, cacheWrite: cacheWrite,
+                    output: output, reasoning: reasoning, total: total),
+                estimatedCostUSD: hasPriced ? cost : nil,
+                unpricedTokens: unpricedTokens)
+        }
+    }
+
+    private struct PartAccumulator {
+        var total: Int64 = 0
+        var cost: Double = 0
+        var unpricedTokens: Int64 = 0
+        var hasPriced = false
+        var hasData = false
+
+        mutating func add(_ part: AgentUsageReport.Part) {
+            hasData = true
+            total += part.totalTokens
+            if let estimated = part.estimatedCostUSD {
+                cost += estimated
+                hasPriced = true
+            }
+            unpricedTokens += part.unpricedTokens
+        }
+
+        var summary: AgentUsageReport.Summary {
+            guard hasData else {
+                return AgentUsageReport.Summary(tokens: .zero, estimatedCostUSD: 0, unpricedTokens: 0)
+            }
+            return AgentUsageReport.Summary(
+                tokens: AgentUsageReport.Tokens(
+                    input: 0, cacheRead: 0, cacheWrite: 0,
+                    output: 0, reasoning: 0, total: total),
+                estimatedCostUSD: hasPriced ? cost : nil,
+                unpricedTokens: unpricedTokens)
+        }
+    }
+
+    private struct ProgramAccumulators {
+        var slot0 = PartAccumulator()
+        var slot1 = PartAccumulator()
+        var slot2 = PartAccumulator()
+        var slot3 = PartAccumulator()
+        var overflow: [PartAccumulator]? = nil
+
+        mutating func add(_ part: AgentUsageReport.Part, slot: Int) {
+            switch slot {
+            case 0: slot0.add(part)
+            case 1: slot1.add(part)
+            case 2: slot2.add(part)
+            case 3: slot3.add(part)
+            default:
+                let index = slot - 4
+                if overflow == nil {
+                    overflow = Array(repeating: PartAccumulator(), count: index + 1)
+                } else if index >= overflow!.count {
+                    overflow!.append(contentsOf: repeatElement(PartAccumulator(), count: index + 1 - overflow!.count))
+                }
+                overflow![index].add(part)
+            }
+        }
+
+        func build(order: [String]) -> (parts: [ProgramPart], summary: AgentUsageReport.Summary) {
+            var parts: [ProgramPart] = []
+            parts.reserveCapacity(min(order.count, 4))
+            var total: Int64 = 0
+            var cost: Double = 0
+            var unpriced: Int64 = 0
+            var hasPriced = false
+            func appendSlot(_ acc: PartAccumulator, _ index: Int) {
+                guard acc.hasData, index < order.count else { return }
+                parts.append(ProgramPart(program: order[index], summary: acc.summary))
+                total += acc.total
+                if acc.hasPriced {
+                    cost += acc.cost
+                    hasPriced = true
+                }
+                unpriced += acc.unpricedTokens
+            }
+            appendSlot(slot0, 0)
+            appendSlot(slot1, 1)
+            appendSlot(slot2, 2)
+            appendSlot(slot3, 3)
+            if let overflow {
+                for index in overflow.indices {
+                    appendSlot(overflow[index], index + 4)
+                }
+            }
+            let summary: AgentUsageReport.Summary = parts.isEmpty
+                ? AgentUsageReport.Summary(tokens: .zero, estimatedCostUSD: 0, unpricedTokens: 0)
+                : AgentUsageReport.Summary(
+                    tokens: AgentUsageReport.Tokens(
+                        input: 0, cacheRead: 0, cacheWrite: 0,
+                        output: 0, reasoning: 0, total: total),
+                    estimatedCostUSD: hasPriced ? cost : nil,
+                    unpricedTokens: unpriced)
+            return (parts, summary)
+        }
+    }
+
+    private struct HostPathKey: Hashable {
+        let hostID: Host.ID
+        let path: String
+    }
+
+    private struct MemberTally {
+        let path: String
+        var accumulators = ProgramAccumulators()
+    }
+
+    private struct DirectoryTally {
+        let hostIndex: Int
+        let path: String
+        var accumulators = ProgramAccumulators()
+        var hasExplicitPaths = false
+        var hadImplicitSelf = false
+        var members: [MemberTally] = []
+        var memberIndexByPath: [String: Int] = [:]
+
+        mutating func add(_ part: AgentUsageReport.Part, slot: Int) {
+            if let subpaths = part.paths {
+                if !hasExplicitPaths {
+                    hasExplicitPaths = true
+                    if hadImplicitSelf {
+                        memberIndexByPath[path] = 0
+                        members.append(MemberTally(path: path, accumulators: accumulators))
+                    }
+                }
+                accumulators.add(part, slot: slot)
+                if members.isEmpty && !subpaths.isEmpty {
+                    members.reserveCapacity(subpaths.count)
+                    memberIndexByPath.reserveCapacity(subpaths.count)
+                }
+                for member in subpaths {
+                    if let idx = memberIndexByPath[member.name] {
+                        members[idx].accumulators.add(member, slot: slot)
+                    } else {
+                        memberIndexByPath[member.name] = members.count
+                        var entry = MemberTally(path: member.name)
+                        entry.accumulators.add(member, slot: slot)
+                        members.append(entry)
+                    }
+                }
+            } else if hasExplicitPaths {
+                accumulators.add(part, slot: slot)
+                if let idx = memberIndexByPath[part.name] {
+                    members[idx].accumulators.add(part, slot: slot)
+                } else {
+                    memberIndexByPath[part.name] = members.count
+                    var entry = MemberTally(path: part.name)
+                    entry.accumulators.add(part, slot: slot)
+                    members.append(entry)
+                }
+            } else {
+                hadImplicitSelf = true
+                accumulators.add(part, slot: slot)
+            }
+        }
+    }
+
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        if lhs.cache === rhs.cache { return true }
+        return lhs.included == rhs.included
+            && lhs.excluded == rhs.excluded
+            && lhs.loading == rhs.loading
+    }
 
     package init(readings: [HostReading]) {
         var included: [IncludedHost] = []
         var excluded: [ExcludedHost] = []
         var loading: [HostReading] = []
+        var hostsWithoutDailyBreakdowns: [IncludedHost] = []
         for reading in readings {
             switch reading.state {
             case .available(let report):
-                included.append(IncludedHost(
+                var last30 = SummaryAccumulator()
+                var lacksDailyBreakdowns = false
+                for program in report.programs ?? [] {
+                    if let okTotals = program.okTotals {
+                        last30.add(okTotals.last30Days)
+                        if !program.tokenUsage.hasDailyBreakdowns {
+                            lacksDailyBreakdowns = true
+                        }
+                    }
+                }
+                let host = IncludedHost(
                     id: reading.id, name: reading.name, report: report,
                     refreshFailure: reading.refreshFailure,
                     isRetryingRefresh: reading.isRetryingRefresh,
                     isConnected: reading.isConnected,
                     readsOverHostHelper: reading.readsOverHostHelper,
                     pluginVersion: reading.pluginVersion,
-                    last30Days: Self.sum((report.programs ?? []).compactMap(\.okTotals?.last30Days)),
+                    last30Days: last30.summary,
                     isLoading: reading.isLoading,
-                    isShowingCachedData: reading.isShowingCachedData))
+                    isShowingCachedData: reading.isShowingCachedData)
+                included.append(host)
+                if lacksDailyBreakdowns {
+                    hostsWithoutDailyBreakdowns.append(host)
+                }
             case _ where !reading.isConnected:
                 excluded.append(ExcludedHost(id: reading.id, name: reading.name, exclusion: .notConnected))
             case .idle, .loading:
@@ -262,24 +547,31 @@ package struct AgentUsageScope: Equatable {
         self.included = included
         self.excluded = excluded
         self.loading = loading
+        self.hostsWithoutDailyBreakdowns = hostsWithoutDailyBreakdowns
         let programs = Self.programs(in: included)
         self.programs = programs
-        var summariesByDate: [String: [AgentUsageReport.Summary]] = [:]
+        var accumulatorsByDate: [String: SummaryAccumulator] = [:]
+        var todayAcc = SummaryAccumulator()
+        var last7Acc = SummaryAccumulator()
+        var last30Acc = SummaryAccumulator()
         for program in programs {
+            todayAcc.add(program.totals.today)
+            last7Acc.add(program.totals.last7Days)
+            last30Acc.add(program.totals.last30Days)
             for entry in program.daily {
-                summariesByDate[entry.date, default: []].append(entry.summary)
+                accumulatorsByDate[entry.date, default: SummaryAccumulator()].add(entry)
             }
         }
-        dates = summariesByDate.keys.sorted()
+        dates = accumulatorsByDate.keys.sorted()
         var totalsByDate: [String: AgentUsageReport.Summary] = [:]
-        totalsByDate.reserveCapacity(summariesByDate.count)
-        for (date, entries) in summariesByDate {
-            totalsByDate[date] = Self.sum(entries)
+        totalsByDate.reserveCapacity(accumulatorsByDate.count)
+        for (date, accumulator) in accumulatorsByDate {
+            totalsByDate[date] = accumulator.summary
         }
         dailyTotalsByDate = totalsByDate
-        todayTotal = Self.sum(programs.map(\.totals.today))
-        last7DaysTotal = Self.sum(programs.map(\.totals.last7Days))
-        last30DaysTotal = Self.sum(programs.map(\.totals.last30Days))
+        todayTotal = todayAcc.summary
+        last7DaysTotal = last7Acc.summary
+        last30DaysTotal = last30Acc.summary
     }
 
     package var isEmpty: Bool { included.isEmpty }
@@ -339,86 +631,267 @@ package struct AgentUsageScope: Equatable {
     }
 
     package func directories(in period: AgentUsagePeriod) -> [DirectoryUsage] {
+        if let cached = cache.lock.withLock({ $0.directories[period] }) {
+            return cached
+        }
         let order = programs.map(\.program)
-        let programParts = { (parts: [String: [AgentUsageReport.Summary]]) in
-            order.compactMap { program in
-                parts[program].map { ProgramPart(program: program, summary: Self.sum($0)) }
+        var slotByProgram: [String: Int] = [:]
+        slotByProgram.reserveCapacity(order.count)
+        for (index, name) in order.enumerated() {
+            slotByProgram[name] = index
+        }
+        let dayIndexes: [[[String: AgentUsageReport.Daily]]]? = if case .day = period {
+            dailyIndexesByHostAndProgram()
+        } else {
+            nil
+        }
+        var hasDuplicateHostIDs = false
+        if included.count > 1 {
+            var seenHostIDs: Set<Host.ID> = []
+            seenHostIDs.reserveCapacity(included.count)
+            for host in included {
+                if !seenHostIDs.insert(host.id).inserted {
+                    hasDuplicateHostIDs = true
+                    break
+                }
             }
         }
-        var keys: [String] = []
-        var rows: [String: DirectoryTally] = [:]
-        for host in included {
-            for program in host.programs where program.okTotals != nil {
-                for part in program.tokenUsage.directoryParts(in: period) ?? [] {
-                    let key = "\(host.id)\u{0}\(part.name)"
-                    if rows[key] == nil {
-                        keys.append(key)
-                        rows[key] = DirectoryTally(host: host, path: part.name)
+        var built: [DirectoryUsage] = []
+        var byID: [String: DirectoryUsage] = [:]
+        func finalize(_ tallies: [DirectoryTally], idPrefixes: [String]) {
+            built.reserveCapacity(built.count + tallies.count)
+            byID.reserveCapacity(byID.count + tallies.count)
+            for tally in tallies {
+                let host = included[tally.hostIndex]
+                let idPrefix = idPrefixes[tally.hostIndex]
+                let (parts, summary) = tally.accumulators.build(order: order)
+                let childPaths: [DirectoryUsage]
+                if !tally.hasExplicitPaths
+                    || tally.members.isEmpty
+                    || (tally.members.count == 1 && tally.members[0].path == tally.path)
+                {
+                    childPaths = []
+                } else {
+                    var children: [DirectoryUsage] = []
+                    children.reserveCapacity(tally.members.count)
+                    for member in tally.members {
+                        let (memberParts, memberSummary) = member.accumulators.build(order: order)
+                        children.append(DirectoryUsage(
+                            id: idPrefix + member.path,
+                            hostID: host.id,
+                            hostName: host.name,
+                            path: member.path,
+                            parts: memberParts,
+                            paths: [],
+                            summary: memberSummary))
                     }
-                    rows[key]?.add(part, program: program.program)
+                    childPaths = children
                 }
+                let id = idPrefix + tally.path
+                let entry = DirectoryUsage(
+                    id: id,
+                    hostID: host.id,
+                    hostName: host.name,
+                    path: tally.path,
+                    parts: parts,
+                    paths: childPaths,
+                    summary: summary)
+                built.append(entry)
+                byID[id] = entry
             }
         }
-        return keys.compactMap { key in
-            guard let row = rows[key] else { return nil }
-            let members = row.memberOrder.compactMap { path in
-                row.members[path].map {
-                    DirectoryUsage(hostID: row.host.id, hostName: row.host.name, path: path, parts: programParts($0))
+        let idPrefixes = included.map { "\($0.id)\u{0}" }
+        if !hasDuplicateHostIDs {
+            var tallies: [DirectoryTally] = []
+            var indexByPath: [String: Int] = [:]
+            for (hostIndex, host) in included.enumerated() {
+                tallies.removeAll(keepingCapacity: true)
+                indexByPath.removeAll(keepingCapacity: true)
+                for (programIndex, program) in host.programs.enumerated() where program.okTotals != nil {
+                    guard let slot = slotByProgram[program.program] else { continue }
+                    let parts: [AgentUsageReport.Part]?
+                    if case .day(let date) = period, let dayIndexes {
+                        parts = program.tokenUsage.hasDailyBreakdowns
+                            ? (dayIndexes[hostIndex][programIndex][date]?.directories ?? [])
+                            : nil
+                    } else {
+                        parts = program.tokenUsage.directoryParts(in: period)
+                    }
+                    guard let parts, !parts.isEmpty else { continue }
+                    if tallies.isEmpty {
+                        tallies.reserveCapacity(parts.count)
+                        indexByPath.reserveCapacity(parts.count)
+                    }
+                    for part in parts {
+                        if let index = indexByPath[part.name] {
+                            tallies[index].add(part, slot: slot)
+                        } else {
+                            indexByPath[part.name] = tallies.count
+                            var tally = DirectoryTally(hostIndex: hostIndex, path: part.name)
+                            tally.add(part, slot: slot)
+                            tallies.append(tally)
+                        }
+                    }
+                }
+                if !tallies.isEmpty {
+                    finalize(tallies, idPrefixes: idPrefixes)
                 }
             }
-            return DirectoryUsage(
-                hostID: row.host.id, hostName: row.host.name, path: row.path, parts: programParts(row.parts),
-                paths: members.count == 1 && members[0].path == row.path ? [] : members)
+        } else {
+            var tallies: [DirectoryTally] = []
+            var indexByKey: [HostPathKey: Int] = [:]
+            for (hostIndex, host) in included.enumerated() {
+                for (programIndex, program) in host.programs.enumerated() where program.okTotals != nil {
+                    guard let slot = slotByProgram[program.program] else { continue }
+                    let parts: [AgentUsageReport.Part]?
+                    if case .day(let date) = period, let dayIndexes {
+                        parts = program.tokenUsage.hasDailyBreakdowns
+                            ? (dayIndexes[hostIndex][programIndex][date]?.directories ?? [])
+                            : nil
+                    } else {
+                        parts = program.tokenUsage.directoryParts(in: period)
+                    }
+                    guard let parts, !parts.isEmpty else { continue }
+                    for part in parts {
+                        let key = HostPathKey(hostID: host.id, path: part.name)
+                        if let index = indexByKey[key] {
+                            tallies[index].add(part, slot: slot)
+                        } else {
+                            indexByKey[key] = tallies.count
+                            var tally = DirectoryTally(hostIndex: hostIndex, path: part.name)
+                            tally.add(part, slot: slot)
+                            tallies.append(tally)
+                        }
+                    }
+                }
+            }
+            finalize(tallies, idPrefixes: idPrefixes)
         }
+        let result = built
+        let lookup = byID
+        cache.lock.withLock {
+            if $0.directories[period] == nil {
+                $0.directories[period] = result
+                $0.directoryByID[period] = lookup
+            }
+        }
+        return result
     }
 
-    private struct DirectoryTally {
-        let host: IncludedHost
-        let path: String
-        var parts: [String: [AgentUsageReport.Summary]] = [:]
-        var memberOrder: [String] = []
-        var members: [String: [String: [AgentUsageReport.Summary]]] = [:]
+    package func directory(id: String, in period: AgentUsagePeriod) -> DirectoryUsage? {
+        if let entry = cache.lock.withLock({ $0.directoryByID[period]?[id] }) {
+            return entry
+        }
+        _ = directories(in: period)
+        return cache.lock.withLock { $0.directoryByID[period]?[id] }
+    }
 
-        mutating func add(_ part: AgentUsageReport.Part, program: String) {
-            parts[program, default: []].append(part.summary)
-            for member in part.paths ?? [part] {
-                if members[member.name] == nil { memberOrder.append(member.name) }
-                members[member.name, default: [:]][program, default: []].append(member.summary)
+    private func dailyIndexesByHostAndProgram() -> [[[String: AgentUsageReport.Daily]]] {
+        if let cached = cache.lock.withLock({ $0.dailyIndexes }) {
+            return cached
+        }
+        let indexes: [[[String: AgentUsageReport.Daily]]] = included.map { host in
+            host.programs.map { program in
+                guard program.okTotals != nil, program.tokenUsage.hasDailyBreakdowns,
+                    let daily = program.tokenUsage.daily
+                else { return [:] }
+                var byDate: [String: AgentUsageReport.Daily] = [:]
+                byDate.reserveCapacity(daily.count)
+                for entry in daily where byDate[entry.date] == nil {
+                    byDate[entry.date] = entry
+                }
+                return byDate
             }
         }
+        cache.lock.withLock {
+            if $0.dailyIndexes == nil {
+                $0.dailyIndexes = indexes
+            }
+        }
+        return indexes
     }
 
     package func models(in period: AgentUsagePeriod) -> [ModelUsage] {
-        programs.flatMap { program in
-            var order: [String] = []
-            var entries: [String: [AgentUsageReport.Summary]] = [:]
-            for host in included {
-                for usage in host.programs where usage.program == program.program && usage.okTotals != nil {
-                    for part in usage.tokenUsage.modelParts(in: period) ?? [] {
-                        if entries[part.name] == nil { order.append(part.name) }
-                        entries[part.name, default: []].append(part.summary)
+        if let cached = cache.lock.withLock({ $0.models[period] }) {
+            return cached
+        }
+        let dayIndexes: [[[String: AgentUsageReport.Daily]]]? = if case .day = period {
+            dailyIndexesByHostAndProgram()
+        } else {
+            nil
+        }
+        var built: [ModelUsage] = []
+        for program in programs {
+            var names: [String] = []
+            var accumulators: [PartAccumulator] = []
+            var indexByModel: [String: Int] = [:]
+            for (hostIndex, host) in included.enumerated() {
+                for (programIndex, usage) in host.programs.enumerated()
+                    where usage.program == program.program && usage.okTotals != nil
+                {
+                    let parts: [AgentUsageReport.Part]?
+                    if case .day(let date) = period, let dayIndexes {
+                        parts = usage.tokenUsage.hasDailyBreakdowns
+                            ? (dayIndexes[hostIndex][programIndex][date]?.models ?? [])
+                            : nil
+                    } else {
+                        parts = usage.tokenUsage.modelParts(in: period)
+                    }
+                    guard let parts, !parts.isEmpty else { continue }
+                    if names.isEmpty {
+                        names.reserveCapacity(parts.count)
+                        accumulators.reserveCapacity(parts.count)
+                        indexByModel.reserveCapacity(parts.count)
+                    }
+                    for part in parts {
+                        if let index = indexByModel[part.name] {
+                            accumulators[index].add(part)
+                        } else {
+                            indexByModel[part.name] = names.count
+                            names.append(part.name)
+                            var acc = PartAccumulator()
+                            acc.add(part)
+                            accumulators.append(acc)
+                        }
                     }
                 }
             }
-            return order.map { model in
-                ModelUsage(program: program.program, model: model, summary: Self.sum(entries[model] ?? []))
+            built.reserveCapacity(built.count + names.count)
+            for index in names.indices {
+                built.append(ModelUsage(
+                    program: program.program,
+                    model: names[index],
+                    summary: accumulators[index].summary))
             }
         }
+        let result = built
+        cache.lock.withLock {
+            if $0.models[period] == nil {
+                $0.models[period] = result
+            }
+        }
+        return result
     }
 
     package func hostsWithoutBreakdowns(in period: AgentUsagePeriod) -> [IncludedHost] {
-        included.filter { host in
-            host.programs.contains { $0.okTotals != nil && $0.tokenUsage.directoryParts(in: period) == nil }
-        }
+        if case .range(.last30Days) = period { return [] }
+        return hostsWithoutDailyBreakdowns
     }
 
     package func breakdownPeriod(for period: AgentUsagePeriod) -> AgentUsagePeriod {
-        let lacking = hostsWithoutBreakdowns(in: period)
-        return !lacking.isEmpty && lacking.count == included.count ? .range(.last30Days) : period
+        if case .range(.last30Days) = period { return period }
+        return !hostsWithoutDailyBreakdowns.isEmpty && hostsWithoutDailyBreakdowns.count == included.count
+            ? .range(.last30Days)
+            : period
     }
 
     package func breakdownNotes(for period: AgentUsagePeriod) -> [String] {
-        hostsWithoutBreakdowns(in: period).map { host in
+        let lacking = hostsWithoutBreakdowns(in: period)
+        guard !lacking.isEmpty else { return [] }
+        if let cached = cache.lock.withLock({ $0.dailyBreakdownNotes }) {
+            return cached
+        }
+        let notes = lacking.map { host in
             let note = Self.breakdownsRequirement(
                 readsOverHostHelper: host.readsOverHostHelper, pluginVersion: host.pluginVersion)
             return included.count == 1
@@ -427,6 +900,12 @@ package struct AgentUsageScope: Equatable {
                     localized: "Usage note about one Host", defaultValue: "\(host.name): \(note)",
                     comment: "A note about one of several Hosts: the Host's name, then the note")
         }
+        cache.lock.withLock {
+            if $0.dailyBreakdownNotes == nil {
+                $0.dailyBreakdownNotes = notes
+            }
+        }
+        return notes
     }
 
     package static func breakdownsRequirement(readsOverHostHelper: Bool, pluginVersion: PluginVersion?) -> String {
@@ -532,28 +1011,38 @@ package struct AgentUsageScope: Equatable {
 
     private static func programs(in hosts: [IncludedHost]) -> [Program] {
         var order: [String] = []
-        var byProgram: [String: [(String, AgentUsageReport.Program.TokenUsage)]] = [:]
+        var byProgram: [String: [AgentUsageReport.Program.TokenUsage]] = [:]
         for host in hosts {
             for program in host.programs where program.okTotals != nil {
                 if byProgram[program.program] == nil { order.append(program.program) }
-                byProgram[program.program, default: []].append((host.name, program.tokenUsage))
+                byProgram[program.program, default: []].append(program.tokenUsage)
             }
         }
         return order.compactMap { name in
             guard let usages = byProgram[name] else { return nil }
-            let totals = usages.compactMap(\.1.totals)
-            var days: [String: [AgentUsageReport.Summary]] = [:]
-            for (_, usage) in usages {
-                for day in usage.daily ?? [] { days[day.date, default: []].append(day.summary) }
+            var todayAcc = SummaryAccumulator()
+            var last7Acc = SummaryAccumulator()
+            var last30Acc = SummaryAccumulator()
+            var days: [String: SummaryAccumulator] = [:]
+            for usage in usages {
+                if let totals = usage.totals {
+                    todayAcc.add(totals.today)
+                    last7Acc.add(totals.last7Days)
+                    last30Acc.add(totals.last30Days)
+                }
+                for day in usage.daily ?? [] {
+                    days[day.date, default: SummaryAccumulator()].add(day)
+                }
             }
             return Program(
                 program: name,
                 totals: AgentUsageReport.Totals(
-                    today: sum(totals.map(\.today)),
-                    last7Days: sum(totals.map(\.last7Days)),
-                    last30Days: sum(totals.map(\.last30Days))),
+                    today: todayAcc.summary,
+                    last7Days: last7Acc.summary,
+                    last30Days: last30Acc.summary),
                 daily: days.keys.sorted().map { date in
-                    let day = sum(days[date] ?? [])
+                    let day = days[date]?.summary
+                        ?? AgentUsageReport.Summary(tokens: .zero, estimatedCostUSD: 0, unpricedTokens: 0)
                     return AgentUsageReport.Daily(
                         date: date, tokens: day.tokens, estimatedCostUSD: day.estimatedCostUSD,
                         unpricedTokens: day.unpricedTokens)
@@ -641,11 +1130,16 @@ private enum AgentUsageScopeMemo {
     private static var entries: [(readings: [AgentUsageScope.HostReading], scope: AgentUsageScope)] = []
 
     static func scope(for readings: [AgentUsageScope.HostReading]) -> AgentUsageScope {
-        if let index = entries.firstIndex(where: { $0.readings == readings }) {
-            return entries[index].scope
+        for index in entries.indices.reversed() where entries[index].readings == readings {
+            let hit = entries[index]
+            if index != entries.count - 1 {
+                entries.remove(at: index)
+                entries.append(hit)
+            }
+            return hit.scope
         }
         let built = AgentUsageScope(readings: readings)
-        if entries.count >= 8 {
+        if entries.count >= 16 {
             entries.removeFirst()
         }
         entries.append((readings, built))
