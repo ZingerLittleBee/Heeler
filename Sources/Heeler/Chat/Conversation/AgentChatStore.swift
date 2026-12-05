@@ -701,7 +701,7 @@ final class AgentChatStore {
     @ObservationIgnored private var lastReportedRunningBackgroundWork = false
     @ObservationIgnored private var finishing: Task<Void, Never>?
     @ObservationIgnored private var postOpenSaveTask: Task<Void, Never>?
-    @ObservationIgnored private var shellCommandPollTask: Task<Void, Never>?
+    @ObservationIgnored private var shellCommandPollTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var postOpenSecondaryTask: Task<Void, Never>?
     @ObservationIgnored private var postOpenSecondaryToken: UUID?
     @ObservationIgnored private var postOpenSecondaryNeedsRefresh = false
@@ -773,6 +773,7 @@ final class AgentChatStore {
     /// Image paths carried by sends that claimed prompts in the current
     /// conversation, keyed by the same claim key as ``claimedPrompts``.
     @ObservationIgnored private var claimedPromptImages: [String: [String]] = [:]
+    @ObservationIgnored private var claimedShellCommands: Set<String> = []
     /// Monotonic bump when ``claimedPromptImages`` enriches transcript entries
     /// without a new engine snapshot.
     @ObservationIgnored private var claimedImageRevision = 0
@@ -1032,8 +1033,7 @@ final class AgentChatStore {
         warmedPrefetchKey = nil
         postOpenSaveTask?.cancel()
         postOpenSaveTask = nil
-        shellCommandPollTask?.cancel()
-        shellCommandPollTask = nil
+        cancelShellCommandPolls()
         shellCommands = ChatShellCommandHistory()
         cancelPostOpenSecondary()
         stopLoop()
@@ -2956,8 +2956,7 @@ final class AgentChatStore {
         pickGuardTurnEnd = nil
         transcriptReadFailure = nil
         conversationGeneration += 1
-        shellCommandPollTask?.cancel()
-        shellCommandPollTask = nil
+        cancelShellCommandPolls()
         if !shellCommands.isEmpty {
             shellCommands = ChatShellCommandHistory()
         }
@@ -3295,10 +3294,10 @@ final class AgentChatStore {
     }
 
     @discardableResult
-    func recordSentShellCommand(_ command: String) -> UUID {
+    func recordSentShellCommand(_ command: String, isQueued: Bool = false) -> UUID {
         let anchor = conversation.transcript.entries.last?.id
         var updated = shellCommands
-        let id = updated.appendSent(command: command, anchor: anchor)
+        let id = updated.appendSent(command: command, anchor: anchor, isQueued: isQueued)
         shellCommands = updated
         return id
     }
@@ -3317,10 +3316,11 @@ final class AgentChatStore {
     func pollShellCommandOutput(
         id: UUID,
         baselineCount: Int,
-        readScreen: @escaping @MainActor () async throws -> ANSIScreen
+        readScreen: @escaping @MainActor () async throws -> ANSIScreen,
+        activity: @escaping @MainActor () -> ChatAgentActivity
     ) {
         guard program == .agy else { return }
-        shellCommandPollTask?.cancel()
+        shellCommandPollTasks[id]?.cancel()
         let generation = conversationGeneration
         let delays: [Duration] = [
             .milliseconds(150),
@@ -3337,11 +3337,21 @@ final class AgentChatStore {
             .milliseconds(2_000),
             .milliseconds(2_000),
         ]
-        shellCommandPollTask = Task { @MainActor [weak self] in
+        shellCommandPollTasks[id] = Task { @MainActor [weak self] in
             defer {
                 if let self, !Task.isCancelled {
-                    self.shellCommandPollTask = nil
+                    self.shellCommandPollTasks[id] = nil
                 }
+            }
+            while self?.shellCommands.isQueued(id) == true {
+                let now = activity()
+                guard now == .working || now == .blocked else { break }
+                do {
+                    try await Task.sleep(for: Self.queuedShellCommandPollInterval)
+                } catch {
+                    return
+                }
+                guard let self, !Task.isCancelled, self.conversationGeneration == generation else { return }
             }
             for delay in delays {
                 do {
@@ -3354,7 +3364,9 @@ final class AgentChatStore {
                 guard !Task.isCancelled, self.conversationGeneration == generation else { return }
                 let trailing = AgyScreen(screen).trailingShellCommands
                 var updated = self.shellCommands
-                let outcome = updated.updateSent(id: id, from: trailing, baselineCount: baselineCount)
+                let outcome = updated.updateSent(
+                    id: id, from: trailing, baselineCount: baselineCount,
+                    anchor: self.conversation.transcript.entries.last?.id)
                 if outcome.changed {
                     self.shellCommands = updated
                 }
@@ -3368,6 +3380,15 @@ final class AgentChatStore {
                 self.shellCommands = updated
             }
         }
+    }
+
+    private static let queuedShellCommandPollInterval: Duration = .seconds(1)
+
+    private func cancelShellCommandPolls() {
+        for task in shellCommandPollTasks.values {
+            task.cancel()
+        }
+        shellCommandPollTasks = [:]
     }
 
     private func noteFollow() {
@@ -3675,7 +3696,7 @@ final class AgentChatStore {
         var next = snapshot
         next.revision &+= claimedImageRevision &+ withdrawnRevision
         next.entriesVersion &+= UInt64(truncatingIfNeeded: claimedImageRevision &+ withdrawnRevision)
-        _ = applyClaimedPromptImages(to: &next.transcript, layoutGeneration: next.layoutGeneration)
+        _ = applyClaimedPrompts(to: &next.transcript, layoutGeneration: next.layoutGeneration)
         _ = hideWithdrawnEntries(in: &next.transcript)
         next.readFailure = transcriptReadFailure ?? agentRefreshFailure
         if isAwaitingSession { next.phase = .unavailable(awaitingReason) }
@@ -4078,6 +4099,7 @@ final class AgentChatStore {
             claimedLayout = layout
             claimedPrompts = [:]
             claimedPromptImages = [:]
+            claimedShellCommands = []
         }
         struct Candidate {
             let claim: String
@@ -4229,6 +4251,9 @@ final class AgentChatStore {
                 if !matchedImagePaths.isEmpty {
                     claimedPromptImages[match.claim] = matchedImagePaths
                 }
+                if send.text.hasPrefix("!") {
+                    claimedShellCommands.insert(match.claim)
+                }
                 if let entryID = match.entryID { recordedEntryBySend[send.id] = entryID }
                 statuses[send.id] = .recorded
             } else if misdirectedSends.contains(send.id) {
@@ -4262,7 +4287,7 @@ final class AgentChatStore {
             }
         }
         if statuses != sendStatuses { sendStatuses = statuses }
-        if applyClaimedPromptImages(to: &conversation.transcript, layoutGeneration: layout) {
+        if applyClaimedPrompts(to: &conversation.transcript, layoutGeneration: layout) {
             claimedImageRevision &+= 1
             conversation.revision &+= 1
             conversation.entriesVersion &+= 1
@@ -4292,37 +4317,50 @@ final class AgentChatStore {
     /// Fills in pasted image paths on bubbles whose transcript records do not
     /// name them yet (a Claude Code `enqueue` while queued, or a mid-turn
     /// `queued_command` attachment). Returns whether any entry changed.
-    private func applyClaimedPromptImages(to transcript: inout ChatTranscript, layoutGeneration: Int) -> Bool {
-        guard !claimedPromptImages.isEmpty,
+    private func applyClaimedPrompts(to transcript: inout ChatTranscript, layoutGeneration: Int) -> Bool {
+        guard !claimedPromptImages.isEmpty || !claimedShellCommands.isEmpty,
             claimedGeneration == conversationGeneration,
             source.adapter.echoesByEntry || claimedLayout == layoutGeneration
         else { return false }
 
         let byEntry = source.adapter.echoesByEntry
         var pathsByEntry: [ChatEntryID: [String]] = [:]
+        var shellCommandEntries: Set<ChatEntryID> = []
         for prompt in transcript.recordedPrompts {
             guard let entryID = prompt.entryID else { continue }
             let claim = byEntry ? entryID.rawValue : "@\(prompt.offset)"
             if let paths = claimedPromptImages[claim], !paths.isEmpty {
                 pathsByEntry[entryID] = paths
             }
+            if claimedShellCommands.contains(claim) {
+                shellCommandEntries.insert(entryID)
+            }
         }
-        guard !pathsByEntry.isEmpty else { return false }
+        guard !pathsByEntry.isEmpty || !shellCommandEntries.isEmpty else { return false }
 
         var changed = false
         for index in transcript.entries.indices {
             let entryID = transcript.entries[index].id
-            guard let paths = pathsByEntry[entryID],
-                case .user(var message) = transcript.entries[index].content,
-                message.imagePaths.isEmpty
-            else { continue }
-            let sourceText = message.command?.arguments ?? message.text
-            let placeholderCount = sourceText.matches(of: #/\[Image #[0-9]+\]/#).count
-            guard placeholderCount == paths.count else { continue }
-            message.imagePaths = paths
-            if message.imageCount < paths.count {
-                message.imageCount = paths.count
+            guard case .user(var message) = transcript.entries[index].content else { continue }
+            var isUpdated = false
+            if shellCommandEntries.contains(entryID), message.delivery == .queued, message.command == nil,
+                !message.text.hasPrefix("!")
+            {
+                message.text = "!\(message.text)"
+                isUpdated = true
             }
+            if let paths = pathsByEntry[entryID], message.imagePaths.isEmpty {
+                let sourceText = message.command?.arguments ?? message.text
+                let placeholderCount = sourceText.matches(of: #/\[Image #[0-9]+\]/#).count
+                if placeholderCount == paths.count {
+                    message.imagePaths = paths
+                    if message.imageCount < paths.count {
+                        message.imageCount = paths.count
+                    }
+                    isUpdated = true
+                }
+            }
+            guard isUpdated else { continue }
             transcript.entries[index].content = .user(message)
             changed = true
         }
@@ -4794,23 +4832,31 @@ struct ChatShellCommandHistory: Equatable, Sendable {
         var output: String?
         var isRunning: Bool
         var anchorEntryID: ChatEntryID?
+        var isQueued = false
     }
 
     private(set) var records: [Record] = []
 
     var isEmpty: Bool { records.isEmpty }
 
-    mutating func appendSent(command: String, anchor: ChatEntryID?) -> UUID {
+    mutating func appendSent(command: String, anchor: ChatEntryID?, isQueued: Bool = false) -> UUID {
         let id = UUID()
         records.append(
-            Record(id: id, command: command, output: nil, isRunning: true, anchorEntryID: anchor))
+            Record(
+                id: id, command: command, output: nil, isRunning: true, anchorEntryID: anchor,
+                isQueued: isQueued))
         return id
+    }
+
+    func isQueued(_ id: UUID) -> Bool {
+        records.first { $0.id == id }?.isQueued ?? false
     }
 
     mutating func updateSent(
         id: UUID,
         from trailing: [AgyScreen.ShellCommand],
-        baselineCount: Int
+        baselineCount: Int,
+        anchor: ChatEntryID?
     ) -> (changed: Bool, finished: Bool) {
         guard let index = records.firstIndex(where: { $0.id == id }) else {
             return (false, true)
@@ -4830,14 +4876,21 @@ struct ChatShellCommandHistory: Equatable, Sendable {
         let previous = records[index]
         records[index].output = matched.output
         records[index].isRunning = matched.isRunning
+        if records[index].isQueued {
+            records[index].isQueued = false
+            records[index].anchorEntryID = anchor
+        }
         return (records[index] != previous, !matched.isRunning)
     }
 
     mutating func finishRunning(id: UUID) -> Bool {
-        guard let index = records.firstIndex(where: { $0.id == id }), records[index].isRunning else {
+        guard let index = records.firstIndex(where: { $0.id == id }),
+            records[index].isRunning || records[index].isQueued
+        else {
             return false
         }
         records[index].isRunning = false
+        records[index].isQueued = false
         return true
     }
 
@@ -4855,6 +4908,13 @@ struct ChatShellCommandHistory: Equatable, Sendable {
                     matchedIndex = candidateIndex
                     break
                 }
+            }
+            if matchedIndex == nil,
+                let queued = records.firstIndex(where: { $0.isQueued && Self.commandsMatch($0.command, item.command) })
+            {
+                records[queued].isQueued = false
+                records[queued].anchorEntryID = anchor
+                matchedIndex = queued
             }
             if let matchedIndex {
                 if item.output != nil || !item.isRunning {
@@ -4891,7 +4951,11 @@ struct ChatShellCommandHistory: Equatable, Sendable {
 
         func emit(_ record: Record, sourceOffset: UInt64) {
             let entryID = ChatEntryID("shell:\(record.id.uuidString)")
-            let detail = record.output ?? (record.isRunning ? String(localized: "Running…") : nil)
+            let detail =
+                record.output
+                ?? (record.isQueued
+                    ? ChatUserMessage.queuedLabel
+                    : record.isRunning ? String(localized: "Running…") : nil)
             mergedEntries.append(
                 ChatEntry(
                     id: entryID,

@@ -914,7 +914,7 @@ struct AgentComposerView: View {
     }
 
     private var isCommandModeDisabled: Bool {
-        status == .working || status == .blocked || !store.isConnectionAvailable
+        status == .blocked || !store.isConnectionAvailable
     }
 
     private var commandModeButton: some View {

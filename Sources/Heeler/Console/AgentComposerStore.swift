@@ -80,7 +80,7 @@ final class AgentComposerStore: ComposerDraftOperations {
         fileprivate var shownOwnerAtSend: String? = nil
         fileprivate let draftText: String
         fileprivate var stagedImages: [ComposerImageAttachment]
-        fileprivate var agentWasWorkingAtSend: Bool
+        fileprivate(set) var agentWasWorkingAtSend: Bool
         fileprivate var statusRevisionAtSend: UInt64
         fileprivate var observedWorkingAfterSend: Bool
         /// Attach-inserted Blocked drafts are acked by the PTY write. They
@@ -462,7 +462,7 @@ final class AgentComposerStore: ComposerDraftOperations {
     func setCommandMode(_ enabled: Bool) {
         guard enabled != isCommandMode else { return }
         if enabled {
-            guard agentStatus != .working && agentStatus != .blocked else { return }
+            guard agentStatus != .blocked else { return }
             if voice.phase != .idle {
                 voice.cancel()
             }
@@ -1004,7 +1004,7 @@ final class AgentComposerStore: ComposerDraftOperations {
     func agentStatusDidChange(_ status: AgentStatus) {
         guard agentStatus != status else { return }
         agentStatus = status
-        if isCommandMode && (status == .working || status == .blocked) {
+        if isCommandMode && status == .blocked {
             setCommandMode(false)
         }
         statusRevision &+= 1

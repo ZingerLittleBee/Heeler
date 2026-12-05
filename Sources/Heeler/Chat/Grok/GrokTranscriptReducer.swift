@@ -9,7 +9,7 @@ import Foundation
 /// line is read. Entry ids come from byte offsets, never from `eventId`,
 /// which Grok numbers again after a rewind.
 struct GrokTranscriptReducer: ChatTranscriptReducer {
-    static let revision = 8
+    static let revision = 9
 
     /// The session's file on the Host.
     let transcriptPath: String
@@ -393,6 +393,10 @@ struct GrokTranscriptReducer: ChatTranscriptReducer {
             if let command = chunk.bashCommand {
                 // `!cmd` typed in Grok runs the command without the model.
                 addNotice(ChatNotice(kind: .shellCommand, title: command), record)
+                transcript.recordedPrompts.append(
+                    ChatRecordedPrompt(
+                        offset: record.offset, text: "!\(command)",
+                        entryID: ChatEntryID("grok:\(record.offset):notice")))
                 return
             }
             // A cut line lost the prompt's index: it is most likely a prompt

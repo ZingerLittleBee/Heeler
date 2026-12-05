@@ -130,7 +130,12 @@ enum ClaudeTranscriptProjection {
         for operation in index.queueOperations.values where operation.operation == "enqueue" {
             guard let content = operation.content, let text = promptText(content) else { continue }
             let key = ClaudeTranscriptReducer.echoKey(text)
-            let deliveryMatch = prompts.first { $0.prompt.offset > operation.offset && $0.rawKey == key }
+            let shellKey = shellCommandKey(text)
+            let deliveryMatch =
+                prompts.first { $0.prompt.offset > operation.offset && $0.rawKey == key }
+                ?? shellKey.flatMap { shellKey in
+                    prompts.first { $0.prompt.offset > operation.offset && $0.rawKey == shellKey }
+                }
             let delivery = deliveryMatch?.prompt
             // The task's own enqueue, which its fire delivers before any Send could.
             if let fire = fires.first(where: { $0.offset > operation.offset && $0.key == key }),
@@ -139,12 +144,18 @@ enum ClaudeTranscriptProjection {
                 continue
             }
             let hasSources = deliveryMatch?.hasImageSources ?? false
+            let isShellDelivery = deliveryMatch.map { $0.rawKey != key } ?? false
             enqueued.append(
                 ChatRecordedPrompt(
-                    offset: operation.offset, text: text, entryID: delivery?.entryID ?? waiting[operation.offset],
+                    offset: operation.offset, text: isShellDelivery ? "!\(text)" : text,
+                    entryID: delivery?.entryID ?? waiting[operation.offset],
                     pastedImagePaths: ChatRecordedPrompt.isImagePlaceholder(text)
                         ? delivery?.pastedImagePaths ?? [] : nil,
                     hasUnresolvedImagePlaceholders: !hasSources && ChatRecordedPrompt.containsImagePlaceholder(text)))
+            if deliveryMatch == nil, shellKey != nil {
+                enqueued.append(
+                    ChatRecordedPrompt(offset: operation.offset, text: "!\(text)", entryID: waiting[operation.offset]))
+            }
         }
         return (prompts.map(\.prompt) + enqueued).sorted { $0.offset < $1.offset }
     }
@@ -279,10 +290,16 @@ enum ClaudeTranscriptProjection {
             guard operation.operation == "enqueue", let content = operation.content, let text = promptText(content)
             else { return nil }
             let enqueued = ClaudeTranscriptReducer.echoKey(text)
-            let isDelivered = (latestTypedOffset[enqueued] ?? 0) > operation.offset
+            let deliveredAsShell = shellCommandKey(text).map { (latestTypedOffset[$0] ?? 0) > operation.offset } ?? false
+            let isDelivered = (latestTypedOffset[enqueued] ?? 0) > operation.offset || deliveredAsShell
             let isTakenBack = (latestTakenBackOffset[enqueued] ?? 0) > operation.offset
             return isDelivered || isTakenBack ? nil : (operation.offset, text)
         }
+    }
+
+    private static func shellCommandKey(_ text: String) -> String? {
+        guard !text.hasPrefix("!"), !text.contains("\n") else { return nil }
+        return ClaudeTranscriptReducer.echoKey("!\(text)")
     }
 
     private static func typedText(of record: ClaudeRecord, indexed: [String: ClaudeRecord]) -> String? {
