@@ -48,6 +48,12 @@ struct SSHCertificateProfileDetailView: View {
                 reloadCertificate()
             }
         }
+        .onChange(of: profile.caURL) { _, _ in
+            validationError = validationMessage(for: profile)
+        }
+        .onChange(of: profile.rootFingerprintSHA256) { _, _ in
+            validationError = validationMessage(for: profile)
+        }
         .onDisappear {
             _ = saveProfileEdits()
         }
@@ -293,19 +299,30 @@ struct SSHCertificateProfileDetailView: View {
         certificateStatus = (try? credentials.deviceCertificateStatus(for: profile.id)) ?? .missing
     }
 
+    private func validationMessage(for candidate: SSHCertificateProfile) -> String? {
+        guard candidate.kind == .stepCA else { return nil }
+        if (try? StepCAClient.validatedCAURL(candidate.caURL)) == nil {
+            return DeviceKeyCertificateRenewalError.invalidCAURL.localizedDescription
+        }
+        let trimmedFP = candidate.rootFingerprintSHA256.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedFP.isEmpty, StepCACryptoUtil.normalizedSHA256Fingerprint(trimmedFP) == nil {
+            return DeviceKeyCertificateRenewalError.invalidRootFingerprint.localizedDescription
+        }
+        return nil
+    }
+
     @discardableResult
     private func saveProfileEdits() -> Bool {
         guard !didDelete, let existing = profileStore.profile(id: profile.id) else {
             return true
         }
-        validationError = nil
+        validationError = validationMessage(for: profile)
         var updated = profile
         if updated.kind == .stepCA {
             if let validURL = try? StepCAClient.validatedCAURL(updated.caURL) {
                 updated.caURL = validURL.absoluteString
             } else {
-                validationError = DeviceKeyCertificateRenewalError.invalidCAURL.localizedDescription
-                return false
+                updated.caURL = existing.caURL
             }
             let trimmedFP = updated.rootFingerprintSHA256.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmedFP.isEmpty {
@@ -317,15 +334,17 @@ struct SSHCertificateProfileDetailView: View {
                 }
                 updated.rootFingerprintSHA256 = normalizedFP
             } else {
-                validationError = DeviceKeyCertificateRenewalError.invalidRootFingerprint.localizedDescription
-                return false
+                updated.rootFingerprintSHA256 = existing.rootFingerprintSHA256
+                updated.pinnedRootDERBase64 = existing.pinnedRootDERBase64
             }
         }
-        profile = updated
+        if validationError == nil {
+            profile = updated
+        }
         if updated != existing {
             profileStore.upsert(updated)
         }
-        return true
+        return validationError == nil
     }
 }
 
