@@ -506,6 +506,20 @@ final class AgentComposerStore: ComposerDraftOperations {
         draftSelection = NSRange(location: (text as NSString).length, length: 0)
     }
 
+    func recoverUnsentAnswer(_ text: String) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if isCommandMode {
+            let existing = savedChatDraft?.text ?? ""
+            let merged = UnsentText.mergingRecoveredAnswer(text, into: existing)
+            savedChatDraft = (merged, NSRange(location: (merged as NSString).length, length: 0))
+            keepUnsentDrafts()
+        } else {
+            let merged = UnsentText.mergingRecoveredAnswer(text, into: draft)
+            draft = merged
+            draftSelection = NSRange(location: (merged as NSString).length, length: 0)
+        }
+    }
+
     /// Inserts at the current caret, or replaces the current selection. This
     /// is the Snippet / Skill / staged-path insertion path: the draft changes
     /// and nothing is submitted.
