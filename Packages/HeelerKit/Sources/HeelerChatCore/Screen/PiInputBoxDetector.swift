@@ -11,7 +11,7 @@ package enum PiInputBoxDetector {
 
     package static func hardHold(in screen: ANSIScreen, program: ChatProgram) -> InputBoxState? {
         let state = detect(screen, program: program, ignoringOverlay: true)
-        return (!state.isSendable && !state.allowsSendAnyway) ? state : nil
+        return state.isHardHold ? state : nil
     }
 
     private static func detect(

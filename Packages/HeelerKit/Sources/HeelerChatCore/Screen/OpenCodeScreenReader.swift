@@ -116,7 +116,11 @@ package enum OpenCodeScreenReader {
         } else {
             boxState = .empty(placeholder: nil)
         }
-        screenRead.hardHold = (!boxState.isSendable && !boxState.allowsSendAnyway) ? boxState : nil
+        if case .text = boxState, screenRead.route == .home {
+            screenRead.hardHold = .noComposer(homeReason)
+        } else {
+            screenRead.hardHold = boxState.isHardHold ? boxState : nil
+        }
         if overlayTitle == nil {
             screenRead.state = boxState
         }

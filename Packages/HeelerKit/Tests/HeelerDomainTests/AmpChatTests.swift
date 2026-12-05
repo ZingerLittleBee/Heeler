@@ -77,7 +77,7 @@ struct AmpChatTests {
         #expect(tool.preview?.text == "ok")
     }
 
-    @Test func sendAnywayOverridesAnUnconfirmedAmpBoxAndHoldsOnDraftsAndMenus() async throws {
+    @Test func sendAnywayOverridesAnUnconfirmedAmpBoxOrDraftAndHoldsOnMenus() async throws {
         let ready = try ScreenFixture.text("amp-01-idle")
         let streaming = ready.replacingOccurrences(of: "╰─", with: "╰ ∼ Streaming 32─")
         let rules = ChatSendRules(program: .amp, commands: [])
@@ -95,15 +95,20 @@ struct AmpChatTests {
         for value in [
             ready.replacingOccurrences(of: "│        ", with: "│ draft  "),
             streaming.replacingOccurrences(of: "│        ", with: "│ draft  "),
-            try ScreenFixture.text("amp-02-command-palette"),
         ] {
             let delivery = policy(value)
-            let refusal = await delivery.preflight?("hello")
-            guard case .inputNotReady = refusal else {
-                Issue.record("A terminal draft or menu must hold Amp Send"); continue
-            }
-            #expect(await delivery.admittingUnconfirmedInputBox().preflight?("hello") == refusal)
+            #expect(
+                await delivery.preflight?("hello")
+                    == .unconfirmedInputBox(InputBoxState.text("draft").holdReason(for: .amp)))
+            #expect(await delivery.admittingUnconfirmedInputBox().preflight?("hello") == nil)
         }
+        let palette = policy(try ScreenFixture.text("amp-02-command-palette"))
+        let refusal = await palette.preflight?("hello")
+        guard case .inputNotReady = refusal else {
+            Issue.record("A menu must hold Amp Send")
+            return
+        }
+        #expect(await palette.admittingUnconfirmedInputBox().preflight?("hello") == refusal)
     }
 
     @Test func expandingAnAmpToolReadsItsOwnResultPastThePreview() throws {
