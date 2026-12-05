@@ -1324,7 +1324,8 @@ actor SessionDriver {
         timeout: Duration,
         interactive: Bool = false,
         beforeRequestWrite: (@Sendable () async throws -> Void)? = nil,
-        onRequestWritten: (@Sendable () async -> Void)? = nil
+        onRequestWritten: (@Sendable () async -> Void)? = nil,
+        onChannelClosed: (@Sendable () async -> Void)? = nil
     ) async throws -> Data {
         try await withDiagnosticPhase("stream-local exchange on \(socketPath)") {
             let priority: OperationPriority = interactive ? .interactive : .normal
@@ -1373,12 +1374,16 @@ actor SessionDriver {
                     priority: priority,
                     beforeRequestWrite: beforeRequestWrite,
                     onRequestWritten: onRequestWritten)
-                try await cleanChannel(
-                    identity: .oneShot(id),
-                    deadline: deadline,
-                    cancellable: true,
-                    priority: priority)
-                removeOneShot(id)
+                let teardownDeadline = max(
+                    deadline,
+                    ContinuousClock.now.advanced(by: Self.nonExecCleanupBudget))
+                Task.detached { [self] in
+                    await self.teardownOneShotChannel(
+                        id: id,
+                        deadline: teardownDeadline,
+                        priority: priority,
+                        onClosed: onChannelClosed)
+                }
                 return response
             } catch {
                 let normalized: SSHError?
@@ -1412,6 +1417,40 @@ actor SessionDriver {
                 throw error
             }
         }
+    }
+
+    private func teardownOneShotChannel(
+        id: UInt64,
+        deadline: ContinuousClock.Instant,
+        priority: OperationPriority = .normal,
+        onClosed: (@Sendable () async -> Void)?
+    ) async {
+        await withDiagnosticPhase("stream-local channel close") {
+            await acquireOperation(priority: priority)
+            defer { releaseOperation() }
+            guard
+                valid,
+                !forwarding,
+                let session,
+                let entry = oneShotChannels[id],
+                entry.session == session
+            else {
+                return
+            }
+            do {
+                try await cleanChannel(
+                    identity: .oneShot(id),
+                    deadline: deadline,
+                    cancellable: false,
+                    priority: priority)
+                removeOneShot(id)
+            } catch {
+                if valid, self.session != nil {
+                    invalidateResources()
+                }
+            }
+        }
+        await onClosed?()
     }
 
     func openStreamLocal(

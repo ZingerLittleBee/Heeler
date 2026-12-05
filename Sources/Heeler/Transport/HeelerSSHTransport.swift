@@ -3560,24 +3560,29 @@ actor HeelerSSHTransport: Transport {
                     }
                 }
             }
-            return try await self.channelAdmission.withChannel(.ordinaryForwarding, priority: effectivePriority) {
-                do {
-                    return try await self.connection.exchangeStreamLocal(
-                        socketPath: socketPath,
-                        request: Data(line.utf8),
-                        maximumResponseBytes: Self.maximumResponseBytes,
-                        timeout: timeout + Self.streamLocalSettleMargin,
-                        interactive: isInteractive,
-                        beforeRequestWrite: beforeDispatch,
-                        onRequestWritten: onDispatched)
-                } catch SSHError.streamLocalOpenFailed {
-                    throw try await self.classifyStreamLocalOpenFailure(
-                        socketPath: socketPath)
-                } catch let error as SSHError {
-                    throw await self.mapOperationError(error)
-                } catch {
-                    throw error
-                }
+            let lease = try await self.channelAdmission.acquire(
+                .ordinaryForwarding,
+                priority: effectivePriority)
+            do {
+                return try await self.connection.exchangeStreamLocal(
+                    socketPath: socketPath,
+                    request: Data(line.utf8),
+                    maximumResponseBytes: Self.maximumResponseBytes,
+                    timeout: timeout + Self.streamLocalSettleMargin,
+                    interactive: isInteractive,
+                    beforeRequestWrite: beforeDispatch,
+                    onRequestWritten: onDispatched,
+                    onChannelClosed: { await lease.release() })
+            } catch SSHError.streamLocalOpenFailed {
+                await lease.release()
+                throw try await self.classifyStreamLocalOpenFailure(
+                    socketPath: socketPath)
+            } catch let error as SSHError {
+                await lease.release()
+                throw await self.mapOperationError(error)
+            } catch {
+                await lease.release()
+                throw error
             }
         }
         return try HerdrWire.decodeResult(
@@ -3903,13 +3908,20 @@ actor HeelerSSHTransport: Transport {
         let timeout = requestTimeout
         let data: Data
         do {
-            data = try await channelAdmission.withChannel(.ordinaryForwarding, priority: .interactive) {
-                try await self.connection.exchangeStreamLocal(
+            let lease = try await channelAdmission.acquire(
+                .ordinaryForwarding,
+                priority: .interactive)
+            do {
+                data = try await self.connection.exchangeStreamLocal(
                     socketPath: record.socket,
                     request: line,
                     maximumResponseBytes: 3 << 20,
                     timeout: timeout,
-                    interactive: true)
+                    interactive: true,
+                    onChannelClosed: { await lease.release() })
+            } catch {
+                await lease.release()
+                throw error
             }
         } catch is CancellationError { throw CancellationError() }
         catch { throw AmpChatProblem.unreachable }

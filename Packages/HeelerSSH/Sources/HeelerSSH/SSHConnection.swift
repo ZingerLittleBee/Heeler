@@ -370,7 +370,8 @@ public final class SSHConnection: Sendable {
         timeout: Duration,
         interactive: Bool = false,
         beforeRequestWrite: (@Sendable () async throws -> Void)? = nil,
-        onRequestWritten: (@Sendable () async -> Void)? = nil
+        onRequestWritten: (@Sendable () async -> Void)? = nil,
+        onChannelClosed: (@Sendable () async -> Void)? = nil
     ) async throws -> Data {
         try await driver.exchangeStreamLocal(
             socketPath: socketPath,
@@ -379,7 +380,8 @@ public final class SSHConnection: Sendable {
             timeout: timeout,
             interactive: interactive,
             beforeRequestWrite: beforeRequestWrite,
-            onRequestWritten: onRequestWritten)
+            onRequestWritten: onRequestWritten,
+            onChannelClosed: onChannelClosed)
     }
 
     /// Opens one long-lived direct-streamlocal channel. The returned handle
