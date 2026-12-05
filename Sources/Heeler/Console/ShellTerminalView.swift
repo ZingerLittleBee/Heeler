@@ -437,16 +437,8 @@ struct ShellTerminalView: View {
                     .chromeColorScheme(for: themeAppearance),
                 for: .navigationBar
             )
-            .navigationBarBackButtonHidden(true)
             .interactivePopGestureEnabled(usesSystemBackSwipe)
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
-            // `toolbarColorScheme` takes effect only while the bar background
-            // is visible. A clear visible background keeps the bar visually
-            // absent while still applying status-bar contrast.
-            .toolbarBackground(Color.clear, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar(.visible, for: .navigationBar)
+            .detailHeaderNavigationBar(headerControlPlacement)
             .detailHeaderBarControls(
                 headerControlPlacement, palette: themePalette,
                 isExpanded: $isBackHeaderExpanded,
