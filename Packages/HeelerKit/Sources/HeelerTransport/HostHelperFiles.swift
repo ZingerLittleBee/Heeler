@@ -42,18 +42,12 @@ package struct HostHelperFiles: HostNotificationFiles {
         self.nonce = nonce
     }
 
-    /// The Helper's report for this target. Throws `AgentUsageHostHelperNeed`
-    /// when no Helper here can answer.
-    package func readUsage(
-        timeZone: String, claudeLimits: Bool, codexLimits: Bool = true, agyLimits: Bool = true
-    ) async throws -> AgentUsageReport {
-        guard AgentUsageProbe.isQueryableTimeZone(timeZone) else {
-            throw TransportError.malformedResponse(String(localized: "The Usage query arguments are invalid."))
-        }
-        let step: HostHelperScript.Step
+    private func usageStep(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool
+    ) -> HostHelperScript.Step {
         switch target {
         case .coreSession(let session):
-            step = .usageQuery(
+            return .usageQuery(
                 timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
                 agyLimits: agyLimits, session: HerdrCoreSessionName.normalized(session))
         case .tmuxSocket(let socket, let paths):
@@ -63,20 +57,89 @@ package struct HostHelperFiles: HostNotificationFiles {
                     ? String(decoding: TmuxClaudeCodeHooks.storedPaths($0), as: UTF8.self)
                     : nil
             }
-            step = .tmuxUsageQuery(
+            return .tmuxUsageQuery(
                 timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
                 agyLimits: agyLimits, socket: normalized, storedPaths: storedPaths)
         case .rex(let socketPath):
-            step = .rexUsageQuery(
+            return .rexUsageQuery(
                 timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
                 agyLimits: agyLimits, socketPath: socketPath)
         }
-        let script = HostHelperScript(step, nonce: nonce())
+    }
+
+    private func runtimeDirectory(in layout: HostHelperLayout) -> String {
+        switch target {
+        case .coreSession(let session):
+            return "\(layout.directory)/sessions/\(HerdrCoreSessionName.normalized(session))"
+        case .tmuxSocket(let socket, _):
+            return "\(layout.directory)/tmux/\(TmuxSocketName.normalized(socket))"
+        case .rex:
+            return "\(layout.directory)/rex"
+        }
+    }
+
+    package func readUsage(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool = true, agyLimits: Bool = true,
+        forceRefresh: Bool = false,
+        onRuntimeDirectory: (@Sendable (String) async -> Void)? = nil
+    ) async throws -> AgentUsageReport {
+        guard AgentUsageProbe.isQueryableTimeZone(timeZone) else {
+            throw TransportError.malformedResponse(String(localized: "The Usage query arguments are invalid."))
+        }
+        let knownSupport = await host.usageLimitsOnlySupport()
+        let step = usageStep(
+            timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits, agyLimits: agyLimits)
+        let options = HostHelperScript.UsageQueryOptions(
+            forceRefresh: forceRefresh, limitsOnly: false, skipFlagProbes: knownSupport == true)
+        let script = HostHelperScript(step, nonce: nonce(), usageOptions: options)
         let result = try await host.runHostHelperScript(script)
+        if let dir = AgentUsageProbe.parseDirectory(stdout: result.stdout, nonce: script.nonce) {
+            await onRuntimeDirectory?(dir)
+        }
         return try AgentUsageProbe.parseHelper(stdout: result.stdout, nonce: script.nonce)
     }
 
-    /// The query is the Helper's own, wherever a plugin would sit.
+    package func readLimitsSnapshot(cachedRuntimeDirectory: String? = nil) async throws -> AgentUsageLimitsSnapshot? {
+        let directory: String
+        if let cachedRuntimeDirectory, RemoteShellPath.isQuotableAbsolute(cachedRuntimeDirectory) {
+            directory = cachedRuntimeDirectory
+        } else if let layout = await host.knownHostHelperLayout() {
+            directory = runtimeDirectory(in: layout)
+        } else {
+            return nil
+        }
+        let path = "\(directory)/\(AgentUsageProbe.limitsSnapshotFileName)"
+        guard let data = try? await host.readHostHelperFileUnchecked(at: path),
+            let snapshot = try? AgentUsageLimitsSnapshot.decode(data)
+        else { return nil }
+        await host.setUsageLimitsOnlySupport(true)
+        return snapshot.readThroughHostHelper()
+    }
+
+    package func readUsageLimits(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool = true, agyLimits: Bool = true,
+        forceRefresh: Bool = false,
+        onRuntimeDirectory: (@Sendable (String) async -> Void)? = nil
+    ) async throws -> AgentUsageLimitsSnapshot? {
+        guard AgentUsageProbe.isQueryableTimeZone(timeZone) else {
+            throw TransportError.malformedResponse(String(localized: "The Usage query arguments are invalid."))
+        }
+        let knownSupport = await host.usageLimitsOnlySupport()
+        if knownSupport == false { return nil }
+        let step = usageStep(
+            timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits, agyLimits: agyLimits)
+        let options = HostHelperScript.UsageQueryOptions(
+            forceRefresh: forceRefresh, limitsOnly: true, skipFlagProbes: knownSupport == true)
+        let script = HostHelperScript(step, nonce: nonce(), usageOptions: options)
+        let result = try await host.runHostHelperScript(script)
+        if let dir = AgentUsageProbe.parseDirectory(stdout: result.stdout, nonce: script.nonce) {
+            await onRuntimeDirectory?(dir)
+        }
+        let snapshot = try AgentUsageProbe.parseHelperLimits(stdout: result.stdout, nonce: script.nonce)
+        await host.setUsageLimitsOnlySupport(snapshot != nil)
+        return snapshot
+    }
+
     package func readAgentUsage(
         timeZone: String, claudeLimits: Bool, codexLimits: Bool = true,
         agyLimits: Bool = true, pluginRoot: String
@@ -84,6 +147,28 @@ package struct HostHelperFiles: HostNotificationFiles {
         try await readUsage(
             timeZone: timeZone, claudeLimits: claudeLimits,
             codexLimits: codexLimits, agyLimits: agyLimits)
+    }
+
+    package func readAgentUsage(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool,
+        forceRefresh: Bool, pluginRoot: String
+    ) async throws -> AgentUsageReport {
+        try await readUsage(
+            timeZone: timeZone, claudeLimits: claudeLimits,
+            codexLimits: codexLimits, agyLimits: agyLimits, forceRefresh: forceRefresh)
+    }
+
+    package func readUsageLimitsSnapshot(cachedRuntimeDirectory: String?) async throws -> AgentUsageLimitsSnapshot? {
+        try await readLimitsSnapshot(cachedRuntimeDirectory: cachedRuntimeDirectory)
+    }
+
+    package func readAgentUsageLimits(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool,
+        forceRefresh: Bool, pluginRoot: String
+    ) async throws -> AgentUsageLimitsSnapshot? {
+        try await readUsageLimits(
+            timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
+            agyLimits: agyLimits, forceRefresh: forceRefresh)
     }
 
     package func readNotificationRegistration() async throws -> Data? {

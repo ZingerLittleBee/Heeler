@@ -198,6 +198,21 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
                 state == "ok" || state == "throttled"
             }
 
+            package var isKnownUnavailable: Bool {
+                guard state == "unavailable" else { return false }
+                switch reason {
+                case "programMissing", "programTooOld", "notSignedIn", "noPlanLimits",
+                     "singleSignIn", "keychainUnavailable", Self.keychainNeedsUserLogin:
+                    return true
+                default:
+                    return false
+                }
+            }
+
+            package var isReadyForDisplay: Bool {
+                state != "disabled" && !(state == "unavailable" && reason == "notReadYet")
+            }
+
             package func hasLiveWindows(now: Date) -> Bool {
                 guard isReadableState else { return false }
                 return (windows ?? []).contains { window in
@@ -294,6 +309,19 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
 
         package var isReadable: Bool { state == .ok }
 
+        init(
+            id: String, isDefault: Bool, name: String?, directory: String, state: State,
+            tokenUsage: Program.TokenUsage?, usageLimits: Program.UsageLimits?
+        ) {
+            self.id = id
+            self.isDefault = isDefault
+            self.name = name
+            self.directory = directory
+            self.state = state
+            self.tokenUsage = tokenUsage
+            self.usageLimits = usageLimits
+        }
+
         private enum CodingKeys: String, CodingKey {
             case id, isDefault, name, directory, state, tokenUsage, usageLimits
         }
@@ -380,23 +408,28 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
     package let generatedAt: String?
     package let timeZone: String?
     package let refreshing: Bool?
+    package let limitsRefreshing: Bool?
+    package let refreshingProviders: [String]?
     package let pricingVersion: String?
     package let scan: Scan?
     package var programs: [Program]?
 
     private enum CodingKeys: String, CodingKey {
-        case version, runtime, generatedAt, timeZone, refreshing, pricingVersion, scan, programs
+        case version, runtime, generatedAt, timeZone, refreshing, limitsRefreshing, refreshingProviders, pricingVersion, scan, programs
     }
 
     package init(
         version: Int, runtime: String, generatedAt: String?, timeZone: String?,
-        refreshing: Bool?, pricingVersion: String?, scan: Scan?, programs: [Program]?
+        refreshing: Bool?, pricingVersion: String?, scan: Scan?, programs: [Program]?,
+        limitsRefreshing: Bool? = nil, refreshingProviders: [String]? = nil
     ) {
         self.version = version
         self.runtime = runtime
         self.generatedAt = generatedAt
         self.timeZone = timeZone
         self.refreshing = refreshing
+        self.limitsRefreshing = limitsRefreshing
+        self.refreshingProviders = refreshingProviders
         self.pricingVersion = pricingVersion
         self.scan = scan
         self.programs = programs
@@ -413,6 +446,8 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         generatedAt = try container.decodeIfPresent(String.self, forKey: .generatedAt)
         timeZone = try container.decodeIfPresent(String.self, forKey: .timeZone)
         refreshing = try container.decodeIfPresent(Bool.self, forKey: .refreshing)
+        limitsRefreshing = try container.decodeIfPresent(Bool.self, forKey: .limitsRefreshing)
+        refreshingProviders = try container.decodeIfPresent([String].self, forKey: .refreshingProviders)
         pricingVersion = try container.decodeIfPresent(String.self, forKey: .pricingVersion)
         scan = try container.decodeIfPresent(Scan.self, forKey: .scan)
         programs = try container.decodeIfPresent([Program].self, forKey: .programs)
@@ -432,11 +467,121 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         refreshing == true && scan?.state == "partial" && scan?.coveredThrough == nil && !hasRecordedUsage
     }
 
+    package var isLimitsOnlyPlaceholder: Bool {
+        scan?.state == "partial" && scan?.coveredThrough == nil && !hasRecordedUsage && pricingVersion == nil
+    }
+
+    package var isLimitsRefreshing: Bool {
+        limitsRefreshing ?? (refreshing == true)
+    }
+
+    package func isProgramLimitsRefreshing(_ program: String) -> Bool {
+        if limitsRefreshing == false { return false }
+        if let providers = refreshingProviders {
+            return providers.contains(program)
+        }
+        return limitsRefreshing ?? (refreshing == true)
+    }
+
+    package var hasReadyLimits: Bool {
+        (programs ?? []).contains { program in
+            program.usageLimits.isReadyForDisplay
+                || (program.accounts ?? []).contains { $0.isReadable && ($0.usageLimits?.isReadyForDisplay ?? false) }
+        }
+    }
+
+    package func hasSameVisibleContent(as other: Self) -> Bool {
+        programs == other.programs
+            && scan?.state == other.scan?.state
+            && refreshing == other.refreshing
+            && limitsRefreshing == other.limitsRefreshing
+            && refreshingProviders == other.refreshingProviders
+    }
+
     package func withoutRefreshing() -> Self {
-        guard refreshing == true else { return self }
+        guard refreshing == true || limitsRefreshing == true || !(refreshingProviders ?? []).isEmpty else { return self }
         return Self(
             version: version, runtime: runtime, generatedAt: generatedAt, timeZone: timeZone,
-            refreshing: false, pricingVersion: pricingVersion, scan: scan, programs: programs)
+            refreshing: false, pricingVersion: pricingVersion, scan: scan, programs: programs,
+            limitsRefreshing: false, refreshingProviders: nil)
+    }
+
+    package static func fromLimitsSnapshot(_ snapshot: AgentUsageLimitsSnapshot, timeZone: String) -> Self {
+        let emptyTokenUsage = Program.TokenUsage(
+            state: "noData", reason: nil, totals: nil, daily: nil, models: nil, directories: nil)
+        let programs = (snapshot.programs ?? []).map { entry in
+            Program(
+                program: entry.program,
+                tokenUsage: emptyTokenUsage,
+                usageLimits: entry.usageLimits,
+                accounts: entry.accounts,
+                accountSuggestions: nil)
+        }
+        return Self(
+            version: 1,
+            runtime: snapshot.runtime,
+            generatedAt: snapshot.generatedAt,
+            timeZone: timeZone,
+            refreshing: true,
+            pricingVersion: nil,
+            scan: Scan(state: "partial", coveredFrom: nil, coveredThrough: nil, skippedArchives: 0, unreadableFiles: nil),
+            programs: programs,
+            limitsRefreshing: snapshot.limitsRefreshing ?? false,
+            refreshingProviders: snapshot.refreshingProviders)
+    }
+
+    package func merging(limitsSnapshot snapshot: AgentUsageLimitsSnapshot, timeZone fallbackTimeZone: String) -> Self {
+        guard let snapshotPrograms = snapshot.programs else { return self }
+        let emptyTokenUsage = Program.TokenUsage(
+            state: "noData", reason: nil, totals: nil, daily: nil, models: nil, directories: nil)
+        var mergedPrograms = programs ?? []
+        for entry in snapshotPrograms {
+            if let existingIndex = mergedPrograms.firstIndex(where: { $0.program == entry.program }) {
+                var existing = mergedPrograms[existingIndex]
+                existing.usageLimits = entry.usageLimits
+                if let snapshotAccounts = entry.accounts {
+                    if let existingAccounts = existing.accounts {
+                        let existingByID = Dictionary(existingAccounts.map { ($0.id, $0) }) { first, _ in first }
+                        existing.accounts = snapshotAccounts.map { snapshotAccount in
+                            if let prior = existingByID[snapshotAccount.id] {
+                                return Account(
+                                    id: snapshotAccount.id,
+                                    isDefault: snapshotAccount.isDefault,
+                                    name: snapshotAccount.name ?? prior.name,
+                                    directory: snapshotAccount.directory,
+                                    state: snapshotAccount.state,
+                                    tokenUsage: snapshotAccount.tokenUsage ?? prior.tokenUsage,
+                                    usageLimits: snapshotAccount.usageLimits)
+                            }
+                            return snapshotAccount
+                        }
+                    } else {
+                        existing.accounts = snapshotAccounts
+                    }
+                }
+                mergedPrograms[existingIndex] = existing
+            } else {
+                mergedPrograms.append(Program(
+                    program: entry.program,
+                    tokenUsage: emptyTokenUsage,
+                    usageLimits: entry.usageLimits,
+                    accounts: entry.accounts,
+                    accountSuggestions: nil))
+            }
+        }
+        let nextLimitsRefreshing = snapshot.limitsRefreshing ?? false
+        let nextRefreshing: Bool? = if refreshing == true || nextLimitsRefreshing { true } else { refreshing }
+        return Self(
+            version: version,
+            runtime: runtime,
+            generatedAt: isLimitsOnlyPlaceholder ? (snapshot.generatedAt ?? generatedAt) : generatedAt,
+            timeZone: timeZone ?? fallbackTimeZone,
+            refreshing: nextRefreshing,
+            pricingVersion: pricingVersion,
+            scan: scan,
+            programs: mergedPrograms,
+            limitsRefreshing: nextLimitsRefreshing,
+            refreshingProviders: snapshot.refreshingProviders)
     }
 
     package func figuresDate(readAt: Date) -> Date {
@@ -814,4 +959,121 @@ package enum AgentUsageCalendarDay {
 package enum AgentUsageError: Error, Equatable {
     case unsupportedVersion
     case invalidReport
+}
+
+package struct AgentUsageLimitsSnapshot: Codable, Equatable, Sendable {
+    package struct Prefs: Codable, Equatable, Sendable {
+        package let claude: Bool
+        package let codex: Bool
+        package let agy: Bool
+
+        package init(claude: Bool, codex: Bool, agy: Bool) {
+            self.claude = claude
+            self.codex = codex
+            self.agy = agy
+        }
+    }
+
+    package struct Program: Codable, Equatable, Sendable {
+        package let program: String
+        package var usageLimits: AgentUsageReport.Program.UsageLimits
+        package var accounts: [AgentUsageReport.Account]?
+
+        package init(
+            program: String,
+            usageLimits: AgentUsageReport.Program.UsageLimits,
+            accounts: [AgentUsageReport.Account]? = nil
+        ) {
+            self.program = program
+            self.usageLimits = usageLimits
+            self.accounts = accounts
+        }
+    }
+
+    package let version: Int
+    package let runtime: String
+    package let generatedAt: String?
+    package let limitsRefreshing: Bool?
+    package let refreshingProviders: [String]?
+    package let prefs: Prefs?
+    package var programs: [Program]?
+
+    package init(
+        version: Int,
+        runtime: String,
+        generatedAt: String?,
+        limitsRefreshing: Bool?,
+        refreshingProviders: [String]?,
+        prefs: Prefs?,
+        programs: [Program]?
+    ) {
+        self.version = version
+        self.runtime = runtime
+        self.generatedAt = generatedAt
+        self.limitsRefreshing = limitsRefreshing
+        self.refreshingProviders = refreshingProviders
+        self.prefs = prefs
+        self.programs = programs
+    }
+
+    package static func decode(_ data: Data) throws -> Self {
+        let snapshot = try JSONDecoder().decode(Self.self, from: data)
+        guard snapshot.version == 1 else {
+            throw AgentUsageError.unsupportedVersion
+        }
+        guard snapshot.runtime == "missing" || (snapshot.runtime == "recorded" && snapshot.programs != nil) else {
+            throw AgentUsageError.invalidReport
+        }
+        return snapshot
+    }
+
+    package func readThroughHostHelper() -> Self {
+        func named(_ limits: AgentUsageReport.Program.UsageLimits) -> AgentUsageReport.Program.UsageLimits {
+            guard limits.reason == "keychainUnavailable" else { return limits }
+            return AgentUsageReport.Program.UsageLimits(
+                state: limits.state, reason: AgentUsageReport.Program.UsageLimits.keychainNeedsUserLogin,
+                source: limits.source, observedAt: limits.observedAt, retryAt: limits.retryAt,
+                plan: limits.plan, windows: limits.windows)
+        }
+        var copy = self
+        copy.programs = programs?.map { program in
+            var replaced = program
+            replaced.usageLimits = named(program.usageLimits)
+            replaced.accounts = program.accounts?.map { account in
+                var replaced = account
+                replaced.usageLimits = account.usageLimits.map(named)
+                return replaced
+            }
+            return replaced
+        }
+        return copy
+    }
+
+    package func coversEnabledProviders(_ choice: AgentUsageLimitsChoice, allowPending: Bool = false) -> Bool {
+        guard runtime == "recorded", let programs else { return false }
+        let checks: [(enabled: Bool, id: String, pref: Bool?)] = [
+            (choice.claude, "claude", prefs?.claude),
+            (choice.codex, "codex", prefs?.codex),
+            (choice.agy, "agy", prefs?.agy),
+        ]
+        for check in checks where check.enabled {
+            if let pref = check.pref, !pref { return false }
+            guard let program = programs.first(where: { $0.program == check.id }) else { return false }
+            if program.usageLimits.state == "disabled" { return false }
+            if !allowPending,
+                program.usageLimits.state == "unavailable" && program.usageLimits.reason == "notReadYet"
+            {
+                return false
+            }
+        }
+        return true
+    }
+
+    package func isFresh(now: Date = .now, maxAge: TimeInterval = 55) -> Bool {
+        guard runtime == "recorded", limitsRefreshing != true,
+            let generated = AgentUsageISO8601.date(generatedAt)
+        else { return false }
+        let age = now.timeIntervalSince(generated)
+        return age > -300 && age < maxAge
+    }
 }

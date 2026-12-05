@@ -104,15 +104,30 @@ package struct HostHelperScript: Sendable, Equatable {
     package static let extensionPath = "extensions/\(extensionFileName)"
     /// The script that finds those folders, in the Helper's tree.
     package static let extensionFoldersPath = "extensions/extension-folders.js"
+    package static let limitsOnlyUnsupportedLine = "limits-only-unsupported"
+
+    package struct UsageQueryOptions: Sendable, Equatable {
+        package var forceRefresh: Bool = false
+        package var limitsOnly: Bool = false
+        package var skipFlagProbes: Bool = false
+
+        package init(forceRefresh: Bool = false, limitsOnly: Bool = false, skipFlagProbes: Bool = false) {
+            self.forceRefresh = forceRefresh
+            self.limitsOnly = limitsOnly
+            self.skipFlagProbes = skipFlagProbes
+        }
+    }
 
     package let step: Step
     package let nonce: String
+    package let usageOptions: UsageQueryOptions
     package let text: String
 
-    package init(_ step: Step, nonce: String) {
+    package init(_ step: Step, nonce: String, usageOptions: UsageQueryOptions = .init()) {
         self.step = step
         self.nonce = nonce
-        text = Self.text(for: step, nonce: nonce)
+        self.usageOptions = usageOptions
+        text = Self.text(for: step, nonce: nonce, usageOptions: usageOptions)
     }
 
     /// A user unit's `systemctl` under the runtime directory a login would
@@ -127,7 +142,7 @@ package struct HostHelperScript: Sendable, Equatable {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    private static func text(for step: Step, nonce: String) -> String {
+    private static func text(for step: Step, nonce: String, usageOptions: UsageQueryOptions) -> String {
         let lines: [String]
         switch step {
         case .probe: lines = probe
@@ -209,7 +224,8 @@ package struct HostHelperScript: Sendable, Equatable {
             lines = usageQuery(
                 timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
                 agyLimits: agyLimits, folder: "sessions", flag: "--session",
-                name: session, prepare: ["  mkdir -p -- \"$__h_target\" || return 1"], nonce: nonce)
+                name: session, prepare: ["  mkdir -p -- \"$__h_target\" || return 1"],
+                nonce: nonce, options: usageOptions)
         case .tmuxUsageQuery(let timeZone, let claudeLimits, let codexLimits, let agyLimits, let socket, let storedPaths):
             let prepare: [String] =
                 if let storedPaths, !storedPaths.isEmpty {
@@ -220,7 +236,7 @@ package struct HostHelperScript: Sendable, Equatable {
             lines = usageQuery(
                 timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
                 agyLimits: agyLimits, folder: "tmux", flag: "--tmux",
-                name: socket, prepare: prepare, nonce: nonce)
+                name: socket, prepare: prepare, nonce: nonce, options: usageOptions)
         case .refreshTmuxPaths(let socket, let storedPaths):
             lines = [
                 "LC_ALL=C; export LC_ALL",
@@ -244,7 +260,7 @@ package struct HostHelperScript: Sendable, Equatable {
             lines = usageQuery(
                 timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
                 agyLimits: agyLimits, folder: "rex", flag: "--rex",
-                name: nil, prepare: prepare, nonce: nonce)
+                name: nil, prepare: prepare, nonce: nonce, options: usageOptions)
         case .refreshRexSocket(let socketPath):
             if let stored = storedRexSocketText(path: socketPath) {
                 lines = [
@@ -351,10 +367,20 @@ package struct HostHelperScript: Sendable, Equatable {
     private static func usageQuery(
         timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool,
         folder: String, flag: String, name: String?,
-        prepare: [String], nonce: String
+        prepare: [String], nonce: String, options: UsageQueryOptions
     ) -> [String] {
         let missing = "printf '%s\\n' '{\"version\":1,\"runtime\":\"missing\"}'"
-        let flags = claudeLimits ? " --claude-limits" : ""
+        var flags = claudeLimits ? " --claude-limits" : ""
+        if options.limitsOnly {
+            flags += " --limits-only"
+            if !codexLimits { flags += " --no-codex-limits" }
+            if !agyLimits { flags += " --no-agy-limits" }
+            if options.forceRefresh { flags += " --refresh" }
+        } else if options.skipFlagProbes {
+            if !codexLimits { flags += " --no-codex-limits" }
+            if !agyLimits { flags += " --no-agy-limits" }
+            if options.forceRefresh { flags += " --refresh" }
+        }
         let targetFlag = name.map { "\(flag) \(quote($0))" } ?? flag
         let query = "\"$__h_app/usage-query.js\" --tz \(quote(timeZone)) \(targetFlag)\(flags)"
         let targetLine =
@@ -366,7 +392,15 @@ package struct HostHelperScript: Sendable, Equatable {
         var setupExtra: [String] = []
         let runRecorded: [String]
         let runService: [String]
-        if codexLimits && agyLimits {
+        if options.limitsOnly {
+            if !options.skipFlagProbes {
+                setupExtra.append(
+                    "  grep -q 'limits-only' \"$__h_app/usage-query.js\" 2>/dev/null || { printf '\(Self.limitsOnlyUnsupportedLine)\\n'; return 0; }"
+                )
+            }
+            runRecorded = ["  \"$__h_node\" \(query)"]
+            runService = ["      \"$__h_service_node\" \(query)"]
+        } else if options.skipFlagProbes || (codexLimits && agyLimits && !options.forceRefresh) {
             runRecorded = ["  \"$__h_node\" \(query)"]
             runService = ["      \"$__h_service_node\" \(query)"]
         } else {
@@ -379,6 +413,11 @@ package struct HostHelperScript: Sendable, Equatable {
             if !agyLimits {
                 setupExtra.append(
                     "  grep -q 'no-agy-limits' \"$__h_app/usage-query.js\" 2>/dev/null && __h_extra=\"$__h_extra --no-agy-limits\""
+                )
+            }
+            if options.forceRefresh {
+                setupExtra.append(
+                    "  grep -q 'limits-only' \"$__h_app/usage-query.js\" 2>/dev/null && __h_extra=\"$__h_extra --refresh\""
                 )
             }
             runRecorded = ["  \"$__h_node\" \(query)$__h_extra"]
@@ -403,15 +442,6 @@ package struct HostHelperScript: Sendable, Equatable {
         ] + setupExtra + runRecorded + [
             "  __h_result=$?",
             "  case \"$__h_result\" in 126|127) ;; *) return \"$__h_result\" ;; esac",
-            // The record names the binary the Helper started on, while the
-            // service can name a manager's link that now leads to another one,
-            // or the Node.js a Repair chose. That one runs the query until the
-            // Helper starts on it and records it: a Repair restarts the Helper,
-            // while one still running on a removed binary records that binary
-            // again each time it reaches the core, until its next start. A
-            // service on the same lost Node.js never will. Only the query runs
-            // here: the Helper starts its background refresh on the recorded
-            // binary, so that refresh fails until then (ADR 0033).
             "  case \"$(uname -s)\" in",
             "  Darwin) __h_service_node=$(launchctl print \"user/$(id -u)/\(HostHelperLaunchAgent.label)\" 2>/dev/null | \(programOfPrint)) ;;",
             "  *) case \"$XDG_CONFIG_HOME\" in /*) __h_config=\"$XDG_CONFIG_HOME\";; *) __h_config=\"$HOME/.config\";; esac",
@@ -430,6 +460,7 @@ package struct HostHelperScript: Sendable, Equatable {
             "__h_usage",
             "__h_result=$?",
             "printf '\\n%s:%s\\n' \(quote("__HEELER_USAGE_END_\(nonce)")) \"$__h_result\"",
+            "printf '%s:%s\\n' \(quote("__HEELER_USAGE_DIR_\(nonce)")) \"$__h_target\"",
             ") | head -c 1048576",
         ]
     }

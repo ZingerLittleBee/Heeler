@@ -235,7 +235,7 @@ test("cached windows expire per query and null reset windows stay current", asyn
   assert.equal(f.requests().length, 2);
 });
 
-test("opting in during a disabled worker schedules Claude after that worker finishes", async t => {
+test("opting in during a disabled worker schedules Claude immediately without waiting for the scan", async t => {
   const f = fixture(t);
   const directory = join(f.env.CLAUDE_CONFIG_DIR, "projects", "one");
   mkdirSync(directory, { recursive: true });
@@ -246,10 +246,11 @@ test("opting in during a disabled worker schedules Claude after that worker fini
   assert.equal(existsSync(join(f.root, "held")), true);
   const midway = f.query();
   assert.equal(midway.refreshing, true);
-  // Limits are read after the scan; until then neither program is reported missing.
-  for (const program of midway.programs) assert.deepEqual(program.usageLimits, { state: "unavailable", reason: "notReadYet" });
   assert.deepEqual(reading(f.query(false)), { state: "disabled" });
-  assert.equal(f.requests().length, 0);
+  for (let i = 0; i < 100 && f.requests().length < 2; i++) await sleep(10);
+  assert.equal(f.requests().length, 2);
+  assert.equal(reading(f.query()).state, "ok");
+  assert.deepEqual(reading(f.query(false)), { state: "disabled" });
   rmSync(join(f.root, "hold"));
   assert.equal(reading(await f.finish()).state, "ok");
   assert.equal(f.requests().length, 2);
@@ -382,7 +383,7 @@ test("on macOS each Account is read through the action, which refuses a director
   const second = withAccount(f);
   assert.deepEqual(accountLimits(await f.finish()).map(limits => limits?.state), ["ok", "ok", undefined]);
   assert.equal(readFileSync(join(f.root, "herdr-invocations"), "utf8").trim().split("\n").length, 2);
-  assert.deepEqual(f.requests().map(request => request.configDir), [null, null, second, second]);
+  assert.deepEqual(f.requests().map(request => request.configDir).sort((a, b) => (a ?? "").localeCompare(b ?? "")), [null, null, second, second]);
   const answer = directory => {
     writeFileSync(join(f.cache(), "claude-request.json"), JSON.stringify({ token: "refused", version: null, directory }));
     const result = spawnSync(process.execPath, [join(plugin, "src/usage-claude-action.js")], {

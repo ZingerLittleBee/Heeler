@@ -10,26 +10,34 @@ try {
       "claude-limits": { type: "boolean", default: false },
       "no-codex-limits": { type: "boolean", default: false },
       "no-agy-limits": { type: "boolean", default: false },
+      "limits-only": { type: "boolean", default: false },
+      refresh: { type: "boolean", default: false },
     },
     allowPositionals: false,
   });
   const configDirectory = process.env.HERDR_PLUGIN_CONFIG_DIR;
+  const socketEnv = process.env.HERDR_SOCKET_PATH ? { HERDR_SOCKET_PATH: process.env.HERDR_SOCKET_PATH } : {};
   console.log(JSON.stringify(usageReport({
     timeZone: values.tz,
     claudeLimits: values["claude-limits"],
     codexLimits: !values["no-codex-limits"],
     agyLimits: !values["no-agy-limits"],
+    limitsOnly: values["limits-only"],
+    forceRefresh: values.refresh,
     runtimeDirectory: configDirectory,
     accountDirectory: configDirectory,
     worker: {
       path: fileURLToPath(new URL("./usage-worker.js", import.meta.url)),
       args: ["--config", configDirectory],
-      // The worker asks this herdr server to read Claude Code's limits.
-      env: process.env.HERDR_SOCKET_PATH ? { HERDR_SOCKET_PATH: process.env.HERDR_SOCKET_PATH } : {},
+      env: socketEnv,
+    },
+    limitsWorker: {
+      path: fileURLToPath(new URL("./usage-limits-worker.js", import.meta.url)),
+      args: ["--config", configDirectory],
+      env: socketEnv,
     },
   })));
 } catch {
-  // Never echo arguments or Host configuration into the response.
   console.error("usage-query: invalid query");
   process.exitCode = 1;
 }

@@ -38,7 +38,9 @@ struct AgentUsageLimitChip: Identifiable, Equatable {
     static func chips(in scope: AgentUsageScope, now: Date = .now) -> [Self] {
         let groups = scope.included.flatMap { host -> [[Self]] in
             let chips = AgentUsageLimitsCard.readings(for: host.report).compactMap { card in
-                chip(card, hostID: host.id, hostName: host.name, isRefreshing: host.isRefreshingLimits, now: now)
+                chip(
+                    card, hostID: host.id, hostName: host.name,
+                    isRefreshing: host.isRefreshingLimits(for: card.program), now: now)
             }
             return chips.contains { $0.account != nil } ? [chips] : chips.map { [$0] }
         }
@@ -91,7 +93,7 @@ struct AgentUsageLimitChip: Identifiable, Equatable {
                 resetsAt = AgentUsageLimitsView.date(tightest.resetsAt)
                 isLoading = false
             } else if (limits.state == "unavailable" && limits.reason == "notReadYet")
-                || (isRefreshing && limits.reason != "singleSignIn")
+                || (isRefreshing && !limits.isKnownUnavailable)
             {
                 percent = nil
                 title = String(localized: "Reading…")
@@ -775,7 +777,9 @@ struct AgentUsageHostLimits: View {
     var style = AgentUsageLimitsView.Style.rows
 
     var body: some View {
-        if case .available(let report) = entry.store.state, entry.isConnected, !entry.store.isInitialLoading {
+        if case .available(let report) = entry.store.state, entry.isConnected,
+            (!entry.store.isInitialLoading || report.hasReadyLimits)
+        {
             let cards = AgentUsageLimitsCard.readings(for: report)
             ForEach(Array(cards.enumerated()), id: \.element.id) { @Sendable index, card in
                 MainActorContent { section(card, isFirst: index == 0) }
@@ -811,7 +815,7 @@ struct AgentUsageHostLimits: View {
                     AgentUsageProgramTitle(program: program, account: account, plan: limits.plan)
                     AgentUsageLimitsView(
                         program: program, limits: limits, showsTitle: false, style: style,
-                        isRefreshing: entry.reading.isRefreshingLimits)
+                        isRefreshing: entry.reading.isRefreshingLimits(for: program))
                 }
                 .padding(.vertical, 4)
             case .unread(_, let program, let account, let reason):

@@ -17,6 +17,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Speed up **Usage Limits** loading across Herdr TUI, herdr-core, tmux, and Rex Hosts by decoupling host-side limits refreshes from transcript scanning with progressive per-provider updates and batched macOS desktop probes, reading `limits-snapshot.json` directly over SFTP with a fast `--limits-only` fallback, pre-warming limits on Host connect, reusing ephemeral SSH connections across polls, and keeping cached unavailable states steady while refreshing.
 - Lower other apps' audio volume while **Voice Input** is recording and restore it when recording ends. (PR #1052)
 - Show the folder each directory sits in under its name in **Usage**'s **Directories** breakdown, with your home folder written as `~` and leading folders shortened to their first letter when the row is narrow, as in **Agents** (`~/D/worktree/Heeler`), so worktrees and same-named directories can be told apart instead of every row reading `/Users/…/Documen…`. (PR #1050)
 - Speed up sending messages from **Chat** across Herdr TUI, herdr-core, tmux, and Rex Hosts by prioritizing interactive SSH traffic, reducing background host polling and process inspection churn, parallelizing preflight checks with short-lived process identity caching, reusing warm tmux and herdr-core send handles, and avoiding false undelivered locks.

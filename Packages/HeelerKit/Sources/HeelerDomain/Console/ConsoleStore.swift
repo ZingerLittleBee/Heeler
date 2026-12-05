@@ -322,9 +322,11 @@ package final class ConsoleStore {
     /// desktop session, by its transport generation.
     @ObservationIgnored private var gitHubDesktopRoutes: [Host.ID: UInt64] = [:]
     @ObservationIgnored private var widgetUsageRefreshes: [Host.ID: (id: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var limitsPrewarmTasks: [Host.ID: (id: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var publishedUsageWidgetsInRebuild = false
     @ObservationIgnored private let integrationReadCache = HostIntegrationReadCache()
     private static let widgetUsageGraceDelay: Duration = .milliseconds(500)
+    private static let limitsPrewarmGraceDelay: Duration = .milliseconds(300)
     private static let warmTimelinePrefetchLimit = 3
     @ObservationIgnored private var catalog: [Host] = []
     @ObservationIgnored private let terminalBudget: TerminalRetentionBudget
@@ -612,6 +614,7 @@ package final class ConsoleStore {
             invalidateHostIntegrationCaches(for: id)
             hostAccountsStores.removeValue(forKey: id)
             widgetUsageRefreshes.removeValue(forKey: id)?.task.cancel()
+            limitsPrewarmTasks.removeValue(forKey: id)?.task.cancel()
             terminalSnapshotRevisions[id] = nil
             terminalTransportGenerations[id] = nil
             hostPlatforms[id] = nil
@@ -629,6 +632,10 @@ package final class ConsoleStore {
         }
         for host in hosts where projections[host.id] == nil {
             startProjection(for: host)
+        }
+        if isUsageEnabled {
+            AgentUsageDiskCache.defaultIfEnabled?.prehydrate(
+                hostIDs: hosts.filter(\.serverKind.hasHostIntegrations).map(\.id))
         }
         rebuild()
         if !publishedUsageWidgetsInRebuild, hostsOutOfSight != nil || !catalog.isEmpty {
@@ -707,8 +714,8 @@ package final class ConsoleStore {
             reconcileAgyAnnotationTitles()
             reconcilePendingTitleRenames()
             guard revalidating else {
-                // A core Host with no connection never reports coming up.
                 refreshStaleWidgetUsage()
+                prewarmUsageLimits()
                 return
             }
             // Every Host, not only one the user has navigated to: recovery
@@ -727,9 +734,8 @@ package final class ConsoleStore {
                     group.addTask { await projection.revalidate() }
                 }
             }
-            // A connection held through the absence never reports coming
-            // up, so the widgets' figures are checked here as well.
             refreshStaleWidgetUsage()
+            prewarmUsageLimits()
         }
     }
 
@@ -743,6 +749,8 @@ package final class ConsoleStore {
             coreHostMemory.flush()
             for refresh in widgetUsageRefreshes.values { refresh.task.cancel() }
             widgetUsageRefreshes.removeAll()
+            for prewarm in limitsPrewarmTasks.values { prewarm.task.cancel() }
+            limitsPrewarmTasks.removeAll()
             cancelAllPendingTitleRenameWork()
             for store in chatStores.values { store.suspend() }
             for session in composerSessions.values { session.didSuspend() }
@@ -3503,6 +3511,7 @@ package final class ConsoleStore {
             publishUsageWidgets()
             publishedUsageWidgetsInRebuild = true
             refreshStaleWidgetUsage()
+            prewarmUsageLimits()
         } else if nextWidgetReadable != previousWidgetReadable {
             refreshStaleWidgetUsage()
         }
@@ -3934,14 +3943,15 @@ package final class ConsoleStore {
     package func agentUsageStore(for hostID: Host.ID) -> AgentUsageStore {
         if let store = agentUsageStores[hostID] { return store }
         let cache = integrationReadCache
-        let store = AgentUsageStore(hostID: hostID, reader: .init { [weak self] timeZone, claudeLimits, codexLimits, agyLimits in
+        let diskCache = AgentUsageDiskCache.defaultIfEnabled
+        let readFull: @MainActor (String, Bool, Bool, Bool, Bool) async throws -> AgentUsageStore.Reading = { [weak self] timeZone, claudeLimits, codexLimits, agyLimits, forceRefresh in
             guard let self else { throw TransportError.cancelled }
             if let host = self.coreHost(hostID) {
                 return try await self.withCoreConnection(host) { transport in
                     try await AgentUsageStore.reading(
                         overHelper: transport.hostHelperHost, session: host.sessionName,
                         timeZone: timeZone, claudeLimits: claudeLimits,
-                        codexLimits: codexLimits, agyLimits: agyLimits)
+                        codexLimits: codexLimits, agyLimits: agyLimits, forceRefresh: forceRefresh)
                 }
             }
             if let host = self.tmuxHost(hostID) {
@@ -3949,7 +3959,8 @@ package final class ConsoleStore {
                     try await AgentUsageStore.reading(
                         overHelper: transport.hostHelperHost, tmuxSocket: host.tmuxSocketName,
                         tmuxPaths: host.storedTmuxPaths, timeZone: timeZone,
-                        claudeLimits: claudeLimits, codexLimits: codexLimits, agyLimits: agyLimits)
+                        claudeLimits: claudeLimits, codexLimits: codexLimits, agyLimits: agyLimits,
+                        forceRefresh: forceRefresh)
                 }
             }
             if let host = self.rexHost(hostID) {
@@ -3957,7 +3968,7 @@ package final class ConsoleStore {
                     try await AgentUsageStore.reading(
                         overHelper: helperHost, rexSocket: rexSocket,
                         timeZone: timeZone, claudeLimits: claudeLimits,
-                        codexLimits: codexLimits, agyLimits: agyLimits)
+                        codexLimits: codexLimits, agyLimits: agyLimits, forceRefresh: forceRefresh)
                 }
             }
             let generation =
@@ -3967,13 +3978,108 @@ package final class ConsoleStore {
             return try await self.withNotificationTransport(for: hostID) { transport in
                 try await AgentUsageStore.reading(
                     over: transport, timeZone: timeZone, claudeLimits: claudeLimits,
-                    codexLimits: codexLimits, agyLimits: agyLimits,
+                    codexLimits: codexLimits, agyLimits: agyLimits, forceRefresh: forceRefresh,
                     cachedPlugin: cachedPlugin,
                     onPluginResolved: { plugin in
                         await cache.storeResolvedPlugin(plugin, for: pluginKey)
                     })
             }
-        }, limits: usageSettings.choice(for: usageRecordIDs(sharingHostWith: hostID)).limits)
+        }
+        let limitsReader = AgentUsageStore.LimitsReader(
+            readSnapshot: { [weak self] in
+                guard let self else { throw TransportError.cancelled }
+                if let host = self.coreHost(hostID) {
+                    return try await self.withCoreConnection(host) { transport in
+                        try await AgentUsageStore.readLimitsSnapshot(
+                            overHelper: transport.hostHelperHost,
+                            files: HostHelperFiles(host: transport.hostHelperHost, session: host.sessionName),
+                            hostID: hostID, cache: diskCache)
+                    }
+                }
+                if let host = self.tmuxHost(hostID) {
+                    return try await self.withTmuxConnection(host) { transport in
+                        try await AgentUsageStore.readLimitsSnapshot(
+                            overHelper: transport.hostHelperHost,
+                            files: HostHelperFiles(
+                                host: transport.hostHelperHost, tmuxSocket: host.tmuxSocketName,
+                                tmuxPaths: host.storedTmuxPaths),
+                            hostID: hostID, cache: diskCache)
+                    }
+                }
+                if let host = self.rexHost(hostID) {
+                    return try await self.withRexHelperConnection(host) { helperHost, _, rexSocket in
+                        try await AgentUsageStore.readLimitsSnapshot(
+                            overHelper: helperHost,
+                            files: HostHelperFiles(host: helperHost, rexSocket: rexSocket),
+                            hostID: hostID, cache: diskCache)
+                    }
+                }
+                return try await self.withNotificationTransport(for: hostID) { transport in
+                    try await AgentUsageStore.readLimitsSnapshot(
+                        over: transport, hostID: hostID, cache: diskCache)
+                }
+            },
+            readLimitsOnly: { [weak self] timeZone, claudeLimits, codexLimits, agyLimits, forceRefresh in
+                guard let self else { throw TransportError.cancelled }
+                if let host = self.coreHost(hostID) {
+                    return try await self.withCoreConnection(host) { transport in
+                        try await AgentUsageStore.readLimitsOnly(
+                            overHelper: transport.hostHelperHost,
+                            files: HostHelperFiles(host: transport.hostHelperHost, session: host.sessionName),
+                            timeZone: timeZone, claudeLimits: claudeLimits,
+                            codexLimits: codexLimits, agyLimits: agyLimits,
+                            forceRefresh: forceRefresh, hostID: hostID, cache: diskCache)
+                    }
+                }
+                if let host = self.tmuxHost(hostID) {
+                    return try await self.withTmuxConnection(host) { transport in
+                        try await AgentUsageStore.readLimitsOnly(
+                            overHelper: transport.hostHelperHost,
+                            files: HostHelperFiles(
+                                host: transport.hostHelperHost, tmuxSocket: host.tmuxSocketName,
+                                tmuxPaths: host.storedTmuxPaths),
+                            timeZone: timeZone, claudeLimits: claudeLimits,
+                            codexLimits: codexLimits, agyLimits: agyLimits,
+                            forceRefresh: forceRefresh, hostID: hostID, cache: diskCache)
+                    }
+                }
+                if let host = self.rexHost(hostID) {
+                    return try await self.withRexHelperConnection(host) { helperHost, _, rexSocket in
+                        try await AgentUsageStore.readLimitsOnly(
+                            overHelper: helperHost,
+                            files: HostHelperFiles(host: helperHost, rexSocket: rexSocket),
+                            timeZone: timeZone, claudeLimits: claudeLimits,
+                            codexLimits: codexLimits, agyLimits: agyLimits,
+                            forceRefresh: forceRefresh, hostID: hostID, cache: diskCache)
+                    }
+                }
+                let generation =
+                    self.hostConnectionGenerations[hostID] ?? self.projections[hostID]?.transportGeneration ?? 0
+                let pluginKey = HostIntegrationReadCache.PluginKey(hostID: hostID, generation: generation)
+                let cachedPlugin = await cache.resolvedPlugin(for: pluginKey)
+                return try await self.withNotificationTransport(for: hostID) { transport in
+                    try await AgentUsageStore.readLimitsOnly(
+                        over: transport, timeZone: timeZone, claudeLimits: claudeLimits,
+                        codexLimits: codexLimits, agyLimits: agyLimits, forceRefresh: forceRefresh,
+                        hostID: hostID, cache: diskCache, cachedPlugin: cachedPlugin,
+                        onPluginResolved: { plugin in
+                            await cache.storeResolvedPlugin(plugin, for: pluginKey)
+                        })
+                }
+            },
+            readFull: readFull,
+            withSession: { body in
+                await UsageConnectionSession.run(body)
+            })
+        let store = AgentUsageStore(
+            hostID: hostID,
+            reader: .init { timeZone, claudeLimits, codexLimits, agyLimits in
+                try await readFull(timeZone, claudeLimits, codexLimits, agyLimits, false)
+            },
+            limits: usageSettings.choice(for: usageRecordIDs(sharingHostWith: hostID)).limits,
+            diskCache: diskCache,
+            limitsReader: limitsReader,
+            freshnessTTL: AgentUsageStore.autoRefreshFreshnessTTL)
         store.onInvalidateCache = {
             Task { await cache.invalidate(hostID: hostID) }
         }
@@ -4000,6 +4106,7 @@ package final class ConsoleStore {
         applyUsageChoice(choice, to: records)
         publishUsageWidgets()
         refreshStaleWidgetUsage()
+        prewarmUsageLimits()
     }
 
     private func applyUsageChoice(_ choice: AgentUsageHostChoice, to records: [Host.ID]) {
@@ -4008,6 +4115,7 @@ package final class ConsoleStore {
                 agentUsageStores[id]?.limits = choice.limits
             } else {
                 widgetUsageRefreshes.removeValue(forKey: id)?.task.cancel()
+                limitsPrewarmTasks.removeValue(forKey: id)?.task.cancel()
                 agentUsageStores.removeValue(forKey: id)?.invalidate()
             }
         }
@@ -4145,11 +4253,14 @@ package final class ConsoleStore {
         if !enabled {
             for refresh in widgetUsageRefreshes.values { refresh.task.cancel() }
             widgetUsageRefreshes.removeAll()
+            for prewarm in limitsPrewarmTasks.values { prewarm.task.cancel() }
+            limitsPrewarmTasks.removeAll()
             for store in agentUsageStores.values { store.invalidate() }
             agentUsageStores.removeAll()
         }
         publishUsageWidgets()
         refreshStaleWidgetUsage()
+        prewarmUsageLimits()
     }
 
     package var isGitHubEnabled: Bool { gitHub.settings.isEnabled }
@@ -4244,6 +4355,32 @@ package final class ConsoleStore {
                 }
                 widgetUsageRefreshes[id] = (refresh, task)
             }
+        }
+    }
+
+    private func prewarmUsageLimits() {
+        guard isActive, isUsageEnabled else { return }
+        for host in AgentUsageHost.grouped(usageCatalog) {
+            let record = usageRecord(of: host)
+            let id = record.id
+            guard hostStatuses[id] == .connected,
+                limitsPrewarmTasks[id] == nil,
+                agentUsageStores[id]?.isLoading != true
+            else { continue }
+            let token = UUID()
+            let task = Task { [weak self] in
+                defer {
+                    if self?.limitsPrewarmTasks[id]?.id == token { self?.limitsPrewarmTasks[id] = nil }
+                }
+                guard let self, !Task.isCancelled else { return }
+                await self.yieldToForegroundChatLoad(on: id)
+                try? await Task.sleep(for: Self.limitsPrewarmGraceDelay)
+                guard !Task.isCancelled, self.isActive, self.isUsageEnabled,
+                    self.hostStatuses[id] == .connected
+                else { return }
+                await self.agentUsageStore(for: id).prewarmLimits()
+            }
+            limitsPrewarmTasks[id] = (token, task)
         }
     }
 
@@ -5761,7 +5898,22 @@ extension ConsoleStore: NotificationTransportProvider {
                 helperHost: live.helperHost, services: live.services, socket: live.socket,
                 ephemeralTransport: nil)
         }
+        if let usageSession = UsageConnectionSession.current,
+            let existing = await usageSession.rexLink(for: host.id)
+        {
+            return ResolvedRexHelperLink(
+                helperHost: existing.helperHost, services: existing.services, socket: existing.socket,
+                ephemeralTransport: nil)
+        }
         let transport = try await connectCore(host)
+        if let usageSession = UsageConnectionSession.current {
+            await usageSession.storeRex(
+                helperHost: transport.hostHelperHost, services: transport.hostServices,
+                socket: fallbackSocket, transport: transport, for: host.id)
+            return ResolvedRexHelperLink(
+                helperHost: transport.hostHelperHost, services: transport.hostServices,
+                socket: fallbackSocket, ephemeralTransport: nil)
+        }
         return ResolvedRexHelperLink(
             helperHost: transport.hostHelperHost, services: transport.hostServices,
             socket: fallbackSocket, ephemeralTransport: transport)
@@ -5800,7 +5952,17 @@ extension ConsoleStore: NotificationTransportProvider {
         {
             return (live, false)
         }
-        return (try await connectCore(host), true)
+        if let usageSession = UsageConnectionSession.current,
+            let existing = await usageSession.core(for: host.id)
+        {
+            return (existing, false)
+        }
+        let transport = try await connectCore(host)
+        if let usageSession = UsageConnectionSession.current {
+            await usageSession.storeCore(transport, for: host.id)
+            return (transport, false)
+        }
+        return (transport, true)
     }
 
     fileprivate func withCoreConnection<Value: Sendable>(
@@ -5836,7 +5998,17 @@ extension ConsoleStore: NotificationTransportProvider {
         {
             return (live, false)
         }
-        return (try await connectTmux(host), true)
+        if let usageSession = UsageConnectionSession.current,
+            let existing = await usageSession.tmux(for: host.id)
+        {
+            return (existing, false)
+        }
+        let transport = try await connectTmux(host)
+        if let usageSession = UsageConnectionSession.current {
+            await usageSession.storeTmux(transport, for: host.id)
+            return (transport, false)
+        }
+        return (transport, true)
     }
 
     fileprivate func withTmuxConnection<Value: Sendable>(
@@ -6304,6 +6476,32 @@ private struct CoalescingNotificationFiles: HostNotificationFiles {
             agyLimits: agyLimits, pluginRoot: pluginRoot)
     }
 
+    func readAgentUsage(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool,
+        forceRefresh: Bool, pluginRoot: String
+    ) async throws -> AgentUsageReport {
+        try await base.readAgentUsage(
+            timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
+            agyLimits: agyLimits, forceRefresh: forceRefresh, pluginRoot: pluginRoot)
+    }
+
+    func readUsageLimitsSnapshot(cachedRuntimeDirectory: String?) async throws -> AgentUsageLimitsSnapshot? {
+        try await base.readUsageLimitsSnapshot(cachedRuntimeDirectory: cachedRuntimeDirectory)
+    }
+
+    func readAgentUsageLimits(
+        timeZone: String, claudeLimits: Bool, codexLimits: Bool, agyLimits: Bool,
+        forceRefresh: Bool, pluginRoot: String
+    ) async throws -> AgentUsageLimitsSnapshot? {
+        try await base.readAgentUsageLimits(
+            timeZone: timeZone, claudeLimits: claudeLimits, codexLimits: codexLimits,
+            agyLimits: agyLimits, forceRefresh: forceRefresh, pluginRoot: pluginRoot)
+    }
+
+    func cachedUsageRuntimeDirectory() async -> String? {
+        await base.cachedUsageRuntimeDirectory()
+    }
+
     func readUsageAccountFile() async throws -> Data? {
         try await base.readUsageAccountFile()
     }
@@ -6324,5 +6522,90 @@ private struct CoalescingNotificationFiles: HostNotificationFiles {
 
     func removeSeenMarks(keyID: String) async throws {
         try await base.removeSeenMarks(keyID: keyID)
+    }
+}
+
+private actor UsageConnectionSession {
+    @TaskLocal static var current: UsageConnectionSession?
+
+    struct RexEntry: Sendable {
+        let helperHost: any HostHelperHost
+        let services: any HostServices
+        let socket: RexSocket?
+        let transport: any HerdrCoreTransport
+    }
+
+    private var coreTransports: [Host.ID: any HerdrCoreTransport] = [:]
+    private var tmuxTransports: [Host.ID: any TmuxTransport] = [:]
+    private var rexEntries: [Host.ID: RexEntry] = [:]
+
+    static func run(_ body: @MainActor () async -> Void) async {
+        if current != nil {
+            await body()
+            return
+        }
+        let session = UsageConnectionSession()
+        await $current.withValue(session) {
+            await body()
+        }
+        await session.closeAll()
+    }
+
+    func core(for hostID: Host.ID) async -> (any HerdrCoreTransport)? {
+        guard let transport = coreTransports[hostID] else { return nil }
+        if await transport.isConnected { return transport }
+        coreTransports.removeValue(forKey: hostID)
+        try? await transport.close()
+        return nil
+    }
+
+    func storeCore(_ transport: any HerdrCoreTransport, for hostID: Host.ID) async {
+        if let previous = coreTransports.updateValue(transport, forKey: hostID) {
+            try? await previous.close()
+        }
+    }
+
+    func tmux(for hostID: Host.ID) async -> (any TmuxTransport)? {
+        guard let transport = tmuxTransports[hostID] else { return nil }
+        if await transport.isConnected { return transport }
+        tmuxTransports.removeValue(forKey: hostID)
+        try? await transport.close()
+        return nil
+    }
+
+    func storeTmux(_ transport: any TmuxTransport, for hostID: Host.ID) async {
+        if let previous = tmuxTransports.updateValue(transport, forKey: hostID) {
+            try? await previous.close()
+        }
+    }
+
+    func rexLink(for hostID: Host.ID) async -> RexEntry? {
+        guard let entry = rexEntries[hostID] else { return nil }
+        if await entry.transport.isConnected { return entry }
+        rexEntries.removeValue(forKey: hostID)
+        try? await entry.transport.close()
+        return nil
+    }
+
+    func storeRex(
+        helperHost: any HostHelperHost, services: any HostServices, socket: RexSocket?,
+        transport: any HerdrCoreTransport, for hostID: Host.ID
+    ) async {
+        let entry = RexEntry(helperHost: helperHost, services: services, socket: socket, transport: transport)
+        if let previous = rexEntries.updateValue(entry, forKey: hostID) {
+            try? await previous.transport.close()
+        }
+    }
+
+    func closeAll() async {
+        let cores = Array(coreTransports.values)
+        let tmuxes = Array(tmuxTransports.values)
+        let rexes = Array(rexEntries.values)
+        coreTransports.removeAll()
+        tmuxTransports.removeAll()
+        rexEntries.removeAll()
+        for transport in cores { try? await transport.close() }
+        for transport in tmuxes { try? await transport.close() }
+        for entry in rexes { try? await entry.transport.close() }
     }
 }

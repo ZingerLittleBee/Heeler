@@ -33,7 +33,7 @@ struct AgentUsageScopeMenu: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        let scope = AgentUsageScope(readings: entries.map(\.reading))
+        let scope = AgentUsageScope.cached(for: entries.map(\.reading))
         Menu {
             Toggle(isOn: choosing(nil)) {
                 Label("All Hosts", systemImage: "square.stack.3d.up")
@@ -105,7 +105,7 @@ struct AgentUsageSidebar: View {
     private static let allHosts = "all"
 
     var body: some View {
-        let scope = AgentUsageScope(readings: entries.map(\.reading))
+        let scope = AgentUsageScope.cached(for: entries.map(\.reading))
         let total = scope.total(.last30Days)
         List(selection: selection) {
             Section {

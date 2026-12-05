@@ -1,4 +1,3 @@
-import os
 import SwiftUI
 
 /// Program-reported account windows, kept separate from the Host's token totals.
@@ -38,7 +37,7 @@ struct AgentUsageLimitsView: View {
 
     private func content(now: Date) -> some View {
         let showsLoading = (limits.state == "unavailable" && limits.reason == "notReadYet")
-            || (isRefreshing && limits.state != "disabled" && limits.reason != "singleSignIn"
+            || (isRefreshing && limits.state != "disabled" && !limits.isKnownUnavailable
                 && !((limits.state == "ok" || limits.state == "throttled") && hasLiveWindow(now: now)))
         return VStack(alignment: .leading, spacing: 8) {
             if showsTitle {
