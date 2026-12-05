@@ -3886,7 +3886,7 @@ final class AgentChatStore {
         let date = now()
         let interval = isVisible ? timing.agyBackgroundTaskScreenCheckVisible : timing.agyBackgroundTaskScreenCheckHidden
         let intervalElapsed = lastAgyScreenCheck.map { date.timeIntervalSince($0) >= interval } ?? true
-        let isAgentIdle = ChatAgentActivity(agent.status) == .idle
+        let isAgentIdle = ChatAgentActivity(agent.status) == .idle || agent.status == .error
         let hasTask = unresolved.contains { $0.id.hasPrefix("agy:task:") }
         let hasAgingTask = unresolved.contains { item in
             guard item.id.hasPrefix("agy:task:") else { return false }
