@@ -1,9 +1,8 @@
 import Foundation
 
 /// Resolves a Host's `SSHCredentials`: the device key (paired with an OpenSSH
-/// user certificate when explicitly assigned to a Certificate Profile or stored
-/// in the legacy unscoped slot), the RSA identity, or the Keychain-stored
-/// password. Secrets stay inside the stores; this type only hands them onward
+/// user certificate when assigned to a Certificate Profile), the RSA identity,
+/// or the Keychain-stored password. Secrets stay inside the stores; this type only hands them onward
 /// to the transport.
 package struct HostCredentialsProvider: Sendable {
     private let deviceKeys: DeviceKeyStore
@@ -53,16 +52,7 @@ package struct HostCredentialsProvider: Sendable {
                         profileID: assignedProfileID, profileName: profileName)
                 }
             }
-            // No profile assigned: check legacy unscoped certificate slot (failing closed on corrupt bytes),
-            // otherwise authenticate with the standard Device Key.
-            switch try deviceCertificates.loadStrict(for: nil, matching: key) {
-            case .valid(let legacyCert):
-                return try validatedCertificateCredential(legacyCert, key: key)
-            case .corrupt:
-                throw HostCredentialsError.deviceCertificateCorrupt(profileID: "", profileName: nil)
-            case .missing:
-                return .ed25519(key.privateKey)
-            }
+            return .ed25519(key.privateKey)
         case .rsaKey:
             return .rsaSHA512(try rsaKeys.loadOrCreate())
         case .password:
@@ -116,22 +106,15 @@ package struct HostCredentialsProvider: Sendable {
     }
 
     /// User-approved recovery for a corrupt Device Key. Replaces the key first, then clears
-    /// all certificates bound to the previous Device Key across every profile and the legacy slot.
+    /// every profile's certificate bound to the previous Device Key.
     package func replaceDeviceKey() throws -> DeviceKey {
         let replacement = try deviceKeys.replaceStoredKey()
         deviceCertificates.clearAll(profileIDs: allProfileIDsLookup())
         return replacement
     }
 
-    /// The optional OpenSSH user certificate currently bound to the Device Key for `profileID`
-    /// (or the legacy unscoped slot when `profileID == nil`).
-    package func deviceCertificate(for profileID: String? = nil) throws -> DeviceKeyCertificate? {
-        let key = try deviceKeys.loadOrCreate()
-        return try deviceCertificates.load(for: profileID, matching: key)
-    }
-
     /// Strict load status (`.valid`, `.missing`, `.corrupt`) for a profile's stored certificate.
-    package func deviceCertificateStatus(for profileID: String? = nil) throws -> DeviceKeyCertificateStore.LoadResult {
+    package func deviceCertificateStatus(for profileID: String) throws -> DeviceKeyCertificateStore.LoadResult {
         let key = try deviceKeys.loadOrCreate()
         return try deviceCertificates.loadStrict(for: profileID, matching: key)
     }
@@ -139,7 +122,7 @@ package struct HostCredentialsProvider: Sendable {
     /// Parses and stores an OpenSSH user certificate bound to the Device Key.
     package func saveDeviceCertificate(
         openSSHLine: String,
-        for profileID: String? = nil
+        for profileID: String
     ) throws -> DeviceKeyCertificate {
         let key = try deviceKeys.loadOrCreate()
         return try deviceCertificates.save(openSSHLine: openSSHLine, for: profileID, matching: key)
@@ -148,13 +131,8 @@ package struct HostCredentialsProvider: Sendable {
     /// Stores an already-validated OpenSSH user certificate bound to the Device Key.
     package func saveDeviceCertificate(
         _ certificate: DeviceKeyCertificate,
-        for profileID: String? = nil
+        for profileID: String
     ) throws {
         try deviceCertificates.save(certificate, for: profileID)
-    }
-
-    /// Removes any stored OpenSSH user certificate for `profileID`.
-    package func clearDeviceCertificate(for profileID: String? = nil) throws {
-        try deviceCertificates.clear(for: profileID)
     }
 }

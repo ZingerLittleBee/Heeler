@@ -16,8 +16,6 @@ struct HostAuthenticationSection: View {
 
     @State private var profileStore = SSHCertificateProfileStore.shared
     @State private var authorizedKeysLine: String?
-    @State private var deviceCertificate: DeviceKeyCertificate?
-    @State private var certificateError: String?
     @State private var rsaPublicKeyLine: String?
     @State private var didCopyKeyLine = false
     @State private var deviceKeyIsCorrupt = false
@@ -207,25 +205,6 @@ struct HostAuthenticationSection: View {
                 }
             }
             .accessibilityIdentifier("hosts.form.certificateProfile")
-        } else if let cert = deviceCertificate {
-            // Preserve continuity for users who pasted a legacy unscoped certificate under PR 1.
-            DeviceKeyCertificateDetailCard(certificate: cert)
-            Button {
-                pasteDeviceCertificate()
-            } label: {
-                Label {
-                    Text(
-                        cert.isValid() && !cert.isExpiringSoon()
-                            ? String(localized: "Replace OpenSSH Certificate")
-                            : String(localized: "Paste Renewed Certificate"))
-                } icon: {
-                    Image(systemName: "doc.on.clipboard")
-                        .font(.footnote)
-                }
-            }
-            Button("Remove OpenSSH Certificate", role: .destructive) {
-                clearDeviceCertificate()
-            }
         } else if certificateProfileID != nil {
             Button {
                 showingSSHIdentity = true
@@ -246,63 +225,19 @@ struct HostAuthenticationSection: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("hosts.form.setupSSHCertificate")
         }
-        if let certificateError {
-            Text(certificateError)
-                .font(.caption)
-                .foregroundStyle(.errorInk)
-        }
     }
 
     private func loadDeviceKey() {
         do {
             let key = try credentials.deviceKey()
             authorizedKeysLine = key.authorizedKeysLine(comment: "heeler")
-            deviceCertificate = try? credentials.deviceCertificate()
             deviceKeyIsCorrupt = false
         } catch DeviceKeyStoreError.storedKeyCorrupt {
             authorizedKeysLine = nil
-            deviceCertificate = nil
             deviceKeyIsCorrupt = true
         } catch {
             authorizedKeysLine = nil
-            deviceCertificate = nil
             deviceKeyIsCorrupt = false
-        }
-    }
-
-    private func pasteDeviceCertificate() {
-        certificateError = nil
-        guard
-            let pasted = UIPasteboard.general.string?
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-            !pasted.isEmpty
-        else {
-            certificateError = String(localized: "Clipboard is empty.")
-            return
-        }
-        do {
-            let key = try credentials.deviceKey()
-            let parsed = try DeviceKeyCertificate(openSSHLine: pasted, matching: key)
-            if case .expired(let expiredAt) = parsed.validity() {
-                certificateError = String(
-                    localized: "This certificate expired on \(DeviceKeyCertificate.formatTimestamp(expiredAt)). Paste a renewed certificate.")
-                return
-            }
-            deviceCertificate = try credentials.saveDeviceCertificate(openSSHLine: pasted)
-        } catch let error as DeviceKeyCertificateError {
-            certificateError = error.localizedDescription
-        } catch {
-            certificateError = String(localized: "Could not save certificate to Keychain.")
-        }
-    }
-
-    private func clearDeviceCertificate() {
-        certificateError = nil
-        do {
-            try credentials.clearDeviceCertificate()
-            deviceCertificate = nil
-        } catch {
-            certificateError = String(localized: "Could not remove certificate from Keychain.")
         }
     }
 
@@ -324,8 +259,6 @@ struct HostAuthenticationSection: View {
         do {
             let key = try credentials.replaceDeviceKey()
             authorizedKeysLine = key.authorizedKeysLine(comment: "heeler")
-            deviceCertificate = nil
-            certificateError = nil
             deviceKeyIsCorrupt = false
             didCopyKeyLine = false
         } catch {
@@ -341,98 +274,6 @@ struct HostAuthenticationSection: View {
             didCopyKeyLine = false
         } catch {
             rsaKeyReplacementError = String(localized: "The replacement could not be saved to the Keychain.")
-        }
-    }
-}
-
-/// Full certificate status block in Authentication settings, updating live so
-/// short-lived CA certificate expiry stays prominent.
-private struct DeviceKeyCertificateDetailCard: View {
-    let certificate: DeviceKeyCertificate
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
-            let date = context.date
-            let validity = certificate.validity(at: date)
-            let expiringSoon = certificate.isExpiringSoon(at: date)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    HStack(spacing: 5) {
-                        Image(systemName: icon(for: validity, expiringSoon: expiringSoon))
-                            .font(.footnote)
-                        Text(title(for: validity, expiringSoon: expiringSoon))
-                            .font(.subheadline.weight(.medium))
-                    }
-                    .foregroundStyle(tint(for: validity, expiringSoon: expiringSoon))
-                    Spacer(minLength: 8)
-                    Text(certificate.expirySummary(at: date))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(tint(for: validity, expiringSoon: expiringSoon))
-                }
-                switch validity {
-                case .valid:
-                    if let expiresAt = certificate.expiresAt {
-                        Text(String(localized: "Valid until \(DeviceKeyCertificate.formatTimestamp(expiresAt))"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                case .notYetValid(let validAfter):
-                    Text(String(localized: "Valid from \(DeviceKeyCertificate.formatTimestamp(validAfter))"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                case .expired(let expiredAt):
-                    Text(
-                        String(localized: "Expired \(DeviceKeyCertificate.formatTimestamp(expiredAt)). Device Key connections will fail until you paste a renewed certificate or remove this one."))
-                        .font(.caption)
-                        .foregroundStyle(.errorInk)
-                }
-                if !certificate.keyID.isEmpty {
-                    Text(String(localized: "ID: \(certificate.keyID)"))
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                }
-                if !certificate.validPrincipals.isEmpty {
-                    Text(String(localized: "Principals: \(certificate.validPrincipals.joined(separator: ", "))"))
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 2)
-        }
-    }
-
-    private func title(for validity: DeviceKeyCertificate.Validity, expiringSoon: Bool) -> String {
-        switch validity {
-        case .valid:
-            expiringSoon
-                ? String(localized: "Certificate Expiring Soon")
-                : String(localized: "OpenSSH Certificate")
-        case .notYetValid:
-            String(localized: "Certificate Not Valid Yet")
-        case .expired:
-            String(localized: "Certificate Expired")
-        }
-    }
-
-    private func icon(for validity: DeviceKeyCertificate.Validity, expiringSoon: Bool) -> String {
-        switch validity {
-        case .valid:
-            expiringSoon ? "clock.badge.exclamationmark" : "checkmark.seal.fill"
-        case .notYetValid:
-            "clock"
-        case .expired:
-            "exclamationmark.triangle.fill"
-        }
-    }
-
-    private func tint(for validity: DeviceKeyCertificate.Validity, expiringSoon: Bool) -> Color {
-        switch validity {
-        case .valid:
-            expiringSoon ? .orange : .green
-        case .notYetValid:
-            .orange
-        case .expired:
-            .errorInk
         }
     }
 }

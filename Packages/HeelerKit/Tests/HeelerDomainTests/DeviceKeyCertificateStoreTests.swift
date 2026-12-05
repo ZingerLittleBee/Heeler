@@ -19,24 +19,23 @@ struct DeviceKeyCertificateStoreTests {
         let certStore = DeviceKeyCertificateStore(secrets: secrets)
         let key = try keyStore.loadOrCreate()
 
-        #expect(try certStore.load(matching: key) == nil)
+        #expect(try certStore.loadStrict(for: "lab", matching: key) == .missing)
 
         let line = makeCertificateLine(
             publicKeyRaw: key.privateKey.publicKey.rawRepresentation,
             keyID: "alex@mini",
             principals: ["alex"])
-        let saved = try certStore.save(openSSHLine: line, matching: key)
-        let loaded = try certStore.load(matching: key)
+        let saved = try certStore.save(openSSHLine: line, for: "lab", matching: key)
 
-        #expect(loaded == saved)
-        #expect(loaded?.keyID == "alex@mini")
+        #expect(try certStore.loadStrict(for: "lab", matching: key) == .valid(saved))
+        #expect(saved.keyID == "alex@mini")
+        #expect(try certStore.loadStrict(for: "other", matching: key) == .missing)
 
-        // A different Device Key never picks up another key's certificate.
         let otherKey = DeviceKey(privateKey: Curve25519.Signing.PrivateKey())
-        #expect(try certStore.load(matching: otherKey) == nil)
+        #expect(try certStore.loadStrict(for: "lab", matching: otherKey) == .corrupt)
 
-        try certStore.clear()
-        #expect(try certStore.load(matching: key) == nil)
+        try certStore.clear(for: "lab")
+        #expect(try certStore.loadStrict(for: "lab", matching: key) == .missing)
     }
 
     @Test func credentialsProviderUsesValidCertificateAndFailsExplicitlyWhenExpired() throws {
@@ -49,53 +48,47 @@ struct DeviceKeyCertificateStoreTests {
             deviceKeys: DeviceKeyStore(secrets: secrets),
             rsaKeys: RSAKeyStore(secrets: secrets),
             secrets: secrets,
-            now: { currentDate.value })
-        let host = Host(name: "Box", address: "box.local", username: "dev", authMethod: .deviceKey)
+            now: { currentDate.value },
+            allProfileIDsLookup: { ["lab"] },
+            profileNameLookup: { _ in nil })
+        let plain = Host(name: "Box", address: "box.local", username: "dev", authMethod: .deviceKey)
+        let assigned = Host(
+            name: "Box", address: "box.local", username: "dev", authMethod: .deviceKey,
+            certificateProfileID: "lab")
 
-        // Without a certificate, Device Key uses raw Ed25519.
-        if case .ed25519 = try provider.credentials(for: host) {
-            // expected
-        } else {
-            Issue.record("Expected raw .ed25519 credentials before installing a certificate")
+        #expect(throws: HostCredentialsError.deviceCertificateMissing(profileID: "lab")) {
+            _ = try provider.credentials(for: assigned)
         }
 
-        // Install a certificate valid from [start, end).
         let key = try provider.deviceKey()
         let line = makeCertificateLine(
             publicKeyRaw: key.privateKey.publicKey.rawRepresentation,
             validAfter: start,
             validBefore: end)
-        let saved = try provider.saveDeviceCertificate(openSSHLine: line)
+        let saved = try provider.saveDeviceCertificate(openSSHLine: line, for: "lab")
 
-        // Inside the validity window -> returns .ed25519Certificate with the wire blob.
-        if case .ed25519Certificate(_, let blob) = try provider.credentials(for: host) {
+        if case .ed25519Certificate(_, let blob) = try provider.credentials(for: assigned) {
             #expect(blob == saved.wireBlob)
         } else {
             Issue.record("Expected .ed25519Certificate while certificate is valid")
         }
+        if case .ed25519 = try provider.credentials(for: plain) {
+        } else {
+            Issue.record("A Host without a Certificate Profile must keep the raw Device Key")
+        }
 
-        // Before validAfter -> throws explicit notYetValid error (never silently falls back).
         currentDate.value = Date(timeIntervalSince1970: TimeInterval(start - 30))
         #expect(throws: HostCredentialsError.deviceCertificateNotYetValid(
             validAfter: Date(timeIntervalSince1970: TimeInterval(start))))
         {
-            _ = try provider.credentials(for: host)
+            _ = try provider.credentials(for: assigned)
         }
 
-        // At/after validBefore -> throws explicit expired error (never silently falls back).
         currentDate.value = Date(timeIntervalSince1970: TimeInterval(end + 10))
         #expect(throws: HostCredentialsError.deviceCertificateExpired(
             expiredAt: Date(timeIntervalSince1970: TimeInterval(end))))
         {
-            _ = try provider.credentials(for: host)
-        }
-
-        // Clearing the certificate restores raw .ed25519 authentication.
-        try provider.clearDeviceCertificate()
-        if case .ed25519 = try provider.credentials(for: host) {
-            // expected
-        } else {
-            Issue.record("Expected raw .ed25519 after clearing certificate")
+            _ = try provider.credentials(for: assigned)
         }
     }
 
@@ -104,16 +97,19 @@ struct DeviceKeyCertificateStoreTests {
         let provider = HostCredentialsProvider(
             deviceKeys: DeviceKeyStore(secrets: secrets),
             rsaKeys: RSAKeyStore(secrets: secrets),
-            secrets: secrets)
+            secrets: secrets,
+            allProfileIDsLookup: { ["lab"] },
+            profileNameLookup: { _ in nil })
         let original = try provider.deviceKey()
-        _ = try provider.saveDeviceCertificate(
-            openSSHLine: makeCertificateLine(publicKeyRaw: original.privateKey.publicKey.rawRepresentation))
+        let saved = try provider.saveDeviceCertificate(
+            openSSHLine: makeCertificateLine(publicKeyRaw: original.privateKey.publicKey.rawRepresentation),
+            for: "lab")
 
-        #expect(try provider.deviceCertificate() != nil)
+        #expect(try provider.deviceCertificateStatus(for: "lab") == .valid(saved))
 
         let replacement = try provider.replaceDeviceKey()
         #expect(replacement.openSSHPublicKey != original.openSSHPublicKey)
-        #expect(try provider.deviceCertificate() == nil)
+        #expect(try provider.deviceCertificateStatus(for: "lab") == .missing)
     }
 
     @Test func expiredAndNotYetValidErrorsMapToNonRetryableClearPresentations() {
@@ -198,15 +194,20 @@ struct DeviceKeyCertificateStoreTests {
             deviceKeys: DeviceKeyStore(secrets: secrets),
             rsaKeys: RSAKeyStore(secrets: secrets),
             secrets: secrets,
-            now: { expiredAt.addingTimeInterval(60) })
+            now: { expiredAt.addingTimeInterval(60) },
+            allProfileIDsLookup: { ["lab"] },
+            profileNameLookup: { _ in nil })
         let key = try provider.deviceKey()
         _ = try provider.saveDeviceCertificate(
             openSSHLine: makeCertificateLine(
                 publicKeyRaw: key.privateKey.publicKey.rawRepresentation,
                 validAfter: 1_700_000_000,
-                validBefore: 1_700_003_600))
+                validBefore: 1_700_003_600),
+            for: "lab")
 
-        let host = Host(name: "Box", address: "box.local", username: "dev", authMethod: .deviceKey)
+        let host = Host(
+            name: "Box", address: "box.local", username: "dev", authMethod: .deviceKey,
+            certificateProfileID: "lab")
         let store = HostOnboardingStore(
             host: host,
             connector: FailingConnector(),

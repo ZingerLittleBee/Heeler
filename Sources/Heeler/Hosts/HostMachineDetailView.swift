@@ -613,9 +613,12 @@ struct HostMachineDetailView: View {
             deviceCertificateStatus = .missing
             return
         }
-        let assigned = assignedProfile(for: machine)
-        deviceCertificateStatus =
-            (try? dependencies.credentials.deviceCertificateStatus(for: assigned?.id)) ?? .missing
+        if let assigned = assignedProfile(for: machine) {
+            deviceCertificateStatus =
+                (try? dependencies.credentials.deviceCertificateStatus(for: assigned.id)) ?? .missing
+        } else {
+            deviceCertificateStatus = .missing
+        }
         certificateTick = Date()
     }
 
@@ -682,9 +685,6 @@ struct HostMachineDetailView: View {
                     if isExpiringSoonOnly {
                         renewCertificateRowButton(profile: profile, machine: machine)
                     }
-                } else if let cert = deviceCertificate {
-                    // Legacy unscoped certificate (PR 1 continuity)
-                    DeviceKeyCertificateAccountRow(certificate: cert)
                 }
             }
         } header: {

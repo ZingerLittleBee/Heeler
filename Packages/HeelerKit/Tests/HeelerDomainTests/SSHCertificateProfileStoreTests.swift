@@ -71,7 +71,9 @@ struct SSHCertificateProfileStoreTests {
         #expect(spare?.certificateProfileID == ca.id)
 
         // Deleting a profile clears its assignments across all Host records in HostStore.
-        profileStore.delete(id: ca.id, hostStore: hostStore)
+        profileStore.delete(
+            id: ca.id, hostStore: hostStore,
+            certificateStore: DeviceKeyCertificateStore(secrets: secrets))
         for host in hostStore.hosts {
             #expect(host.certificateProfileID == nil)
         }
@@ -80,16 +82,9 @@ struct SSHCertificateProfileStoreTests {
     @Test @MainActor func credentialsProviderIsolatesMixedPlainKeyAndCAHostsAndFailsClosed() throws {
         let (defaults, suiteName) = makeIsolatedDefaults()
         let secrets = InMemorySecretStore()
-        let profileStore = SSHCertificateProfileStore(defaults: defaults)
         let deviceKeys = DeviceKeyStore(secrets: secrets)
         let certStore = DeviceKeyCertificateStore(secrets: secrets)
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-
-        let ca = SSHCertificateProfile(name: "Work CA", kind: .stepCA, caURL: "https://ca.example.com")
-        profileStore.upsert(ca)
-
-        let plainHost = makeHost()
-        let caHost = makeHost(certificateProfileID: ca.id)
 
         let provider = HostCredentialsProvider(
             deviceKeys: deviceKeys,
@@ -98,6 +93,13 @@ struct SSHCertificateProfileStoreTests {
             now: { now },
             allProfileIDsLookup: { SSHCertificateProfileStore.readAllProfileIDs(defaults: UserDefaults(suiteName: suiteName)!) },
             profileNameLookup: { SSHCertificateProfileStore.readProfileDisplayName(for: $0, defaults: UserDefaults(suiteName: suiteName)!) })
+        let profileStore = SSHCertificateProfileStore(defaults: defaults, credentials: provider)
+
+        let ca = SSHCertificateProfile(name: "Work CA", kind: .stepCA, caURL: "https://ca.example.com")
+        profileStore.upsert(ca)
+
+        let plainHost = makeHost()
+        let caHost = makeHost(certificateProfileID: ca.id)
 
         // 1. Plain host uses raw Ed25519 even when CA profile exists with no cert.
         let plainCred = try provider.credentials(for: plainHost)
@@ -118,14 +120,7 @@ struct SSHCertificateProfileStoreTests {
             _ = try provider.credentials(for: caHost)
         }
 
-        // 4. Corrupt legacy unscoped certificate also fails closed instead of silently falling back.
-        try secrets.write(Data("corrupt-legacy".utf8), account: "device-ed25519-certificate")
-        #expect(throws: HostCredentialsError.deviceCertificateCorrupt(profileID: "", profileName: nil)) {
-            _ = try provider.credentials(for: plainHost)
-        }
-        try certStore.clear(for: nil)
-
-        // 5. Valid cert authenticates caHost while plainHost still uses raw key.
+        // 4. Valid cert authenticates caHost while plainHost still uses raw key.
         let key = try provider.deviceKey()
         let validLine = makeCertificateLine(
             publicKeyRaw: key.privateKey.publicKey.rawRepresentation,
@@ -144,12 +139,12 @@ struct SSHCertificateProfileStoreTests {
             Issue.record("Expected raw .ed25519 for unassigned plain host")
         }
 
-        // 6. Replacing Device Key clears profile-scoped certs too.
+        // 5. Replacing Device Key clears profile-scoped certs too.
         _ = try provider.replaceDeviceKey()
-        #expect(try provider.deviceCertificate(for: ca.id) == nil)
+        #expect(try provider.deviceCertificateStatus(for: ca.id) == .missing)
     }
 
-    @Test @MainActor func resilientStoreDecodesLegacyFlatAndUnknownKindsWithoutWipingProfiles() throws {
+    @Test @MainActor func resilientStoreDecodesUnknownKindsWithoutWipingProfiles() throws {
         let (defaults, _) = makeIsolatedDefaults()
         let secrets = InMemorySecretStore()
         let provider = HostCredentialsProvider(
@@ -157,18 +152,20 @@ struct SSHCertificateProfileStoreTests {
             deviceCertificates: DeviceKeyCertificateStore(secrets: secrets),
             secrets: secrets)
 
-        // Mix of: (1) legacy flat step-ca format, (2) future unknown provider kind, (3) unreadable future schema.
+        // Mix of: (1) step-ca profile, (2) future unknown provider kind, (3) unreadable future schema.
         let rawJSON = """
         [
           {
-            "id": "legacy-step",
+            "id": "home-step",
             "name": "Homelab",
             "kind": "stepCA",
-            "caURL": "https://ca.home.arpa",
-            "provisioner": "oidc",
             "principal": "alice",
-            "rootFingerprintSHA256": "",
-            "prefersEphemeralWebAuth": true
+            "stepCA": {
+              "caURL": "https://ca.home.arpa",
+              "provisioner": "oidc",
+              "rootFingerprintSHA256": "",
+              "prefersEphemeralWebAuth": true
+            }
           },
           {
             "id": "future-vault",
@@ -184,8 +181,8 @@ struct SSHCertificateProfileStoreTests {
 
         let store = SSHCertificateProfileStore(defaults: defaults, credentials: provider)
         #expect(store.profiles.count == 2)
-        #expect(store.profile(id: "legacy-step")?.caURL == "https://ca.home.arpa")
-        #expect(store.profile(id: "legacy-step")?.prefersEphemeralWebAuth == true)
+        #expect(store.profile(id: "home-step")?.caURL == "https://ca.home.arpa")
+        #expect(store.profile(id: "home-step")?.prefersEphemeralWebAuth == true)
         #expect(store.profile(id: "future-vault")?.kind == SSHCertificateProfile.Kind.unknown("hashicorpVault"))
 
         // Adding a new profile must preserve the unrecognized future JSON entry in storage.

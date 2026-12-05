@@ -1,8 +1,7 @@
 import Foundation
 
 /// Stores optional OpenSSH user certificates bound to `DeviceKeyStore`'s
-/// Ed25519 key in Keychain, isolated per `SSHCertificateProfile.id` (with
-/// unscoped `profileID == nil` reserved for single-certificate legacy usage).
+/// Ed25519 key in Keychain, isolated per `SSHCertificateProfile.id`.
 package struct DeviceKeyCertificateStore: Sendable {
     package enum LoadResult: Equatable, Sendable {
         case valid(DeviceKeyCertificate)
@@ -21,15 +20,12 @@ package struct DeviceKeyCertificateStore: Sendable {
         self.baseAccount = account
     }
 
-    private func accountKey(for profileID: String?) -> String {
-        guard let profileID, !profileID.isEmpty else {
-            return baseAccount
-        }
-        return "\(baseAccount).\(profileID)"
+    private func accountKey(for profileID: String) -> String {
+        "\(baseAccount).\(profileID)"
     }
 
     /// Loads and validates a stored certificate without silently swallowing corruption.
-    package func loadStrict(for profileID: String? = nil, matching deviceKey: DeviceKey) throws -> LoadResult {
+    package func loadStrict(for profileID: String, matching deviceKey: DeviceKey) throws -> LoadResult {
         guard let stored = try secrets.read(account: accountKey(for: profileID)), !stored.isEmpty else {
             return .missing
         }
@@ -41,19 +37,9 @@ package struct DeviceKeyCertificateStore: Sendable {
         }
     }
 
-    /// Convenience loader for UI display and legacy single-certificate callers.
-    package func load(for profileID: String? = nil, matching deviceKey: DeviceKey) throws -> DeviceKeyCertificate? {
-        switch try loadStrict(for: profileID, matching: deviceKey) {
-        case .valid(let cert):
-            return cert
-        case .missing, .corrupt:
-            return nil
-        }
-    }
-
     package func save(
         openSSHLine: String,
-        for profileID: String? = nil,
+        for profileID: String,
         matching deviceKey: DeviceKey
     ) throws -> DeviceKeyCertificate {
         let cert = try DeviceKeyCertificate(openSSHLine: openSSHLine, matching: deviceKey)
@@ -61,17 +47,16 @@ package struct DeviceKeyCertificateStore: Sendable {
         return cert
     }
 
-    package func save(_ certificate: DeviceKeyCertificate, for profileID: String? = nil) throws {
+    package func save(_ certificate: DeviceKeyCertificate, for profileID: String) throws {
         try secrets.write(certificate.wireBlob, account: accountKey(for: profileID))
     }
 
-    package func clear(for profileID: String? = nil) throws {
+    package func clear(for profileID: String) throws {
         try secrets.removeSecret(account: accountKey(for: profileID))
     }
 
-    /// Clears both the legacy unscoped certificate slot and every profile-scoped slot.
+    /// Clears every profile-scoped certificate slot.
     package func clearAll(profileIDs: [String]) {
-        try? clear(for: nil)
         for id in profileIDs {
             try? clear(for: id)
         }

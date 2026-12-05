@@ -166,8 +166,6 @@ package struct SSHCertificateProfile: Codable, Equatable, Identifiable, Sendable
 
     private enum CodingKeys: String, CodingKey {
         case id, name, kind, principal, stepCA
-        // Legacy flat keys supported on decode for continuity with pre-nested profiles.
-        case caURL, provisioner, rootFingerprintSHA256, pinnedRootDERBase64, prefersEphemeralWebAuth
     }
 
     package init(from decoder: any Decoder) throws {
@@ -176,25 +174,7 @@ package struct SSHCertificateProfile: Codable, Equatable, Identifiable, Sendable
         name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
         kind = try container.decodeIfPresent(Kind.self, forKey: .kind) ?? .stepCA
         principal = try container.decodeIfPresent(String.self, forKey: .principal) ?? ""
-        if let nested = try container.decodeIfPresent(StepCAConfig.self, forKey: .stepCA) {
-            stepCA = nested
-        } else {
-            let legacyURL = try container.decodeIfPresent(String.self, forKey: .caURL) ?? ""
-            let legacyProv = try container.decodeIfPresent(String.self, forKey: .provisioner) ?? ""
-            let legacyFP = try container.decodeIfPresent(String.self, forKey: .rootFingerprintSHA256) ?? ""
-            let legacyDER = try container.decodeIfPresent(String.self, forKey: .pinnedRootDERBase64)
-            let legacyEph = try container.decodeIfPresent(Bool.self, forKey: .prefersEphemeralWebAuth) ?? false
-            if kind == .stepCA || !legacyURL.isEmpty || !legacyProv.isEmpty || !legacyFP.isEmpty || legacyDER != nil {
-                stepCA = StepCAConfig(
-                    caURL: legacyURL,
-                    provisioner: legacyProv,
-                    rootFingerprintSHA256: legacyFP,
-                    pinnedRootDERBase64: legacyDER,
-                    prefersEphemeralWebAuth: legacyEph)
-            } else {
-                stepCA = nil
-            }
-        }
+        stepCA = try container.decodeIfPresent(StepCAConfig.self, forKey: .stepCA)
     }
 
     package func encode(to encoder: any Encoder) throws {
