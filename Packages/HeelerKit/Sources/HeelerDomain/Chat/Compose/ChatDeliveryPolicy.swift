@@ -93,10 +93,17 @@ extension ComposerDeliveryPolicy {
             case .hold(let state):
                 if state.allowsSendAnyway {
                     if let hardHold = InputBoxStateDetector.hardHold(in: screen, program: program) {
-                        return .inputNotReady(
-                            allowUnconfirmed
-                                ? hardHold.holdReason(for: program)
-                                : state.holdReason(for: program))
+                        switch (state, hardHold) {
+                        case (.text, .text):
+                            break
+                        case (.text, _):
+                            return .inputNotReady(hardHold.holdReason(for: program))
+                        default:
+                            return .inputNotReady(
+                                allowUnconfirmed
+                                    ? hardHold.holdReason(for: program)
+                                    : state.holdReason(for: program))
+                        }
                     }
                     if allowUnconfirmed {
                         return sendConcern(rules.outgoingText(text), screen).map { .inputNotReady($0) }

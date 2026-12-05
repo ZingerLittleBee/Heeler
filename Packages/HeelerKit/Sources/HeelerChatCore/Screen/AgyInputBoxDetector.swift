@@ -66,13 +66,13 @@ package enum AgyInputBoxDetector {
             return agy.showsDialog ? .dialog(title: nil) : nil
         }
         if composer.mode == .bash { return .shellMode(composer.draft) }
-        if !composer.draft.isEmpty { return .text(composer.draft) }
         if let press = agy.pendingDoublePress {
             return .disabled(
                 String(
                     localized: "Antigravity CLI is waiting for a second key press (\u{201C}\(press)\u{201D}). Finish it in the terminal first.",
                     comment: "Why Chat holds a message: the hint Antigravity CLI shows, such as press ctrl+b again to send command to background"))
         }
+        if !composer.draft.isEmpty { return .text(composer.draft) }
         return nil
     }
 }
