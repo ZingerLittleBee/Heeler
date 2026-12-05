@@ -19,6 +19,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Group **Usage**'s **Directories** breakdown by Git repository, so a repository's worktrees and the folders inside it add up to one row under its main checkout instead of a row each, including worktrees you have since deleted. Tap the repository to see which folders its usage came from. Needs plugin 0.12.0 or Host Helper 0.5.19 on the Host. (PR #1062)
 - Offer **Send Anyway** when **Chat** holds a message because the Agent's input box already has text, such as a draft, a message **Stop** put back, or an **Oh My Pi** predicted prompt read as a draft. Your message is added to that text and both are sent as one. A menu open over the text, Grok Build waiting on a subagent, a key waiting for its second press in Antigravity CLI, or OpenCode's home screen still hold it. (PR #1059)
 - Speed up **Usage Limits** loading across Herdr TUI, herdr-core, tmux, and Rex Hosts by decoupling host-side limits refreshes from transcript scanning with progressive per-provider updates and batched macOS desktop probes, reading `limits-snapshot.json` directly over SFTP with a fast `--limits-only` fallback, pre-warming limits on Host connect, reusing ephemeral SSH connections across polls, and keeping cached unavailable states steady while refreshing.
 - Lower other apps' audio volume while **Voice Input** is recording and restore it when recording ends. (PR #1052)
@@ -40,6 +41,9 @@ Entries reference the pull request that made the change.
 ### Fixed
 
 - Deliver an image sent on its own from **Chat** or the Composer to Claude Code on a Rex or tmux Host, and a message with a line that ends in an image file name such as `logo.png`. Claude Code reads such a paste for images before showing it in its input box and dropped the Enter that arrived meanwhile, so the image stayed there unsent and **Chat** said **Not delivered**. Heeler now waits for the paste to show before pressing Enter. (PR #TBD)
+- Install and update the **Host Helper** on a Host whose login shell is fish, which failed with `Unexpected ')' for unopened parenthesis`. (PR #1062)
+- Show costs of $10,000 or more in full in the iPad **Usage** **Breakdown** table instead of cutting them off. (PR #1062)
+- Stop showing the terminal keypad or unreadable waiting card in **Chat** while a newly started Antigravity CLI Agent is signing in or a Rex Host is confirming its initial session before presenting the folder trust prompt. (PR #1061)
 - Keep a card in **Chat** for a Claude Code question too tall for the terminal, as with the keyboard up, instead of dropping it for the Composer. Its top is off screen, so the card shows the rows that are on screen with a button per option, or keys while **Type something.** has the focus. (PR #1039)
 - Tap a Host file path in the question or plan a **Chat** card shows to open it, as in a message. (PR #1040)
 - Keep the software keyboard open, match the Composer card height, and offload audio/speech setup off the main thread when starting or stopping on-device **Voice Input** in **Chat**, eliminating the mid-air freeze and sudden height jump. (PR #1042)

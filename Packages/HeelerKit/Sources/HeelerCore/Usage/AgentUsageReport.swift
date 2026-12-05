@@ -57,16 +57,20 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
         package let totalTokens: Int64
         package let estimatedCostUSD: Double?
         package let unpricedTokens: Int64
+        package let paths: [Part]?
 
         private enum CodingKeys: String, CodingKey {
-            case path, model, totalTokens, estimatedCostUSD, unpricedTokens
+            case path, model, totalTokens, estimatedCostUSD, unpricedTokens, paths
         }
 
-        package init(name: String, totalTokens: Int64, estimatedCostUSD: Double?, unpricedTokens: Int64) {
+        package init(
+            name: String, totalTokens: Int64, estimatedCostUSD: Double?, unpricedTokens: Int64, paths: [Part]? = nil
+        ) {
             self.name = name
             self.totalTokens = totalTokens
             self.estimatedCostUSD = estimatedCostUSD
             self.unpricedTokens = unpricedTokens
+            self.paths = paths
         }
 
         package init(from decoder: any Decoder) throws {
@@ -76,6 +80,7 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
             totalTokens = try container.decode(Int64.self, forKey: .totalTokens)
             estimatedCostUSD = try container.decodeIfPresent(Double.self, forKey: .estimatedCostUSD)
             unpricedTokens = try container.decodeIfPresent(Int64.self, forKey: .unpricedTokens) ?? 0
+            paths = try container.decodeIfPresent([Part].self, forKey: .paths)
         }
 
         package func encode(to encoder: any Encoder) throws {
@@ -84,6 +89,7 @@ package struct AgentUsageReport: Codable, Equatable, Sendable {
             try container.encode(totalTokens, forKey: .totalTokens)
             try container.encodeIfPresent(estimatedCostUSD, forKey: .estimatedCostUSD)
             try container.encode(unpricedTokens, forKey: .unpricedTokens)
+            try container.encodeIfPresent(paths, forKey: .paths)
         }
     }
 

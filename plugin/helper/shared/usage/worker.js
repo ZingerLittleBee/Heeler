@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { lstatSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { setPriority } from "node:os";
 import { readUsageRuntime } from "./runtime-record.js";
@@ -16,6 +16,7 @@ import { programAccounts, readAccountFiles } from "./accounts.js";
 import { homeCandidates } from "./account-suggestions.js";
 import { ACCOUNT_PROGRAMS } from "./programs.js";
 import { scanFilesInPool } from "./scan-worker.js";
+import { bucketDirectories, directoryRepositories } from "./repositories.js";
 import {
   buildLimitsSnapshot,
   codexFallbackFromFileStates,
@@ -239,6 +240,35 @@ export async function runUsageWorker() {
       return codexFallback;
     };
 
+    const agyDirectoriesByAccount = new Map();
+    const agyDirectoriesFor = accountId => {
+      const key = accountId ?? "default";
+      if (!agyDirectoriesByAccount.has(key)) {
+        const entry = agyAccounts.find(({ id }) => id === key);
+        agyDirectoriesByAccount.set(key, entry ? agyDirectories(entry.roots, runtime.env) : new Map());
+      }
+      return agyDirectoriesByAccount.get(key);
+    };
+
+    const agyWorktrees = agyAccounts.flatMap(({ id, roots }) => roots.flatMap(root => {
+      let real = root;
+      try { real = realpathSync.native(root); } catch {}
+      return [...new Set([root, real])].map(base => ({ id, prefix: join(base, "worktrees") + sep }));
+    }));
+    const agyWorkspaceOf = path => {
+      const owner = agyWorktrees.find(({ prefix }) => path.startsWith(prefix));
+      if (!owner) return null;
+      const conversation = path.slice(owner.prefix.length).split(sep)[0].toLowerCase();
+      return conversation ? agyDirectoriesFor(owner.id).get(conversation) ?? null : null;
+    };
+    const repositoriesOf = bucketList => {
+      try {
+        return directoryRepositories(bucketDirectories(bucketList), {
+          previous: previousSnapshot?.repositories, home: runtime.env.HOME, workspaceOf: agyWorkspaceOf,
+        });
+      } catch { return previousSnapshot?.repositories; }
+    };
+
     const buildProgress = (complete, final, bucketList, fileStates, isRebuilding = needsRebuild, codexFallback = null) => {
       const latestLimits = readJSON(join(directory, "limits.json")) || {};
       const fallback = codexFallback ?? codexFallbackFromFileStates(fileStates, addedCodexAccounts);
@@ -249,7 +279,9 @@ export async function runUsageWorker() {
           generatedAt: previousSnapshot?.generatedAt ?? new Date().toISOString(), countedAccounts: previousSnapshot?.countedAccounts,
           countedCodexAccounts: previousSnapshot?.countedCodexAccounts, countedAgyAccounts: previousSnapshot?.countedAgyAccounts };
       return {
-        ...scan, pricingVersion, breakdownsVersion: 1, buckets: bucketList, errors, claudeCandidates, codexCandidates, agyCandidates,
+        ...scan, pricingVersion, breakdownsVersion: 1, buckets: bucketList,
+        repositories: final ? repositoriesOf(bucketList) : previousSnapshot?.repositories,
+        errors, claudeCandidates, codexCandidates, agyCandidates,
         limitsVersion: 1, usageLimits: overlay.usageLimits,
         nextLimitsAt: overlay.nextLimitsAt, nextClaudeLimitsAt: overlay.nextClaudeLimitsAt,
         nextAgyLimitsAt: overlay.nextAgyLimitsAt,
@@ -258,16 +290,6 @@ export async function runUsageWorker() {
         coveredSince: Object.values(fileStates).reduce((earliest, file) => Number.isFinite(file.firstAt) && (earliest === null || file.firstAt < earliest)
           ? file.firstAt : earliest, olderTranscripts ? cutoff : null),
       };
-    };
-
-    const agyDirectoriesByAccount = new Map();
-    const agyDirectoriesFor = accountId => {
-      const key = accountId ?? "default";
-      if (!agyDirectoriesByAccount.has(key)) {
-        const entry = agyAccounts.find(({ id }) => id === key);
-        agyDirectoriesByAccount.set(key, entry ? agyDirectories(entry.roots, runtime.env) : new Map());
-      }
-      return agyDirectoriesByAccount.get(key);
     };
 
     if (canAvoidFullLog && !hasUnfinishedFiles) {
