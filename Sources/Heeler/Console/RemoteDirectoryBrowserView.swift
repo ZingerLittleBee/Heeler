@@ -62,6 +62,7 @@ struct RemoteDirectoryBrowserView: View {
     var home: String?
     /// The owner is still acting on the folder it was given.
     var isUsing = false
+    var isEmbedded = false
     var onUse: (String) -> Void
     @State private var isFiltering = false
     @State private var startsOnPlaces: Bool
@@ -74,6 +75,7 @@ struct RemoteDirectoryBrowserView: View {
         directories: WorkspaceDirectories? = nil,
         home: String? = nil,
         isUsing: Bool = false,
+        isEmbedded: Bool = false,
         onUse: @escaping (String) -> Void
     ) {
         _browser = Bindable(browser)
@@ -81,6 +83,7 @@ struct RemoteDirectoryBrowserView: View {
         self.directories = directories
         self.home = home
         self.isUsing = isUsing
+        self.isEmbedded = isEmbedded
         self.onUse = onUse
         _startsOnPlaces = State(initialValue: directories.map { !$0.isEmpty } ?? false)
     }
@@ -90,21 +93,26 @@ struct RemoteDirectoryBrowserView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            if startsOnPlaces {
-                placesList
-                    .navigationDestination(isPresented: $isBrowsingFolders) { folderList }
+        Group {
+            if isEmbedded {
+                root
             } else {
-                folderList
+                NavigationStack { root }
+                    .presentationDragIndicator(.visible)
             }
         }
-        .presentationDragIndicator(.visible)
         .onAppear {
             if !startsOnPlaces { browser.start() }
         }
-        .onDisappear { browser.cancel() }
-        .onChange(of: isBrowsingFolders) { _, isBrowsing in
-            if !isBrowsing { browser.cancel() }
+    }
+
+    @ViewBuilder
+    private var root: some View {
+        if startsOnPlaces {
+            placesList
+                .navigationDestination(isPresented: $isBrowsingFolders) { folderList }
+        } else {
+            folderList
         }
     }
 
@@ -211,6 +219,7 @@ struct RemoteDirectoryBrowserView: View {
         .onChange(of: browser.currentPath) { _, _ in
             isFiltering = false
         }
+        .onDisappear { browser.cancel() }
         .navigationTitle(purpose.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

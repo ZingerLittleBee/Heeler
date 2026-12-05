@@ -4,7 +4,6 @@ import SwiftUI
 /// dismisses and hands the new shell to `onCreated`, which opens it.
 struct NewTerminalView: View {
     @State private var store: NewTerminalStore
-    @State private var directoryBrowser: RemoteDirectoryBrowser?
     private let console: ConsoleStore
     private let onCreated: (ConsoleTerminal) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -62,7 +61,7 @@ struct NewTerminalView: View {
                         workspaces: store.workspaces,
                         selectedWorkspaceID: store.target == .existingWorkspace
                             ? store.selectedWorkspaceID : nil,
-                        savedDirectories: store.directories.saved,
+                        directories: store.directories,
                         newDirectory: store.newWorkspaceDirectory.isEmpty
                             ? nil : store.newWorkspaceDirectory,
                         isNewWorkspaceSelected: store.target == .newWorkspace,
@@ -70,7 +69,7 @@ struct NewTerminalView: View {
                         onSelect: store.selectExistingWorkspace,
                         onSelectDirectory: store.selectDirectory,
                         onSelectNewWorkspace: store.selectNewWorkspace,
-                        onNewWorkspace: openDirectoryBrowser,
+                        makeBrowser: makeDirectoryBrowser,
                         home: knownHome)
                     if store.target == .newWorkspace {
                         if store.offersWorkspaceName {
@@ -151,14 +150,6 @@ struct NewTerminalView: View {
                 dismiss()
                 onCreated(terminal)
             }
-            .sheet(item: $directoryBrowser) { browser in
-                RemoteDirectoryBrowserView(
-                    browser: browser, directories: store.directories, home: knownHome
-                ) { path in
-                    store.selectDirectory(path)
-                    directoryBrowser = nil
-                }
-            }
             .interactiveDismissDisabled(!store.canDismiss)
         }
     }
@@ -167,9 +158,9 @@ struct NewTerminalView: View {
         store.selectedHostID.flatMap { console.knownHomeDirectory(on: $0) }
     }
 
-    private func openDirectoryBrowser() {
-        guard let hostID = store.selectedHostID else { return }
-        directoryBrowser = RemoteDirectoryBrowser(
+    private func makeDirectoryBrowser() -> RemoteDirectoryBrowser? {
+        guard let hostID = store.selectedHostID else { return nil }
+        return RemoteDirectoryBrowser(
             initialPath: store.initialBrowseDirectory,
             resolveHome: { try await console.remoteHomeDirectory(on: hostID) },
             list: { try await console.listRemoteDirectories(at: $0, on: hostID) })

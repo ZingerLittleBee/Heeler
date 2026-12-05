@@ -11,7 +11,6 @@ struct StartAgentView: View {
     /// this view again on every pass of its `body`; a store made in `init`
     /// would be made each time, only for `@State` to keep the first.
     @State private var storage: LazyStore
-    @State private var directoryBrowser: RemoteDirectoryBrowser?
     private let onStarted: (ConsoleAgent.ID) -> Void
     private let console: ConsoleStore
     private let hosts: [Host]
@@ -112,7 +111,7 @@ struct StartAgentView: View {
                             workspaces: store.workspaces,
                             selectedWorkspaceID: store.launchTarget == .existingWorkspace
                                 ? store.selectedWorkspaceID : nil,
-                            savedDirectories: store.directories.saved,
+                            directories: store.directories,
                             newDirectory: store.newWorkspaceDirectory.isEmpty
                                 ? nil : store.newWorkspaceDirectory,
                             isNewWorkspaceSelected: store.launchTarget == .newWorkspace,
@@ -120,7 +119,7 @@ struct StartAgentView: View {
                             onSelect: store.selectExistingWorkspace,
                             onSelectDirectory: store.selectDirectory,
                             onSelectNewWorkspace: store.selectNewWorkspace,
-                            onNewWorkspace: openDirectoryBrowser,
+                            makeBrowser: makeDirectoryBrowser,
                             home: knownHome)
                         if store.launchTarget == .newWorkspace {
                             if store.offersWorkspaceName && !store.startsInNewWorktree {
@@ -410,16 +409,6 @@ struct StartAgentView: View {
             .task(id: store.discoveryHostID) {
                 await store.discoverAgents()
             }
-            // The presented item also supplies the content, so the first
-            // presentation cannot capture an empty browser from an older view.
-            .sheet(item: $directoryBrowser) { browser in
-                RemoteDirectoryBrowserView(
-                    browser: browser, directories: store.directories, home: knownHome
-                ) { path in
-                    store.selectDirectory(path)
-                    directoryBrowser = nil
-                }
-            }
             .interactiveDismissDisabled(!store.canDismiss)
         }
     }
@@ -470,9 +459,9 @@ struct StartAgentView: View {
         store.selectedHostID.flatMap { console.knownHomeDirectory(on: $0) }
     }
 
-    private func openDirectoryBrowser() {
-        guard let hostID = store.selectedHostID else { return }
-        directoryBrowser = RemoteDirectoryBrowser(
+    private func makeDirectoryBrowser() -> RemoteDirectoryBrowser? {
+        guard let hostID = store.selectedHostID else { return nil }
+        return RemoteDirectoryBrowser(
             initialPath: store.initialBrowseDirectory,
             resolveHome: { try await console.remoteHomeDirectory(on: hostID) },
             list: { try await console.listRemoteDirectories(at: $0, on: hostID) })
@@ -591,18 +580,22 @@ struct StartWorkspacePicker: View {
 
     let workspaces: [ConsoleWorkspace]
     let selectedWorkspaceID: String?
-    let savedDirectories: [String]
+    let directories: WorkspaceDirectories
     let newDirectory: String?
     let isNewWorkspaceSelected: Bool
     let canBrowse: Bool
     let onSelect: (String) -> Void
     let onSelectDirectory: (String) -> Void
     let onSelectNewWorkspace: () -> Void
-    let onNewWorkspace: () -> Void
+    let makeBrowser: () -> RemoteDirectoryBrowser?
     var home: String? = nil
 
     @State private var isPresented = false
-    @State private var browsesAfterDismissal = false
+    @State private var detent = PresentationDetent.medium
+    @State private var browser: RemoteDirectoryBrowser?
+    @State private var isBrowsing = false
+
+    private var savedDirectories: [String] { directories.saved }
 
     private var selection: Selection? {
         guard isNewWorkspaceSelected else { return selectedWorkspaceID.map(Selection.existing) }
@@ -628,6 +621,8 @@ struct StartWorkspacePicker: View {
 
     var body: some View {
         Button {
+            detent = .medium
+            isBrowsing = false
             isPresented = true
         } label: {
             VStack(alignment: .leading, spacing: 4) {
@@ -661,21 +656,32 @@ struct StartWorkspacePicker: View {
         .accessibilityValue(value)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("start-workspace-picker")
-        .sheet(isPresented: $isPresented, onDismiss: browseIfRequested) {
+        .sheet(isPresented: $isPresented) {
             NavigationStack {
                 options
                     .navigationTitle("Workspace")
                     .navigationBarTitleDisplayMode(.inline)
+                    .navigationDestination(isPresented: $isBrowsing) {
+                        if let browser {
+                            RemoteDirectoryBrowserView(
+                                browser: browser, directories: directories, home: home, isEmbedded: true
+                            ) { path in
+                                isPresented = false
+                                onSelectDirectory(path)
+                            }
+                        }
+                    }
             }
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.medium, .large], selection: $detent)
             .presentationDragIndicator(.visible)
         }
     }
 
-    private func browseIfRequested() {
-        guard browsesAfterDismissal else { return }
-        browsesAfterDismissal = false
-        onNewWorkspace()
+    private func browse() {
+        guard let made = makeBrowser() else { return }
+        browser = made
+        detent = .large
+        isBrowsing = true
     }
 
     private var options: some View {
@@ -706,20 +712,24 @@ struct StartWorkspacePicker: View {
                 }
             }
             Section {
-                Button {
-                    browsesAfterDismissal = true
-                    isPresented = false
-                } label: {
+                Button(action: browse) {
                     HStack(spacing: 12) {
                         Image(systemName: "folder.badge.plus")
+                            .foregroundStyle(.tint)
                             .frame(width: 24)
                             .accessibilityHidden(true)
                         Text("New Workspace")
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.forward")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                     }
-                    .foregroundStyle(.tint)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
+                .accessibilityHint("Open folder")
                 .accessibilityIdentifier("new-workspace")
             }
         }
