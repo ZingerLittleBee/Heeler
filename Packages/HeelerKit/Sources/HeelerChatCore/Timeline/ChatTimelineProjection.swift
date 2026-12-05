@@ -365,6 +365,9 @@ package enum ChatTimelineProjection {
     /// records no end. While the Agent reports no state, nothing says it
     /// works, so no clock counts from it.
     private static func newestPhase(of segment: Segment, signals: ChatTurnSignals) -> Phase {
+        if segment.ending == nil, signals.isLive, segment.body.contains(where: isOpenQuestion) {
+            return .running
+        }
         guard signals.activity == .unknown, segment.ending == nil, let head = segment.head, isCommand(head),
             segment.body.allSatisfy({ isCommand($0) || isBlank($0) })
         else { return newestPhase(ending: segment.ending, signals: signals) }
@@ -396,23 +399,35 @@ package enum ChatTimelineProjection {
         // Reasoning with no text says nothing, wherever it is.
         let body = coalescingSubagents(segment.body, owners: &output.owners).filter { !isBlank($0) }
 
-        if phase == .settled, folds, signals.foldsFinishedTurns, let fold = fold(of: body, ending: segment.ending) {
-            let steps = body[..<fold.answerStart]
-            for row in steps where isPinned(row) { output.rows.append(row) }
-            let folded = steps.filter { !isPinned($0) }
-            let id = ChatRowID.turn(fold.answerID)
-            let isOpen = open.contains(id)
-            let header = ChatTurnHeader(state: .worked(segment.duration), isOpen: isOpen, stepCount: folded.count)
-            output.rows.append(
-                ChatRow(id: id, content: .turnHeader(header), revision: revision(header), topSpacing: 0))
-            if isOpen {
-                // The pinned rows, shown above, still end the runs they cut.
-                emitGrouped(Array(steps), skipping: isPinned, isLive: false, isMuted: true, open: open, into: &output)
-            } else {
-                for row in folded { output.owners[row.id] = id }
+        if phase == .settled, folds, signals.foldsFinishedTurns {
+            let kept = keptIndices(in: body)
+            if let fold = fold(of: body, ending: segment.ending, kept: kept) {
+                var folded: [ChatRow] = []
+                var keptIDs: Set<ChatRowID> = []
+                for index in 0..<fold.answerStart {
+                    let row = body[index]
+                    if kept.contains(index) {
+                        keptIDs.insert(row.id)
+                        output.rows.append(row)
+                    } else {
+                        folded.append(row)
+                    }
+                }
+                let id = ChatRowID.turn(fold.answerID)
+                let isOpen = open.contains(id)
+                let header = ChatTurnHeader(state: .worked(segment.duration), isOpen: isOpen, stepCount: folded.count)
+                output.rows.append(
+                    ChatRow(id: id, content: .turnHeader(header), revision: revision(header), topSpacing: 0))
+                if isOpen {
+                    emitGrouped(
+                        Array(body[..<fold.answerStart]), skipping: { keptIDs.contains($0.id) },
+                        isLive: false, isMuted: true, open: open, into: &output)
+                } else {
+                    for row in folded { output.owners[row.id] = id }
+                }
+                output.rows.append(contentsOf: body[fold.answerStart...])
+                return
             }
-            output.rows.append(contentsOf: body[fold.answerStart...])
-            return
         }
 
         if phase == .running, let start = segment.record?.startedAt {
@@ -490,7 +505,7 @@ package enum ChatTimelineProjection {
     /// end, past the rows it pins. Nil when there is none, when nothing
     /// comes before it, or when the turn was interrupted or failed.
     private static func fold(
-        of body: [ChatRow], ending: ChatTurn.Ending?
+        of body: [ChatRow], ending: ChatTurn.Ending?, kept: Set<Int>
     ) -> (answerStart: Int, answerID: ChatEntryID)? {
         if ending == .interrupted || ending == .failed { return nil }
         var end = body.count
@@ -498,7 +513,7 @@ package enum ChatTimelineProjection {
         var start = end
         while start > 0, case .assistant = body[start - 1].content { start -= 1 }
         guard start < end, case .entry(let answerID) = body[start].id,
-            body[..<start].contains(where: { !isPinned($0) })
+            (0..<start).contains(where: { !kept.contains($0) })
         else { return nil }
         return (start, answerID)
     }
@@ -635,6 +650,53 @@ package enum ChatTimelineProjection {
         case .agent, .question: return false
         default: return true
         }
+    }
+
+    private static func isQuestion(_ row: ChatRow) -> Bool {
+        switch row.content {
+        case .questions:
+            true
+        case .tool(let tool):
+            tool.kind == .question
+        default:
+            false
+        }
+    }
+
+    private static func isOpenQuestion(_ row: ChatRow) -> Bool {
+        switch row.content {
+        case .tool(let tool):
+            tool.kind == .question && (tool.status == .awaitingApproval || tool.status == .running)
+        case .questions(let questions):
+            questions.contains { $0.answer == nil && !$0.isSkipped }
+        default:
+            false
+        }
+    }
+
+    private static func keptIndices(in body: [ChatRow]) -> Set<Int> {
+        var kept: Set<Int> = []
+        for index in body.indices {
+            if isPinned(body[index]) {
+                kept.insert(index)
+            }
+            guard isQuestion(body[index]) else { continue }
+            var cursor = index - 1
+            while cursor >= 0 {
+                switch body[cursor].content {
+                case .assistant:
+                    kept.insert(cursor)
+                    cursor -= 1
+                case .reasoning:
+                    cursor -= 1
+                case .notice(let notice) where notice.kind == .information:
+                    cursor -= 1
+                default:
+                    cursor = -1
+                }
+            }
+        }
+        return kept
     }
 
     private static func isInformation(_ row: ChatRow) -> Bool {
