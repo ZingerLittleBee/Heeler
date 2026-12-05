@@ -8,22 +8,32 @@ enum HerdrCoreSendLeaseContext {
             let viewer: HerdrCoreChatViewer
         }
 
-        private let entries = Mutex<[String: Entry]>([:])
+        private struct State: Sendable {
+            var closed = false
+            var entries: [String: Entry] = [:]
+        }
+
+        private let state = Mutex<State>(State())
+
+        var isClosed: Bool {
+            state.withLock { $0.closed }
+        }
 
         func store(_ viewer: HerdrCoreChatViewer, for address: String, coreID: String?) {
-            let replaced = entries.withLock { state -> HerdrCoreChatViewer? in
-                let existing = state[address]?.viewer
-                state[address] = Entry(coreID: coreID, viewer: viewer)
-                return existing
+            let toLeave = state.withLock { state -> HerdrCoreChatViewer? in
+                if state.closed {
+                    return viewer
+                }
+                let existing = state.entries[address]?.viewer
+                state.entries[address] = Entry(coreID: coreID, viewer: viewer)
+                return existing === viewer ? nil : existing
             }
-            if let replaced, replaced !== viewer {
-                replaced.leave()
-            }
+            toLeave?.leave()
         }
 
         func take(for address: String, coreID: String?) -> HerdrCoreChatViewer? {
-            let taken = entries.withLock { state -> Entry? in
-                state.removeValue(forKey: address)
+            let taken = state.withLock { state -> Entry? in
+                state.entries.removeValue(forKey: address)
             }
             guard let taken else { return nil }
             if let coreID, let storedCore = taken.coreID, storedCore != coreID {
@@ -34,9 +44,10 @@ enum HerdrCoreSendLeaseContext {
         }
 
         func releaseAll() {
-            let remaining = entries.withLock { state -> [HerdrCoreChatViewer] in
-                let values = state.values.map(\.viewer)
-                state.removeAll()
+            let remaining = state.withLock { state -> [HerdrCoreChatViewer] in
+                state.closed = true
+                let values = state.entries.values.map(\.viewer)
+                state.entries.removeAll()
                 return values
             }
             for viewer in remaining {
@@ -56,6 +67,13 @@ enum HerdrCoreSendLeaseContext {
             lease.releaseAll()
         }
         return try await $activeLease.withValue(lease, operation: operation, isolation: isolation)
+    }
+
+    static func withoutLease<T>(
+        isolation: isolated (any Actor)? = #isolation,
+        _ operation: () async throws -> T
+    ) async rethrows -> T {
+        try await $activeLease.withValue(nil, operation: operation, isolation: isolation)
     }
 
     static func takeViewer(for address: String, coreID: String?) -> HerdrCoreChatViewer? {
@@ -216,7 +234,7 @@ final class HerdrCoreChatTyping: CheckedChatTyping {
         let holder = projection.terminalRecord(at: address).flatMap(Holder.init)
         holderChangedAtLastRead = screenHolder != nil && holder != screenHolder
         screenHolder = holder
-        if let lease = HerdrCoreSendLeaseContext.activeLease {
+        if let lease = HerdrCoreSendLeaseContext.activeLease, !lease.isClosed {
             let viewer = try await openViewer()
             guard let screen = viewer.paintedScreen else {
                 viewer.leave()

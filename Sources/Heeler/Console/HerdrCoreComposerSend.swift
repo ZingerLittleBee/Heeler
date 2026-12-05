@@ -227,7 +227,9 @@ final class HerdrCoreComposerSend: CheckedComposerSend {
             wake.finish()
         }
 
-        if let refusal = await verifying?.refusal() { return .refused(refusal) }
+        if let refusal = await HerdrCoreSendLeaseContext.withoutLease({ await verifying?.refusal() }) {
+            return .refused(refusal)
+        }
         let pasteStart = clock.now()
         let paste = TerminalBracketedPaste.encode(text, bracketed: true)
         switch await write(paste, on: seat) {
@@ -243,8 +245,10 @@ final class HerdrCoreComposerSend: CheckedComposerSend {
             }
             let submitCheckStart = verifying == nil ? pasteStart : clock.now()
             if let verifying {
-                let refusal = await HerdrCoreFreshTerminalContext.withRecord(record) {
-                    await verifying.refusal(staged: text)
+                let refusal = await HerdrCoreSendLeaseContext.withoutLease {
+                    await HerdrCoreFreshTerminalContext.withRecord(record) {
+                        await verifying.refusal(staged: text)
+                    }
                 }
                 if let refusal { return .refused(refusal) }
             }

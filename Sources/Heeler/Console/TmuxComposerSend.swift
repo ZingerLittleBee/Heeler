@@ -221,10 +221,9 @@ final class TmuxComposerSend: CheckedComposerSend {
             if await tmuxSend.settle(clock.sleep) == .unknown {
                 return .failed(Self.noAnswerBeforePaste)
             }
-        } else if attach == nil {
-            if await projection.settleChatControlClient(sleep: clock.sleep) == .unknown {
-                return .failed(Self.noAnswerBeforePaste)
-            }
+        }
+        if await projection.settleChatControlClient(sleep: clock.sleep) == .unknown {
+            return .failed(Self.noAnswerBeforePaste)
         }
         let sample: TmuxPaneForeground
         do {

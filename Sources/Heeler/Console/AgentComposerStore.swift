@@ -1109,9 +1109,11 @@ final class AgentComposerStore: ComposerDraftOperations {
             }
             if let verify = policy.verify {
                 Task { [weak self] in
-                    let delivered = await SSHOperationContext.$priority.withValue(.normal) {
-                        await ComposerDeliveryVerificationContext.$messageID.withValue(id) {
-                            await verify(outgoing)
+                    let delivered = await HerdrCoreSendLeaseContext.withoutLease {
+                        await SSHOperationContext.$priority.withValue(.normal) {
+                            await ComposerDeliveryVerificationContext.$messageID.withValue(id) {
+                                await verify(outgoing)
+                            }
                         }
                     }
                     guard !delivered else { return }
@@ -1155,9 +1157,11 @@ final class AgentComposerStore: ComposerDraftOperations {
             releaseStagedImages(ofMessageAt: index)
             if let verify = policy.verify {
                 Task { [weak self] in
-                    let delivered = await SSHOperationContext.$priority.withValue(.normal) {
-                        await ComposerDeliveryVerificationContext.$messageID.withValue(id) {
-                            await verify(outgoing)
+                    let delivered = await HerdrCoreSendLeaseContext.withoutLease {
+                        await SSHOperationContext.$priority.withValue(.normal) {
+                            await ComposerDeliveryVerificationContext.$messageID.withValue(id) {
+                                await verify(outgoing)
+                            }
                         }
                     }
                     guard !delivered else { return }
