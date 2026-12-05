@@ -102,6 +102,7 @@ struct AddSSHCertificateProfileSheet: View {
                 Text("CA URL")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 TextField("ca.example.com", text: $caURL)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
@@ -110,6 +111,7 @@ struct AddSSHCertificateProfileSheet: View {
                     .onSubmit {
                         if canSubmit { signInStepCA() }
                     }
+                    .accessibilityLabel(Text("CA URL"))
                     .accessibilityIdentifier("sshIdentity.add.caURL")
             }
 
@@ -117,11 +119,13 @@ struct AddSSHCertificateProfileSheet: View {
                 Text("Name (optional)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 TextField("Defaults to hostname", text: $name)
                     .submitLabel(.continue)
                     .onSubmit {
                         if canSubmit { signInStepCA() }
                     }
+                    .accessibilityLabel(Text("Name (optional)"))
                     .accessibilityIdentifier("sshIdentity.add.name")
             }
         } footer: {
@@ -145,10 +149,12 @@ struct AddSSHCertificateProfileSheet: View {
                     Text("Root CA SHA-256 Fingerprint (optional)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     TextField("64-character hex fingerprint", text: $rootFingerprint)
                         .font(.caption.monospaced())
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .accessibilityLabel(Text("Root CA SHA-256 Fingerprint (optional)"))
                         .accessibilityIdentifier("sshIdentity.add.fingerprint")
                 }
 
@@ -156,9 +162,11 @@ struct AddSSHCertificateProfileSheet: View {
                     Text("Provisioner (optional)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     TextField("Automatic", text: $provisioner)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .accessibilityLabel(Text("Provisioner (optional)"))
                         .accessibilityIdentifier("sshIdentity.add.provisioner")
                 }
 
@@ -166,9 +174,11 @@ struct AddSSHCertificateProfileSheet: View {
                     Text("SSH Principal(s) (optional)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     TextField("e.g. alice, dev", text: $principal)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .accessibilityLabel(Text("SSH Principal(s) (optional)"))
                         .accessibilityIdentifier("sshIdentity.add.principal")
                 }
 
@@ -213,7 +223,9 @@ struct AddSSHCertificateProfileSheet: View {
                 Text("Profile Name")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 TextField("e.g. Work Vault CA", text: $name)
+                    .accessibilityLabel(Text("Profile Name"))
                     .accessibilityIdentifier("sshIdentity.add.manualName")
             }
         }

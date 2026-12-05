@@ -173,8 +173,10 @@ struct SSHCertificateProfileDetailView: View {
                     Text("Name")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     TextField("Profile Name", text: $profile.name)
                         .onSubmit { _ = saveProfileEdits() }
+                        .accessibilityLabel(Text("Name"))
                         .accessibilityIdentifier("sshIdentity.detail.name")
                 }
 
@@ -183,11 +185,13 @@ struct SSHCertificateProfileDetailView: View {
                         Text("CA URL")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         TextField("ca.example.com", text: $profile.caURL)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .onSubmit { _ = saveProfileEdits() }
+                            .accessibilityLabel(Text("CA URL"))
                             .accessibilityIdentifier("sshIdentity.detail.caURL")
                     }
 
@@ -195,10 +199,12 @@ struct SSHCertificateProfileDetailView: View {
                         Text("Provisioner (optional)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         TextField("Automatic", text: $profile.provisioner)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .onSubmit { _ = saveProfileEdits() }
+                            .accessibilityLabel(Text("Provisioner (optional)"))
                             .accessibilityIdentifier("sshIdentity.detail.provisioner")
                     }
 
@@ -206,6 +212,7 @@ struct SSHCertificateProfileDetailView: View {
                         Text("SSH Principal(s) (optional)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         let principalPlaceholder = certificate.flatMap { cert in
                             cert.validPrincipals.isEmpty ? nil : cert.validPrincipals.joined(separator: ", ")
                         } ?? String(localized: "Automatic (e.g. alice, dev)")
@@ -213,6 +220,7 @@ struct SSHCertificateProfileDetailView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .onSubmit { _ = saveProfileEdits() }
+                            .accessibilityLabel(Text("SSH Principal(s) (optional)"))
                             .accessibilityIdentifier("sshIdentity.detail.principal")
                     }
 
@@ -220,11 +228,13 @@ struct SSHCertificateProfileDetailView: View {
                         Text("Root CA SHA-256 Fingerprint (optional)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         TextField("64-character hex fingerprint", text: $profile.rootFingerprintSHA256)
                             .font(.caption.monospaced())
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .onSubmit { _ = saveProfileEdits() }
+                            .accessibilityLabel(Text("Root CA SHA-256 Fingerprint (optional)"))
                             .accessibilityIdentifier("sshIdentity.detail.fingerprint")
                     }
 
@@ -278,7 +288,7 @@ struct SSHCertificateProfileDetailView: View {
             }
             .accessibilityIdentifier("sshIdentity.detail.removeProfile")
             .confirmationDialog(
-                String(localized: "Delete Profile?"),
+                String(localized: "Delete Certificate Profile?"),
                 isPresented: $showRemoveConfirmation,
                 titleVisibility: .visible
             ) {
