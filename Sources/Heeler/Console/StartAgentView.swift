@@ -591,7 +591,6 @@ struct StartWorkspacePicker: View {
     var home: String? = nil
 
     @State private var isPresented = false
-    @State private var detent = PresentationDetent.medium
     @State private var browser: RemoteDirectoryBrowser?
     @State private var isBrowsing = false
 
@@ -621,7 +620,6 @@ struct StartWorkspacePicker: View {
 
     var body: some View {
         Button {
-            detent = .medium
             isBrowsing = false
             isPresented = true
         } label: {
@@ -678,7 +676,7 @@ struct StartWorkspacePicker: View {
                         }
                     }
             }
-            .presentationDetents([.medium, .large], selection: $detent)
+            .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
     }
@@ -686,7 +684,6 @@ struct StartWorkspacePicker: View {
     private func browse() {
         guard let made = makeBrowser() else { return }
         browser = made
-        detent = .large
         isBrowsing = true
     }
 
