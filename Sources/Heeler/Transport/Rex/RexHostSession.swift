@@ -1565,12 +1565,16 @@ enum RexNewTerminal {
             else { throw TransportError.malformedResponse(String(localized: "Check the Agent and its environment variables.")) }
             let start = HerdrCoreLaunch.agentStart(
                 kind: kind, arguments: request.arguments, environment: request.environment, openCodeVersion: openCodeVersion)
+            var env = start.environment
+            if kind == .antigravity, env["AGY_CLI_OSC7501"] == nil {
+                env["AGY_CLI_OSC7501"] = "on"
+            }
             if onWindows || RemoteHostPath.isWindowsAbsolute(cwd) {
                 arguments = HerdrCoreShellLaunch.argv(
                     shell: HerdrCoreShellLaunch.windowsShell, program: start.program, cwd: cwd,
-                    environment: start.environment)
+                    environment: env)
             } else {
-                let environment = start.environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
+                let environment = env.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
                 arguments = ["/bin/sh", "-c", #"cd "$1" && shift && exec "$@""#, "heeler", cwd, "/usr/bin/env"]
                     + environment + start.program
             }

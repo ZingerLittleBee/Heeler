@@ -2300,7 +2300,7 @@ final class AgentChatStore {
 
     private var loopPace: Duration {
         if engine == nil {
-            return .seconds(isLaunchingEvidence ? min(timing.sessionRecheck, 2) : timing.sessionRecheck)
+            return .seconds(isLaunchingEvidence ? min(timing.sessionRecheck, 0.5) : timing.sessionRecheck)
         }
         return pace(active: source.adapter.readsByQuery ? timing.queryActiveInterval : timing.activeInterval)
     }
@@ -2345,7 +2345,7 @@ final class AgentChatStore {
         }
         if isLaunchingEvidence, isVisible {
             guard let lastAgentRefresh else { return true }
-            return now().timeIntervalSince(lastAgentRefresh) >= min(timing.sessionRecheck, 2)
+            return now().timeIntervalSince(lastAgentRefresh) >= min(timing.sessionRecheck, 0.5)
         }
         // Devin can replace the ACP writer during /resume without changing
         // the pane's status or the last session reported by a hook.
