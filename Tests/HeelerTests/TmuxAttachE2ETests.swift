@@ -1780,11 +1780,16 @@ struct TmuxAttachE2ETests {
                     #expect(status.instance == instance)
 
                     do {
-                        let inventory = try await transport.inventory()
-                        var iterator = inventory.makeAsyncIterator()
-                        var firstRead: TmuxInventory?
-                        if case .inventory(let read) = try await iterator.next() { firstRead = read }
-                        let firstSnapshot = try #require(firstRead)
+                        let firstSnapshot: TmuxInventory
+                        do {
+                            let inventory = try await transport.inventory()
+                            var iterator = inventory.makeAsyncIterator()
+                            var firstRead: TmuxInventory?
+                            while firstRead == nil, let event = try await iterator.next() {
+                                if case .inventory(let read) = event { firstRead = read }
+                            }
+                            firstSnapshot = try #require(firstRead)
+                        }
                         #expect(firstSnapshot.instance == instance)
                         let paneRow = try #require(firstSnapshot.panes.first { $0.paneID == pane })
                         #expect(paneRow.foregroundArguments == [claudeLink, "--stand-in"])
@@ -1886,28 +1891,40 @@ struct TmuxAttachE2ETests {
                         #expect(trickyPick.contains("#{"))
                         #expect(trickyPick.contains("\\"))
 
-                        let setCommand = TmuxLaunch.setPaneOptions(
-                            pane: pane,
-                            instance: instance,
-                            options: [("@heeler-chat", trickyPick)],
-                            paths: storedPaths)
-                        let setResult = try await transport.runTmuxScript(
-                            setCommand.script, throughLoginShell: setCommand.throughLoginShell)
-                        #expect(setResult.exitStatus == 0)
-                        #expect(TmuxLaunch.serverInstanceMatches(instance, stdout: setResult.stdout))
+                        do {
+                            let liveInventory = try await transport.inventory()
+                            var liveIterator = liveInventory.makeAsyncIterator()
+                            var baselineRead: TmuxInventory?
+                            while baselineRead == nil, let event = try await liveIterator.next() {
+                                if case .inventory(let read) = event { baselineRead = read }
+                            }
+                            let baselineSnapshot = try #require(baselineRead)
+                            let baselinePane = try #require(baselineSnapshot.panes.first { $0.paneID == pane })
+                            #expect(baselinePane.chatPick.isEmpty)
 
-                        var updatedRead: TmuxInventory?
-                        while updatedRead == nil, let event = try await iterator.next() {
-                            if case .inventory(let read) = event { updatedRead = read }
+                            let setCommand = TmuxLaunch.setPaneOptions(
+                                pane: pane,
+                                instance: instance,
+                                options: [("@heeler-chat", trickyPick)],
+                                paths: storedPaths)
+                            let setResult = try await transport.runTmuxScript(
+                                setCommand.script, throughLoginShell: setCommand.throughLoginShell)
+                            #expect(setResult.exitStatus == 0)
+                            #expect(TmuxLaunch.serverInstanceMatches(instance, stdout: setResult.stdout))
+
+                            var updatedRead: TmuxInventory?
+                            while updatedRead == nil, let event = try await liveIterator.next() {
+                                if case .inventory(let read) = event { updatedRead = read }
+                            }
+                            let updatedSnapshot = try #require(updatedRead)
+                            let updatedPane = try #require(updatedSnapshot.panes.first { $0.paneID == pane })
+                            #expect(updatedPane.chatPick == trickyPick)
+                            let decodedPick = try #require(HerdrCoreSessionHint(label: updatedPane.chatPick))
+                            #expect(decodedPick.session == pickUUID)
+                            #expect(decodedPick.file == trickyFile)
+                            #expect(decodedPick.pid == paneRow.processID)
+                            #expect(decodedPick.start == realStart)
                         }
-                        let updatedSnapshot = try #require(updatedRead)
-                        let updatedPane = try #require(updatedSnapshot.panes.first { $0.paneID == pane })
-                        #expect(updatedPane.chatPick == trickyPick)
-                        let decodedPick = try #require(HerdrCoreSessionHint(label: updatedPane.chatPick))
-                        #expect(decodedPick.session == pickUUID)
-                        #expect(decodedPick.file == trickyFile)
-                        #expect(decodedPick.pid == paneRow.processID)
-                        #expect(decodedPick.start == realStart)
                     }
 
                     try await transport.close()
