@@ -112,14 +112,16 @@ struct StartAgentView: View {
                             workspaces: store.workspaces,
                             selectedWorkspaceID: store.launchTarget == .existingWorkspace
                                 ? store.selectedWorkspaceID : nil,
+                            savedDirectories: store.directories.saved,
                             newDirectory: store.newWorkspaceDirectory.isEmpty
                                 ? nil : store.newWorkspaceDirectory,
                             isNewWorkspaceSelected: store.launchTarget == .newWorkspace,
                             canBrowse: store.selectedHostID != nil,
                             onSelect: store.selectExistingWorkspace,
+                            onSelectDirectory: store.selectDirectory,
                             onSelectNewWorkspace: store.selectNewWorkspace,
                             onNewWorkspace: openDirectoryBrowser,
-                            home: store.selectedHostID.flatMap { console.knownHomeDirectory(on: $0) })
+                            home: knownHome)
                         if store.launchTarget == .newWorkspace {
                             if store.offersWorkspaceName && !store.startsInNewWorktree {
                                 TextField(
@@ -411,8 +413,10 @@ struct StartAgentView: View {
             // The presented item also supplies the content, so the first
             // presentation cannot capture an empty browser from an older view.
             .sheet(item: $directoryBrowser) { browser in
-                RemoteDirectoryBrowserView(browser: browser) { path in
-                    store.applyBrowsedDirectory(path)
+                RemoteDirectoryBrowserView(
+                    browser: browser, directories: store.directories, home: knownHome
+                ) { path in
+                    store.selectDirectory(path)
                     directoryBrowser = nil
                 }
             }
@@ -460,6 +464,10 @@ struct StartAgentView: View {
             }
         }
         .accessibilityIdentifier("startAgent.agent")
+    }
+
+    private var knownHome: String? {
+        store.selectedHostID.flatMap { console.knownHomeDirectory(on: $0) }
     }
 
     private func openDirectoryBrowser() {
@@ -573,43 +581,48 @@ struct StartHostPickers: View {
     }
 }
 
-/// Keeps the latest browsed directory as the final menu option, even when an
-/// existing Workspace is selected. Browsing only updates the launch draft.
+/// Browsing only updates the launch draft.
 struct StartWorkspacePicker: View {
     private enum Selection: Hashable {
         case existing(String)
-        case newWorkspace
+        case directory(String)
+        case home
         /// New Workspace: opens the directory browser, never selected.
         case browse
     }
 
     let workspaces: [ConsoleWorkspace]
     let selectedWorkspaceID: String?
+    let savedDirectories: [String]
     let newDirectory: String?
     let isNewWorkspaceSelected: Bool
     let canBrowse: Bool
     let onSelect: (String) -> Void
+    let onSelectDirectory: (String) -> Void
     let onSelectNewWorkspace: () -> Void
     let onNewWorkspace: () -> Void
     var home: String? = nil
 
-    private var directoryName: String {
-        newDirectory.map { RemoteHostPath.lastComponent(of: $0) } ?? "/"
-    }
-
     private var selection: Binding<Selection?> {
         Binding(
             get: {
-                isNewWorkspaceSelected ? .newWorkspace : selectedWorkspaceID.map(Selection.existing)
+                guard isNewWorkspaceSelected else { return selectedWorkspaceID.map(Selection.existing) }
+                return newDirectory.map(Selection.directory) ?? .home
             },
             set: { value in
                 switch value {
                 case .existing(let id): onSelect(id)
-                case .newWorkspace: onSelectNewWorkspace()
+                case .directory(let path): onSelectDirectory(path)
+                case .home: onSelectNewWorkspace()
                 case .browse: onNewWorkspace()
                 case nil: break
                 }
             })
+    }
+
+    private var unsavedDirectory: String? {
+        guard isNewWorkspaceSelected, let newDirectory, !savedDirectories.contains(newDirectory) else { return nil }
+        return newDirectory
     }
 
     @ViewBuilder
@@ -628,19 +641,35 @@ struct StartWorkspacePicker: View {
                 Text(workspace.label).tag(Selection?.some(.existing(workspace.id)))
             }
         }
-        if let newDirectory {
-            Button {} label: {
-                Text(directoryName)
-                Text(verbatim: RemoteHostPath.middleTruncated(RemoteHostPath.abbreviatingHome(newDirectory, home: home)))
+        if !savedDirectories.isEmpty {
+            Section("Saved Directories") {
+                ForEach(savedDirectories, id: \.self) { @Sendable [home] directory in
+                    Self.directoryOption(directory, home: home)
+                }
             }
-            .tag(Selection?.some(.newWorkspace))
-        } else if isNewWorkspaceSelected {
-            Text("Home").tag(Selection?.some(.newWorkspace))
         }
-        Divider()
-        Label("New Workspace", systemImage: "folder.badge.plus")
-            .tag(Selection?.some(.browse))
-            .accessibilityIdentifier("new-workspace")
+        if let unsavedDirectory {
+            Section {
+                Self.directoryOption(unsavedDirectory, home: home)
+            }
+        } else if isNewWorkspaceSelected && newDirectory == nil {
+            Section {
+                Text("Home").tag(Selection?.some(.home))
+            }
+        }
+        Section {
+            Label("New Workspace", systemImage: "folder.badge.plus")
+                .tag(Selection?.some(.browse))
+                .accessibilityIdentifier("new-workspace")
+        }
+    }
+
+    private nonisolated static func directoryOption(_ directory: String, home: String?) -> some View {
+        Button {} label: {
+            Text(verbatim: RemoteHostPath.lastComponent(of: directory))
+            Text(verbatim: RemoteHostPath.middleTruncated(RemoteHostPath.abbreviatingHome(directory, home: home)))
+        }
+        .tag(Selection?.some(.directory(directory)))
     }
 
     /// A menu picker, as the Host row above it is: the whole row opens it,

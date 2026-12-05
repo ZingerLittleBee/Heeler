@@ -779,7 +779,7 @@ struct HerdrCoreLaunchTests {
         await fixture.transport.setDiscovery(programs: ["codex"])
         let form = fixture.startAgentForm()
         await form.discoverAgents()
-        form.applyBrowsedDirectory("/srv/picked")
+        form.selectDirectory("/srv/picked")
 
         await form.submit()
 
@@ -1071,7 +1071,7 @@ struct HerdrCoreLaunchTests {
         let fixture = try await Fixture(host: host)
         defer { fixture.finish() }
         let form = try await formWithTemplatePicked(on: fixture)
-        form.applyBrowsedDirectory("/srv/new")
+        form.selectDirectory("/srv/new")
 
         await form.submit()
 
@@ -1557,7 +1557,7 @@ struct HerdrCoreTemplateWaitTests {
             }
             await form.discoverAgents()
             form.selectedTemplate = form.availableTemplates.first
-            form.applyBrowsedDirectory("/srv/work")
+            form.selectDirectory("/srv/work")
         }
 
         /// Starts the launch and returns once its `terminal.run` is out with its

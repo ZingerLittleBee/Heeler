@@ -62,14 +62,16 @@ struct NewTerminalView: View {
                         workspaces: store.workspaces,
                         selectedWorkspaceID: store.target == .existingWorkspace
                             ? store.selectedWorkspaceID : nil,
+                        savedDirectories: store.directories.saved,
                         newDirectory: store.newWorkspaceDirectory.isEmpty
                             ? nil : store.newWorkspaceDirectory,
                         isNewWorkspaceSelected: store.target == .newWorkspace,
                         canBrowse: store.selectedHostID != nil,
                         onSelect: store.selectExistingWorkspace,
+                        onSelectDirectory: store.selectDirectory,
                         onSelectNewWorkspace: store.selectNewWorkspace,
                         onNewWorkspace: openDirectoryBrowser,
-                        home: store.selectedHostID.flatMap { console.knownHomeDirectory(on: $0) })
+                        home: knownHome)
                     if store.target == .newWorkspace {
                         if store.offersWorkspaceName {
                             TextField("Workspace name (optional)", text: $store.newWorkspaceLabel)
@@ -150,13 +152,19 @@ struct NewTerminalView: View {
                 onCreated(terminal)
             }
             .sheet(item: $directoryBrowser) { browser in
-                RemoteDirectoryBrowserView(browser: browser) { path in
-                    store.applyBrowsedDirectory(path)
+                RemoteDirectoryBrowserView(
+                    browser: browser, directories: store.directories, home: knownHome
+                ) { path in
+                    store.selectDirectory(path)
                     directoryBrowser = nil
                 }
             }
             .interactiveDismissDisabled(!store.canDismiss)
         }
+    }
+
+    private var knownHome: String? {
+        store.selectedHostID.flatMap { console.knownHomeDirectory(on: $0) }
     }
 
     private func openDirectoryBrowser() {
