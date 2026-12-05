@@ -17,6 +17,7 @@ Entries reference the pull request that made the change.
 
 ### Changed
 
+- Show the folder each directory sits in under its name in **Usage**'s **Directories** breakdown, with your home folder written as `~` and leading folders shortened to their first letter when the row is narrow, as in **Agents** (`~/D/worktree/Heeler`), so worktrees and same-named directories can be told apart instead of every row reading `/Users/…/Documen…`. (PR #TBD)
 - Touch and hold a message in **Chat** to select its text right where it is, instead of a menu over a shrunken preview of the whole message. The word under your finger is selected with handles you can drag across paragraphs, and the menu above the selection offers **Copy**, **Copy Message** for the whole message, and previews of its images and videos. (PR #1034)
 - Separate **Model** and **Effort** into sibling menus under the **Chat** header title pill, allow selecting model and effort anytime (queuing changes while an Agent is working or switching settings and applying them automatically once idle), and keep the open header menu from refreshing, jumping back to the top, or closing on background Agent updates. (PR #1015)
 - Widen the keyboard-dismissal grabber along the top edge of the **Composer** card so it is easier to see and pull down. (PR #1014)
