@@ -40,6 +40,7 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Recognize Antigravity CLI's input box, status trays, and dialogs in **Chat** when a theme (such as a seasonal theme) draws gradient horizontal rules or multi-color dialog titles.
 - Install and update the **Host Helper** on a Host whose login shell is fish, which failed with `Unexpected ')' for unopened parenthesis`. (PR #1062)
 - Show costs of $10,000 or more in full in the iPad **Usage** **Breakdown** table instead of cutting them off. (PR #1062)
 - Stop showing the terminal keypad or unreadable waiting card in **Chat** while a newly started Antigravity CLI Agent is signing in or a Rex Host is confirming its initial session before presenting the folder trust prompt. (PR #1061)

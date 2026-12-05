@@ -678,6 +678,61 @@ struct AgyInputBoxDetectorTests {
         #expect(Self.detect(tokyo) == .empty(placeholder: nil))
     }
 
+    @Test func aGradientBoxAndTrayReadInThemedColors() {
+        let gradientRule =
+            SGR.reset + SGR.fg(108, 148, 26) + String(repeating: "─", count: 20)
+            + SGR.fg(20, 150, 96) + String(repeating: "─", count: 22)
+            + SGR.fg(122, 94, 198) + String(repeating: "─", count: 20) + SGR.reset
+        let cutHint = "Auto mode: edits & safe commands auto-approved (shift+tab t..."
+        let hintPrompt =
+            SGR.reset + "\u{1B}[94m>\u{1B}[m " + "\u{1B}[90m" + cutHint + "\u{1B}[m"
+        let emptyBox = ScreenFixture.synthetic([
+            gradientRule,
+            hintPrompt,
+            gradientRule,
+            SGR.reset + "\u{1B}[90m? for shortcuts\u{1B}[m",
+        ])
+        #expect(Self.detect(emptyBox) == .empty(placeholder: cutHint))
+
+        for trayClose in [gradientRule, Self.rule(62)] {
+            let withTray = ScreenFixture.synthetic([
+                gradientRule,
+                Self.blue + ">" + SGR.reset,
+                gradientRule,
+                "   ● [00:10:32]  sleep 30  running",
+                trayClose,
+                Self.grey + "? for shortcuts" + SGR.reset,
+            ])
+            #expect(Self.detect(withTray) == .empty(placeholder: nil))
+            #expect(AgyScreen(withTray).showsRunningTasks)
+        }
+
+        let mismatched = ScreenFixture.synthetic([
+            gradientRule,
+            Self.blue + ">" + SGR.reset,
+            Self.rule(62),
+            "? for shortcuts",
+        ])
+        guard case .unknown = Self.detect(mismatched) else {
+            Issue.record("read mismatched gradient and solid rules as a box")
+            return
+        }
+
+        let mixedPlainRule =
+            SGR.reset + SGR.fg(108, 148, 26) + String(repeating: "─", count: 31)
+            + SGR.reset + String(repeating: "─", count: 31)
+        let mixed = ScreenFixture.synthetic([
+            mixedPlainRule,
+            Self.blue + ">" + SGR.reset,
+            mixedPlainRule,
+            "? for shortcuts",
+        ])
+        guard case .unknown = Self.detect(mixed) else {
+            Issue.record("read a mixed colored and plain rule as a box")
+            return
+        }
+    }
+
     // MARK: Synthetic screens
 
     private static let grey = "\u{1B}[0m\u{1B}[38;5;8m"

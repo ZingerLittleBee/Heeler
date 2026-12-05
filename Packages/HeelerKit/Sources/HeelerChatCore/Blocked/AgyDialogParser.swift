@@ -356,13 +356,11 @@ private struct AgyDialogFrame {
         self.edge = edge
     }
 
-    /// A title's palette: a single bold run from column 0, in a color,
-    /// yellow in agy's default scheme, or without any.
     private static func titlePalette(_ row: ScreenRow) -> AgyScreen.Palette? {
-        guard row.visibleRuns.count == 1, let first = row.visibleRuns.first, first.column == 0, first.style.isBold
-        else { return nil }
-        if first.style.foreground != nil { return .colored }
-        if row.indent == 0, first.style == ScreenStyle(isBold: true) { return .colorless }
+        let runs = row.visibleRuns
+        guard let first = runs.first, first.column == 0, runs.allSatisfy({ $0.style.isBold }) else { return nil }
+        if runs.allSatisfy({ $0.style.foreground != nil }) { return .colored }
+        if runs.count == 1, row.indent == 0, first.style == ScreenStyle(isBold: true) { return .colorless }
         return nil
     }
 
