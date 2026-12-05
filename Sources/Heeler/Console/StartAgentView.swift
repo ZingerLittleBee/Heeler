@@ -729,7 +729,8 @@ struct StartWorkspacePicker: View {
                     Text("Choose a directory on this Host to start a new Workspace.")
                 } actions: {
                     Button("New Workspace", action: browse)
-                        .buttonStyle(.borderedProminent)
+                        .modifier(SystemGlassButton())
+                        .controlSize(.large)
                 }
             }
         }
@@ -774,6 +775,16 @@ struct StartWorkspacePicker: View {
             .contentShape(Rectangle())
         }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct SystemGlassButton: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.buttonStyle(.glass)
+        } else {
+            content.buttonStyle(.bordered)
+        }
     }
 }
 
