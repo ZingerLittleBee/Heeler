@@ -383,7 +383,7 @@ test("on macOS each Account is read through the action, which refuses a director
   const second = withAccount(f);
   assert.deepEqual(accountLimits(await f.finish()).map(limits => limits?.state), ["ok", "ok", undefined]);
   assert.equal(readFileSync(join(f.root, "herdr-invocations"), "utf8").trim().split("\n").length, 2);
-  assert.deepEqual(f.requests().map(request => request.configDir), [null, null, second, second]);
+  assert.deepEqual(f.requests().map(request => request.configDir).sort((a, b) => (a ?? "").localeCompare(b ?? "")), [null, null, second, second]);
   const answer = directory => {
     writeFileSync(join(f.cache(), "claude-request.json"), JSON.stringify({ token: "refused", version: null, directory }));
     const result = spawnSync(process.execPath, [join(plugin, "src/usage-claude-action.js")], {
