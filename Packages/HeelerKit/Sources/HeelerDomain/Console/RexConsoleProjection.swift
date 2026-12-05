@@ -135,6 +135,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
     }
 
     private var antigravityStatusWaits: [String: AntigravityStatusWait] = [:]
+    private var pendingAntigravityLaunches: [String: Date] = [:]
     private var confirmedAgyTranscripts: Set<ConfirmedAgyTranscriptKey> = []
     private static let antigravityStatusWaitLimit: TimeInterval = 12
     /// Picks a send guard dropped, which a check already under way may still
@@ -331,6 +332,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                     shownAgents = []
                     sessionEventCounts = [:]
                     antigravityStatusWaits = [:]
+                    pendingAntigravityLaunches = [:]
                     confirmedAgyTranscripts = []
                     droppedPicks = [:]
                     chatTypings = [:]
@@ -338,6 +340,7 @@ package final class RexConsoleProjection: ConsoleHostProjection {
                 }
             } else if inventoryInstance != server.instanceID {
                 antigravityStatusWaits = [:]
+                pendingAntigravityLaunches = [:]
                 confirmedAgyTranscripts = []
                 droppedPicks = [:]
                 titleRenameTokens = [:]
@@ -785,23 +788,93 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         return true
     }
 
+    private func isPendingAntigravityLaunch(_ paneID: String) -> Bool {
+        guard let started = pendingAntigravityLaunches[paneID] else { return false }
+        if Date().timeIntervalSince(started) < Self.antigravityStatusWaitLimit {
+            return true
+        }
+        pendingAntigravityLaunches.removeValue(forKey: paneID)
+        return false
+    }
+
+    private func normalizedAntigravityEvidence(
+        _ evidence: ChatSessionEvidence, program: ChatProgram, serverInstance: String
+    ) async throws -> ChatSessionEvidence? {
+        switch evidence {
+        case .unavailable(.noConversationYet):
+            return evidence
+        case .bound(let id, let root?, _):
+            guard let uuid = ConversationReference.canonicalUUID(id) else { return nil }
+            let path = AgyTranscriptLocator.transcriptPath(inFolder: AgyTranscriptLocator.folder(in: root, id: uuid))
+            let cacheKey = ConfirmedAgyTranscriptKey(serverInstance: serverInstance, path: path)
+            if !confirmedAgyTranscripts.contains(cacheKey) {
+                let head: RemoteFileSlice?
+                do {
+                    head = try await chatHostFiles().read(.init(path: path, offset: 0, maxBytes: 1))
+                } catch TransportError.hostFileUnreadable(_) {
+                    head = nil
+                }
+                if head?.data.first == 0x7B {
+                    confirmedAgyTranscripts.insert(cacheKey)
+                } else {
+                    return .unavailable(.noConversationYet(program))
+                }
+            }
+            return evidence
+        default:
+            return nil
+        }
+    }
+
     package func checkChatSession(paneID: String, program: ChatProgram) async throws -> ChatSessionEvidence {
         guard !isAwaitingSnapshot, inventory != nil, departedAgentsByPane[paneID] == nil else { throw TransportError.cancelled }
         guard HostCapabilities(serverKind: .rex, coreKernel: kernel).offersChat(for: program), let address = RexPaneAddress(paneID: paneID),
-            let listed = listedDetails(at: address), let activeServer = server
+            let activeServer = server
         else { return .unavailable(chatCannotTell(program)) }
+        guard let listed = listedDetails(at: address) else {
+            if program == .agy, isPendingAntigravityLaunch(paneID) {
+                return .launching
+            }
+            return .unavailable(chatCannotTell(program))
+        }
         let unavailable = ChatSessionEvidence.unavailable(chatCannotTell(program))
         let antigravityPID = program == .agy ? antigravityForeground(in: paneID) : nil
         if program == .agy {
             if antigravityPID != nil {
                 antigravityStatusWaits.removeValue(forKey: paneID)
-            } else {
-                if listed.awaitsForeground
-                    || (listed.status == nil && RexAgentRule.agentKind(in: listed) == ChatProgram.agy.rawValue),
-                    isAwaitingAntigravityStatus(in: paneID, pid: listed.processID)
-                {
+                pendingAntigravityLaunches.removeValue(forKey: paneID)
+            } else if listed.status == nil, RexAgentRule.agentKind(in: listed) == ChatProgram.agy.rawValue,
+                      let listedPID = listed.processID {
+                let details = try await detailsWithCurrentForeground(at: address, listed: listed, server: activeServer)
+                if details.processID == listedPID, RexAgentRule.agentKind(in: details) == program.rawValue {
+                    let raw = try await chatBinder(at: address, details: details, program: program, server: activeServer)
+                        .check(chatRecord(at: address, details: details))
+                    if let normalized = try await normalizedAntigravityEvidence(
+                        raw, program: program, serverInstance: activeServer.instanceID
+                    ),
+                       case .unavailable(.noConversationYet) = normalized {
+                        guard server == activeServer else { throw TransportError.rexServerGone }
+                        if let latestListed = listedDetails(at: address),
+                           latestListed.processID == details.processID,
+                           RexAgentRule.agentKind(in: latestListed) == program.rawValue {
+                            antigravityStatusWaits.removeValue(forKey: paneID)
+                            pendingAntigravityLaunches.removeValue(forKey: paneID)
+                            return normalized
+                        }
+                    }
+                }
+                if isAwaitingAntigravityStatus(in: paneID, pid: listed.processID) {
                     return .launching
                 }
+                pendingAntigravityLaunches.removeValue(forKey: paneID)
+                return unavailable
+            } else if listed.awaitsForeground || isPendingAntigravityLaunch(paneID) {
+                if isAwaitingAntigravityStatus(in: paneID, pid: listed.processID) {
+                    return .launching
+                }
+                pendingAntigravityLaunches.removeValue(forKey: paneID)
+                return unavailable
+            } else {
                 return unavailable
             }
         }
@@ -813,29 +886,12 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         var evidence = try await chatBinder(at: address, details: details, program: program, server: activeServer)
             .check(chatRecord(at: address, details: details))
         if program == .agy {
-            switch evidence {
-            case .unavailable(.noConversationYet):
-                break
-            case .bound(let id, let root?, _):
-                guard let uuid = ConversationReference.canonicalUUID(id) else { return unavailable }
-                let path = AgyTranscriptLocator.transcriptPath(inFolder: AgyTranscriptLocator.folder(in: root, id: uuid))
-                let cacheKey = ConfirmedAgyTranscriptKey(serverInstance: activeServer.instanceID, path: path)
-                if !confirmedAgyTranscripts.contains(cacheKey) {
-                    let head: RemoteFileSlice?
-                    do {
-                        head = try await chatHostFiles().read(.init(path: path, offset: 0, maxBytes: 1))
-                    } catch TransportError.hostFileUnreadable(_) {
-                        head = nil
-                    }
-                    if head?.data.first == 0x7B {
-                        confirmedAgyTranscripts.insert(cacheKey)
-                    } else {
-                        evidence = .unavailable(.noConversationYet(program))
-                    }
-                }
-            default:
+            guard let normalized = try await normalizedAntigravityEvidence(
+                evidence, program: program, serverInstance: activeServer.instanceID
+            ) else {
                 return unavailable
             }
+            evidence = normalized
             guard details.processID == antigravityForeground(in: paneID) else { return unavailable }
         }
         guard server == activeServer else { throw TransportError.rexServerGone }
@@ -1103,6 +1159,11 @@ package final class RexConsoleProjection: ConsoleHostProjection {
         let prior = Self.signatures(in: previous)
         sessionEventCounts = sessionEventCounts.filter { current[$0.key] != nil }
         antigravityStatusWaits = antigravityStatusWaits.filter { current[$0.key] != nil }
+        pendingAntigravityLaunches = pendingAntigravityLaunches.filter { paneID, started in
+            if current[paneID] != nil { return true }
+            if prior[paneID] != nil { return false }
+            return Date().timeIntervalSince(started) < Self.antigravityStatusWaitLimit
+        }
         for (paneID, signature) in current where prior[paneID] != signature {
             sessionEventCounts[paneID, default: 0] &+= 1
         }
@@ -1267,6 +1328,9 @@ package final class RexConsoleProjection: ConsoleHostProjection {
             placement, cwd: cwd, program: program, windowLabel: request.tabLabel, keepingTo: server)
         guard self.server == server else { throw TransportError.rexServerGone }
         let pane = made.address.paneID
+        if request.kind == ChatProgram.agy.rawValue {
+            pendingAntigravityLaunches[pane] = Date()
+        }
         return Agent(terminalID: pane, kind: request.kind, title: "", status: .unknown,
             workspaceID: made.address.sessionID, tabID: made.windowID, paneID: pane,
             cwd: cwd, revision: 0, name: request.name)

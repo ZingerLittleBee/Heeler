@@ -159,9 +159,15 @@ package final class BlockedCardStore {
     package func displayedInputSessionChanged() {
         guard captureSessionCheck != nil else { return }
         inputConversationGeneration += 1
+        consecutiveCleanIdleReads = 0
         firstSeen = nil
         shownSessionCheck = nil
         if progress != .acting { clear() }
+        if progress != .acting, isVisible, !isSuspended, readsScreen {
+            watcher?.cancel()
+            watcher = nil
+            updateWatching()
+        }
     }
 
     package private(set) var dialogGeneration = 0
@@ -811,6 +817,14 @@ package final class BlockedCardStore {
 
     private var currentWatchInterval: Duration {
         guard activity != .blocked, content == .none else { return timing.watchInterval }
+        if readsUnknownTrust, program == .agy {
+            switch consecutiveCleanIdleReads {
+            case ..<6: return min(timing.watchInterval, .milliseconds(500))
+            case ..<10: return timing.watchInterval
+            case 10: return timing.watchInterval * 2
+            default: return timing.watchInterval * 5
+            }
+        }
         switch consecutiveCleanIdleReads {
         case ..<2: return timing.watchInterval
         case 2: return timing.watchInterval * 2
@@ -840,10 +854,10 @@ package final class BlockedCardStore {
         guard progress != .acting, readsScreen else { return }
         limitFirstUnknownRead()
         let observation = await observe()
-        // Whatever it found, or if it failed, the read decided: a card it
-        // shows holds the Composer's place itself, and no card gives the
-        // Composer back.
-        defer { endFirstUnknownRead() }
+        let holdsAwaitingRexTrust =
+            readRexRequests != nil && observation?.result.dialog?.kind == .agyWorkspaceTrust
+            && captureSessionCheck?() == nil && activity != .blocked
+        defer { if !holdsAwaitingRexTrust { endFirstUnknownRead() } }
         guard progress != .acting, readsScreen else { return }
         guard let observation else {
             if activity == .blocked, content == .none, !isQuiet {
@@ -862,7 +876,9 @@ package final class BlockedCardStore {
         }
         releaseIfChanged(observation)
         present(observation)
-        if observation.result.dialog == nil {
+        if holdsAwaitingRexTrust {
+            consecutiveCleanIdleReads = 0
+        } else if observation.result.dialog == nil {
             if activity != .blocked, content == .none {
                 consecutiveCleanIdleReads += 1
             } else {
@@ -1286,7 +1302,8 @@ package final class BlockedCardStore {
     }
 
     private func stillAnswersRex(_ card: BlockedCard) -> Bool {
-        !Task.isCancelled && activity != .unknown && actingRexCard == card
+        let allowsUnknown = Self.rexKey(of: card) == .beforeConversation
+        return !Task.isCancelled && (activity != .unknown || allowsUnknown) && actingRexCard == card
             && card.conversationGeneration == inputConversationGeneration
             && canAnswerRex(Self.rexKey(of: card), in: actingSessionCheck)
     }
@@ -1562,9 +1579,8 @@ package final class BlockedCardStore {
             }
         }
         if !changedCall, let seen = firstSeen, let fingerprint, seen.fingerprint.matches(fingerprint) {
-            // The same dialog, its focus perhaps moved: keep when it showed,
-            // and the lines each read showed of it.
             firstSeen = (seen.fingerprint.merging(fingerprint), seen.at)
+            if shownSessionCheck == nil { shownSessionCheck = captureSessionCheck?() }
         } else if fingerprint != nil || firstSeen != nil {
             firstSeen = fingerprint.map { ($0, clock.now()) }
             shownSessionCheck = fingerprint == nil ? nil : captureSessionCheck?()
@@ -1576,7 +1592,10 @@ package final class BlockedCardStore {
         let next: Content
         switch observation.result {
         case .dialog(let dialog):
-            if readRexRequests != nil,
+            if readRexRequests != nil, rexKey == .beforeConversation, shownSessionCheck == nil, activity != .blocked {
+                firstSeen = nil
+                next = .none
+            } else if readRexRequests != nil,
                !canAnswerRex(rexKey, in: shownSessionCheck) || degraded?.fingerprint.matches(dialog.fingerprint) == true {
                 next = .unreadable
             } else if let degraded, degraded.fingerprint.matches(dialog.fingerprint) {
