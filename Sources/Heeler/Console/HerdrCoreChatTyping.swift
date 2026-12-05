@@ -1,4 +1,67 @@
 import Foundation
+import Synchronization
+
+enum HerdrCoreSendLeaseContext {
+    final class Lease: Sendable {
+        private struct Entry: Sendable {
+            let coreID: String?
+            let viewer: HerdrCoreChatViewer
+        }
+
+        private let entries = Mutex<[String: Entry]>([:])
+
+        func store(_ viewer: HerdrCoreChatViewer, for address: String, coreID: String?) {
+            let replaced = entries.withLock { state -> HerdrCoreChatViewer? in
+                let existing = state[address]?.viewer
+                state[address] = Entry(coreID: coreID, viewer: viewer)
+                return existing
+            }
+            if let replaced, replaced !== viewer {
+                replaced.leave()
+            }
+        }
+
+        func take(for address: String, coreID: String?) -> HerdrCoreChatViewer? {
+            let taken = entries.withLock { state -> Entry? in
+                state.removeValue(forKey: address)
+            }
+            guard let taken else { return nil }
+            if let coreID, let storedCore = taken.coreID, storedCore != coreID {
+                taken.viewer.leave()
+                return nil
+            }
+            return taken.viewer
+        }
+
+        func releaseAll() {
+            let remaining = entries.withLock { state -> [HerdrCoreChatViewer] in
+                let values = state.values.map(\.viewer)
+                state.removeAll()
+                return values
+            }
+            for viewer in remaining {
+                viewer.leave()
+            }
+        }
+    }
+
+    @TaskLocal fileprivate static var activeLease: Lease?
+
+    static func withLease<T>(
+        isolation: isolated (any Actor)? = #isolation,
+        _ operation: () async throws -> T
+    ) async rethrows -> T {
+        let lease = Lease()
+        defer {
+            lease.releaseAll()
+        }
+        return try await $activeLease.withValue(lease, operation: operation, isolation: isolation)
+    }
+
+    static func takeViewer(for address: String, coreID: String?) -> HerdrCoreChatViewer? {
+        activeLease?.take(for: address, coreID: coreID)
+    }
+}
 
 /// A viewer of Chat's own on the Host's one link (ADR 0035): a resumed viewer, so
 /// joining changes nothing, that reports no display facts. Before it types it sends
@@ -68,10 +131,11 @@ final class HerdrCoreChatViewer: HerdrCoreTypingSeat {
         try await session.sendAcknowledged(data)
     }
 
-    /// Chat's messages are in the Transcript, and it has no index of its own.
+    var isAlive: Bool { !hasEnded }
+
     func recordSubmitted(_ text: String) {}
 
-    func leave() {
+    nonisolated func leave() {
         Task { [session] in await session.end() }
     }
 }
@@ -152,6 +216,15 @@ final class HerdrCoreChatTyping: CheckedChatTyping {
         let holder = projection.terminalRecord(at: address).flatMap(Holder.init)
         holderChangedAtLastRead = screenHolder != nil && holder != screenHolder
         screenHolder = holder
+        if let lease = HerdrCoreSendLeaseContext.activeLease {
+            let viewer = try await openViewer()
+            guard let screen = viewer.paintedScreen else {
+                viewer.leave()
+                throw TransportError.cancelled
+            }
+            lease.store(viewer, for: address, coreID: projection.inventoryCore)
+            return screen
+        }
         let session = try await open(as: .observe, on: projection)
         defer { Task { await session.end() } }
         return try await AsyncDeadline.run(for: HerdrCoreComposerSend.stepTimeout, sleep: clock.sleep) {
@@ -245,8 +318,10 @@ final class HerdrCoreChatTyping: CheckedChatTyping {
         as role: TerminalViewerRole, on projection: HerdrCoreConsoleProjection
     ) async throws -> TerminalAttachSession {
         let address = address
-        return try await AsyncDeadline.run(for: HerdrCoreComposerSend.stepTimeout, sleep: clock.sleep) {
-            try await projection.openChatViewer(at: address, as: role)
+        return try await SSHOperationContext.withInteractive {
+            try await AsyncDeadline.run(for: HerdrCoreComposerSend.stepTimeout, sleep: self.clock.sleep) {
+                try await projection.openChatViewer(at: address, as: role)
+            }
         }
     }
 

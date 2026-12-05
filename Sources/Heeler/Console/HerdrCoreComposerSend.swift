@@ -86,13 +86,10 @@ private final class ViewedAttachSeat: HerdrCoreTypingSeat {
 final class HerdrCoreComposerSend: CheckedComposerSend {
     typealias Outcome = CheckedSendOutcome
 
-    /// One sampling period of the core's foreground with margin.
     static let sampleDelay: Duration = .milliseconds(550)
-    /// A note the core types between paste and submit ends with Enter.
-    static let submitWindow: Duration = .seconds(2)
-    /// Allows for input the core holds: about a second late, with no echo.
-    static let stepTimeout: Duration = .seconds(5)
-    static let liveAttachTimeout: Duration = .seconds(5)
+    static let submitWindow: Duration = .milliseconds(2550)
+    static let stepTimeout: Duration = .seconds(10)
+    static let liveAttachTimeout: Duration = .seconds(10)
 
     /// The shells checked to drop a pending paste on one Ctrl+C: bash, fish and dash,
     /// and zsh 5.9 on hc-lab (herdr compatibility). Nobody has tried `pwsh`, and Windows
@@ -127,12 +124,17 @@ final class HerdrCoreComposerSend: CheckedComposerSend {
         self.isOnWindows = isOnWindows
     }
 
-    /// `attach` is the one the user is viewing, in the window sending. Chat has none.
+    func clearUnknownOutcomeLock() {
+        lastSendHasNoAnswer = false
+    }
+
     func send(_ text: String, route: ComposerRoute = .terminal, attach: AgentAttachStore?, verifying: ComposerWriteVerification? = nil) async -> Outcome {
         let previous = lastSend
         let send = Task {
             _ = await previous?.value
-            let outcome = await deliver(text, route: route, attach: attach, verifying: verifying)
+            let outcome = await SSHOperationContext.withInteractive {
+                await self.deliver(text, route: route, attach: attach, verifying: verifying)
+            }
             if outcome == .outcomeUnknown { lastSendHasNoAnswer = true }
             return outcome
         }
@@ -174,20 +176,36 @@ final class HerdrCoreComposerSend: CheckedComposerSend {
         }
 
         let seat: any HerdrCoreTypingSeat
+        var usedLeasedViewer = false
         if let viewed {
             seat = viewed
         } else {
-            do {
-                seat = try await projection.chatTyping(at: address).openViewer()
-            } catch where Self.saysProgramEnded(error) {
-                return .refused(.inputNotReady(Self.agentLeft))
-            } catch {
-                return .failed(Self.noChatViewer)
+            var leased: HerdrCoreChatViewer?
+            if let candidate = HerdrCoreSendLeaseContext.takeViewer(
+                for: address, coreID: projection.inventoryCore)
+            {
+                if candidate.isAlive {
+                    leased = candidate
+                } else {
+                    candidate.leave()
+                }
+            }
+            if let leased {
+                seat = leased
+                usedLeasedViewer = true
+            } else {
+                do {
+                    seat = try await projection.chatTyping(at: address).openViewer()
+                } catch where Self.saysProgramEnded(error) {
+                    return .refused(.inputNotReady(Self.agentLeft))
+                } catch {
+                    return .failed(Self.noChatViewer)
+                }
             }
         }
         defer { seat.leave() }
 
-        if viewed == nil, let change = await changeWhileViewerOpened(from: held, in: projection) {
+        if viewed == nil, !usedLeasedViewer, let change = await changeWhileViewerOpened(from: held, in: projection) {
             return change
         }
 
@@ -223,8 +241,14 @@ final class HerdrCoreComposerSend: CheckedComposerSend {
             if HerdrCoreAgentRule.agent(in: record)?.status == .blocked {
                 return .refused(.notSubmitted(Self.becameBlocked))
             }
-            if let refusal = await verifying?.refusal(staged: text) { return .refused(refusal) }
-            guard clock.now() - pasteStart < Self.submitWindow else {
+            let submitCheckStart = verifying == nil ? pasteStart : clock.now()
+            if let verifying {
+                let refusal = await HerdrCoreFreshTerminalContext.withRecord(record) {
+                    await verifying.refusal(staged: text)
+                }
+                if let refusal { return .refused(refusal) }
+            }
+            guard clock.now() - submitCheckStart < Self.submitWindow else {
                 return .refused(.notSubmitted(Self.windowPassed))
             }
             return await submit(submitKey, text: text, on: seat)
