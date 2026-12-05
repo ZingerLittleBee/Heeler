@@ -251,7 +251,9 @@ final class SystemVoiceRecorder: VoiceRecorder {
     /// without the call profile's fallback never offers a Bluetooth
     /// microphone that cannot record in full bandwidth.
     nonisolated static func categoryOptions(builtInMicrophone: Bool) -> AVAudioSession.CategoryOptions {
-        var options: AVAudioSession.CategoryOptions = [.mixWithOthers, .allowBluetoothA2DP, .defaultToSpeaker]
+        var options: AVAudioSession.CategoryOptions = [
+            .mixWithOthers, .duckOthers, .allowBluetoothA2DP, .defaultToSpeaker,
+        ]
         if !builtInMicrophone, #available(iOS 26.0, *) {
             options.insert(.bluetoothHighQualityRecording)
         }
@@ -314,7 +316,13 @@ final class SystemVoiceRecorder: VoiceRecorder {
         let center = NotificationCenter.default
         for observer in observers { center.removeObserver(observer) }
         observers = []
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setActive(false, options: .notifyOthersOnDeactivation)
+        } catch {
+            Self.log.error("Failed to deactivate audio session: \(error.localizedDescription, privacy: .public)")
+        }
+        try? session.setCategory(.ambient, mode: .default, options: [])
     }
 }
 
