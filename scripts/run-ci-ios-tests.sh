@@ -490,15 +490,15 @@ run_ordinary_lane() {
 }
 
 run_suite() {
-    local lane=$1 expected_skips=$2
-    shift 2
+    local lane=$1 expected_skips=$2 in_process_parallel=$3
+    shift 3
     local log="$fixture_dir/$lane.log"
     local -a args=()
     local suite
     for suite in "$@"; do
         args+=("-only-testing:HeelerTests/$suite")
     done
-    run_app_test_bundle "$lane" "$log" "false" "true" "${args[@]}"
+    run_app_test_bundle "$lane" "$log" "false" "$in_process_parallel" "${args[@]}"
     local skips
     skips=$(grep -cE '(Test|Suite) .* skipped(\.?[[:space:]]*$|:)' "$log" || true)
     if [[ "$skips" != "$expected_skips" ]]; then
@@ -532,7 +532,7 @@ wait_for_tmux_fixture() {
 if [[ "$ci_lane" == macos-unit ]]; then
     run_swift_test "HeelerKit macOS unit tests" "$repo_root/Packages/HeelerKit" \
         "$fixture_dir/macos-unit.log" 0 4 \
-        --parallel --skip "$macos_e2e_target_regex"
+        --skip "$macos_e2e_target_regex"
     exit 0
 fi
 
@@ -577,7 +577,7 @@ if [[ "$ci_lane" == ios-simulator || "$ci_lane" == app ]]; then
     export HEELER_SSH_E2E_REQUIRED=1
     HEELER_TMUX_E2E_CONFIG=$(<"$tmux_fixture_dir/tmux-test-config")
     push_simulator_environment HEELER_SSH_E2E_REQUIRED HEELER_TMUX_E2E_CONFIG
-    run_suite TmuxAttachE2ETests 0 TmuxAttachE2ETests
+    run_suite TmuxAttachE2ETests 0 false TmuxAttachE2ETests
     stop_tmux_fixture
     exit 0
 fi
