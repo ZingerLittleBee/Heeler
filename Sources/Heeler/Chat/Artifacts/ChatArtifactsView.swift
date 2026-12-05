@@ -31,6 +31,7 @@ struct ChatArtifactsListView: View {
             get: { availableKinds.contains { $0 == selectedKind } ? selectedKind : nil },
             set: { selectedKind = $0 }
         )
+        let tabs: [ChatArtifact.Kind?] = [nil] + availableKinds
         let filteredItems = Self.filtered(
             snapshot.items,
             kind: effectiveSelection.wrappedValue,
@@ -73,6 +74,7 @@ struct ChatArtifactsListView: View {
                     emptyOverlay(hasAnyItems: !snapshot.items.isEmpty)
                 }
             }
+            .simultaneousGesture(tabSwipeGesture(tabs: tabs, selection: effectiveSelection))
             .refreshable {
                 if isHostConnected {
                     await chat.refreshArtifactsAsync(retryingSFTP: true)
@@ -464,6 +466,29 @@ struct ChatArtifactsListView: View {
             parts.append(HostFileFormat.modified(updatedAt, now: now))
         }
         return parts.joined(separator: " · ")
+    }
+
+    private func tabSwipeGesture(
+        tabs: [ChatArtifact.Kind?],
+        selection: Binding<ChatArtifact.Kind?>
+    ) -> some Gesture {
+        DragGesture(minimumDistance: 24, coordinateSpace: .local)
+            .onEnded { value in
+                guard tabs.count > 1 else { return }
+                let dx = value.translation.width
+                let dy = value.translation.height
+                let predictedDX = value.predictedEndTranslation.width
+                let predictedDY = value.predictedEndTranslation.height
+                guard abs(dx) > abs(dy) * 1.4, abs(predictedDX) > abs(predictedDY) * 1.4 else { return }
+                guard abs(dx) >= 44 || abs(predictedDX) >= 120 else { return }
+                let currentIndex = tabs.firstIndex(of: selection.wrappedValue) ?? 0
+                let nextIndex = dx < 0 ? currentIndex + 1 : currentIndex - 1
+                guard tabs.indices.contains(nextIndex) else { return }
+                UISelectionFeedbackGenerator().selectionChanged()
+                withAnimation(.snappy(duration: 0.22)) {
+                    selection.wrappedValue = tabs[nextIndex]
+                }
+            }
     }
 
     private static func availableKinds(in items: [ChatArtifact]) -> [ChatArtifact.Kind] {
