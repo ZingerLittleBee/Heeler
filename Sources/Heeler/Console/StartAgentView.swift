@@ -661,82 +661,71 @@ struct StartWorkspacePicker: View {
         .accessibilityValue(value)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("start-workspace-picker")
-        .popover(isPresented: $isPresented, arrowEdge: .top) {
-            ViewThatFits(in: .vertical) {
+        .sheet(isPresented: $isPresented, onDismiss: browseIfRequested) {
+            NavigationStack {
                 options
-                ScrollView { options }
+                    .navigationTitle("Workspace")
+                    .navigationBarTitleDisplayMode(.inline)
             }
-            .frame(minWidth: 300, idealWidth: 440, maxWidth: 440)
-            .presentationCompactAdaptation(.popover)
-            .onDisappear {
-                guard browsesAfterDismissal else { return }
-                browsesAfterDismissal = false
-                onNewWorkspace()
-            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
+    }
+
+    private func browseIfRequested() {
+        guard browsesAfterDismissal else { return }
+        browsesAfterDismissal = false
+        onNewWorkspace()
     }
 
     private var options: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        List {
             if !workspaces.isEmpty {
-                header("Workspaces")
-                ForEach(workspaces) { workspace in
-                    option(
-                        Text(verbatim: workspace.label),
-                        detail: workspace.launchDirectory.map { RemoteHostPath.abbreviatingHome($0, home: home) },
-                        isSelected: selection == .existing(workspace.id)
-                    ) { onSelect(workspace.id) }
+                Section("Workspaces") {
+                    ForEach(workspaces) { workspace in
+                        option(
+                            Text(verbatim: workspace.label),
+                            detail: workspace.launchDirectory.map { RemoteHostPath.abbreviatingHome($0, home: home) },
+                            isSelected: selection == .existing(workspace.id)
+                        ) { onSelect(workspace.id) }
+                    }
                 }
             }
             if !savedDirectories.isEmpty {
-                if !workspaces.isEmpty { separator }
-                header("Saved Directories")
-                ForEach(savedDirectories, id: \.self) { directoryOption($0) }
+                Section("Saved Directories") {
+                    ForEach(savedDirectories, id: \.self) { directoryOption($0) }
+                }
             }
             if let unsavedDirectory {
-                if !workspaces.isEmpty || !savedDirectories.isEmpty { separator }
-                directoryOption(unsavedDirectory)
-            } else if isNewWorkspaceSelected && newDirectory == nil {
-                if !workspaces.isEmpty || !savedDirectories.isEmpty { separator }
-                option(Text("Home"), detail: nil, isSelected: true, action: onSelectNewWorkspace)
-            }
-            if !workspaces.isEmpty || !savedDirectories.isEmpty || isNewWorkspaceSelected { separator }
-            Button {
-                browsesAfterDismissal = true
-                isPresented = false
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "folder.badge.plus")
-                        .frame(width: 24)
-                        .accessibilityHidden(true)
-                    Text("New Workspace")
-                    Spacer(minLength: 0)
+                Section {
+                    directoryOption(unsavedDirectory)
                 }
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .contentShape(Rectangle())
+            } else if isNewWorkspaceSelected && newDirectory == nil {
+                Section {
+                    option(Text("Home"), detail: nil, isSelected: true, action: onSelectNewWorkspace)
+                }
             }
-            .buttonStyle(WorkspaceOptionStyle())
-            .accessibilityIdentifier("new-workspace")
+            Section {
+                Button {
+                    browsesAfterDismissal = true
+                    isPresented = false
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "folder.badge.plus")
+                            .frame(width: 24)
+                            .accessibilityHidden(true)
+                        Text("New Workspace")
+                    }
+                    .foregroundStyle(.tint)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("new-workspace")
+            }
         }
-        .padding(.vertical, 6)
-    }
-
-    private var separator: some View {
-        Divider()
-            .padding(.vertical, 6)
-    }
-
-    private func header(_ title: LocalizedStringKey) -> some View {
-        Text(title)
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.leading, 48)
-            .padding(.trailing, 16)
-            .padding(.top, 6)
-            .padding(.bottom, 2)
-            .accessibilityAddTraits(.isHeader)
+        .buttonStyle(.plain)
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
     }
 
     private func directoryOption(_ directory: String) -> some View {
@@ -754,15 +743,10 @@ struct StartWorkspacePicker: View {
             isPresented = false
             action()
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "checkmark")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 24)
-                    .opacity(isSelected ? 1 : 0)
-                    .accessibilityHidden(true)
+            HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     title
-                        .lineLimit(2)
+                        .foregroundStyle(.primary)
                     if let detail {
                         Text(verbatim: detail)
                             .font(.subheadline)
@@ -771,22 +755,18 @@ struct StartWorkspacePicker: View {
                             .truncationMode(.middle)
                     }
                 }
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.tint)
+                        .accessibilityHidden(true)
+                }
             }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(WorkspaceOptionStyle())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
-
-private struct WorkspaceOptionStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? Color.primary.opacity(0.12) : Color.clear)
     }
 }
 
