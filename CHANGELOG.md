@@ -9,6 +9,7 @@ Entries reference the pull request that made the change.
 
 ### Added
 
+- Save directories for **New Workspace** on each Host. In **New Agent** and **New Terminal**, the **Workspace** row opens a full-screen list of the Host's Workspaces and your saved directories, with long names on one line and the list holding its place while Agents update. **New Workspace** at its top right opens your saved and recent directories (the last five you used, kept per Host): tap one to use it, or touch and hold it to browse inside, save it, or remove it. Star the folder you are browsing to save it. (PR #1066)
 - Authenticate Device Key Hosts with short-lived OpenSSH Ed25519 user certificates managed in **Settings › SSH Identity**. Add a **step-ca** profile for one-tap OIDC sign-in and renewal (with optional root CA SHA-256 fingerprint pinning) or paste certificates manually for external CAs, assign profiles per Host, and renew expired certificates from the Hosts list, Host detail, Console, or Preflight. (PR #1013)
 - Browse a conversation's deliverables in **Artifacts**: a floating glass button with an item count badge sits beside the jump-up button above the **Chat** input (and in the **More** menu on the terminal) whenever a conversation produces plans, Claude Code published pages, Antigravity CLI brain artifacts, Codex plans or generated images, or Oh My Pi `local://` documents. Tap an item to preview Markdown, images, HTML, or documents in place, open web links, jump directly to in-chat plans, copy paths or URLs, or insert paths into the Composer. (#1038)
 - Run shell commands from **Chat** Command Mode (`!`) while the Agent is working. Codex, OpenCode, Pi, and Oh My Pi run the command right away; Claude Code, Grok Build, and Antigravity CLI queue it, and **Chat** shows it as **Queued** until the turn ends and the command runs. (PR #1035)
@@ -41,6 +42,8 @@ Entries reference the pull request that made the change.
 
 ### Fixed
 
+- Recognize Antigravity CLI's input box, status trays, and dialogs in **Chat** when a theme (such as a seasonal theme) draws gradient horizontal rules or multi-color dialog titles.
+- Deliver an image sent on its own from **Chat** or the Composer to Claude Code on a Rex or tmux Host, and a message with a line that ends in an image file name such as `logo.png`. Claude Code reads such a paste for images before showing it in its input box and dropped the Enter that arrived meanwhile, so the image stayed there unsent and **Chat** said **Not delivered**. Heeler now waits for the paste to show before pressing Enter. (PR #1065)
 - Install and update the **Host Helper** on a Host whose login shell is fish, which failed with `Unexpected ')' for unopened parenthesis`. (PR #1062)
 - Show costs of $10,000 or more in full in the iPad **Usage** **Breakdown** table instead of cutting them off. (PR #1062)
 - Stop showing the terminal keypad or unreadable waiting card in **Chat** while a newly started Antigravity CLI Agent is signing in or a Rex Host is confirming its initial session before presenting the folder trust prompt. (PR #1061)

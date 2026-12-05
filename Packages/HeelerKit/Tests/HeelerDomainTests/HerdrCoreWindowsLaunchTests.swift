@@ -491,7 +491,7 @@ struct HerdrCoreWindowsLaunchTests {
         await form.discoverAgents()
         let picked = #"C:\Users\me\new project"#
 
-        form.applyBrowsedDirectory(picked)
+        form.selectDirectory(picked)
         #expect(form.launchTarget == .newWorkspace)
         #expect(!form.offersWorkspaceName)
         #expect(!form.offersWorkspaceAndTabNames)

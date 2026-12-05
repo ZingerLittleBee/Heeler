@@ -334,7 +334,7 @@ struct HerdrCoreDesktopAppNamingTests {
         let fixture = try await Fixture(host: host, rename: false, isRunning: true)
         defer { fixture.finish() }
         let form = fixture.newTerminalForm()
-        form.applyBrowsedDirectory("/srv/new")
+        form.selectDirectory("/srv/new")
         form.newWorkspaceLabel = "typed while hidden"
 
         await form.submit()
@@ -553,7 +553,7 @@ struct HerdrCoreDesktopAppNamingTests {
         defer { fixture.finish() }
         try await fixture.until("the app's status") { fixture.newTerminalForm().offersWorkspaceName }
         let form = fixture.newTerminalForm()
-        form.applyBrowsedDirectory("/srv/new")
+        form.selectDirectory("/srv/new")
         form.newWorkspaceLabel = "  Fresh  "
 
         await form.submit()
@@ -587,7 +587,7 @@ struct HerdrCoreDesktopAppNamingTests {
         try await fixture.until("the app's status") { fixture.startAgentForm().offersWorkspaceName }
         let form = fixture.startAgentForm()
         await form.discoverAgents()
-        form.applyBrowsedDirectory("/srv/new")
+        form.selectDirectory("/srv/new")
         form.newWorkspaceLabel = "Fresh"
 
         await form.submit()

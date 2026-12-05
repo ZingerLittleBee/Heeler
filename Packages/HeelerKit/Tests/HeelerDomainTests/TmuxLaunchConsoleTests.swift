@@ -295,7 +295,7 @@ struct TmuxLaunchConsoleTests {
             },
             awaitTerminal: { await store.waitForTerminal($0, on: $1) },
             offersDesktopAppNames: { store.capabilities(for: $0).namesNewWorkspaces })
-        form.applyBrowsedDirectory("/work")
+        form.selectDirectory("/work")
         form.newWorkspaceLabel = "linux-start"
 
         await form.submit()
@@ -363,7 +363,7 @@ struct TmuxLaunchConsoleTests {
             },
             awaitTerminal: { await store.waitForTerminal($0, on: $1) },
             offersDesktopAppNames: { store.capabilities(for: $0).namesNewWorkspaces })
-        form.applyBrowsedDirectory("/home/boxd/heeler-accept/repo")
+        form.selectDirectory("/home/boxd/heeler-accept/repo")
         form.newWorkspaceLabel = "linux-start"
 
         await form.submit()

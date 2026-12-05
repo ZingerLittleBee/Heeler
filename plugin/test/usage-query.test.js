@@ -20,6 +20,7 @@ function fixture(t) {
   for (const name of ["codex", "claude"]) {
     writeFileSync(join(bin, name), "#!/bin/sh\nexit 99\n", { mode: 0o700 });
   }
+  writeFileSync(join(bin, "security"), "#!/bin/sh\n[ \"$1\" = show-keychain-info ] && exit 0\nexit 1\n", { mode: 0o700 });
   const env = {
     PATH: bin,
     HOME: join(root, "home"),

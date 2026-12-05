@@ -18,9 +18,46 @@ package struct RecentLaunchStore {
         case preset(LaunchPreset.ID)
     }
 
+    package struct RememberedDirectories: Equatable, Sendable {
+        package static let recentLimit = 5
+
+        package var saved: [String] = []
+        package var recent: [String] = []
+
+        package init(saved: [String] = [], recent: [String] = []) {
+            self.saved = saved
+            self.recent = recent
+        }
+    }
+
     private struct RememberedDirectory: Codable, Equatable, Sendable {
+        private enum CodingKeys: String, CodingKey {
+            case connection, saved, recent, path
+        }
+
         var connection: HostMachine.Connection
-        var path: String
+        var directories: RememberedDirectories
+
+        init(connection: HostMachine.Connection, directories: RememberedDirectories) {
+            self.connection = connection
+            self.directories = directories
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            connection = try container.decode(HostMachine.Connection.self, forKey: .connection)
+            let legacy = try container.decodeIfPresent(String.self, forKey: .path)
+            directories = RememberedDirectories(
+                saved: try container.decodeIfPresent([String].self, forKey: .saved) ?? [],
+                recent: try container.decodeIfPresent([String].self, forKey: .recent) ?? legacy.map { [$0] } ?? [])
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(connection, forKey: .connection)
+            try container.encode(directories.saved, forKey: .saved)
+            try container.encode(directories.recent, forKey: .recent)
+        }
     }
 
     private static let hostIDsKey = "recent-host-ids"
@@ -84,22 +121,44 @@ package struct RecentLaunchStore {
         defaults.set(updated, forKey: Self.worktreeSourceKey)
     }
 
-    package func directory(for connection: HostMachine.Connection) -> String? {
-        guard let path = directoriesByHost.first(where: { $0.connection == connection })?.path,
-            RemoteHostPath.isAbsolute(path)
-        else { return nil }
-        return path
+    package func directories(for connection: HostMachine.Connection) -> RememberedDirectories {
+        guard let remembered = directoriesByHost.first(where: { $0.connection == connection })?.directories else {
+            return RememberedDirectories()
+        }
+        return RememberedDirectories(
+            saved: remembered.saved.filter(RemoteHostPath.isAbsolute),
+            recent: remembered.recent.filter(RemoteHostPath.isAbsolute))
     }
 
-    package func rememberDirectory(_ path: String, for connection: HostMachine.Connection) {
+    package func useDirectory(_ path: String, for connection: HostMachine.Connection) {
         guard RemoteHostPath.isAbsolute(path) else { return }
-        var updated = directoriesByHost
-        if let index = updated.firstIndex(where: { $0.connection == connection }) {
-            updated[index].path = path
-        } else {
-            updated.append(RememberedDirectory(connection: connection, path: path))
+        updateDirectories(for: connection) { directories in
+            if let index = directories.saved.firstIndex(of: path) {
+                directories.saved.remove(at: index)
+                directories.saved.insert(path, at: 0)
+            } else {
+                directories.recent.removeAll { $0 == path }
+                directories.recent.insert(path, at: 0)
+                directories.recent = Array(directories.recent.prefix(RememberedDirectories.recentLimit))
+            }
         }
-        saveDirectories(updated)
+    }
+
+    package func saveDirectory(_ path: String, for connection: HostMachine.Connection) {
+        guard RemoteHostPath.isAbsolute(path) else { return }
+        updateDirectories(for: connection) { directories in
+            directories.recent.removeAll { $0 == path }
+            directories.saved.removeAll { $0 == path }
+            directories.saved.insert(path, at: 0)
+        }
+    }
+
+    package func unsaveDirectory(_ path: String, for connection: HostMachine.Connection) {
+        updateDirectories(for: connection) { $0.saved.removeAll { $0 == path } }
+    }
+
+    package func forgetRecentDirectory(_ path: String, for connection: HostMachine.Connection) {
+        updateDirectories(for: connection) { $0.recent.removeAll { $0 == path } }
     }
 
     package func forgetDirectory(for connection: HostMachine.Connection) {
@@ -174,6 +233,23 @@ package struct RecentLaunchStore {
     private var directoriesByHost: [RememberedDirectory] {
         guard let data = defaults.data(forKey: Self.directoryKey) else { return [] }
         return (try? JSONDecoder().decode([RememberedDirectory].self, from: data)) ?? []
+    }
+
+    private func updateDirectories(
+        for connection: HostMachine.Connection, _ change: (inout RememberedDirectories) -> Void
+    ) {
+        var updated = directoriesByHost
+        let index = updated.firstIndex { $0.connection == connection }
+        var directories = index.map { updated[$0].directories } ?? RememberedDirectories()
+        change(&directories)
+        let isEmpty = directories.saved.isEmpty && directories.recent.isEmpty
+        switch (index, isEmpty) {
+        case (let index?, true): updated.remove(at: index)
+        case (let index?, false): updated[index].directories = directories
+        case (nil, false): updated.append(RememberedDirectory(connection: connection, directories: directories))
+        case (nil, true): return
+        }
+        saveDirectories(updated)
     }
 
     private func saveDirectories(_ directories: [RememberedDirectory]) {

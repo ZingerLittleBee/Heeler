@@ -695,6 +695,33 @@ struct AgyDialogParserTests {
         }
     }
 
+    @Test func aGradientRuleOrMultiColorTitleFramesADialog() {
+        let singleTitle = "\(SGR.reset)\(SGR.bold)\(SGR.fg(224, 175, 104))Command\(SGR.reset)"
+        let multiTitle =
+            "\(SGR.reset)\(SGR.bold)\(SGR.fg(108, 148, 26))Com\(SGR.fg(122, 94, 198))mand\(SGR.reset)"
+        let gradientRule =
+            SGR.reset + SGR.fg(108, 148, 26) + String(repeating: "─", count: 20)
+            + SGR.fg(20, 150, 96) + String(repeating: "─", count: 22)
+            + SGR.fg(122, 94, 198) + String(repeating: "─", count: 20) + SGR.reset
+        let plainRule = String(repeating: "─", count: 62)
+
+        func command(_ title: String, _ rule: String) -> DialogParseResult {
+            AgyDialogParser.parse(
+                ScreenFixture.synthetic([
+                    title, rule, "", "\(SGR.bold)Requesting permission for:\(SGR.reset)", "   ls", "",
+                    "\(SGR.bold)Run this command?\(SGR.reset)", "> 1. Yes, run command", "  2. No, cancel", "",
+                    "  \(SGR.bold)↑/↓\(SGR.reset) Navigate · \(SGR.bold)tab\(SGR.reset) Amend",
+                    "esc to cancel" + String(repeating: " ", count: 49),
+                ]))
+        }
+
+        #expect(command(singleTitle, gradientRule).dialog?.kind == .agyCommand)
+        #expect(command(multiTitle, gradientRule).dialog?.kind == .agyCommand)
+        let unframed = command(multiTitle, plainRule)
+        #expect(unframed.dialog == nil)
+        #expect(unframed.excerpt?.reason == "Heeler can't find the top of Antigravity CLI's dialog.")
+    }
+
     // MARK: Color schemes
 
     /// agy-204: the trust prompt under tokyo night, its title bold in a
