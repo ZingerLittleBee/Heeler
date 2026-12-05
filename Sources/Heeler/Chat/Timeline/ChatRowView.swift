@@ -68,7 +68,11 @@ struct ChatRowView: View {
     private var content: some View {
         switch row.content {
         case .user(let message):
-            ChatUserBubble(message: message, precomputedMarked: row.precomputedMarkedText)
+            if let command = message.queuedShellCommand {
+                ChatQueuedShellCommandBubble(command: command)
+            } else {
+                ChatUserBubble(message: message, precomputedMarked: row.precomputedMarkedText)
+            }
         case .assistant(_, let blocks):
             ChatMarkdownView(blocks: blocks, isMuted: row.isMuted)
         case .reasoning(let reasoning):
@@ -235,6 +239,26 @@ private struct ChatCommandBubble: View {
     }
 }
 
+private struct ChatQueuedShellCommandBubble: View {
+    let command: String
+
+    var body: some View {
+        let spoken = "! \(command)"
+        VStack(alignment: .trailing, spacing: 4) {
+            ChatCommandBubble(
+                prefix: "!",
+                command: command,
+                accessibilityText: String(localized: "You: \(spoken)"))
+            Label(ChatUserMessage.queuedLabel, systemImage: "clock")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct ChatUserBubble: View {
     let message: ChatUserMessage
     var precomputedMarked: AttributedString? = nil
@@ -296,7 +320,7 @@ private struct ChatUserBubble: View {
             parts.append(message.imageCount == 1 ? String(localized: "1 image") : String(localized: "\(message.imageCount) images"))
         }
         parts += message.attachmentLabels
-        if message.delivery == .queued { parts.append(ChatAttachmentChips.queuedText) }
+        if message.delivery == .queued { parts.append(ChatUserMessage.queuedLabel) }
         return parts.joined(separator: ", ")
     }
 }
@@ -384,18 +408,12 @@ private struct ChatAttachmentChips: View {
                 }
             }
             if message.delivery == .queued {
-                Label(Self.queuedText, systemImage: "clock")
+                Label(ChatUserMessage.queuedLabel, systemImage: "clock")
                     .lineLimit(1)
             }
         }
         .font(.caption)
         .foregroundStyle(.secondary)
-    }
-
-    static var queuedText: String {
-        String(
-            localized: "Queued",
-            comment: "Chat: on a message the Agent's program holds in its queue and has not received yet.")
     }
 }
 
@@ -442,6 +460,8 @@ private struct ChatPendingBubble: View {
             (String(localized: "Sending…"), "arrow.up.circle", .secondary)
         case .sent:
             nil
+        case .queued:
+            (ChatUserMessage.queuedLabel, "clock", .secondary)
         case .unconfirmed:
             (String(localized: "Sent. It hasn't appeared in the conversation yet."), "clock", .secondary)
         case .outcomeUnknown:

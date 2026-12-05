@@ -190,6 +190,18 @@ struct ChatUserMessage: Equatable, Codable, Sendable {
         guard let command else { return text }
         return command.displayText
     }
+
+    static var queuedLabel: String {
+        String(
+            localized: "Queued",
+            comment: "Chat: on a message the Agent's program holds in its queue and has not received yet.")
+    }
+
+    var queuedShellCommand: String? {
+        guard delivery == .queued, command == nil, text.hasPrefix("!") else { return nil }
+        let command = text.dropFirst().trimmingCharacters(in: .whitespaces)
+        return command.isEmpty ? nil : command
+    }
 }
 
 /// A command or skill invocation, normalized to the slash form Chat uses for
