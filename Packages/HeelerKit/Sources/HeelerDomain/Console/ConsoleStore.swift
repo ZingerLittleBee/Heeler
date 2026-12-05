@@ -4862,6 +4862,20 @@ package final class ConsoleStore {
         catalogHost(hostID)?.displayName
     }
 
+    /// Returns the Host's assigned SSH Certificate Profile ID, or `nil` for standard Device Key / other auth.
+    package func certificateProfileID(for hostID: Host.ID) -> String? {
+        guard let host = catalogHost(hostID), host.authMethod == .deviceKey else { return nil }
+        return host.certificateProfileID
+    }
+
+    /// True while the Host's events session is actively connecting or reconnecting.
+    package func isHostConnecting(_ hostID: Host.ID) -> Bool {
+        switch hostStatuses[hostID] {
+        case .connecting, .reconnecting: true
+        default: false
+        }
+    }
+
     package func isRestoringSavedChats(on hostID: Host.ID) -> Bool {
         cachedChats.restoringHosts.contains(hostID)
     }

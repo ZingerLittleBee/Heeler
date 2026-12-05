@@ -414,6 +414,7 @@ final class HeelerAppModel {
         switch phase {
         case .active:
             protectedDataDidBecomeAvailable()
+            SSHCertificateProfileStore.shared.refreshForForeground()
             console.prepareForForegroundActivation()
             activity.didBecomeActive()
             // Re-probes notification permission on every return, grace

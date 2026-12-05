@@ -135,4 +135,9 @@ package struct HostCredentialsProvider: Sendable {
     ) throws {
         try deviceCertificates.save(certificate, for: profileID)
     }
+
+    /// Removes the stored OpenSSH user certificate for `profileID`, keeping the profile itself.
+    package func clearDeviceCertificate(for profileID: String) throws {
+        try deviceCertificates.clear(for: profileID)
+    }
 }

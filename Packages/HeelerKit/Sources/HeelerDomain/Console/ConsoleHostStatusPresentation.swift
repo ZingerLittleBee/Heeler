@@ -69,11 +69,12 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
     package let isConnected: Bool
     /// The Host's assigned SSH Certificate Profile ID, if any (`nil` = standard Device Key).
     package let certificateProfileID: String?
+    private let statusOverride: String?
 
     package var id: Host.ID { hostID }
     package var isCritical: Bool { severity == .critical }
-    /// A few words for a compact row: "Reconnecting…", "Can't connect".
-    package var status: String { condition.title }
+    /// A few words for a compact row: "Reconnecting…", "Can't connect", or "Certificate expired".
+    package var status: String { statusOverride ?? condition.title }
 
     /// `group` is the Host the condition speaks for, when it does
     /// (`perHost`): it then names the Host alone, not this Server of it.
@@ -96,6 +97,7 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
         let usesCertificate = host.authMethod == .deviceKey && host.certificateProfileID != nil
         // What follows a "studio: " prefix, where the message has one.
         var unprefixed: String?
+        var resolvedStatusOverride: String?
         switch status {
         case .suspended:
             message = String(localized: "Connection to \(name) is paused.")
@@ -110,6 +112,7 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
                     usesHerdrEndpoint: usesHerdrEndpoint, usesCertificate: usesCertificate)
                 unprefixed = standingFailure.presentation(
                     usesHerdrEndpoint: usesHerdrEndpoint, usesCertificate: usesCertificate).message
+                resolvedStatusOverride = Self.certificateStatus(for: standingFailure)
                 (tone, condition) = Self.cannotConnect
             } else {
                 message = String(localized: "Connecting to \(name)…")
@@ -124,6 +127,7 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
             systemImage = "wifi.exclamationmark"
             severity = .warning
             navigates = true
+            resolvedStatusOverride = Self.certificateStatus(for: failure)
             (tone, condition) = (.reconnecting, .reconnecting)
         case .failed(let failure):
             (message, systemImage, severity, navigates) = Self.failed(
@@ -131,6 +135,7 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
                 usesCertificate: usesCertificate)
             unprefixed = failure.presentation(
                 usesHerdrEndpoint: usesHerdrEndpoint, usesCertificate: usesCertificate).message
+            resolvedStatusOverride = Self.certificateStatus(for: failure)
             (tone, condition) = Self.cannotConnect
         case .connected:
             if let syncError {
@@ -160,11 +165,32 @@ package struct ConsoleHostStatusPresentation: Equatable, Identifiable {
                 return nil
             }
         }
+        statusOverride = resolvedStatusOverride
         sectionMessage = unprefixed ?? message
     }
 
     private static let cannotConnect: (HostConnectionTone, Condition) = (.unavailable, .cannotConnect)
     private static let syncIssue: (HostConnectionTone, Condition) = (.warning, .syncIssue)
+
+    private static func certificateStatus(for failure: TransportError) -> String? {
+        switch failure {
+        case .deviceCertificateExpired:
+            String(localized: "Certificate expired")
+        case .deviceCertificateMissing:
+            String(localized: "Certificate needed")
+        case .deviceCertificateCorrupt:
+            String(localized: "Certificate invalid")
+        case .deviceCertificateNotYetValid:
+            String(localized: "Certificate not valid yet")
+        case .jumpHostFailed(let underlying):
+            certificateStatus(for: underlying)
+        case .noRouteReached(let failures)
+            where !failures.isEmpty && failures.allSatisfy({ $0.error.isDeviceCertificateFailure }):
+            failures.first.flatMap { certificateStatus(for: $0.error) }
+        default:
+            nil
+        }
+    }
 
     private static func failed(
         _ failure: TransportError, hostName: String, usesHerdrEndpoint: Bool, usesCertificate: Bool

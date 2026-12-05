@@ -15,6 +15,7 @@ struct SSHCertificateProfileDetailView: View {
 
     @State private var certificateStatus: DeviceKeyCertificateStore.LoadResult = .missing
     @State private var showAdvanced = false
+    @State private var showClearCertConfirmation = false
     @State private var showRemoveConfirmation = false
     @State private var didDelete = false
     @State private var didCopyRedirectURI = false
@@ -283,6 +284,27 @@ struct SSHCertificateProfileDetailView: View {
 
     private var destructiveSection: some View {
         Section {
+            if certificateStatus != .missing {
+                Button("Clear Certificate", role: .destructive) {
+                    showClearCertConfirmation = true
+                }
+                .accessibilityIdentifier("sshIdentity.detail.clearCertificate")
+                .confirmationDialog(
+                    String(localized: "Clear Stored Certificate?"),
+                    isPresented: $showClearCertConfirmation,
+                    titleVisibility: .visible
+                ) {
+                    Button("Clear Certificate", role: .destructive) {
+                        try? credentials.clearDeviceCertificate(for: profile.id)
+                        certificateStatus = .missing
+                        profileStore.notifyCertificateChanged(profileID: profile.id)
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This removes the stored SSH certificate from this device while keeping the profile settings. Hosts using this profile will need a new certificate to connect.")
+                }
+            }
+
             Button("Delete Profile", role: .destructive) {
                 showRemoveConfirmation = true
             }

@@ -182,29 +182,10 @@ struct ConsoleHostIssuesSheet<Detail: View & SendableMetatype>: View {
     @State private var certRenewal = SSHCertificateRenewalController()
     @Environment(\.dismiss) private var dismiss
 
-    private enum IssueCertificateState {
-        case expired(SSHCertificateProfile)
-        case missingOrCorrupt(SSHCertificateProfile)
-    }
-
-    private func actionableCertificateState(
+    private func actionableCertificateIssue(
         for issue: ConsoleHostStatusPresentation
-    ) -> IssueCertificateState? {
-        let _ = profileStore.revision
-        guard let profileID = issue.certificateProfileID,
-              let profile = profileStore.profile(id: profileID)
-        else { return nil }
-        switch profileStore.cachedCertificateStatus(for: profile.id) {
-        case .valid(let cert):
-            switch cert.validity() {
-            case .valid, .notYetValid:
-                return nil
-            case .expired:
-                return .expired(profile)
-            }
-        case .missing, .corrupt:
-            return .missingOrCorrupt(profile)
-        }
+    ) -> ActionableSSHCertificateIssue? {
+        profileStore.actionableIssue(forProfileID: issue.certificateProfileID)
     }
 
     var body: some View {
@@ -213,13 +194,8 @@ struct ConsoleHostIssuesSheet<Detail: View & SendableMetatype>: View {
                 Section {
                     ForEach(issues) { @Sendable issue in
                         MainActorContent {
-                            if let certState = actionableCertificateState(for: issue) {
-                                switch certState {
-                                case .expired(let profile):
-                                    expiredCertificateRow(issue, profile: profile, isExpired: true)
-                                case .missingOrCorrupt(let profile):
-                                    expiredCertificateRow(issue, profile: profile, isExpired: false)
-                                }
+                            if let certIssue = actionableCertificateIssue(for: issue) {
+                                certificateIssueRow(issue, certIssue: certIssue)
                             } else if explained.contains(issue.hostID) {
                                 NavigationLink(value: issue.hostID) { row(issue) }
                             } else if issue.navigates {
@@ -276,14 +252,12 @@ struct ConsoleHostIssuesSheet<Detail: View & SendableMetatype>: View {
         }
     }
 
-    private func expiredCertificateRow(
+    private func certificateIssueRow(
         _ issue: ConsoleHostStatusPresentation,
-        profile: SSHCertificateProfile,
-        isExpired: Bool
+        certIssue: ActionableSSHCertificateIssue
     ) -> some View {
-        let subtitle = isExpired
-            ? String(localized: "\(profile.displayName) certificate expired")
-            : String(localized: "\(profile.displayName) certificate needed")
+        let profile = certIssue.profile
+        let subtitle = certIssue.headline
         let sourceID = "issue.\(issue.hostID.uuidString)"
         let busy = certRenewal.renewingSourceID == sourceID
         let renewAction = {
@@ -314,7 +288,7 @@ struct ConsoleHostIssuesSheet<Detail: View & SendableMetatype>: View {
 
             SSHCertificateRenewDiscButton(
                 isBusy: busy,
-                accessibilityLabelText: String(localized: "Renew \(profile.displayName) certificate"),
+                accessibilityLabelText: certIssue.buttonTitle(isBusy: false),
                 action: renewAction
             )
             .fixedSize()
