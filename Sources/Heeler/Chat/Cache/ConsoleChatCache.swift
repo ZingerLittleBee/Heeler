@@ -33,7 +33,7 @@ final class ConsoleChatCache {
     private enum Update {
         case snapshot(
             [ConsoleAgent], conversationTitles: [ConsoleAgent.ID: String], coreScope: String?,
-            awaitingPaneIDs: Set<String>)
+            awaitingPaneIDs: Set<String>, preservingWorkspaceStructure: Bool)
         case confirmation(Agent, ConsoleAgent, conversationTitle: String?, coreScope: String?)
         case removal(paneID: String)
         case branch(CheckoutHead.Branch, checkoutPath: String)
@@ -57,10 +57,29 @@ final class ConsoleChatCache {
         self.writeDebounce = writeDebounce
     }
 
+    private static func hasSameCacheIdentity(_ lhs: Host, _ rhs: Host) -> Bool {
+        lhs.id == rhs.id
+            && lhs.username == rhs.username
+            && lhs.serverKind == rhs.serverKind
+            && lhs.sessionName == rhs.sessionName
+            && lhs.herdrEndpoint == rhs.herdrEndpoint
+            && lhs.routes == rhs.routes
+    }
+
+    private func matchesHost(_ host: Host) -> Bool {
+        hosts[host.id].map { Self.hasSameCacheIdentity($0, host) } == true
+    }
+
     func setHosts(_ next: [Host]) {
         let incoming = Dictionary(next.map { ($0.id, $0) }) { _, last in last }
         var removedAny = false
-        for id in hosts.keys where hosts[id] != incoming[id] {
+        for (id, existing) in hosts {
+            if let updated = incoming[id], Self.hasSameCacheIdentity(existing, updated) {
+                if let pending = pendingDirectoryContents[id] {
+                    pendingDirectoryContents[id] = (updated, pending.contents)
+                }
+                continue
+            }
             loads[id]?.cancel()
             loads[id] = nil
             restoringHosts.remove(id)
@@ -75,21 +94,13 @@ final class ConsoleChatCache {
             revisions[id, default: 0] += 1
             confirmed = confirmed.filter { $0.key.hostID != id }
         }
-        let changed = incoming.values.filter { hosts[$0.id] != $0 }
-        hosts = incoming
-        if removedAny {
-            pendingLoadChangeHostIDs.removeAll()
-            loadChangeCoalescer?.cancel()
-            loadChangeCoalescer = nil
-            onChange?(nil)
+        let changed = incoming.values.filter { host in
+            hosts[host.id].map { !Self.hasSameCacheIdentity($0, host) } ?? true
         }
+        hosts = incoming
+        var loadedSync = false
         for host in changed {
-            let revision = revisions[host.id, default: 0]
-            restoringHosts.insert(host.id)
-            loads[host.id] = Task(priority: .userInitiated) { [weak self, cache] in
-                let saved = await Self.readAgentDirectory(cache, for: host)
-                guard !Task.isCancelled, let self, hosts[host.id] == host,
-                    revisions[host.id, default: 0] == revision else { return }
+            if writes[host.id] == nil, let saved = cache.loadAgentDirectorySync(for: host) {
                 let changedLoaded =
                     records[host.id] != saved.agents || structures[host.id] != saved.workspaces
                     || sidebarSnapshots[host.id] != saved.sidebarSnapshot
@@ -97,24 +108,50 @@ final class ConsoleChatCache {
                 structures[host.id] = saved.workspaces
                 sidebarSnapshots[host.id] = saved.sidebarSnapshot
                 loads[host.id] = nil
-                applyPendingUpdates(on: host)
                 restoringHosts.remove(host.id)
+                applyPendingUpdates(on: host)
                 if changedLoaded {
-                    enqueueLoadChange(for: host.id)
+                    loadedSync = true
+                }
+            } else {
+                let revision = revisions[host.id, default: 0]
+                restoringHosts.insert(host.id)
+                loads[host.id] = Task(priority: .userInitiated) { [weak self, cache] in
+                    let saved = await Self.readAgentDirectory(cache, for: host)
+                    guard !Task.isCancelled, let self, matchesHost(host),
+                        revisions[host.id, default: 0] == revision else { return }
+                    let changedLoaded =
+                        records[host.id] != saved.agents || structures[host.id] != saved.workspaces
+                        || sidebarSnapshots[host.id] != saved.sidebarSnapshot
+                    records[host.id] = saved.agents
+                    structures[host.id] = saved.workspaces
+                    sidebarSnapshots[host.id] = saved.sidebarSnapshot
+                    loads[host.id] = nil
+                    applyPendingUpdates(on: host)
+                    restoringHosts.remove(host.id)
+                    if changedLoaded {
+                        enqueueLoadChange(for: host.id)
+                    }
                 }
             }
+        }
+        if removedAny || loadedSync {
+            pendingLoadChangeHostIDs.removeAll()
+            loadChangeCoalescer?.cancel()
+            loadChangeCoalescer = nil
+            onChange?(nil)
         }
     }
 
     func revalidate(on host: Host) {
-        guard hosts[host.id] == host, loads[host.id] == nil else { return }
+        guard matchesHost(host), loads[host.id] == nil else { return }
         debounceTasks.removeValue(forKey: host.id)?.cancel()
         let pendingWrite = pendingDirectoryContents.removeValue(forKey: host.id)
         let revision = revisions[host.id, default: 0]
         loads[host.id] = Task(priority: .utility) { [weak self, cache, write = writes[host.id]] in
             await write?.value
             let belongs = await Self.checkAgentDirectoryBelongs(cache, to: host)
-            guard !Task.isCancelled, let self, hosts[host.id] == host,
+            guard !Task.isCancelled, let self, matchesHost(host),
                 revisions[host.id, default: 0] == revision else { return }
             loads[host.id] = nil
             var cleared = false
@@ -172,10 +209,13 @@ final class ConsoleChatCache {
     private func applyPendingUpdates(on host: Host) {
         for update in pendingUpdates.removeValue(forKey: host.id) ?? [] {
             switch update {
-            case .snapshot(let agents, let titles, let coreScope, let awaitingPaneIDs):
+            case .snapshot(
+                let agents, let titles, let coreScope, let awaitingPaneIDs, let preservingWorkspaceStructure
+            ):
                 observe(
                     agents, conversationTitles: titles, coreScope: coreScope,
-                    awaitingPaneIDs: awaitingPaneIDs, on: host)
+                    awaitingPaneIDs: awaitingPaneIDs,
+                    preservingWorkspaceStructure: preservingWorkspaceStructure, on: host)
             case .confirmation(let fresh, let snapshot, let title, let coreScope):
                 confirm(fresh, for: snapshot, conversationTitle: title, coreScope: coreScope, on: host)
             case .removal(let paneID):
@@ -193,14 +233,16 @@ final class ConsoleChatCache {
         conversationTitles: [ConsoleAgent.ID: String] = [:],
         coreScope: String? = nil,
         awaitingPaneIDs: Set<String> = [],
+        preservingWorkspaceStructure: Bool = false,
         on host: Host
     ) {
-        guard hosts[host.id] == host else { return }
+        guard matchesHost(host) else { return }
         if loads[host.id] != nil {
             pendingUpdates[host.id, default: []].append(
                 .snapshot(
                     agents, conversationTitles: conversationTitles, coreScope: coreScope,
-                    awaitingPaneIDs: awaitingPaneIDs))
+                    awaitingPaneIDs: awaitingPaneIDs,
+                    preservingWorkspaceStructure: preservingWorkspaceStructure))
             return
         }
         let ids = Set(agents.map(\.id))
@@ -247,9 +289,16 @@ final class ConsoleChatCache {
         let previous = structures[host.id] ?? []
         var structure = ChatCachedWorkspace.structure(of: agents, keeping: previous)
         let listedWorkspaceIDs = Set(structure.map(\.id))
-        let awaitingWorkspaceIDs = Set(awaiting.map(\.workspaceID))
-        structure += previous.filter {
-            awaitingWorkspaceIDs.contains($0.id) && !listedWorkspaceIDs.contains($0.id)
+        if preservingWorkspaceStructure {
+            let keptWorkspaceIDs = Set(agents.map(\.agent.workspaceID)).union(awaiting.map(\.workspaceID))
+            structure += previous.filter {
+                keptWorkspaceIDs.contains($0.id) && !listedWorkspaceIDs.contains($0.id)
+            }
+        } else {
+            let awaitingWorkspaceIDs = Set(awaiting.map(\.workspaceID))
+            structure += previous.filter {
+                awaitingWorkspaceIDs.contains($0.id) && !listedWorkspaceIDs.contains($0.id)
+            }
         }
         replace(
             next, structure: structure.sorted { $0.id < $1.id },
@@ -260,7 +309,7 @@ final class ConsoleChatCache {
         _ fresh: Agent, for snapshot: ConsoleAgent, conversationTitle: String? = nil,
         coreScope: String? = nil, on host: Host
     ) {
-        guard hosts[host.id] == host, fresh.paneID == snapshot.agent.paneID,
+        guard matchesHost(host), fresh.paneID == snapshot.agent.paneID,
             fresh.terminalID == snapshot.agent.terminalID, fresh.workspaceID == snapshot.agent.workspaceID,
             fresh.tabID == snapshot.agent.tabID, fresh.kind == snapshot.agent.kind else { return }
         if loads[host.id] != nil {
@@ -293,7 +342,7 @@ final class ConsoleChatCache {
     /// A Changes read found the checkout at `path` on `branch`. Only a
     /// checkout of the saved structure keeps it.
     func record(_ branch: CheckoutHead.Branch, atCheckoutPath path: String, on host: Host) {
-        guard hosts[host.id] == host else { return }
+        guard matchesHost(host) else { return }
         if loads[host.id] != nil {
             pendingUpdates[host.id, default: []].append(.branch(branch, checkoutPath: path))
             return
@@ -314,7 +363,7 @@ final class ConsoleChatCache {
     /// The Host's plugin sidebar snapshot loaded on a connection (`nil` when
     /// the plugin file was absent).
     func record(sidebarSnapshot: AgentRowLayoutSnapshot?, on host: Host) {
-        guard hosts[host.id] == host else { return }
+        guard matchesHost(host) else { return }
         if loads[host.id] != nil {
             pendingUpdates[host.id, default: []].append(.sidebarSnapshot(sidebarSnapshot))
             return
@@ -330,7 +379,7 @@ final class ConsoleChatCache {
     /// this device, unless another entry still shows that conversation. A
     /// later snapshot still lists the Agent if it is running on the Host.
     func remove(paneID: String, on host: Host) {
-        guard hosts[host.id] == host else { return }
+        guard matchesHost(host) else { return }
         if loads[host.id] != nil {
             pendingUpdates[host.id, default: []].append(.removal(paneID: paneID))
             return
@@ -359,34 +408,50 @@ final class ConsoleChatCache {
     }
 
     func agents(on host: Host) -> [ConsoleAgent] {
-        guard hosts[host.id] == host else { return [] }
+        guard matchesHost(host) else { return [] }
         return (records[host.id] ?? []).map { $0.consoleAgent(for: host) }
     }
 
+    func sortBuckets(on host: Host) -> [ConsoleAgent.ID: Int] {
+        guard matchesHost(host) else { return [:] }
+        var result: [ConsoleAgent.ID: Int] = [:]
+        for record in records[host.id] ?? [] {
+            if let bucket = record.sortBucket {
+                result[ConsoleAgent.ID(hostID: host.id, paneID: record.paneID)] = bucket
+            }
+        }
+        return result
+    }
+
     func structure(on host: Host) -> [ChatCachedWorkspace] {
-        guard hosts[host.id] == host else { return [] }
+        guard matchesHost(host) else { return [] }
         return structures[host.id] ?? []
     }
 
     func sidebarSnapshot(on host: Host) -> AgentRowLayoutSnapshot? {
-        guard hosts[host.id] == host else { return nil }
+        guard matchesHost(host) else { return nil }
         return sidebarSnapshots[host.id]
     }
 
-    /// Synchronous lookup of a cached client-resolved conversation title for
-    /// the exact same pane and bound session while SFTP has not resolved it yet.
-    func cachedConversationTitle(for agent: Agent, on host: Host) -> String? {
-        guard hosts[host.id] == host, let session = agent.agentSession else { return nil }
+    func cachedConversationTitle(
+        for agent: Agent, on host: Host, coreScope: String? = nil
+    ) -> String? {
+        guard matchesHost(host) else { return nil }
         return records[host.id]?.first {
-            $0.paneID == agent.paneID && $0.terminalID == agent.terminalID
+            guard $0.paneID == agent.paneID && $0.terminalID == agent.terminalID
                 && $0.workspaceID == agent.workspaceID && $0.tabID == agent.tabID
-                && $0.kind == agent.kind && $0.agentSession == session
+                && $0.kind == agent.kind
+            else { return false }
+            if let session = agent.agentSession {
+                return $0.agentSession == session
+            }
+            return Self.coreScope($0.coreScope, matches: coreScope)
         }?.conversationTitle
     }
 
     func cachedSession(for agent: Agent, on host: Host, coreScope: String? = nil) async -> AgentSessionInfo? {
         await loads[host.id]?.value
-        guard !Task.isCancelled, hosts[host.id] == host else { return nil }
+        guard !Task.isCancelled, matchesHost(host) else { return nil }
         return records[host.id]?.first {
             $0.hostID == host.id && $0.paneID == agent.paneID && $0.terminalID == agent.terminalID
                 && $0.workspaceID == agent.workspaceID && $0.tabID == agent.tabID && $0.kind == agent.kind
@@ -396,7 +461,7 @@ final class ConsoleChatCache {
     }
 
     func cachedCoreScope(for agent: Agent, on host: Host) -> String? {
-        guard hosts[host.id] == host else { return nil }
+        guard matchesHost(host) else { return nil }
         return records[host.id]?.first {
             $0.hostID == host.id && $0.paneID == agent.paneID && $0.terminalID == agent.terminalID
                 && $0.workspaceID == agent.workspaceID && $0.tabID == agent.tabID && $0.kind == agent.kind

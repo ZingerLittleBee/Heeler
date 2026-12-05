@@ -146,11 +146,11 @@ struct AgentCardView: View {
             Spacer(minLength: 8)
             if !trailing.isEmpty { trailingView(trailing) }
             if saved != nil {
-                // Whole at any text size; the title truncates instead.
                 SavedChatBadge()
                     .fixedSize()
             }
         }
+        .modifier(AgentTitleLineMinHeight())
     }
 
     /// Whether the totals have anything to show; a line that would hold
@@ -161,23 +161,18 @@ struct AgentCardView: View {
 
     private func resolvedLines(for presentation: AgentCardPresentation) -> AgentCardLines {
         let headingTakesTitle = heading != nil
-        let showsHost = showsHostText
         let showsBadge = showsStatusBadge
-        let requiresHost = saved != nil
         guard totalsSource != nil else {
             return AgentCardLines(
                 presentation: presentation, headingTakesTitle: headingTakesTitle,
-                showsHost: showsHost, showsTotals: false, showsStatusBadge: showsBadge,
-                requiresHost: requiresHost)
+                showsHost: showsHost, showsTotals: false, showsStatusBadge: showsBadge)
         }
         let withoutTotals = AgentCardLines(
             presentation: presentation, headingTakesTitle: headingTakesTitle,
-            showsHost: showsHost, showsTotals: false, showsStatusBadge: showsBadge,
-            requiresHost: requiresHost)
+            showsHost: showsHost, showsTotals: false, showsStatusBadge: showsBadge)
         let withTotals = AgentCardLines(
             presentation: presentation, headingTakesTitle: headingTakesTitle,
-            showsHost: showsHost, showsTotals: true, showsStatusBadge: showsBadge,
-            requiresHost: requiresHost)
+            showsHost: showsHost, showsTotals: true, showsStatusBadge: showsBadge)
         if Self.canDeferTotalsObservation(withoutTotals: withoutTotals, withTotals: withTotals) {
             return withTotals
         }
@@ -289,30 +284,21 @@ struct AgentCardView: View {
         }
     }
 
-    /// A saved entry keeps its Host, whose tone stands in for a status.
-    private var showsHostText: Bool { showsHost || saved != nil }
-
-    @ViewBuilder
     private var hostText: some View {
-        if let saved {
-            // The Host's state beside its name, in its tone, so a saved row
-            // says which machine it waits for and how that is going.
-            HStack(spacing: 4) {
-                HostToneBadge(tone: saved.tone)
-                    .frame(width: 7, height: 7)
-                Text(verbatim: agent.hostName)
-                    .foregroundStyle(saved.tone.tint)
-            }
+        Text(verbatim: agent.hostName)
             .font(.caption)
+            .foregroundStyle(saved?.tone.tint ?? .secondary)
             .lineLimit(1)
+            .padding(.leading, saved == nil ? 0 : 11)
+            .overlay(alignment: .leading) {
+                if let saved {
+                    HostToneBadge(tone: saved.tone)
+                        .frame(width: 7, height: 7)
+                }
+            }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: "\(agent.hostName), \(saved.text)"))
-        } else {
-            Text(verbatim: agent.hostName)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
+            .accessibilityLabel(
+                Text(verbatim: saved.map { "\(agent.hostName), \($0.text)" } ?? agent.hostName))
     }
 }
 
@@ -326,8 +312,7 @@ private struct AgentCardTitle: View {
     var isOnCard = false
 
     private var font: Font {
-        if isOnCard { return AgentCardView.cardTitleFont }
-        return isSaved ? .body.weight(.medium) : .headline
+        isOnCard ? AgentCardView.cardTitleFont : .headline
     }
 
     var body: some View {
@@ -600,39 +585,44 @@ enum AgentTitleQualifier {
     }
 }
 
-/// Ends a saved Chat entry's title, which has no status capsule: outlined
-/// where every status is filled, so it never reads as one.
+private struct AgentTitleLineMinHeight: ViewModifier {
+    @ScaledMetric(relativeTo: .caption2) private var minHeight: CGFloat = 18
+
+    func body(content: Content) -> some View {
+        content.frame(minHeight: minHeight)
+    }
+}
+
 private struct SavedChatBadge: View {
     var body: some View {
         Text("Saved")
             .font(.caption2.weight(.medium))
             .foregroundStyle(.secondary)
+            .lineLimit(1)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .overlay(Capsule().strokeBorder(.tertiary, lineWidth: 1))
     }
 }
 
-/// Status rendered as a tinted capsule; Blocked gets the loudest color
-/// because it is the one asking for the user. Working keeps a live solving
-/// orb inside the capsule — a still badge cannot tell a busy Agent from a
-/// finished one at a glance.
 struct AgentStatusBadge: View {
     let status: AgentStatus
 
     var body: some View {
-        HStack(spacing: 4) {
-            if status == .working {
-                SolvingOrbView(size: 12)
-                    .accessibilityHidden(true)
+        Text(status.displayTitle ?? "")
+            .font(.caption2.weight(.semibold))
+            .lineLimit(1)
+            .padding(.leading, status == .working ? 16 : 0)
+            .overlay(alignment: .leading) {
+                if status == .working {
+                    SolvingOrbView(size: 12)
+                        .accessibilityHidden(true)
+                }
             }
-            Text(status.displayTitle ?? "")
-                .font(.caption2.weight(.semibold))
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(Color(status.tintUIColor).opacity(0.15), in: Capsule())
-        .foregroundStyle(Color(status.inkUIColor))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color(status.tintUIColor).opacity(0.15), in: Capsule())
+            .foregroundStyle(Color(status.inkUIColor))
     }
 }
 

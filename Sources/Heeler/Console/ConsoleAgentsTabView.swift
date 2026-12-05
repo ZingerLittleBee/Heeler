@@ -439,6 +439,8 @@ extension ConsoleView {
         case .agent(let agent, let section, let standsAlone):
             let layout = key.layout ?? .consoleDefault
             let offers = key.offers ?? ConsoleAgentRowOffers(opensInNewWindow: false, closes: false)
+            let topPadding: CGFloat = standsAlone ? (placed.followsHeader ? 0 : 6) : 2
+            let bottomPadding: CGFloat = standsAlone ? 6 : 4
             agentLink(
                 agent,
                 isSaved: key.saved != nil,
@@ -449,7 +451,7 @@ extension ConsoleView {
                 newAgentOrigin: key.newAgentOrigin,
                 background: ConsoleWorkspaceCardRow(
                     placed: placed, indent: .icon,
-                    top: standsAlone ? (placed.followsHeader ? 0 : 6) : 2, bottom: standsAlone ? 6 : 4,
+                    top: 0, bottom: 0,
                     isSelected: key.isSelected)
             ) {
                 cardAgentLabel(
@@ -459,6 +461,8 @@ extension ConsoleView {
                     headingTitle: key.resolvedCheckoutTitle,
                     precomputedPresentation: key.agentPresentation,
                     readsChanges: true)
+                .padding(.top, topPadding)
+                .padding(.bottom, bottomPadding)
                 .modifier(reveal)
             } preview: {
                 cardAgentLabel(

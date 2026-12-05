@@ -65,6 +65,7 @@ final class TerminalKeyboardInset {
     @ObservationIgnored private var keyboardRideSkipTask: Task<Void, Never>?
     private static let toolsDockExitDuration = Duration.milliseconds(800)
     private static let activationSettleDelay = Duration.milliseconds(250)
+    private static let activationFollowUpSettleDelay = Duration.milliseconds(350)
     @ObservationIgnored private var activationSettleTask: Task<Void, Never>?
     static let dismissalConfirmationDelay = Duration.milliseconds(350)
     @ObservationIgnored private var dismissalConfirmationTask: Task<Void, Never>?
@@ -88,6 +89,7 @@ final class TerminalKeyboardInset {
     @ObservationIgnored private let measureOverride: (@MainActor (CGRect) -> CGFloat?)?
     /// Nil in production, where `window`'s keyboard layout guide is read.
     @ObservationIgnored private let measureWindowKeyboardOverride: (@MainActor () -> CGFloat?)?
+    @ObservationIgnored private let hasKeyboardResponderOverride: (@MainActor () -> Bool)?
     /// A presentation published a keyboard-sized end frame that covered none
     /// of the window, so it was dropped; see `keyboardDidShow()`.
     @ObservationIgnored private var missedPresentationFrame = false
@@ -152,6 +154,7 @@ final class TerminalKeyboardInset {
         notificationCenter: NotificationCenter = .default,
         measure: (@MainActor (CGRect) -> CGFloat?)? = nil,
         measureWindowKeyboard: (@MainActor () -> CGFloat?)? = nil,
+        hasKeyboardResponder: (@MainActor () -> Bool)? = nil,
         sleep: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
         },
@@ -162,6 +165,7 @@ final class TerminalKeyboardInset {
         self.notificationCenter = notificationCenter
         measureOverride = measure
         measureWindowKeyboardOverride = measureWindowKeyboard
+        hasKeyboardResponderOverride = hasKeyboardResponder
         self.sleep = sleep
         self.handoffSleep = handoffSleep
         observerTokens.append(
@@ -222,8 +226,7 @@ final class TerminalKeyboardInset {
                 center: notificationCenter,
                 token: notificationCenter.addObserver(
                     forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main
-                ) { [weak self] notification in
-                    guard Self.keyboardIsLocal(notification.userInfo) else { return }
+                ) { [weak self] _ in
                     MainActor.assumeIsolated {
                         self?.keyboardDidHide()
                     }
@@ -335,6 +338,12 @@ final class TerminalKeyboardInset {
             }
             return
         }
+        guard hasActiveKeyboardResponder() else {
+            if self.height > 0 || keyboardRideTarget > 0 {
+                keyboardWillDismiss(animates: animates)
+            }
+            return
+        }
         if !dismissesZeroHeight {
             activationSettleTask?.cancel()
             activationSettleTask = nil
@@ -378,7 +387,8 @@ final class TerminalKeyboardInset {
     /// against it. Only a dropped presentation is reconciled: any measured
     /// frame stays authoritative.
     private func keyboardDidShow() {
-        guard missedPresentationFrame, !isHoldingHandoffHeight, capturesPresentedHeight
+        guard missedPresentationFrame, !isHoldingHandoffHeight, capturesPresentedHeight,
+            hasActiveKeyboardResponder()
         else { return }
         missedPresentationFrame = false
         guard let measuredHeight = measureWindowKeyboard(), measuredHeight > 0 else { return }
@@ -387,29 +397,51 @@ final class TerminalKeyboardInset {
     }
 
     private func keyboardDidHide() {
-        guard !isHoldingHandoffHeight, capturesPresentedHeight else { return }
+        guard !isHoldingHandoffHeight else { return }
         guard height > 0 || keyboardRideTarget > 0 else { return }
-        guard isWindowKeyboardHidden() else { return }
+        guard isWindowKeyboardHidden(treatsBackgroundAsHidden: true) else { return }
         keyboardWillDismiss(animates: false)
     }
 
     private func keyboardDidChangeFrame(endFrame: CGRect?) {
         guard !isHoldingHandoffHeight, capturesPresentedHeight else { return }
         guard height > 0 || keyboardRideTarget > 0 else { return }
+        if !hasActiveKeyboardResponder() {
+            keyboardWillDismiss(animates: false)
+            return
+        }
         guard let endFrame, let measuredFrame = measure(endFrame), measuredFrame == 0 else { return }
-        guard isWindowKeyboardHidden() else { return }
+        guard isWindowKeyboardHidden(treatsBackgroundAsHidden: false) else { return }
         keyboardWillDismiss(animates: false)
     }
 
-    private func isWindowKeyboardHidden() -> Bool {
+    private func isWindowKeyboardHidden(treatsBackgroundAsHidden: Bool) -> Bool {
+        if !hasActiveKeyboardResponder() {
+            return true
+        }
         if let measureWindowKeyboardOverride {
             return measureWindowKeyboardOverride() == 0
         }
         guard let window else { return true }
+        if treatsBackgroundAsHidden,
+            let state = window.windowScene?.activationState,
+            state == .background || state == .unattached
+        {
+            return true
+        }
         return Self.layoutGuideHeight(
             in: window,
             contentBottomInset: Self.contentBottomInset(of: contentAnchor, in: window),
+            acceptsSceneKeyWindow: true,
             updatesLayout: true) == 0
+    }
+
+    private func hasActiveKeyboardResponder() -> Bool {
+        if let hasKeyboardResponderOverride {
+            return hasKeyboardResponderOverride()
+        }
+        guard let window else { return true }
+        return Self.hasKeyboardResponder(in: window)
     }
 
     private func sceneDidActivate(_ scene: ObjectIdentifier?) {
@@ -424,6 +456,9 @@ final class TerminalKeyboardInset {
             guard !Task.isCancelled, self != nil else { return }
             self?.reconcileActivatedScene()
             try? await sleep(Self.activationSettleDelay)
+            guard !Task.isCancelled, self != nil else { return }
+            self?.reconcileActivatedScene()
+            try? await sleep(Self.activationFollowUpSettleDelay)
             guard !Task.isCancelled, let self else { return }
             self.reconcileActivatedScene()
             self.activationSettleTask = nil
@@ -431,10 +466,17 @@ final class TerminalKeyboardInset {
     }
 
     private func reconcileActivatedScene() {
-        guard !isHoldingHandoffHeight, height > 0 || keyboardRideTarget > 0,
-              measureActivatedWindowKeyboard() == 0
-        else { return }
-        keyboardWillDismiss(animates: true)
+        guard !isHoldingHandoffHeight, height > 0 || keyboardRideTarget > 0 else { return }
+        if !hasActiveKeyboardResponder() {
+            keyboardWillDismiss(animates: true)
+            return
+        }
+        guard let measured = measureActivatedWindowKeyboard() else { return }
+        if measured == 0 {
+            keyboardWillDismiss(animates: true)
+        } else if capturesPresentedHeight, coalesceTask == nil, abs(measured - height) > 1 {
+            adoptSettledKeyboardHeight(measured)
+        }
     }
 
     private func measureActivatedWindowKeyboard() -> CGFloat? {
@@ -885,6 +927,46 @@ final class TerminalKeyboardInset {
             rootView.layoutIfNeeded()
         }
         return rootView.convert(rootView.keyboardLayoutGuide.layoutFrame, to: window)
+    }
+
+    static func hasKeyboardResponder(in window: UIWindow) -> Bool {
+        if let responder = firstResponder(in: window) {
+            return responderPresentsSystemKeyboard(responder)
+        }
+        if let root = window.rootViewController, let responder = firstResponder(in: root) {
+            return responderPresentsSystemKeyboard(responder)
+        }
+        return false
+    }
+
+    private static func firstResponder(in view: UIView) -> UIResponder? {
+        if view.isFirstResponder { return view }
+        for subview in view.subviews {
+            if let found = firstResponder(in: subview) { return found }
+        }
+        return nil
+    }
+
+    private static func firstResponder(in controller: UIViewController) -> UIResponder? {
+        if controller.isFirstResponder { return controller }
+        if let presented = controller.presentedViewController,
+            let found = firstResponder(in: presented)
+        {
+            return found
+        }
+        for child in controller.children {
+            if let found = firstResponder(in: child) { return found }
+        }
+        return nil
+    }
+
+    private static func responderPresentsSystemKeyboard(_ responder: UIResponder) -> Bool {
+        if responder.inputView is TerminalSuppressedSoftKeyboardView {
+            return false
+        }
+        return responder is UIKeyInput
+            || responder.inputView != nil
+            || responder.inputViewController != nil
     }
 
     /// Whether a keyboard notification can belong to this window. The key
