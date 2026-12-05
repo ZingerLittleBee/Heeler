@@ -84,7 +84,7 @@ struct QuestionFormCard: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
             }
-            Text(verbatim: question.text)
+            BlockedPathText(question.text)
                 .font(.body.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
         }
