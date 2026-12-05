@@ -275,6 +275,50 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Cache SwiftPM checkouts
+        uses: actions/cache@v4
+        with:
+          path: |
+            .ci/source-packages
+            ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
+
+      - name: Compute iOS compilation cache key
+        id: cas-key
+        run: |
+          hash=$(git ls-files -s -- \
+            project.yml \
+            Heeler.xcodeproj/project.pbxproj \
+            Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved \
+            Packages/HeelerKit/Package.swift \
+            Packages/HeelerKit/Sources \
+            Packages/HeelerKit/Tests/HeelerCoreTestSupport \
+            Packages/HeelerKit/Tests/HeelerChatCoreTestSupport \
+            Packages/HeelerKit/Tests/HeelerTransportTestSupport \
+            Packages/HeelerKit/Tests/HeelerDomainTestSupport \
+            Packages/HeelerSSH/Package.swift \
+            Packages/HeelerSSH/Sources \
+            Packages/HeelerSSH/NativeSupport \
+            Packages/HeelerSSH/Artifacts/SHA256SUMS \
+            Packages/HeelerOverlay/Package.swift \
+            Packages/HeelerOverlay/Sources \
+            Sources \
+            Tests/HeelerTests \
+            | shasum -a 256 | awk '{print $1}')
+          printf 'hash=%s\n' "$hash" >> "$GITHUB_OUTPUT"
+
+      - name: Restore compilation cache
+        id: compilation-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci/app-compilation-cache
+          key: ios-full-cas-v4-${{ runner.arch }}-${{ steps.cas-key.outputs.hash }}
+          restore-keys: |
+            ios-full-cas-v4-${{ runner.arch }}-
+            ios-deps-cas-v4-${{ runner.arch }}-
+
       - name: Pre-boot iOS Simulator
         run: |
           udid="$(python3 - "${HEELER_CI_SIMULATOR_NAME:-iPhone 17}" "${HEELER_CI_SIMULATOR_OS:-}" <<'PYSIM'
@@ -312,27 +356,6 @@ jobs:
           )"
           printf 'HEELER_CI_SIMULATOR_UDID=%s\n' "$udid" >> "$GITHUB_ENV"
           echo "==> Pre-booting simulator $udid"
-
-      - name: Cache SwiftPM checkouts
-        uses: actions/cache@v4
-        with:
-          path: |
-            .ci/source-packages
-            ~/Library/Caches/org.swift.swiftpm
-          key: spm-${{ runner.os }}-${{ hashFiles('Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: |
-            spm-${{ runner.os }}-
-
-      - name: Restore compilation cache
-        id: compilation-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: .ci/app-compilation-cache
-          key: ios-full-cas-v4-${{ runner.arch }}-${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.pbxproj', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift', 'Packages/HeelerKit/Sources/**', 'Packages/HeelerKit/Tests/*TestSupport/**', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/NativeSupport/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS', 'Packages/HeelerOverlay/Sources/**', 'Sources/**', 'Tests/HeelerTests/**') }}
-          restore-keys: |
-            ios-full-cas-v4-${{ runner.arch }}-
-            ios-deps-cas-v4-${{ runner.arch }}-${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
-            ios-deps-cas-v4-${{ runner.arch }}-
 
       - name: Install tmux for tmux attach E2E
         env:
