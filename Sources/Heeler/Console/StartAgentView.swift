@@ -587,8 +587,6 @@ struct StartWorkspacePicker: View {
         case existing(String)
         case directory(String)
         case home
-        /// New Workspace: opens the directory browser, never selected.
-        case browse
     }
 
     let workspaces: [ConsoleWorkspace]
@@ -603,21 +601,12 @@ struct StartWorkspacePicker: View {
     let onNewWorkspace: () -> Void
     var home: String? = nil
 
-    private var selection: Binding<Selection?> {
-        Binding(
-            get: {
-                guard isNewWorkspaceSelected else { return selectedWorkspaceID.map(Selection.existing) }
-                return newDirectory.map(Selection.directory) ?? .home
-            },
-            set: { value in
-                switch value {
-                case .existing(let id): onSelect(id)
-                case .directory(let path): onSelectDirectory(path)
-                case .home: onSelectNewWorkspace()
-                case .browse: onNewWorkspace()
-                case nil: break
-                }
-            })
+    @State private var isPresented = false
+    @State private var browsesAfterDismissal = false
+
+    private var selection: Selection? {
+        guard isNewWorkspaceSelected else { return selectedWorkspaceID.map(Selection.existing) }
+        return newDirectory.map(Selection.directory) ?? .home
     }
 
     private var unsavedDirectory: String? {
@@ -625,98 +614,179 @@ struct StartWorkspacePicker: View {
         return newDirectory
     }
 
-    @ViewBuilder
-    private var pickerOptions: some View {
-        if selectedWorkspaceID == nil && !isNewWorkspaceSelected {
-            Text("None reported").tag(Selection?.none)
+    private var value: String {
+        if isNewWorkspaceSelected {
+            return newDirectory.map(RemoteHostPath.lastComponent(of:)) ?? String(localized: "Home")
         }
-        ForEach(workspaces) { @Sendable workspace in
-            if let directory = workspace.launchDirectory {
-                Button {} label: {
-                    Text(workspace.label)
-                    Text(verbatim: RemoteHostPath.middleTruncated(directory))
-                }
-                .tag(Selection?.some(.existing(workspace.id)))
-            } else {
-                Text(workspace.label).tag(Selection?.some(.existing(workspace.id)))
-            }
-        }
-        if !savedDirectories.isEmpty {
-            Section("Saved Directories") {
-                ForEach(savedDirectories, id: \.self) { @Sendable [home] directory in
-                    Self.directoryOption(directory, home: home)
-                }
-            }
-        }
-        if let unsavedDirectory {
-            Section {
-                Self.directoryOption(unsavedDirectory, home: home)
-            }
-        } else if isNewWorkspaceSelected && newDirectory == nil {
-            Section {
-                Text("Home").tag(Selection?.some(.home))
-            }
-        }
-        Section {
-            Label("New Workspace", systemImage: "folder.badge.plus")
-                .tag(Selection?.some(.browse))
-                .accessibilityIdentifier("new-workspace")
-        }
+        return workspaces.first { $0.id == selectedWorkspaceID }?.label ?? String(localized: "None reported")
     }
 
-    private nonisolated static func directoryOption(_ directory: String, home: String?) -> some View {
-        Button {} label: {
-            Text(verbatim: RemoteHostPath.lastComponent(of: directory))
-            Text(verbatim: RemoteHostPath.middleTruncated(RemoteHostPath.abbreviatingHome(directory, home: home)))
-        }
-        .tag(Selection?.some(.directory(directory)))
-    }
-
-    /// A menu picker, as the Host row above it is: the whole row opens it,
-    /// from the value at its trailing edge. New Workspace is its last
-    /// option, which browses instead of becoming the selection. When a browsed
-    /// directory is shown, laying it out below the title row keeps the picker
-    /// anchored on the first line's trailing edge and gives the path the full
-    /// row width on the second line.
     private var selectedDirectory: String? {
         if isNewWorkspaceSelected { return newDirectory.map { RemoteHostPath.abbreviatingHome($0, home: home) } }
         return workspaces.first { $0.id == selectedWorkspaceID }?.launchDirectory
     }
 
     var body: some View {
-        if let selectedDirectory {
+        Button {
+            isPresented = true
+        } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text("Workspace")
-                        .foregroundStyle(.primary)
                         .layoutPriority(1)
                     Spacer(minLength: 8)
-                    Picker("Workspace", selection: selection) {
-                        pickerOptions
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(verbatim: value)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.footnote.weight(.medium))
+                            .accessibilityHidden(true)
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .tint(.secondary)
-                    .menuOrder(.fixed)
-                    .disabled(!canBrowse)
-                    .accessibilityIdentifier("start-workspace-picker")
-                }
-                Text(selectedDirectory)
-                    .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                }
+                if let selectedDirectory {
+                    Text(selectedDirectory)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
-        } else {
-            Picker("Workspace", selection: selection) {
-                pickerOptions
-            }
-            // The form's own picker style, not `.menu`, which draws a bare
-            // accent-colored value that only it opens.
-            .menuOrder(.fixed)
-            .disabled(!canBrowse)
-            .accessibilityIdentifier("start-workspace-picker")
+            .contentShape(Rectangle())
         }
+        .tint(.primary)
+        .disabled(!canBrowse)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Workspace")
+        .accessibilityValue(value)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("start-workspace-picker")
+        .popover(isPresented: $isPresented, arrowEdge: .top) {
+            ViewThatFits(in: .vertical) {
+                options
+                ScrollView { options }
+            }
+            .frame(minWidth: 300, idealWidth: 440, maxWidth: 440)
+            .presentationCompactAdaptation(.popover)
+            .onDisappear {
+                guard browsesAfterDismissal else { return }
+                browsesAfterDismissal = false
+                onNewWorkspace()
+            }
+        }
+    }
+
+    private var options: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !workspaces.isEmpty {
+                header("Workspaces")
+                ForEach(workspaces) { workspace in
+                    option(
+                        Text(verbatim: workspace.label),
+                        detail: workspace.launchDirectory.map { RemoteHostPath.abbreviatingHome($0, home: home) },
+                        isSelected: selection == .existing(workspace.id)
+                    ) { onSelect(workspace.id) }
+                }
+            }
+            if !savedDirectories.isEmpty {
+                if !workspaces.isEmpty { separator }
+                header("Saved Directories")
+                ForEach(savedDirectories, id: \.self) { directoryOption($0) }
+            }
+            if let unsavedDirectory {
+                if !workspaces.isEmpty || !savedDirectories.isEmpty { separator }
+                directoryOption(unsavedDirectory)
+            } else if isNewWorkspaceSelected && newDirectory == nil {
+                if !workspaces.isEmpty || !savedDirectories.isEmpty { separator }
+                option(Text("Home"), detail: nil, isSelected: true, action: onSelectNewWorkspace)
+            }
+            if !workspaces.isEmpty || !savedDirectories.isEmpty || isNewWorkspaceSelected { separator }
+            Button {
+                browsesAfterDismissal = true
+                isPresented = false
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "folder.badge.plus")
+                        .frame(width: 24)
+                        .accessibilityHidden(true)
+                    Text("New Workspace")
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(WorkspaceOptionStyle())
+            .accessibilityIdentifier("new-workspace")
+        }
+        .padding(.vertical, 6)
+    }
+
+    private var separator: some View {
+        Divider()
+            .padding(.vertical, 6)
+    }
+
+    private func header(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.leading, 48)
+            .padding(.trailing, 16)
+            .padding(.top, 6)
+            .padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func directoryOption(_ directory: String) -> some View {
+        option(
+            Text(verbatim: RemoteHostPath.lastComponent(of: directory)),
+            detail: RemoteHostPath.abbreviatingHome(directory, home: home),
+            isSelected: selection == .directory(directory)
+        ) { onSelectDirectory(directory) }
+    }
+
+    private func option(
+        _ title: Text, detail: String?, isSelected: Bool, action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            isPresented = false
+            action()
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "checkmark")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 24)
+                    .opacity(isSelected ? 1 : 0)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    title
+                        .lineLimit(2)
+                    if let detail {
+                        Text(verbatim: detail)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(WorkspaceOptionStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct WorkspaceOptionStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Color.primary.opacity(0.12) : Color.clear)
     }
 }
 
