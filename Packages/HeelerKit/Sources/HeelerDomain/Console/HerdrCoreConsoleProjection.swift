@@ -127,6 +127,8 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     private var titleRenameTokens: [String: String] = [:]
     /// What the last `herdr-app status` on this link said.
     private var isDesktopAppRunning = false
+    private var hasCheckedDesktopApp = false
+    private var needsDesktopAppRecheck = false
     private var desktopAppCheck: Task<Void, Never>?
     private var revalidationTask: Task<Void, Never>?
     private var revalidationID: UInt64 = 0
@@ -407,6 +409,9 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
         if !shownAgents.isEmpty { reportSeenMarks(ifChangedFrom: marksBefore) }
         transportGeneration = max(transportGeneration, session.currentConnectionGeneration)
         sidebarRevision &+= 1
+        if herdrAppRename, hasCheckedDesktopApp || !shownAgents.isEmpty {
+            needsDesktopAppRecheck = true
+        }
         readDocument()
         rebuildRows()
         publish()
@@ -593,14 +598,14 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
                 terminalTitleStripped: agentStripped,
                 title: row.agent.paneTitle)
             row.agent.adoptTitles(of: titlePane)
-            if !row.showsSamePaneValues(as: current) {
+            if row.agent.terminalTitle != current.agent.terminalTitle || !row.showsSamePaneValues(as: current) {
                 agentsByPane[terminal] = row
                 changed = true
             }
         }
         if var row = terminalsByPane[terminal] {
             let pane = row.pane
-            if stripped != pane.terminalTitleStripped {
+            if terminalTitle != pane.terminalTitle || stripped != pane.terminalTitleStripped {
                 row.pane = PaneInfo(
                     agentStatus: pane.agentStatus,
                     focused: pane.focused,
@@ -809,10 +814,12 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
             guard isAwaitingSnapshot else { return }
         }
         let wasAwaitingSnapshot = isAwaitingSnapshot
+        let shouldRecheckDesktopApp = needsDesktopAppRecheck || (wasAwaitingSnapshot && !shownAgents.isEmpty)
+        needsDesktopAppRecheck = false
         isAwaitingSnapshot = false
         rebuildRows()
         publish()
-        if wasAwaitingSnapshot, herdrAppRename, status == .connected, !shownAgents.isEmpty {
+        if shouldRecheckDesktopApp, herdrAppRename, status == .connected {
             Task { await checkDesktopApp() }
         }
     }
@@ -832,6 +839,7 @@ package final class HerdrCoreConsoleProjection: ConsoleHostProjection {
     /// and a rename sent then fails and asks again.
     package func checkDesktopApp() async {
         guard herdrAppRename, !hasEnded else { return }
+        hasCheckedDesktopApp = true
         if let desktopAppCheck {
             await desktopAppCheck.value
             return

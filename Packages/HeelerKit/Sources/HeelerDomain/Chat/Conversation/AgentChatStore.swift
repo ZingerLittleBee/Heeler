@@ -1862,7 +1862,10 @@ package final class AgentChatStore {
             }
             if runningVisible { isPerformingVisibleStep = false }
             if isRetrying, retries == retryRequests, !Task.isCancelled { isRetrying = false }
-            if stepReadTheHost, !Task.isCancelled { noteReadOutcome() }
+            if stepReadTheHost, !Task.isCancelled {
+                noteReadOutcome()
+                if retries != retryRequests { readTimedOutConversationNow() }
+            }
         }
         await restoreIfNeeded()
         guard !Task.isCancelled else { return }

@@ -565,7 +565,13 @@ package final class AgyAnnotationTitleStore {
                 return
             }
             entry.sessionFamily.insert(canonical)
-            if changedBound || entry.known == .unknown {
+            let knownMatchesBinding: Bool = switch entry.known {
+            case .untitled(let knownRoot, let knownRootID), .titled(let knownRoot, let knownRootID, _):
+                knownRoot == root && knownRootID == canonical
+            case .unknown:
+                false
+            }
+            if !knownMatchesBinding && (changedBound || entry.known == .unknown) {
                 entry.lastReadKey = nil
                 entry.retries = nil
             }

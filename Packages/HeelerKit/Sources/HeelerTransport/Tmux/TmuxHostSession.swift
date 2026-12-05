@@ -61,6 +61,7 @@ package actor TmuxHostSession {
     private let keepalive: KeepalivePolicy?
     /// A loop that ran this long was following its server, and its end is news.
     private let settledLoopLife: Duration
+    private let leftoverCleanupDelay: Duration
     private let sleep: Sleep
 
     /// The paths the next connection starts from: the catalog's, then whatever
@@ -140,6 +141,7 @@ package actor TmuxHostSession {
         reconnectPolicy: ReconnectPolicy = .default,
         keepalive: KeepalivePolicy? = .default,
         settledLoopLife: Duration = .seconds(2),
+        leftoverCleanupDelay: Duration = .milliseconds(1500),
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
     ) {
         self.storedPaths = Mutex(storedPaths)
@@ -147,6 +149,7 @@ package actor TmuxHostSession {
         self.reconnectPolicy = reconnectPolicy
         self.keepalive = keepalive
         self.settledLoopLife = settledLoopLife
+        self.leftoverCleanupDelay = leftoverCleanupDelay
         self.sleep = sleep
         (updates, updatesContinuation) = AsyncStream.makeStream(of: TmuxHostSessionUpdate.self)
         (latencyUpdates, latencyContinuation) = AsyncStream.makeStream(
@@ -771,9 +774,10 @@ package actor TmuxHostSession {
         leftoverCleanupFlight = server.instance
         let instance = server.instance
         let paths = server.paths
+        let delay = leftoverCleanupDelay
         leftoverCleanupTask = Task { [weak self, sleep] in
             do {
-                try await sleep(.milliseconds(1500))
+                try await sleep(delay)
             } catch {
                 await self?.clearLeftoverCleanupFlight(token: token)
                 return

@@ -886,16 +886,7 @@ package final class TerminalAttachInputQueue: Sendable {
             if discardingPendingScroll {
                 state.pendingScroll = nil
             }
-            if item.acknowledgement == nil,
-                case .input(.resize) = item.payload,
-                let last = state.reliable.last,
-                last.acknowledgement == nil,
-                case .input(.resize) = last.payload
-            {
-                state.reliable[state.reliable.count - 1] = item
-            } else {
-                state.reliable.append(item)
-            }
+            state.reliable.append(item)
             waiter = state.waiter
             state.waiter = nil
             paceWaiter = state.scrollPaceWaiter

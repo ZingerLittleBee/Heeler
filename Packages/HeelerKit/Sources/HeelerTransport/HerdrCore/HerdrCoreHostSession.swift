@@ -88,6 +88,7 @@ package actor HerdrCoreHostSession {
     private let reconnectPolicy: ReconnectPolicy
     private let keepalive: KeepalivePolicy?
     private let holderRestart: HerdrCoreHolderRestartPolicy
+    private let initialLeakedEnvironmentDelay: Duration?
     private let sleep: Sleep
 
     /// Bounded probe deadline after an OS network path change, so a half-open
@@ -120,7 +121,7 @@ package actor HerdrCoreHostSession {
     private var keepaliveTask: Task<Void, Never>?
     private var leakedEnvironmentTask: Task<Void, Never>?
     private var prefetchedDesktopDocument: (coreID: String, task: Task<HerdrCoreDesktopDocumentRead?, Never>)?
-    private static let initialLeakedEnvironmentDelay: Duration = .seconds(1)
+    package static let defaultInitialLeakedEnvironmentDelay: Duration = .seconds(1)
     private var connectionProbe: (id: UUID, deadline: ContinuousClock.Instant, task: Task<Bool, Never>)?
     private var skipDelayOnProbeFailure = false
     private var backoffSleep: Task<Void, any Error>?
@@ -145,12 +146,14 @@ package actor HerdrCoreHostSession {
         keepalive: KeepalivePolicy? = .default,
         holderRestart: HerdrCoreHolderRestartPolicy = .default,
         updatesBufferLimit: Int = HerdrCoreEventStream.bufferLimit,
+        initialLeakedEnvironmentDelay: Duration? = HerdrCoreHostSession.defaultInitialLeakedEnvironmentDelay,
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
     ) {
         self.connect = connect
         self.reconnectPolicy = reconnectPolicy
         self.keepalive = keepalive
         self.holderRestart = holderRestart
+        self.initialLeakedEnvironmentDelay = initialLeakedEnvironmentDelay
         self.sleep = sleep
         (updates, updatesContinuation) = AsyncStream.makeStream(
             of: HerdrCoreHostSessionUpdate.self,
@@ -453,13 +456,13 @@ package actor HerdrCoreHostSession {
                     checkLeakedEnvironment(
                         on: transport,
                         generation: generation,
-                        delay: Self.initialLeakedEnvironmentDelay)
+                        delay: initialLeakedEnvironmentDelay)
                     stream = try await subscribeAttempt.get()
                 } else {
                     checkLeakedEnvironment(
                         on: transport,
                         generation: generation,
-                        delay: Self.initialLeakedEnvironmentDelay)
+                        delay: initialLeakedEnvironmentDelay)
                     stream = try await transport.subscribeEvents()
                 }
             } catch {
@@ -568,7 +571,7 @@ package actor HerdrCoreHostSession {
     ) {
         leakedEnvironmentTask?.cancel()
         leakedEnvironmentTask = Task { [weak self, sleep] in
-            if let delay {
+            if let delay, delay > .zero {
                 do {
                     try await sleep(delay)
                 } catch {
