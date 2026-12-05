@@ -37,6 +37,7 @@ struct ChatPendingEcho: Identifiable, Equatable, Sendable {
     enum State: Equatable, Sendable {
         case sending
         case sent
+        case queued
         /// Sent a while ago, and the transcript still does not show it.
         case unconfirmed
         /// A herdr-core step got no answer, so it may or may not have reached

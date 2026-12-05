@@ -83,12 +83,8 @@ enum ChatShellCommandSender {
             return .refused(refusal)
         }
         let cleanCommand = outgoingText(command)
-        let initialActivity = activity()
-        if initialActivity == .blocked {
+        if activity() == .blocked {
             return .refused(.agentBlocked)
-        }
-        if initialActivity != .idle {
-            return .refused(.inputNotReady(String(localized: "Shell commands can run only while the Agent is idle.")))
         }
 
         do {
@@ -111,12 +107,8 @@ enum ChatShellCommandSender {
             } catch {
                 return .refused(.inputNotReady(String(localized: "The shell command was cancelled.")))
             }
-            let nowActivity = activity()
-            if nowActivity == .blocked {
+            if activity() == .blocked {
                 return .refused(.agentBlocked)
-            }
-            if nowActivity != .idle {
-                return .refused(.inputNotReady(String(localized: "The Agent became busy before entering shell mode, so nothing was run.")))
             }
             guard let screen = try? await io.readScreen() else { continue }
             if isEmptyShellMode(on: screen, program: program) {
@@ -148,12 +140,8 @@ enum ChatShellCommandSender {
             } catch {
                 return .outcomeUnknown
             }
-            let nowActivity = activity()
-            if nowActivity == .blocked {
+            if activity() == .blocked {
                 return .refused(.notSubmitted(String(localized: "The Agent started asking something before the shell command was submitted. Check the terminal.")))
-            }
-            if nowActivity != .idle {
-                return .refused(.notSubmitted(String(localized: "The Agent became busy before the shell command was submitted. Check the terminal.")))
             }
             guard let screen = try? await io.readScreen() else { continue }
             if shellModeShows(cleanCommand, on: screen, program: program) {

@@ -1327,11 +1327,7 @@ struct AgentChatSurfaceView: View {
         let conversation = conversationStamp
         let baseline = ShellCommandBaseline()
         let runPreflight: @MainActor (String) async -> ComposerRefusal? = { text in
-            let reported = activity()
-            if reported == .blocked { return .agentBlocked }
-            if reported != .idle {
-                return .inputNotReady(String(localized: "Shell commands can run only while the Agent is idle."))
-            }
+            if activity() == .blocked { return .agentBlocked }
             if isCheckedAgy, writeCheck == nil {
                 return .inputNotReady(AgentChatStore.rexReadOnlyConversation)
             }
@@ -1375,13 +1371,14 @@ struct AgentChatSurfaceView: View {
         }
         let chatStore = chat
         policy.submitChat = { _, command in
+            let isQueued = activity() == .working
             let outcome = await ChatShellCommandSender.send(command, program: program, io: io, activity: activity)
             if outcome == .submitted, program == .agy, let chatStore {
                 let clean = ChatShellCommandSender.outgoingText(command)
-                let recordID = chatStore.recordSentShellCommand(clean)
+                let recordID = chatStore.recordSentShellCommand(clean, isQueued: isQueued)
                 followRequest += 1
                 chatStore.pollShellCommandOutput(
-                    id: recordID, baselineCount: baseline.count, readScreen: readScreen)
+                    id: recordID, baselineCount: baseline.count, readScreen: readScreen, activity: activity)
             }
             return outcome
         }

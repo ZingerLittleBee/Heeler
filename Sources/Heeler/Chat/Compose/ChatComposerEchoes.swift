@@ -11,7 +11,7 @@ enum ChatComposerEchoes {
     ) -> [AgentChatStore.SentMessage] {
         messages.compactMap { message in
             guard message.route == .chat else { return nil }
-            if message.isCommandMode, rules.program != .claude { return nil }
+            if message.isCommandMode, rules.program != .claude, rules.program != .grok { return nil }
             let isDelivered =
                 switch message.state {
                 case .delivered, .undelivered, .outcomeUnknown: true
@@ -41,7 +41,7 @@ enum ChatComposerEchoes {
     ) -> Bool {
         pending(messages, statuses: statuses).contains { echo in
             switch echo.state {
-            case .sending, .sent: true
+            case .sending, .sent, .queued: true
             // Unanswered, it may have gone; it waits while its clock runs.
             case .outcomeUnknown: statuses[echo.id] == .awaiting
             default: false
@@ -76,6 +76,7 @@ enum ChatComposerEchoes {
                 case .discarded: state = .discarded
                 case .refused(let refusal): state = .refused(refusal)
                 case .misdirected: state = .misdirected
+                case .awaiting where message.isCommandMode && message.agentWasWorkingAtSend: state = .queued
                 case .awaiting, .recorded, .abandoned: state = .sent
                 }
             case .undelivered:
