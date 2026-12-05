@@ -18,22 +18,35 @@ struct ComposerLiveVoiceRecorder: View {
     /// could not turn it into text.
     let retry: () -> Void
     let openVoiceInputSettings: () -> Void
+    @State private var showsSettlingHint = false
 
     var body: some View {
-        if let failure = voice.failure {
-            ComposerLiveVoiceFailure(
-                failure: failure, downloadModel: downloadModel, restart: restart, retry: retry,
-                openVoiceInputSettings: openVoiceInputSettings,
-                dismiss: { voice.dismissFailure() })
-        } else if case .downloadingModel(let progress) = voice.phase {
-            ComposerLiveVoiceDownload(progress: progress, cancel: { voice.cancel() })
-        } else {
-            VStack(alignment: .leading, spacing: 8) {
-                ComposerLiveVoiceText(
-                    draft: draft, heard: voice.heard, placeholder: placeholder,
-                    showsCaret: voice.phase != .transcribing)
-                controls
+        Group {
+            if let failure = voice.failure {
+                ComposerLiveVoiceFailure(
+                    failure: failure, downloadModel: downloadModel, restart: restart, retry: retry,
+                    openVoiceInputSettings: openVoiceInputSettings,
+                    dismiss: { voice.dismissFailure() })
+            } else if case .downloadingModel(let progress) = voice.phase {
+                ComposerLiveVoiceDownload(progress: progress, cancel: { voice.cancel() })
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    ComposerLiveVoiceText(
+                        draft: draft, heard: voice.heard, placeholder: placeholder,
+                        showsCaret: voice.isRecording)
+                    controls
+                }
             }
+        }
+        .task(id: isSettling) {
+            guard isSettling, !voice.sendsWhenSettled else {
+                showsSettlingHint = false
+                return
+            }
+            showsSettlingHint = false
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled else { return }
+            showsSettlingHint = true
         }
     }
 
@@ -139,7 +152,7 @@ struct ComposerLiveVoiceRecorder: View {
         case .transcribing:
             voice.sendsWhenSettled
                 ? String(localized: "Sending once the last words settle")
-                : String(localized: "Settling the last words…")
+                : (showsSettlingHint ? String(localized: "Settling the last words…") : nil)
         case .idle, .recording, .downloadingModel, .failed:
             nil
         }
@@ -159,12 +172,18 @@ private struct ComposerLiveVoiceText: View {
     let showsCaret: Bool
     @State private var peakHeight: CGFloat = 0
     @State private var contentHeight: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private static let maximumLines: CGFloat = 3
 
     var body: some View {
-        let lineHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight
+        let _ = dynamicTypeSize
+        let metrics = AgentComposerUITextView.typographyMetrics(for: .current)
+        let lineHeight = metrics.bodyFont.lineHeight
         let cap = (lineHeight * Self.maximumLines).rounded(.up)
+        let verticalInset = AgentComposerUITextView.verticalTextInset(isMonospaced: false, traits: .current)
+        let textHeight = max(lineHeight, peakHeight)
+        let containerHeight = max(metrics.bodySingleLineHeight, textHeight + verticalInset * 2)
         content
             .font(.body)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -173,7 +192,7 @@ private struct ComposerLiveVoiceText: View {
                 contentHeight = height
                 peakHeight = max(peakHeight, min(height, cap))
             }
-            .frame(height: max(lineHeight, peakHeight), alignment: .bottom)
+            .frame(height: textHeight, alignment: .bottom)
             .clipped()
             .mask {
                 LinearGradient(
@@ -183,6 +202,8 @@ private struct ComposerLiveVoiceText: View {
                     ],
                     startPoint: .top, endPoint: .bottom)
             }
+            .padding(.top, verticalInset)
+            .frame(minHeight: containerHeight, alignment: .topLeading)
             .accessibilityElement(children: .combine)
     }
 

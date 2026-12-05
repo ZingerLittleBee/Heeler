@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the tmux inventory loop's script through real shells, against a real tmux.
 
-Compiles Sources/Heeler/Transport/Tmux/TmuxInventoryLoop.swift with a small
+Compiles Packages/HeelerKit/Sources/HeelerCore/Transport/Tmux/TmuxInventoryLoop.swift with a small
 driver, feeds the script it builds to a shell on standard input as an exec does,
 and hands what the loop prints to the Swift reader.
 
@@ -27,9 +27,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [
-    ROOT / "Sources/Heeler/Transport/Tmux/TmuxInventoryLoop.swift",
-    ROOT / "Sources/Heeler/Transport/Tmux/TmuxInventory.swift",
-    ROOT / "Sources/Heeler/Transport/Tmux/TmuxVersion.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/Tmux/TmuxInventoryLoop.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/Tmux/TmuxInventory.swift",
+    ROOT / "Packages/HeelerKit/Sources/HeelerCore/Transport/Tmux/TmuxVersion.swift",
 ]
 NONCE = "0123456789abcdef"
 
@@ -196,7 +196,7 @@ class LoopTestCase(unittest.TestCase):
         (cls.build / "main.swift").write_text(MAIN)
         cls.binary = cls.build / "loop"
         subprocess.run(
-            ["swiftc", *map(str, SOURCES), str(cls.build / "main.swift"), "-o", str(cls.binary)],
+            ["swiftc", "-package-name", "heelerkit", *map(str, SOURCES), str(cls.build / "main.swift"), "-o", str(cls.binary)],
             check=True,
         )
 

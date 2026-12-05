@@ -102,7 +102,7 @@ struct UsageWidgetProvider: AppIntentTimelineProvider {
     ) -> UsageWidgetEntry {
         UsageWidgetEntry(
             date: date, snapshot: snapshot,
-            hostID: configuration.scope?.hostID, metric: configuration.metric, range: configuration.range)
+            hostID: configuration.scope?.hostID, metric: configuration.metric.coreValue, range: configuration.range.coreValue)
     }
 }
 
@@ -274,19 +274,41 @@ enum UsageLimitsProgram: String, AppEnum {
     ]
 }
 
-extension AgentUsageMetric: AppEnum {
+enum AgentUsageMetric: String, AppEnum {
+    case cost
+    case tokens
+
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Show"
     static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
         .cost: "Estimated API cost",
         .tokens: "Token Usage",
     ]
+
+    var coreValue: HeelerCore.AgentUsageMetric {
+        switch self {
+        case .cost: .cost
+        case .tokens: .tokens
+        }
+    }
 }
 
-extension AgentUsageRange: AppEnum {
+enum AgentUsageRange: String, AppEnum {
+    case today
+    case last7Days
+    case last30Days
+
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Range"
     static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
         .today: "Today",
         .last7Days: "7 Days",
         .last30Days: "30 Days",
     ]
+
+    var coreValue: HeelerCore.AgentUsageRange {
+        switch self {
+        case .today: .today
+        case .last7Days: .last7Days
+        case .last30Days: .last30Days
+        }
+    }
 }

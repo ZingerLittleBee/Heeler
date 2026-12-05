@@ -95,7 +95,7 @@ final class SSHCertificateRenewalController {
         let store = profileStore ?? .shared
         self.profileStore = store
         self.credentials = credentials
-        self.renewer = renewer ?? DeviceKeyCertificateRenewer(profileStore: store)
+        self.renewer = renewer ?? DeviceKeyCertificateRenewer(profileStore: store, webAuthProvider: ASWebAuthSessionProvider())
     }
 
     private func clearCallbacks() {

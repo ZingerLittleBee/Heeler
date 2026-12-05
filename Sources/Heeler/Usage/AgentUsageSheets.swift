@@ -38,7 +38,9 @@ struct AgentUsageLimitChip: Identifiable, Equatable {
     static func chips(in scope: AgentUsageScope, now: Date = .now) -> [Self] {
         let groups = scope.included.flatMap { host -> [[Self]] in
             let chips = AgentUsageLimitsCard.readings(for: host.report).compactMap { card in
-                chip(card, hostID: host.id, hostName: host.name, isRefreshing: host.isRefreshingLimits, now: now)
+                chip(
+                    card, hostID: host.id, hostName: host.name,
+                    isRefreshing: host.isRefreshingLimits(for: card.program), now: now)
             }
             return chips.contains { $0.account != nil } ? [chips] : chips.map { [$0] }
         }
@@ -91,7 +93,7 @@ struct AgentUsageLimitChip: Identifiable, Equatable {
                 resetsAt = AgentUsageLimitsView.date(tightest.resetsAt)
                 isLoading = false
             } else if (limits.state == "unavailable" && limits.reason == "notReadYet")
-                || (isRefreshing && limits.reason != "singleSignIn")
+                || (isRefreshing && !limits.isKnownUnavailable)
             {
                 percent = nil
                 title = String(localized: "Reading…")
@@ -239,7 +241,7 @@ struct AgentUsageBreakdown: View, Equatable {
         let id: String
         let program: String?
         let title: String
-        let subtitle: String?
+        var location: [String] = []
         /// The Host a directory is on, when the scope has several.
         var host: String? = nil
         let summary: AgentUsageReport.Summary
@@ -312,13 +314,16 @@ struct AgentUsageBreakdown: View, Equatable {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
-                    if let subtitle = row.subtitle {
-                        (Text(row.host.map { "\($0) · " } ?? "")
-                            + Text(subtitle).monospaced())
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                    if !row.location.isEmpty {
+                        ViewThatFits(in: .horizontal) {
+                            ForEach(row.location, id: \.self) { location in
+                                Text(row.host.map { "\($0) · \(location)" } ?? location)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 8)
@@ -366,6 +371,38 @@ struct AgentUsageBreakdown: View, Equatable {
             comment: "A Usage breakdown's title: Models, Directories or Days, then the day or range it covers")
     }
 
+    static func directoryLocation(_ path: String) -> [String] {
+        let separator: Character = path.hasPrefix("/") || !path.contains("\\") ? "/" : "\\"
+        var components = path.split(separator: separator, omittingEmptySubsequences: false).map(String.init)
+        while components.count > 1, components.last?.isEmpty == true { components.removeLast() }
+        guard components.count > 1 else { return [] }
+        components.removeLast()
+        if let home = homeComponentCount(components) {
+            components.replaceSubrange(0..<home, with: ["~"])
+        }
+        let joiner = String(separator)
+        if components == [""] { return [joiner] }
+        var forms = [components.joined(separator: joiner)]
+        for index in components.indices.dropLast() {
+            let part = components[index]
+            guard !part.isEmpty, part != "~", !part.hasSuffix(":") else { continue }
+            components[index] = String(part.prefix(part.hasPrefix(".") ? 2 : 1))
+            let form = components.joined(separator: joiner)
+            if form.count < forms[forms.count - 1].count { forms.append(form) }
+        }
+        return forms
+    }
+
+    private static func homeComponentCount(_ components: [String]) -> Int? {
+        guard let first = components.first else { return nil }
+        if first.isEmpty, components.count > 1, components[1] == "root" { return 2 }
+        guard components.count > 2, !components[2].isEmpty else { return nil }
+        let isPosixHome = first.isEmpty && (components[1] == "home" || components[1] == "Users")
+        let isWindowsHome = first.count == 2 && first.hasSuffix(":") && components[1].lowercased() == "users"
+        guard isPosixHome || isWindowsHome, !["Shared", "Public"].contains(components[2]) else { return nil }
+        return 3
+    }
+
     static func rows(
         _ kind: Kind, in scope: AgentUsageScope, period: AgentUsagePeriod, metric: AgentUsageMetric,
         locale: Locale, calendar: Calendar
@@ -374,7 +411,7 @@ struct AgentUsageBreakdown: View, Equatable {
         switch kind {
         case .models:
             rows = scope.models(in: period).map { model in
-                Row(id: model.id, program: model.program, title: model.model, subtitle: nil,
+                Row(id: model.id, program: model.program, title: model.model,
                     summary: model.summary, priced: model.priced)
             }
         case .directories:
@@ -383,7 +420,7 @@ struct AgentUsageBreakdown: View, Equatable {
                 let name = (entry.path as NSString).lastPathComponent
                 let summary = entry.summary
                 return Row(id: entry.id, program: nil, title: name.isEmpty ? entry.path : name,
-                    subtitle: entry.path, host: showsHost ? entry.hostName : nil,
+                    location: directoryLocation(entry.path), host: showsHost ? entry.hostName : nil,
                     summary: summary, priced: (summary.unpricedTokens ?? 0) == 0, parts: entry.parts)
             }
         case .days:
@@ -394,7 +431,7 @@ struct AgentUsageBreakdown: View, Equatable {
             return days.map { day in
                 Row(id: day, program: nil,
                     title: AgentUsageCalendarDay.text(day, locale: locale, calendar: calendar, includesYear: false),
-                    subtitle: nil, summary: scope.day(day), priced: true)
+                    summary: scope.day(day), priced: true)
             }
         }
         return rows.sorted { left, right in
@@ -732,82 +769,6 @@ struct AgentUsageLimitsSheet: View {
     }
 }
 
-/// One card of a Host's Usage Limits, in the order the Usage Limits sheet
-/// and an iPad's Limits view show them: Claude Code's windows, then each
-/// other program's.
-enum AgentUsageLimitsCard: Identifiable, Equatable {
-    /// A program's windows, or one of its Accounts', named and with its
-    /// report id when the Host has several.
-    case limits(accountID: String?, program: String, account: String?, limits: AgentUsageReport.Program.UsageLimits)
-    /// An Account that adds nothing, and why.
-    case unread(accountID: String, program: String, account: String, reason: String)
-
-    /// The program, or the program and the Account's report id, which
-    /// stays unique on a Host when names do not.
-    var id: String {
-        switch self {
-        case .limits(let accountID, let program, _, _): accountID.map { "\(program).\($0)" } ?? program
-        case .unread(let accountID, let program, _, _): "\(program).\(accountID)"
-        }
-    }
-
-    var program: String {
-        switch self {
-        case .limits(_, let program, _, _), .unread(_, let program, _, _): program
-        }
-    }
-
-    /// The Account a card is for, when its Host has several.
-    var account: String? {
-        switch self {
-        case .limits(_, _, let account, _): account
-        case .unread(_, _, let account, _): account
-        }
-    }
-
-    var isOff: Bool {
-        if case .limits(_, _, _, let limits) = self { limits.state == "disabled" } else { false }
-    }
-
-    /// The cards of a Host, in order: a program whose limits are turned off
-    /// as one card saying so.
-    static func readings(for report: AgentUsageReport) -> [Self] {
-        (report.programs ?? []).flatMap { program -> [Self] in
-            let whole = Self.limits(
-                accountID: nil, program: program.program, account: nil, limits: program.usageLimits)
-            if (program.program == "claude" || program.program == "codex" || program.program == "agy"),
-                program.usageLimits.state == "disabled"
-            {
-                return [whole]
-            }
-            return accountCards(program)
-        }
-    }
-
-    /// One card per Account while a program has several (Claude Code from
-    /// plugin 0.8.0, Codex from 0.9.0); otherwise the program's own.
-    private static func accountCards(_ program: AgentUsageReport.Program) -> [Self] {
-        let accounts = program.accounts ?? []
-        guard accounts.count > 1 else {
-            return [.limits(accountID: nil, program: program.program, account: nil, limits: program.usageLimits)]
-        }
-        // An Account the plugin counts always reports limits; without them
-        // it reads as a failed reading rather than borrowing another's.
-        let unknown = AgentUsageReport.Program.UsageLimits(
-            state: "error", reason: nil, source: nil, observedAt: nil, retryAt: nil, plan: nil, windows: nil)
-        let counted = accounts.filter(\.isReadable).map { account in
-            Self.limits(
-                accountID: account.id, program: program.program, account: account.displayName,
-                limits: account.usageLimits ?? (account.isDefault ? program.usageLimits : unknown))
-        }
-        let uncounted = accounts.filter { !$0.isReadable }.map { account in
-            Self.unread(
-                accountID: account.id, program: program.program, account: account.displayName,
-                reason: AccountsListing.stateLine(account.state) ?? "")
-        }
-        return counted + uncounted
-    }
-}
 
 /// One Host's Usage Limits as list sections, one per card, the Host named
 /// over the first.
@@ -816,7 +777,9 @@ struct AgentUsageHostLimits: View {
     var style = AgentUsageLimitsView.Style.rows
 
     var body: some View {
-        if case .available(let report) = entry.store.state, entry.isConnected, !entry.store.isInitialLoading {
+        if case .available(let report) = entry.store.state, entry.isConnected,
+            (!entry.store.isInitialLoading || report.hasReadyLimits)
+        {
             let cards = AgentUsageLimitsCard.readings(for: report)
             ForEach(Array(cards.enumerated()), id: \.element.id) { @Sendable index, card in
                 MainActorContent { section(card, isFirst: index == 0) }
@@ -852,7 +815,7 @@ struct AgentUsageHostLimits: View {
                     AgentUsageProgramTitle(program: program, account: account, plan: limits.plan)
                     AgentUsageLimitsView(
                         program: program, limits: limits, showsTitle: false, style: style,
-                        isRefreshing: entry.reading.isRefreshingLimits)
+                        isRefreshing: entry.reading.isRefreshingLimits(for: program))
                 }
                 .padding(.vertical, 4)
             case .unread(_, let program, let account, let reason):

@@ -146,11 +146,11 @@ struct AgentCardView: View {
             Spacer(minLength: 8)
             if !trailing.isEmpty { trailingView(trailing) }
             if saved != nil {
-                // Whole at any text size; the title truncates instead.
                 SavedChatBadge()
                     .fixedSize()
             }
         }
+        .modifier(AgentTitleLineMinHeight())
     }
 
     /// Whether the totals have anything to show; a line that would hold
@@ -161,23 +161,18 @@ struct AgentCardView: View {
 
     private func resolvedLines(for presentation: AgentCardPresentation) -> AgentCardLines {
         let headingTakesTitle = heading != nil
-        let showsHost = showsHostText
         let showsBadge = showsStatusBadge
-        let requiresHost = saved != nil
         guard totalsSource != nil else {
             return AgentCardLines(
                 presentation: presentation, headingTakesTitle: headingTakesTitle,
-                showsHost: showsHost, showsTotals: false, showsStatusBadge: showsBadge,
-                requiresHost: requiresHost)
+                showsHost: showsHost, showsTotals: false, showsStatusBadge: showsBadge)
         }
         let withoutTotals = AgentCardLines(
             presentation: presentation, headingTakesTitle: headingTakesTitle,
-            showsHost: showsHost, showsTotals: false, showsStatusBadge: showsBadge,
-            requiresHost: requiresHost)
+            showsHost: showsHost, showsTotals: false, showsStatusBadge: showsBadge)
         let withTotals = AgentCardLines(
             presentation: presentation, headingTakesTitle: headingTakesTitle,
-            showsHost: showsHost, showsTotals: true, showsStatusBadge: showsBadge,
-            requiresHost: requiresHost)
+            showsHost: showsHost, showsTotals: true, showsStatusBadge: showsBadge)
         if Self.canDeferTotalsObservation(withoutTotals: withoutTotals, withTotals: withTotals) {
             return withTotals
         }
@@ -289,30 +284,21 @@ struct AgentCardView: View {
         }
     }
 
-    /// A saved entry keeps its Host, whose tone stands in for a status.
-    private var showsHostText: Bool { showsHost || saved != nil }
-
-    @ViewBuilder
     private var hostText: some View {
-        if let saved {
-            // The Host's state beside its name, in its tone, so a saved row
-            // says which machine it waits for and how that is going.
-            HStack(spacing: 4) {
-                HostToneBadge(tone: saved.tone)
-                    .frame(width: 7, height: 7)
-                Text(verbatim: agent.hostName)
-                    .foregroundStyle(saved.tone.tint)
-            }
+        Text(verbatim: agent.hostName)
             .font(.caption)
+            .foregroundStyle(saved?.tone.tint ?? .secondary)
             .lineLimit(1)
+            .padding(.leading, saved == nil ? 0 : 11)
+            .overlay(alignment: .leading) {
+                if let saved {
+                    HostToneBadge(tone: saved.tone)
+                        .frame(width: 7, height: 7)
+                }
+            }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: "\(agent.hostName), \(saved.text)"))
-        } else {
-            Text(verbatim: agent.hostName)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
+            .accessibilityLabel(
+                Text(verbatim: saved.map { "\(agent.hostName), \($0.text)" } ?? agent.hostName))
     }
 }
 
@@ -326,8 +312,7 @@ private struct AgentCardTitle: View {
     var isOnCard = false
 
     private var font: Font {
-        if isOnCard { return AgentCardView.cardTitleFont }
-        return isSaved ? .body.weight(.medium) : .headline
+        isOnCard ? AgentCardView.cardTitleFont : .headline
     }
 
     var body: some View {
@@ -392,108 +377,7 @@ enum AgentCardLead: Equatable {
     case card
 }
 
-struct AgentCardPresentation: Equatable, Sendable {
-    /// The rows' left sides that render, which titles read.
-    let rows: [[RenderedToken]]
-    /// The row slot each of `rows` came from.
-    let slots: [Int]
-    /// The row slots with fields that all show nothing here: a field the
-    /// surrounding list already shows, or one with no value.
-    let emptiedSlots: Set<Int>
-    /// Each row slot's right side (`layout.effectiveTrailing`, rendered).
-    let trailing: [[AgentCardTrailing]]
-    /// Whether the row's lead is the program's own mark, which names the
-    /// Agent as its kind word would.
-    let isMarked: Bool
 
-    var headline: String { rows.first?.map(\.text).joined() ?? String(localized: "Agent") }
-    var additionalRows: [String] { rows.dropFirst().map { $0.map(\.text).joined() } }
-
-    /// `leadsWithMark` for an Agents list row, which leads with the
-    /// program's mark: the kind word leaves rows it would only repeat (see
-    /// `AgentRowRenderer.render`).
-    init(
-        agent: ConsoleAgent, layout: AgentRowLayout = .heelerDefault, hiding: Set<AgentRowToken> = [],
-        leadsWithMark: Bool = false
-    ) {
-        isMarked = leadsWithMark && AgentKindMark.names(kind: agent.agent.kind)
-        var omitsMarkedKind = leadsWithMark
-        var rendered = AgentRowRenderer.renderSlots(
-            layout: layout, agent: agent, hiding: hiding, omittingMarkedKind: omitsMarkedKind)
-        // Where the card shows every other field, the kind word keeps its
-        // configured style in place of the bare name.
-        if rendered.isEmpty, leadsWithMark {
-            omitsMarkedKind = false
-            rendered = AgentRowRenderer.renderSlots(layout: layout, agent: agent, hiding: hiding)
-        }
-        if rendered.isEmpty {
-            let name = agent.agent.displayName
-            rows = [[RenderedToken(
-                token: .agent,
-                text: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? String(localized: "Agent") : name,
-                fg: nil, bold: nil, dim: nil)]]
-            slots = [0]
-        } else {
-            rows = rendered.map(\.tokens)
-            slots = rendered.map(\.slot)
-        }
-        let configured = layout.rows(forAgentKind: agent.agent.kind).enumerated().filter { !$0.element.isEmpty }
-        emptiedSlots = Set(configured.map(\.offset)).subtracting(slots)
-        trailing = AgentRowRenderer.renderTrailing(
-            layout: layout, agent: agent, hiding: hiding, omittingMarkedKind: omitsMarkedKind)
-    }
-
-    /// Bound by graphemes, preserving literal plugin text and whole emoji.
-    var switcherTitle: String {
-        let singleLine = headline.components(separatedBy: .newlines).joined(separator: " ")
-        return singleLine.count > 48 ? String(singleLine.prefix(47)) + "…" : singleLine
-    }
-
-    /// Whether the mark or the first `rowCount` rows already name the
-    /// Agent itself, so two Agents sharing a title are told apart without
-    /// help.
-    func namesAgent(inFirst rowCount: Int) -> Bool {
-        isMarked || rows.prefix(rowCount).contains { row in row.contains { $0.token == .agent } }
-    }
-
-    /// `namesAgent` for the whole card, right sides included.
-    var cardNamesAgent: Bool {
-        namesAgent(inFirst: rows.count) || trailing.joined().contains { entry in
-            guard case .fields(let tokens) = entry else { return false }
-            return tokens.contains { $0.token == .agent }
-        }
-    }
-}
-
-/// One entry on the right of a card's line.
-enum AgentCardTrailing: Equatable, Sendable {
-    /// Text fields, with separators between them.
-    case fields([RenderedToken])
-    /// The Agent's status in its capsule.
-    case statusBadge
-    /// The Host's name, or a saved entry's Host with its readiness tone.
-    case host
-    /// The Checkout's Changes totals.
-    case changes
-
-    /// The entry the card draws for `token`, or nil for a text field.
-    init?(drawing token: AgentRowToken) {
-        switch token {
-        case .statusBadge: self = .statusBadge
-        case .host: self = .host
-        case .changes: self = .changes
-        default: return nil
-        }
-    }
-
-    /// Reads as text, so a separator stands between two of these.
-    var isText: Bool {
-        switch self {
-        case .fields, .host: true
-        case .statusBadge, .changes: false
-        }
-    }
-}
 
 /// A card's lines: the title's, which ends with any right side of the row
 /// slots up to the one it shows, then one line per later slot that shows
@@ -568,71 +452,45 @@ struct AgentCardLines: Equatable, Sendable {
     }
 }
 
-/// The program name that follows an Agent's title when another Agent on
-/// screen reads the same: two programs in one workspace, under a layout that
-/// leads with the workspace, are otherwise told apart only by position. The
-/// name is the one notifications use ("proj · Pi"), and only titles that
-/// collide get one, and only when the program actually separates them.
-enum AgentTitleQualifier {
-    /// Each Agent's title as shown, and whether what is shown already names
-    /// the Agent.
-    struct Shown {
-        let title: String
-        let namesAgent: Bool
-    }
 
-    static func qualifiers(
-        for agents: [ConsoleAgent], shown: (ConsoleAgent) -> Shown
-    ) -> [ConsoleAgent.ID: String] {
-        let entries = agents.map {
-            (id: $0.id, shown: shown($0), program: AgentNotificationIdentity.kindLabel($0.agent.kind))
-        }
-        let programsByTitle = Dictionary(grouping: entries, by: \.shown.title)
-            .mapValues { Set($0.map(\.program)) }
-        var qualifiers: [ConsoleAgent.ID: String] = [:]
-        for entry in entries where !entry.shown.namesAgent {
-            guard let programs = programsByTitle[entry.shown.title], programs.count > 1 else {
-                continue
-            }
-            qualifiers[entry.id] = entry.program
-        }
-        return qualifiers
+private struct AgentTitleLineMinHeight: ViewModifier {
+    @ScaledMetric(relativeTo: .caption2) private var minHeight: CGFloat = 18
+
+    func body(content: Content) -> some View {
+        content.frame(minHeight: minHeight)
     }
 }
 
-/// Ends a saved Chat entry's title, which has no status capsule: outlined
-/// where every status is filled, so it never reads as one.
 private struct SavedChatBadge: View {
     var body: some View {
         Text("Saved")
             .font(.caption2.weight(.medium))
             .foregroundStyle(.secondary)
+            .lineLimit(1)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .overlay(Capsule().strokeBorder(.tertiary, lineWidth: 1))
     }
 }
 
-/// Status rendered as a tinted capsule; Blocked gets the loudest color
-/// because it is the one asking for the user. Working keeps a live solving
-/// orb inside the capsule — a still badge cannot tell a busy Agent from a
-/// finished one at a glance.
 struct AgentStatusBadge: View {
     let status: AgentStatus
 
     var body: some View {
-        HStack(spacing: 4) {
-            if status == .working {
-                SolvingOrbView(size: 12)
-                    .accessibilityHidden(true)
+        Text(status.displayTitle ?? "")
+            .font(.caption2.weight(.semibold))
+            .lineLimit(1)
+            .padding(.leading, status == .working ? 16 : 0)
+            .overlay(alignment: .leading) {
+                if status == .working {
+                    SolvingOrbView(size: 12)
+                        .accessibilityHidden(true)
+                }
             }
-            Text(status.displayTitle ?? "")
-                .font(.caption2.weight(.semibold))
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(Color(status.tintUIColor).opacity(0.15), in: Capsule())
-        .foregroundStyle(Color(status.inkUIColor))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color(status.tintUIColor).opacity(0.15), in: Capsule())
+            .foregroundStyle(Color(status.inkUIColor))
     }
 }
 

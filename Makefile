@@ -31,7 +31,7 @@ IOS_WATCH_DEBOUNCE ?= 1s
 DEVICE ?= $(shell python3 scripts/find-ios-device.py iPhone)
 DEVICE_IPAD ?= $(shell python3 scripts/find-ios-device.py iPad)
 
-.PHONY: help generate resolve build test test-app test-ipad test-ci-app test-ci-package test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-notes testflight-beta
+.PHONY: help generate resolve build test test-app test-ipad test-ci-app test-ci-package test-ci-macos-unit test-ci-macos-session-weak test-ci-macos-transport test-ci-ios-simulator test-tools test-weak-network-proxy verify-core-linux-host check-agent-docs check-test-membership check-invariants simulator-ui build-device install install-ipad watch-ios-device sim sim-ipad build-sim sim-id archive upload testflight testflight-retry release-status release-check bump publish plugin pair-cli clean check-device check-device-ipad ssh-artifacts verify-ssh-artifacts testflight-notes testflight-beta
 
 # Command-line DERIVED overrides remain supported for either platform.
 test-app test-directory-browser-ui sim build-sim sim-id: DERIVED = $(DERIVED_SIMULATOR)
@@ -62,10 +62,11 @@ CI_APP_BUILD = -project $(PROJECT) -scheme $(SCHEME) -configuration Debug \
 	-destination 'generic/platform=iOS Simulator' ARCHS="$$(uname -m)" \
 	-derivedDataPath '$(CURDIR)/.ci/app-derived' \
 	-clonedSourcePackagesDirPath '$(CURDIR)/.ci/source-packages' \
+	-onlyUsePackageVersionsFromResolvedFile \
 	COMPILATION_CACHE_ENABLE_CACHING=YES \
 	'COMPILATION_CACHE_CAS_PATH=$(CURDIR)/.ci/app-compilation-cache' \
-	COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES \
-	GCC_GENERATE_DEBUGGING_SYMBOLS=NO COMPILER_INDEX_STORE_ENABLE=NO
+	GCC_GENERATE_DEBUGGING_SYMBOLS=NO COMPILER_INDEX_STORE_ENABLE=NO \
+	SWIFT_EMIT_LOC_STRINGS=NO ENABLE_DEBUG_DYLIB=NO ENABLE_PREVIEWS=NO
 
 .PHONY: build-ci-app-only
 build-ci-app-only: ## Compile the committed app and extensions, without the test bundle or a Simulator
@@ -73,23 +74,7 @@ build-ci-app-only: ## Compile the committed app and extensions, without the test
 
 .PHONY: build-ci-app
 build-ci-app: ## Compile the committed app, extensions and test bundle without running tests or booting a Simulator
-	xcodebuild build-for-testing $(CI_APP_BUILD)
-
-.PHONY: pack-ci-app-products pack-ci-package-products
-pack-ci-app-products: ## Archive build-ci-app's products for full verification's app workers
-	tar -cf '$(CURDIR)/.ci/app-products.tar' -C '$(CURDIR)/.ci/app-derived' Build/Products
-
-pack-ci-package-products: ## Archive build-ci-package's products for full verification
-	tar -cf '$(CURDIR)/.ci/package-products.tar' -C '$(CURDIR)/.ci/package-derived' Build/Products
-
-.PHONY: build-ci-package
-build-ci-package: ## Compile HeelerSSH and its tests without running tests or booting a Simulator
-	cd Packages/HeelerSSH && xcodebuild build-for-testing -scheme HeelerSSH \
-		-destination 'generic/platform=iOS Simulator' ARCHS="$$(uname -m)" \
-		-derivedDataPath '$(CURDIR)/.ci/package-derived' \
-		COMPILATION_CACHE_ENABLE_CACHING=YES \
-		'COMPILATION_CACHE_CAS_PATH=$(CURDIR)/.ci/app-compilation-cache' \
-		GCC_GENERATE_DEBUGGING_SYMBOLS=NO COMPILER_INDEX_STORE_ENABLE=NO
+	xcodebuild build-for-testing -enableCodeCoverage NO $(CI_APP_BUILD)
 
 ifeq ($(strip $(TEST_XCTESTRUN)),)
 test-app: generate
@@ -122,8 +107,21 @@ test-ci-app: ## Run the committed-project CI app lane (CI_APP_SHARD, no generate
 		HEELER_CI_SIMULATOR_UDID='$(or $(SIMULATOR_UDID),$(HEELER_CI_SIMULATOR_UDID))' \
 		scripts/run-ci-ios-tests.sh
 
-test-ci-package: ## Run the committed-project CI SSH package lane (SIMULATOR_UDID)
-	HEELER_CI_LANE=package HEELER_CI_SIMULATOR_UDID='$(or $(SIMULATOR_UDID),$(HEELER_CI_SIMULATOR_UDID))' \
+test-ci-package:
+	HEELER_CI_LANE=package scripts/run-ci-ios-tests.sh
+
+test-ci-macos-unit:
+	HEELER_CI_LANE=macos-unit scripts/run-ci-ios-tests.sh
+
+test-ci-macos-session-weak:
+	HEELER_CI_LANE=macos-session-weak scripts/run-ci-ios-tests.sh
+
+test-ci-macos-transport:
+	HEELER_CI_LANE=macos-transport scripts/run-ci-ios-tests.sh
+
+test-ci-ios-simulator:
+	HEELER_CI_LANE=ios-simulator \
+		HEELER_CI_SIMULATOR_UDID='$(or $(SIMULATOR_UDID),$(HEELER_CI_SIMULATOR_UDID))' \
 		scripts/run-ci-ios-tests.sh
 
 test-weak-network-proxy: ## Test real TCP impairment, buffering, and proxy cleanup

@@ -11,6 +11,7 @@ settings:
     # Swift 6 language mode implies complete strict concurrency checking.
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_PACKAGE_NAME: heelerkit
     # Let the compiler hand SwiftUI `Text("…")` literals and friends to the
     # String Catalog at build time, so `Localizable.xcstrings` keeps its key
     # list current as code changes (String Catalog auto-extraction).
@@ -25,6 +26,8 @@ settings:
       SWIFT_REFLECTION_METADATA_LEVEL: without-names
 
 packages:
+  HeelerKit:
+    path: Packages/HeelerKit
   # Repository-local package owning the libssh2/OpenSSL implementation and
   # checked-in native artifacts. The one SSH backend (ADR 0011).
   HeelerSSH:
@@ -52,12 +55,6 @@ targets:
           # Bundled as a folder reference below so notice files stay under
           # Notices/ in the app bundle rather than flattening to the root.
           - Resources/Notices
-      # Notification code shared with the service extension: envelope
-      # decryption, Notification Key store, alert renderer (ADR 0008).
-      - Sources/HeelerNotificationCore
-      # Live Activity attributes + details envelope (shared with HeelerWidgets).
-      - Sources/HeelerActivityCore
-      # Usage formats and the widgets' snapshot (shared with HeelerWidgets).
       - Sources/HeelerUsageCore
       # Widget views double-included so Xcode can host their #Preview gallery
       # in the app target (plain previews are unsupported inside app-extension
@@ -168,6 +165,14 @@ targets:
           # Release only; Debug's test host and debug dylib need it.
           LD_EXPORT_SYMBOLS: NO
     dependencies:
+      - package: HeelerKit
+        product: HeelerCore
+      - package: HeelerKit
+        product: HeelerChatCore
+      - package: HeelerKit
+        product: HeelerTransport
+      - package: HeelerKit
+        product: HeelerDomain
       - package: HeelerSSH
       - package: HeelerOverlay
       - package: GhosttyTerminal
@@ -187,13 +192,6 @@ targets:
     platform: iOS
     sources:
       - Sources/HeelerNotificationService
-      - Sources/HeelerNotificationCore
-      - Sources/Heeler/Support/Base64URL.swift
-      - Sources/Heeler/Transport/SecretStore.swift
-      # For AgentStatus; Foundation-only by construction (JSONValue is the
-      # generated file's one in-repo dependency).
-      - Sources/Heeler/Transport/Generated/HerdrAPITypes.swift
-      - Sources/Heeler/Transport/JSONValue.swift
     entitlements:
       path: Sources/HeelerNotificationService/HeelerNotificationService.entitlements
       properties:
@@ -221,6 +219,9 @@ targets:
         CURRENT_PROJECT_VERSION: "43"
         # Match the containing app's iPhone and iPad device family.
         TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - package: HeelerKit
+        product: HeelerCore
 
   # Lock-screen / Dynamic Island Live Activity (docs/agents/live-activity-contract.md).
   # Thin WidgetKit shell: attributes, envelope open, and Notification Key
@@ -232,18 +233,7 @@ targets:
     platform: iOS
     sources:
       - Sources/HeelerWidgets
-      - Sources/HeelerActivityCore
-      - Sources/HeelerNotificationCore
-      # Usage formats and the snapshot the app writes for the Usage widgets.
       - Sources/HeelerUsageCore
-      - Sources/Heeler/Support/Base64URL.swift
-      - Sources/Heeler/Transport/SecretStore.swift
-      # For AgentStatus; Foundation-only by construction (JSONValue is the
-      # generated file's one in-repo dependency). NotificationEnvelope in
-      # HeelerNotificationCore needs it.
-      - Sources/Heeler/Transport/Generated/HerdrAPITypes.swift
-      - Sources/Heeler/Transport/JSONValue.swift
-      # Shared with the app Console; single hex owner for status colors (#247).
       - Sources/Heeler/Console/AgentStatusPalette.swift
     entitlements:
       path: Sources/HeelerWidgets/HeelerWidgets.entitlements
@@ -271,6 +261,9 @@ targets:
         CURRENT_PROJECT_VERSION: "43"
         # Match the containing app's iPhone and iPad device family.
         TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - package: HeelerKit
+        product: HeelerCore
 
   HeelerTests:
     type: bundle.unit-test
@@ -285,6 +278,10 @@ targets:
       - path: Tests/HeelerTests/ChatFixtures
         type: folder
         buildPhase: resources
+      - path: Packages/HeelerKit/Tests/HeelerCoreTestSupport
+      - path: Packages/HeelerKit/Tests/HeelerChatCoreTestSupport
+      - path: Packages/HeelerKit/Tests/HeelerTransportTestSupport
+      - path: Packages/HeelerKit/Tests/HeelerDomainTestSupport
       # Shared Pairing Code vectors (ADR 0007): the same file the Node plugin
       # tests consume, bundled so the Swift tests cannot drift from it.
       - path: plugin/test-vectors/pairing-code-v1.json
@@ -351,8 +348,18 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: dev.bybee.heeler.tests
+        SWIFT_EMIT_LOC_STRINGS: "NO"
+        ENABLE_TESTABILITY: NO
     dependencies:
       - target: Heeler
+      - package: HeelerKit
+        product: HeelerCore
+      - package: HeelerKit
+        product: HeelerChatCore
+      - package: HeelerKit
+        product: HeelerTransport
+      - package: HeelerKit
+        product: HeelerDomain
       - package: HeelerSSH
       - package: HeelerOverlay
       - package: GhosttyTerminal
@@ -364,13 +371,23 @@ targets:
     platform: iOS
     sources:
       - Tests/HeelerLiveTests
-      - Tests/HeelerTests/Support/RealSSHFixture.swift
+      - Packages/HeelerKit/Tests/HeelerTransportTestSupport/RealSSHFixture.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: dev.bybee.heeler.live-tests
+        SWIFT_EMIT_LOC_STRINGS: "NO"
+        ENABLE_TESTABILITY: NO
     dependencies:
       - target: Heeler
+      - package: HeelerKit
+        product: HeelerCore
+      - package: HeelerKit
+        product: HeelerChatCore
+      - package: HeelerKit
+        product: HeelerTransport
+      - package: HeelerKit
+        product: HeelerDomain
       - package: HeelerSSH
       # Rex terminal streams are compared through Heeler's own emulator.
       - package: GhosttyTerminal
