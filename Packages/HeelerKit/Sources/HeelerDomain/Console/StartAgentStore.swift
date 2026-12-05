@@ -263,8 +263,7 @@ package final class StartAgentStore {
                 availableTemplates = []
                 selectedTemplate = nil
                 agentDiscoveryState = .idle
-                launchTarget = .existingWorkspace
-                newWorkspaceDirectory = ""
+                restoreLaunchTarget()
                 newWorkspaceLabel = ""
                 startsInNewWorktree = false
                 worktreeBranch = ""
@@ -643,7 +642,20 @@ package final class StartAgentStore {
             ?? recents.preferredHostID(in: hosts)
             ?? (hostChoices.count == 1 ? hostChoices.first?.servers.first?.id : nil)
         pickedWorkspaceID = gitHubLaunch?.workspaceID
+        restoreLaunchTarget()
         remembersHostPicks = true
+    }
+
+    private func restoreLaunchTarget() {
+        if origin == nil, gitHubLaunch == nil, let selectedHostID,
+            let source = recents.worktreeSource(for: selectedHostID)
+        {
+            launchTarget = .newWorkspace
+            newWorkspaceDirectory = source
+        } else {
+            launchTarget = .existingWorkspace
+            newWorkspaceDirectory = ""
+        }
     }
 
     // MARK: From a pull request or an issue
@@ -1129,7 +1141,11 @@ package final class StartAgentStore {
             if origin == nil {
                 recents.rememberHost(hostID)
             }
-            recents.rememberWorkspace(workspaceID ?? agent.workspaceID, for: hostID)
+            if case .newWorktree(let spec) = destination, let source = spec.sourceDirectory {
+                recents.rememberWorktreeSource(source, for: hostID)
+            } else {
+                recents.rememberWorkspace(workspaceID ?? agent.workspaceID, for: hostID)
+            }
             if case .kind(let kind, _, _) = launch {
                 recents.rememberAgentKind(kind)
                 if let preset {
