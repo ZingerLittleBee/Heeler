@@ -152,6 +152,7 @@ def navigation_sources(root: Path) -> list[Path]:
     roots = [path for path in (root / "AGENTS.md", root / "CONTRIBUTING.md") if path.exists()]
     return [*roots, *sorted({
         *root.glob("docs/agents/**/*.md"), *root.glob("docs/adr/**/*.md"),
+        *root.glob(".agents/skills/**/*.md"),
     })]
 
 
