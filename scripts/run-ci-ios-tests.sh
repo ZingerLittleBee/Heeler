@@ -39,6 +39,7 @@ fixture_username="$(id -un)"
 fixture_home="$fixture_dir/home"
 
 simulator_udid=""
+simulator_state=""
 simulator_destination=""
 simulator_environment_variables=()
 unprivileged_sshd_pids=()
@@ -220,12 +221,20 @@ select_simulator() {
 import json, subprocess, sys
 
 pinned, name, requested_os = sys.argv[1], sys.argv[2], sys.argv[3]
+devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"]))["devices"]
 if pinned:
-    print(pinned)
+    state = "Unknown"
+    for runtime_devices in devices.values():
+        for device in runtime_devices:
+            if device.get("udid") == pinned:
+                state = device.get("state") or "Unknown"
+                break
+        if state != "Unknown":
+            break
+    print(pinned, state)
     raise SystemExit(0)
 
 runtimes = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "--json"]))["runtimes"]
-devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"]))["devices"]
 candidates = []
 for runtime in runtimes:
     if not runtime.get("isAvailable") or runtime.get("platform") != "iOS":
@@ -235,12 +244,13 @@ for runtime in runtimes:
     version = tuple(int(part) for part in runtime["version"].split("."))
     for device in devices.get(runtime["identifier"], []):
         if device.get("name") == name:
-            candidates.append((version, device["udid"]))
+            candidates.append((version, device["udid"], device.get("state") or "Unknown"))
 if not candidates:
     raise SystemExit(f"No available simulator matches name={name!r} os={requested_os!r}")
-latest = max(v for v, _ in candidates)
-matching = [udid for v, udid in candidates if v == latest]
-print(matching[-1])
+latest = max(v for v, _, _ in candidates)
+matching = [(udid, state) for v, udid, state in candidates if v == latest]
+udid, state = matching[-1]
+print(udid, state)
 PYSIM
 }
 
@@ -367,21 +377,13 @@ PYXCTESTRUN
 }
 
 boot_simulator() {
-    local need_accessibility=${1:-0}
+    local started=$SECONDS
     if [[ -n "$sim_boot_pid" ]]; then
         wait "$sim_boot_pid" 2>/dev/null || true
         sim_boot_pid=""
-    else
-        xcrun simctl boot "$simulator_udid" >/dev/null 2>&1 || true
     fi
     xcrun simctl bootstatus "$simulator_udid" -b
-    if [[ "$need_accessibility" == "1" && ( "${CI:-}" == "true" || "${CI:-}" == "1" ) ]]; then
-        xcrun simctl spawn "$simulator_udid" defaults write com.apple.Accessibility AccessibilityEnabled -bool true &
-        local p1=$!
-        xcrun simctl spawn "$simulator_udid" defaults write com.apple.Accessibility ApplicationAccessibilityEnabled -int 1 &
-        local p2=$!
-        wait "$p1" && wait "$p2"
-    fi
+    echo "==> Simulator ready: $((SECONDS - started))s"
 }
 
 run_xcodebuild() {
@@ -489,20 +491,13 @@ run_ordinary_lane() {
     run_app_test_bundle "Full app test lane" "$fixture_dir/full-lane.log" "$parallelizable" "$ordinary_in_process_parallel" "${args[@]}"
 }
 
-run_suite() {
-    local lane=$1 expected_skips=$2 in_process_parallel=$3
-    shift 3
-    local log="$fixture_dir/$lane.log"
-    local -a args=()
-    local suite
-    for suite in "$@"; do
-        args+=("-only-testing:HeelerTests/$suite")
-    done
-    run_app_test_bundle "$lane" "$log" "false" "$in_process_parallel" "${args[@]}"
+run_combined_app_lane() {
+    local log="$fixture_dir/ios-simulator.log"
+    run_app_test_bundle "iOS Simulator tests" "$log" "false" "false"
     local skips
     skips=$(grep -cE '(Test|Suite) .* skipped(\.?[[:space:]]*$|:)' "$log" || true)
-    if [[ "$skips" != "$expected_skips" ]]; then
-        echo "$lane skipped $skips tests; expected $expected_skips skips" >&2
+    if [[ "$skips" != "0" ]]; then
+        echo "iOS Simulator tests skipped $skips tests; expected 0 skips" >&2
         return 1
     fi
 }
@@ -537,12 +532,15 @@ if [[ "$ci_lane" == macos-unit ]]; then
 fi
 
 if [[ "$ci_lane" == ios-simulator || "$ci_lane" == app ]]; then
-    simulator_udid="$(select_simulator)"
+    simulator_selection="$(select_simulator)"
+    read -r simulator_udid simulator_state <<< "$simulator_selection"
     simulator_destination="platform=iOS Simulator,id=$simulator_udid"
-    echo "==> Selected simulator $simulator_udid"
+    echo "==> Selected simulator $simulator_udid ($simulator_state)"
 
-    xcrun simctl boot "$simulator_udid" >/dev/null 2>&1 &
-    sim_boot_pid=$!
+    if [[ "$simulator_state" != Booted && "$simulator_state" != Booting ]]; then
+        xcrun simctl boot "$simulator_udid" >/dev/null 2>&1 &
+        sim_boot_pid=$!
+    fi
 
     if [[ -n "$app_products_archive" ]]; then
         extract_products_archive "$app_products_archive" "$app_derived_data_path" &
@@ -552,7 +550,7 @@ if [[ "$ci_lane" == ios-simulator || "$ci_lane" == app ]]; then
     if [[ "$ci_lane" == app && "$ci_app_shard" == ordinary ]]; then
         export HEELER_SSH_E2E_REQUIRED=0
         prepare_app_products
-        boot_simulator 1
+        boot_simulator
         push_simulator_environment HEELER_SSH_E2E_REQUIRED
         run_ordinary_lane
         exit 0
@@ -567,17 +565,13 @@ if [[ "$ci_lane" == ios-simulator || "$ci_lane" == app ]]; then
     tmux_setup_pid=$!
 
     prepare_app_products
-    boot_simulator 1
-
-    export HEELER_SSH_E2E_REQUIRED=0
-    push_simulator_environment HEELER_SSH_E2E_REQUIRED
-    run_ordinary_lane
-
+    boot_simulator
     wait_for_tmux_fixture
+
     export HEELER_SSH_E2E_REQUIRED=1
     HEELER_TMUX_E2E_CONFIG=$(<"$tmux_fixture_dir/tmux-test-config")
     push_simulator_environment HEELER_SSH_E2E_REQUIRED HEELER_TMUX_E2E_CONFIG
-    run_suite TmuxAttachE2ETests 0 false TmuxAttachE2ETests
+    run_combined_app_lane
     stop_tmux_fixture
     exit 0
 fi

@@ -275,6 +275,44 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Pre-boot iOS Simulator
+        run: |
+          udid="$(python3 - "${HEELER_CI_SIMULATOR_NAME:-iPhone 17}" "${HEELER_CI_SIMULATOR_OS:-}" <<'PYSIM'
+          import json, subprocess, sys
+
+          name, requested_os = sys.argv[1], sys.argv[2]
+          runtimes = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "--json"]))["runtimes"]
+          devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"]))["devices"]
+          candidates = []
+          for runtime in runtimes:
+              if not runtime.get("isAvailable") or runtime.get("platform") != "iOS":
+                  continue
+              if requested_os and runtime.get("version") != requested_os:
+                  continue
+              version = tuple(int(part) for part in runtime["version"].split("."))
+              for device in devices.get(runtime["identifier"], []):
+                  if device.get("name") == name:
+                      candidates.append((version, device["udid"], device.get("state", "")))
+          if not candidates:
+              raise SystemExit(f"No available simulator matches name={name!r} os={requested_os!r}")
+          latest = max(v for v, _, _ in candidates)
+          matching = [(udid, state) for v, udid, state in candidates if v == latest]
+          udid, state = matching[-1]
+          if state not in ("Booted", "Booting"):
+              subprocess.Popen(
+                  ["xcrun", "simctl", "boot", udid],
+                  stdin=subprocess.DEVNULL,
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+                  close_fds=True,
+                  start_new_session=True,
+              )
+          print(udid)
+          PYSIM
+          )"
+          printf 'HEELER_CI_SIMULATOR_UDID=%s\n' "$udid" >> "$GITHUB_ENV"
+          echo "==> Pre-booting simulator $udid"
+
       - name: Cache SwiftPM checkouts
         uses: actions/cache@v4
         with:
@@ -290,8 +328,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ci/app-compilation-cache
-          key: ios-full-cas-v4-${{ runner.arch }}-${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.pbxproj', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift', 'Packages/HeelerKit/**', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/NativeSupport/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS', 'Packages/HeelerSSH/Tests/**', 'Packages/HeelerOverlay/Sources/**', 'Packages/HeelerOverlay/NativeSupport/**', 'Sources/**', 'Tests/HeelerTests/**') }}
+          key: ios-full-cas-v4-${{ runner.arch }}-${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.pbxproj', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift', 'Packages/HeelerKit/Sources/**', 'Packages/HeelerKit/Tests/*TestSupport/**', 'Packages/HeelerSSH/Sources/**', 'Packages/HeelerSSH/NativeSupport/**', 'Packages/HeelerSSH/Artifacts/SHA256SUMS', 'Packages/HeelerOverlay/Sources/**', 'Sources/**', 'Tests/HeelerTests/**') }}
           restore-keys: |
+            ios-full-cas-v4-${{ runner.arch }}-
             ios-deps-cas-v4-${{ runner.arch }}-${{ hashFiles('project.yml', 'Heeler.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/**/Package.swift', 'Packages/HeelerSSH/Artifacts/SHA256SUMS') }}
             ios-deps-cas-v4-${{ runner.arch }}-
 
