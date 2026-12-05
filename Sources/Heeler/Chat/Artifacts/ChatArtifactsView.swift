@@ -72,9 +72,15 @@ struct ChatArtifactsListView: View {
             .overlay {
                 if filteredItems.isEmpty {
                     emptyOverlay(hasAnyItems: !snapshot.items.isEmpty)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(tabSwipeGesture(tabs: tabs, selection: effectiveSelection))
                 }
             }
-            .simultaneousGesture(tabSwipeGesture(tabs: tabs, selection: effectiveSelection))
+            .background(
+                EmptyAreaHorizontalSwipeInstaller(isEnabled: tabs.count > 1) { step in
+                    switchTab(by: step, tabs: tabs, selection: effectiveSelection)
+                }
+            )
             .refreshable {
                 if isHostConnected {
                     await chat.refreshArtifactsAsync(retryingSFTP: true)
@@ -481,14 +487,23 @@ struct ChatArtifactsListView: View {
                 let predictedDY = value.predictedEndTranslation.height
                 guard abs(dx) > abs(dy) * 1.4, abs(predictedDX) > abs(predictedDY) * 1.4 else { return }
                 guard abs(dx) >= 44 || abs(predictedDX) >= 120 else { return }
-                let currentIndex = tabs.firstIndex(of: selection.wrappedValue) ?? 0
-                let nextIndex = dx < 0 ? currentIndex + 1 : currentIndex - 1
-                guard tabs.indices.contains(nextIndex) else { return }
-                UISelectionFeedbackGenerator().selectionChanged()
-                withAnimation(.snappy(duration: 0.22)) {
-                    selection.wrappedValue = tabs[nextIndex]
-                }
+                switchTab(by: dx < 0 ? 1 : -1, tabs: tabs, selection: selection)
             }
+    }
+
+    private func switchTab(
+        by step: Int,
+        tabs: [ChatArtifact.Kind?],
+        selection: Binding<ChatArtifact.Kind?>
+    ) {
+        guard tabs.count > 1 else { return }
+        let currentIndex = tabs.firstIndex(of: selection.wrappedValue) ?? 0
+        let nextIndex = currentIndex + step
+        guard tabs.indices.contains(nextIndex) else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        withAnimation(.snappy(duration: 0.22)) {
+            selection.wrappedValue = tabs[nextIndex]
+        }
     }
 
     private static func availableKinds(in items: [ChatArtifact]) -> [ChatArtifact.Kind] {
@@ -817,5 +832,160 @@ private struct ChatArtifactsKindFilter: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct EmptyAreaHorizontalSwipeInstaller: UIViewRepresentable {
+    let isEnabled: Bool
+    let onSwipe: @MainActor (Int) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(isEnabled: isEnabled, onSwipe: onSwipe)
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        let coordinator = context.coordinator
+        view.onLayout = { [weak coordinator] probe in
+            coordinator?.attachIfNeeded(from: probe)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        context.coordinator.isEnabled = isEnabled
+        context.coordinator.onSwipe = onSwipe
+        context.coordinator.attachIfNeeded(from: uiView)
+    }
+
+    static func dismantleUIView(_ uiView: ProbeView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class ProbeView: UIView {
+        var onLayout: ((ProbeView) -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+
+        required init?(coder: NSCoder) {
+            nil
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            onLayout?(self)
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            onLayout?(self)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isEnabled: Bool
+        var onSwipe: @MainActor (Int) -> Void
+        weak var attachedView: UIScrollView?
+        private var recognizer: UIPanGestureRecognizer?
+
+        init(isEnabled: Bool, onSwipe: @escaping @MainActor (Int) -> Void) {
+            self.isEnabled = isEnabled
+            self.onSwipe = onSwipe
+        }
+
+        func attachIfNeeded(from probe: UIView) {
+            guard let listView = findListScrollView(from: probe) else { return }
+            if attachedView === listView, recognizer != nil { return }
+            detach()
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            pan.delegate = self
+            pan.cancelsTouchesInView = false
+            listView.addGestureRecognizer(pan)
+            attachedView = listView
+            recognizer = pan
+        }
+
+        func detach() {
+            if let attachedView, let recognizer {
+                attachedView.removeGestureRecognizer(recognizer)
+            }
+            attachedView = nil
+            recognizer = nil
+        }
+
+        private func findListScrollView(from probe: UIView) -> UIScrollView? {
+            var responder: UIResponder? = probe
+            while let current = responder, !(current is UIViewController) {
+                responder = current.next
+            }
+            guard let rootView = (responder as? UIViewController)?.view else { return nil }
+            var queue: [UIView] = [rootView]
+            var index = 0
+            while index < queue.count {
+                let candidate = queue[index]
+                index += 1
+                if let collectionView = candidate as? UICollectionView {
+                    return collectionView
+                }
+                if let tableView = candidate as? UITableView {
+                    return tableView
+                }
+                queue.append(contentsOf: candidate.subviews)
+            }
+            return nil
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard isEnabled, let attachedView else { return false }
+            var current: UIView? = touch.view
+            while let view = current {
+                if view is UICollectionViewCell || view is UITableViewCell || view is UIControl {
+                    return false
+                }
+                if view === attachedView {
+                    break
+                }
+                current = view.superview
+            }
+            let point = touch.location(in: attachedView)
+            if let collectionView = attachedView as? UICollectionView,
+               collectionView.indexPathForItem(at: point) != nil
+            {
+                return false
+            }
+            if let tableView = attachedView as? UITableView,
+               tableView.indexPathForRow(at: point) != nil
+            {
+                return false
+            }
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
+
+        @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
+            guard gesture.state == .ended, isEnabled, let view = gesture.view else { return }
+            let translation = gesture.translation(in: view)
+            let velocity = gesture.velocity(in: view)
+            let dx = translation.x
+            let dy = translation.y
+            let vx = velocity.x
+            let vy = velocity.y
+            guard abs(dx) > abs(dy) * 1.4 else { return }
+            let reachedDistance = abs(dx) >= 44
+            let reachedFlick = abs(dx) >= 20 && abs(vx) >= 350 && abs(vx) > abs(vy) * 1.4
+            guard reachedDistance || reachedFlick else { return }
+            onSwipe(dx < 0 ? 1 : -1)
+        }
     }
 }
