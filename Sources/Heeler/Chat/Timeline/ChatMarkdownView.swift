@@ -363,15 +363,22 @@ struct ChatMarkdownTableView: View {
     @Environment(\.chatFileOpener) private var fileOpener
     @Environment(\.themeColors) private var themeColors
     let table: ChatMarkdownBlock.Table
+    var scrolls = true
     @ScaledMetric(relativeTo: .subheadline) private var minimumColumnWidth: CGFloat = 112
     @Environment(\.chatImageOpener) private var imageOpener
     @Environment(\.chatMarkdownReadsAsOne) private var readsAsOne
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            grid
-            scrollingGrid
+        Group {
+            if scrolls {
+                ViewThatFits(in: .horizontal) {
+                    grid
+                    scrollingGrid
+                }
+            } else {
+                grid
+            }
         }
         .clipShape(.rect(cornerRadius: 8))
         .overlay {
