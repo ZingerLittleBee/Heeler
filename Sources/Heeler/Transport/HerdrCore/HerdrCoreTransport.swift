@@ -355,8 +355,8 @@ actor HerdrCoreSSHTransport: HerdrCoreTransport {
     private var environmentChecks = 0
     /// The core of the last subscribe. Nil before one, as on a preflight.
     private var inventoryCoreID: String?
-    /// The links of calls in flight, each one call's, for `close` to end.
     private var callLinks: [HerdrCoreLink] = []
+    private let processReadCache = HostProcessReadCache()
 
     private struct Opened {
         let link: HerdrCoreLink
@@ -578,6 +578,14 @@ actor HerdrCoreSSHTransport: HerdrCoreTransport {
     func readProcesses(
         _ request: HostProcessReader.Request
     ) async throws -> [String: HostProcessReader.Facts] {
+        try await processReadCache.read(request) {
+            try await self.fetchProcesses(request)
+        }
+    }
+
+    private func fetchProcesses(
+        _ request: HostProcessReader.Request
+    ) async throws -> [String: HostProcessReader.Facts] {
         let nonce = nonce()
         if try await resolvedPlatform() == .nativeWindows {
             let result = try await connection.runWindowsCommand(
@@ -598,14 +606,22 @@ actor HerdrCoreSSHTransport: HerdrCoreTransport {
     }
 
     func attachTerminal(_ request: TerminalAttachRequest) async throws -> TerminalAttachSession {
-        try await onInventoryLink(meaning: request.coreID) { link in
-            try await HerdrCoreAttach.open(on: link, request: request, deadline: Self.callDeadline)
+        try await SSHOperationContext.withInteractive {
+            try await onInventoryLink(meaning: request.coreID) { link in
+                try await HerdrCoreAttach.open(on: link, request: request, deadline: Self.callDeadline)
+            }
         }
     }
 
     func call(_ method: String, params: JSONValue, isMutation: Bool) async throws -> JSONValue {
-        try await onInventoryLink { link in
-            try await link.call(method, params: params, deadline: Self.callDeadline, isMutation: isMutation)
+        let highPriority = isMutation || SSHOperationContext.priority == .interactive
+        return try await onInventoryLink { link in
+            try await link.call(
+                method,
+                params: params,
+                deadline: Self.callDeadline,
+                isMutation: isMutation,
+                highPriority: highPriority)
         }
     }
 
@@ -727,6 +743,7 @@ actor HerdrCoreSSHTransport: HerdrCoreTransport {
     }
 
     func close() async throws {
+        await processReadCache.invalidateAll()
         let opening = opening
         self.opening = nil
         activeLinkBox.withLock { $0 = nil }
@@ -737,6 +754,7 @@ actor HerdrCoreSSHTransport: HerdrCoreTransport {
     }
 
     func abandon() async {
+        await processReadCache.invalidateAll()
         let opening = opening
         self.opening = nil
         activeLinkBox.withLock { $0 = nil }
@@ -855,6 +873,7 @@ actor HerdrCoreSSHTransport: HerdrCoreTransport {
             if !forOneCall {
                 hasValidatedLocation = !location.isNativeWindows
                 activeLinkBox.withLock { $0 = link }
+                await processReadCache.invalidateAll()
             }
             return Opened(link: link, info: info, executablePath: executablePath)
         } catch is HerdrCoreUpdateRequired {

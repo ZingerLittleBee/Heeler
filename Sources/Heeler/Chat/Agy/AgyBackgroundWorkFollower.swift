@@ -326,9 +326,14 @@ struct AgySubagentState: Sendable {
                 isCompact = step.request?.text == "/compact"
             case .plannerResponse:
                 hasPlannerResponse = true
-                pendingCalls = step.calls
                 isCompact = false
-                hasReply = !step.isTruncated && step.calls.isEmpty
+                if step.isPlannerError {
+                    pendingCalls = []
+                    hasReply = false
+                } else {
+                    pendingCalls = step.calls
+                    hasReply = !step.isTruncated && step.calls.isEmpty
+                }
             case .toolResult:
                 readResult(step)
             case .systemMessage:
